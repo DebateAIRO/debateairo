@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
-import { INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type PathId, type StoryFate, type TrustWord } from "@debateai/contract";
+import {
+  INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
+  type TrustWord
+} from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
-  REPORT_STORY_V2_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
+  REPORT_STORY_V3_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
   pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
@@ -116,6 +119,8 @@ export type DossierRewrite = Readonly<{
   state: "READY" | "READY_WITH_RESERVATION" | "FAILED";
   /** The text the rewrite was written on. */
   before: DossierText;
+  /** The path was made by this dig from a card under the main question: `before` is the card, with no fate (nobody weighed it). */
+  beforeIsCard?: true;
   /** Null on a FAILED rewrite (the path keeps its text). */
   after: DossierText | null;
   whatChanged: readonly string[];
@@ -135,7 +140,24 @@ export type DossierDig = Readonly<{
   rewrite: DossierRewrite | null;
   /** Its own paths and every point on them (decision 4); its answer text too when its rewrite FAILED; null when unread. */
   ownMaterial: Readonly<{ answer: readonly string[]; paths: readonly PathRewriteDigPath[]; sources: readonly DossierSource[] }> | null;
+  /**
+   * What it gave back, when stored with it (its own rewrite's, or for a dig under the main question that added a path, the main-answer
+   * version written for it): the word code decided, what it settled, the narrower point it left open. Absent: a dig stored before them.
+   */
+  result?: DossierDigResult;
+  /** The card under the main question it was dug from (what would change the answer "w", an objection "o:<n>", a left-out path), its words. */
+  card?: Readonly<{ place: string; text: string }>;
 }>;
+
+export type DossierDigResult = Readonly<{ result: DigResult; settled: string | null; stillOpen: DigStillOpen | null;
+  /** What it rests on (code's): looked-up sources, or reasoning alone; absent on a result stored without it. */
+  basis?: DigResultBasis }>;
+
+/** The kinds of card under the main question, in the plain words the writers read. */
+export function dossierCardKindOf(place: string): string {
+  return place === "w" ? "what would change the answer" : place.startsWith("o:") ? "an objection still standing against the answer"
+    : "a path left out before the debate started";
+}
 
 export type DossierPath = Readonly<{
   /** The map's id of the path (the story path's position_ref, `<ref>#2` for a position argued twice). */
@@ -176,8 +198,11 @@ export type DossierInput = Readonly<{
   question: PathRewriteQuestion;
   first: Readonly<{
     runId: string;
-    /** The first debate's story: its short answer and "what would change it"; null when it has none. */
-    answer: Readonly<{ headline: string; summary: string; change: string; confidence?: string | null }> | null;
+    /**
+     * The first debate's story: its short answer and "what would change it"; null when it has none. `objections`: the objections still
+     * standing under the main question, in the answer's order ("o:<n>" on the map), for what is open now; absent: none read.
+     */
+    answer: Readonly<{ headline: string; summary: string; change: string; confidence?: string | null; objections?: readonly string[] }> | null;
     paths: readonly DossierPath[];
   }>;
   digs: readonly DossierDig[];
@@ -220,6 +245,11 @@ export type Dossier = Readonly<{
   material: ReportCallMaterial;
   /** G-ref → the dig's run. */
   cardRuns: ReadonlyMap<string, string>;
+  /**
+   * Each dig's refs that stand for something looked up, by its run (lower case): its own points that cite a checked source (P-refs) and those
+   * sources (W-refs). A main-answer update's result rests on sources when its answer rests on one of them (`basis`).
+   */
+  digSourcedRefs: ReadonlyMap<string, ReadonlySet<string>>;
   /** The sources as the stored version lists them (the order of their W-refs): all of them, whatever the ladder kept. */
   sources: readonly Readonly<{ site: string; link: string | null; title: string | null; quote: string; line: string | null }>[];
   /** Every path as the stored version lists them, in tree order: a first-debate path, then the paths of the digs under it. */
@@ -339,6 +369,18 @@ function sourcesOf(sources: readonly DossierSource[], kept: readonly PathRewrite
 }
 
 const textJson = (text: DossierText) => ({ line: text.line, ...(text.summary === null ? {} : { summary: text.summary }), fate: text.fate });
+/** The text a rewrite was written on: a card a dig made a path from is new, its words with no fate (nobody weighed it as a path). */
+const beforeJson = (rewrite: DossierRewrite) => (rewrite.beforeIsCard === true ? { new: true, line: rewrite.before.line } : textJson(rewrite.before));
+/** What a card says the dig gave back and which card it took, when stored: none on a dig from before them (its bytes as before). */
+function resultJson(dig: DossierDig, form: "WHOLE" | "SHORT" | "ONE_LINE") {
+  const result = dig.result;
+  return {
+    ...(dig.card === undefined || form === "ONE_LINE" ? {} : { dug_card: { kind: dossierCardKindOf(dig.card.place), text: dig.card.text } }),
+    ...(result === undefined ? {} : { result: result.result, ...(result.basis === undefined ? {} : { basis: result.basis }),
+      ...(form === "ONE_LINE" || result.settled === null ? {} : { settled: result.settled }),
+      ...(form === "ONE_LINE" || result.stillOpen === null ? {} : { still_open: { text: result.stillOpen.text, would_settle: result.stillOpen.would_settle } }) })
+  };
+}
 
 /** How each card is written on a step: whole, short, one line, or left out. */
 type CardForm = "WHOLE" | "SHORT" | "ONE_LINE" | "LEFT_OUT";
@@ -384,14 +426,15 @@ function cardJson(dig: DossierDig, form: CardForm, step: Step, input: DossierInp
   // A path's line and fate alone: what a short or a one-line card keeps of it.
   const lines = paths.map((path, at) => ({ ref: pathRef(at), line: path.line, ...fate(path) }));
   if (form === "ONE_LINE") {
-    return { ...base, also_dug: { pick: dig.picks[0]?.text ?? "", changed: changedText(dig), ...(lines.length === 0 ? {} : { paths: lines }) } };
+    return { ...base, also_dug: { pick: dig.picks[0]?.text ?? "", changed: changedText(dig), ...(lines.length === 0 ? {} : { paths: lines }) },
+      ...resultJson(dig, form) };
   }
   const picks = dig.picks.map((pick) => ({ text: pick.text, marked: pick.by }));
   const own = dig.ownMaterial;
   const rewrite = dig.rewrite;
   if (rewrite === null || rewrite.state === "FAILED" || rewrite.after === null) {
     return {
-      ...base, picks, rewrite: { state: "FAILED" },
+      ...base, picks, rewrite: { state: "FAILED" }, ...resultJson(dig, form === "SHORT" ? "SHORT" : "WHOLE"),
       ...(own === null ? {} : form === "SHORT" ? { own_material: { paths: lines } } : { own_material: {
         answer: [...own.answer],
         paths: paths.map((path, at) => {
@@ -404,12 +447,12 @@ function cardJson(dig: DossierDig, form: CardForm, step: Step, input: DossierInp
   const view = rewrite.view === null ? {} : { view: { outcome: rewrite.view.outcome, scope: rewrite.view.scope, reason: rewrite.view.reason } };
   if (form === "SHORT") {
     return { ...base, picks, rewrite: { state: rewrite.state, after: { line: rewrite.after.line, fate: rewrite.after.fate },
-      what_changed: [...rewrite.whatChanged], ...view, ...(lines.length === 0 ? {} : { dig_paths: lines }) } };
+      what_changed: [...rewrite.whatChanged], ...view, ...(lines.length === 0 ? {} : { dig_paths: lines }) }, ...resultJson(dig, form) };
   }
   return {
-    ...base, picks,
+    ...base, picks, ...resultJson(dig, "WHOLE"),
     rewrite: {
-      state: rewrite.state, before: textJson(rewrite.before), after: textJson(rewrite.after), what_changed: [...rewrite.whatChanged],
+      state: rewrite.state, before: beforeJson(rewrite), after: textJson(rewrite.after), what_changed: [...rewrite.whatChanged],
       ...view,
       dig_paths: paths.map((path, at) => {
         const kept = keptPoints(path.points, step.digPointCap);
@@ -516,12 +559,16 @@ function fieldsAt(input: DossierInput, cards: readonly DossierDig[], refs: Refs,
     return [{ ref, site: source.site, ...(source.title === null ? {} : { title: source.title }), quote: source.quote,
       ...(source.line === null ? {} : { line: source.line }) }];
   });
+  // The card a follow-up debate took for what would change the answer (the first such dig the material holds).
+  const changeDugBy = cards.find((dig) => dig.card?.place === "w" && refs.cardRef.has(lower(dig.runId)));
   const first = {
     ...(input.first.answer === null ? {} : { answer: { short: input.first.answer.headline, summary: input.first.answer.summary,
       ...((input.first.answer.confidence ?? null) === null ? {} : { label: input.first.answer.confidence }),
-      would_change: input.first.answer.change } }),
+      would_change: input.first.answer.change,
+      ...(changeDugBy === undefined ? {} : { would_change_dug_by: refs.cardRef.get(lower(changeDugBy.runId))! }) } }),
     paths
   };
+  const openNow = openNowJson(input, cards, refs);
   const leftOut = pointsLeftOut + cardsLeftOut + linesLeftOut;
   return Object.freeze({
     refs: known, cardRefs: Object.freeze(cardRefs), leftOut,
@@ -533,6 +580,7 @@ function fieldsAt(input: DossierInput, cards: readonly DossierDig[], refs: Refs,
       ...(question.purpose === null ? [] : [field("purpose", question.purpose)]),
       field("first_debate", JSON.stringify(first)),
       field("follow_ups", JSON.stringify(followUps)),
+      ...(openNow === null ? [] : [field("open_now", JSON.stringify(openNow))]),
       ...(views.length === 0 ? [] : [field("views", JSON.stringify(views))]),
       ...(sources.length === 0 ? [] : [field("sources", JSON.stringify(sources))]),
       ...(deeperPaths.length === 0 ? [] : [field("deeper_paths", JSON.stringify(deeperPaths))]),
@@ -546,6 +594,49 @@ function fieldsAt(input: DossierInput, cards: readonly DossierDig[], refs: Refs,
         ...(linesLeftOut === 0 ? {} : { deeper_paths: linesLeftOut }) }))])
     ])
   });
+}
+
+/**
+ * What is open now, for the story's "what would change it": the narrower point each dig left open, the newest dig of each path first
+ * deciding (a later dig of the same path that left none closes it, and a dig dug from that point closes it too), each by the card that
+ * left it; then what would change the answer, when no follow-up debate took it. Null when no dig gave back a result and none took a
+ * card: the material is then the same bytes as before.
+ */
+function openNowJson(input: DossierInput, cards: readonly DossierDig[], refs: Refs): readonly unknown[] | null {
+  if (!cards.some((dig) => dig.result !== undefined || dig.card !== undefined)) return null;
+  const newest = new Map<string, DossierDig>();
+  for (const dig of [...cards].sort((a, b) => byTimeThenId({ at: a.finishedAt, id: lower(a.runId) }, { at: b.finishedAt, id: lower(b.runId) }))) {
+    if (dig.result === undefined) continue;
+    newest.set(`${lower(dig.parentRunId)}\u0000${dig.positionRef ?? dig.card?.place ?? lower(dig.runId)}`, dig);
+  }
+  const dugAgain = (dig: DossierDig, text: string): boolean => cards.some((other) => lower(other.parentRunId) === lower(dig.runId)
+    && other.picks.some((pick) => pick.text.trim() === text.trim()));
+  const open: unknown[] = [];
+  for (const dig of newest.values()) {
+    const point = dig.result?.stillOpen ?? null;
+    const ref = refs.cardRef.get(lower(dig.runId));
+    if (point === null || ref === undefined || dugAgain(dig, point.text)) continue;
+    open.push({ point: point.text, would_settle: point.would_settle, left_by: ref });
+  }
+  // The cards under the main question no follow-up debate took: each objection still standing, then what would change the answer.
+  (input.first.answer?.objections ?? []).forEach((objection, at) => {
+    const text = objection.trim();
+    if (text !== "" && !cards.some((dig) => dig.card?.place === `o:${String(at)}`)) open.push({ point: text, card: dossierCardKindOf(`o:${String(at)}`) });
+  });
+  const change = input.first.answer?.change.trim() ?? "";
+  if (change !== "" && !cards.some((dig) => dig.card?.place === "w")) open.push({ point: change, card: dossierCardKindOf("w") });
+  return open;
+}
+
+/** The words of the cards a follow-up debate took (the story's "what would change it" may not be one of them again). */
+function dugCardTexts(input: DossierInput, cards: readonly DossierDig[]): readonly string[] {
+  return Object.freeze([...new Set(cards.flatMap((dig) => {
+    if (dig.card === undefined) return [];
+    const objection = /^o:(\d+)$/u.exec(dig.card.place);
+    const fromAnswer = dig.card.place === "w" ? input.first.answer?.change
+      : objection === null ? undefined : input.first.answer?.objections?.[Number(objection[1])];
+    return [dig.card.text, ...(fromAnswer === undefined ? [] : [fromAnswer])].map((text) => text.trim()).filter((text) => text !== "");
+  }))]);
 }
 
 /** The ladder's steps in order, each a pure description (built lazily: a large tree has many sub-steps). */
@@ -761,7 +852,7 @@ function pathsInMaterial(input: DossierInput, cards: readonly DossierDig[]): num
 /** The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). */
 function storyFirstBytes(input: DossierInput, fields: readonly FramedMaterialField[]): number {
   const storyFirst = closingFields(input, [...fields, field("answer", answerJson(placeholderAnswer))]);
-  return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V2_PROMPT_CONTRACT, material: storyFirst }).packet);
+  return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V3_PROMPT_CONTRACT, material: storyFirst }).packet);
 }
 
 /** The material over the dossier's shared fields, with `asked` right after them when the writer asked. */
@@ -787,6 +878,8 @@ export type DossierBuildOptions = Readonly<{
   fromLadderAt?: number;
   /** Whether a material with an ask in it may go; absent: the byte guard alone. The first that passes is used. */
   askedFits?: (material: ReportCallMaterial) => boolean | Promise<boolean>;
+  /** Bytes a caller adds to the material after the fit (a main-answer update's `this_dig`), kept as room so the call still fits. */
+  reserveBytes?: number;
 }>;
 
 /**
@@ -804,24 +897,26 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     if (at < (options.fromLadderAt ?? 0)) continue;
     const built = fieldsAt(input, cards, refs, step);
     bodyBytes = storyFirstBytes(input, built.fields);
-    if (!pathRewriteBodyFits(bodyBytes + roomOf(built.deeperNames.length > 0))) continue;
+    if (!pathRewriteBodyFits(bodyBytes + roomOf(built.deeperNames.length > 0) + (options.reserveBytes ?? 0))) continue;
     const dossier = built.fields;
     // The question line, so a process phrase the question itself uses is not refused in a reply; and the ref-shaped words the
     // dossier's own texts use, so a story may say them (code refuses a story that names a ref of the dossier).
     const ordinaryRefWords = reportOrdinaryRefWordsOf(dossier.map((entry) => entry.content));
-    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line, ordinaryRefWords });
+    const dugCards = dugCardTexts(input, cards);
+    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line, ordinaryRefWords,
+      ...(input.question.language === null ? {} : { languageCode: input.question.language.code }), ...(dugCards.length === 0 ? {} : { dugCards }) });
     const names: ReadonlySet<string> = new Set(built.deeperNames);
     const askedAt = (asked: readonly string[], capAt: number) => {
       const given = new Set(asked);
       const made = askedJson(given, cards, refs, ASK_POINT_CAPS[capAt]!);
-      return materialOf(input, dossier, Object.freeze({ refs: new Set([...built.refs, ...made.refs]), cardRefs: built.cardRefs,
-        questionLine: input.question.line, ordinaryRefWords: new Set([...ordinaryRefWords, ...reportOrdinaryRefWordsOf([made.json])]) }), answerLength,
+      return materialOf(input, dossier, Object.freeze({ ...index, refs: new Set([...built.refs, ...made.refs]),
+        ordinaryRefWords: new Set([...ordinaryRefWords, ...reportOrdinaryRefWordsOf([made.json])]) }), answerLength,
         field("asked_paths", made.json), undefined);
     };
     const askFor = async (asked: readonly string[]): Promise<ReportCallMaterial> => {
       for (let capAt = 0; capAt < ASK_POINT_CAPS.length; capAt += 1) {
         const material = askedAt(asked, capAt);
-        const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V2_PROMPT_CONTRACT,
+        const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V3_PROMPT_CONTRACT,
           material: material.storyWriterOf(placeholderAnswer) }).packet);
         if (!pathRewriteBodyFits(bytes + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
         if (options.askedFits === undefined || await options.askedFits(material)) return material;
@@ -831,9 +926,17 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     const material = materialOf(input, dossier, index, answerLength, null, names.size === 0 ? undefined : Object.freeze({ names, askFor }));
     const cardRuns = new Map<string, string>();
     for (const dig of cards) cardRuns.set(refs.cardRef.get(lower(dig.runId))!, dig.runId);
+    const digSourcedRefs = new Map<string, ReadonlySet<string>>(cards.map((dig) => {
+      const sources = dig.ownMaterial?.sources ?? [];
+      const cited = new Set(sources.map((source) => lower(source.pointId)));
+      const pointRefs = (dig.ownMaterial?.paths ?? []).flatMap((path) => path.points).filter((point) => cited.has(lower(point.id)))
+        .flatMap((point) => { const ref = refs.pointRef.get(lower(point.id)); return ref === undefined ? [] : [ref]; });
+      const sourceRefs = sources.flatMap((source) => { const ref = refs.sourceRef.get(sourceKey(source)); return ref === undefined ? [] : [ref]; });
+      return [lower(dig.runId), new Set([...pointRefs, ...sourceRefs])] as const;
+    }));
     const fingerprint = createHash("sha256").update(JSON.stringify(dossier.map((entry) => [entry.name, entry.content])), "utf8").digest("hex");
     return Object.freeze({
-      kind: "BUILT" as const, material, cardRuns,
+      kind: "BUILT" as const, material, cardRuns, digSourcedRefs,
       sources: Object.freeze(refs.sources.slice(0, INVESTIGATION_REPORT_LIMITS.sourcesMax)
         .map(({ source }) => Object.freeze({ site: source.site, link: source.link, title: source.title, quote: source.quote, line: source.line }))),
       paths: reportPathsOf(input, cards, refs),
@@ -841,6 +944,42 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     });
   }
   return Object.freeze({ kind: "TOO_LARGE" as const, bodyBytes });
+}
+
+/**
+ * A main-answer update's material: the dossier's, with `this_dig` right before the length line in the writer's fields (the shared fields
+ * stay the same bytes): the follow-up debate this version is written for, by its card ref when the dossier holds it, marked `adds_path`
+ * when it made a new path from a card under the main question, with the point it dug (`dug`: its kind in plain words and its words).
+ * The index carries the same, so code checks "settled" and "still open" only for such a dig. An asked material is wrapped the same way.
+ */
+export type ThisDig = Readonly<{ ref: string | null; addsPath: boolean; dug: Readonly<{ kind: string; text: string }> | null }>;
+const thisDigJson = (thisDig: ThisDig): string => JSON.stringify({ ...(thisDig.ref === null ? {} : { ref: thisDig.ref }),
+  ...(thisDig.addsPath ? { adds_path: true } : {}), ...(thisDig.addsPath && thisDig.dug !== null ? { dug: thisDig.dug } : {}) });
+/** Room for the field framing around `this_dig` (its name, the fence's lines), measured generously. */
+const THIS_DIG_FRAMING_BYTES = 256;
+/**
+ * The bytes `withThisDig` adds to one packet, at most: what the fit keeps as room (`reserveBytes`) before the field is added, so a dossier
+ * near the line cannot go over it. The card ref is counted at its longest.
+ */
+export function thisDigReserveBytes(thisDig: ThisDig): number {
+  return Buffer.byteLength(thisDigJson({ ...thisDig, ref: thisDig.ref === null ? null : "G9999" }), "utf8") + THIS_DIG_FRAMING_BYTES;
+}
+/** `fields` with `this_dig` right before the first field named `before` (else last). */
+const withFieldBefore = (fields: readonly FramedMaterialField[], before: string, added: FramedMaterialField): readonly FramedMaterialField[] => {
+  const at = fields.findIndex((entry) => entry.name === before);
+  return Object.freeze([...fields.slice(0, at < 0 ? fields.length : at), added, ...fields.slice(at < 0 ? fields.length : at)]);
+};
+export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): ReportCallMaterial {
+  const added = field("this_dig", thisDigJson(thisDig));
+  const answerWriter = withFieldBefore(material.answerWriter, "answer_length", added);
+  // The update's own check reads it too, right before the candidate answer.
+  const answerCheckerOf = (candidate: ReportAnswerDraft) => withFieldBefore(material.answerCheckerOf(candidate), "candidate_answer", added);
+  const deeper = material.deeper;
+  return Object.freeze({
+    ...material, answerWriter, answerCheckerOf,
+    index: Object.freeze({ ...material.index, update: Object.freeze({ addsPath: thisDig.addsPath, dugText: thisDig.addsPath ? thisDig.dug?.text ?? null : null }) }),
+    ...(deeper === undefined ? {} : { deeper: Object.freeze({ names: deeper.names, askFor: async (names: readonly string[]) => withThisDig(await deeper.askFor(names), thisDig) }) })
+  });
 }
 
 /** The dossier's opening fields alone (what every step's first packet starts with), for the tests' byte checks. */

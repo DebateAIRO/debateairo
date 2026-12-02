@@ -96,7 +96,9 @@ const changing = (): R22Script => (contract, _request, _chat, field) => {
   return { content: JSON.stringify({ line: `This path now holds for the case written in draft number ${String(writes)}.`, summary: `The follow-up debate changed this path in draft number ${String(writes)}.`,
     what_changed: [{ text: `The follow-up debate added a reason in draft number ${String(writes)}.`, rests_on: [refs[0] ?? "P1"] }], fate: "HELD_UP",
     view: own ? { outcome: "NOT_SETTLED", scope: "PATH", reason: "The person's view was weighed against the follow-up debate." } : null,
-    dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: `A dig path line in draft number ${String(writes)}.`, fate: "HELD_UP" })) }) };
+    dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: `A dig path line in draft number ${String(writes)}.`, fate: "HELD_UP" })),
+    // A dig's own rewrite (the v4 writer) also says what it settled and left open: nothing of either here.
+    ...(contract === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) }) };
 };
 const spendOf = async (runId: string): Promise<number> => Number((await world.database.pool.query<{ total: string }>("SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend WHERE run_id=$1", [runId])).rows[0]!.total);
 const listedRef = async (question: string): Promise<string | undefined> => (await world.stranger.readPublicDebates(50, 0) as unknown as { items: { public_ref: string; question: string }[] }).items.find((item) => item.question === question)?.public_ref;
@@ -331,7 +333,8 @@ describe("R22 on the real API", () => {
       const own = (JSON.parse(field("picks") ?? "[]") as { marked: string }[]).some((pick) => pick.marked !== "AI_SUGGESTION");
       return { content: JSON.stringify({ line: path.line, summary: path.summary ?? "The path stands as it did.", what_changed: [{ text: "The follow-up debate changed nothing here.", rests_on: [refs[0] ?? "P1"] }], fate: path.fate,
         view: own ? { outcome: "NOT_SETTLED", scope: "PATH", reason: "The person's view was weighed against the follow-up debate." } : null,
-        dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: "A dig path line.", fate: "HELD_UP" })) }) };
+        dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: "A dig path line.", fate: "HELD_UP" })),
+        ...(contract === "path-rewrite.writer.v4" ? { settled: "", still_open: null } : {}) }) };
     }, panelAgrees));
     const parent = await readPage(ana, digRun);
     const path = parent.map.paths[0]!;
@@ -339,6 +342,8 @@ describe("R22 on the real API", () => {
     const child = await dig(ana, digRun, path, [ownViewPick(path.id, "A view that changes nothing.", 0)], parent.answer.question_line);
     await world.settle();
     expect((await readPage(ana, child)).answer.dig?.rewrite?.state).toBe("READY");
+    // Nothing settled, nothing open, the path's words the same: code's word is UNMOVED.
+    expect((await readPage(ana, child)).answer.dig?.rewrite).toMatchObject({ result: "UNMOVED" });
     const asked = climbs() - start;
     expect((await readPage(ana, firstRun)).answer.main_answer!.current!.version).toBe(before);
     saw("5", `an unchanged rewrite: ${String(asked)} writer call, no climb, main answer stays at version ${String(before)}`);

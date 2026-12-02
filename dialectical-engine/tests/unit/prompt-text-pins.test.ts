@@ -1151,3 +1151,46 @@ describe("R22 decision 26 — the writer who may ask, the checker of the materia
     expect(REPORT_OVERALL_SEALED_CONTRACTS[0]!.instruction.startsWith(OLD_OPENING)).toBe(true);
   });
 });
+
+/* ----------------------------------------------------------------- what a dig gives back (draft wordings, for the owner) */
+
+describe("what a dig gives back: the new words, word for word", async () => {
+  const story = await import("@debateai/story");
+  const FIRMNESS = "Say it as firmly as the dig's points support and no more; where they rest on reasoning alone, with nothing looked up, write what "
+    + "the reasoning shows, not that it is an established fact.";
+  it("the firmness sentence, the path writer v4's two paragraphs and the checker v4's line", () => {
+    expect(story.DIG_RESULT_FIRMNESS_SENTENCE).toBe(FIRMNESS);
+    expect(story.PATH_REWRITE_V4_PURPOSE_PARAGRAPH).toBe("The material also says what the dig was for: `dig_question` is the question it set out to settle, "
+      + "and `dug` names the kind of point the person dug and its words. When `path` is marked `new`, the dig made this path from that point: it is a "
+      + "new path, with no earlier text and no earlier fate, and what you write is its first text.");
+    expect(story.PATH_REWRITE_V4_RESULT_PARAGRAPH).toBe("Then say what the dig gave back. Write \"What this dig settled\": at most two plain sentences "
+      + "on what the dig settled about the question it set out to settle, only where its points agree and nothing it left disputed stands against them; "
+      + `leave it empty when it settled nothing. ${FIRMNESS} Write \"Still open\": the one narrower point the dig leaves open, and what evidence or `
+      + "argument would settle it; leave it out when nothing narrower is left open. It must be narrower than the point that was dug, and never that "
+      + "point said again in other words. When the dig settled nothing and left nothing narrower open, say so in \"What the dig changed\": that it did "
+      + "not change the answer, and why.");
+    expect(story.PATH_REWRITE_CHECKER_V4_LINE).toBe("- \"What this dig settled\" states only what the dig's points support and calls nothing settled that "
+      + "the dig left disputed, and \"Still open\" is narrower than the point that was dug and does not say that point again;");
+  });
+  it("the main-answer update's lines and its check's criterion, the story v3's paragraph and criterion", () => {
+    expect(story.ANSWER_UPDATE_MOVED_LINES).toBe("This answer is a new version, written because of one follow-up debate, which `this_dig` names. "
+      + "Besides the answer, write \"What moved\": one plain sentence saying what changed in the answer because of that follow-up debate, in terms of "
+      + "the question itself, or, when the answer did not change, that it did not and why. When `this_dig` is marked `adds_path`, that follow-up "
+      + "debate made a new path from a point under the main question (`dug` gives the kind of point and its words): also write \"What this dig "
+      + `settled\", at most two plain sentences on what it settled, empty when it settled nothing. ${FIRMNESS} And write \"Still open\", the one `
+      + "narrower point it leaves open and what evidence or argument would settle it, or none. That point must be narrower than the dug point, and "
+      + "never that point said again in other words.");
+    expect(story.ANSWER_UPDATE_CHECK_CRITERION).toBe("\"What moved\" says what changed in the answer because of the follow-up debate `this_dig` "
+      + "names, and nothing else. When `this_dig` is marked `adds_path`: \"What this dig settled\" states only what that follow-up debate's points "
+      + "support and calls nothing settled that it left disputed, and \"Still open\" is narrower than the dug point and does not say it again.");
+    expect(story.REPORT_STORY_V3_DIGS_PARAGRAPH).toBe("Some follow-up debates dug a point the first debate left under the main question: such a "
+      + "follow-up debate carries `dug_card`, and when the point it dug is what would change the answer, the first debate's answer names it in "
+      + "`would_change_dug_by`. A follow-up debate may also carry what it settled (`settled`), the narrower point it left open (`still_open`), and "
+      + "whether that rests on sources looked up or on reasoning alone (`basis`): say a result that rests on reasoning alone as what the reasoning "
+      + "shows, not as an established fact. Write \"what would change it\" from `open_now`, what is open now, and never from a point a follow-up "
+      + "debate has already dug, as that point was first written. In \"how the investigation went\", say for each follow-up debate that mattered "
+      + "what it settled and what it left open; \"what is still open\" holds what is open now.");
+    expect(story.REPORT_STORY_CHECKER_V3_CRITERION).toBe("- its \"what would change it\" speaks of what is open now, and never of a point a "
+      + "follow-up debate already dug, as that point was first written;\n");
+  });
+});

@@ -1,5 +1,5 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import type { PublicDigSource, StoryFate } from "@debateai/contract";
+import { digResultOf, isDecisiveFate, type DigResult, type DigResultBasis, type DigStillOpen, type PublicDigSource, type StoryFate } from "@debateai/contract";
 import type {
   MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
@@ -8,18 +8,19 @@ import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey, investigationReportFailureCode,
-  pathRewriteFailureCode, writeOverallAnswer, writePathRewrite, type PathRewriteWritten, type StoryRoleMaker
+  ANSWER_UPDATE_PROSE, PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey,
+  investigationReportFailureCode, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
+  type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes, type InvestigationCloseInput } from "./investigation-close.js";
-import { investigationReportGuard } from "./investigation-dossier.js";
+import { investigationReportGuard, thisDigReserveBytes, withThisDig } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
-  pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
+  dugPointOf, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
 import {
-  contentOf, lineageRecord, pathLineFrontOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig, type PathRewriteInFlight,
+  basisOf, contentOf, lineageRecord, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig, type PathRewriteInFlight,
   type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
@@ -72,55 +73,8 @@ export type PathClimbText = Readonly<{ line: string; summary: string | null; fat
 
 export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
-/** How much of a text's words must differ for a rewrite to count as a real change (a rewording of a word or two does not). */
-const PATH_TEXT_CHANGE_SHARE = 0.2;
-
-const WORD_SEGMENTER = new Intl.Segmenter("und", { granularity: "word" });
-function wordsOf(text: string): readonly string[] {
-  const words: string[] = [];
-  for (const segment of WORD_SEGMENTER.segment(text.normalize("NFKC").toLocaleLowerCase("und"))) {
-    if (segment.isWordLike === true) words.push(segment.segment);
-  }
-  return words;
-}
-/** The share of words that differ, 0 (the same words, whatever the order) to 1 (none in common). */
-function differingShare(left: readonly string[], right: readonly string[]): number {
-  if (left.length === 0 && right.length === 0) return 0;
-  const counts = new Map<string, number>();
-  for (const word of left) counts.set(word, (counts.get(word) ?? 0) + 1);
-  let common = 0;
-  for (const word of right) {
-    const held = counts.get(word) ?? 0;
-    if (held > 0) { counts.set(word, held - 1); common += 1; }
-  }
-  return 1 - (2 * common) / (left.length + right.length);
-}
-const figuresOf = (words: readonly string[]): ReadonlySet<string> => new Set(words.filter((word) => /\p{Nd}/u.test(word)));
-function textMoved(before: string, after: string): boolean {
-  const [was, now] = [wordsOf(before), wordsOf(after)];
-  const [figuresWere, figuresNow] = [figuresOf(was), figuresOf(now)];
-  if (figuresWere.size !== figuresNow.size || [...figuresWere].some((figure) => !figuresNow.has(figure))) return true;
-  return differingShare(was, now) >= PATH_TEXT_CHANGE_SHARE;
-}
-
-/**
- * "REALLY CHANGED", decided by code, the same on every run: the fate moved; or a figure in the line or the summary appeared or went; or at
- * least PATH_TEXT_CHANGE_SHARE of the line's words or the summary's differ. A path with no summary yet (a story's line, a dig's own line)
- * is compared on its line and fate. Any language: words are the host's own word breaks, a text with no spaces included.
- */
-export function pathReallyChanged(before: PathClimbText, after: Readonly<{ line: string; summary: string; fate: StoryFate }>): boolean {
-  if (before.fate !== after.fate) return true;
-  if (textMoved(before.line, after.line)) return true;
-  return before.summary !== null && textMoved(before.summary, after.summary);
-}
-
-/**
- * Whether a level's row changed its path: always when the path was not there before (`newPath`, a path a dig adds from a card under the
- * main question: its first text is the change, whatever it says), so the climb and the main answer go on; otherwise `pathReallyChanged`.
- */
-export function levelReallyChanged(before: PathClimbText & Readonly<{ newPath?: true }>, after: Readonly<{ line: string; summary: string; fate: StoryFate }>): boolean {
-  return before.newPath === true || pathReallyChanged(before, after);
-}
+export { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
+import { levelReallyChanged, newPathReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
 
 /** A level's id: the same on every run of the same climb, so a second copy takes the same turn. */
 export function pathUpdateIdOf(digRunId: string, climbStep: number, attempt = 1): string {
@@ -168,14 +122,27 @@ function rolesOf(settings: TreeUpdateSettings, attempt: DigStepAttempt): Readonl
 /** What a level is written from: the debate below, as the follow-up of the path above. */
 export type ClimbChild = Readonly<{ picks: readonly PathRewritePick[]; digPaths: readonly PathRewriteDigPath[] }>;
 
-/** What a main-answer version seals, under the root's key. */
-export type MainAnswerContent = Readonly<{ v: 1; segments: readonly string[]; position_ref: string; trigger: "PATH_REWRITE" | "CHILD_PATH" | "PATH_ADDED" }>;
+/**
+ * What a main-answer version seals, under the root's key. `moved`: what changed in the answer because of the dig it was written for (a
+ * version written by the update's own writer, answer-update v1; absent on one written before). `dig_result`: on a version written for a
+ * private dig under the main question that added a path (PATH_ADDED), what that dig gave back, since it writes no rewrite of its own:
+ * the card it dug (`place`, its place on the map), the result word code decided, what it settled and the narrower point it left open.
+ * Every reader reads these member by member, so a release that does not know them reads the version as before.
+ */
+export type MainAnswerContent = Readonly<{ v: 1; segments: readonly string[]; position_ref: string; trigger: "PATH_REWRITE" | "CHILD_PATH" | "PATH_ADDED";
+  moved?: string;
+  dig_result?: Readonly<{ place: string | null; result: DigResult; basis: DigResultBasis; settled?: string; still_open?: DigStillOpen }> }>;
 
 /**
  * V4 start step, Task 55e: a dig under the main question of a path debate, as the first debate's new first-level path. `positionRef`
  * names the path as the investigation does (the item its pick named, "more-kp07"; else `<b n>@<dig run>`); `free` is the dig's plan.
  */
-export type AddedPath = Readonly<{ rootRunId: string; positionRef: string; free: boolean }>;
+export type AddedPath = Readonly<{ rootRunId: string; positionRef: string; free: boolean;
+  /**
+   * The card under the main question the dig was started from, when its first pick names one: its place on the map ("w", "o:<n>", a
+   * left-out path's own id) and its words, which "settled" and "still open" may not say again. Absent: not read.
+   */
+  card?: Readonly<{ place: string; text: string }> }>;
 
 export type TreeUpdatePorts = Readonly<{
   tree: Pick<PostgresTreeUpdateRunnerRepository, "takeTurn" | "readTurn" | "record" | "readLine" | "readClimbNext" | "recordMainAnswer" | "readMainAnswers" | "markDigSettled">;
@@ -357,7 +324,7 @@ async function addedPathUpdate(settings: TreeUpdateSettings, digRunId: string, l
   const added = settings.ports.addedPathOf === undefined ? null : await settings.ports.addedPathOf(digRunId, null);
   if (added === null) return "NOTHING";
   const outcome = await updateMainAnswer(settings, { digRunId, rootRunId: added.rootRunId, positionRef: added.positionRef, free: added.free,
-    cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease });
+    cause: Object.freeze({ kind: "PATH_ADDED" as const, id: digRunId }), lease, ...(added.card === undefined ? {} : { card: added.card }) });
   // What runs beside the update is bought for this dig too; the mark below waits for it.
   await alongside?.then(() => undefined, () => undefined);
   // 0153: nothing more will be bought for this dig's answer update.
@@ -618,7 +585,12 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       log("PATH_CLIMB_INPUT_EMPTY", { runId, step: level.step });
       return failed("PATH_REWRITE_INPUT_EMPTY");
     }
-    const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths: child.digPaths }, settings.tokenCount, log);
+    // A public dig's own rewrite (step 0, no cause) is the dig's: the v4 writer, told the dig's own question and the point it was started
+    // from, says what it settled and left open. A climb's level above is no dig: v3, its material as before.
+    const own = level.cause === null;
+    const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths: child.digPaths,
+      ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: level.positionRef, parent, picks: child.picks }),
+        ...(level.dig.digQuestion === undefined ? {} : { digQuestion: level.dig.digQuestion }) } : {}) }, settings.tokenCount, log);
     if (built.kind === "TOO_LARGE") {
       log("PATH_CLIMB_MATERIAL_TOO_LARGE", { runId, step: level.step, bodyBytes: built.bodyBytes });
       return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
@@ -637,9 +609,10 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const written = await writePathRewrite({
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), family: "PATH_CLIMB",
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
+      ...(own ? { version: "v4" as const } : {}),
       writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
       material: built.material, send, guard: pathRewriteGuard,
-      writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_PROSE),
+      writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
     });
@@ -649,11 +622,13 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       return failed(pathRewriteFailureCode(outcome.failureCode), written);
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
-    const body = outcome.body;
+    // A v4 part the checker's reservation names was passed by no checker: it is left out.
+    const body = own ? servedPathRewriteBody(outcome) : outcome.body;
     // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
     // them the sources they cite, so each code in their words names a listed page.
     const content: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
-      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs),
+      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
+        basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, child.digPaths)) }),
         public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
     const sealed = await ports.sealUpdate(runId, updateId, content);
@@ -717,7 +692,13 @@ function inRootLine<T>(rootRunId: string, work: () => Promise<T>): Promise<T> {
 
 type AnswerUpdate = Readonly<{
   digRunId: string; rootRunId: string; positionRef: string; free: boolean; cause: Readonly<{ kind: MainAnswerTriggerKind; id: string }>; lease: StepLease;
+  /** PATH_ADDED: the card the dig was started from, when read. */
+  card?: AddedPath["card"];
 }>;
+
+/** The kinds of card under the main question, in the plain words the update's writer reads. */
+const cardKindOf = (place: string): string => place === "w" ? "what would change the answer"
+  : place.startsWith("o:") ? "an objection still standing against the answer" : "a path left out before the debate started";
 /** The page's name for what made a version: 0138's PATH_UPDATE (a climb's level) is CHILD_PATH; the other two keep theirs. */
 const contentTriggerOf = (kind: MainAnswerTriggerKind): MainAnswerContent["trigger"] => kind === "PATH_UPDATE" ? "CHILD_PATH" : kind;
 
@@ -787,7 +768,12 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
     const read = await ports.answerInputOf(root, earlier);
     if (read === null) return await failed("MAIN_ANSWER_INPUT_UNREAD", 0, []);
-    const dossier = await fitDossierToTokenLine(read.input, settings.tokenCount, log);
+    // The update's own writer is told which dig this version is for: its card ref, and for a dig under the main question that added a path
+    // (PATH_ADDED, no rewrite of its own) the card it dug. Counted before the fit, so the material stays under the line with it.
+    const addsPath = update.cause.kind === "PATH_ADDED";
+    const card = update.card ?? null;
+    const dug = card === null ? null : { kind: cardKindOf(card.place), text: card.text };
+    const dossier = await fitDossierToTokenLine(read.input, settings.tokenCount, log, thisDigReserveBytes({ ref: "G1", addsPath, dug }));
     if (dossier.kind === "TOO_LARGE") {
       log("MAIN_ANSWER_DOSSIER_TOO_LARGE", { runId, bodyBytes: dossier.bodyBytes });
       return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
@@ -802,15 +788,17 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return update.lease(() => gateway.call(request));
     };
     const language = read.input.question.language;
+    const ref = [...dossier.cardRuns].find(([, digRun]) => digRun.toLowerCase() === runId.toLowerCase())?.[0] ?? null;
+    const material = withThisDig(dossier.material, { ref, addsPath, dug });
     const written = await writeOverallAnswer({
-      runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), callSiteOf: answerUpdateCallSiteKey,
+      runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), callSiteOf: answerUpdateCallSiteKey, update: true,
       maxRounds: update.free ? INVESTIGATION_REPORT_POLICY.freeMaxRounds : INVESTIGATION_REPORT_POLICY.maxRounds,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
       writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
-      material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
-      answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_ANSWER_PROSE),
+      material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
+      answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
       log: (event, detail) => log(event, { runId, ...detail })
     });
@@ -821,9 +809,26 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return await failed(mainFailureCode(outcome.failureCode), written.rounds.length, refs);
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
+    // A part the check's reservation names was passed by no checker: it is left out.
+    const body = servedAnswerUpdate(outcome.body as AnswerUpdateDraft, outcome.reservation);
+    const stillOpen = addsPath ? body.still_open ?? null : null;
+    const settled = addsPath && (body.settled ?? "").trim() !== "" ? body.settled.trim() : null;
+    // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
+    const addedPath = read.input.first.paths.find((path) => path.ref === update.positionRef);
+    const addedText = addedPath === undefined ? null : addedPath.current ?? { line: addedPath.storyLine, summary: null, fate: addedPath.storyFate };
+    const reallyChanged = card !== null && addedText !== null && newPathReallyChanged(card.text, addedText);
+    const decided = addedText !== null && isDecisiveFate(addedText.fate);
+    // What the result rests on: a point of the dig's own that was looked up, among what the answer rests on.
+    const sourced = dossier.digSourcedRefs.get(runId.toLowerCase()) ?? new Set<string>();
+    const basis = outcome.body.segments.some((segment) => segment.rests_on.some((name) => sourced.has(name))) ? "SOURCES" as const : "REASONING" as const;
     const sealed = await ports.sealMainAnswer(root, updateId, Object.freeze({ v: 1 as const,
       segments: Object.freeze(outcome.body.segments.map((segment) => segment.text)), position_ref: update.positionRef,
-      trigger: contentTriggerOf(update.cause.kind) }));
+      trigger: contentTriggerOf(update.cause.kind),
+      ...((body.moved ?? "").trim() === "" ? {} : { moved: body.moved.trim() }),
+      // The path a card dig added is new: nothing to compare its text with, so its word rests on what it settled and left open.
+      ...(!addsPath ? {} : { dig_result: Object.freeze({ place: card?.place ?? null,
+        result: digResultOf({ settled, stillOpen, reallyChanged, newPathDecided: decided }), basis,
+        ...(settled === null ? {} : { settled }), ...(stillOpen === null ? {} : { still_open: Object.freeze({ ...stillOpen }) }) }) }) }));
     return Object.freeze({ ...base, outcome: outcome.outcome, failureCode: null,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),

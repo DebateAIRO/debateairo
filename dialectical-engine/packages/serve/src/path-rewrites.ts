@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import {
-  AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
+  AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DigResultFields, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
   StoryBodySchema, WEB_CONTRACT_LIMITS, trustOfPoint, type AnswerDig, type AnswerMainAnswer, type AnswerPathRewrites, type DigSuggestion, type MainAnswerVersion,
-  type PathRewrite, type PathRewrites, type RewritePointTrust, type TrustRulePoint
+  openNowOf, type DugCard, type OpenNow, type PathRewrite, type PathRewrites, type RewritePointTrust, type TrustRulePoint
 } from "@debateai/contract";
 import type { DigPickAuthor, DigPickKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry } from "@debateai/db";
 
@@ -55,7 +55,28 @@ export type StoredPathRewriteText = Readonly<{
   dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: string }>[];
   /** W4-8: the points the rewrite rests on, by id; a text sealed before W4-8 has none (read as none). */
   rests_on: readonly string[];
+  /** What the dig gave back (a v4 rewrite): only the members that read as the contract's; none on a text sealed before them. */
+  result?: StoredDigResult;
 }>;
+
+/** A sealed text's dig result, as the contract reads it: its word, what it settled, the narrower point it left open. */
+export type StoredDigResult = Readonly<{ result?: string; basis?: string; settled?: string; still_open?: Readonly<{ text: string; would_settle: string }> }>;
+
+/**
+ * What a sealed rewrite or a main-answer version says the dig gave back (./dig-result.ts in the contract): each member kept only when it
+ * reads as the contract's, so a stray value costs that member, never the rewrite. Empty on a text sealed before them.
+ */
+export function digResultOf(value: unknown): StoredDigResult {
+  if (!isRecord(value)) return {};
+  const result = DigResultFields.result.safeParse(value.result);
+  const basis = DigResultFields.basis.safeParse(value.basis);
+  const settled = DigResultFields.settled.safeParse(value.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
+  return Object.freeze({ ...(result.success && result.data !== undefined ? { result: result.data } : {}),
+    ...(result.success && result.data !== undefined && basis.success && basis.data !== undefined ? { basis: basis.data } : {}),
+    ...(settled.success && settled.data !== undefined ? { settled: settled.data } : {}),
+    ...(stillOpen.success && stillOpen.data !== undefined ? { still_open: stillOpen.data } : {}) });
+}
 
 /* ----------------------------------------------------------------- the input */
 
@@ -127,7 +148,7 @@ function storedText(value: unknown): StoredPathRewriteText | null {
     ? [{ position_ref: path.position_ref, line: path.line, fate: path.fate }] : [null]);
   if (digPaths.some((path) => path === null)) return null;
   return { text: { line, summary, fate }, what_changed: value.what_changed, view_reason: value.view_reason,
-    dig_paths: digPaths as StoredPathRewriteText["dig_paths"], rests_on: restsOn };
+    dig_paths: digPaths as StoredPathRewriteText["dig_paths"], rests_on: restsOn, result: digResultOf(value) };
 }
 
 /**
@@ -390,7 +411,9 @@ function rewriteOf(turn: RewriteTurn, level: number | null, base: BaseText | und
       what_changed: [...stored.what_changed], fate_before: entry.fate_before, view,
       dig_paths: stored.dig_paths.map((path) => ({ position_ref: path.position_ref, line: path.line, fate: path.fate })),
       rests_on: [...new Set(stored.rests_on)],
-      ...(trust === null ? {} : { trust })
+      ...(trust === null ? {} : { trust }),
+      // What the dig gave back, on a dig's own rewrite stored with it; a row a change climbed up from below has none of its own.
+      ...(turn.climbed === undefined ? stored.result ?? {} : {})
     };
   }
   const parsed = PathRewriteSchema.safeParse(shaped);
@@ -462,12 +485,18 @@ export type MainAnswerRow = Readonly<{ row: MainAnswerUpdateRead; opened: unknow
 
 function mainAnswerVersionOf({ row, opened }: MainAnswerRow): MainAnswerVersion | null {
   if (!isFinishedState(row.outcome) || !isRecord(opened) || !Array.isArray(opened.segments)) return null;
-  const parsed = MainAnswerVersionSchema.safeParse({
+  const base = {
     version: row.answer_seq, updated_at: isoOf(row.recorded_at), trigger: opened.trigger, position_ref: opened.position_ref,
     segments: opened.segments.map((text: unknown) => ({ text })),
     ...(row.outcome === "READY_WITH_RESERVATION" ? { with_reservation: true } : {})
-  });
-  return parsed.success ? parsed.data : null;
+  };
+  // What moved and, for a dig that added a path, what it gave back: read when they read as the contract's, else the version without them.
+  const digResult = isRecord(opened.dig_result) ? { ...digResultOf(opened.dig_result), place: opened.dig_result.place ?? null } : undefined;
+  const parsed = MainAnswerVersionSchema.safeParse({ ...base, ...(typeof opened.moved === "string" ? { moved: opened.moved } : {}),
+    ...(digResult === undefined ? {} : { dig_result: digResult }) });
+  if (parsed.success) return parsed.data;
+  const plain = MainAnswerVersionSchema.safeParse(base);
+  return plain.success ? plain.data : null;
 }
 
 /**
@@ -559,4 +588,50 @@ export function serveDig(input: Readonly<{
     rewrite: input.rewrite
   });
   return parsed.success ? parsed.data : null;
+}
+
+/* ----------------------------------------------------------------- what would change the answer now */
+
+/**
+ * A person's own debate's `open_now` and `dug_cards`, from what its answer already serves: each path's newest rewrite that carries a
+ * dig's result (its narrower open point, under that path), each main-answer version written for a dig under the main question that
+ * added a path (the card it took, and its narrower open point, under the path it made), and the cards under the main question (the
+ * objections, "o:<n>" in the answer's order, and what would change the answer, "w") that no dig took. Nothing when no dig has given
+ * back a result yet: the answer then reads as before, and the first answer's "what would change it" stands. Pure.
+ */
+export function debateOpenNowOf(input: Readonly<{
+  pathRewrites: AnswerPathRewrites | undefined;
+  mainAnswer: AnswerMainAnswer | undefined;
+  /** What would change the answer as the map shows it (the story's line, else the reversal point), node ids cut; null: none. */
+  change: string | null;
+  objections: readonly string[];
+}>): Readonly<{ open_now?: OpenNow; dug_cards?: DugCard[] }> {
+  // Every result on each path, from a dig's own rewrite of it or from the main-answer version a card dig under the main question wrote
+  // for the path it added: the NEWEST decides what is open there (a newer dig that left nothing open closes an older point). A rewrite or
+  // version stored without a result decides nothing, so an older point stays until a newer result says otherwise.
+  type Result = Readonly<{ at: number; still_open: Readonly<{ text: string; would_settle: string }> | null }>;
+  const newest = new Map<string, Result>();
+  const note = (under: string, at: number, open: Result["still_open"]) => {
+    const known = newest.get(under);
+    if (known === undefined || at >= known.at) newest.set(under, { at, still_open: open });
+  };
+  for (const path of input.pathRewrites?.paths ?? []) {
+    for (const rewrite of path.history) {
+      if (!("result" in rewrite) || rewrite.result === undefined) continue;
+      note(path.position_ref, Date.parse(rewrite.rewritten_at), rewrite.still_open ?? null);
+    }
+  }
+  const dug = new Map<string, DugCard>();
+  for (const version of input.mainAnswer?.history ?? []) {
+    const result = version.dig_result;
+    if (result === undefined) continue;
+    if (result.place !== null) dug.set(result.place, { place: result.place, result: result.result });
+    note(version.position_ref, Date.parse(version.updated_at), result.still_open ?? null);
+  }
+  if (newest.size === 0) return {};
+  const stillOpen = [...newest].flatMap(([under, result]) => result.still_open === null ? [] : [{ under, still_open: result.still_open }]);
+  const cards = [...input.objections.map((text, index) => ({ place: `o:${String(index)}`, text })),
+    ...(input.change === null ? [] : [{ place: "w", text: input.change }])];
+  return Object.freeze({ open_now: openNowOf({ stillOpen, cards, dugPlaces: new Set(dug.keys()) }),
+    ...(dug.size === 0 ? {} : { dug_cards: [...dug.values()] }) });
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  DIG_MODEL_LIMITS, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, WEB_CONTRACT_LIMITS, type MakerLineage,
-  type StoryFate
+  DIG_MODEL_LIMITS, DIG_RESULT_LIMITS, DigStillOpenSchema, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, WEB_CONTRACT_LIMITS,
+  type DigStillOpen, type MakerLineage, type StoryFate
 } from "@debateai/contract";
 import {
   TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TypedDomainError, backupCheckerCallSiteKey, processTalkIssues, readWithBackupCheckerKey
@@ -35,6 +35,7 @@ import {
   type StoryCheckerBackups,
   type StoryFirstWrite
 } from "./backup.js";
+import { restatesTheDugPoint, sentencesOf } from "./dig-result-text.js";
 import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -225,6 +226,100 @@ export const PATH_REWRITE_V3_SEALED_CONTRACTS: readonly PromptContract[] = Objec
   PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- version 4: what the dig gave back */
+
+/**
+ * A dig's own rewrite says what the dig gave back, not only what it changed: what it settled, and the narrower point it left open with
+ * what would settle it. The writer is told what the dig was for (its own question, the kind of point dug and its words) and, for a path
+ * a dig made from a card under the main question, that the path is new and had no earlier fate. Every other word is v3's. A climb's
+ * rewrite of a path above stays on v3: it is no dig. DRAFT WORDING, the owner's to approve; v3 stays sealed.
+ */
+// DRAFT WORDING — for the owner's review: how firmly "What this dig settled" may be said, in the dig's writer and the update's.
+export const DIG_RESULT_FIRMNESS_SENTENCE = "Say it as firmly as the dig's points support and no more; where they rest on reasoning alone, "
+  + "with nothing looked up, write what the reasoning shows, not that it is an established fact.";
+// DRAFT WORDING — for the owner's review.
+export const PATH_REWRITE_V4_PURPOSE_PARAGRAPH = "The material also says what the dig was for: `dig_question` is the question it set out to "
+  + "settle, and `dug` names the kind of point the person dug and its words. When `path` is marked `new`, the dig made this path from "
+  + "that point: it is a new path, with no earlier text and no earlier fate, and what you write is its first text.";
+// DRAFT WORDING — for the owner's review.
+export const PATH_REWRITE_V4_RESULT_PARAGRAPH = "Then say what the dig gave back. Write \"What this dig settled\": at most two plain sentences "
+  + "on what the dig settled about the question it set out to settle, only where its points agree and nothing it left disputed stands "
+  + "against them; leave it empty when it settled nothing. " + DIG_RESULT_FIRMNESS_SENTENCE + " Write \"Still open\": the one narrower point "
+  + "the dig leaves open, and what "
+  + "evidence or argument would settle it; leave it out when nothing narrower is left open. It must be narrower than the point that was "
+  + "dug, and never that point said again in other words. When the dig settled nothing and left nothing narrower open, say so in "
+  + "\"What the dig changed\": that it did not change the answer, and why.";
+const PATH_REWRITE_V3_FATE_PARAGRAPH_START = "Say what became of the path:";
+
+function withV4Words(v3: string): string {
+  const paragraphs = v3.split("\n\n");
+  const fateAt = paragraphs.findIndex((paragraph) => paragraph.startsWith(PATH_REWRITE_V3_FATE_PARAGRAPH_START));
+  if (paragraphs.length < 2 || fateAt < 0) {
+    throw new TypedDomainError("PATH_REWRITE_V3_WORDS_MOVED", "the v3 writer no longer holds the paragraphs version 4 adds to");
+  }
+  return [paragraphs[0]!, PATH_REWRITE_V4_PURPOSE_PARAGRAPH, ...paragraphs.slice(1, fateAt + 1), PATH_REWRITE_V4_RESULT_PARAGRAPH,
+    ...paragraphs.slice(fateAt + 1)].join("\n\n");
+}
+export const PATH_REWRITE_WRITER_V4_INSTRUCTION = withV4Words(PATH_REWRITE_WRITER_V3_INSTRUCTION);
+
+/** The writer's v4 answer form: v3's, with what the dig settled and what it left open, and no "set aside" for a new path. */
+export const PATH_REWRITE_WRITER_V4_ANSWER_FORM = [
+  STRICT,
+  "{",
+  "  \"line\": non-empty string,",
+  "  \"summary\": non-empty string,",
+  "  \"what_changed\": [{ \"text\": non-empty string, \"rests_on\": [a point ref given in path or dig_paths, ...] }, ...],",
+  `  "fate": ${union(FATES)},`,
+  `  "view": { "outcome": ${union(POINT_OF_VIEW_OUTCOMES)}, "scope": ${union(POINT_OF_VIEW_SCOPES)}, "reason": non-empty `
+    + "string } | null,",
+  `  "dig_paths": [{ "position_ref": a ref given in dig_paths, "line": non-empty string, "fate": ${union(FATES)} }, ...],`,
+  "  \"settled\": string,",
+  "  \"still_open\": { \"text\": non-empty string, \"would_settle\": non-empty string } | null",
+  "}",
+  "line is the path's new one-line text and summary its new short text. what_changed has 1 to "
+    + `${String(DIG_MODEL_LIMITS.whatChangedSentencesMax)} entries, each one plain sentence; rests_on names every point it `
+    + "rests on, by its ref. fate is what became of the path; when path is marked new, fate is HELD_UP, PARTLY_HELD or FELL, never "
+    + "SET_ASIDE. view is an object exactly when a pick in picks is marked "
+    + "PERSON_EDITED (the person's wording) or PERSON_OWN_VIEW (the person's own view), and null otherwise; its reason is "
+    + "one plain sentence. dig_paths has exactly one entry for each path given in dig_paths, in that order. settled is \"What this "
+    + `dig settled\", at most ${String(DIG_RESULT_LIMITS.settledSentencesMax)} sentences, or "" when the dig settled nothing. still_open `
+    + "is \"Still open\": text is the narrower point left open and would_settle what evidence or argument would settle it; null when "
+    + "nothing narrower is left open. When a later "
+    + "block carries revision_problems right after your own earlier rewrite, correct what those problems name, keep the "
+    + "rest as it is, and return the whole corrected rewrite in this form."
+].join("\n");
+
+// DRAFT WORDING — for the owner's review: v3's checker with one more line before the last.
+export const PATH_REWRITE_CHECKER_V4_LINE = "- \"What this dig settled\" states only what the dig's points support and calls nothing settled that "
+  + "the dig left disputed, and \"Still open\" is narrower than the point that was dug and does not say that point again;";
+export const PATH_REWRITE_CHECKER_V4_INSTRUCTION = PATH_REWRITE_CHECKER_V3_INSTRUCTION.replace(PATH_REWRITE_V2_CHECKER_LAST_LINE,
+  `${PATH_REWRITE_CHECKER_V4_LINE}\n${PATH_REWRITE_V2_CHECKER_LAST_LINE}`);
+/** The parts a v4 checker may name: v3's, and the two v4 adds. */
+export const PATH_REWRITE_V4_PARTS = Object.freeze([...PATH_REWRITE_PARTS, "settled", "still_open"] as const);
+export const PATH_REWRITE_CHECKER_V4_ANSWER_FORM = [
+  STRICT,
+  "{",
+  "  \"satisfied\": true | false,",
+  "  \"problem\": non-empty string | null,",
+  `  "part": ${union(PATH_REWRITE_V4_PARTS)} | null`,
+  "}",
+  "When satisfied is true, problem and part are null. When it is false, problem names the one problem in one or two plain "
+    + "sentences and part is the part of the rewrite it is in."
+].join("\n");
+export const PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.writer.v4", instruction: PATH_REWRITE_WRITER_V4_INSTRUCTION, answerForm: PATH_REWRITE_WRITER_V4_ANSWER_FORM
+});
+export const PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: "path-rewrite.checker.v4", instruction: PATH_REWRITE_CHECKER_V4_INSTRUCTION, answerForm: PATH_REWRITE_CHECKER_V4_ANSWER_FORM
+});
+/** The two a dig's own rewrite sends, in the order engineSealedContracts() appends them; v3's stay sealed, and a climb asks them. */
+export const PATH_REWRITE_V4_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT
+]);
+
+/** Which pair a rewrite asks: v4 for a dig's own rewrite, v3 for a climb's rewrite of a path above. */
+export type PathRewriteVersion = "v3" | "v4";
+
 /* ----------------------------------------------------------------- the call sites */
 
 export type PathRewriteSite = "WRITER" | "CHECKER";
@@ -324,19 +419,40 @@ export const PathRewriteReplySchema = z.object({
     fate: StoryFateSchema
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax)
 }).strict();
-/** A rewrite as the writer wrote it and code kept it (refs still short: the runner maps them back). */
-export type PathRewriteDraft = z.infer<typeof PathRewriteReplySchema>;
+/** Version 4's reply: v3's, with what the dig settled ("" when nothing) and the narrower point it left open (null when none). */
+/**
+ * Version 4's reply: v3's, with what the dig settled and the narrower point it left open. Both are best-effort: read loosely here (absent,
+ * empty, too long or ill-formed reads as given), and code keeps each only when it passes its own checks (`v4KeptParts`); a part that fails
+ * is left out of what is stored, never a reason to ask the writer again or to fail the rewrite.
+ */
+export const PathRewriteReplyV4Schema = PathRewriteReplySchema.extend({
+  settled: z.string().optional(),
+  still_open: z.object({ text: z.string(), would_settle: z.string() }).strict().nullable().optional()
+}).strict();
+/**
+ * A rewrite as the writer wrote it and code kept it (refs still short: the runner maps them back). `settled` and `still_open` are
+ * there exactly on a v4 reply.
+ */
+export type PathRewriteDraft = z.infer<typeof PathRewriteReplySchema> & Partial<Pick<z.infer<typeof PathRewriteReplyV4Schema>, "settled" | "still_open">>;
 
+const checkerVerdictRule = (verdict: Readonly<{ satisfied: boolean; problem: string | null; part: string | null }>,
+  context: z.core.$RefinementCtx): void => {
+  if (verdict.satisfied !== (verdict.problem === null) || verdict.satisfied !== (verdict.part === null)) {
+    context.addIssue({ code: "custom", message: "a satisfied verdict names no problem; an unsatisfied one names it and its part" });
+  }
+};
 export const PathRewriteCheckerReplySchema = z.object({
   satisfied: z.boolean(),
   problem: text.max(4000).nullable(),
   part: z.enum(PATH_REWRITE_PARTS).nullable()
-}).strict().superRefine((verdict, context) => {
-  if (verdict.satisfied !== (verdict.problem === null) || verdict.satisfied !== (verdict.part === null)) {
-    context.addIssue({ code: "custom", message: "a satisfied verdict names no problem; an unsatisfied one names it and its part" });
-  }
-});
+}).strict().superRefine(checkerVerdictRule);
 export type PathRewriteCheckerReply = z.infer<typeof PathRewriteCheckerReplySchema>;
+/** Version 4's checker may also name the two parts v4 adds. */
+export const PathRewriteCheckerReplyV4Schema = z.object({
+  satisfied: z.boolean(),
+  problem: text.max(4000).nullable(),
+  part: z.enum(PATH_REWRITE_V4_PARTS).nullable()
+}).strict().superRefine(checkerVerdictRule);
 
 /** What code checks a reply against: the refs the material gives, the dig's paths in order, and the person's own words. */
 export type PathRewriteIndex = Readonly<{
@@ -348,6 +464,14 @@ export type PathRewriteIndex = Readonly<{
   ordinaryRefWords?: ReadonlySet<string>;
   /** The question as asked: a process phrase it uses itself is not refused (packages/kernel process-talk.ts). */
   questionLine?: string;
+  /** The debate's language (ISO 639-1), for counting sentences by its own rules; absent: the host's. */
+  languageCode?: string;
+  /** "v4": a dig's own rewrite, whose reply also says what the dig settled and left open. Absent: v3's reply. */
+  version?: PathRewriteVersion;
+  /** v4: the words of the point the dig was started from, which neither "settled" nor "still open" may say again. */
+  dugText?: string;
+  /** v4: the path is new (made by this dig from a card under the main question), so it is never "set aside". */
+  newPath?: boolean;
 }>;
 
 export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
@@ -356,7 +480,9 @@ export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
   digPaths: "PATH_REWRITE_DIG_PATHS_INVALID",
   refInProse: "PATH_REWRITE_REF_IN_PROSE",
   /** A text that tells the reader how the answer was made. */
-  processTalk: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE
+  processTalk: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
+  /** v4: a path the dig made from a card is called "set aside": the dig weighed it, so it is not. */
+  newPathSetAside: "PATH_REWRITE_NEW_PATH_SET_ASIDE"
 } as const);
 
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
@@ -378,7 +504,10 @@ function refsInProse(reply: PathRewriteDraft, index: PathRewriteIndex): readonly
     ...(named(reply.summary) ? [["summary"]] : []),
     ...reply.what_changed.flatMap((sentence, at) => (named(sentence.text) ? [["what_changed", at, "text"]] : [])),
     ...(reply.view !== null && named(reply.view.reason) ? [["view", "reason"]] : []),
-    ...reply.dig_paths.flatMap((path, at) => (named(path.line) ? [["dig_paths", at, "line"]] : []))
+    ...reply.dig_paths.flatMap((path, at) => (named(path.line) ? [["dig_paths", at, "line"]] : [])),
+    ...(reply.settled !== undefined && named(reply.settled) ? [["settled"]] : []),
+    ...(reply.still_open !== undefined && reply.still_open !== null && named(reply.still_open.text) ? [["still_open", "text"]] : []),
+    ...(reply.still_open !== undefined && reply.still_open !== null && named(reply.still_open.would_settle) ? [["still_open", "would_settle"]] : [])
   ];
 }
 
@@ -387,6 +516,37 @@ export function ordinaryRefWordsOf(contents: readonly string[]): ReadonlySet<str
   const own = /"(?:ref|on|point)":"[PD]\d+"/gu;
   return new Set(contents.flatMap((content) => content.replace(own, "").match(REF_WORD) ?? []));
 }
+
+/** v4's one hard rule: a path the dig made from a card is never "set aside" (the dig weighed it). */
+function v4Issues(reply: PathRewriteDraft, index: PathRewriteIndex): readonly Issue[] {
+  return index.newPath === true && reply.fate === "SET_ASIDE" ? [issueAt(PATH_REWRITE_REPLY_ISSUES.newPathSetAside, ["fate"])] : [];
+}
+
+/**
+ * The v4 parts code keeps, each on its own: "settled" when it is at most DIG_RESULT_LIMITS.settledSentencesMax sentences (in the
+ * debate's language) within its size, names no ref and is no near-copy of the dug point; "still open" when both its texts are within
+ * their sizes, name no ref, and its point is no near-copy of the dug point. What fails is left out ("" and null), never asked again.
+ */
+export function v4KeptParts(reply: PathRewriteDraft, index: PathRewriteIndex): Readonly<{ settled: string; still_open: DigStillOpen | null }> {
+  const names = new Set([...index.pointRefs, ...index.digPathRefs]);
+  const named = (prose: string) => (prose.match(REF_WORD) ?? []).some((word) => names.has(word) && !index.ordinaryRefWords?.has(word));
+  const dug = index.dugText ?? "";
+  const settledText = (reply.settled ?? "").trim();
+  const settled = settledText !== "" && Array.from(settledText).length <= DIG_RESULT_LIMITS.settledMaxChars
+    && sentencesOf(settledText, index.languageCode).length <= DIG_RESULT_LIMITS.settledSentencesMax && !named(settledText)
+    && !(dug !== "" && restatesTheDugPoint(settledText, dug)) ? settledText : "";
+  const open = reply.still_open === undefined || reply.still_open === null ? null
+    : DigStillOpenSchema.safeParse({ text: reply.still_open.text.trim(), would_settle: reply.still_open.would_settle.trim() });
+  const stillOpen = open === null || !open.success || named(open.data.text) || named(open.data.would_settle)
+    || (dug !== "" && restatesTheDugPoint(open.data.text, dug)) ? null : open.data;
+  return Object.freeze({ settled, still_open: stillOpen });
+}
+
+/** A v4 reply with only the parts code keeps; the process-talk and language checks run on it, and a part that fails them is dropped too. */
+function withKeptParts(reply: PathRewriteDraft, index: PathRewriteIndex): PathRewriteDraft {
+  return index.version === "v4" ? Object.freeze({ ...reply, ...v4KeptParts(reply, index) }) : reply;
+}
+const withoutParts = (reply: PathRewriteDraft): PathRewriteDraft => Object.freeze({ ...reply, settled: "", still_open: null });
 
 /** Code's checks of an accepted form (the reasons a reply is refused and asked again). */
 export function pathRewriteReplyIssues(reply: PathRewriteDraft, index: PathRewriteIndex): readonly Issue[] {
@@ -397,14 +557,35 @@ export function pathRewriteReplyIssues(reply: PathRewriteDraft, index: PathRewri
   if (given.length !== index.digPathRefs.length || given.some((name, at) => name !== index.digPathRefs[at])) {
     issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.digPaths, ["dig_paths"]));
   }
-  for (const path of refsInProse(reply, index)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.refInProse, path));
-  // Last, and only when nothing above is wrong: a reply asked again names one kind of slip, so its follow-up says what it is.
-  if (issues.length === 0) issues.push(...processTalkIssues(reply, PATH_REWRITE_PROSE, index.questionLine));
+  // The v4 parts are best-effort (`v4KeptParts`): only v3's prose is held to the ref rule here.
+  for (const path of refsInProse(withoutParts(reply), index)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.refInProse, path));
+  if (index.version === "v4") issues.push(...v4Issues(reply, index));
+  // Last, and only when nothing above is wrong: a reply asked again names one kind of slip, so its follow-up says what it is. A v4 part
+  // that talks about how the answer was made is dropped, not refused.
+  if (issues.length === 0) {
+    const kept = withKeptParts(reply, index);
+    const talk = processTalkIssues(kept, index.version === "v4" ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE, index.questionLine);
+    if (talk.length > 0 && (index.version !== "v4" || processTalkIssues(withoutParts(kept), PATH_REWRITE_PROSE, index.questionLine).length > 0)) issues.push(...talk);
+  }
   return Object.freeze(issues);
+}
+
+/**
+ * The reply as code keeps it, after the checks above passed: the v4 parts that pass their own checks, and none of them when they alone
+ * break process talk or the language (the reply without them is then what is kept).
+ */
+export function keptPathRewriteDraft(reply: PathRewriteDraft, index: PathRewriteIndex, inQuestionLanguage?: PathRewriteLanguageCheck): PathRewriteDraft {
+  if (index.version !== "v4") return reply;
+  const kept = withKeptParts(reply, index);
+  const partsTalk = processTalkIssues(kept, PATH_REWRITE_V4_PROSE, index.questionLine).length > 0;
+  const partsLanguage = inQuestionLanguage !== undefined && inQuestionLanguage(kept).length > 0;
+  return partsTalk || partsLanguage ? withoutParts(kept) : kept;
 }
 
 /** The prose a reader meets, checked against the question's language after every other check. */
 export const PATH_REWRITE_PROSE = Object.freeze(["line", "summary", "what_changed.*.text", "view.reason", "dig_paths.*.line"] as const);
+/** v4's: v3's, what the dig settled and what it left open. */
+export const PATH_REWRITE_V4_PROSE = Object.freeze([...PATH_REWRITE_PROSE, "settled", "still_open.text", "still_open.would_settle"] as const);
 export const PATH_REWRITE_CHECKER_PROSE = Object.freeze(["problem"] as const);
 export type PathRewriteLanguageCheck = (value: unknown) => readonly unknown[];
 
@@ -412,7 +593,7 @@ type Decided<T> = Readonly<{ classification: ContentClassification; value: T | n
 
 function decideRewrite(content: string, index: PathRewriteIndex, reply: ModelReplyFacts | undefined,
   inQuestionLanguage: PathRewriteLanguageCheck | undefined): Decided<PathRewriteDraft> {
-  const read = (value: unknown) => PathRewriteReplySchema.safeParse(value);
+  const read = (value: unknown) => (index.version === "v4" ? PathRewriteReplyV4Schema : PathRewriteReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const candidate = read(value);
     return candidate.success && pathRewriteReplyIssues(candidate.data, index).length === 0;
@@ -421,9 +602,10 @@ function decideRewrite(content: string, index: PathRewriteIndex, reply: ModelRep
   const parsed = read(decoded.value);
   if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null };
   const contentIssues = pathRewriteReplyIssues(parsed.data, index);
-  const issues = contentIssues.length === 0 ? inQuestionLanguage?.(parsed.data) ?? [] : contentIssues;
+  // The language is checked on the reply without the v4 parts; a part in another language is dropped below, never refused.
+  const issues = contentIssues.length === 0 ? inQuestionLanguage?.(index.version === "v4" ? withoutParts(parsed.data) : parsed.data) ?? [] : contentIssues;
   if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null };
-  const kept: PathRewriteDraft = Object.freeze({ ...parsed.data, what_changed: [...keptSentences(parsed.data, index)] });
+  const kept: PathRewriteDraft = Object.freeze({ ...keptPathRewriteDraft(parsed.data, index, inQuestionLanguage), what_changed: [...keptSentences(parsed.data, index)] });
   return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: kept };
 }
 
@@ -434,15 +616,15 @@ export function classifyPathRewriteContent(content: string, index: PathRewriteIn
 }
 
 /** The accepted rewrite, decoded as the classifier decoded it, with the sentences code dropped already gone. */
-export function parsePathRewriteDraft(content: string, index: PathRewriteIndex, reply?: ModelReplyFacts): PathRewriteDraft {
-  const decided = decideRewrite(content, index, reply, undefined);
+export function parsePathRewriteDraft(content: string, index: PathRewriteIndex, reply?: ModelReplyFacts, inQuestionLanguage?: PathRewriteLanguageCheck): PathRewriteDraft {
+  const decided = decideRewrite(content, index, reply, inQuestionLanguage);
   if (decided.value === null) throw new TypedDomainError("PATH_REWRITE_CONTENT_INVALID", decided.classification.parseStatus);
   return decided.value;
 }
 
 function decideChecker(content: string, reply: ModelReplyFacts | undefined,
-  inQuestionLanguage: PathRewriteLanguageCheck | undefined): Decided<PathRewriteCheckerReply> {
-  const read = (value: unknown) => PathRewriteCheckerReplySchema.safeParse(value);
+  inQuestionLanguage: PathRewriteLanguageCheck | undefined, version: PathRewriteVersion = "v3"): Decided<PathRewriteCheckerVerdict> {
+  const read = (value: unknown) => (version === "v4" ? PathRewriteCheckerReplyV4Schema : PathRewriteCheckerReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => read(value).success });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null };
   const parsed = read(decoded.value);
@@ -453,13 +635,15 @@ function decideChecker(content: string, reply: ModelReplyFacts | undefined,
 }
 
 export function classifyPathRewriteCheckerContent(content: string, reply?: ModelReplyFacts,
-  inQuestionLanguage?: PathRewriteLanguageCheck): ContentClassification {
-  return decideChecker(content, reply, inQuestionLanguage).classification;
+  inQuestionLanguage?: PathRewriteLanguageCheck, version: PathRewriteVersion = "v3"): ContentClassification {
+  return decideChecker(content, reply, inQuestionLanguage, version).classification;
 }
 
+type PathRewriteCheckerVerdict = Readonly<{ satisfied: boolean; problem: string | null; part: string | null }>;
+
 /** The checker's verdict as the loop reads it: any problem the checker names is one that misleads (5.2), so it is revised. */
-export function parsePathRewriteVerdict(content: string, reply?: ModelReplyFacts): StoryLoopVerdict {
-  const decided = decideChecker(content, reply, undefined);
+export function parsePathRewriteVerdict(content: string, reply?: ModelReplyFacts, version: PathRewriteVersion = "v3"): StoryLoopVerdict {
+  const decided = decideChecker(content, reply, undefined, version);
   if (decided.value === null) throw new TypedDomainError("PATH_REWRITE_CHECKER_CONTENT_INVALID", decided.classification.parseStatus);
   const verdict = decided.value;
   return Object.freeze({
@@ -488,6 +672,8 @@ export type PathRewriteRunCall = Readonly<{
   maxRounds: number;
   /** Which sites the calls name (who is charged what); absent: a dig's own rewrite. */
   family?: PathRewriteSiteFamily;
+  /** Which writer and checker are asked: v4 for a dig's own rewrite, v3 (absent) for a climb's. The material's index says the same. */
+  version?: PathRewriteVersion;
   writer: StoryRoleMaker;
   checker: StoryRoleMaker;
   backupCandidates: readonly StoryBackupCandidate[];
@@ -573,6 +759,12 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || 2 * call.maxRounds > lastRound) {
     throw new TypedDomainError("PATH_REWRITE_ROUNDS_INVALID", "A rewrite runs 1 or 2 rounds, and the backup's after them");
   }
+  const version = call.version ?? "v3";
+  if ((call.material.index.version ?? "v3") !== version) {
+    throw new TypedDomainError("PATH_REWRITE_VERSION_MISMATCH", "The material is built for the writer the rewrite asks");
+  }
+  const writerContract = version === "v4" ? PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT : PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT;
+  const checkerContract = version === "v4" ? PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT : PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT;
   const draftWriter = new Map<number, StoryRoleMaker>();
   const firstWrite: StoryFirstWrite = { failed: false, error: null };
   /** `loopWrite`: where this loop's first write records its failure (round 1, or a backup loop's first round). */
@@ -586,11 +778,11 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         // A revision goes to the maker that wrote the draft it revises.
         const author = revision === null ? teller : (draftWriter.get(round - 1) ?? teller);
         const request = rewriteRequest(call, { site: "WRITER", round, providerRef: author.providerRef,
-          contract: PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, material: call.material.writer, classifyContent: reading.classifyContent, revision });
+          contract: writerContract, material: call.material.writer, classifyContent: reading.classifyContent, revision });
         const result = await call.send(author, request);
         draftWriter.set(round, author);
         const accepted = reading.acceptedAs(result.content);
-        const body = parsePathRewriteDraft(result.content, call.material.index, accepted.reply);
+        const body = parsePathRewriteDraft(result.content, call.material.index, accepted.reply, call.writerLanguageCheck);
         if (accepted.repairs.length > 0) call.log("PATH_REWRITE_REPLY_REPAIRED", { round, site: "WRITER", repair: accepted.repairs[0]! });
         return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, author.providerRef), body };
       } catch (error) {
@@ -604,14 +796,14 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<PathRewriteDraft>["checkStory"] => async ({ round, candidate }) => {
     const reading = rememberingAcceptedReply((content, reply) =>
-      classifyPathRewriteCheckerContent(content, reply, call.checkerLanguageCheck));
+      classifyPathRewriteCheckerContent(content, reply, call.checkerLanguageCheck, version));
     const request = rewriteRequest(call, { site: "CHECKER", round, providerRef: maker.providerRef,
-      contract: PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT, material: call.material.checkerOf(candidate),
+      contract: checkerContract, material: call.material.checkerOf(candidate),
       classifyContent: reading.classifyContent, revision: null, backup });
     const result = await call.send(maker, request);
     const accepted = reading.acceptedAs(result.content);
     return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, maker.providerRef),
-      verdict: parsePathRewriteVerdict(result.content, accepted.reply) };
+      verdict: parsePathRewriteVerdict(result.content, accepted.reply, version) };
   };
   const checkRewrite = checkWith(call.checker, false);
   const backups = call.checkerBackups ?? { candidates: call.backupCandidates, makers: call.backupMakers };
@@ -627,6 +819,27 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: "PATH_REWRITE", log: call.log,
     loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: checkRewrite, backupChecker: backupChecker(avoidRefs) }) });
+}
+
+/**
+ * The draft as it is served: on a rewrite kept with the checker's reservation, a v4 part the reservation names ("settled" or "still_open")
+ * is left out, since no checker passed it; the rest stands as it was checked.
+ */
+export function servedPathRewriteBody(outcome: Extract<StoryLoopOutcome<PathRewriteDraft>, { outcome: "READY" | "READY_WITH_RESERVATION" }>): PathRewriteDraft {
+  const part = reservedPartOf(outcome.reservation);
+  return part === "settled" ? Object.freeze({ ...outcome.body, settled: "" })
+    : part === "still_open" ? Object.freeze({ ...outcome.body, still_open: null }) : outcome.body;
+}
+
+/** The part a checker's last objection names (the loop keeps it as `{part, problem}`), or null. */
+export function reservedPartOf(reservation: string | null): string | null {
+  if (reservation === null) return null;
+  try {
+    const read = JSON.parse(reservation) as unknown;
+    return typeof read === "object" && read !== null && typeof (read as { part?: unknown }).part === "string" ? (read as { part: string }).part : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A loop failure code under the rewrite's own prefix (STORY_WRITE_REJECTED → PATH_REWRITE_WRITE_REJECTED). */

@@ -187,6 +187,7 @@ export {
 export * from "./status.js";
 export * from "./public.js";
 export * from "./path-rewrite.js";
+export * from "./dig-result-text.js";
 // W5-1: the final report over an investigation.
 export * from "./investigation-report.js";
 export * from "./plain-words.js";

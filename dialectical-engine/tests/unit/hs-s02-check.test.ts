@@ -21,6 +21,8 @@ const paths = [
   ["answer.badges[]", "SUMMARY"], ["answer.residual_objections[]", "SUMMARY"], ["answer.reversal_point", "SUMMARY"],
   // Decision 13 of 31 Oct: the main answer a contribution updated, judged with the summary.
   ["main_answer_update.segments[].text", "SUMMARY"],
+  // What moved in the main answer because of the dig that wrote it, judged with the summary.
+  ["main_answer_update.moved", "SUMMARY"],
   // Decisions 13 and 16: a report on a public debate, judged part by part, each part beside its kind.
   ["reports[].answer.segments[]", "SUMMARY"],
   ...["claim", "base_score.kind", "base_score.source", "base_score.producer", "base_score.replay_handle",
@@ -35,6 +37,9 @@ const paths = [
   ...["quote", "title", "site", "link", "explanation.text"].map(p => [`answer.nodes[].sources[].${p}`, "ARGUMENTS"]),
   // Decision 13: a contribution's path text, judged with the arguments.
   ...["line", "summary", "what_changed[]", "dig_paths[].line", "dig_paths[].points[]"].map(p => [`contributions[].${p}`, "ARGUMENTS"]),
+  // What a dig gave back, judged with its path's text; and what would change the answer now, judged with the arguments.
+  ...["settled", "still_open.text", "still_open.would_settle"].map(p => [`contributions[].${p}`, "ARGUMENTS"]),
+  ...["text", "would_settle"].map(p => [`open_now[].${p}`, "ARGUMENTS"]),
   ...["quote", "title", "site", "link", "explanation.text"].map(p => [`contributions[].dig_paths[].sources[].${p}`, "ARGUMENTS"]),
   ...["sources[].site", "sources[].title", "sources[].quote", "sources[].line", "sources[].link", "paths[].line", "paths[].summary", "paths[].points[].text",
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
@@ -133,12 +138,14 @@ describe("R2", () => {
   // A public dig's path lists the sources its points cite, in a first debate's point's source shape: 7 string leaves — quote, title, site,
   // link and explanation.text checked, extract_id and published_on excluded: 113 → 120, 47 → 49, 66 → 71.
   // Each path's AI calls (counts only) add 1 string leaf, calls.paths[].path_id, excluded by its _id name: 120 → 121, 49 → 50.
-  it("covers the schema with 71 checked paths and 50 excluded strings", async () => {
+  it("covers the schema with 77 checked paths and 54 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
-    expect(leaves).toHaveLength(121);
-    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(50);
+    // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
+    // a dig took (two references).
+    expect(leaves).toHaveLength(132);
+    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(54);
     for (const leaf of walk(PublicDebateSchema)) {
       const checked = m.CHECKED_TEXT_PATHS.some(p => p.path === leaf.path);
       expect(Number(checked) + Number(m.isExcludedTextPath(leaf.path, leaf.type)), leaf.path).toBe(1);
@@ -151,10 +158,10 @@ describe("R2", () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     const leaves = m.extractCheckedText(snapshot(true));
     const expected = paths.flatMap(([path, kind]) => tuples(path, 2).map(t => ({ kind, text: markerOf(path, t) })));
-    // 71 paths: 8 without an array, 29 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
+    // 77 paths: 9 without an array, 34 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
     // Task 55b added reports[].paths[].own.view.reason (two arrays) and reports[].paths[].own.own_words[] (three); a dig path's sources
     // added five with three (contributions[].dig_paths[].sources[]).
-    expect(expected).toHaveLength(8 + 29 * 2 + 23 * 4 + 11 * 8);
+    expect(expected).toHaveLength(9 + 34 * 2 + 23 * 4 + 11 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
     // FIX-HS2-t: one part kind per call — five kinds, five calls, one field each.

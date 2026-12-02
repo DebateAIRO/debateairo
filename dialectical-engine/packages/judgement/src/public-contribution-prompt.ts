@@ -52,6 +52,9 @@ export type PublicContributionCheckInput = Readonly<{
   whatChanged: readonly string[];
   /** The dig's own paths: what goes public beside the rewrite. */
   digPaths: readonly Readonly<{ line: string; points: readonly string[] }>[];
+  /** What the dig settled and the narrower point it left open, when its rewrite says them: they go public beside it. */
+  settled?: string;
+  stillOpen?: Readonly<{ text: string; would_settle: string }>;
 }>;
 
 /** The material, one named field each. Fixed order, so a check run again sends the same bytes. */
@@ -60,7 +63,9 @@ export function publicContributionCheckFields(input: PublicContributionCheckInpu
     { name: "question", content: input.question },
     { name: "path_before", content: input.pathBefore },
     { name: "person_wrote", content: JSON.stringify(input.personWrote) },
-    { name: "rewritten_path", content: JSON.stringify({ line: input.line, summary: input.summary, what_changed: input.whatChanged }) },
+    // What the dig gave back is read with the rewrite it goes public with (no member when none: the bytes of a rewrite without it as before).
+    { name: "rewritten_path", content: JSON.stringify({ line: input.line, summary: input.summary, what_changed: input.whatChanged,
+      ...(input.settled === undefined ? {} : { settled: input.settled }), ...(input.stillOpen === undefined ? {} : { still_open: input.stillOpen }) }) },
     { name: "points_of_the_dig", content: JSON.stringify(input.digPaths) }
   ].map((field) => Object.freeze(field)));
 }

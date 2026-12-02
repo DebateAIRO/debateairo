@@ -59,6 +59,9 @@ import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequ
   RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
   OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
 export * from "./web.js";
+// What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
+import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
+export * from "./dig-result.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";
@@ -2005,7 +2008,13 @@ export const PublicDebateSchema = z.object({
   // Upvotes on the page itself (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): how many accounts
   // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
   // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
-  vote_count: z.number().int().nonnegative().optional()
+  vote_count: z.number().int().nonnegative().optional(),
+  // What the digs gave back, worked out by the API at each read from the page's copies, never sealed in the snapshot (./dig-result.ts):
+  // the cards under the main question a dig took, each with its path and result word, and what would change the answer now (the narrower
+  // points the digs left open, then the cards no dig took). The first answer's "what would change it" is never rewritten. Absent: no dig
+  // gave back anything yet, and the page reads as before.
+  dug_cards: DugCardsSchema.optional(),
+  open_now: OpenNowSchema.optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2168,6 +2177,11 @@ export const AnswerSchema = z.object({
   // Decisions 3, 5 and 13 of 31 Oct (./web.ts): the main answer's automatic versions, the debate's purpose lines, and how the digger's
   // contribution to a public debate stands. Optional: older answers parse unchanged.
   main_answer: AnswerMainAnswerSchema.optional(),
+  // What would change the answer now on the person's own debate (./dig-result.ts `openNowOf`): the narrower points its digs left open,
+  // then the cards under the main question no dig took; and the cards a dig took. Worked out at each read; the stored first answer is
+  // never rewritten. Optional: a debate no dig gave anything back to reads as before.
+  open_now: OpenNowSchema.optional(),
+  dug_cards: DugCardsSchema.optional(),
   purpose_lines: PurposeLinesSchema.optional(),
   contribution: AnswerContributionSchema.optional(),
   // V4 start step, Task 16: a path debate's paths (each its own branch); absent on every R22 answer.

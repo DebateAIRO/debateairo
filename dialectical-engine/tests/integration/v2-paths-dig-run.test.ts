@@ -16,6 +16,7 @@ import {
   type StoredPathViewpoint, type StoredStartPathSet
 } from "@debateai/db";
 import { mapPromptContractHash } from "@debateai/map";
+import { ServeRepository } from "@debateai/serve";
 import { engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance } from "@debateai/register";
 import type { PerplexitySearchRequest } from "@debateai/providers";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
@@ -261,11 +262,24 @@ describe("a dig of a path debate argues its picks as paths (Task 55)", () => {
     const entry = rewrites?.paths.find((candidate) => candidate.run_id.toLowerCase() === digId.toLowerCase());
     expect(entry).toMatchObject({ position_ref: "b2", state: "READY" });
     const content = await withRunContentLease(database.pool, [digId], () => decryptContentForRun<unknown>(database.pool, digId,
-      PATH_REWRITE_CARRIER, entry!.rewrite_id!, entry!.content as CryptoEnvelope, null)) as { dig_paths: { position_ref: string }[] };
+      PATH_REWRITE_CARRIER, entry!.rewrite_id!, entry!.content as CryptoEnvelope, null)) as { dig_paths: { position_ref: string }[]; result?: string };
     expect(content.dig_paths.map((path) => path.position_ref)).toEqual(["b1", "b2"]);
+    // What the dig gave back: the stand-in writer settled nothing and left nothing open, and b2's text moved, so code's word is NARROWED.
+    expect(content.result).toBe("NARROWED");
+    expect(content).not.toHaveProperty("settled");
+    expect(content).not.toHaveProperty("still_open");
+    // The owner's read of the parent serves it on b2's rewrite.
+    const answerId = (await q(database.pool, `SELECT answer_id FROM serve.answer WHERE run_id=$1 ORDER BY answer_version DESC LIMIT 1`, parentId))[0]!.answer_id as string;
+    const served = (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: own().ownerRef, legacyAskerId: null }))!;
+    const b2 = served.path_rewrites?.paths.find((path) => path.position_ref === "b2");
+    expect(b2?.history.find((rewrite) => rewrite.dig_run_id.toLowerCase() === digId.toLowerCase())).toMatchObject({ state: "READY", result: "NARROWED" });
+    // Once a dig gave back a result, the answer says what would change it now: the cards nobody dug, the first answer's text kept.
+    expect(served.open_now?.some((item) => item.kind === "CARD" && item.place === "w")).toBe(true);
     // The writer read the parent's b2 from its own root in force: every point under it, without the root itself.
     const writers = dig.gates.requests.filter((request) => request.kind === "PATH_REWRITE_WRITER" && request.answer === "OK");
     expect(writers.length).toBeGreaterThan(0);
+    // The dig's own rewrite asks the v4 writer, told the point dug: three picks, so the whole path b2.
+    expect(JSON.parse(fieldOf(writers[0]!, "dug") ?? "{}")).toMatchObject({ kind: "a whole path" });
     const b2Root = (await new PostgresPathResultsRepository(database.pool).readPathRoots(parentId)).find((root) => root.pathId === "b2")!;
     const [rootPoint] = await pointsOf(database.pool, parentId, [b2Root.rootNodeId]);
     const read = await postgresPathRewriteSources(database.pool).parentPathOf({ parentRunId: parentId, positionRef: "b2", baseRewriteId: null });

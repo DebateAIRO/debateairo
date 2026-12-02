@@ -221,6 +221,11 @@ export interface ReplayBook {
   /** The recorded answer to this request, consumed, or null. `contractHash`: what the request is asked under. */
   take(request: Readonly<{ callSiteKey: string; providerRef: string; fingerprint: string; contractHash?: string }>): TakenReplay | null;
   /**
+   * This copy is asking the call at `callSiteKey` anew (no recorded answer was taken for it). A checker's recorded answer of the same round
+   * may then no longer stand under another release's wording: it judged a draft this copy did not keep (`checkedSitesOf`).
+   */
+  askedAnew?(callSiteKey: string): void;
+  /**
    * R22 (owner ruling 2026-10-30, "Yes, use the spare debater"): the routes whose recorded answer at a site `matches`
    * accepts is still to be replayed, in record order, each once. The runner reads it for a position an earlier copy
    * handed to a spare debater, so the copy hands it over again before any call (`shapeSpareThatAnswered`).
@@ -243,6 +248,20 @@ export interface ReplayBook {
 
 /** A site's place on a member's site: the site itself, or the site with a seat or a route after it. */
 const onSite = (callSiteKey: string, member: string): boolean => callSiteKey === member || callSiteKey.startsWith(`${member}:`);
+
+/**
+ * The writer sites whose draft a checker's call at `callSiteKey` judges, in the same round: a rewrite's or a climb's `…:CHECKER:<n>` (a
+ * backup checker's too) checks `…:WRITER:<n>`; a report's or an update's `…:ANSWER_CHECK:<n>` checks `…:ANSWER:<n>` and `…:ANSWER_ASKED:<n>`,
+ * and `…:STORY_CHECK:<n>` checks `…:STORY:<n>`. None for any other site.
+ */
+export function checkedSitesOf(callSiteKey: string): readonly string[] {
+  const checker = /^(.+):CHECKER:(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
+  if (checker !== null) return [`${checker[1]}:WRITER:${checker[2]}`];
+  const answer = /^(.+):ANSWER_CHECK:(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
+  if (answer !== null) return [`${answer[1]}:ANSWER:${answer[2]}`, `${answer[1]}:ANSWER_ASKED:${answer[2]}`];
+  const story = /^(.+):STORY_CHECK:(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
+  return story === null ? [] : [`${story[1]}:STORY:${story[2]}`];
+}
 
 /** The fingerprint of the packet a recorded call first sent: what `replayOf` needs to read that call as it was answered. */
 function originalFingerprintOf(call: RecordedCall): string | null {
@@ -280,6 +299,8 @@ export function createReplayBook(input: Readonly<{
   const barred: string[] = [];
   /** Each opened step's member sites, and which of them have stood. */
   const steps: Array<Readonly<{ sites: readonly string[]; stood: Set<string> }>> = [];
+  /** The sites this copy asked anew: a checker's older answer of the same round no longer stands for the new draft. */
+  const askedAnew = new Set<string>();
   let stood = 0;
   const hashOf = (call: RecordedCall): string | undefined => call.attempts[call.attempts.length - 1]?.contractHash;
   const stepOf = (callSiteKey: string) => steps.find((step) => step.sites.some((site) => onSite(callSiteKey, site)));
@@ -346,8 +367,10 @@ export function createReplayBook(input: Readonly<{
         pending.splice(index, 1);
         return Object.freeze({ ...replay, stood: false, step: null });
       }
-      // No answer to these bytes. The newest answer here under another release's wording stands, unless its step cannot.
+      // No answer to these bytes. The newest answer here under another release's wording stands, unless its step cannot, or unless it is a
+      // checker's whose writer of the same round this copy asked anew: that verdict judged a draft that is not the one now being checked.
       if (request.contractHash === undefined || barred.some((site) => onSite(request.callSiteKey, site))) return null;
+      if (checkedSitesOf(request.callSiteKey).some((site) => askedAnew.has(site))) return null;
       for (let index = pending.length - 1; index >= 0; index -= 1) {
         const call = pending[index]!;
         if (call.actorRef !== request.providerRef || call.callSiteKey !== request.callSiteKey) continue;
@@ -362,6 +385,9 @@ export function createReplayBook(input: Readonly<{
         return Object.freeze({ ...replay, stood: true, step: request.callSiteKey });
       }
       return null;
+    },
+    askedAnew(callSiteKey) {
+      askedAnew.add(callSiteKey);
     },
     answeredBy(matches) {
       return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey)).map((call) => call.actorRef))]);
@@ -430,7 +456,10 @@ export function replayingGateway(
         fingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages),
         contractHash: request.contractHash
       });
-      if (replay === null) return redo ? boughtAgain(request, null) : inner.call(request);
+      if (replay === null) {
+        book.askedAnew?.(request.callSiteKey);
+        return redo ? boughtAgain(request, null) : inner.call(request);
+      }
       const { accepted, answered, repairAttempts } = replay;
       const content = rebuildRecordedCallContent({
         accepted: readRecordedProviderReply(accepted.artifact.rawText, accepted.artifact.provider),
@@ -442,6 +471,7 @@ export function replayingGateway(
         if (replay.stood && !book.refuseStanding(request.callSiteKey)) {
           throw new TypedDomainError(RUN_HANDOVER_IMPOSSIBLE, "A recorded answer cannot be read and its step has answers standing");
         }
+        book.askedAnew?.(request.callSiteKey);
         return redo ? boughtAgain(request, replay) : inner.call(request);
       }
       book.settleReplay?.(replay);

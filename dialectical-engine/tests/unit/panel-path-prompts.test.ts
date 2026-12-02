@@ -3,6 +3,7 @@
 // shuffled order per scoring model (the same on a replay), the code-made ids (never an author), each entry read on its own, and
 // today's single call as the fallback for exactly the arguments the grouped reply does not score usably. Data is made up.
 import { describe, expect, it } from "vitest";
+import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS } from "@debateai/story";
 import {
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PANEL_ANSWER_FORM, PANEL_INSTRUCTIONS, PANEL_PATH_ANSWER_FORM, PANEL_PATH_CONTRACT_IDS,
   PANEL_PATH_SEALED_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_LIMITS, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
@@ -27,13 +28,15 @@ const assessment = (grade: number): JudgeAssessment => ({
 });
 
 describe("the three drafted contracts", () => {
-  it("are named in seal order, last in the engine seal but for the dig brief's, appended after them; never in the judge seal", () => {
+  it("are named in seal order, last in the engine seal but for the dig brief's and what a dig gives back, appended after them; never in the judge seal", () => {
     expect(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId))
       .toEqual(["judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1"]);
     expect(Object.values(PANEL_PATH_CONTRACT_IDS)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    expect(sealed.slice(-4, -1)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
-    expect(sealed.at(-1)).toBe("dig.brief.v1");
+    // After them: the dig brief, then what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3).
+    const after = ["dig.brief.v1", ...[...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS].map((contract) => contract.contractId)];
+    expect(sealed.slice(-after.length - 3, -after.length)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
+    expect(sealed.slice(-after.length)).toEqual(after);
     for (const contract of PANEL_PATH_SEALED_CONTRACTS) {
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, contract.contractId).not.toContain(contract.contractId);
     }

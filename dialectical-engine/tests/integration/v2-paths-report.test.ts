@@ -325,6 +325,17 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     expect(update).toBeDefined();
     expect(pathLines(JSON.parse(fieldOf(update!, "first_debate")!) as FirstDebate)).toEqual([
       ["A1", outcomeLineOf("T1")], ["A2", REWRITE_LINE], ["A3", outcomeLineOf("T3")], ["A4", outcomeLineOf("T7")]]);
+    // A private card dig end to end: the update's own writer is told the dig added a path from the left-out card, and its own check reads the same.
+    expect(JSON.parse(fieldOf(update!, "this_dig")!)).toMatchObject({ adds_path: true, dug: { kind: "a path left out before the debate started" } });
+    const updateCheck = moreDig!.gates.requests.find((request) => request.kind === "REPORT_ANSWER_CHECK" && request.answer === "OK" && fieldOf(request, "this_dig") !== undefined);
+    expect(updateCheck).toBeDefined();
+    // The version says what moved and what the dig gave back, with the card it took: code's word and what it rests on.
+    const served = (await servedVersions(parent.rootId)).at(-1)!;
+    expect(served.moved).toBe("The follow-up debate added a reason for this path.");
+    expect(served.dig_result).toMatchObject({ place: "more-kp07", result: expect.stringMatching(/^(?:SETTLED|NARROWED|UNMOVED)$/u),
+      basis: expect.stringMatching(/^(?:SOURCES|REASONING)$/u) });
+    expect(served.dig_result).not.toHaveProperty("settled");
+    expect(served.dig_result).not.toHaveProperty("still_open");
   });
 
   it("an R22 debate's dossier is unchanged: its paths by the story's own ids, nothing stored beside them, no path id, trust word or own words in its version", async () => {
@@ -396,7 +407,9 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     expect(after.paths).toEqual([["b1", outcomeLineOf("T1")], ["b2", REWRITE_LINE], ["b3", outcomeLineOf("T3")], ["more-kp07", outcomeLineOf("T7")],
       ["more-kp08", outcomeLineOf("T8")]]);
     expect(after.cards).not.toContain(laterId);
-    expect(await addedNow(laterId)).toEqual({ rootRunId: parent.rootId.toLowerCase(), positionRef: "more-kp08", free: false });
+    // With the card its first pick names: the update's writer is told it as the point the dig was started from.
+    expect(await addedNow(laterId)).toEqual({ rootRunId: parent.rootId.toLowerCase(), positionRef: "more-kp08", free: false,
+      card: { place: "more-kp08", text: expect.any(String) } });
   }, 1_800_000);
 
   /**
@@ -508,8 +521,8 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     if (composed === undefined) throw new Error("test: no Haiku or no GLM for the tree's sweep");
     await sweepTreeUpdates({ ...composed.treeSweep, now: () => new Date(now) });
     expect(update.haiku.requests.map((request) => [request.runId?.toLowerCase(), request.callSiteKey, contractOf(request.packet)]))
-      .toEqual([[goalId, "ANSWER_UPDATE:ANSWER:1", "report.answer.later.follow-ups.v6"]]);
-    expect(update.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"]]);
+      .toEqual([[goalId, "ANSWER_UPDATE:ANSWER:1", "answer-update.later.follow-ups.v1"]]);
+    expect(update.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "answer-update-check.v1"]]);
     expect(fieldsOf(update.haiku.requests[0]!.packet).has("earlier_report")).toBe(true);
     const after = await versionsOf(parent.rootId);
     expect(after.slice(0, before.length)).toEqual(before);
@@ -517,8 +530,8 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     // The next report version: the answer asks the goal versions, the story and its check are today's.
     expect(await closeAgain(parent.investigationId)).toBeGreaterThan(1);
     const report = await writeReport(parent.rootId, parent.investigationId);
-    expect(report.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v2"]);
-    expect(report.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v2"]);
+    expect(report.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v3"]);
+    expect(report.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v3"]);
     // Every AI read the care answer's words, and none read its mark.
     for (const request of [update.haiku, update.glm, report.vendors.haiku, report.vendors.glm].flatMap((vendor) => vendor.requests)) {
       const contents = [...fieldsOf(request.packet).values()];

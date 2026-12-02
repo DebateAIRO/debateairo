@@ -66,8 +66,10 @@ export function publicPathOf(material: PublicMaterial, positionRef: string): Pub
 }
 
 /**
- * The card under the main question a path is added from, as the path its first dig starts from: the card's text as its line, no summary, set
- * aside (nothing weighed it as a path yet), no points and no sources. The text is the one the API sealed into this dig's copy when it admitted the
+ * The card under the main question a path is added from, as the path its first dig starts from: the card's text as its line, no summary, no
+ * points and no sources. Nothing weighed it as a path yet, so it has no fate: SET_ASIDE stands in only because the copy's shape and the
+ * line's row need one. It is never sent to a writer (`publicParentPathOf` marks the path new, and the v4 writer's material gives a new path
+ * no fate) and never shown: the page shows the dig's result word for an added path. The text is the one the API sealed into this dig's copy when it admitted the
  * dig (`card`: what would change the answer and an objection from the page, a path left out before Start from the debate's owner's own list); a
  * copy without it (sealed before copies carried it, or another dig's) falls back to what would change the answer as the copy holds it. Never the
  * dig's own picks: those are the person's words, whatever place they were sent for. Null for a reference that names no card and for a card whose
@@ -191,18 +193,24 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   const digs: readonly DossierDig[] = Object.freeze(material.digs.map((dig) => {
     const card = addingDigs.has(dig.ref) ? addedCardPathOf(material, dig.position_ref) : undefined;
     const before = card === undefined ? publicPathOf(material, dig.position_ref) : null;
+    // The card the adding dig took (its place from the path's reference), and what the dig gave back when its copy carries it.
+    const place = addingDigs.has(dig.ref) ? publicAddedPathPlaceOf(dig.position_ref) : null;
     const digPaths: readonly PathRewriteDigPath[] = Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, statement: path.line,
       points: pointsOfPath(path), extracts: extractsOfPath(path) })));
     return Object.freeze({
       runId: dig.ref, parentRunId: dig.parent_ref ?? material.publication_ref, positionRef: dig.position_ref, level: dig.level, finishedAt: dig.contributed_at, picks: Object.freeze([]),
       rewrite: Object.freeze({ rewriteId: dig.ref, recordedAt: dig.contributed_at, state: "READY" as const,
+        // A path made from a card had no fate before: the dossier gives the card's words and marks the path new (the SET_ASIDE here is
+        // the type's placeholder, never written into the material).
         before: card !== undefined ? Object.freeze({ line: card?.line ?? "", summary: null, fate: "SET_ASIDE" as const })
           : Object.freeze({ line: before?.story_line ?? dig.line, summary: null, fate: before?.story_fate ?? dig.fate }),
+        ...(card !== undefined ? { beforeIsCard: true as const } : {}),
         after: Object.freeze({ line: dig.line, summary: dig.summary, fate: dig.fate }),
         whatChanged: Object.freeze([...dig.what_changed]), view: null,
         digPaths: Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, line: path.line, fate: path.fate }))) }),
       // A dig's sources stay with its own paths' points (their ids name the dig), so its codes never meet another dig's.
-      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) })
+      ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) }),
+      ...(place === null || card === undefined || card === null ? {} : { card: Object.freeze({ place, text: card.line }) })
     });
   }));
   return Object.freeze({

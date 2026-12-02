@@ -1,9 +1,9 @@
-import type { StoryFate } from "@debateai/contract";
+import { publicAddedPathPlaceOf, type StoryFate } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
 import {
-  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
-  type PathRewritePickMark, type StoryNodeEnrichment, type StoryWriteInput
+  PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial,
+  type PathRewriteDraft, type PathRewritePickMark, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
 
 /**
@@ -133,7 +133,41 @@ export type PathRewriteMaterialInput = Readonly<{
    * started from its brief carries the person's answers and the brief's note for the debaters). Absent: not read.
    */
   digQuestion?: string;
+  /**
+   * "v4": a dig's own rewrite, written by the v4 writer: the material adds what was dug (`dug`), and a path new on the page is marked
+   * `new`, with no fate. Absent: v3's material, a climb's, byte for byte as before.
+   */
+  version?: PathRewriteVersion;
+  /** v4: the point the dig was started from (`dugPointOf`). */
+  dug?: DugPoint;
 }>;
+
+/** The kinds of point a dig is started from, as the writer reads them: plain words, no codes. */
+export const DUG_POINT_KINDS = Object.freeze({
+  WOULD_CHANGE: "what would change the answer",
+  OBJECTION: "an objection still standing against the answer",
+  LEFT_OUT_PATH: "a path left out before the debate started",
+  POINT: "a point under a path",
+  PATH: "a whole path"
+} as const);
+export type DugPointKind = keyof typeof DUG_POINT_KINDS;
+/** The point a dig was started from: its kind and its words. */
+export type DugPoint = Readonly<{ kind: DugPointKind; text: string }>;
+
+/**
+ * The point a dig was started from, from what the rewrite reads: a card under the main question when the path is new (made from that
+ * card, which its reference names: what would change the answer, an objection, a path left out before Start), its words the path's
+ * text before; else one point when the dig carried one pick, its words; else the whole path, its text before.
+ */
+export function dugPointOf(input: Readonly<{ positionRef: string; parent: Pick<PathRewriteParentPath, "line" | "newPath">; picks: readonly PathRewritePick[] }>): DugPoint {
+  const place = input.parent.newPath === true ? publicAddedPathPlaceOf(input.positionRef) : null;
+  if (place !== null) {
+    const kind: DugPointKind = place === "w" ? "WOULD_CHANGE" : place.startsWith("o:") ? "OBJECTION" : "LEFT_OUT_PATH";
+    return Object.freeze({ kind, text: input.parent.line });
+  }
+  if (input.picks.length === 1) return Object.freeze({ kind: "POINT", text: input.picks[0]!.text });
+  return Object.freeze({ kind: "PATH", text: input.parent.line });
+}
 
 export type PathRewriteMaterial =
   | Readonly<{
@@ -219,10 +253,13 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
   const question = input.question;
   const parentPoints = keptPoints(input.parent.points, step.parentPoints);
   const kept = new Set(parentPoints.map((point) => refs.pointRef.get(point.id)!));
+  // v4: a path the dig made from a card is new: no earlier fate (nobody weighed it), and the writer is told so.
+  const isNew = input.version === "v4" && input.parent.newPath === true;
   const path = {
+    ...(isNew ? { new: true } : {}),
     line: input.parent.line,
     ...(input.parent.summary === null ? {} : { summary: input.parent.summary }),
-    fate: input.parent.fate,
+    ...(isNew ? {} : { fate: input.parent.fate }),
     points: pointsJson(parentPoints, refs, "path"),
     sources: sourcesJson(input.parent.extracts, parentPoints, refs)
   };
@@ -241,6 +278,7 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     field("path", JSON.stringify(path)),
     field("picks", JSON.stringify(input.picks.map((pick) => ({ text: pick.text, marked: pick.by })))),
     ...(input.digQuestion === undefined ? [] : [field("dig_question", input.digQuestion)]),
+    ...(input.version !== "v4" || input.dug === undefined ? [] : [field("dug", JSON.stringify({ kind: DUG_POINT_KINDS[input.dug.kind], text: input.dug.text }))]),
     field("dig_paths", JSON.stringify(digPaths))
   ]) });
 }
@@ -248,6 +286,11 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
 /** The reader and locked-language fields, last, as every final writer's material ends. */
 function closing(input: PathRewriteMaterialInput, fields: readonly FramedMaterialField[]): readonly FramedMaterialField[] {
   return Object.freeze(withQuestionLanguageField(withReaderField(fields, input.question.readingLevel), input.question.language));
+}
+
+/** The writer a material is measured for and sent to: v4 for a dig's own rewrite, v3 for a climb's. */
+export function pathRewriteWriterContractOf(version: PathRewriteVersion | undefined) {
+  return version === "v4" ? PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT : PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT;
 }
 
 /**
@@ -262,10 +305,13 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
     if (at + 1 < (options.fromStep ?? 1)) continue;
     const { fields, keptRefs } = fieldsAt(input, refs, step);
     const writer = closing(input, fields);
-    bodyBytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, material: writer }).packet);
+    bodyBytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: pathRewriteWriterContractOf(input.version), material: writer }).packet);
     if (!pathRewriteBodyFits(bodyBytes + PATH_REWRITE_ROUND_TWO_ROOM_BYTES)) continue;
     const index = Object.freeze({ pointRefs: keptRefs, digPathRefs: Object.freeze([...refs.digRef.values()]), personWords,
-      ordinaryRefWords: ordinaryRefWordsOf(writer.map((one) => one.content)), questionLine: input.question.line });
+      ordinaryRefWords: ordinaryRefWordsOf(writer.map((one) => one.content)), questionLine: input.question.line,
+      ...(input.question.language === null ? {} : { languageCode: input.question.language.code }),
+      ...(input.version === "v4" ? { version: "v4" as const, newPath: input.parent.newPath === true,
+        ...(input.dug === undefined ? {} : { dugText: input.dug.text }) } : {}) });
     const checkerOf = (candidate: PathRewriteDraft): readonly FramedMaterialField[] =>
       closing(input, [...fields, field("rewrite", JSON.stringify(candidate))]);
     return Object.freeze({
