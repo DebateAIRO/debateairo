@@ -169,7 +169,7 @@ export function judgeDatabase({ apiLines, label, releaseKey, proof, ledgerCount,
 }
 
 /**
- * The old debates' settings lines the owner ruled are not a stop when they are the only such lines: exactly the cache's
+ * The old debates' settings lines that are not a stop when they are the only such lines: exactly the cache's
  * per-version line (`version`, `code`) or the per-debate "settings today" line (`runId`, `ownVersion`, `usedVersion`,
  * `switchedOnVersion`, `code`, no `switchedOnCode`: the version it ran on was fine), with the prompt-contract code, for
  * a version older than the release's own (`selectedRegisterVersion` of its start line). Nothing else, not even the
@@ -254,7 +254,7 @@ async function claimStamp(path, text) {
 const ok = result => result && !result.timedOut && !result.overflow && !result.error && result.code === 0;
 const text = result => String(result?.stdout ?? '');
 
-/** The four facts of a unit, as systemd reports them. */
+/** A unit's load state, state, result, restarts and invocation, as systemd reports them; null when unread. */
 async function unitFacts(io, layout, unit) {
   const result = await io.run([layout.systemctl, 'show', unit, '--property=LoadState,ActiveState,Result,NRestarts,InvocationID', '--no-pager'], { env: {}, timeoutMs: 10_000, maxOutputBytes: 16_384 });
   if (!ok(result)) return null;
@@ -409,12 +409,12 @@ export async function runAfterRestart({ layout = LAYOUT, config = AFTER_RESTART,
       const found = await io.run([config.pgrep, ...look], { env: {}, timeoutMs: 10_000, maxOutputBytes: 65_536 });
       if (!found || found.timedOut || found.error || found.code !== 1) stop('packages', { running: found?.code === 0 ? look[1] : 'unread' });
     }
+    passed('packages');
     const host = io.hostname();
     for (const gate of gates) {
       const go = parseJson((await io.readText(gate.go, 65_536).catch(() => null)) ?? '');
       if (!plainObject(go) || typeof go.target_host !== 'string' || go.target_host !== host) stop('hostname', { gate: gate.name, go: plainObject(go) && typeof go.target_host === 'string' ? 'another name' : 'unread' });
     }
-    passed('packages');
     passed('hostname', { gates: gates.map(gate => gate.name) });
 
     // 9. The first action: the gateway, when the boot left it stopped, after the witness says PASS.
