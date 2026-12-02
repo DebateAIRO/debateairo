@@ -115,7 +115,7 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     expect([...page.querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label")).join(" ")).not.toMatch(LEVEL_WORDS);
     // The page's own header part is empty when the page hands it nothing.
     expect(page.querySelector(".v4Extras")).toBeNull();
-    expect(header.querySelector("a.brand")!.getAttribute("href")).toBe("/v4");
+    expect(header.querySelector("a.brand")!.getAttribute("href")).toBe("/");
     // The account menu's links too (the menu opens outside the bar's own box).
     await act(async () => header.querySelector<HTMLButtonElement>("button.av")!.click());
     expect(document.querySelector("[role=menu]")).not.toBeNull();
@@ -202,9 +202,9 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
     expect(sheet("shell.css")).toMatch(/@media \(max-width:759px\)\{\.showS\{display:inline\}\}/u);
   });
 
-  it("the brand link names the site for screen readers, holds the wordmark and the Beta mark, and goes to /v4 signed in, / signed out", async () => {
+  it("the brand link names the site for screen readers, holds the wordmark and the Beta mark, and goes home (/) signed in or out", async () => {
     const chrome = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
-    for (const [signedIn, href] of [[true, "/v4"], [false, "/"]] as const) {
+    for (const [signedIn, href] of [[true, "/"], [false, "/"]] as const) {
       server.signedIn = signedIn;
       // Billing on: the root layout's plans read hands the bar `pricing` (without it, no Pricing link: the page is "not found").
       const page = await mount(<TopBar pricing />);
@@ -216,11 +216,11 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
       // One row: the brand, then the bar's controls.
       const row = page.querySelector("header.topbar > .topIn")!;
       expect([...row.children].map((child) => child.className)).toEqual(["brand", "topNav"]);
-      // The bar's own links: signed in My questions, Library and Help; signed out Pricing and Help (and Log in, which a
-      // phone keeps). On a map page none of them is the current one.
+      // The bar's own links: signed in My questions and Help (no Library link: the wordmark leads there); signed out Pricing
+      // and Help (and Log in, which a phone keeps). On a map page none of them is the current one.
       const links = [...row.querySelectorAll<HTMLAnchorElement>("nav.topNav a.topLink")];
       expect(links.map((link) => [link.textContent, link.getAttribute("aria-current")])).toEqual(signedIn
-        ? [[chrome["chrome.myQuestions"], null], [chrome["chrome.library"], null], [chrome["chrome.help"], null]]
+        ? [[chrome["chrome.myQuestions"], null], [chrome["chrome.help"], null]]
         : [[chrome["chrome.footer.pricing"], null], [chrome["chrome.help"], null], [chrome["chrome.logIn"], null]]);
       await act(async () => root!.unmount());
       root = null;

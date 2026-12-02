@@ -168,11 +168,9 @@ export default async function HomePage({
       footerBilling={plans.footer} testModeNote={plans.testModeNote} plans={plans.cards} top={top}
     />;
   }
+  // The public debates are the tab a page with no `?tab=` opens on, for everyone; "Your debates" is one press away.
   const requestedTab = (await searchParams).tab;
-  const tab: "yours" | "public" =
-    requestedTab === "yours" || requestedTab === "public"
-      ? requestedTab
-      : token !== null ? "yours" : "public";
+  const tab: "yours" | "public" = requestedTab === "yours" ? "yours" : "public";
   const userAgent = (await headers()).get("user-agent") ?? undefined;
   const clientIp = readTrustedClientIp(await headers());
   // Crisis check (V, 2026-09-30): the edge's country, so help numbers show that country first.

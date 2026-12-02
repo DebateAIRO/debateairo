@@ -109,7 +109,7 @@ const globalStyles = ["tokens", "app", "base", "shell"]
 
 async function renderRoute(
   sessionCookie: string | null,
-  selected: "yours" | "public" = "yours"
+  selected: "yours" | "public" | null = "yours"
 ): Promise<Document> {
   routeMocks.sessionCookie = sessionCookie;
   setPathname("/");
@@ -119,7 +119,7 @@ async function renderRoute(
     vi.importActual<StaticRendererModule>("react-dom/server"),
     vi.importActual<JSDOMModule>("jsdom")
   ]);
-  const page = await HomePage({ searchParams: Promise.resolve({ tab: selected }) });
+  const page = await HomePage({ searchParams: Promise.resolve(selected === null ? {} : { tab: selected }) });
   // The layout hands the bar what the server saw of the session (its cookie), as app/layout.tsx does.
   const html = renderToStaticMarkup(
     <div className="appShell">
@@ -182,9 +182,11 @@ describe("chrome", () => {
     expect(library?.textContent).toContain("Your debates");
     expect(library?.textContent).toContain("Public debates");
     expect(rendered.body.textContent).not.toContain("Find the weakest claim in your own argument.");
-    // The top bar is the shell's (components/TopBar.tsx, kit.top): drawn signed in on the server's first paint, Library
-    // marked as the page, and the one button that asks a question.
-    expect(topBar?.querySelector('a.topLink.on[aria-current="page"]')?.textContent).toBe("Library");
+    // The top bar is the shell's (components/TopBar.tsx, kit.top): drawn signed in on the server's first paint, with no
+    // Library link (its wordmark leads home, here), and the one button that asks a question.
+    expect(topBar?.querySelector("a.brand")?.getAttribute("href")).toBe("/");
+    expect([...(topBar?.querySelectorAll("a.topLink") ?? [])].map((link) => link.textContent)).not.toContain("Library");
+    expect(topBar?.querySelector('a[href="/"].topLink')).toBeNull();
     expect(topBar?.querySelector('a.btn.cta[href="/v4"]')?.textContent).toContain("Ask a question");
     expect(topBar?.querySelector("button.av")?.getAttribute("aria-haspopup")).toBe("menu");
     // AccountMenu resolves the session after hydration; SSR must not invent an identity role.
@@ -449,6 +451,15 @@ describe("lists", () => {
 
     expect(labels).toEqual(["Your debates", "Public debates"]);
     expectLiveCount(rendered, "4 total");
+  });
+
+  it("opens on the Public debates tab when the address names none, and keeps Your debates one press away", async () => {
+    const rendered = await renderRoute("t".repeat(43), null);
+    const current = rendered.querySelector('.lb-bar .tabs[aria-label="Debate library"] a[aria-current="page"]');
+    expect(current?.textContent?.trim()).toBe("Public debates");
+    expect(rendered.querySelector('.lb-bar .tabs a[href="/?tab=yours"]')?.textContent?.trim()).toBe("Your debates");
+    expect(rendered.querySelectorAll("[data-library-row]")).toHaveLength(3);
+    expect([...rendered.querySelectorAll("[data-library-row] a.cardLink")].every((link) => link.getAttribute("href")!.startsWith("/public/debate/"))).toBe(true);
   });
 
   it("renders a live count for the three Public debates rows", async () => {

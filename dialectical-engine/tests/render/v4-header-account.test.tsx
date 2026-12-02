@@ -213,7 +213,8 @@ describe("ask-d6 A: the round account button", () => {
     await openMenu();
     const hrefs = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.getAttribute("href")!);
     // The report's mail is not a page of the site, and carries no level either.
-    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/help", "/v4", "/v4", "/v4?maps=all", "/v4?maps=all", "/settings"].sort());
+    // The wordmark (home), My questions, Help and Ask; the menu's My questions and Settings.
+    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/help", "/v4", "/v4?maps=all", "/v4?maps=all", "/settings"].sort());
     expect(hrefs.every((href) => !/level|expert/u.test(href))).toBe(true);
   });
 
@@ -280,8 +281,9 @@ describe("W2L-8 (the wave-2 checks): a whole public page under the bar", () => {
     }
   });
   // The redesign: the bar reads the session for itself (it is the layout's, above every page) and the public page reads its
-  // own once for its body (public-f13 inside the page). journey-f19 (review F8): the page shows no quota and none is read.
-  it.each([["IN", 1], ["OUT", 0]] as const)("signed %s: the page's one session read, the bar's own, %i email read, and no usage read", async (session, emails) => {
+  // own once for its body (public-f13 inside the page). Signed in, the bar shows the quota ring there as on every page (one
+  // usage read); signed out there is no ring and no usage read.
+  it.each([["IN", 1, 1], ["OUT", 0, 0]] as const)("signed %s: the page's one session read, the bar's own, %i email read, and %i usage read", async (session, emails, usage) => {
     server.session = session;
     const path = `/public/debate/${debate.public_ref}`;
     window.history.replaceState(null, "", path);
@@ -299,8 +301,8 @@ describe("W2L-8 (the wave-2 checks): a whole public page under the bar", () => {
     if (session === "IN") expect(accountButton()!.textContent).toBe("M");
     else expect(document.querySelector<HTMLAnchorElement>("header.topbar a.topLink[href^='/login']")!.getAttribute("href"))
       .toBe(`/login?next=${encodeURIComponent(path)}`);
-    expect(document.querySelector("header.topbar button.quota")).toBeNull();
-    expect(server.usageReads).toBe(0);
+    expect(document.querySelector("header.topbar button.quota") !== null).toBe(usage === 1);
+    expect(server.usageReads).toBe(usage);
   });
 });
 

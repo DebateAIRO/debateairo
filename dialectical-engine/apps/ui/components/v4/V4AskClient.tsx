@@ -1931,9 +1931,10 @@ function V4AskForm({
   }, []);
 
   /**
-   * Task 76c (read-f2, choose-f2): the logo names this very page. While something would be lost it asks first, in the page
-   * ("Leave this page? The paths the AIs suggested will be lost."); never for the question alone. Stay keeps the page; Leave
-   * loads the link's page afresh, without the browser asking again. A click that opens another tab loses nothing.
+   * Task 76c (read-f2, choose-f2): the logo (home) and the bar's Ask button (this very page) leave what is here. While
+   * something would be lost it asks first, in the page ("Leave this page? The paths the AIs suggested will be lost."); never
+   * for the question alone. Stay keeps the page; Leave loads the link's page afresh, without the browser asking again. A
+   * click that opens another tab loses nothing.
    */
   function onBrandClick(event: MouseEvent<HTMLAnchorElement>): void {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
