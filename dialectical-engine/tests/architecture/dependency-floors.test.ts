@@ -84,7 +84,10 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   // young when this landed: early use approved by the owner, see tools/source-map-hotfix.mjs.
   // 2026-12-01: GHSA-qxr8-q827-836c (glob >=13.0.5 <=14.0.5), test tooling only: testcontainers > archiver; 14.0.6 was
   // published 2026-11-12, so it clears the 7-day cooldown on its own.
-  minimatch: (v) => compare(v, "11.0.1") < 0,
+  // 2026-12-02: GHSA-cf2h-pxjq-68xw (minimatch >=11.0.0 <=11.0.6, high) and GHSA-c859-jr93-m5j4 (minimatch >=7.4.0
+  // <=11.0.7, moderate), test tooling only: testcontainers > archiver > readdir-glob; 11.0.9 was published 2026-11-16,
+  // so it clears the 7-day cooldown on its own.
+  minimatch: (v) => compare(v, "11.0.9") < 0,
   glob: (v) => compare(v, "9.0.0") >= 0 && compare(v, "14.0.6") < 0,
   // 2026-10-22: GHSA-2464-fhr4-w9xw (critical: unauthenticated remote code execution in the Image Optimization API when
   // SVG files are used) and GHSA-p3m5-59mp-jv5r (high: App Router Server Actions denial of service), next <=15.5.27;
