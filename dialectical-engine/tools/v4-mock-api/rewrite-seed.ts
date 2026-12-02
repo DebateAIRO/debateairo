@@ -95,6 +95,8 @@ const REWRITE_LEVEL_ONE: ReadyRewrite = {
   fate_before: "PARTLY_HELD", view: null, dig_paths: [...STORAGE_DIG_PATHS],
   // What the dig gave back (the v4 writer): something settled, and a narrower point still open under this path: NARROWED.
   result: "NARROWED",
+  // It rests on points that cite checked sources.
+  basis: "SOURCES",
   settled: "Today's batteries carry a grid for hours, not for the several windless days a winter can bring.",
   still_open: {
     text: "Whether storage lasting whole weeks will become cheap within the next ten years.",
@@ -117,6 +119,8 @@ const REWRITE_OWN_VIEW: ReadyRewrite = {
   fate_before: "HELD_UP",
   // What the dig gave back: settled, nothing narrower left open.
   result: "SETTLED",
+  // Settled by reasoning alone, nothing looked up: the page says so.
+  basis: "REASONING",
   settled: "Keeping some existing plants as a winter back-up costs less than building new firm power, so new nuclear is one choice among several.",
   view: {
     outcome: "HELPED", scope: "MAIN_QUESTION",
@@ -182,6 +186,7 @@ const REWRITE_NO_CHANGE: ReadyRewrite = {
   fate_before: "SET_ASIDE", view: null,
   // What the dig gave back: nothing settled, nothing narrower open, the path's words did not move: UNMOVED ("Nothing moved").
   result: "UNMOVED",
+  basis: "REASONING",
   dig_paths: [
     { position_ref: "n-mix", line: "Build what works today, and keep a place for small reactors later.", fate: "HELD_UP" },
     { position_ref: "n-renew", line: "Small reactors will not be needed at all.", fate: "PARTLY_HELD" },

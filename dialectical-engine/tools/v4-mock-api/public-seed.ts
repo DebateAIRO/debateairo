@@ -178,6 +178,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         added_path: true,
         // What the dig gave back: settled, nothing narrower left open (the card "w" is dug, its path stands in its place).
         result: "SETTLED",
+        basis: "SOURCES",
         settled: "The careful studies of young children found no clear gain in learning from homework."
       }],
       main_answer_update: { updated_at: "2026-11-04T16:00:00.000Z", segments: [{ text: "A little homework helps older pupils. For young children, the careful studies found no clear gain, so little or none suits them best." }],
@@ -215,6 +216,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         calls: mockDigCalls(mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true)),
         // What the dig gave back: something settled, and a narrower point still open under b1, which can be dug in turn: NARROWED.
         result: "NARROWED",
+        basis: "REASONING",
         settled: "Customer-facing teams kept their output where they took the fifth day in turns.",
         still_open: { text: "Whether the shared fifth day still works in teams of fewer than five people.",
           would_settle: "Trial results from small teams that cover each other's days." }

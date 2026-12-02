@@ -175,7 +175,7 @@ describe("a dig's own calls on the page", () => {
     expect(PublicContributionSchema.parse({ ...without, calls: { total: 3, counts: KINDS } }).calls).toEqual({ total: 3, counts: KINDS });
     expect(PublicContributionSchema.parse({ ...without, calls: { total: 3 } }).calls).toEqual({ total: 3 });
     // Then what a dig gave back, after it.
-    expect(Object.keys(PublicContributionSchema.shape).slice(-4)).toEqual(["calls", "result", "settled", "still_open"]);
+    expect(Object.keys(PublicContributionSchema.shape).slice(-5)).toEqual(["calls", "result", "basis", "settled", "still_open"]);
     for (const extra of [{ model: "x" }, { cost: 1 }, { makers: 2 }]) {
       expect(PublicContributionSchema.safeParse({ ...without, calls: { total: 3, ...extra } }).success, JSON.stringify(extra)).toBe(false);
     }

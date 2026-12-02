@@ -1154,7 +1154,7 @@ export const MainAnswerVersionSchema = z.object({
    * A version written for a dig under the main question that added a path (PATH_ADDED), which writes no rewrite of its own: what that dig
    * gave back, and the card it took (`place`, "w", "o:<n>" or a left-out path's id; null when not read).
    */
-  dig_result: z.object({ place: z.string().trim().min(1).max(160).nullable(), result: DigResultSchema,
+  dig_result: z.object({ place: z.string().trim().min(1).max(160).nullable(), result: DigResultSchema, basis: DigResultFields.basis,
     settled: DigResultFields.settled, still_open: DigResultFields.still_open }).strict().optional()
 }).strict();
 export type MainAnswerVersion = z.infer<typeof MainAnswerVersionSchema>;
@@ -1341,12 +1341,7 @@ export const PublicMaterialDigSchema = z.object({
   summary: MaterialTextSchema,
   fate: StoryFateSchema,
   what_changed: z.array(MaterialTextSchema),
-  paths: z.array(PublicMaterialPathSchema),
-  /**
-   * What the dig gave back, when its copy on the page carries it (./dig-result.ts), for the report's writer. Only a dig stored with them
-   * has them; a runner of a release before these members cannot read a copy that holds them and leaves that work for a runner that can.
-   */
-  ...DigResultFields
+  paths: z.array(PublicMaterialPathSchema)
 }).strict();
 export const PublicMaterialSchema = z.object({
   v: z.literal(1),

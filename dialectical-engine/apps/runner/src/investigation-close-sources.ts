@@ -92,6 +92,25 @@ async function storyOf(pool: Pool, runId: string): Promise<StoryRead | null> {
     change: body.data.short.change.text, confidence: body.data.short.confidence }), paths: Object.freeze(paths) });
 }
 
+/**
+ * The objections still standing under the run's main question, in its newest answer's order (the map's "o:<n>"), opened under the run's
+ * key; none when they cannot be read (what is open now then lists only what would change the answer).
+ */
+async function objectionsOf(pool: Pool, runId: string): Promise<readonly string[]> {
+  try {
+    const row = (await pool.query<{ fact_bundle_id: string; residual_objections: string[] | null; content_ciphertext: CryptoEnvelope | null }>(
+      `SELECT facts.fact_bundle_id::text AS fact_bundle_id, facts.residual_objections, facts.content_ciphertext
+         FROM serve.answer AS answer JOIN serve.fact_bundle AS facts ON facts.fact_bundle_id = answer.fact_bundle_id
+        WHERE answer.run_id = $1 ORDER BY answer.answer_version DESC LIMIT 1`, [runId])).rows[0];
+    if (row === undefined) return [];
+    const opened = await withRunContentLease(pool, [runId], () => decryptContentForRun<{ facts: string[]; residualObjections: string[] }>(pool, runId,
+      "serve.fact_bundle", row.fact_bundle_id, row.content_ciphertext, { facts: [], residualObjections: row.residual_objections ?? [] }));
+    return Object.freeze(Array.isArray(opened.residualObjections) ? opened.residualObjections.filter((text): text is string => typeof text === "string") : []);
+  } catch {
+    return [];
+  }
+}
+
 /** The sources each point's locator names, each as its shown quote (0139) and reader 1's page note, in the locator's order. */
 async function sourcesOfPoints(pool: Pool, runId: string, pointIds: readonly string[]): Promise<readonly DossierSource[]> {
   if (pointIds.length === 0) return [];
@@ -576,7 +595,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       input: Object.freeze({
         question: Object.freeze({ line: ask.questionLine, place: purpose.place, time: purpose.time, purpose: purpose.purpose,
           readingLevel: readingLevelOf(ask.depthParams), language: null }),
-        first: Object.freeze({ runId: root, answer: story?.answer ?? null, paths: Object.freeze(paths) }),
+        // The objections, for what is open now, only once a dig gave back a result or took a card (else the dossier never reads them).
+        first: Object.freeze({ runId: root, answer: story === null ? null : !digs.some((dig) => dig.result !== undefined || dig.card !== undefined) ? story.answer
+          : Object.freeze({ ...story.answer, objections: await objectionsOf(pool, root) }), paths: Object.freeze(paths) }),
         digs: Object.freeze(cards),
         earlier: earlierAnswer,
         ...(trustWords.size === 0 ? {} : { trustWords }),

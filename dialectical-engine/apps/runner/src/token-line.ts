@@ -64,16 +64,18 @@ async function reportOver(material: ReportCallMaterial, room: number, tokenCount
 }
 
 /** The dossier, on the first ladder place whose largest call the real count also lets through. */
-export async function fitDossierToTokenLine(input: DossierInput, tokenCount: TokenCounter | undefined, log: Log): Promise<DossierBuilt> {
-  if (tokenCount === undefined) return buildInvestigationDossier(input);
-  const askedFits = async (material: ReportCallMaterial) => !(await reportOver(material, INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES, tokenCount));
-  let built = buildInvestigationDossier(input, { askedFits });
+export async function fitDossierToTokenLine(input: DossierInput, tokenCount: TokenCounter | undefined, log: Log,
+  /** Bytes the caller adds after the fit (a main-answer update's `this_dig`), kept as room. */
+  reserveBytes = 0): Promise<DossierBuilt> {
+  if (tokenCount === undefined) return buildInvestigationDossier(input, { reserveBytes });
+  const askedFits = async (material: ReportCallMaterial) => !(await reportOver(material, INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES + reserveBytes, tokenCount));
+  let built = buildInvestigationDossier(input, { askedFits, reserveBytes });
   // A place further down each time: a tree far over the line is not counted many times over.
   for (let tries = 0, jump = 1; tries < COUNT_TRIES && built.kind === "BUILT"; tries += 1, jump *= 2) {
-    const room = INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES + (built.material.deeper === undefined ? 0 : INVESTIGATION_REPORT_ASK_ROOM_BYTES);
+    const room = INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES + (built.material.deeper === undefined ? 0 : INVESTIGATION_REPORT_ASK_ROOM_BYTES) + reserveBytes;
     if (!(await reportOver(built.material, room, tokenCount))) return built;
     log("INVESTIGATION_REPORT_OVER_THE_TOKEN_LINE", { ladderAt: built.ladderAt });
-    built = buildInvestigationDossier(input, { askedFits, fromLadderAt: built.ladderAt + jump });
+    built = buildInvestigationDossier(input, { askedFits, reserveBytes, fromLadderAt: built.ladderAt + jump });
   }
   return built;
 }

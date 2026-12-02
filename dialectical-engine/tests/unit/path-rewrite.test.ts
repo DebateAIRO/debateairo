@@ -64,7 +64,9 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
       // W4-8 (Q-D3): the point the sentence rests on, by its real id (P1 is the parent path's first point).
       rests_on: [PARENT_POINTS.queues],
       // What the dig gave back: nothing settled, nothing left open, but its fate moved, so code's word is NARROWED.
-      result: "NARROWED"
+      result: "NARROWED",
+      // P1 (the queues) cites a checked source: the result rests on sources.
+      basis: "SOURCES"
     });
     // The calls: Haiku writes, GLM checks, on the story lane at the rewrite's own call sites, under the engine seal.
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, request.role, request.lane])).toEqual([["PATH_REWRITE:WRITER:1", "SYNTHESIZER", "story"]]);

@@ -1,4 +1,4 @@
-import { digResultOf, type DigResult, type DigStillOpen, type StoryFate } from "@debateai/contract";
+import { digResultOf, isDecisiveFate, type DigResult, type DigStillOpen, type StoryFate } from "@debateai/contract";
 
 /** A path's text as the climb compares it: its line, its summary (none on a story's line) and its fate. */
 export type PathChangeText = Readonly<{ line: string; summary: string | null; fate: StoryFate }>;
@@ -53,13 +53,27 @@ export function levelReallyChanged(before: PathChangeText & Readonly<{ newPath?:
   return before.newPath === true || pathReallyChanged(before, after);
 }
 
+/** A text's distinct words, once each, in order: the same words said twice are no new words. */
+const distinctWords = (text: string): string => [...new Set(wordsOf(text))].join(" ");
+
 /**
- * A dig's own rewrite's result word (the contract's `digResultOf`, the one rule): what the writer said it settled and left open, and
- * code's own "really changed" of the path's text against the text it was written on. A path the dig made from a card had no earlier
- * text (`newPath`): its word rests on what was settled or left open alone, so a new path that settled and left nothing reads UNMOVED.
+ * Whether a path a dig made from a card really changed: code's own measure (`textMoved`: a figure that appeared or went, or a fifth of the
+ * words) of its line and summary against the card's words, or a fate that decides it (HELD_UP or FELL). The words are compared once each:
+ * a line and a summary that both say the card again bring no new words, so a path that only says the card again did not change, however
+ * long it is.
+ */
+export function newPathReallyChanged(cardText: string, after: Readonly<{ line: string; summary: string | null; fate: StoryFate }>): boolean {
+  return isDecisiveFate(after.fate) || textMoved(distinctWords(cardText), distinctWords(after.summary === null ? after.line : `${after.line} ${after.summary}`));
+}
+
+/**
+ * A dig's own rewrite's result word (the contract's `digResultOf`, the one rule): what the writer said it settled and left open (as code
+ * kept them), and code's "really changed": for a path a dig made from a card (`newPath`), measured against the card's words (`before.line`).
  */
 export function resultOfRewrite(before: PathChangeText & Readonly<{ newPath?: true }>,
-  after: Readonly<{ line: string; summary: string; fate: StoryFate; settled?: string; still_open?: DigStillOpen | null }>): DigResult {
+  after: Readonly<{ line: string; summary: string; fate: StoryFate; settled?: string | undefined; still_open?: DigStillOpen | null | undefined }>): DigResult {
+  const isNew = before.newPath === true;
   return digResultOf({ settled: after.settled ?? null, stillOpen: after.still_open ?? null,
-    reallyChanged: before.newPath === true ? false : pathReallyChanged(before, after) });
+    reallyChanged: isNew ? newPathReallyChanged(before.line, after) : pathReallyChanged(before, after),
+    newPathDecided: isNew && isDecisiveFate(after.fate) });
 }

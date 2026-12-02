@@ -1,5 +1,5 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import { digResultOf, type DigResult, type DigStillOpen, type PublicDigSource, type StoryFate } from "@debateai/contract";
+import { digResultOf, isDecisiveFate, type DigResult, type DigResultBasis, type DigStillOpen, type PublicDigSource, type StoryFate } from "@debateai/contract";
 import type {
   MainAnswerTriggerKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry, PathUpdateCauseKind, PathUpdateRecord, PathUpdateTurnRead,
   PostgresTreeUpdateRunnerRepository, WebSealed
@@ -9,17 +9,18 @@ import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@deb
 import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/register";
 import {
   ANSWER_UPDATE_PROSE, PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey,
-  investigationReportFailureCode, pathRewriteFailureCode, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten, type StoryRoleMaker
+  investigationReportFailureCode, pathRewriteFailureCode, servedAnswerUpdate, servedPathRewriteBody, writeOverallAnswer, writePathRewrite, type AnswerUpdateDraft, type PathRewriteWritten,
+  type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes, type InvestigationCloseInput } from "./investigation-close.js";
-import { investigationReportGuard, withThisDig } from "./investigation-dossier.js";
+import { investigationReportGuard, thisDigReserveBytes, withThisDig } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
   dugPointOf, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
 import {
-  contentOf, lineageRecord, pathLineFrontOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig, type PathRewriteInFlight,
+  basisOf, contentOf, lineageRecord, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig, type PathRewriteInFlight,
   type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
@@ -73,7 +74,7 @@ export type PathClimbText = Readonly<{ line: string; summary: string | null; fat
 export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 export { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
-import { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
+import { levelReallyChanged, newPathReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
 
 /** A level's id: the same on every run of the same climb, so a second copy takes the same turn. */
 export function pathUpdateIdOf(digRunId: string, climbStep: number, attempt = 1): string {
@@ -130,7 +131,7 @@ export type ClimbChild = Readonly<{ picks: readonly PathRewritePick[]; digPaths:
  */
 export type MainAnswerContent = Readonly<{ v: 1; segments: readonly string[]; position_ref: string; trigger: "PATH_REWRITE" | "CHILD_PATH" | "PATH_ADDED";
   moved?: string;
-  dig_result?: Readonly<{ place: string | null; result: DigResult; settled?: string; still_open?: DigStillOpen }> }>;
+  dig_result?: Readonly<{ place: string | null; result: DigResult; basis: DigResultBasis; settled?: string; still_open?: DigStillOpen }> }>;
 
 /**
  * V4 start step, Task 55e: a dig under the main question of a path debate, as the first debate's new first-level path. `positionRef`
@@ -621,11 +622,13 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       return failed(pathRewriteFailureCode(outcome.failureCode), written);
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
-    const body = outcome.body;
+    // A v4 part the checker's reservation names was passed by no checker: it is left out.
+    const body = own ? servedPathRewriteBody(outcome) : outcome.body;
     // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
     // them the sources they cite, so each code in their words names a listed page.
     const content: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
-      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, resultOfRewrite(parent, body)),
+      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
+        basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, child.digPaths)) }),
         public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
     const sealed = await ports.sealUpdate(runId, updateId, content);
@@ -765,7 +768,12 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
     const read = await ports.answerInputOf(root, earlier);
     if (read === null) return await failed("MAIN_ANSWER_INPUT_UNREAD", 0, []);
-    const dossier = await fitDossierToTokenLine(read.input, settings.tokenCount, log);
+    // The update's own writer is told which dig this version is for: its card ref, and for a dig under the main question that added a path
+    // (PATH_ADDED, no rewrite of its own) the card it dug. Counted before the fit, so the material stays under the line with it.
+    const addsPath = update.cause.kind === "PATH_ADDED";
+    const card = update.card ?? null;
+    const dug = card === null ? null : { kind: cardKindOf(card.place), text: card.text };
+    const dossier = await fitDossierToTokenLine(read.input, settings.tokenCount, log, thisDigReserveBytes({ ref: "G1", addsPath, dug }));
     if (dossier.kind === "TOO_LARGE") {
       log("MAIN_ANSWER_DOSSIER_TOO_LARGE", { runId, bodyBytes: dossier.bodyBytes });
       return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
@@ -780,12 +788,8 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return update.lease(() => gateway.call(request));
     };
     const language = read.input.question.language;
-    // The update's own writer: told which dig this version is for (its card ref in the dossier), it says what moved because of it; for
-    // a dig under the main question that added a path (PATH_ADDED, no rewrite of its own), also what that dig settled and left open.
-    const addsPath = update.cause.kind === "PATH_ADDED";
     const ref = [...dossier.cardRuns].find(([, digRun]) => digRun.toLowerCase() === runId.toLowerCase())?.[0] ?? null;
-    const card = update.card ?? null;
-    const material = withThisDig(dossier.material, { ref, addsPath, dug: card === null ? null : { kind: cardKindOf(card.place), text: card.text } });
+    const material = withThisDig(dossier.material, { ref, addsPath, dug });
     const written = await writeOverallAnswer({
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), callSiteOf: answerUpdateCallSiteKey, update: true,
       maxRounds: update.free ? INVESTIGATION_REPORT_POLICY.freeMaxRounds : INVESTIGATION_REPORT_POLICY.maxRounds,
@@ -805,15 +809,25 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return await failed(mainFailureCode(outcome.failureCode), written.rounds.length, refs);
     }
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
-    const body = outcome.body as AnswerUpdateDraft;
+    // A part the check's reservation names was passed by no checker: it is left out.
+    const body = servedAnswerUpdate(outcome.body as AnswerUpdateDraft, outcome.reservation);
     const stillOpen = addsPath ? body.still_open ?? null : null;
     const settled = addsPath && (body.settled ?? "").trim() !== "" ? body.settled.trim() : null;
+    // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
+    const addedPath = read.input.first.paths.find((path) => path.ref === update.positionRef);
+    const addedText = addedPath === undefined ? null : addedPath.current ?? { line: addedPath.storyLine, summary: null, fate: addedPath.storyFate };
+    const reallyChanged = card !== null && addedText !== null && newPathReallyChanged(card.text, addedText);
+    const decided = addedText !== null && isDecisiveFate(addedText.fate);
+    // What the result rests on: a point of the dig's own that was looked up, among what the answer rests on.
+    const sourced = dossier.digSourcedRefs.get(runId.toLowerCase()) ?? new Set<string>();
+    const basis = outcome.body.segments.some((segment) => segment.rests_on.some((name) => sourced.has(name))) ? "SOURCES" as const : "REASONING" as const;
     const sealed = await ports.sealMainAnswer(root, updateId, Object.freeze({ v: 1 as const,
       segments: Object.freeze(outcome.body.segments.map((segment) => segment.text)), position_ref: update.positionRef,
       trigger: contentTriggerOf(update.cause.kind),
       ...((body.moved ?? "").trim() === "" ? {} : { moved: body.moved.trim() }),
       // The path a card dig added is new: nothing to compare its text with, so its word rests on what it settled and left open.
-      ...(!addsPath ? {} : { dig_result: Object.freeze({ place: card?.place ?? null, result: digResultOf({ settled, stillOpen, reallyChanged: false }),
+      ...(!addsPath ? {} : { dig_result: Object.freeze({ place: card?.place ?? null,
+        result: digResultOf({ settled, stillOpen, reallyChanged, newPathDecided: decided }), basis,
         ...(settled === null ? {} : { settled }), ...(stillOpen === null ? {} : { still_open: Object.freeze({ ...stillOpen }) }) }) }) }));
     return Object.freeze({ ...base, outcome: outcome.outcome, failureCode: null,
       writerLineage: lineageRecord(served.writer.lineage),

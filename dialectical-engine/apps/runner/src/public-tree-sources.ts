@@ -210,7 +210,6 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
         digPaths: Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, line: path.line, fate: path.fate }))) }),
       // A dig's sources stay with its own paths' points (their ids name the dig), so its codes never meet another dig's.
       ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: digPaths, sources: Object.freeze(dig.paths.flatMap(dossierSourcesOfPath)) }),
-      ...(dig.result === undefined ? {} : { result: Object.freeze({ result: dig.result, settled: dig.settled ?? null, stillOpen: dig.still_open ?? null }) }),
       ...(place === null || card === undefined || card === null ? {} : { card: Object.freeze({ place, text: card.line }) })
     });
   }));

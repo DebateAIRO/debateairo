@@ -2,7 +2,8 @@ import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
-  DIG_RESULT_LIMITS, DigResultFields, openNowOf, type DigResult, type DigStillOpen, type DugCard, type OpenNow
+  DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
+  type OpenNow
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -43,6 +44,7 @@ export type PublicPathCopy = Readonly<{
    * does not know them reads the copy as before.
    */
   result?: DigResult;
+  basis?: DigResultBasis;
   settled?: string;
   still_open?: DigStillOpen;
 }>;
@@ -50,11 +52,13 @@ export type PublicPathCopy = Readonly<{
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts; moved?: string }>;
 
 /** What a sealed text or copy says the dig gave back: each member kept only when it reads as the contract's. */
-export function digResultOfValue(value: Readonly<Record<string, unknown>>): Readonly<{ result?: DigResult; settled?: string; still_open?: DigStillOpen }> {
+export function digResultOfValue(value: Readonly<Record<string, unknown>>): Readonly<{ result?: DigResult; basis?: DigResultBasis; settled?: string; still_open?: DigStillOpen }> {
   const result = DigResultFields.result.safeParse(value.result);
+  const basis = DigResultFields.basis.safeParse(value.basis);
   const settled = DigResultFields.settled.safeParse(value.settled);
   const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
   return Object.freeze({ ...(result.success && result.data !== undefined ? { result: result.data } : {}),
+    ...(result.success && result.data !== undefined && basis.success && basis.data !== undefined ? { basis: basis.data } : {}),
     ...(settled.success && settled.data !== undefined ? { settled: settled.data } : {}),
     ...(stillOpen.success && stillOpen.data !== undefined ? { still_open: stillOpen.data } : {}) });
 }
@@ -230,8 +234,11 @@ export function publicDigResultsOf(debate: Pick<PublicDebate, "story_short" | "a
   const change = wouldChangeTextOf(debate as PublicDebate);
   const cards = [...debate.answer.residual_objections.map((text, index) => ({ place: `o:${String(index)}`, text })),
     ...(change === "" ? [] : [{ place: "w", text: change }])];
-  return Object.freeze({ ...(dug.size === 0 ? {} : { dug_cards: [...dug.values()] }),
-    open_now: openNowOf({ stillOpen, cards, dugPlaces: new Set(dug.keys()) }) });
+  // Each item kept only when it reads as the contract's, and the lists cut to their limits, so a page read never fails on them.
+  const dugCards = [...dug.values()].filter((card) => DugCardSchema.safeParse(card).success).slice(0, DIG_RESULT_LIMITS.openNowMax);
+  const openNow = openNowOf({ stillOpen, cards, dugPlaces: new Set(dug.keys()) }).filter((item) => OpenNowItemSchema.safeParse(item).success)
+    .slice(0, DIG_RESULT_LIMITS.openNowMax);
+  return Object.freeze({ ...(dugCards.length === 0 ? {} : { dug_cards: dugCards }), open_now: openNow });
 }
 
 /* ----------------------------------------------------------------- the owner's map of a public debate */
@@ -244,6 +251,7 @@ export function publicDigResultsOf(debate: Pick<PublicDebate, "story_short" | "a
  */
 /** A contribution's result members, those it has. */
 const resultOf = (contribution: PublicContribution) => ({ ...(contribution.result === undefined ? {} : { result: contribution.result }),
+  ...(contribution.basis === undefined ? {} : { basis: contribution.basis }),
   ...(contribution.settled === undefined ? {} : { settled: contribution.settled }), ...(contribution.still_open === undefined ? {} : { still_open: contribution.still_open }) });
 
 export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
@@ -258,7 +266,7 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
     }
     // A later contribution on the added path changes its text, as on any path of the page; a later dig of it gives the path its newer result.
     added.set(contribution.position_ref, { ...known, line: contribution.line, summary: contribution.summary, fate: contribution.fate,
-      ...(contribution.own_rewrite === true && contribution.result !== undefined ? { result: contribution.result, settled: contribution.settled,
+      ...(contribution.own_rewrite === true && contribution.result !== undefined ? { result: contribution.result, basis: contribution.basis, settled: contribution.settled,
         still_open: contribution.still_open } : {}) });
   }
   const paths = [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax)
@@ -337,8 +345,13 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     if (contribution.own_rewrite === true && contribution.update_ref !== undefined) {
       const parent = digs.find((dig) => dig.ref === contribution.on_ref);
       digs.push({ ref: contribution.update_ref, parent_ref: contribution.on_ref ?? null, position_ref: contribution.position_ref, level: Math.min((parent?.level ?? 0) + 1, DIG_LEVEL_MAX),
-        contributed_at: at, line: contribution.line, summary: contribution.summary, fate: contribution.fate, what_changed: [...contribution.what_changed],
-        ...resultOf(contribution),
+        contributed_at: at, line: contribution.line, summary: contribution.summary, fate: contribution.fate,
+        // What the dig settled and the point it left open go to the writers as sentences of what it changed, never as members of their own:
+        // the copy is read strictly (PublicMaterialSchema), and a runner of the release before them can still be handed a run admitted here
+        // (a background lane maps a run whose settings it refuses to today's, apps/runner/src/run-settings.ts `runVersionMapper`), so a new
+        // member would stop that runner on this copy. The page itself keeps them as members (`PublicPathCopy`).
+        what_changed: [...contribution.what_changed, ...(contribution.settled === undefined ? [] : [contribution.settled]),
+          ...(contribution.still_open === undefined ? [] : [contribution.still_open.text])],
         paths: (contribution.dig_paths ?? []).map((path, order) => {
           const pointId = (place: number): string => `${contribution.update_ref!}:${String(order + 1)}:${String(place)}`;
           return { ref: path.position_ref, story_line: path.line, story_fate: path.fate, line: path.line, summary: null, fate: path.fate, written_at: null,

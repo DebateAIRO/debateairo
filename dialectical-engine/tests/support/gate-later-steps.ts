@@ -44,7 +44,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // answered by their kind's default, which reads the contract id); the story v3 and its check keep v2's forms.
   "path-rewrite.writer.v4": "PATH_REWRITE_WRITER", "path-rewrite.checker.v4": "PATH_REWRITE_CHECKER",
   "answer-update.v1": "REPORT_ANSWER", "answer-update.follow-ups.v1": "REPORT_ANSWER", "answer-update.later.v1": "REPORT_ANSWER",
-  "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
+  "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "answer-update-check.v1": "REPORT_ANSWER_CHECK",
+  "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   "ask.clarify.v1": "ASK_CLARIFY",
   "question.start-check.v2": "QUESTION_CHECK",

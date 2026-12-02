@@ -130,8 +130,8 @@ export function engineSealedContracts(): readonly PromptContract[] {
     // engine's, as the clarifying call is, so no release changes it unseen.
     ...DIG_BRIEF_SEALED_CONTRACTS,
     // What a dig gives back: a dig's own rewrite v4 and its check (what it settled, the narrower point it left open), the main-answer
-    // update's own four writers (what moved in the answer, and the result of a dig that added a path), and the report's story v3 and its
-    // check ("what would change it" from what is open now). The versions they replace stay sealed; a climb still asks the rewrite's v3.
+    // update's own four writers (what moved in the answer, and the result of a dig that added a path) and its own check, and the report's
+    // story v3 and its check ("what would change it" from what is open now). The versions they replace stay sealed; a climb still asks the rewrite's v3.
     ...PATH_REWRITE_V4_SEALED_CONTRACTS,
     ...DIG_RESULT_REPORT_SEALED_CONTRACTS
   ]);

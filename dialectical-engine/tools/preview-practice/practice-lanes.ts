@@ -119,6 +119,7 @@ import {
   STORY_FIXER_OPTIONS,
   STORYTELLER_CONTRACT_ID,
   STORYTELLER_V4_CONTRACT_ID,
+  AnswerUpdateCheckReplySchema,
   AnswerUpdateWriterReplySchema,
   PathRewriteCheckerReplySchema,
   PathRewriteCheckerReplyV4Schema,
@@ -624,7 +625,9 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (report !== null) {
     // A main-answer update's writer says what moved beside the answer (answer-update v1); an update stored before it, the report's form.
     const writer = site.startsWith("ANSWER_UPDATE:") ? z.union([AnswerUpdateWriterReplySchema, ReportWriterReplySchema]) : ReportWriterReplySchema;
-    return report[1] === "ANSWER_CHECK" ? ReportAnswerCheckReplySchema : report[1] === "STORY" ? ReportStoryReplySchema
+    // An update's own check (answer-update-check v1) may name what moved or the dig's result as its part.
+    const answerCheck = site.startsWith("ANSWER_UPDATE:") ? z.union([AnswerUpdateCheckReplySchema, ReportAnswerCheckReplySchema]) : ReportAnswerCheckReplySchema;
+    return report[1] === "ANSWER_CHECK" ? answerCheck : report[1] === "STORY" ? ReportStoryReplySchema
       : report[1] === "STORY_CHECK" ? ReportStoryCheckReplySchema : writer;
   }
   if (site.startsWith("CONTRIBUTION_CHECK:")) return PublicContributionCheckReplySchema;

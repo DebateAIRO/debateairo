@@ -612,8 +612,8 @@ describe("seven full paths in \"中\"", () => {
     expect(await advanceTree(update.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
     // The update's own writer: the v6 later writer's words and what moved.
     expect(callsOf(requests).map(([key, , contractId]) => [key, contractId])).toEqual([
-      ["ANSWER_UPDATE:ANSWER:1", "answer-update.later.v1"], ["ANSWER_UPDATE:ANSWER_CHECK:1", "report.answer-check.v5"],
-      ["ANSWER_UPDATE:ANSWER:2", "answer-update.later.v1"], ["ANSWER_UPDATE:ANSWER_CHECK:2", "report.answer-check.v5"]]);
+      ["ANSWER_UPDATE:ANSWER:1", "answer-update.later.v1"], ["ANSWER_UPDATE:ANSWER_CHECK:1", "answer-update-check.v1"],
+      ["ANSWER_UPDATE:ANSWER:2", "answer-update.later.v1"], ["ANSWER_UPDATE:ANSWER_CHECK:2", "answer-update-check.v1"]]);
     expect(update.recorded.map((record) => [record.outcome, record.rounds])).toEqual([["READY", 2]]);
     const writer = new Map(frameOf(requests[0]!.packet).fields.map((entry) => [entry.name, entry.content] as const));
     expect(JSON.parse(writer.get("earlier_report")!)).toMatchObject({ version: 1 });

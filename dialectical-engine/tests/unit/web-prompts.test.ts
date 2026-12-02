@@ -443,7 +443,7 @@ describe("the seals", () => {
       "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1",
       "dig.brief.v1",
       "path-rewrite.writer.v4", "path-rewrite.checker.v4", "answer-update.v1", "answer-update.follow-ups.v1", "answer-update.later.v1",
-      "answer-update.later.follow-ups.v1", "report.story.v3", "report.story-check.v3"
+      "answer-update.later.follow-ups.v1", "answer-update-check.v1", "report.story.v3", "report.story-check.v3"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

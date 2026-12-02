@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   DIG_MODEL_LIMITS, DIG_RESULT_LIMITS, DigStillOpenSchema, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, WEB_CONTRACT_LIMITS,
-  type MakerLineage, type StoryFate
+  type DigStillOpen, type MakerLineage, type StoryFate
 } from "@debateai/contract";
 import {
   TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE, TypedDomainError, backupCheckerCallSiteKey, processTalkIssues, readWithBackupCheckerKey
@@ -234,6 +234,9 @@ export const PATH_REWRITE_V3_SEALED_CONTRACTS: readonly PromptContract[] = Objec
  * a dig made from a card under the main question, that the path is new and had no earlier fate. Every other word is v3's. A climb's
  * rewrite of a path above stays on v3: it is no dig. DRAFT WORDING, the owner's to approve; v3 stays sealed.
  */
+// DRAFT WORDING — for the owner's review: how firmly "What this dig settled" may be said, in the dig's writer and the update's.
+export const DIG_RESULT_FIRMNESS_SENTENCE = "Say it as firmly as the dig's points support and no more; where they rest on reasoning alone, "
+  + "with nothing looked up, write what the reasoning shows, not that it is an established fact.";
 // DRAFT WORDING — for the owner's review.
 export const PATH_REWRITE_V4_PURPOSE_PARAGRAPH = "The material also says what the dig was for: `dig_question` is the question it set out to "
   + "settle, and `dug` names the kind of point the person dug and its words. When `path` is marked `new`, the dig made this path from "
@@ -241,7 +244,8 @@ export const PATH_REWRITE_V4_PURPOSE_PARAGRAPH = "The material also says what th
 // DRAFT WORDING — for the owner's review.
 export const PATH_REWRITE_V4_RESULT_PARAGRAPH = "Then say what the dig gave back. Write \"What this dig settled\": at most two plain sentences "
   + "on what the dig settled about the question it set out to settle, only where its points agree and nothing it left disputed stands "
-  + "against them; leave it empty when it settled nothing. Write \"Still open\": the one narrower point the dig leaves open, and what "
+  + "against them; leave it empty when it settled nothing. " + DIG_RESULT_FIRMNESS_SENTENCE + " Write \"Still open\": the one narrower point "
+  + "the dig leaves open, and what "
   + "evidence or argument would settle it; leave it out when nothing narrower is left open. It must be narrower than the point that was "
   + "dug, and never that point said again in other words. When the dig settled nothing and left nothing narrower open, say so in "
   + "\"What the dig changed\": that it did not change the answer, and why.";
@@ -416,9 +420,14 @@ export const PathRewriteReplySchema = z.object({
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax)
 }).strict();
 /** Version 4's reply: v3's, with what the dig settled ("" when nothing) and the narrower point it left open (null when none). */
+/**
+ * Version 4's reply: v3's, with what the dig settled and the narrower point it left open. Both are best-effort: read loosely here (absent,
+ * empty, too long or ill-formed reads as given), and code keeps each only when it passes its own checks (`v4KeptParts`); a part that fails
+ * is left out of what is stored, never a reason to ask the writer again or to fail the rewrite.
+ */
 export const PathRewriteReplyV4Schema = PathRewriteReplySchema.extend({
-  settled: z.string().trim().max(DIG_RESULT_LIMITS.settledMaxChars),
-  still_open: DigStillOpenSchema.nullable()
+  settled: z.string().optional(),
+  still_open: z.object({ text: z.string(), would_settle: z.string() }).strict().nullable().optional()
 }).strict();
 /**
  * A rewrite as the writer wrote it and code kept it (refs still short: the runner maps them back). `settled` and `still_open` are
@@ -455,6 +464,8 @@ export type PathRewriteIndex = Readonly<{
   ordinaryRefWords?: ReadonlySet<string>;
   /** The question as asked: a process phrase it uses itself is not refused (packages/kernel process-talk.ts). */
   questionLine?: string;
+  /** The debate's language (ISO 639-1), for counting sentences by its own rules; absent: the host's. */
+  languageCode?: string;
   /** "v4": a dig's own rewrite, whose reply also says what the dig settled and left open. Absent: v3's reply. */
   version?: PathRewriteVersion;
   /** v4: the words of the point the dig was started from, which neither "settled" nor "still open" may say again. */
@@ -470,10 +481,6 @@ export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
   refInProse: "PATH_REWRITE_REF_IN_PROSE",
   /** A text that tells the reader how the answer was made. */
   processTalk: TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE,
-  /** v4: "What this dig settled" runs to more than two sentences. */
-  settledTooLong: "PATH_REWRITE_SETTLED_TOO_LONG",
-  /** v4: "What this dig settled" or "Still open" says the dug point again, word for word. */
-  repeatsTheDugPoint: "PATH_REWRITE_REPEATS_THE_DUG_POINT",
   /** v4: a path the dig made from a card is called "set aside": the dig weighed it, so it is not. */
   newPathSetAside: "PATH_REWRITE_NEW_PATH_SET_ASIDE"
 } as const);
@@ -504,24 +511,42 @@ function refsInProse(reply: PathRewriteDraft, index: PathRewriteIndex): readonly
   ];
 }
 
-/** v4's own checks: two sentences at most, neither part saying the dug point again, and no "set aside" for a new path. */
-function v4Issues(reply: PathRewriteDraft, index: PathRewriteIndex): readonly Issue[] {
-  const issues: Issue[] = [];
-  if (sentencesOf(reply.settled ?? "").length > DIG_RESULT_LIMITS.settledSentencesMax) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.settledTooLong, ["settled"]));
-  const dug = index.dugText ?? "";
-  if (dug !== "" && restatesTheDugPoint(reply.settled ?? "", dug)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.repeatsTheDugPoint, ["settled"]));
-  if (dug !== "" && reply.still_open !== undefined && reply.still_open !== null && restatesTheDugPoint(reply.still_open.text, dug)) {
-    issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.repeatsTheDugPoint, ["still_open", "text"]));
-  }
-  if (index.newPath === true && reply.fate === "SET_ASIDE") issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.newPathSetAside, ["fate"]));
-  return issues;
-}
-
 /** The words shaped like a ref in a material's text, leaving out the refs it hands out itself. */
 export function ordinaryRefWordsOf(contents: readonly string[]): ReadonlySet<string> {
   const own = /"(?:ref|on|point)":"[PD]\d+"/gu;
   return new Set(contents.flatMap((content) => content.replace(own, "").match(REF_WORD) ?? []));
 }
+
+/** v4's one hard rule: a path the dig made from a card is never "set aside" (the dig weighed it). */
+function v4Issues(reply: PathRewriteDraft, index: PathRewriteIndex): readonly Issue[] {
+  return index.newPath === true && reply.fate === "SET_ASIDE" ? [issueAt(PATH_REWRITE_REPLY_ISSUES.newPathSetAside, ["fate"])] : [];
+}
+
+/**
+ * The v4 parts code keeps, each on its own: "settled" when it is at most DIG_RESULT_LIMITS.settledSentencesMax sentences (in the
+ * debate's language) within its size, names no ref and is no near-copy of the dug point; "still open" when both its texts are within
+ * their sizes, name no ref, and its point is no near-copy of the dug point. What fails is left out ("" and null), never asked again.
+ */
+export function v4KeptParts(reply: PathRewriteDraft, index: PathRewriteIndex): Readonly<{ settled: string; still_open: DigStillOpen | null }> {
+  const names = new Set([...index.pointRefs, ...index.digPathRefs]);
+  const named = (prose: string) => (prose.match(REF_WORD) ?? []).some((word) => names.has(word) && !index.ordinaryRefWords?.has(word));
+  const dug = index.dugText ?? "";
+  const settledText = (reply.settled ?? "").trim();
+  const settled = settledText !== "" && Array.from(settledText).length <= DIG_RESULT_LIMITS.settledMaxChars
+    && sentencesOf(settledText, index.languageCode).length <= DIG_RESULT_LIMITS.settledSentencesMax && !named(settledText)
+    && !(dug !== "" && restatesTheDugPoint(settledText, dug)) ? settledText : "";
+  const open = reply.still_open === undefined || reply.still_open === null ? null
+    : DigStillOpenSchema.safeParse({ text: reply.still_open.text.trim(), would_settle: reply.still_open.would_settle.trim() });
+  const stillOpen = open === null || !open.success || named(open.data.text) || named(open.data.would_settle)
+    || (dug !== "" && restatesTheDugPoint(open.data.text, dug)) ? null : open.data;
+  return Object.freeze({ settled, still_open: stillOpen });
+}
+
+/** A v4 reply with only the parts code keeps; the process-talk and language checks run on it, and a part that fails them is dropped too. */
+function withKeptParts(reply: PathRewriteDraft, index: PathRewriteIndex): PathRewriteDraft {
+  return index.version === "v4" ? Object.freeze({ ...reply, ...v4KeptParts(reply, index) }) : reply;
+}
+const withoutParts = (reply: PathRewriteDraft): PathRewriteDraft => Object.freeze({ ...reply, settled: "", still_open: null });
 
 /** Code's checks of an accepted form (the reasons a reply is refused and asked again). */
 export function pathRewriteReplyIssues(reply: PathRewriteDraft, index: PathRewriteIndex): readonly Issue[] {
@@ -532,11 +557,29 @@ export function pathRewriteReplyIssues(reply: PathRewriteDraft, index: PathRewri
   if (given.length !== index.digPathRefs.length || given.some((name, at) => name !== index.digPathRefs[at])) {
     issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.digPaths, ["dig_paths"]));
   }
-  for (const path of refsInProse(reply, index)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.refInProse, path));
+  // The v4 parts are best-effort (`v4KeptParts`): only v3's prose is held to the ref rule here.
+  for (const path of refsInProse(withoutParts(reply), index)) issues.push(issueAt(PATH_REWRITE_REPLY_ISSUES.refInProse, path));
   if (index.version === "v4") issues.push(...v4Issues(reply, index));
-  // Last, and only when nothing above is wrong: a reply asked again names one kind of slip, so its follow-up says what it is.
-  if (issues.length === 0) issues.push(...processTalkIssues(reply, index.version === "v4" ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE, index.questionLine));
+  // Last, and only when nothing above is wrong: a reply asked again names one kind of slip, so its follow-up says what it is. A v4 part
+  // that talks about how the answer was made is dropped, not refused.
+  if (issues.length === 0) {
+    const kept = withKeptParts(reply, index);
+    const talk = processTalkIssues(kept, index.version === "v4" ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE, index.questionLine);
+    if (talk.length > 0 && (index.version !== "v4" || processTalkIssues(withoutParts(kept), PATH_REWRITE_PROSE, index.questionLine).length > 0)) issues.push(...talk);
+  }
   return Object.freeze(issues);
+}
+
+/**
+ * The reply as code keeps it, after the checks above passed: the v4 parts that pass their own checks, and none of them when they alone
+ * break process talk or the language (the reply without them is then what is kept).
+ */
+export function keptPathRewriteDraft(reply: PathRewriteDraft, index: PathRewriteIndex, inQuestionLanguage?: PathRewriteLanguageCheck): PathRewriteDraft {
+  if (index.version !== "v4") return reply;
+  const kept = withKeptParts(reply, index);
+  const partsTalk = processTalkIssues(kept, PATH_REWRITE_V4_PROSE, index.questionLine).length > 0;
+  const partsLanguage = inQuestionLanguage !== undefined && inQuestionLanguage(kept).length > 0;
+  return partsTalk || partsLanguage ? withoutParts(kept) : kept;
 }
 
 /** The prose a reader meets, checked against the question's language after every other check. */
@@ -559,9 +602,10 @@ function decideRewrite(content: string, index: PathRewriteIndex, reply: ModelRep
   const parsed = read(decoded.value);
   if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null };
   const contentIssues = pathRewriteReplyIssues(parsed.data, index);
-  const issues = contentIssues.length === 0 ? inQuestionLanguage?.(parsed.data) ?? [] : contentIssues;
+  // The language is checked on the reply without the v4 parts; a part in another language is dropped below, never refused.
+  const issues = contentIssues.length === 0 ? inQuestionLanguage?.(index.version === "v4" ? withoutParts(parsed.data) : parsed.data) ?? [] : contentIssues;
   if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null };
-  const kept: PathRewriteDraft = Object.freeze({ ...parsed.data, what_changed: [...keptSentences(parsed.data, index)] });
+  const kept: PathRewriteDraft = Object.freeze({ ...keptPathRewriteDraft(parsed.data, index, inQuestionLanguage), what_changed: [...keptSentences(parsed.data, index)] });
   return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: kept };
 }
 
@@ -572,8 +616,8 @@ export function classifyPathRewriteContent(content: string, index: PathRewriteIn
 }
 
 /** The accepted rewrite, decoded as the classifier decoded it, with the sentences code dropped already gone. */
-export function parsePathRewriteDraft(content: string, index: PathRewriteIndex, reply?: ModelReplyFacts): PathRewriteDraft {
-  const decided = decideRewrite(content, index, reply, undefined);
+export function parsePathRewriteDraft(content: string, index: PathRewriteIndex, reply?: ModelReplyFacts, inQuestionLanguage?: PathRewriteLanguageCheck): PathRewriteDraft {
+  const decided = decideRewrite(content, index, reply, inQuestionLanguage);
   if (decided.value === null) throw new TypedDomainError("PATH_REWRITE_CONTENT_INVALID", decided.classification.parseStatus);
   return decided.value;
 }
@@ -738,7 +782,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         const result = await call.send(author, request);
         draftWriter.set(round, author);
         const accepted = reading.acceptedAs(result.content);
-        const body = parsePathRewriteDraft(result.content, call.material.index, accepted.reply);
+        const body = parsePathRewriteDraft(result.content, call.material.index, accepted.reply, call.writerLanguageCheck);
         if (accepted.repairs.length > 0) call.log("PATH_REWRITE_REPLY_REPAIRED", { round, site: "WRITER", repair: accepted.repairs[0]! });
         return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, author.providerRef), body };
       } catch (error) {
@@ -775,6 +819,27 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: "PATH_REWRITE", log: call.log,
     loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1 },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: checkRewrite, backupChecker: backupChecker(avoidRefs) }) });
+}
+
+/**
+ * The draft as it is served: on a rewrite kept with the checker's reservation, a v4 part the reservation names ("settled" or "still_open")
+ * is left out, since no checker passed it; the rest stands as it was checked.
+ */
+export function servedPathRewriteBody(outcome: Extract<StoryLoopOutcome<PathRewriteDraft>, { outcome: "READY" | "READY_WITH_RESERVATION" }>): PathRewriteDraft {
+  const part = reservedPartOf(outcome.reservation);
+  return part === "settled" ? Object.freeze({ ...outcome.body, settled: "" })
+    : part === "still_open" ? Object.freeze({ ...outcome.body, still_open: null }) : outcome.body;
+}
+
+/** The part a checker's last objection names (the loop keeps it as `{part, problem}`), or null. */
+export function reservedPartOf(reservation: string | null): string | null {
+  if (reservation === null) return null;
+  try {
+    const read = JSON.parse(reservation) as unknown;
+    return typeof read === "object" && read !== null && typeof (read as { part?: unknown }).part === "string" ? (read as { part: string }).part : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A loop failure code under the rewrite's own prefix (STORY_WRITE_REJECTED → PATH_REWRITE_WRITE_REJECTED). */

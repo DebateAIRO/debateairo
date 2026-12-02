@@ -309,6 +309,7 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
     if (!pathRewriteBodyFits(bodyBytes + PATH_REWRITE_ROUND_TWO_ROOM_BYTES)) continue;
     const index = Object.freeze({ pointRefs: keptRefs, digPathRefs: Object.freeze([...refs.digRef.values()]), personWords,
       ordinaryRefWords: ordinaryRefWordsOf(writer.map((one) => one.content)), questionLine: input.question.line,
+      ...(input.question.language === null ? {} : { languageCode: input.question.language.code }),
       ...(input.version === "v4" ? { version: "v4" as const, newPath: input.parent.newPath === true,
         ...(input.dug === undefined ? {} : { dugText: input.dug.text }) } : {}) });
     const checkerOf = (candidate: PathRewriteDraft): readonly FramedMaterialField[] =>

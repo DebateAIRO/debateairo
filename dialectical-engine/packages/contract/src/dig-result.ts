@@ -33,27 +33,44 @@ export const DigStillOpenSchema = z.object({
 }).strict();
 export type DigStillOpen = z.infer<typeof DigStillOpenSchema>;
 
-/** The three optional members a read of a dig's result carries; a dig stored before them carries none. */
+/**
+ * What a dig's result rests on, worked out by code: SOURCES when at least one point it rests on was looked up (it cites a checked source),
+ * REASONING otherwise. A page says "settled by reasoning, not checked on the web" from REASONING.
+ */
+export const DIG_RESULT_BASES = ["SOURCES", "REASONING"] as const;
+export const DigResultBasisSchema = z.enum(DIG_RESULT_BASES);
+export type DigResultBasis = z.infer<typeof DigResultBasisSchema>;
+
+/** The optional members a read of a dig's result carries; a dig stored before them carries none. */
 export const DigResultFields = {
   result: DigResultSchema.optional(),
+  basis: DigResultBasisSchema.optional(),
   settled: z.string().trim().min(1).max(DIG_RESULT_LIMITS.settledMaxChars).optional(),
   still_open: DigStillOpenSchema.optional()
 };
 
+/** A fate that decides a path one way: it held up, or it fell. PARTLY_HELD and SET_ASIDE decide nothing. */
+export const isDecisiveFate = (fate: string): boolean => fate === "HELD_UP" || fate === "FELL";
+
 /**
- * THE RULE OF THE RESULT WORD, in this one place (the runner stores what it returns; nothing else decides it):
- *  1. a narrower point still open → NARROWED, whatever else the dig did: the debate knows more, and something remains to dig;
- *  2. else something settled → SETTLED. The writer's "settled" wins over code's "did not really change": code's measure reads the
- *     path's words, and a dig that confirms what a path already said settles something without moving them. The writer's sentence
- *     is checked by a second AI against the dig's points, and code refuses one that only says the dug point back;
- *  3. else the path really changed → NARROWED (the dig moved the path but would not call anything settled);
- *  4. else → UNMOVED.
- * `reallyChanged` is code's measure of the path's text against the text it was written on; for a path a dig made from a card (no
- * earlier text to compare) the caller passes false, so such a path's word rests on what the dig settled or left open alone.
+ * THE RULE OF THE RESULT WORD, in this one place (the runner stores what it returns; nothing else decides it). In order, the first that
+ * holds gives the word:
+ *  1. a narrower point still open (kept after code's checks) → NARROWED;
+ *  2. something settled (kept after code's checks) → SETTLED: the writer's checked sentence wins over code's "did not really change",
+ *     since a dig that confirms what a path already said settles something without moving its words;
+ *  3. a path the dig made from a card, whose fate decides it (HELD_UP or FELL) → SETTLED: the card was weighed and came out one way;
+ *  4. the path really changed → NARROWED;
+ *  5. otherwise → UNMOVED.
+ * `reallyChanged` is code's measure (`pathReallyChanged`: a figure that appeared or went, or a fifth of the words): of the path's text
+ * against the text it was written on; for a path made from a card, of its line and summary against the card's words, a decisive fate
+ * counting as a change too. So a new path that only says the card again reads UNMOVED.
  */
-export function digResultOf(input: Readonly<{ settled: string | null; stillOpen: DigStillOpen | null; reallyChanged: boolean }>): DigResult {
+export function digResultOf(input: Readonly<{ settled: string | null; stillOpen: DigStillOpen | null; reallyChanged: boolean;
+  /** A path made from a card whose fate decides it (rule 3); absent: false. */
+  newPathDecided?: boolean }>): DigResult {
   if (input.stillOpen !== null) return "NARROWED";
   if (input.settled !== null && input.settled.trim() !== "") return "SETTLED";
+  if (input.newPathDecided === true) return "SETTLED";
   return input.reallyChanged ? "NARROWED" : "UNMOVED";
 }
 

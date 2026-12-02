@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigStillOpen, type PathId, type StoryFate, type TrustWord
+  INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
+  type TrustWord
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, type FramedMaterialField, type PromptPacket } from "@debateai/providers";
@@ -148,7 +149,9 @@ export type DossierDig = Readonly<{
   card?: Readonly<{ place: string; text: string }>;
 }>;
 
-export type DossierDigResult = Readonly<{ result: DigResult; settled: string | null; stillOpen: DigStillOpen | null }>;
+export type DossierDigResult = Readonly<{ result: DigResult; settled: string | null; stillOpen: DigStillOpen | null;
+  /** What it rests on (code's): looked-up sources, or reasoning alone; absent on a result stored without it. */
+  basis?: DigResultBasis }>;
 
 /** The kinds of card under the main question, in the plain words the writers read. */
 export function dossierCardKindOf(place: string): string {
@@ -195,8 +198,11 @@ export type DossierInput = Readonly<{
   question: PathRewriteQuestion;
   first: Readonly<{
     runId: string;
-    /** The first debate's story: its short answer and "what would change it"; null when it has none. */
-    answer: Readonly<{ headline: string; summary: string; change: string; confidence?: string | null }> | null;
+    /**
+     * The first debate's story: its short answer and "what would change it"; null when it has none. `objections`: the objections still
+     * standing under the main question, in the answer's order ("o:<n>" on the map), for what is open now; absent: none read.
+     */
+    answer: Readonly<{ headline: string; summary: string; change: string; confidence?: string | null; objections?: readonly string[] }> | null;
     paths: readonly DossierPath[];
   }>;
   digs: readonly DossierDig[];
@@ -239,6 +245,11 @@ export type Dossier = Readonly<{
   material: ReportCallMaterial;
   /** G-ref → the dig's run. */
   cardRuns: ReadonlyMap<string, string>;
+  /**
+   * Each dig's refs that stand for something looked up, by its run (lower case): its own points that cite a checked source (P-refs) and those
+   * sources (W-refs). A main-answer update's result rests on sources when its answer rests on one of them (`basis`).
+   */
+  digSourcedRefs: ReadonlyMap<string, ReadonlySet<string>>;
   /** The sources as the stored version lists them (the order of their W-refs): all of them, whatever the ladder kept. */
   sources: readonly Readonly<{ site: string; link: string | null; title: string | null; quote: string; line: string | null }>[];
   /** Every path as the stored version lists them, in tree order: a first-debate path, then the paths of the digs under it. */
@@ -365,7 +376,7 @@ function resultJson(dig: DossierDig, form: "WHOLE" | "SHORT" | "ONE_LINE") {
   const result = dig.result;
   return {
     ...(dig.card === undefined || form === "ONE_LINE" ? {} : { dug_card: { kind: dossierCardKindOf(dig.card.place), text: dig.card.text } }),
-    ...(result === undefined ? {} : { result: result.result,
+    ...(result === undefined ? {} : { result: result.result, ...(result.basis === undefined ? {} : { basis: result.basis }),
       ...(form === "ONE_LINE" || result.settled === null ? {} : { settled: result.settled }),
       ...(form === "ONE_LINE" || result.stillOpen === null ? {} : { still_open: { text: result.stillOpen.text, would_settle: result.stillOpen.would_settle } }) })
   };
@@ -607,9 +618,25 @@ function openNowJson(input: DossierInput, cards: readonly DossierDig[], refs: Re
     if (point === null || ref === undefined || dugAgain(dig, point.text)) continue;
     open.push({ point: point.text, would_settle: point.would_settle, left_by: ref });
   }
+  // The cards under the main question no follow-up debate took: each objection still standing, then what would change the answer.
+  (input.first.answer?.objections ?? []).forEach((objection, at) => {
+    const text = objection.trim();
+    if (text !== "" && !cards.some((dig) => dig.card?.place === `o:${String(at)}`)) open.push({ point: text, card: dossierCardKindOf(`o:${String(at)}`) });
+  });
   const change = input.first.answer?.change.trim() ?? "";
   if (change !== "" && !cards.some((dig) => dig.card?.place === "w")) open.push({ point: change, card: dossierCardKindOf("w") });
   return open;
+}
+
+/** The words of the cards a follow-up debate took (the story's "what would change it" may not be one of them again). */
+function dugCardTexts(input: DossierInput, cards: readonly DossierDig[]): readonly string[] {
+  return Object.freeze([...new Set(cards.flatMap((dig) => {
+    if (dig.card === undefined) return [];
+    const objection = /^o:(\d+)$/u.exec(dig.card.place);
+    const fromAnswer = dig.card.place === "w" ? input.first.answer?.change
+      : objection === null ? undefined : input.first.answer?.objections?.[Number(objection[1])];
+    return [dig.card.text, ...(fromAnswer === undefined ? [] : [fromAnswer])].map((text) => text.trim()).filter((text) => text !== "");
+  }))]);
 }
 
 /** The ladder's steps in order, each a pure description (built lazily: a large tree has many sub-steps). */
@@ -851,6 +878,8 @@ export type DossierBuildOptions = Readonly<{
   fromLadderAt?: number;
   /** Whether a material with an ask in it may go; absent: the byte guard alone. The first that passes is used. */
   askedFits?: (material: ReportCallMaterial) => boolean | Promise<boolean>;
+  /** Bytes a caller adds to the material after the fit (a main-answer update's `this_dig`), kept as room so the call still fits. */
+  reserveBytes?: number;
 }>;
 
 /**
@@ -868,18 +897,20 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     if (at < (options.fromLadderAt ?? 0)) continue;
     const built = fieldsAt(input, cards, refs, step);
     bodyBytes = storyFirstBytes(input, built.fields);
-    if (!pathRewriteBodyFits(bodyBytes + roomOf(built.deeperNames.length > 0))) continue;
+    if (!pathRewriteBodyFits(bodyBytes + roomOf(built.deeperNames.length > 0) + (options.reserveBytes ?? 0))) continue;
     const dossier = built.fields;
     // The question line, so a process phrase the question itself uses is not refused in a reply; and the ref-shaped words the
     // dossier's own texts use, so a story may say them (code refuses a story that names a ref of the dossier).
     const ordinaryRefWords = reportOrdinaryRefWordsOf(dossier.map((entry) => entry.content));
-    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line, ordinaryRefWords });
+    const dugCards = dugCardTexts(input, cards);
+    const index = Object.freeze({ refs: built.refs, cardRefs: built.cardRefs, questionLine: input.question.line, ordinaryRefWords,
+      ...(input.question.language === null ? {} : { languageCode: input.question.language.code }), ...(dugCards.length === 0 ? {} : { dugCards }) });
     const names: ReadonlySet<string> = new Set(built.deeperNames);
     const askedAt = (asked: readonly string[], capAt: number) => {
       const given = new Set(asked);
       const made = askedJson(given, cards, refs, ASK_POINT_CAPS[capAt]!);
-      return materialOf(input, dossier, Object.freeze({ refs: new Set([...built.refs, ...made.refs]), cardRefs: built.cardRefs,
-        questionLine: input.question.line, ordinaryRefWords: new Set([...ordinaryRefWords, ...reportOrdinaryRefWordsOf([made.json])]) }), answerLength,
+      return materialOf(input, dossier, Object.freeze({ ...index, refs: new Set([...built.refs, ...made.refs]),
+        ordinaryRefWords: new Set([...ordinaryRefWords, ...reportOrdinaryRefWordsOf([made.json])]) }), answerLength,
         field("asked_paths", made.json), undefined);
     };
     const askFor = async (asked: readonly string[]): Promise<ReportCallMaterial> => {
@@ -895,9 +926,17 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     const material = materialOf(input, dossier, index, answerLength, null, names.size === 0 ? undefined : Object.freeze({ names, askFor }));
     const cardRuns = new Map<string, string>();
     for (const dig of cards) cardRuns.set(refs.cardRef.get(lower(dig.runId))!, dig.runId);
+    const digSourcedRefs = new Map<string, ReadonlySet<string>>(cards.map((dig) => {
+      const sources = dig.ownMaterial?.sources ?? [];
+      const cited = new Set(sources.map((source) => lower(source.pointId)));
+      const pointRefs = (dig.ownMaterial?.paths ?? []).flatMap((path) => path.points).filter((point) => cited.has(lower(point.id)))
+        .flatMap((point) => { const ref = refs.pointRef.get(lower(point.id)); return ref === undefined ? [] : [ref]; });
+      const sourceRefs = sources.flatMap((source) => { const ref = refs.sourceRef.get(sourceKey(source)); return ref === undefined ? [] : [ref]; });
+      return [lower(dig.runId), new Set([...pointRefs, ...sourceRefs])] as const;
+    }));
     const fingerprint = createHash("sha256").update(JSON.stringify(dossier.map((entry) => [entry.name, entry.content])), "utf8").digest("hex");
     return Object.freeze({
-      kind: "BUILT" as const, material, cardRuns,
+      kind: "BUILT" as const, material, cardRuns, digSourcedRefs,
       sources: Object.freeze(refs.sources.slice(0, INVESTIGATION_REPORT_LIMITS.sourcesMax)
         .map(({ source }) => Object.freeze({ site: source.site, link: source.link, title: source.title, quote: source.quote, line: source.line }))),
       paths: reportPathsOf(input, cards, refs),
@@ -914,15 +953,30 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
  * The index carries the same, so code checks "settled" and "still open" only for such a dig. An asked material is wrapped the same way.
  */
 export type ThisDig = Readonly<{ ref: string | null; addsPath: boolean; dug: Readonly<{ kind: string; text: string }> | null }>;
+const thisDigJson = (thisDig: ThisDig): string => JSON.stringify({ ...(thisDig.ref === null ? {} : { ref: thisDig.ref }),
+  ...(thisDig.addsPath ? { adds_path: true } : {}), ...(thisDig.addsPath && thisDig.dug !== null ? { dug: thisDig.dug } : {}) });
+/** Room for the field framing around `this_dig` (its name, the fence's lines), measured generously. */
+const THIS_DIG_FRAMING_BYTES = 256;
+/**
+ * The bytes `withThisDig` adds to one packet, at most: what the fit keeps as room (`reserveBytes`) before the field is added, so a dossier
+ * near the line cannot go over it. The card ref is counted at its longest.
+ */
+export function thisDigReserveBytes(thisDig: ThisDig): number {
+  return Buffer.byteLength(thisDigJson({ ...thisDig, ref: thisDig.ref === null ? null : "G9999" }), "utf8") + THIS_DIG_FRAMING_BYTES;
+}
+/** `fields` with `this_dig` right before the first field named `before` (else last). */
+const withFieldBefore = (fields: readonly FramedMaterialField[], before: string, added: FramedMaterialField): readonly FramedMaterialField[] => {
+  const at = fields.findIndex((entry) => entry.name === before);
+  return Object.freeze([...fields.slice(0, at < 0 ? fields.length : at), added, ...fields.slice(at < 0 ? fields.length : at)]);
+};
 export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): ReportCallMaterial {
-  const value = JSON.stringify({ ...(thisDig.ref === null ? {} : { ref: thisDig.ref }), ...(thisDig.addsPath ? { adds_path: true } : {}),
-    ...(thisDig.addsPath && thisDig.dug !== null ? { dug: thisDig.dug } : {}) });
-  const writer = material.answerWriter;
-  const at = writer.findIndex((entry) => entry.name === "answer_length");
-  const answerWriter = Object.freeze([...writer.slice(0, at < 0 ? writer.length : at), field("this_dig", value), ...writer.slice(at < 0 ? writer.length : at)]);
+  const added = field("this_dig", thisDigJson(thisDig));
+  const answerWriter = withFieldBefore(material.answerWriter, "answer_length", added);
+  // The update's own check reads it too, right before the candidate answer.
+  const answerCheckerOf = (candidate: ReportAnswerDraft) => withFieldBefore(material.answerCheckerOf(candidate), "candidate_answer", added);
   const deeper = material.deeper;
   return Object.freeze({
-    ...material, answerWriter,
+    ...material, answerWriter, answerCheckerOf,
     index: Object.freeze({ ...material.index, update: Object.freeze({ addsPath: thisDig.addsPath, dugText: thisDig.addsPath ? thisDig.dug?.text ?? null : null }) }),
     ...(deeper === undefined ? {} : { deeper: Object.freeze({ names: deeper.names, askFor: async (names: readonly string[]) => withThisDig(await deeper.askFor(names), thisDig) }) })
   });
