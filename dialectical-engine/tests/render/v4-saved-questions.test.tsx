@@ -752,7 +752,7 @@ describe("leaving (owner answer S2 A: only while the latest change is not saved)
     vi.useFakeTimers();
     withBar = true;
     await toSaved();
-    expect(brand().getAttribute("href")).toBe("/v4");
+    expect(brand().getAttribute("href")).toBe("/");
     await click(buttonNamed("Up to 2050.")!);
     await click(brand());
     expect(leaveDialog()?.textContent).toContain(LEAVE_UNSAVED);
