@@ -1,11 +1,11 @@
 // The runner's one start after an unplanned restart (deploy/preview-lifecycle/v1/runner-after-restart.mjs). The script
 // gathers every fact through commands and small files it is handed (`deps`), so these tests give it a whole fake server:
 // systemctl (unit states, starts), journalctl (the API's and the runner's lines), pg_isready, release-check.mjs status,
-// psql's ledger count, docker, the gateway witness, the gates' status, pgrep, the files under /proc, /etc and /root, and
+// psql's ledger, curl's /readyz, docker, the gateway witness, the gates' status, pgrep, the files under /proc, /etc and /root, and
 // the mail. Each test changes one fact of the night it was built for and reads what the script started and mailed.
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -33,6 +33,13 @@ const API = `debateai-preview-api@${LABEL}.service`, WEB = `debateai-preview-ui@
 const GATEWAY = 'debateai-preview-hatchet-gateway.service';
 const RECORD = '/root/preview-archive/main-site/restart/20261125T010203Z';
 const iso = (ms: number) => new Date(ms).toISOString();
+// The ledger as the verifier reads it: node-pg's rows, each `applied_at` a Date, hashed as JSON (verify-native.ts).
+const LEDGER_ROWS = Array.from({ length: 190 }, (_, index) => ({ name: `${String(index + 1).padStart(4, '0')}_step.sql`, applied_at: new Date(Date.parse('2026-01-01T00:00:00Z') + index * 3_600_123) }));
+const verifierDigest = (rows: { name: string; applied_at: Date }[]) => createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+/** psql's one line for LEDGER_SQL: the count, then json_agg's text (with its own spaces and line breaks). */
+const psqlLedger = (rows: { name: string; applied_at: Date }[]) => `${rows.length} [${rows.map(row => `{"name" : "${row.name}", "applied_at" : "${row.applied_at.toISOString()}"}`).join(', \n ')}]`;
+const RUNNER_ENV = `/etc/debateai-v3-preview/auth-dev-v1/runner-${'23402d10e-r42-v1'}.env`;
+const proof = (fields: Record<string, unknown> = {}) => JSON.stringify({ schema: 'x', verifiedAt: iso(BOOT_AT + 120_000), ledgerCount: 190, ledgerSha256: verifierDigest(LEDGER_ROWS), ...fields });
 
 type Facts = { LoadState: string; ActiveState: string; Result: string; NRestarts: string; InvocationID: string };
 const unit = (ActiveState: string, Result = 'success', more: Partial<Facts> = {}): Facts => ({ LoadState: 'loaded', ActiveState, Result, NRestarts: '0', InvocationID: 'f'.repeat(32), ...more });
@@ -49,13 +56,15 @@ function night() {
     files: new Map<string, string>([
       [C.bootIdPath, `${BOOT_ID}\n`], [C.uptimePath, '600.00 2400.00\n'],
       [C.targetDropin, switcher.renderTargetDropin(LABEL)],
-      [`/opt/debateai-v3-preview/artifacts/lifecycle-current-${LABEL}/api-native.json`, JSON.stringify({ schema: 'x', verifiedAt: iso(BOOT_AT + 120_000), ledgerCount: 190 })],
+      [`/opt/debateai-v3-preview/artifacts/lifecycle-current-${LABEL}/api-native.json`, proof()],
+      [RUNNER_ENV, `RELEASE_KEY=${KEY}\nPREVIEW_PROVIDER_TEST_CONFIG_JSON={"perplexity_budget_socket":"/run/debateai-v3-preview/perplexity-budget-v1.sock"}\n`],
       // A week-old record that RESTART_UP ran on in its own boot: the night's case, not this boot's.
       [C.restartLast, `${RECORD}\n`], [`${RECORD}/boot-id-before`, `${EARLIER_BOOT}\n`], [`${RECORD}/up-runs`, `${Math.floor(Date.parse('2026-11-25T01:20:00Z') / 1000)}\n`],
+      [`${RECORD}/stop-epoch`, `${Math.floor(Date.parse('2026-11-25T01:05:00Z') / 1000)}\n`],
       ...C.gates.map((gate: any) => [gate.go, JSON.stringify({ target_host: HOST, allowed_peer_uids: [1001] })] as [string, string])
     ]),
     units: {
-      [API]: unit('active', 'success', { InvocationID: API_INVOCATION }), [WEB]: unit('active'), [RUNNER]: unit('inactive'),
+      [API]: unit('active', 'success', { InvocationID: API_INVOCATION }), [WEB]: unit('active'), [RUNNER]: unit('inactive', 'success', { InvocationID: '' }),
       'debateai-preview-hatchet.service': unit('active'), [GATEWAY]: unit('failed', 'exit-code'),
       ...Object.fromEntries(C.gates.map((gate: any) => [gate.unit, unit('active')]))
     } as Record<string, Facts>,
@@ -63,15 +72,21 @@ function night() {
     allow: `127.0.0.1/32 ${ADDRESS}/32`,
     pgReady: true,
     statusCode: 0,
+    status2: null as any,
+    statusReads: 0,
+    readyz: '200',
+    // Journal lines of this boot, per unit (journalctl -b -u): the runner never ran in it.
+    bootJournal: {} as Record<string, string[]>,
     status: { event: 'PREVIEW_RELEASE_STATUS', releases: [
       { label: OLD_LABEL, releaseKey: 'r41-1a2b3c4d5e6f', slot: 'A', state: 'RETIRED', units: { api: 'inactive', ui: 'inactive', runner: 'inactive' }, openWork: 0 },
       { label: LABEL, releaseKey: KEY, slot: 'B', state: 'CURRENT', units: { api: 'active', ui: 'active', runner: 'inactive' }, openWork: 0 }
     ] as any[], bad: [] as any[] },
     apiLines: [JSON.stringify({ event: 'PREVIEW_LIFECYCLE_PRESTART_READY', service: 'api', label: LABEL, releaseKey: KEY, registerVersion: '42' }), `PREVIEW_API_STARTED ${JSON.stringify({ releaseKey: KEY, pid: 4242 })}`],
-    ledger: 190,
+    ledgerRows: LEDGER_ROWS.slice(),
+    ledgerOutput: null as string | null,
     containers: [CONTAINER],
     address: ADDRESS,
-    witness: { code: 0, stdout: 'gateway route witness: PASS\n' },
+    witness: { code: 0, stdout: `${JSON.stringify({ event: 'GATEWAY_ROUTE_WITNESS', outcome: 'PASS', checks: 4 })}\n` },
     gates: Object.fromEntries(gateNames.map(name => [name, { state: 'active', window_open: true, today_spend_usd: 1.25 }])) as Record<string, any>,
     upgrading: [] as string[],
     hostname: HOST,
@@ -81,13 +96,18 @@ function night() {
     runnerJournal: [] as string[],
     stamp: false,
     mailResult: 'PREVIEW_LIFECYCLE_ALERT_SENT',
-    calls: [] as string[][], logged: [] as any[], mails: [] as { name: string; lines: string[] }[]
+    runnerJournalOverflow: false,
+    apiJournalOverflow: false,
+    onStart: null as null | ((w: any) => void),
+    onGatewayStart: null as null | ((w: any) => void),
+    flagLate: false, flagReads: 0,
+    calls: [] as string[][], logged: [] as any[], mails: [] as { name: string; lines: string[]; notes: string[] }[]
   };
   return w;
 }
 type World = ReturnType<typeof night>;
 
-const done = (stdout: string, code = 0) => ({ code, timedOut: false, overflow: false, error: undefined, stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) });
+const done = (stdout: string, code = 0, overflow = false) => ({ code, timedOut: false, overflow, error: undefined, stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) });
 const notFound: Facts = { LoadState: 'not-found', ActiveState: 'inactive', Result: 'success', NRestarts: '0', InvocationID: '' };
 
 /** The fake server's commands, by their argv. Anything the script was not meant to run fails the test. */
@@ -103,21 +123,27 @@ function commands(w: World) {
     }
     if (command === L.systemctl && verb === 'reset-failed') return done('');
     if (command === L.systemctl && verb === 'start') {
-      if (target === GATEWAY) w.units[GATEWAY] = unit(w.gatewayAfterStart, w.gatewayAfterStart === 'active' ? 'success' : 'exit-code');
-      else if (target === RUNNER) { w.units[RUNNER] = w.runnerAfterStart; w.runnerJournal = w.runnerLines; }
+      if (target === GATEWAY) { w.units[GATEWAY] = unit(w.gatewayAfterStart, w.gatewayAfterStart === 'active' ? 'success' : 'exit-code'); w.onGatewayStart?.(w); }
+      else if (target === RUNNER) { w.units[RUNNER] = w.runnerAfterStart; w.runnerJournal = w.runnerLines; w.onStart?.(w); }
       else throw new Error(`unexpected start of ${target}`);
       return done('');
     }
     if (command === L.journalctl) {
-      if (argv.includes(`_SYSTEMD_INVOCATION_ID=${API_INVOCATION}`)) return done(`${w.apiLines.join('\n')}\n`);
-      if (argv[1] === '-u' && argv[2] === RUNNER) return done(w.runnerJournal.map(line => `${line}\n`).join(''));
+      if (argv.includes(`_SYSTEMD_INVOCATION_ID=${API_INVOCATION}`)) return done(`${w.apiLines.join('\n')}\n`, 0, w.apiJournalOverflow);
+      if (argv[1] === '-b' && argv[2] === '-u') return done((w.bootJournal[argv[3]!] ?? []).map(line => `${line}\n`).join(''));
+      if (argv[1] === '-u' && argv[2] === RUNNER) return done(w.runnerJournal.map(line => `${line}\n`).join(''), 0, w.runnerJournalOverflow);
+    }
+    if (command === C.curl) {
+      expect(argv.at(-1)).toBe('http://127.0.0.1:3200/readyz');
+      return done(`{"ready":true}\n${w.readyz}`);
     }
     if (command === `${L.pgBin}/pg_isready`) return done('', w.pgReady ? 0 : 2);
     if (command === '/node' && verb === C.releaseCheck) {
       expect(argv).toEqual(['/node', C.releaseCheck, 'status']);
-      return done(`${JSON.stringify(w.status)}\n`, w.statusCode);
+      w.statusReads += 1;
+      return done(`${JSON.stringify(w.statusReads > 1 && w.status2 ? w.status2 : w.status)}\n`, w.statusCode);
     }
-    if (command === L.runuser && argv.at(-1) === 'SELECT count(*) FROM public.debateai_schema_migration') return done(`${w.ledger}\n`);
+    if (command === L.runuser && argv.at(-1) === after.LEDGER_SQL) return done(`${w.ledgerOutput ?? psqlLedger(w.ledgerRows)}\n`);
     if (command === C.docker && verb === 'ps') return done(w.containers.map(id => `${id}\n`).join(''));
     if (command === C.docker && verb === 'inspect' && target === CONTAINER) return done(`${w.address}\n`);
     if (argv.join(' ') === C.witness.join(' ')) return done(w.witness.stdout, w.witness.code);
@@ -133,9 +159,9 @@ function commands(w: World) {
 async function run(w: World) {
   const result = await after.runAfterRestart({ deps: {
     run: commands(w), now: () => w.now, sleep: async (ms: number) => { w.now += ms; }, hostname: () => w.hostname, nodePath: '/node',
-    log: (event: unknown) => w.logged.push(event), readText: async (path: string) => w.files.get(path) ?? null, exists: async (path: string) => w.files.has(path),
+    log: (event: unknown) => w.logged.push(event), readText: async (path: string) => w.files.get(path) ?? null, exists: async (path: string) => (path === C.maintenanceFlag && w.flagLate ? ++w.flagReads > 1 : w.files.has(path)),
     claimStamp: async () => { if (w.stamp) return false; w.stamp = true; return true; },
-    mail: async (name: string, lines: string[]) => { w.mails.push({ name, lines }); return { event: w.mailResult, unit: `debateai-preview-notice@${name}.service` }; }
+    mail: async (name: string, lines: string[], notes: string[]) => { w.mails.push({ name, lines, notes }); return { event: w.mailResult, unit: `debateai-preview-notice@${name}.service` }; }
   } });
   return result;
 }
@@ -157,7 +183,7 @@ describe('the night it was built for', () => {
     expect(witness).toBeGreaterThan(-1);
     expect(witness).toBeLessThan(reset);
     expect(reset).toBeLessThan(at(argv => argv[1] === 'start' && argv[2] === GATEWAY));
-    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_RUNNER_AFTER_RESTART_STARTED', runner: RUNNER, releaseKey: KEY, startupDispatched: 0, registerVersion: '42', oldDebatesLines: 2 });
+    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_RUNNER_AFTER_RESTART_STARTED', runner: RUNNER, releaseKey: KEY, startupDispatched: 0, registerVersion: '42', oldDebatesLines: 2, gatesNotRunningByTheirOwnSwitch: [] });
     expect(w.mails).toHaveLength(1);
     expect(w.mails[0]!.name).toBe(STARTED_NOTICE);
     expect(w.mails[0]!.lines.join('\n')).toContain('PREVIEW_RUNNER_AFTER_RESTART_GATEWAY');
@@ -170,7 +196,8 @@ describe('the night it was built for', () => {
   it('runs release-check.mjs with `status` alone, and changes nothing but the two starts', async () => {
     const w = night();
     await run(w);
-    expect(w.calls.filter(argv => argv.includes(C.releaseCheck))).toEqual([['/node', C.releaseCheck, 'status']]);
+    // Read twice: once in its turn, once more right before the start.
+    expect(w.calls.filter(argv => argv.includes(C.releaseCheck))).toEqual([['/node', C.releaseCheck, 'status'], ['/node', C.releaseCheck, 'status']]);
     expect(w.calls.filter(argv => argv[0] === L.systemctl && !['show', 'start'].includes(argv[1]!))).toEqual([[L.systemctl, 'reset-failed', GATEWAY]]);
   });
 
@@ -185,8 +212,25 @@ describe('the night it was built for', () => {
 
 describe('it starts nothing and emails why', () => {
   const cases: [string, (w: World) => void, string][] = [
-    ['the witness does not say PASS', w => { w.witness = { code: 0, stdout: 'gateway route witness: FAIL\n' }; }, 'witness'],
-    ['the witness refuses', w => { w.witness = { code: 1, stdout: 'PASS\n' }; }, 'witness'],
+    ['the witness does not say PASS', w => { w.witness = { code: 0, stdout: '{"outcome":"FAIL"}\n' }; }, 'witness'],
+    ['the witness says PASS only as words', w => { w.witness = { code: 0, stdout: 'PASS\n' }; }, 'witness'],
+    ['the witness refuses', w => { w.witness = { code: 1, stdout: '{"outcome":"PASS"}\n' }; }, 'witness'],
+    ['the website\'s /readyz does not answer 200', w => { w.readyz = '503'; }, 'frontpair'],
+    ['the ledger has the same number of steps but another one', w => { w.ledgerRows[5] = { name: '0006_other.sql', applied_at: w.ledgerRows[5]!.applied_at }; }, 'database'],
+    ['the ledger\'s read is unreadable', w => { w.ledgerOutput = '190 not json'; }, 'database'],
+    ['the API\'s journal overflows its cap', w => { w.apiJournalOverflow = true; }, 'database'],
+    ['the runner\'s file names the web search gate, and that gate is down (the boot target does not want it)', w => {
+      w.targetWants = w.targetWants.filter(name => name !== 'debateai-preview-perplexity-budget.service');
+      w.units['debateai-preview-perplexity-budget.service'] = unit('inactive');
+    }, 'gates'],
+    ['the runner\'s file cannot be read, and the web search gate is down', w => {
+      w.targetWants = w.targetWants.filter(name => name !== 'debateai-preview-perplexity-budget.service');
+      w.files.delete(RUNNER_ENV);
+      w.units['debateai-preview-perplexity-budget.service'] = unit('failed', 'exit-code');
+    }, 'gates'],
+    ['a person stopped the runner earlier in this boot (inactive, success, still known)', w => { w.units[RUNNER] = unit('inactive', 'success'); }, 'runnerstate'],
+    ['a person stopped the runner earlier in this boot (unloaded since, but in the journal)', w => { w.bootJournal[RUNNER] = ['Stopped debateai-preview-runner@x.service.']; }, 'runnerstate'],
+    ['a person stopped the gateway earlier in this boot', w => { w.units[GATEWAY] = unit('inactive', 'success'); }, 'gateway'],
     ['a release is STAGED (an upload)', w => { w.status.releases.push({ label: 'f00ba4000-r43-v1', releaseKey: 'r43-f00ba4000000', state: 'STAGED' }); }, 'staged'],
     ['a release is DRAINING', w => { w.status.releases[0]!.state = 'DRAINING'; }, 'draining'],
     ['the bad list names a stopped draining runner', w => { w.status.bad.push({ code: 'DRAINING_RUNNER_STOPPED', label: OLD_LABEL }); w.statusCode = 2; }, 'draining'],
@@ -204,9 +248,9 @@ describe('it starts nothing and emails why', () => {
     ['the API gave up', w => { w.units[API] = unit('failed', 'start-limit-hit'); }, 'frontpair'],
     ['the website never comes up', w => { w.units[WEB] = unit('activating'); }, 'frontpair'],
     ['the boot target names no pair', w => { w.files.delete(C.targetDropin); }, 'boottarget'],
-    ['a step was added since the API\'s database check', w => { w.ledger = 191; }, 'database'],
+    ['a step was added since the API\'s database check', w => { w.ledgerRows.push({ name: '0191_new.sql', applied_at: new Date(NOW - 60_000) }); }, 'database'],
     ['the API logged no passed database check', w => { w.apiLines = w.apiLines.slice(1); }, 'database'],
-    ['the database check\'s proof is from before this boot', w => { w.files.set(`/opt/debateai-v3-preview/artifacts/lifecycle-current-${LABEL}/api-native.json`, JSON.stringify({ verifiedAt: iso(BOOT_AT - 1000), ledgerCount: 190 })); }, 'database'],
+    ['the database check\'s proof is from before this boot', w => { w.files.set(`/opt/debateai-v3-preview/artifacts/lifecycle-current-${LABEL}/api-native.json`, proof({ verifiedAt: iso(BOOT_AT - 1000) })); }, 'database'],
     ['Hatchet\'s address is not in the gateway allow list', w => { w.allow = '127.0.0.1/32'; }, 'hatchet'],
     ['Hatchet\'s container does not run', w => { w.containers = []; }, 'hatchet'],
     ['Hatchet runs twice', w => { w.containers = [CONTAINER, 'd'.repeat(64)]; }, 'hatchet'],
@@ -215,7 +259,7 @@ describe('it starts nothing and emails why', () => {
     ['the server\'s name is not the gates\' target host', w => { w.hostname = 'another-host'; }, 'hostname'],
     ['the runner is failed', w => { w.units[RUNNER] = unit('failed', 'exit-code'); }, 'runnerstate'],
     ['the runner is starting', w => { w.units[RUNNER] = unit('activating'); }, 'runnerstate'],
-    ['the runner\'s instance does not load', w => { w.units[RUNNER] = notFound; delete w.units[RUNNER]; }, 'runnerstate']
+    ['the runner\'s instance does not load', w => { delete w.units[RUNNER]; }, 'runnerstate']
   ];
   it.each(cases)('%s', async (_name, change, check) => {
     const w = night();
@@ -300,9 +344,11 @@ describe('it does nothing, and emails nothing', () => {
   });
 
   it.each([
-    ['MT1\'s maintenance flag is there (RESTART_GO set it)', (w: World) => { w.files.set(C.maintenanceFlag, ''); }, 'maintenance-flag'],
-    ['RESTART_GO\'s fresh record, RESTART_UP not run yet', (w: World) => { w.files.delete(`${RECORD}/up-runs`); }, 'restart-record-before-restart-up'],
-    ['RESTART_GO\'s record, RESTART_UP already running in this boot', (w: World) => { w.files.set(`${RECORD}/up-runs`, `${Math.floor((BOOT_AT + 120_000) / 1000)}\n`); }, 'restart-up-in-this-boot']
+    ['RESTART_GO\'s record, its stop minutes before this boot, RESTART_UP not run yet', (w: World) => {
+      w.files.delete(`${RECORD}/up-runs`); w.files.set(`${RECORD}/stop-epoch`, `${Math.floor((BOOT_AT - 120_000) / 1000)}\n`);
+    }, 'restart-record-fresh'],
+    ['RESTART_GO\'s record, RESTART_UP already running in this boot', (w: World) => { w.files.set(`${RECORD}/up-runs`, `${Math.floor((BOOT_AT + 120_000) / 1000)}\n`); }, 'restart-up-in-this-boot'],
+    ['RESTART_UP already running in this boot, with the flag still set', (w: World) => { w.files.set(C.maintenanceFlag, ''); w.files.set(`${RECORD}/up-runs`, `${Math.floor((BOOT_AT + 120_000) / 1000)}\n`); }, 'restart-up-in-this-boot']
   ])('a planned restart: %s', async (_name, change, why) => {
     const w = night();
     change(w);
@@ -310,6 +356,140 @@ describe('it does nothing, and emails nothing', () => {
     expect(w.calls).toEqual([]);
     expect(w.mails).toEqual([]);
     expect(w.logged.at(-1)).toMatchObject({ event: 'PREVIEW_RUNNER_AFTER_RESTART_PLANNED', why });
+  });
+});
+
+describe('the planned restart, read again', () => {
+  it('MT1\'s flag: nothing is started, and one short email says the planned restart\'s own step starts the runner', async () => {
+    const w = night();
+    w.files.set(C.maintenanceFlag, '');
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'planned', check: 'maintenance', exitCode: 0, mailed: true });
+    expect(w.calls).toEqual([]);
+    expect(w.mails.map(mail => mail.name)).toEqual(['runner-refused-maintenance']);
+  });
+
+  it('a record left by an aborted RESTART_GO days ago, no flag, RESTART_UP never run: the unit acts, and the email says so', async () => {
+    const w = night();
+    w.files.delete(`${RECORD}/up-runs`);
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'started', exitCode: 0 });
+    expect(started(w)).toEqual([GATEWAY, RUNNER]);
+    expect(w.mails[0]!.notes).toEqual(['old-record']);
+    expect(w.logged).toContainEqual(expect.objectContaining({ event: 'PREVIEW_RUNNER_AFTER_RESTART_OLD_RECORD', record: '20261125T010203Z' }));
+  });
+
+  it('a record whose RESTART_GO stopped before it stopped the site (no stop time) is not this boot\'s either', async () => {
+    const w = night();
+    w.files.delete(`${RECORD}/up-runs`); w.files.delete(`${RECORD}/stop-epoch`);
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'started' });
+    expect(w.mails[0]!.notes).toEqual(['old-record']);
+  });
+});
+
+describe('the gates the runner is held on', () => {
+  it('the runner\'s file does not name the web search gate, and the boot does not want it: it may be down', async () => {
+    const w = night();
+    w.targetWants = w.targetWants.filter(name => name !== 'debateai-preview-perplexity-budget.service');
+    w.files.set(RUNNER_ENV, `PREVIEW_PROVIDER_TEST_CONFIG_JSON={"deepinfra_budget_socket":"/run/x.sock","perplexity_budget_socket":null}\n`);
+    w.units['debateai-preview-perplexity-budget.service'] = unit('inactive');
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'started' });
+  });
+
+  it('an Amazon gate the boot does not start: its capacity line is the owner\'s question, and the success email names it', async () => {
+    const w = night();
+    w.targetWants = w.targetWants.filter(name => name !== 'debateai-preview-bedrock-budget.service');
+    w.units['debateai-preview-bedrock-budget.service'] = unit('inactive');
+    w.runnerLines = [startedLine(), JSON.stringify({ kind: 'DEBATEAI_CALL_SCHEDULER', event: 'GATE_CAPACITY_UNREAD', gate: 'bedrock' })];
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'started', exitCode: 0 });
+    expect(w.mails[0]!.notes).toEqual(['gate-off-bedrock']);
+    expect(w.logged.at(-1)).toMatchObject({ gatesNotRunningByTheirOwnSwitch: ['bedrock'] });
+  });
+
+  it('the same line for an Amazon gate the boot does start, or for the Anthropic gate, is a refusal', async () => {
+    for (const gate of ['bedrock', 'anthropic']) {
+      const w = night();
+      w.runnerLines = [startedLine(), JSON.stringify({ kind: 'DEBATEAI_CALL_SCHEDULER', event: 'GATE_CAPACITY_UNREAD', gate })];
+      await expect(run(w), gate).resolves.toMatchObject({ outcome: 'refused', check: 'refusal' });
+    }
+  });
+
+  it('lists the gates with why each is required', () => {
+    const all = C.gates.map((gate: any) => gate.unit);
+    const named = 'PREVIEW_PROVIDER_TEST_CONFIG_JSON={"perplexity_budget_socket":"/run/p.sock"}\n';
+    const notNamed = 'PREVIEW_PROVIDER_TEST_CONFIG_JSON={"perplexity_budget_socket":false}\n';
+    const why = (wants: string[], runnerEnv: string | null) => after.requiredGates({ gates: C.gates, wants, runnerEnv }).map((entry: any) => `${entry.gate.name}:${entry.why}`);
+    expect(why([], notNamed)).toEqual(['deepinfra:always', 'anthropic:always']);
+    expect(why([], named)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:runner-file']);
+    expect(why([], null)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:runner-file']);
+    // jq's truth, as RESTART_UP reads it: only null and false are false; an empty string names the socket.
+    expect(why([], 'PREVIEW_PROVIDER_TEST_CONFIG_JSON={"perplexity_budget_socket":""}\n')).toContain('perplexity:runner-file');
+    expect(why(all, notNamed)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:boot-target', 'bedrock:boot-target', 'nanogpt:boot-target']);
+  });
+});
+
+describe('the last look before the start', () => {
+  it('the release table changes during the checks (an upload staged meanwhile): the runner is not started', async () => {
+    const w = night();
+    w.status2 = { ...w.status, releases: [...w.status.releases, { label: 'f00ba4000-r43-v1', releaseKey: 'r43-f00ba4000000', slot: 'A', state: 'STAGED' }] };
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'refused', check: 'staged' });
+    expect(w.statusReads).toBe(2);
+    expect(started(w)).toEqual([GATEWAY]);
+  });
+
+  it('MT1\'s flag appears during the checks: the runner is not started', async () => {
+    const w = night();
+    w.flagLate = true;
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'refused', check: 'maintenance' });
+    expect(started(w)).toEqual([GATEWAY]);
+  });
+
+  it('a person starts the runner during the checks: it is left alone, and nothing is mailed', async () => {
+    const w = night();
+    w.onGatewayStart = world => { world.units[RUNNER] = unit('active'); };
+    await expect(run(w)).resolves.toEqual({ outcome: 'already-running', exitCode: 0 });
+    expect(started(w)).toEqual([GATEWAY]);
+    expect(w.mails).toEqual([]);
+  });
+
+  it('the runner\'s journal is read from before the last look at it, with no wait in between', async () => {
+    const w = night();
+    let startedAt = 0;
+    w.onStart = world => { startedAt = world.now; };
+    await run(w);
+    const since = w.calls.find(argv => argv[0] === L.journalctl && argv[1] === '-u' && argv[2] === RUNNER)!.find(part => part.startsWith('--since=@'))!;
+    expect(Number(since.slice('--since=@'.length))).toBe(Math.floor(startedAt / 1000));
+  });
+
+  it('a runner journal cut at its cap is never read as a clean start', async () => {
+    const w = night();
+    w.runnerJournalOverflow = true;
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'refused', check: 'startline' });
+    expect(w.logged.some(event => event.event === 'PREVIEW_RUNNER_AFTER_RESTART_STARTED')).toBe(false);
+  });
+});
+
+describe('the stamp and the small files, on a real folder', () => {
+  const folder = () => realpathSync(mkdtempSync(join(tmpdir(), 'runner-after-restart-files-')));
+  it('claimStamp creates the stamp once, 0600, and never writes through a link', async () => {
+    const base = folder(), stamp = join(base, 'stamp');
+    await expect(after.claimStamp(stamp, 'one\n')).resolves.toBe(true);
+    expect(statSync(stamp).mode & 0o777).toBe(0o600);
+    await expect(after.claimStamp(stamp, 'two\n')).resolves.toBe(false);
+    expect(readFileSync(stamp, 'utf8')).toBe('one\n');
+    const target = join(base, 'target'), link = join(base, 'link');
+    writeFileSync(target, 'kept\n'); symlinkSync(target, link);
+    await expect(after.claimStamp(link, 'x\n')).resolves.toBe(false);
+    expect(readFileSync(target, 'utf8')).toBe('kept\n');
+    await expect(after.claimStamp(join(base, 'no-such-folder', 'stamp'), 'x')).rejects.toThrow();
+  });
+
+  it('readText: null when missing, refuses a link and anything over its cap', async () => {
+    const base = folder(), file = join(base, 'file');
+    await expect(after.readText(join(base, 'missing'))).resolves.toBeNull();
+    writeFileSync(file, '12345');
+    await expect(after.readText(file, 5)).resolves.toBe('12345');
+    await expect(after.readText(file, 4)).rejects.toThrow('FILE_TOO_LARGE');
+    symlinkSync(file, join(base, 'link'));
+    await expect(after.readText(join(base, 'link'))).rejects.toThrow();
   });
 });
 
@@ -336,16 +516,30 @@ describe('the exit', () => {
 
 describe('the pure parts', () => {
   it('reads a planned restart from the flag and RESTART_GO\'s record only', () => {
-    const bootAtSeconds = 1000;
-    expect(after.plannedRestart({ flag: true, record: null, bootId: BOOT_ID, bootAtSeconds })).toBe('maintenance-flag');
-    expect(after.plannedRestart({ flag: false, record: null, bootId: BOOT_ID, bootAtSeconds })).toBeNull();
-    // A record written in this very boot (RESTART_GO stopped before its restart): not this boot's restart.
-    expect(after.plannedRestart({ flag: false, record: { bootIdBefore: BOOT_ID, upRuns: null }, bootId: BOOT_ID, bootAtSeconds })).toBeNull();
-    expect(after.plannedRestart({ flag: false, record: { bootIdBefore: EARLIER_BOOT, upRuns: null }, bootId: BOOT_ID, bootAtSeconds })).toBe('restart-record-before-restart-up');
-    expect(after.plannedRestart({ flag: false, record: { bootIdBefore: EARLIER_BOOT, upRuns: [999] }, bootId: BOOT_ID, bootAtSeconds })).toBeNull();
-    expect(after.plannedRestart({ flag: false, record: { bootIdBefore: EARLIER_BOOT, upRuns: [999, 1000] }, bootId: BOOT_ID, bootAtSeconds })).toBe('restart-up-in-this-boot');
-    // An up-runs line that does not read as a time: a person decides.
-    expect(after.plannedRestart({ flag: false, record: { bootIdBefore: EARLIER_BOOT, upRuns: [null] }, bootId: BOOT_ID, bootAtSeconds })).toBe('restart-up-in-this-boot');
+    const bootAtSeconds = 100_000;
+    const record = (fields: Record<string, unknown>) => ({ bootIdBefore: EARLIER_BOOT, upRuns: null, stopEpoch: bootAtSeconds - 120, ...fields });
+    const planned = (flag: boolean, rec: any) => after.plannedRestart({ flag, record: rec, bootId: BOOT_ID, bootAtSeconds });
+    expect(planned(true, null)).toEqual({ why: 'maintenance-flag', mail: true, note: null });
+    expect(planned(false, null)).toEqual({ why: null, mail: false, note: null });
+    // RESTART_UP at work in this boot: planned and silent, flag or not.
+    expect(planned(true, record({ upRuns: [bootAtSeconds + 5] }))).toEqual({ why: 'restart-up-in-this-boot', mail: false, note: null });
+    expect(planned(false, record({ upRuns: [null] }))).toMatchObject({ why: 'restart-up-in-this-boot' });
+    // RESTART_UP ran on it in an earlier boot: an older restart's record.
+    expect(planned(false, record({ upRuns: [bootAtSeconds - 600_000] }))).toEqual({ why: null, mail: false, note: null });
+    // Unfinished: this boot's only when its stop is less than an hour before the boot.
+    expect(planned(false, record({}))).toMatchObject({ why: 'restart-record-fresh', mail: false });
+    expect(planned(false, record({ stopEpoch: bootAtSeconds - 3599 }))).toMatchObject({ why: 'restart-record-fresh' });
+    expect(planned(false, record({ stopEpoch: bootAtSeconds - 3601 }))).toEqual({ why: null, mail: false, note: 'old-record' });
+    expect(planned(false, record({ stopEpoch: null }))).toEqual({ why: null, mail: false, note: 'old-record' });
+    expect(planned(false, record({ stopEpoch: bootAtSeconds + 3600 }))).toEqual({ why: null, mail: false, note: 'old-record' });
+    // A record written in this very boot is not this boot's restart.
+    expect(planned(false, record({ bootIdBefore: BOOT_ID }))).toEqual({ why: null, mail: false, note: null });
+  });
+
+  it('reads the ledger as the verifier digests it', () => {
+    expect(after.ledgerOf(psqlLedger(LEDGER_ROWS))).toEqual({ count: 190, sha256: verifierDigest(LEDGER_ROWS) });
+    expect(after.ledgerOf('0 []')).toEqual({ count: 0, sha256: verifierDigest([]) });
+    for (const bad of ['', 'x []', '2 [{"name":"a","applied_at":"b"}]', '1 [{"name":1,"applied_at":"b"}]']) expect(after.ledgerOf(bad), bad).toBeNull();
   });
 
   it('reads the boot target\'s pair exactly as the switch writes it', () => {
@@ -400,7 +594,12 @@ describe('the places it reads are the guides\' own', () => {
     expect(C.maintenanceFlag).toBe(`${L.lockRoot}/${switcher.MAINTENANCE_PENDING_NAME}`);
     expect(C.targetDropin).toBe(switcher.TARGET_DROPIN);
     for (const gate of L.gates) expect(C.gates.find((one: any) => one.name === gate.name)).toMatchObject({ folder: gate.folder, privateDir: gate.privateDir, go: gate.go });
-    expect(C.gates.filter((gate: any) => gate.needed).map((gate: any) => gate.name)).toEqual(['deepinfra', 'anthropic']);
+    expect(C.gates.map((gate: any) => `${gate.name}:${gate.needed}`)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:runner-file', 'bedrock:target', 'nanogpt:target']);
+    // RESTART_UP reads the web search gate's socket from the runner's file, by this key.
+    expect(readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/README.md'), 'utf8')).toContain("jq -r 'if .perplexity_budget_socket then \"named\" else \"not named\" end'");
+    // RESTART_UP's website wait: its readyz() asks the slot's port, as this script's curl does.
+    const release = readFileSync(resolve(import.meta.dirname, '../../deploy/preview-release/v1/README.md'), 'utf8');
+    expect(release).toContain(`readyz() { curl -s -m 5 -w '\\n%{http_code}' "http://127.0.0.1:$1/readyz" || true; }`);
     const lifecycle = readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/README.md'), 'utf8');
     // RESTART_UP's witness line, argument for argument.
     expect(lifecycle).toContain(`W=$(${C.witness.join(' ')} 2>&1) || WX=$?`);
@@ -425,10 +624,10 @@ describe('the two emails, as alert.mjs writes them', () => {
     writeFileSync(layout.alertRecipientPath, `${owner}\n`); chmodSync(layout.alertRecipientPath, 0o600);
     return layout;
   }
-  async function mail(name: string, lines: string[]) {
+  async function mail(name: string, lines: string[], notes: string[] = []) {
     const sent: string[] = [];
     const notice = alert.parseNotice(name);
-    const event = await alert.runAlert({ unit: notice.unit, notice, layout: mailServer(), deps: { now: () => NOW, readJournal: async () => lines, sendmail: async (bytes: Buffer) => { sent.push(bytes.toString('utf8')); }, log: () => undefined,
+    const event = await alert.runAlert({ unit: notice.unit, notice, notes, layout: mailServer(), deps: { now: () => NOW, readJournal: async () => lines, sendmail: async (bytes: Buffer) => { sent.push(bytes.toString('utf8')); }, log: () => undefined,
       readUnitState: async () => { throw new Error('a notice never asks systemd'); } } });
     expect(event.event).toBe('PREVIEW_LIFECYCLE_ALERT_SENT');
     return sent[0]!;
@@ -448,7 +647,7 @@ describe('the two emails, as alert.mjs writes them', () => {
 
   it('refusal: NOT started, because the first failed check; the site answers; the one command', async () => {
     const w = night();
-    w.witness = { code: 0, stdout: 'FAIL\n' };
+    w.witness = { code: 0, stdout: '{"outcome":"FAIL"}\n' };
     await run(w);
     const text = await mail(w.mails[0]!.name, w.mails[0]!.lines);
     expect(text).toContain('Subject: Preview: the runner was NOT started after a restart (the gateway witness did not say PASS)');
@@ -457,10 +656,40 @@ describe('the two emails, as alert.mjs writes them', () => {
     expect(text).toContain('"check":"witness"');
   });
 
-  it('a drain and an upload say what comes first', async () => {
-    expect(await mail(after.noticeName('runner-refused', 'draining', LABEL), [])).toContain('First the release guide\'s SB14b');
-    expect(await mail(after.noticeName('runner-refused', 'staged', LABEL), [])).toContain('Only once the upload is over or given up');
+  it('a drain gives the guide step, never a start command', async () => {
+    const text = await mail(after.noticeName('runner-refused', 'draining', LABEL), []);
+    expect(text).toContain('  the release guide (deploy/preview-release/v1/README.md), SB14b, "After a reboot or a runner crash during a drain"');
+    expect(text).not.toContain('systemctl start');
+  });
+
+  it('an upload says to ask with the upload\'s log, with no start command and no claim about the upload\'s steps', async () => {
+    const text = await mail(after.noticeName('runner-refused', 'staged', LABEL), []);
+    expect(text).toContain('ask before anything else, with the upload\'s log');
+    expect(text).not.toContain('systemctl start');
+    expect(text).not.toMatch(/steps start its runners/);
+  });
+
+  it('the maintenance flag: the planned restart\'s own step starts the runner', async () => {
+    const text = await mail('runner-refused-maintenance', []);
+    expect(text).toContain('Subject: Preview: the runner was not started after a restart (the maintenance flag is set)');
+    expect(text.replace(/\s+/g, ' ')).toContain('the maintenance flag is set, so the runner was not started; the planned restart\'s own step (RESTART_UP) starts the runner');
+    expect(text).not.toContain('systemctl start');
+  });
+
+  it('a label-less refusal names where to read the label', async () => {
     expect(await mail('runner-refused-postgres', [])).toContain('systemctl start debateai-preview-runner@<the CURRENT release\'s label in release-check.mjs status>');
+  });
+
+  it('the notes: an old record taken as unplanned, and a gate not running by its own switch', async () => {
+    const refused = (await mail(after.noticeName('runner-refused', 'witness', LABEL), [], ['old-record'])).replace(/\s+/g, ' ');
+    expect(refused).toContain('RESTART_GO\'s newest record was never finished by RESTART_UP and is more than an hour older than this boot, so this restart was taken as unplanned');
+    const startedText = (await mail(after.noticeName('runner-started', '2120', LABEL), [], ['gate-off-bedrock'])).replace(/\s+/g, ' ');
+    expect(startedText).toContain('The Amazon gate is not running, by its own switch');
+    // Notes are fixed sentences, and only a runner email carries them.
+    const notice = alert.parseNotice('release-retire-old_v1');
+    await expect(alert.runAlert({ unit: notice.unit, notice, notes: ['old-record'], layout: mailServer(), deps: { log: () => undefined } })).resolves.toMatchObject({ reason: 'NOTICE_REFUSED' });
+    const runnerNotice = alert.parseNotice('runner-refused-postgres');
+    await expect(alert.runAlert({ unit: runnerNotice.unit, notice: runnerNotice, notes: ['free text'], layout: mailServer(), deps: { log: () => undefined } })).resolves.toMatchObject({ reason: 'NOTICE_REFUSED' });
   });
 
   it('a start that was not clean says so, and how to read the runner\'s journal', async () => {

@@ -21,8 +21,8 @@ Type=oneshot
 # docker, pg_isready, psql (through runuser), python3 and sendmail are called by absolute path with their own
 # explicit environment.
 ExecStart=/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node /opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/runner-after-restart.mjs
-# Its waits (PostgreSQL 3 min, the API and website 20 min, the gates 3 min, the runner's start 5.5 min and its first
-# line 4 min, and the rest) fit with room to spare. A run that overstays is stopped, fails, and the alert path emails.
+# Its waits (PostgreSQL 3 min, the API and website 20 min, the website's /readyz 3 min, the gates 3 min, the runner's
+# start 5.5 min and its first line 4 min, and the rest) fit with room to spare. A run that overstays is stopped, fails, and the alert path emails.
 TimeoutStartSec=3600
 UMask=0077
 NoNewPrivileges=true

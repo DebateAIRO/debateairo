@@ -349,7 +349,7 @@ describe('the runner after an unplanned restart', () => {
     expect(Object.keys(value).filter(key => /^\[Install\]|Wants|Requires|BindsTo|Restart|RemainAfterExit|DefaultDependencies/.test(key))).toEqual([]);
     // Every wait of the script, plus the runner's start (systemctl waits up to 330 s) and room for the calls between them.
     const { LIMITS } = await import('../../deploy/' + 'preview-lifecycle/v1/runner-after-restart.mjs');
-    const waits = Object.entries(LIMITS).filter(([key]) => key !== 'pollMs').reduce((sum, [, ms]) => sum + (ms as number), 0);
+    const waits = Object.entries(LIMITS).filter(([key]) => !['pollMs', 'recordFreshMs'].includes(key)).reduce((sum, [, ms]) => sum + (ms as number), 0);
     expect(Number(value['[Service]TimeoutStartSec']![0]) * 1000).toBeGreaterThanOrEqual(waits + 330_000 + 600_000);
   });
 
