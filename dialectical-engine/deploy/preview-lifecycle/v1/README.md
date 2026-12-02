@@ -172,9 +172,17 @@ launchers still re-check every byte exactly as before.
    30 s later (at most 4 tries in 15 minutes).
 3. The website instance is `BindsTo=` and `After=` its own release's API instance, so its own prestart (the same wait
    and verifier) only begins once the API's start job is done; the two verifiers do not overlap at boot.
-4. **No runner starts at boot.** A runner instance has no `[Install]` section and the target does not want it. Start
-   the current release's runner by hand: `systemctl start debateai-preview-runner@<label>`. If a release was draining,
-   its runner is down too and its claimed work waits for nobody: `release-check.mjs status` names it in `bad` (exit 2)
+4. **The runner starts by itself only after an unplanned restart, and only when every check passes.** A runner
+   instance has no `[Install]` section and the target does not want it. After a planned restart RESTART_UP starts it
+   (below). After an unplanned one (the host switched the server off and on, a crash), the unit
+   `debateai-preview-runner-after-restart` runs once, after the target's own start jobs: it makes the checks a person
+   would make, and only when all of them pass it starts Hatchet's gateway (when the boot left it stopped, after the
+   witness says `PASS`) and then the current release's runner, once. It emails the owner either way: "started by
+   itself after a restart at HH:MM UTC", or "NOT started … because" the first check that failed, with the one command
+   ("The runner after an unplanned restart", below, says what to do then). Before that unit is installed, after its
+   refusal, or when it is taken out, start the current release's runner by hand, after the same checks:
+   `systemctl start debateai-preview-runner@<label>`. It never starts a runner while a release drains or is staged.
+   If a release was draining, its runner is down too and its claimed work waits for nobody: `release-check.mjs status` names it in `bad` (exit 2)
    with that same command, and the stranded email names it too. The release guide's "After a reboot or a runner crash
    during a drain" (SB14b, `deploy/preview-release/v1/README.md`) checks both gates, then starts the draining runner
    (database-ahead mode if needed: it finishes or sets aside its own debates and retires) and then the current one. A
@@ -188,9 +196,13 @@ launchers still re-check every byte exactly as before.
    gateway (`debateai-preview-hatchet-gateway`). Docker does not give the container a fixed address, and the gateway
    lets in only the address its allow list names: if the address changes at a boot, Hatchet cannot reach the gateway,
    debates stay stopped, and no guide step repairs that (DR3 and DBBACK only refuse). After the first restart the
-   address was the same, but the gateway did not run, although the target wants it. RESTART_UP (below) checks the
-   container and its address against the state before, runs the gateway witness, and starts the gateway by hand only
-   when the witness says `PASS`.
+   address was the same, but the gateway did not run, although the target wants it. Its one start at boot refuses
+   (`PREVIEW_GATEWAY_REFUSED`, seconds after the boot, before Hatchet is ready), and it has no restart rule. After a
+   planned restart RESTART_UP (below) checks the container and its address against the state before, runs the gateway
+   witness, and starts the gateway by hand only when the witness says `PASS`. After an unplanned restart the unit of
+   point 4 does the same without a record of the state before: one Hatchet container running, its address in the
+   gateway's allow list, the witness `PASS`, then the gateway's start (its failed state reset first); and only after
+   all its read-only checks passed. When it refuses, the gateway stays as the boot left it.
 7. **The gates.** The DeepInfra gate and its two watchers are in the target; each other gate starts at boot only when
    its boot drop-in (`50-<gate>-gate.conf`) is in `debateai-preview.target.d`, which its gate guide's "Switch it on"
    (or install) step puts there. The Amazon gate before "Switch it on" does not start by itself (the release guide's
@@ -221,7 +233,9 @@ Four steps do it, each built from the guides' own commands:
 - **RESTART_UP** runs once ssh answers again. It starts by hand what the boot does not start: always the runner, once
   and last; Hatchet's gateway, the Amazon gate and any gate or watcher that ran before, only when the boot did not
   start them and only after their own checks pass. Then it proves that everything is as before, and moves the
-  maintenance flag into the latest upload's archive folder `$S` (MT2's line).
+  maintenance flag into the latest upload's archive folder `$S` (MT2's line). The unit that starts the runner after an
+  unplanned restart ("Boot sequence", point 4) sees RESTART_GO's flag at the boot, starts nothing, and sends one short
+  email that says so.
 - **RESTART_BACK** is for one case only: RESTART_GO stopped after `DOWNTIME START`, with the site down and no restart
   scheduled. It brings the site back without the restart.
 
@@ -1172,6 +1186,129 @@ sequence" above:
    witness, which said `PASS`, and started the gateway by hand. The runner never starts at boot: RESTART_UP starts it
    by hand, once, last.
 
+## The runner after an unplanned restart
+
+**What it is for.** When the host switches the server off and on (an unpaid renewal, a fault at the host), the boot
+brings back PostgreSQL, the current release's API and website, the gates, Hatchet and Caddy, but not the runner (it is
+started by hand on purpose) and often not Hatchet's gateway ("Boot sequence", point 6). RESTART_UP cannot help: it needs
+RESTART_GO's record of the state before. So the site answers, but every new debate and dig waits for nobody until a
+person runs the checks and starts the runner. `debateai-preview-runner-after-restart.service` does that once after every
+boot, last, with `runner-after-restart.mjs`, and emails the owner either way.
+
+**What it checks, in this order.** It stops at the first check that fails, starts nothing more, and emails why. All
+the checks that only read come before the first start, so a refusal never leaves the runner started.
+
+| # | Check | It passes when | Taken from |
+|---|---|---|---|
+| 0 | once per boot | its stamp `/run/debateai-preview-runner-after-restart.stamp` is not there yet (a second run says `PREVIEW_RUNNER_AFTER_RESTART_ALREADY_RAN`, does nothing and sends nothing) | |
+| 1 | `maintenance` | MT1's flag `/etc/debateai-v3-preview/lifecycle/maintenance-pending` is not there: it is the one sign of a planned restart still waiting for RESTART_UP (RESTART_GO schedules its reboot only after setting and re-checking it). With the flag it starts nothing and sends one short email: RESTART_UP starts the runner. It also starts nothing, and sends nothing, when RESTART_UP already runs in this boot (an `up-runs` line since the boot) or when RESTART_GO's newest record, which RESTART_UP never ran on, stopped the site less than an hour before this boot (`stop-epoch`). An older such record (a RESTART_GO that stopped before setting its flag, then RESTART_BACK) is not this boot's: the checks go on, and the email says so | RESTART_GO, RESTART_UP |
+| 2 | `postgres`, `boottarget`, `frontpair` | PostgreSQL answers (`pg_isready`, up to 3 minutes); the boot target's `60-current-release.conf` names one release's pair; its API and website are `active` (up to 20 minutes: the API's own retries) | RESTART_UP, prestart |
+| 3 | `staged`, `draining`, `releasetable`, `frontpair` | `release-check.mjs status` (nothing else): no release STAGED (an upload), none DRAINING and an empty `bad` list (a drain needs SB14b and a person), exactly one CURRENT, the one the boot started; then the website's own `/readyz` answers 200 on its slot's port (up to 3 minutes) | SB11, SB14b, the names file, RESTART_UP |
+| 4 | `database` | the API's start in this boot logged `PREVIEW_LIFECYCLE_PRESTART_READY` (the reviewed database check passed) and `PREVIEW_API_STARTED`, both naming the release key; and the ledger holds the steps that check's proof counted (`lifecycle-current-<label>/api-native.json`, written in this boot: its `ledgerCount`, and its `ledgerSha256` of the steps' names and times) | the API's prestart |
+| 5 | `runnerstate` | the runner is `inactive` with `Result=success` and never ran in this boot (no invocation, no journal line since the boot): `systemctl stop` leaves the same state, and a runner a person stopped is theirs. Already `active`: it does nothing and sends nothing. `failed`, `activating` or anything else: never touched | RESTART_UP |
+| 6 | `hatchet` | `debateai-preview-hatchet` active, exactly one Hatchet container, its address in the gateway's `IPAddressAllow` (never printed) | RESTART_UP, DBBACK |
+| 7 | `gates` | the DeepInfra and Anthropic gates always; the web search gate when the runner's file (`runner-<label>.env`, `PREVIEW_PROVIDER_TEST_CONFIG_JSON`) names its socket or cannot be read; every gate whose unit the boot target wants: the unit `active`, its `status` `active` with its window open | SB14b, RESTART_UP, the gates' boot drop-ins |
+| 8 | `packages`, `hostname` | no package upgrade runs (RESTART_GO's four `pgrep` looks); the server's name is the `target_host` of every one of those gates' GO files | RESTART_GO |
+| 9 | `witness`, `gateway` | when the gateway is `failed`, or `inactive` and never started in this boot: the witness (RESTART_UP's line) prints `"outcome":"PASS"`, then `systemctl reset-failed` and `systemctl start` of the gateway, which must run within 30 seconds. A gateway stopped in this boot is a person's: left alone | RESTART_UP |
+| 10 | `maintenance`, `releasetable`, `runnerstate`, `startline`, `dispatched`, `refusal`, `notrunning` | a last look (the flag, `release-check.mjs status` again, the runner's state, since the checks can take minutes); then the runner starts once; its first line (SB11's wait) is `PREVIEW_RUNNER_STARTED` naming the CURRENT key with `"startupDispatched":0`; 20 seconds later its journal holds no line of SB11's refusal kinds (and no `RUNNER_PREVIEW_OUTSIDER_CLAIM_LIVE`), and it is `active` with `NRestarts=0` | SB11 |
+
+The old debates' settings lines are the one exception in step 10 (a debate on a settings version this release cannot
+run is set aside at its claim, with no quota use, so they say nothing about the start): `DEBATEAI_RUNNER_SETTINGS_UNSUPPORTED`
+with exactly `version` and `code`, and `DEBATEAI_RUNNER_RUN_SETTINGS_TODAY` with exactly `runId`, `ownVersion`,
+`usedVersion`, `switchedOnVersion` and `code` (no `switchedOnCode`), each with the code
+`REGISTER_PROMPT_CONTRACT_HASH_MISMATCH` and a version older than the release's own (`selectedRegisterVersion` of its
+start line). They do not count; the same kind with any other code, field or version does. Nor does RESTART_UP's owner's question: the
+capacity line `{"kind":"DEBATEAI_CALL_SCHEDULER","event":"GATE_CAPACITY_UNREAD","gate":…}` of the Amazon or NanoGPT gate
+when the boot target does not want that gate (its "Switch it on" is not done); the success email then names that gate as
+not running, by its own switch, and the runner is restarted once it runs, on the owner's yes (that gate guide's
+"Switch it on", step 4).
+
+It never tries again, never starts a draining release's runner, runs `release-check.mjs` with `status` only, prints no
+address, amount or key, and changes nothing but the gateway's and the runner's start.
+
+**The emails.** Through the alert's owner-only path (`alert.mjs`, install step 2), each with this check's own journal
+lines:
+- `Preview: the runner was started by itself after a restart at HH:MM UTC` (HH:MM is the boot's time). Nothing to do.
+- `Preview: the runner was NOT started after a restart (<check>)`: it names the first check that failed, says whether
+  the site answers, and gives the one command, `systemctl start debateai-preview-runner@<label>`, for once the cause
+  is settled. For `draining` it gives the release guide's SB14b instead, and for `staged` "ask, with the upload's log":
+  neither has a start command.
+- `Preview: the runner was not started after a restart (the maintenance flag is set)`: the planned restart's own step
+  (RESTART_UP) starts the runner. The flag also stays after a RESTART_UP that ended with `BAD` lines, and through an
+  upload: if neither was under way, ask.
+- `Preview: the runner was started after a restart, but its start was not clean (<check>)`: step 10's checks. The
+  runner may still run or may have stopped: read its journal first (the email gives the line).
+
+**On the NOT-started email.** The site answers (unless the email says otherwise), but no debate runs. Read the unit's
+journal: `journalctl -u debateai-preview-runner-after-restart -b -o cat`. Its line `PREVIEW_RUNNER_AFTER_RESTART_REFUSED`
+names the `check` and what it found. Then:
+
+| `check` | What to do |
+|---|---|
+| `postgres`, `frontpair`, `boottarget` | "Boot sequence", points 1 to 3, and MAIN-SITE.md's stage table (part 2); ask |
+| `staged` | an upload was under way: ask, with the upload's log |
+| `maintenance` | the planned restart's RESTART_UP; if none was under way, ask |
+| `draining` | the release guide's SB14b (it starts the draining runner, then the current one) |
+| `releasetable`, `database`, `runnerstate`, `hostname`, `unexpected` | ask, with the line |
+| `hatchet` | as RESTART_UP's `BAD (hatchet)`: no guide step repairs a changed address; ask |
+| `witness`, `gateway` | the gateway stays as it is; ask (RESTART_UP's order applies once the cause is known) |
+| `gates` | the gate's own guide ("Re-open after a halt"), on the owner's yes |
+| `packages` | wait until the upgrade has ended (`pgrep -x dpkg` prints nothing) |
+
+Then start the runner by hand, with SB14B's checks, and read its first lines as SB11 does:
+`systemctl start debateai-preview-runner@<label>`. The unit does not run again in this boot.
+
+**Reading its journal.** One `PREVIEW_RUNNER_AFTER_RESTART_CHECK` line per check passed; `…_GATEWAY` when it started
+the gateway; `…_STARTING` right before the runner's start; then one of `PREVIEW_RUNNER_AFTER_RESTART_STARTED`, `…_REFUSED` (with `check`),
+`…_PLANNED`, `…_ALREADY_RAN` or `…_ALREADY_RUNNING`; then the email's own line, `PREVIEW_LIFECYCLE_ALERT_SENT` (or
+`PREVIEW_LIFECYCLE_ALERT_SUPPRESSED`: the same email went out less than 30 minutes ago). The unit ends `inactive` after
+a start and after a refusal. It ends `failed` only when its email did not go out (`PREVIEW_LIFECYCLE_ALERT_FAILED` or
+`…_MAIL_FAILED`); the alert path then emails "…failed" once more.
+
+### Install (RUNNERBOOT, at the next upload, once it is over)
+
+The operator folder brings `runner-after-restart.mjs` and the two systemd files with the upload's tools-folder swap.
+This step copies the unit to `/etc/systemd/system/` and its drop-in to `/etc/systemd/system/debateai-preview.target.d/`
+(the way each gate's "Switch it on" puts its `50-<gate>-gate.conf` there), reloads systemd, and checks that the boot
+target wants the unit and that the unit is ordered after the target, never the other way round. It starts nothing: the
+unit runs at the next boot. As root (`sudo -i`), after the upload's last step:
+
+```sh
+set -euo pipefail
+# RUNNERBOOT: the unit that starts the current release's runner once after an unplanned restart, when every check passes, and its boot target drop-in. Nothing starts now: it runs at the next boot.
+L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1
+U=debateai-preview-runner-after-restart.service; D=/etc/systemd/system/debateai-preview.target.d; F=70-runner-after-restart.conf
+[ -f "$L/runner-after-restart.mjs" ] && [ -f "$L/systemd/$U" ] && [ -f "$L/systemd/debateai-preview.target.d/$F" ] || { echo "RUNNERBOOT_NOT_DONE: the tools folder does not carry the unit (the upload's tools-folder swap first); nothing changed"; exit 1; }
+[ "$(systemctl is-enabled debateai-preview.target 2>/dev/null || true)" = enabled ] || { echo "RUNNERBOOT_NOT_DONE: debateai-preview.target is not enabled: ask; nothing changed"; exit 1; }
+install -o root -g root -m 0644 "$L/systemd/$U" /etc/systemd/system/
+install -d -o root -g root -m 0755 "$D"
+install -o root -g root -m 0644 "$L/systemd/debateai-preview.target.d/$F" "$D/"
+systemctl daemon-reload
+VF=$(mktemp)
+systemd-analyze verify "/etc/systemd/system/$U" > "$VF" 2>&1 || { cut -c1-300 "$VF"; echo "RUNNERBOOT_NOT_DONE: systemd-analyze verify found an error (above): take it out again (below), then ask"; exit 1; }
+[ "$(systemctl show -p Wants --value debateai-preview.target | tr ' ' '\n' | grep -cx "$U" || true)" = 1 ] || { echo "RUNNERBOOT_NOT_DONE: the boot target does not want $U: ask"; exit 1; }
+[ "$(systemctl show -p After --value "$U" | tr ' ' '\n' | grep -cx debateai-preview.target || true)" = 1 ] || { echo "RUNNERBOOT_NOT_DONE: $U is not ordered after the boot target: take it out again (below), then ask"; exit 1; }
+[ "$(systemctl show -p After --value debateai-preview.target | tr ' ' '\n' | grep -cx "$U" || true)" = 0 ] || { echo "RUNNERBOOT_NOT_DONE: the boot target is ordered after $U (a cycle): take it out again (below), then ask"; exit 1; }
+[ "$(systemctl is-active "$U" || true)" = inactive ] || { echo "RUNNERBOOT_NOT_DONE: $U runs now, before any boot: ask"; exit 1; }
+echo "the boot target wants $U; it runs once at the next boot, after the target's own start jobs"
+echo RUNNERBOOT_DONE
+exit 0
+```
+
+Expect the line naming the unit, then `RUNNERBOOT_DONE`. Never start the unit by hand: at a boot it does its one run,
+and started by hand in the same boot it only says `ALREADY_RAN`.
+
+**Taking it out again.** Both files move into the root-only archive folder (never deleted), then a reload; from then
+on the runner is started by hand after every restart, as before. Do this too after going back to a tools folder from
+before this change (the folder swap's way back): the unit would point at a script that is not there, fail at the next
+boot and send a failure alert.
+
+```sh
+mv /etc/systemd/system/debateai-preview.target.d/70-runner-after-restart.conf "/root/preview-archive/70-runner-after-restart.conf.out-$(date -u +%Y%m%dT%H%M%SZ)"
+mv /etc/systemd/system/debateai-preview-runner-after-restart.service "/root/preview-archive/debateai-preview-runner-after-restart.service.out-$(date -u +%Y%m%dT%H%M%SZ)"
+systemctl daemon-reload
+```
+
 ## Files
 
 ```text
@@ -1180,6 +1317,7 @@ unlock-team-tools.mjs  jit-creator-actor.mjs  self-capture-actor.mjs  readiness-
 rekey-staff-key.mjs
 release-switch.mjs  release-check.mjs  release-retire.mjs  release-env.mjs  release-archive.mjs
 unit-templates.mjs  migration-steps.mjs  settings-version.mjs
+runner-after-restart.mjs
 systemd/debateai-preview.target
 systemd/debateai-preview-{api,ui}@.service.d/50-lifecycle.conf
 systemd/debateai-preview-postgresql.service.d/50-lifecycle.conf
@@ -1188,6 +1326,7 @@ systemd/debateai-preview-runner-retire-check@.service  systemd/debateai-preview-
 systemd/debateai-preview-alert@.service  systemd/debateai-preview-notice@.service
 systemd/debateai-preview-backup.service  systemd/debateai-preview-backup.timer
 systemd/debateai-preview-team-unlock.service
+systemd/debateai-preview-runner-after-restart.service  systemd/debateai-preview.target.d/70-runner-after-restart.conf
 systemd/fallback/50-interim-recovery-login.conf   (fallback only; not installed by default)
 ```
 
@@ -1881,7 +2020,7 @@ pnpm exec vitest run tests/unit/preview-lifecycle-common.test.ts tests/unit/prev
   tests/unit/preview-lifecycle-release-env.test.ts tests/unit/preview-lifecycle-release-archive.test.ts \
   tests/unit/preview-lifecycle-unit-templates.test.ts tests/unit/preview-lifecycle-migration-steps.test.ts \
   tests/unit/preview-release-caddy-slots.test.ts tests/unit/preview-release-guide.test.ts \
-  tests/unit/preview-lifecycle-restart.test.ts
+  tests/unit/preview-lifecycle-restart.test.ts tests/unit/preview-lifecycle-runner-after-restart.test.ts
 ```
 
 They use throwaway folders owned by the test user instead of root, synthetic plans and fake
