@@ -46,7 +46,6 @@ function library(debates: Parameters<typeof PublicDebatesBuffer>[0]["debates"], 
       catalog={{ ...catalog(locale, "home"), ...catalog(locale, "chrome") }}
       timeCatalog={catalog(locale, "time")}
       locale={locale}
-      composeCatalog={catalog(locale, "compose")}
     />
   );
   return container;

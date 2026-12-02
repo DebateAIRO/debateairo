@@ -56,11 +56,10 @@ const VERDICTS = [
 ] as const;
 
 async function renderLibrary(locale: "en" | "ro"): Promise<string> {
-  const [home, chrome, time, compose] = await Promise.all([
+  const [home, chrome, time] = await Promise.all([
     loadNamespace(locale, "home"),
     loadNamespace(locale, "chrome"),
-    loadNamespace(locale, "time"),
-    loadNamespace(locale, "compose")
+    loadNamespace(locale, "time")
   ]);
   return renderToStaticMarkup(
     <PublicDebatesBuffer
@@ -68,7 +67,6 @@ async function renderLibrary(locale: "en" | "ro"): Promise<string> {
       catalog={{ ...home, ...chrome }}
       timeCatalog={time}
       locale={locale}
-      composeCatalog={compose}
     />
   );
 }
@@ -80,11 +78,10 @@ describe("public library rows name the verdict from the locale catalogue", () =>
     // proven by giving the locale a value the enum could never produce.
     const html = await renderLibrary("ro");
     for (const [, key] of VERDICTS) expect(html).toContain(escapeHtml(catalogValue("ro", "home", key)));
-    const [home, chrome, time, compose] = await Promise.all([
+    const [home, chrome, time] = await Promise.all([
       loadNamespace("ro", "home"),
       loadNamespace("ro", "chrome"),
-      loadNamespace("ro", "time"),
-      loadNamespace("ro", "compose")
+      loadNamespace("ro", "time")
     ]);
     const marked = renderToStaticMarkup(
       <PublicDebatesBuffer
@@ -99,7 +96,6 @@ describe("public library rows name the verdict from the locale catalogue", () =>
         }}
         timeCatalog={time}
         locale="ro"
-        composeCatalog={compose}
       />
     );
     // MUT: restore `verdict.charAt(0) + verdict.slice(1).toLowerCase()` -> RED.
@@ -127,12 +123,12 @@ describe("public library rows carry the vote box in the reader's language", () =
   const noneVoted = { signedIn: true, voted: new Set<string>(), signInHref: SIGN_IN };
 
   async function library(debates: readonly PublicDebateSummary[], votes?: typeof noneVoted): Promise<HTMLElement> {
-    const [home, chrome, time, compose] = await Promise.all([
-      loadNamespace("ro", "home"), loadNamespace("ro", "chrome"), loadNamespace("ro", "time"), loadNamespace("ro", "compose")
+    const [home, chrome, time] = await Promise.all([
+      loadNamespace("ro", "home"), loadNamespace("ro", "chrome"), loadNamespace("ro", "time")
     ]);
     const container = document.createElement("div");
     container.innerHTML = renderToStaticMarkup(
-      <PublicDebatesBuffer debates={debates} catalog={{ ...home, ...chrome }} timeCatalog={time} locale="ro" composeCatalog={compose}
+      <PublicDebatesBuffer debates={debates} catalog={{ ...home, ...chrome }} timeCatalog={time} locale="ro"
         {...(votes === undefined ? {} : { votes })} />
     );
     return container;

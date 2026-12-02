@@ -150,11 +150,10 @@ export default async function HomePage({
   const token = readSessionCookie(cookieStore);
   const requestedLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
-  const [homeCatalog, timeCatalog, chromeCatalog, composeCatalog, publicCatalog] = await Promise.all([
+  const [homeCatalog, timeCatalog, chromeCatalog, publicCatalog] = await Promise.all([
     loadNamespace(locale, "home"),
     loadNamespace(locale, "time"),
     loadNamespace(locale, "chrome"),
-    loadNamespace(locale, "compose"),
     loadNamespace(locale, "public")
   ]);
   const catalog = Object.freeze({ ...homeCatalog, ...chromeCatalog });
@@ -311,7 +310,7 @@ export default async function HomePage({
           <>
             <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
             <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
-              checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} composeCatalog={composeCatalog} />
+              checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} />
           </>
         ) : (
           <p className="t2">{t(catalog, "home.signInHint")}</p>
@@ -319,7 +318,7 @@ export default async function HomePage({
       ) : (
         <>
           {publishedError ? <div className="note bad lb-err"><WarnIcon /><div><p className="t2">{publishedError}</p></div></div> : null}
-          <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale} composeCatalog={composeCatalog}
+          <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale}
             cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
           <div className="note tell lb-under">
             <GlobeIcon />

@@ -45,7 +45,7 @@ describe("R2 SPLIT in the UI (ruling E8, Q1 option 1)", () => {
       const container = document.createElement("div");
       container.innerHTML = renderToStaticMarkup(
         <PublicDebatesBuffer debates={[row]} catalog={{ ...catalog("ro", "home"), ...catalog("ro", "chrome") }}
-          timeCatalog={catalog("ro", "time")} locale="ro" composeCatalog={catalog("ro", "compose")} />
+          timeCatalog={catalog("ro", "time")} locale="ro" />
       );
       const status = container.querySelector("[data-library-verdict]");
       expect(status?.textContent).toBe(SPLIT_WORDS.ro);

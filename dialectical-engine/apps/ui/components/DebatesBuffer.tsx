@@ -1,12 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { PublicDebateSummary } from "@debateai/contract";
-import { modelMeta } from "@/lib/models";
 import { isComplete, relativeTime, statusLabel } from "@/lib/format";
 import type { DebateSummary } from "@/lib/types";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
-import composeEnglish from "@/messages/en/compose.json";
 import { ResetSentence } from "@/components/billing/ResetSentence";
 
 /**
@@ -76,14 +74,10 @@ function EmptyList({ text }: { text: string }) {
   );
 }
 
-/** The model family names (the row's models in the reader's `compose` words). */
-function modelNames(models: readonly string[], composeCatalog: MessageCatalog): string {
-  return models.map((model) => modelMeta(model, composeCatalog).name).join(", ");
-}
-
 /*
  * The redesign (build/app/screens/20-lists-report.js, Library; 28 Nov 2026): each of the person's debates is a living card,
- * one link to its map: an optional flag line, the question, the quiet line (how many models, which), what a waiting or
+ * one link to its map: an optional flag line, the question, the quiet line (how many AI models, never which: no model's
+ * name is shown on a card), what a waiting or
  * failed debate has to say, its state and, at the end, when it was asked. A debate really running has a thread travelling
  * its edge and says the person can leave the page.
  */
@@ -93,7 +87,6 @@ export function DebatesBuffer({
   timeCatalog,
   locale,
   checkingLabel,
-  composeCatalog = composeEnglish,
   cardWords = {}
 }: {
   readonly debates: readonly DebateSummary[];
@@ -101,8 +94,6 @@ export function DebatesBuffer({
   timeCatalog: MessageCatalog;
   locale: string;
   checkingLabel: string;
-  /** The reader's `compose` catalogue: model family names. */
-  composeCatalog?: MessageCatalog;
   /** The v4 words the cards share with the V4 pages ("Open the map", "You can leave this page. It keeps going."). */
   cardWords?: MessageCatalog;
 }) {
@@ -145,8 +136,7 @@ export function DebatesBuffer({
                   <Link className="cardLink" href={`/v4/debate/${encodeURIComponent(debate.run_ref ?? debate.id)}`}>{debate.topic}</Link>
                 </h2>
                 <Meta parts={[
-                  models.length > 0 ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null,
-                  models.length > 0 ? { key: "names", text: modelNames(models, composeCatalog) } : null
+                  models.length > 0 ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null
                 ]} />
               </div>
               <CardGo />
@@ -168,9 +158,9 @@ export function DebatesBuffer({
 }
 
 /*
- * Public summaries carry only model IDs already disclosed by the published nodes. Legacy answer-only publications keep the
- * same typed absence. The redesign (LibraryPublic): a public debate is a card with the upvote box at its start (the approved
- * shape, drawn in ink), the question, the quiet line (by whom, when, how many models, how sure, which models), the "how sure"
+ * Public summaries carry the model IDs already disclosed by the published nodes; a card counts them and names none. Legacy
+ * answer-only publications keep the same typed absence. The redesign (LibraryPublic): a public debate is a card with the upvote
+ * box at its start (the approved shape, drawn in ink), the question, the quiet line (by whom, when, how many AI models, how sure), the "how sure"
  * mix with its sentence for a screen reader (owner, 30 Nov 2026), the verdict and "See its page". The list stays in the
  * server's order.
  */
@@ -179,7 +169,6 @@ export function PublicDebatesBuffer({
   catalog,
   timeCatalog,
   locale,
-  composeCatalog = composeEnglish,
   cardWords = {},
   votes
 }: {
@@ -187,8 +176,6 @@ export function PublicDebatesBuffer({
   catalog: MessageCatalog;
   timeCatalog: MessageCatalog;
   locale: string;
-  /** The reader's `compose` catalogue: model family names. */
-  composeCatalog?: MessageCatalog;
   /** The v4 words the cards share with the V4 pages ("See its page", and the "How sure" sentence said with a row's mix). */
   cardWords?: MessageCatalog;
   /** The home page's reader, for the vote boxes; absent everywhere else, and then no row has a box. */
@@ -226,8 +213,7 @@ export function PublicDebatesBuffer({
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },
                 { key: "when", text: relativeTime(debate.published_at, timeCatalog, locale) },
                 models.length > 0 ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null,
-                debate.confidence_band ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null,
-                models.length > 0 ? { key: "names", text: modelNames(models, composeCatalog) } : null
+                debate.confidence_band ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null
               ]} />
             </div>
             {drawn === null ? null : (
