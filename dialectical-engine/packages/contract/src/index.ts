@@ -1996,6 +1996,9 @@ export const PublicDebateSchema = z.object({
   // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
   // published before it parses, and a page shows no calls line for one without it.
   calls: PublicRunCallsSchema.optional(),
+  // The newest report was asked for before a change that reached the page since: the report no longer covers the whole debate. Worked
+  // out by the API at each read from the times of the page's copies, never sealed in the snapshot. Absent: no report, or none older.
+  report_older: z.literal(true).optional(),
   // Upvotes on the page itself (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): how many accounts
   // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
   // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
