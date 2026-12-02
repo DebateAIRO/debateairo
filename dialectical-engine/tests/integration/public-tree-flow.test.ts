@@ -190,7 +190,7 @@ let texts = 0;
 /** `rewriteCheckUnusable`: while it says so, every reply to the rewrite's checker (and its backups) is unusable, as GLM's and DeepSeek's were on the live site. */
 type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string; rewriteCheckUnusable?: () => boolean;
   /** What a dig's own rewrite (the v4 writer) says it settled and left open; absent: nothing settled, nothing left open. */
-  digResult?: Readonly<{ settled: string; still_open: Readonly<{ text: string; would_settle: string }> | null }>;
+  digResult?: Readonly<{ settled?: string; still_open?: Readonly<{ text: string; would_settle: string }> | null; line?: string; summary?: string; fate?: string }>;
   /** While it says so, every reply to the main answer's checker is unusable. */
   answerCheckUnusable?: () => boolean }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
@@ -198,6 +198,8 @@ const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicr
 const debugLog = (event: string, detail: Record<string, unknown>): void => { if (process.env.PUBLIC_TREE_DEBUG === "1") console.error(event, JSON.stringify(detail)); };
 function vendors(script: Script = {}) {
   const sent: PromptPacket[] = [];
+  /** What a dig's own rewrite (the v4 writer) writes beside the default; a test may change it before its dig. */
+  const digResult: { -readonly [K in keyof NonNullable<Script["digResult"]>]: NonNullable<Script["digResult"]>[K] } = { ...(script.digResult ?? {}) };
   const guard = () => new CostEnvelopeGuard({ store: new PostgresModelSpendStore(runner), policy: { perRunCeilingMicros: 250_000, closingCeilingMicros: 440_000, dailyCeilingMicros: 2_000_000, perStoryCeilingMicros: 100_000 } });
   const gateway = (name: string, model: string, maker: string) => createPostgresProviderGateway(runner, {
     endpoint: "http://fixture/v1", model, maker,
@@ -213,13 +215,14 @@ function vendors(script: Script = {}) {
       const content = contract === "public.contribution-check.v1"
         ? (script.failCheck === true ? "not json" : JSON.stringify(script.refuseWhen?.(packet) === true ? { verdict: "REFUSE", reason: "CONTENT" } : { verdict: "ALLOW", reason: null }))
         : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
-        : contract.startsWith("report.answer-check") && script.answerCheckUnusable?.() === true ? "not json"
+        : /^(?:report\.answer-check|answer-update-check)/u.test(contract) && script.answerCheckUnusable?.() === true ? "not json"
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
         // The main-answer update's own writer: the answer, and what moved in it.
         : contract.startsWith("answer-update.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }],
           moved: `The answer now weighs what the dig found, version ${String(texts)}.`, settled: "", still_open: null })
-        : fittingRewrite(packet, { line: `${script.writeWith ?? "Partly"}: draft ${String(++texts)} of what the pier does for the town.`, ...(script.digResult ?? {}) });
+        : fittingRewrite(packet, { line: `${script.writeWith ?? "Partly"}: draft ${String(++texts)} of what the pier does for the town.`,
+          ...(contract === "path-rewrite.writer.v4" ? digResult : {}) });
       return new Response(JSON.stringify({ id: `${name}-${String(sent.length)}`, model, choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
@@ -232,7 +235,7 @@ function vendors(script: Script = {}) {
   const mapped: string[] = [];
   const reports = composePublicReport({ pool: runner, members, reserveMicros: { paid: 440_000, free: 88_000 }, log: debugLog, priceOf: () => null, targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }],
     mapCarrier: async (runId: string) => { mapped.push(runId.toLowerCase()); }, settingsVersionOf: () => PIECE_VERSION });
-  return { sent, members, composed, reports, mapped };
+  return { sent, members, composed, reports, mapped, digResult };
 }
 
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
@@ -899,12 +902,32 @@ describe("a dig on a card under the main question adds one path to the public de
     const debate = await publishedDebate(ana);
     const world = vendors();
     const leftOut = "Would a bridge serve the town better than a second pier?";
+    // Its rewrite only says the card again, and decides nothing (PARTLY_HELD): the word is UNMOVED.
+    world.digResult.line = leftOut;
+    world.digResult.summary = `${leftOut} A bridge or a second pier.`;
     const run = await cardDig(ana, debate, "more-kp07", world, [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "more-kp07", place: "more-kp07", text: "Words typed in its place." }], leftOut);
     // A new path: no fate before it (nobody weighed it), marked new.
     expect(pathFieldOf(writersOf(world.sent)[0]!)).toEqual({ new: true, line: leftOut, points: [], sources: [] });
     await settleAll(world);
     expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "ALLOWED" });
-    expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: publicAddedPathRefOf("more-kp07"), added_path: true })]);
+    expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: publicAddedPathRefOf("more-kp07"), added_path: true,
+      result: "UNMOVED" })]);
+  });
+
+  it("a refused text in what the dig left open keeps the whole contribution off the page: the check reads it with the rewrite", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const BAD = "Whether the harbour master at 12 Quay Street, phone 0700 000 000, takes bribes.";
+    const world = vendors({ digResult: { settled: "Winter crossings fall by half.", still_open: { text: BAD, would_settle: "Ask him." } },
+      refuseWhen: (packet) => JSON.stringify(packet.messages).includes("12 Quay Street") });
+    const run = await cardDig(dan, debate, "w", world);
+    const check = world.sent.find((packet) => contractOf(packet) === "public.contribution-check.v1")!;
+    expect(JSON.parse(fieldsOf(check).get("rewritten_path")!)).toMatchObject({ settled: "Winter crossings fall by half.", still_open: { text: BAD } });
+    await settleAll(world);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
+    const shown = await page(debate.ref);
+    expect(shown.contributions ?? []).toEqual([]);
+    expect(JSON.stringify(shown)).not.toContain("Quay Street");
   });
 
   it("a copy sealed without the card's text (an objection; a left-out path, whatever its dig was sent with): the dig stays private, nothing is written or bought, the page is left alone", async () => {
@@ -1071,7 +1094,7 @@ describe("a dig on a card under the main question, through the asks route", () =
   it("an objection: admitted with the page's own text for it; the writer and the check start from it, and the page gains its path and a main answer", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana, { objections: ["", OBJECTION] });
-    const world = vendors();
+    const world = vendors({ digResult: { fate: "FELL" } });
     const { route, ask } = routeFor([ana, dan], debate, ana);
     // The first objection is empty: the page shows no card there.
     const empty = await ask(dan, { public_parent: { public_ref: debate.ref, places: ["o:0"], mode: "quick" } });
@@ -1087,12 +1110,14 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect(await pageUpdatesOf(debate.ref)).toEqual([{ kind: "PATH", position_ref: "added:o:1", dig_run_id: run }, { kind: "MAIN_ANSWER", position_ref: null, dig_run_id: run }]);
     // A dig that settled nothing and left nothing narrower open, on a path made from a card (no earlier text to compare): UNMOVED, said
     // where the card stood; the main answer says what moved, or that nothing did.
+    // An objection the dig found not to hold (its new path FELL): code decides it was settled, though the writer wrote no "settled"
+    // sentence; never "Nothing moved".
     const shown = await page(debate.ref);
     const contribution = shown.contributions!.find((entry) => entry.position_ref === "added:o:1")!;
-    expect(contribution.result).toBe("UNMOVED");
+    expect(contribution).toMatchObject({ result: "SETTLED", fate: "FELL", basis: "REASONING" });
     expect(contribution).not.toHaveProperty("settled");
     expect(contribution).not.toHaveProperty("still_open");
-    expect(shown.dug_cards).toEqual([{ place: "o:1", position_ref: "added:o:1", result: "UNMOVED" }]);
+    expect(shown.dug_cards).toEqual([{ place: "o:1", position_ref: "added:o:1", result: "SETTLED" }]);
     expect(shown.open_now).toEqual([{ kind: "CARD", place: "w", text: "What would change it." }]);
     expect(shown.main_answer_update?.moved).toBeDefined();
     await route.close();
@@ -1156,9 +1181,12 @@ describe("the debate's owner, on their own map of the public debate (GET /v1/run
     await settleAll(world);
     const contribution = (await page(debate.ref)).contributions!.find((entry) => entry.added_path === true)!;
     const shown = await read();
-    // With what the dig gave back (nothing settled, nothing left open: UNMOVED), and what is open now: the card was dug, nothing else is open.
+    // With what the dig gave back (nothing settled or left open, but a path in new words: NARROWED), and what is open now: the card was dug,
+    // nothing else is open.
     expect(shown.json()).toEqual({ public_ref: debate.ref, report_older: true, added_paths: [{ position_ref: publicAddedPathRefOf("w"), line: contribution.line,
-      summary: contribution.summary, fate: contribution.fate, added_on: contribution.contributed_on, added_by: pseudonymOf(dan), result: "UNMOVED" }], open_now: [] });
+      summary: contribution.summary, fate: contribution.fate, added_on: contribution.contributed_on, added_by: pseudonymOf(dan), result: contribution.result,
+      basis: contribution.basis }], open_now: [] });
+    expect(contribution.result).toBe("NARROWED");
     expect(shown.headers["x-ai-generated"]).toBe("true");
     // Run ids never: only the page's own references.
     expect(shown.body).not.toContain(debate.root);
@@ -2707,7 +2735,7 @@ describe("what the independent review found", () => {
     await settleAll(world);
     const all = everyPromptText(world.sent);
     // The test reached the part that could leak: an answer update was written.
-    expect(world.sent.some((packet) => contractOf(packet).startsWith("report."))).toBe(true);
+    expect(world.sent.some((packet) => /^(?:report\.|answer-update\.)/u.test(contractOf(packet)))).toBe(true);
     expect(all).not.toContain(PRIVATE_ANSWER);
     expect(all).not.toContain(PRIVATE_REWRITE);
     const shown = await page(debate.ref);

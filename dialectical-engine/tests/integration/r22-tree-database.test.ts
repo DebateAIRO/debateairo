@@ -314,7 +314,8 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     expect((JSON.parse(fieldsOf(teams[0]!.sent.haiku.find((packet) => isAnswerWriter(packet))!).get("first_debate")!) as { paths: Array<{ line: string }> }).paths[0]!.line).toMatch(/^Partly: draft/u);
     // The update's own writer over the v6 later follow-ups writer: it also says what moved.
     expect(answers.map(contractOf)).toEqual(["answer-update.later.follow-ups.v1"]);
-    expect(team.sent.glm.at(-1)!.messages[0]!.content).toContain("report.answer-check.v5");
+    // The update's own check (the v5 check's words and its own criterion).
+    expect(team.sent.glm.at(-1)!.messages[0]!.content).toContain("answer-update-check.v1");
     expect(JSON.parse(fieldsOf(answers[0]!).get("earlier_report") ?? "null")).not.toBeNull();
   }, 180_000);
 
