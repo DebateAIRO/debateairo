@@ -121,7 +121,7 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
  * The site footer (design 15a/15b/15c), one component in two shapes:
  *
  * - `full` — marketing and legal pages, one small band (owner, 29 Nov 2026): the payment marks (while billing is on) and
- *   ANPC's SAL badge on the left, the PRODUCT and LEGAL links in two short rows on the right, then the copyright line
+ *   ANPC's SAL badge on the left, the PRODUCT and LEGAL links on one line right after them (owner, 2 Dec 2026), then the copyright line
  *   with the made-in sentence. On a phone the badge sits over the links (15c) in CSS.
  * - `line` — every other screen: copyright, the made-in sentence, Contact, Legal and the small SAL badge on one line, so
  *   the canvas keeps its room (15b).
