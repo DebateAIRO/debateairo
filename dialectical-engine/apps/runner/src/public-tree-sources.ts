@@ -66,8 +66,10 @@ export function publicPathOf(material: PublicMaterial, positionRef: string): Pub
 }
 
 /**
- * The card under the main question a path is added from, as the path its first dig starts from: the card's text as its line, no summary, set
- * aside (nothing weighed it as a path yet), no points and no sources. The text is the one the API sealed into this dig's copy when it admitted the
+ * The card under the main question a path is added from, as the path its first dig starts from: the card's text as its line, no summary, no
+ * points and no sources. Nothing weighed it as a path yet, so it has no fate: SET_ASIDE stands in only because the copy's shape and the
+ * line's row need one. It is never sent to a writer (`publicParentPathOf` marks the path new, and the v4 writer's material gives a new path
+ * no fate) and never shown: the page shows the dig's result word for an added path. The text is the one the API sealed into this dig's copy when it admitted the
  * dig (`card`: what would change the answer and an objection from the page, a path left out before Start from the debate's owner's own list); a
  * copy without it (sealed before copies carried it, or another dig's) falls back to what would change the answer as the copy holds it. Never the
  * dig's own picks: those are the person's words, whatever place they were sent for. Null for a reference that names no card and for a card whose

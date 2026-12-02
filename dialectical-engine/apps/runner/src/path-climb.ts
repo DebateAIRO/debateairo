@@ -8,7 +8,7 @@ import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY, PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey, investigationReportFailureCode,
+  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, PATH_REWRITE_V4_PROSE, REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, answerUpdateCallSiteKey, investigationReportFailureCode,
   pathRewriteFailureCode, writeOverallAnswer, writePathRewrite, type PathRewriteWritten, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
@@ -16,7 +16,7 @@ import { closingRandomBytes, type InvestigationCloseInput } from "./investigatio
 import { investigationReportGuard } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
-  pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
+  dugPointOf, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
 import {
   contentOf, lineageRecord, pathLineFrontOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig, type PathRewriteInFlight,
@@ -72,55 +72,8 @@ export type PathClimbText = Readonly<{ line: string; summary: string | null; fat
 
 export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
-/** How much of a text's words must differ for a rewrite to count as a real change (a rewording of a word or two does not). */
-const PATH_TEXT_CHANGE_SHARE = 0.2;
-
-const WORD_SEGMENTER = new Intl.Segmenter("und", { granularity: "word" });
-function wordsOf(text: string): readonly string[] {
-  const words: string[] = [];
-  for (const segment of WORD_SEGMENTER.segment(text.normalize("NFKC").toLocaleLowerCase("und"))) {
-    if (segment.isWordLike === true) words.push(segment.segment);
-  }
-  return words;
-}
-/** The share of words that differ, 0 (the same words, whatever the order) to 1 (none in common). */
-function differingShare(left: readonly string[], right: readonly string[]): number {
-  if (left.length === 0 && right.length === 0) return 0;
-  const counts = new Map<string, number>();
-  for (const word of left) counts.set(word, (counts.get(word) ?? 0) + 1);
-  let common = 0;
-  for (const word of right) {
-    const held = counts.get(word) ?? 0;
-    if (held > 0) { counts.set(word, held - 1); common += 1; }
-  }
-  return 1 - (2 * common) / (left.length + right.length);
-}
-const figuresOf = (words: readonly string[]): ReadonlySet<string> => new Set(words.filter((word) => /\p{Nd}/u.test(word)));
-function textMoved(before: string, after: string): boolean {
-  const [was, now] = [wordsOf(before), wordsOf(after)];
-  const [figuresWere, figuresNow] = [figuresOf(was), figuresOf(now)];
-  if (figuresWere.size !== figuresNow.size || [...figuresWere].some((figure) => !figuresNow.has(figure))) return true;
-  return differingShare(was, now) >= PATH_TEXT_CHANGE_SHARE;
-}
-
-/**
- * "REALLY CHANGED", decided by code, the same on every run: the fate moved; or a figure in the line or the summary appeared or went; or at
- * least PATH_TEXT_CHANGE_SHARE of the line's words or the summary's differ. A path with no summary yet (a story's line, a dig's own line)
- * is compared on its line and fate. Any language: words are the host's own word breaks, a text with no spaces included.
- */
-export function pathReallyChanged(before: PathClimbText, after: Readonly<{ line: string; summary: string; fate: StoryFate }>): boolean {
-  if (before.fate !== after.fate) return true;
-  if (textMoved(before.line, after.line)) return true;
-  return before.summary !== null && textMoved(before.summary, after.summary);
-}
-
-/**
- * Whether a level's row changed its path: always when the path was not there before (`newPath`, a path a dig adds from a card under the
- * main question: its first text is the change, whatever it says), so the climb and the main answer go on; otherwise `pathReallyChanged`.
- */
-export function levelReallyChanged(before: PathClimbText & Readonly<{ newPath?: true }>, after: Readonly<{ line: string; summary: string; fate: StoryFate }>): boolean {
-  return before.newPath === true || pathReallyChanged(before, after);
-}
+export { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
+import { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
 
 /** A level's id: the same on every run of the same climb, so a second copy takes the same turn. */
 export function pathUpdateIdOf(digRunId: string, climbStep: number, attempt = 1): string {
@@ -618,7 +571,12 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       log("PATH_CLIMB_INPUT_EMPTY", { runId, step: level.step });
       return failed("PATH_REWRITE_INPUT_EMPTY");
     }
-    const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths: child.digPaths }, settings.tokenCount, log);
+    // A public dig's own rewrite (step 0, no cause) is the dig's: the v4 writer, told the dig's own question and the point it was started
+    // from, says what it settled and left open. A climb's level above is no dig: v3, its material as before.
+    const own = level.cause === null;
+    const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths: child.digPaths,
+      ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: level.positionRef, parent, picks: child.picks }),
+        ...(level.dig.digQuestion === undefined ? {} : { digQuestion: level.dig.digQuestion }) } : {}) }, settings.tokenCount, log);
     if (built.kind === "TOO_LARGE") {
       log("PATH_CLIMB_MATERIAL_TOO_LARGE", { runId, step: level.step, bodyBytes: built.bodyBytes });
       return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
@@ -637,9 +595,10 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const written = await writePathRewrite({
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), family: "PATH_CLIMB",
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
+      ...(own ? { version: "v4" as const } : {}),
       writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
       material: built.material, send, guard: pathRewriteGuard,
-      writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_PROSE),
+      writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
     });
@@ -653,7 +612,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
     // them the sources they cite, so each code in their words names a listed page.
     const content: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
-      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs),
+      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, resultOfRewrite(parent, body)),
         public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
     const sealed = await ports.sealUpdate(runId, updateId, content);

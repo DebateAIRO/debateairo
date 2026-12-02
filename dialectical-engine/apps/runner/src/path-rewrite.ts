@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type MakerLineage, type PublicDigSource, type StoryFate } from "@debateai/contract";
+import { DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type DigResult, type DigStillOpen, type MakerLineage, type PublicDigSource, type StoryFate } from "@debateai/contract";
 import { webExtractTextRef, type PathLineBaseKind, type PathLineEntry, type PathRewriteRecord, type PostgresDigModelRunnerRepository,
   type PostgresTreeUpdateRunnerRepository, type RewriteTurnRead, type WebSealed } from "@debateai/db";
 import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_PROSE, pathRewriteFailureCode, writePathRewrite, type PathRewriteDraft,
+  PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_V4_PROSE, pathRewriteFailureCode, writePathRewrite, type PathRewriteDraft,
   type PathRewriteWritten, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
 } from "@debateai/story";
 import {
@@ -15,9 +15,10 @@ import {
 import { engineContractHash } from "./engine-contracts.js";
 import { fitRewriteToTokenLine } from "./token-line.js";
 import {
-  pathRewriteDigPathsOf, pathRewriteDigPathsOfDig, pathRewriteDigPathsOfRoots, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteExtract,
+  dugPointOf, pathRewriteDigPathsOf, pathRewriteDigPathsOfDig, pathRewriteDigPathsOfRoots, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteExtract,
   type PathRewriteParentPath, type PathRewritePick, type PathRewriteQuestion
 } from "./path-rewrite-material.js";
+import { resultOfRewrite } from "./path-change.js";
 import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
@@ -192,6 +193,14 @@ export type PathRewriteContent = Readonly<{
    * absent when they cite none, and on a row sealed before the list was kept).
    */
   public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][]; sources?: readonly PublicDigSource[] }>[];
+  /**
+   * What the dig gave back, on a dig's own rewrite written by the v4 writer: its result word (code's, `resultOfRewrite`), what it settled
+   * (absent when nothing) and the narrower point it left open (absent when none). A row sealed before them, and a climb's row, has none;
+   * every reader reads them member by member, so a release that does not know them reads the row as before.
+   */
+  result?: DigResult;
+  settled?: string;
+  still_open?: DigStillOpen;
 }>;
 
 /** What W4-3's hook is handed once the row is stored. */
@@ -674,8 +683,10 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const digRunId = job.digRunId;
   const failed = (failureCode: string, written: PathRewriteWritten | null = null) =>
     failedRecord({ rewriteId, digRunId, parent, baseRewriteId, failureCode, written });
+  // The v4 writer: told what the dig was for (its own question, the point it was started from), it says what the dig settled and left open.
   const built = await fitRewriteToTokenLine({ question: dig.question, parent, picks: dig.picks, digPaths: compose.digPaths,
-    ...(dig.digQuestion === undefined ? {} : { digQuestion: dig.digQuestion }) }, settings.tokenCount, log);
+    ...(dig.digQuestion === undefined ? {} : { digQuestion: dig.digQuestion }), version: "v4",
+    dug: dugPointOf({ positionRef: dig.positionRef, parent, picks: dig.picks }) }, settings.tokenCount, log);
   if (built.kind === "TOO_LARGE") {
     log("PATH_REWRITE_MATERIAL_TOO_LARGE", { runId: digRunId, bodyBytes: built.bodyBytes });
     return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
@@ -696,6 +707,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     subjectItemId: compose.subject,
     contractHash: settings.contractHash ?? engineContractHash(),
     maxRounds: dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
+    version: "v4",
     writer,
     checker,
     backupCandidates: job.roles.backupCandidates ?? [],
@@ -703,7 +715,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     material: built.material,
     send,
     guard: pathRewriteGuard,
-    writerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_PROSE),
+    writerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_V4_PROSE),
     checkerLanguageCheck: replyLanguageCheckFor(questionLine, dig.question.language, PATH_REWRITE_CHECKER_PROSE),
     log: (event, detail) => log(event, { runId: digRunId, ...detail })
   });
@@ -713,7 +725,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     return failed(pathRewriteFailureCode(outcome.failureCode), written);
   }
   const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
-  const content = contentOf(outcome.body, built.pointIds, built.digPathRefs);
+  const content = contentOf(outcome.body, built.pointIds, built.digPathRefs, resultOfRewrite(parent, outcome.body));
   const sealed = await settings.seal(digRunId, rewriteId, content);
   // Nothing more is asked before the row: the suggestions are asked once it is stored, beside the climb, on the same writer and the
   // same calls (`send`: the dig's run, the story lane, the rewrite's never-walled seam, its answered calls replayed). Handed over only
@@ -759,7 +771,8 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
  * their real ids), the reason apart from its codes. Code kept only sentences whose every ref the material gives.
  * No suggestion is sealed here: the suggestions store keeps them, so the row never waits for their calls.
  */
-export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string, string>, digPathRefs: ReadonlyMap<string, string>): PathRewriteContent {
+export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string, string>, digPathRefs: ReadonlyMap<string, string>,
+  result?: DigResult): PathRewriteContent {
   const restsOn = [...new Set(draft.what_changed.flatMap((sentence) => sentence.rests_on.flatMap((name) => {
     const id = pointIds.get(name);
     return id === undefined ? [] : [id];
@@ -771,7 +784,11 @@ export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string,
     dig_paths: Object.freeze(draft.dig_paths.map((path) => Object.freeze({
       position_ref: digPathRefs.get(path.position_ref) ?? path.position_ref, line: path.line, fate: path.fate
     }))),
-    rests_on: Object.freeze(restsOn)
+    rests_on: Object.freeze(restsOn),
+    // What the dig gave back (a v4 rewrite): the word code decided, and the writer's two parts when it wrote them.
+    ...(result === undefined ? {} : { result }),
+    ...(draft.settled === undefined || draft.settled.trim() === "" ? {} : { settled: draft.settled.trim() }),
+    ...(draft.still_open === undefined || draft.still_open === null ? {} : { still_open: Object.freeze({ ...draft.still_open }) })
   });
 }
 

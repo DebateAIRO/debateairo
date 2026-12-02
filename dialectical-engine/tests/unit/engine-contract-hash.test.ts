@@ -103,8 +103,12 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   // Grouped panel scoring (the owner switched it on after the comparison on two path debates): one call per grading model per path
   // and round, plain, lengthed and with the cited passages. Not in the judge seal.
   "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1",
-  // The dig brief: the small call before a dig starts that writes what the dig will try to settle. Its own list, last.
-  "dig.brief.v1"];
+  // The dig brief: the small call before a dig starts that writes what the dig will try to settle. Its own list.
+  "dig.brief.v1",
+  // What a dig gives back: the dig's own rewrite v4 and its check, the main-answer update's own four writers, the report's story v3 and
+  // its check, last.
+  "path-rewrite.writer.v4", "path-rewrite.checker.v4", "answer-update.v1", "answer-update.follow-ups.v1", "answer-update.later.v1",
+  "answer-update.later.follow-ups.v1", "report.story.v3", "report.story-check.v3"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -143,8 +147,10 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // the content rule v2 in every fingerprint, + ask.clarify.v4 on the clarifying call's list, and + V4's path steps and the writers that
 // speak about the question (4790dabffc78af2c109672bc9b5fd9652e7536b05880eef5df15a6031b7eedab, history). Then grouped panel scoring:
 // + judge.panel.path.v1, its lengthed and its sources variants, last; no other draft is sealed with them
-// (26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0, history). Then + dig.brief.v1, the dig brief's call, last.
-const ENGINE_CONTRACT_HASH_SEALED = "ffbc4ae204f15c86f419fca1dc9539e2334dc3af55c3c0dff0e637356f251587";
+// (26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0, history). Then + dig.brief.v1, the dig brief's call
+// (ffbc4ae204f15c86f419fca1dc9539e2334dc3af55c3c0dff0e637356f251587, history). Then what a dig gives back, last: path-rewrite.*.v4, the
+// main-answer update's four writers and report.story*.v3.
+const ENGINE_CONTRACT_HASH_SEALED = "474e10927f65a564d9847322c5452d4c57bb5bbcbccef7828cceb1b76c5dcbdf";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

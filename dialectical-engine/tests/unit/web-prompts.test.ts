@@ -49,7 +49,7 @@ import { STORYTELLER_V4_CONTRACT_ID, storyContractForSources } from "@debateai/s
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import {
   INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
-  PATH_REWRITE_V3_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
+  PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, DIG_RESULT_REPORT_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
   REPORT_OVERALL_SEALED_CONTRACTS
 } from "@debateai/story";
 import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
@@ -395,7 +395,9 @@ describe("the seals", () => {
       // Grouped panel scoring (switched on by the owner): one call per scoring model per path's round.
       ...PANEL_PATH_SEALED_CONTRACTS,
       // The dig brief: the small call before a dig starts.
-      ...DIG_BRIEF_SEALED_CONTRACTS
+      ...DIG_BRIEF_SEALED_CONTRACTS,
+      // What a dig gives back: the dig's own rewrite v4, the main-answer update's writers, the report's story v3.
+      ...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -439,7 +441,9 @@ describe("the seals", () => {
       "report.answer.v6", "report.answer.follow-ups.v6", "report.answer.later.v6", "report.answer.later.follow-ups.v6", "report.answer-check.v5",
       "report.story.v2", "report.story-check.v2", "path-rewrite.writer.v3", "path-rewrite.checker.v3",
       "judge.panel.path.v1", "judge.panel.path.length.v1", "judge.panel.path.length.sources.v1",
-      "dig.brief.v1"
+      "dig.brief.v1",
+      "path-rewrite.writer.v4", "path-rewrite.checker.v4", "answer-update.v1", "answer-update.follow-ups.v1", "answer-update.later.v1",
+      "answer-update.later.follow-ups.v1", "report.story.v3", "report.story-check.v3"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

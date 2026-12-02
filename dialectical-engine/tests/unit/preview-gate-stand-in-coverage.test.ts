@@ -15,7 +15,7 @@ import { lockedReplyLanguageExpectation, questionLanguageFromRun, replyLanguageE
 import type { StartMenu } from "@debateai/contract";
 import { buildFramedPrompt, type FramedMaterialField, type PromptContract } from "@debateai/providers";
 import {
-  ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
+  ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
   classifyReportAnswerContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
   pathRewriteSuggestCallSiteKey, publicReportCallSiteKey
 } from "@debateai/story";
@@ -176,9 +176,13 @@ const ROWS: readonly Row[] = [
   { kind: "SUGGESTIONS", id: "web.suggest.v1", material: SUGGEST_MATERIAL, accept: (content) => issuesOf(classifyStructuredArtifact(content, webSuggestReplySchema, undefined)) },
   { kind: "SUGGESTIONS", id: "web.suggest-dig.v1", material: SUGGEST_MATERIAL, accept: (content) => issuesOf(classifyStructuredArtifact(content, webSuggestDigReplySchema, undefined)) },
   { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.writer.v2", material: REWRITE_MATERIAL, accept: (content) => issuesOf(classifyPathRewriteContent(content, REWRITE_INDEX)) },
+  { kind: "PATH_REWRITE_WRITER_V4", id: "path-rewrite.writer.v4", material: [...REWRITE_MATERIAL, field("dug", { kind: "a point under a path", text: "T" })],
+    accept: (content) => issuesOf(classifyPathRewriteContent(content, { ...REWRITE_INDEX, version: "v4", dugText: "T", newPath: false })) },
   { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.checker.v2", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content)) },
   { kind: "REPORT_ANSWER", id: "report.answer.v4", material: [], accept: (content) => issuesOf(classifyReportAnswerContent(content, REPORT_INDEX)) },
   { kind: "REPORT_ANSWER", id: "report.answer.later.v4", material: [], accept: (content) => issuesOf(classifyReportAnswerContent(content, REPORT_INDEX)) },
+  { kind: "ANSWER_UPDATE", id: "answer-update.later.follow-ups.v1", material: [],
+    accept: (content) => issuesOf(classifyAnswerUpdateContent(content, { ...REPORT_INDEX, update: { addsPath: false, dugText: null } })) },
   { kind: "REPORT_ANSWER_CHECK", id: "report.answer-check.v3", material: [], accept: (content) => zodIssues(ReportAnswerCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "REPORT_STORY", id: "report.story.v1", material: [], accept: (content) => issuesOf(classifyReportStoryContent(content, REPORT_INDEX)) },
   { kind: "REPORT_STORY_CHECK", id: "report.story-check.v1", material: [], accept: (content) => zodIssues(ReportStoryCheckReplySchema.safeParse(JSON.parse(content))) },
@@ -271,7 +275,7 @@ const SITES: readonly (readonly [string, string, LaterGateKind | null])[] = [
   [investigationReportCallSiteKey("ANSWER_CHECK", 1), "REPORT", "REPORT_ANSWER_CHECK"],
   [investigationReportCallSiteKey("STORY", 1), "REPORT", "REPORT_STORY"],
   [investigationReportCallSiteKey("STORY_CHECK", 1), "REPORT", "REPORT_STORY_CHECK"],
-  [answerUpdateCallSiteKey("ANSWER", 1), "ANSWER_UPDATE", "REPORT_ANSWER"],
+  [answerUpdateCallSiteKey("ANSWER", 1), "ANSWER_UPDATE", "ANSWER_UPDATE"],
   [answerUpdateCallSiteKey("ANSWER_CHECK", 1), "ANSWER_UPDATE", "REPORT_ANSWER_CHECK"],
   [publicReportCallSiteKey("ANSWER", 1), "PUBLIC_REPORT", "REPORT_ANSWER"],
   [publicReportCallSiteKey("STORY_CHECK", 1), "PUBLIC_REPORT", "REPORT_STORY_CHECK"],

@@ -633,12 +633,12 @@ describe("seven full paths in \"中\"", () => {
         const contractId = frameOf(request.packet).contractId;
         const at = (checks.get(contractId) ?? 0) + 1;
         checks.set(contractId, at);
-        const story = contractId === "report.story-check.v2";
+        const story = contractId === "report.story-check.v3";
         return at % 2 === 1 ? (story ? BIG_STORY_OBJECTION : BIG_OBJECTION) : (story ? SATISFIED_STORY : SATISFIED);
       });
     for (const version of [1, 2]) expect(await closeInvestigation(reportSettingsOf(gateway, store, true), closingOf(version))).toBe("RECORDED");
     const step = (writer: string) => [writer, "report.answer-check.v5", writer, "report.answer-check.v5",
-      "report.story.v2", "report.story-check.v2", "report.story.v2", "report.story-check.v2"];
+      "report.story.v3", "report.story-check.v3", "report.story.v3", "report.story-check.v3"];
     expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual([...step("report.answer.v6"), ...step("report.answer.later.v6")]);
     expect(store.records.map((record) => [record.reportVersion, record.outcome, record.storyOutcome, record.answerRounds, record.storyRounds]))
       .toEqual([[1, "READY", "READY", 2, 2], [2, "READY", "READY", 2, 2]]);

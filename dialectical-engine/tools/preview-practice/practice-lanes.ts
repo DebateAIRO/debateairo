@@ -119,8 +119,11 @@ import {
   STORY_FIXER_OPTIONS,
   STORYTELLER_CONTRACT_ID,
   STORYTELLER_V4_CONTRACT_ID,
+  AnswerUpdateWriterReplySchema,
   PathRewriteCheckerReplySchema,
+  PathRewriteCheckerReplyV4Schema,
   PathRewriteReplySchema,
+  PathRewriteReplyV4Schema,
   ReportAnswerCheckReplySchema,
   ReportStoryCheckReplySchema,
   ReportStoryReplySchema,
@@ -611,14 +614,18 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   const site = key.replace(/:seat:(?:main|runnerUp)$/u, "");
   if (site.startsWith("PATH_REWRITE:SUGGEST:")) return webSuggestDigReplySchema;
   const rewrite = /^(?:PATH_REWRITE|PATH_CLIMB):(WRITER|CHECKER):/u.exec(site);
-  if (rewrite !== null) return rewrite[1] === "WRITER" ? PathRewriteReplySchema : PathRewriteCheckerReplySchema;
+  // A dig's own rewrite asks v4 (what it settled and left open), a climb's v3: either form is the step's.
+  if (rewrite !== null) return rewrite[1] === "WRITER" ? z.union([PathRewriteReplySchema, PathRewriteReplyV4Schema])
+    : z.union([PathRewriteCheckerReplySchema, PathRewriteCheckerReplyV4Schema]);
   // V4 start step (Task 52): each path's answer so far, its writer's form and its checker's (the refs and the person's words are the call's).
   const outcome = /^PATH_OUTCOME:(WRITER|CHECKER):/u.exec(site);
   if (outcome !== null) return outcome[1] === "WRITER" ? PathOutcomeReplySchema : PathOutcomeCheckerReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);
   if (report !== null) {
+    // A main-answer update's writer says what moved beside the answer (answer-update v1); an update stored before it, the report's form.
+    const writer = site.startsWith("ANSWER_UPDATE:") ? z.union([AnswerUpdateWriterReplySchema, ReportWriterReplySchema]) : ReportWriterReplySchema;
     return report[1] === "ANSWER_CHECK" ? ReportAnswerCheckReplySchema : report[1] === "STORY" ? ReportStoryReplySchema
-      : report[1] === "STORY_CHECK" ? ReportStoryCheckReplySchema : ReportWriterReplySchema;
+      : report[1] === "STORY_CHECK" ? ReportStoryCheckReplySchema : writer;
   }
   if (site.startsWith("CONTRIBUTION_CHECK:")) return PublicContributionCheckReplySchema;
   if (site === "WEB:plan") return webPlannerV2ReplySchema;
