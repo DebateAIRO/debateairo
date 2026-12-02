@@ -171,24 +171,34 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
     return path.written_at === null ? null : Object.freeze({ line: path.line, summary: path.summary, fate: path.fate });
   };
   // A path a dig added from a card under the main question after the copy was made is one of the debate's own first-level paths, at its
-  // newest text, with no published points: the main answer's writer weighs it beside the others.
+  // newest text, with no published points: the main answer's writer weighs it beside the others. It starts as its card where the copy
+  // holds the card's text, as the copy's own added paths do.
   const added: readonly DossierPath[] = [...(input.newer ?? new Map<string, never>())]
     .filter(([ref]) => isPublicAddedPathRef(ref) && !material.paths.some((path) => path.ref.toLowerCase() === ref))
-    .map(([ref, text]) => Object.freeze({ ref, storyLine: text.line, storyFate: text.fate, points: Object.freeze([]), sources: Object.freeze([]),
-      current: Object.freeze({ line: text.line, summary: text.summary, fate: text.fate }) }));
+    .map(([ref, text]) => {
+      const card = addedCardPathOf(material, ref, []);
+      return Object.freeze({ ref, storyLine: card?.story_line ?? text.line, storyFate: card?.story_fate ?? text.fate, points: Object.freeze([]), sources: Object.freeze([]),
+        current: Object.freeze({ line: text.line, summary: text.summary, fate: text.fate }) });
+    });
   const paths: readonly DossierPath[] = Object.freeze([...material.paths.map((path) => Object.freeze({
     ref: path.ref, storyLine: path.story_line, storyFate: path.story_fate, points: pointsOfPath(path),
     sources: dossierSourcesOfPath(path),
     current: current(path)
   })), ...added]);
+  // The dig that added a path from a card under the main question (the copy's first on that reference under the main question) did not
+  // rewrite a path: before it there was the card, whose text the copy holds only for what would change the answer, else nothing.
+  const addingDigs = new Set(material.paths.filter((path) => isPublicAddedPathRef(path.ref))
+    .map((path) => material.digs.find((dig) => dig.parent_ref === null && dig.position_ref === path.ref)?.ref));
   const digs: readonly DossierDig[] = Object.freeze(material.digs.map((dig) => {
-    const before = publicPathOf(material, dig.position_ref);
+    const card = addingDigs.has(dig.ref) ? addedCardPathOf(material, dig.position_ref, []) : undefined;
+    const before = card === undefined ? publicPathOf(material, dig.position_ref) : null;
     const digPaths: readonly PathRewriteDigPath[] = Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, statement: path.line,
       points: pointsOfPath(path), extracts: extractsOfPath(path) })));
     return Object.freeze({
       runId: dig.ref, parentRunId: dig.parent_ref ?? material.publication_ref, positionRef: dig.position_ref, level: dig.level, finishedAt: dig.contributed_at, picks: Object.freeze([]),
       rewrite: Object.freeze({ rewriteId: dig.ref, recordedAt: dig.contributed_at, state: "READY" as const,
-        before: Object.freeze({ line: before?.story_line ?? dig.line, summary: null, fate: before?.story_fate ?? dig.fate }),
+        before: card !== undefined ? Object.freeze({ line: card?.line ?? "", summary: null, fate: "SET_ASIDE" as const })
+          : Object.freeze({ line: before?.story_line ?? dig.line, summary: null, fate: before?.story_fate ?? dig.fate }),
         after: Object.freeze({ line: dig.line, summary: dig.summary, fate: dig.fate }),
         whatChanged: Object.freeze([...dig.what_changed]), view: null,
         digPaths: Object.freeze(dig.paths.map((path) => Object.freeze({ positionRef: path.ref, line: path.line, fate: path.fate }))) }),

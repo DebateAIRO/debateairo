@@ -111,13 +111,19 @@ describe("the main answer's writer weighs a path added after the dig's copy was 
   it("a newer text on an added reference the copy does not hold is a first-level path, at that text, with no points", () => {
     const input = dossierFromMaterial(MATERIAL, { newer, earlier: null });
     expect(input.first.paths.map((one) => one.ref)).toEqual(["b1", "added:w"]);
-    expect(input.first.paths[1]).toEqual({ ref: "added:w", storyLine: ADDED_LINE, storyFate: "PARTLY_HELD", points: [], sources: [],
+    // It starts as its card, whose text the copy holds.
+    expect(input.first.paths[1]).toEqual({ ref: "added:w", storyLine: CHANGE, storyFate: "SET_ASIDE", points: [], sources: [],
       current: { line: ADDED_LINE, summary: "Winter ridership decides it.", fate: "PARTLY_HELD" } });
     // The answer's material takes a path with no points: it is in the first debate's paths the writer reads.
     const built = buildInvestigationDossier(input);
     expect(built.kind).toBe("BUILT");
     const first = JSON.parse(built.kind === "BUILT" ? built.material.answerWriter.find((field) => field.name === "first_debate")!.content : "{}") as { paths: { line: string }[] };
     expect(first.paths.map((one) => one.line)).toEqual(["Yes: a second pier would cut the queues.", ADDED_LINE]);
+  });
+
+  it("an added path whose card's text the copy does not hold starts at its newest text", () => {
+    const objection: Newer = new Map([["added:o:0", { written_at: LATER, line: ADDED_LINE, summary: "Winter ridership decides it.", fate: "PARTLY_HELD" as const }]]);
+    expect(dossierFromMaterial(MATERIAL, { newer: objection, earlier: null }).first.paths[1]).toMatchObject({ ref: "added:o:0", storyLine: ADDED_LINE, storyFate: "PARTLY_HELD" });
   });
 
   it("an added path the copy already holds is not given twice; without a newer text nothing is added", () => {
