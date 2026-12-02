@@ -787,15 +787,19 @@ describe("the footers (15a full, 15b one line)", () => {
       expect(footer).not.toBeNull();
       const links = [...(footer?.querySelectorAll("a") ?? [])];
       expect(links.filter((link) => !link.hasAttribute("data-report-problem")).map((link) => link.getAttribute("href")))
-        .toEqual(["/contact", LEGAL_PAGES[0]!.href, "https://reclamatiisal.anpc.ro/"]);
+        .toEqual(["/contact", LEGAL_PAGES[0]!.href, "/cookies", "https://reclamatiisal.anpc.ro/"]);
       expect(LEGAL_PAGES[0]!.href).toBe("/legal");
-      // While the site is in Beta: one "Report a problem" link, before cookie preferences.
+      // While the site is in Beta: one "Report a problem" link, before "Cookies we store".
       expect(links.filter((link) => link.hasAttribute("data-report-problem")).map((link) => link.textContent)).toEqual(["Report a problem"]);
-      const button = footer?.querySelector(".footlIn > button");
-      expect(button?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
-      expect(button?.previousElementSibling?.hasAttribute("data-report-problem")).toBe(true);
-      act(() => (button as HTMLElement | null | undefined)?.click());
-      expect(requests).toEqual([button]);
+      // Owner, 1 Dec 2026: "Cookies we store" is a real link to the page that lists every item,
+      // so it works before any script; it asks for no card.
+      expect(footer?.querySelector(".footlIn > button"), "no button left in the line").toBeNull();
+      const cookies = footer?.querySelector<HTMLAnchorElement>(".footlIn > a[href='/cookies']");
+      expect(cookies?.textContent).toBe(chromeEnglish["chrome.footer.cookiePreferences"]);
+      expect(cookies?.previousElementSibling?.hasAttribute("data-report-problem")).toBe(true);
+      cookies?.addEventListener("click", (event) => event.preventDefault());
+      act(() => cookies?.click());
+      expect(requests).toEqual([]);
       expect(footer?.textContent).toContain(`© ${new Date().getFullYear()} ${COMPANY.legalName}`);
       expect(footer?.querySelector("a[href='/legal']")?.textContent).toBe(chromeEnglish["chrome.legalPages"]);
       expect(footer?.querySelector("a[href='/contact']")?.textContent).toBe(chromeEnglish["chrome.footer.contact"]);

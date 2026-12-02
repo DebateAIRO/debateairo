@@ -1,6 +1,5 @@
 "use client";
 
-import { CookiePreferencesButton } from "@/components/legal/CookiePreferencesButton";
 import type { LineFooterBilling, SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { netopiaLogoOnDark, type PaymentMarks } from "@/lib/billing/paymentMarks";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
@@ -180,7 +179,8 @@ export function SiteFooter(
           <a href="/legal">{t(catalog, "chrome.legalPages")}</a>
           {props.billing?.billingOn === true ? LINE_BILLING_LINKS.map(({ href, labelKey }) => <a key={href} href={href}>{t(catalog, labelKey)}</a>) : null}
           <ReportProblemLink />
-          <CookiePreferencesButton className="" label={cookiePreferences} />
+          {/* Owner, 1 Dec 2026: "Cookies we store" is the page that lists them, a real link that works before any script. */}
+          <a href="/cookies">{cookiePreferences}</a>
           {/* Owner, 28 Nov 2026: the language and the theme are the sticky top bar's; the line ends with ANPC's badge. */}
           <span className="footlEnd">
             <AnpcSalBadge size="sm" />
@@ -227,7 +227,7 @@ export function SiteFooter(
             <ul className="fList">
               <li><a href="/legal">{t(catalog, "chrome.legalPages")}</a></li>
               {billingOn ? BILLING_LEGAL_LINKS.map(({ href, labelKey }) => <li key={href}><a href={href}>{t(catalog, labelKey)}</a></li>) : null}
-              <li><CookiePreferencesButton className="fLink" label={cookiePreferences} /></li>
+              <li><a href="/cookies">{cookiePreferences}</a></li>
             </ul>
           </nav>
         </div>
