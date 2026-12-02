@@ -181,7 +181,7 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   }
   if (isPublicAddedPathRef(dig.positionRef) && await publicPathBeforeOf(settings.pool, digRunId, copy, dig.positionRef) === null) {
     // A path added from a card under the main question whose text is not found: nothing to write it from, now or on a later try. It never
-    // reaches the page, and nothing is bought for it.
+    // reaches the page. The dig's own debate has already run and been paid for by now; only its rewrite and its check are not bought.
     settings.log("PUBLIC_DIG_CARD_UNREAD", { runId: digRunId });
     await contributions.settleCheck(digRunId, "UNAVAILABLE", null);
     return;

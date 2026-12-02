@@ -286,7 +286,7 @@ describe("refusals in plain words", () => {
   it("a dig the person starts on their own map of a public debate: the server's plain reason, never the coordinator sentence", () => {
     const own = (failure: unknown, room: never | null = null) => ownMapPublicDigRefusalWords(failure, CATALOG, room, "en");
     expect(CATALOG["v4.nest.publicQuestionNotYet"]).toBe(
-      "On a public debate, only one of its paths can be dug for now, so this dig wasn't started. Nothing was used from your quota.");
+      "On a public debate, only its paths can be dug for now, not the cards under the main question, so this dig wasn't started. Nothing was used from your quota.");
     expect(own(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"))).toBe(CATALOG["v4.nest.publicQuestionNotYet"]);
     // A used-up quota reads as the public page reads it, with its time when the room read knows it.
     expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"))).toBe(CATALOG["v4.public.refusal.waitsForReset"]);

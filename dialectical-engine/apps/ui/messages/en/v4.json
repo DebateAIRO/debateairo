@@ -636,7 +636,7 @@
   "v4.nest.tooDeep": "This would go deeper than 10 levels, so it wasn't started. Nothing was used from your quota.",
   "v4.nest.picksOnePath": "Your picks are on different paths, so this dig wasn't started. A dig combines picks from one path only. Nothing was used from your quota.",
   "v4.nest.freePicksMax": "On the Free plan a dig combines up to {count} picks, so this dig wasn't started. Nothing was used from your quota.",
-  "v4.nest.publicQuestionNotYet": "On a public debate, only one of its paths can be dug for now, so this dig wasn't started. Nothing was used from your quota.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, only its paths can be dug for now, not the cards under the main question, so this dig wasn't started. Nothing was used from your quota.",
   "v4.digPage.lookedInto": "This dig looked into: {picks}",
   "v4.digPage.rewrote": "It rewrote this path: {line}",
   "v4.digPage.backToPath": "Back to that path",
