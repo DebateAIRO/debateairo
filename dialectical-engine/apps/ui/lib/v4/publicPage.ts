@@ -5,7 +5,7 @@ import {
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
-import { digQuestion } from "./askText.js";
+import { digLanguageOf, digQuestion } from "./askText.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
 import { sourceTargets } from "./sourceCodes.js";
 import { openPick, ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
@@ -165,6 +165,8 @@ export function reportsNewestFirst(reports: readonly PublicReportVersion[] | und
 export function publicDigAsk(input: Readonly<{
   publicRef: string; question: string; path: Pick<PublicPathView, "ref" | "digRef" | "line" | "fate" | "card">; views: readonly string[]; catalog: MessageCatalog; locale: string;
   mode?: DigMode; chips?: readonly DigSuggestion[];
+  /** The public debate's language (`PublicDebate.language`, null when not known); absent: the page's locale stands in for it. */
+  language?: string | null;
 }>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { path } = input;
   if (path.card !== undefined) return publicCardDigAsk({ ...input, card: { place: path.card.place, kind: path.card.kind, text: path.line } });
@@ -175,7 +177,8 @@ export function publicDigAsk(input: Readonly<{
   if (picks.length === 0) return null;
   const target: DigTarget = { kind: "picks", path: standIn, picks };
   const parent = publicParentOf(input.publicRef, path.digRef, target, input.mode ?? "quick");
-  return parent === null ? null : { questionLine: digQuestion(target, input.question, input.catalog, input.locale), parent, target };
+  return parent === null ? null
+    : { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale)), parent, target };
 }
 
 /**
@@ -187,6 +190,8 @@ export function publicDigAsk(input: Readonly<{
 export function publicCardDigAsk(input: Readonly<{
   publicRef: string; question: string; card: Readonly<{ place: string; kind: "WOULD_CHANGE" | "OBJECTION"; text: string }>; views: readonly string[];
   catalog: MessageCatalog; locale: string; mode?: DigMode;
+  /** The public debate's language (`PublicDebate.language`, null when not known); absent: the page's locale stands in for it. */
+  language?: string | null;
 }>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { card } = input;
   const views = input.views.map((view) => view.trim()).filter((view) => view.length > 0);
@@ -196,7 +201,9 @@ export function publicCardDigAsk(input: Readonly<{
   const target: DigTarget = { kind: "picks", path: standIn, picks: [openPick(question), ...views.map((view, serial) => ownViewPick(card.place, view, serial))] };
   const parsed = PublicDigParentSchema.safeParse({ public_ref: input.publicRef, places: [card.place], mode: input.mode ?? "quick",
     ...(views.length === 0 ? {} : { picks: views.map((text) => ({ kind: "OWN_VIEW", suggestion_id: null, place: card.place, text })) }) });
-  return parsed.success ? { questionLine: digQuestion(target, input.question, input.catalog, input.locale), parent: parsed.data, target } : null;
+  return parsed.success
+    ? { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale)), parent: parsed.data, target }
+    : null;
 }
 
 /**

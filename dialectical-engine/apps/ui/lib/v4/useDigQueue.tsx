@@ -5,7 +5,7 @@ import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { recordDig } from "./accountMemory.js";
-import { crisisWordsOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
+import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
   addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigUndoEntry,
   type DigUndoResult
@@ -91,10 +91,16 @@ export function useDigQueue(input: Readonly<{
   settlePaths?: (paths: StartPaths) => StartPaths;
   catalog: MessageCatalog;
   locale: string;
+  /**
+   * The language the debate on this map was argued in (its run's argument_language tag; null when not known): a dig's
+   * English framing goes only into a dig of an English debate (askText.ts digFramedInEnglish). Absent: the page's locale
+   * stands in for it.
+   */
+  debateLanguage?: string | null;
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
-    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale
+    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage
   } = input;
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -120,7 +126,7 @@ export function useDigQueue(input: Readonly<{
       // names the dig it is about.
       // V4 start step, Task 79 (dig-f35): a path debate's dig of picks goes with its paths as the person shaped them (DIG_PICKS);
       // the words written on its rows had their crisis check at the press (V4DebateClient).
-      const question = digQuestion(dig.target, parentQuestionLine, catalog, locale);
+      const question = digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale));
       const parent = askParentOf(parentRunId, dig.target, dig.mode);
       outcome = await (paths === undefined
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
