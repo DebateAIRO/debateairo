@@ -17,11 +17,15 @@ import legalEnglish from "../../apps/ui/messages/en/legal.json" with { type: "js
 import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
 
 /**
- * SPEC-v2 R07: one card, four doors (both footer layouts count as the footer door, so five
- * openers), no promised choice. Every opener is mounted beside `<CookieConsent />` WITHOUT a
- * consent catalogue provider, so the card's rows come through the English fallback of
- * `useConsentCatalog` (PLAN S19). The Help panel's shortcut is the fifth door of D-43 and is
- * out of this slice (row V-6); `sup-01-help.test.tsx` keeps it opening the same card.
+ * SPEC-v2 R07: one card, three doors here (the bar, Settings and /cookies), no promised choice.
+ * Every opener is mounted beside `<CookieConsent />` WITHOUT a consent catalogue provider, so the
+ * card's rows come through the English fallback of `useConsentCatalog` (PLAN S19). The Help
+ * panel's shortcut is another door of D-43 and is out of this slice (row V-6);
+ * `sup-01-help.test.tsx` keeps it opening the same card.
+ *
+ * Owner, 1 Dec 2026: the footers' "Cookies we store" is no longer a door. It is a real link to
+ * /cookies, the page that lists every item, so it works before the page's script has loaded
+ * and with script off (a button there did nothing until hydration).
  */
 
 /** PLAN §2 Key map, en, EXACT (SPEC-v2 R09), in INV order. */
@@ -139,26 +143,6 @@ const DOORS: Door[] = [
     opener: () => buttonIn(".consentBar", consent["consent.bar.whatWeStore"]!)
   },
   {
-    name: "the one-line footer control",
-    node: () => (
-      <>
-        <SiteFooter variant="line" />
-        <CookieConsent />
-      </>
-    ),
-    opener: () => buttonIn("footer", chrome["chrome.footer.cookiePreferences"]!)
-  },
-  {
-    name: "the full footer control",
-    node: () => (
-      <>
-        <SiteFooter variant="full" />
-        <CookieConsent />
-      </>
-    ),
-    opener: () => buttonIn("footer", chrome["chrome.footer.cookiePreferences"]!)
-  },
-  {
     name: "Settings → Privacy",
     node: () => (
       <>
@@ -221,6 +205,29 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
       // The bar door's opener is unmounted while the card is open and returns as a fresh node.
       const expected = door === DOORS[0] ? door.opener() : opener;
       expect(document.activeElement, "focus is back on the door").toBe(expected);
+    }
+  );
+
+  it.each(["line", "full"] as const)(
+    "gives the %s footer a real link to /cookies, not a button that waits for script",
+    (variant) => {
+      // PROPERTY (owner, 1 Dec 2026): "Cookies we store" goes to the page that lists every item.
+      // An <a href> works before hydration and with script off; it opens no card.
+      mount(
+        <>
+          <SiteFooter variant={variant} />
+          <CookieConsent />
+        </>
+      );
+      const label = chrome["chrome.footer.cookiePreferences"]!;
+      const links = [...document.querySelectorAll<HTMLAnchorElement>("footer a")].filter(
+        (link) => link.textContent?.trim() === label
+      );
+      expect(links.map((link) => link.getAttribute("href")), "one link to /cookies").toEqual(["/cookies"]);
+      const buttons = [...document.querySelectorAll("footer button")].filter(
+        (button) => button.textContent?.trim() === label
+      );
+      expect(buttons, "no cookie button left in the footer").toEqual([]);
     }
   );
 
