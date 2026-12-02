@@ -19,7 +19,8 @@ export const DIG_BRIEF_LIMITS = Object.freeze({
   doneWhenMaxChars: 300,
   alreadyFoundMax: 4,
   alreadyFoundMaxChars: 240,
-  questionsMax: 2
+  questionsMax: 2,
+  noteMaxChars: 700
 });
 
 /**
@@ -41,6 +42,8 @@ const BriefLine = (max: number) => z.string().trim().min(1).max(max);
  * the answer"). `candidates`: the answers the dig weighs against each other. `done_when`: one sentence, what counts as settled.
  * `already_found`: lines from beside the point the dig must not redo. `questions`: to the person, only when the dig cannot be aimed
  * without them, each with its answers to choose from. `needs_facts`: settling it needs facts that reasoning alone cannot supply.
+ * `note_for_debaters`: two or three sentences for the AIs who argue the dig (what is already found, the candidates, what counts as
+ * settled); it travels with the dig as a line of its question (apps/ui/lib/v4/askText.ts digQuestion).
  */
 export const DigBriefSchema = z.object({
   goal_question: BriefLine(DIG_BRIEF_LIMITS.goalQuestionMaxChars),
@@ -48,7 +51,8 @@ export const DigBriefSchema = z.object({
   done_when: BriefLine(DIG_BRIEF_LIMITS.doneWhenMaxChars),
   already_found: z.array(BriefLine(DIG_BRIEF_LIMITS.alreadyFoundMaxChars)).max(DIG_BRIEF_LIMITS.alreadyFoundMax),
   questions: z.array(ClarifyQuestionSchema).max(DIG_BRIEF_LIMITS.questionsMax),
-  needs_facts: z.boolean()
+  needs_facts: z.boolean(),
+  note_for_debaters: BriefLine(DIG_BRIEF_LIMITS.noteMaxChars)
 }).strict();
 export type DigBrief = z.infer<typeof DigBriefSchema>;
 

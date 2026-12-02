@@ -49,7 +49,8 @@ export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBri
       "Firm power is still needed for long windless spells."
     ],
     questions: plain ? [] : [DEFINITION],
-    needs_facts: !plain
+    needs_facts: !plain,
+    note_for_debaters: `Already found: renewables are cheaper per unit of energy in most places studied, and firm power is still needed for long windless spells. Weigh these against each other: ${base.candidates.join("; ")}. Settled when: ${base.done_when}`
   });
 }
 

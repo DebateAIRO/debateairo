@@ -111,7 +111,7 @@ function questionOf(value: unknown): ClarifyQuestion | null {
 
 /**
  * The reply as code can read it: prose or fences around the JSON, a bad question or line dropped, a long list cut. Null when it has no
- * usable goal question, fewer than two candidates or no "done when": the brief is nothing without them. A missing `needs_facts` reads as
+ * usable goal question, fewer than two candidates, no "done when" or no note for the debaters: the brief is nothing without them. A missing `needs_facts` reads as
  * false (the page then says nothing about facts).
  */
 export function readDigBriefReply(text: string): DigBrief | null {
@@ -131,7 +131,8 @@ export function readDigBriefReply(text: string): DigBrief | null {
     done_when: lineOf(reply.done_when, DIG_BRIEF_LIMITS.doneWhenMaxChars),
     already_found: linesOf(reply.already_found, DIG_BRIEF_LIMITS.alreadyFoundMaxChars, DIG_BRIEF_LIMITS.alreadyFoundMax),
     questions,
-    needs_facts: reply.needs_facts === true
+    needs_facts: reply.needs_facts === true,
+    note_for_debaters: lineOf(reply.note_for_debaters, DIG_BRIEF_LIMITS.noteMaxChars)
   });
   return brief.success ? Object.freeze(brief.data) : null;
 }

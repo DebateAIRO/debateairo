@@ -167,7 +167,7 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "PUBLIC_REPORT_CHECK": return JSON.stringify({ verdict: "NOT_FOUND", reason: null, quote: null });
     case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers } });
     case "DIG_BRIEF": return JSON.stringify({ goal_question: prose.question, candidates: [prose.line, prose.summary], done_when: prose.why,
-      already_found: [], questions: [], needs_facts: false });
+      already_found: [], questions: [], needs_facts: false, note_for_debaters: prose.summary });
     // The check's answer form (apps/api/src/question-check/verdict.ts): the call's own marker back, no subject, healthy.
     case "QUESTION_CHECK": return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(wirePacket(chat) as unknown as PromptPacket).fence)?.[0] ?? "",
       subject: "NONE", healthy: true });

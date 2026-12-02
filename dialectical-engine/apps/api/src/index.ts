@@ -5137,9 +5137,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const material = source === null ? null
       : digBriefMaterialOf(source, place, language ?? detectArgumentLanguage(source.question)?.nameEn ?? "the language of the main question");
     if (material === null) return reply.send(none);
-    // The person's own words that would reach the AI: the main question, and a path they wrote, the dug one or one beside it.
+    // The person's own words that would reach the AI: the main question, and a path they wrote: the dug one, the one the point hangs under,
+    // or one beside it.
     const ownWords = [material.question, ...(material.point.own_view === true ? [material.point.text] : []),
-      ...(material.beside.under === "MAIN_QUESTION" ? material.beside.paths.filter((path) => path.own_view === true).map((path) => path.finding) : [])];
+      ...(material.point.under_own_view === true && material.point.under !== null ? [material.point.under] : []),
+      ...(material.beside.under === "MAIN_QUESTION" ? material.beside.paths.filter((path) => path.own_view === true).map((path) => path.finding)
+        : material.beside.path_own_view === true ? [material.beside.path_finding] : [])];
     const mayAsk = options.digBrief !== undefined
       && !crisisCheckTexts(ownWords)
       && previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, asker.userId)

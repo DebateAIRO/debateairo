@@ -11,7 +11,7 @@ import { DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PROMPT_CONTRACT, framedDigBrief, type 
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.js";
-import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf } from "../../apps/api/src/dig-brief-material.js";
+import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
@@ -26,7 +26,8 @@ const BRIEF = Object.freeze({
   done_when: "Each kind has a likelihood with a reason, and what follows from the likeliest is named.",
   already_found: ["A power struggle in the capital would not by itself mean the state collapses."],
   questions: [{ text: "What do you mean by defeat?", answers: ["Leaving the occupied land", "A change of leaders", "Both"] }],
-  needs_facts: true
+  needs_facts: true,
+  note_for_debaters: "Already found: a power struggle in the capital would not by itself mean the state collapses. Weigh an orderly retreat, a regime crisis and a breakdown of central authority against each other. It is settled when each has a likelihood with a reason."
 });
 const reply = (body: unknown): string => JSON.stringify(body);
 const MATERIAL: DigBriefMaterial = Object.freeze({
@@ -66,7 +67,7 @@ describe("the sealed contract", () => {
   it("asks for a real question, never a yes-or-no about whether the point would change the answer, and names every field it reads back", () => {
     expect(DIG_BRIEF_PROMPT_CONTRACT.instruction).toContain("Never ask whether the point would change the answer");
     expect(DIG_BRIEF_PROMPT_CONTRACT.instruction).toContain("which of the possible cases holds, how likely each one is");
-    for (const field of ["goal_question", "candidates", "done_when", "already_found", "questions", "needs_facts"]) {
+    for (const field of ["goal_question", "candidates", "done_when", "already_found", "questions", "needs_facts", "note_for_debaters"]) {
       expect(DIG_BRIEF_PROMPT_CONTRACT.instruction).toContain(field);
       expect(DIG_BRIEF_PROMPT_CONTRACT.answerForm).toContain(`"${field}"`);
     }
@@ -97,6 +98,7 @@ describe("the reply", () => {
     expect(readDigBriefReply(reply({ ...BRIEF, candidates: ["Only one"] }))).toBeNull();
     expect(readDigBriefReply(reply({ ...BRIEF, candidates: ["Same", "same"] }))).toBeNull();
     expect(readDigBriefReply(reply({ ...BRIEF, done_when: null }))).toBeNull();
+    expect(readDigBriefReply(reply({ ...BRIEF, note_for_debaters: undefined }))).toBeNull();
     expect(readDigBriefReply("not json")).toBeNull();
   });
   it("keeps what it can of the rest: a bad question dropped, the lists cut, an unclear facts flag read as false", () => {
@@ -222,6 +224,24 @@ describe("the material: the dug point and only what stands beside it", () => {
     expect(material.point.kind).toBe("WOULD_CHANGE");
     expect(material.language).toBe("Romanian");
     expect(material.beside.under === "MAIN_QUESTION" && material.beside.paths.length).toBeGreaterThan(0);
+  });
+  it("a path the person wrote is their own view wherever its words go: the line a point hangs under, and the path's finding", () => {
+    const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [],
+      paths: [{ id: "b1", line: "My own path: the old pier is enough.", changed: [], ownView: true,
+        points: [{ id: "n1", text: "The pier holds in storms.", stillArgued: true }, { id: "n2", text: "Repairs are cheap.", stillArgued: false }] }] };
+    const material = digBriefMaterialOf(own, "p:n1", "English")!;
+    expect(material.point).toEqual({ kind: "STILL_ARGUED", text: "The pier holds in storms.", under: "My own path: the old pier is enough.", under_own_view: true });
+    expect(material.beside).toMatchObject({ under: "PATH", path_finding: "My own path: the old pier is enough.", path_own_view: true });
+    const user = framedDigBrief(material).messages.filter((message) => message.role === "user").map((message) => message.content).join("\n");
+    expect(user.match(/a person's own view, to be checked/gu)?.length).toBe(2);
+  });
+  it("no node id reaches the brief: what would change it and the objections are cleaned as the map cleans them", () => {
+    const id = "0f9c2b1e-1111-4111-8111-1234567890ab";
+    expect(withoutNodeIds(`A verified counter-example (${id}) would change it.`)).toBe("A verified counter-example would change it.");
+    const { answer } = answerWithPath({ reversal_point: `Cheap storage (${id}, ${id}) would change it.`, residual_objections: [`Costs ${id} were not weighed.`] });
+    const source = briefSourceOfAnswer(answer, null);
+    expect(digBriefMaterialOf(source, "w", "English")!.point.text).toBe("Cheap storage would change it.");
+    expect(digBriefMaterialOf(source, "o:0", "English")!.point.text).toBe("Costs were not weighed.");
   });
   it("names a language tag in English words, and nothing for an unknown one", () => {
     expect(languageNameOf("ro")).toBe("Romanian");

@@ -49,6 +49,32 @@ const blankToNull = (text: string | undefined | null): string | null => {
   return line.length === 0 ? null : line;
 };
 
+/** Any id shaped like a node's, in any letter case (packages/story's STORY_NODE_ID_TEXT, as the map reads it). */
+const NODE_ID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
+
+/**
+ * A text with every node id cut out and what the cut leaves tidied: the map's own cleaning of the raw "what would change it" and the
+ * objections (apps/ui/lib/v4/mapModel.ts withoutNodeIds and tidy), so the brief reads the words the page shows and no id reaches the AI.
+ */
+export function withoutNodeIds(text: string): string {
+  let cut = false;
+  const stripped = text.replace(NODE_ID_TEXT, () => {
+    cut = true;
+    return "";
+  });
+  if (!cut) return text.trim();
+  return stripped
+    .replace(/[([]\s*(?:[,;/&]\s*)*[)\]]/gu, "")
+    .replace(/([([])\s*(?:[,;]\s*)+/gu, "$1")
+    .replace(/(?:\s*[,;])+\s*([)\]])/gu, "$1")
+    .replace(/([,;])(?:\s*[,;])+/gu, "$1")
+    .replace(/[ \t]{2,}/gu, " ")
+    .replace(/[ \t]+([,.;:!?)\]])/gu, "$1")
+    .replace(/([([])[ \t]+/gu, "$1")
+    .replace(/^[\s,;:]+/u, "")
+    .trim();
+}
+
 type NodeLike = Readonly<{ node_id: string; claim: string; review: Readonly<{ outcome: string }> | null; staleness_state: string; way_of_knowing: string;
   looked_up_checked?: boolean | undefined }>;
 type EdgeLike = Readonly<{ edge_id: string; from_node_ref: string; target_kind: string; target_ref: string }>;
@@ -143,8 +169,8 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null): Dig
   return Object.freeze({
     question: ownWords(answer.question_line),
     mainAnswer: blankToNull(current) ?? blankToNull(fromStory) ?? blankToNull(composed),
-    change: blankToNull(body?.short.change.text) ?? blankToNull(answer.reversal_point),
-    objections: answer.residual_objections,
+    change: blankToNull(withoutNodeIds(body?.short.change.text ?? "")) ?? blankToNull(withoutNodeIds(answer.reversal_point)),
+    objections: answer.residual_objections.map(withoutNodeIds),
     paths,
     leftOut: (answer.branches?.more ?? []).map((item) => ({ id: item.more_id, question: oneLine(item.question) })),
     loosePoints: looseOf(nodes, paths)
@@ -177,8 +203,8 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
   return Object.freeze({
     question: oneLine(debate.question),
     mainAnswer: blankToNull(main) ?? blankToNull(story) ?? blankToNull(debate.answer.summary_segments.map((segment) => segment.text).join(" ")),
-    change: blankToNull(debate.story_short?.change.text) ?? blankToNull(debate.answer.reversal_point),
-    objections: debate.answer.residual_objections,
+    change: blankToNull(withoutNodeIds(debate.story_short?.change.text ?? "")) ?? blankToNull(withoutNodeIds(debate.answer.reversal_point)),
+    objections: debate.answer.residual_objections.map(withoutNodeIds),
     paths,
     leftOut: [],
     loosePoints: looseOf(nodes, paths)
@@ -236,8 +262,9 @@ export function digBriefMaterialOf(source: DigBriefSource, place: string, langua
     const point = path.points.find((candidate) => candidate.id === id)!;
     return {
       question: source.question, language,
-      point: { kind: "STILL_ARGUED", text: cut(point.text, CAP.lineChars), under: cut(path.line, CAP.lineChars) },
-      beside: { under: "PATH", path_finding: cut(path.line, CAP.lineChars), path_changed: path.changed.slice(0, CAP.changedLines).map((line) => cut(line, CAP.lineChars)),
+      // A path the person wrote is their own view wherever its words go: the line the point hangs under, and the path's finding.
+      point: { kind: "STILL_ARGUED", text: cut(point.text, CAP.lineChars), under: cut(path.line, CAP.lineChars), ...(path.ownView ? { under_own_view: true as const } : {}) },
+      beside: { under: "PATH", path_finding: cut(path.line, CAP.lineChars), ...(path.ownView ? { path_own_view: true as const } : {}), path_changed: path.changed.slice(0, CAP.changedLines).map((line) => cut(line, CAP.lineChars)),
         points_held: path.points.filter((other) => !other.stillArgued).slice(0, CAP.pointsHeld).map((other) => cut(other.text, CAP.lineChars)),
         other_points: path.points.filter((other) => other.stillArgued && other.id !== id).slice(0, CAP.otherPoints)
           .map((other) => ({ kind: "STILL_ARGUED" as const, text: cut(other.text, CAP.lineChars) })) }
