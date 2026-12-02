@@ -40,7 +40,9 @@ describe("the point a dig names for its brief", () => {
 
 describe("reading the brief never blocks the dig", () => {
   it("the server's brief", async () => {
-    expect(await readDigBrief(REQUEST, new AbortController().signal, async () => ({ source: "AI", brief: BRIEF }))).toEqual({ kind: "READY", brief: BRIEF });
+    // A reply without signed candidate paths (no signing key on the server): the brief is ready, and the wider dig is not offered.
+    expect(await readDigBrief(REQUEST, new AbortController().signal, async () => ({ source: "AI", brief: BRIEF })))
+      .toEqual({ kind: "READY", brief: BRIEF, candidatePaths: null });
   });
   it("no brief, a refusal or a failure: NONE", async () => {
     const signal = new AbortController().signal;
