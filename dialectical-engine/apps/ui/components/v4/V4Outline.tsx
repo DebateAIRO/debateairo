@@ -30,12 +30,15 @@ import {
   ResultTag,
   selectionIdOf,
   shortText,
+  subParentOf,
+  SubPathCard,
   TitleText,
   TrustWordTag,
   undugOpen,
   V4PathCard,
   viaKeyboard,
-  type MapPiecesProps
+  type MapPiecesProps,
+  type V4SubPath
 } from "./V4MapTree";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { pickReasonPlaces, PickRoom, type PickGroup, type PickReasonPlace } from "./V4DigSuggest";
@@ -176,11 +179,14 @@ function Children(props: Readonly<{
   extra?: ReactNode;
   /** dig-f22: where this group's visible reason line goes (absent: it has none). */
   reason?: PickReasonPlace;
+  /** A public page's map: the paths digs found under this path (absent or empty: none). */
+  subs?: readonly V4SubPath[];
 }>) {
   const extra = props.extra ?? null;
+  const subs = props.subs ?? [];
   // A dig in its Undo window grows its seed in the outline too (the tablet's list, the phone's Map sheet).
   const seeds = useDigSeeds(props.pieces.map.runId, props.groupKey);
-  if (props.open.length === 0 && props.digs.length === 0 && extra === null && seeds.length === 0) return null;
+  if (props.open.length === 0 && props.digs.length === 0 && extra === null && seeds.length === 0 && subs.length === 0) return null;
   const reasonRow = (before: string): ReactNode => (props.reason?.before === before
     ? <PickReasonRow key={`reason/${props.groupKey}`} place={props.reason} pieces={props.pieces} className="m4OutRow m4OutReason" />
     : null);
@@ -200,6 +206,11 @@ function Children(props: Readonly<{
       {props.digs.map((dig) => (
         <DigRow key={dig.link.childRunId} dig={dig} pieces={props.pieces} selectedId={props.selectedId} group={props.group} level={props.level} />
       ))}
+      {subs.map((sub) => (
+        <li key={`sub/${sub.id}`} className={cx("m4OutRow m4OutSub", props.selectedId === `sub:${sub.id}` && "m4OutSelected")}>
+          <SubPathCard sub={sub} pieces={props.pieces} selectedId={props.selectedId} group={props.group} level={props.level} className="m4OutMain" />
+        </li>
+      ))}
       {extra === null ? null : reasonRow("suggestions")}
       {extra}
       <V4DigSeedLeaves runId={props.pieces.map.runId} groupKey={props.groupKey} catalog={props.pieces.catalog} />
@@ -209,7 +220,8 @@ function Children(props: Readonly<{
 
 export function V4Outline(props: MapPiecesProps) {
   const { map, digs, catalog } = props;
-  const selectedId = selectionIdOf(resolveSelection(map, digs, props.selected));
+  // A path a dig found (a public page's map) is selected by its own id.
+  const selectedId = subParentOf(props) === null ? selectionIdOf(resolveSelection(map, digs, props.selected)) : props.selected;
   const rootSelected = selectedId === "root";
   /** map-f10: the paths folded with Left (or their fold button); every path starts open. */
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
@@ -292,7 +304,8 @@ export function V4Outline(props: MapPiecesProps) {
                   const open = undugOpen(path.open, digs);
                   const below = digsUnder(map, digs, path.id);
                   const extra = pathExtras(path, props, "outline");
-                  const hasChildren = open.length > 0 || below.length > 0 || extra !== null;
+                  const subs = props.subPaths?.(path.id) ?? [];
+                  const hasChildren = open.length > 0 || below.length > 0 || extra !== null || subs.length > 0;
                   const isFolded = folded.has(path.id);
                   return (
                     <li key={path.id} className="m4OutRow">
@@ -370,6 +383,7 @@ export function V4Outline(props: MapPiecesProps) {
                           pieces={props}
                           selectedId={selectedId}
                           extra={extra}
+                          subs={subs}
                           {...reasonOf(path.id)}
                         />
                       )}
