@@ -9,7 +9,7 @@
 // W4-8 (owner Q-D3): the points a rewrite rests on, kept in its sealed text, and the rewritten path's trust words worked
 // out by code over the path's own points and those dig points, each "Sure" only by a checked extract of its own debate.
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, StoryBodySchema, type Answer, type StoryFate } from "@debateai/contract";
 import {
   PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
@@ -314,6 +314,29 @@ describe("W4-5 the rewrites served from the real store", () => {
     // The dig's own answer serves its rewrite with the same words; the runner's login reads the same.
     expect((await read(api, one.answerId)).dig!.rewrite).toEqual(served);
     expect((await read(runner, root.answerId)).path_rewrites!.paths[0]!.history[0]).toEqual(served);
+  });
+
+  it("asks about no run when the line holds the owner's own digs alone; a dig erased while it is read leaves the rewrites out, as before", async () => {
+    const root = await debate("Should Harbour Town widen the old pier?", PATH_LINE);
+    const one = await dig(root, 1, [PICK_OWN]);
+    await rewrite(one, root, { outcome: "READY", fateBefore: "HELD_UP", fateAfter: "FELL", line: "W45_ERASED_LINE the old pier fell." });
+    const asked = vi.spyOn(api, "query");
+    try {
+      expect((await read(api, root.answerId)).path_rewrites!.paths[0]!.current!.line).toBe("W45_ERASED_LINE the old pier fell.");
+      expect(asked.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("FROM core.run AS run"))).toEqual([]);
+    } finally {
+      asked.mockRestore();
+    }
+    // The dig erased while the debate is read: its run is still the owner's, so the lease refuses it and no rewrite is served.
+    const seed = await database.pool.connect();
+    try {
+      await seed.query("BEGIN");
+      await seed.query("SET LOCAL session_replication_role = 'replica'");
+      await seed.query(`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count)
+        VALUES ($1,clock_timestamp(),1,0)`, [one.runId]);
+      await seed.query("COMMIT");
+    } finally { seed.release(); }
+    expect(await read(api, root.answerId)).not.toHaveProperty("path_rewrites");
   });
 
   it("serves an answer no dig touched exactly as before", async () => {
