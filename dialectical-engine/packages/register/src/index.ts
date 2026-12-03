@@ -1556,6 +1556,7 @@ export {
   productRolePolicyFromRegisterRows,
   readProductRolePolicy,
   readVersionedProductRolePolicy,
+  readProductRolePolicyAsConfigured,
   versionedProductRolePolicyFromRegisterRows,
   type VersionedProductRolePolicy,
   type ProductRolePolicyV2,

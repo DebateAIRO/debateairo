@@ -133,7 +133,7 @@ import {
   readCountryPolicy,
   readAuthPolicy,
   readMfaPolicy,
-  readProductRolePolicy,
+  readProductRolePolicyAsConfigured,
   readOutboundMailPolicy,
   readPublicationCheckPolicy,
   readAbuseLimits,
@@ -551,7 +551,9 @@ await boot.run("support-admission-scopes", async () => {
 const siteCostEnvelopePolicy = environment.DEPLOYMENT_MODE === "hosted"
   ? await boot.run("site-cost-envelope-policy", () => readCostEnvelopePolicy(pool, environment.REGISTER_VERSION))
   : null;
-await boot.run("product-role-policy", () => readProductRolePolicy(pool, environment.REGISTER_VERSION));
+// With team funding in this release's own settings the version holds the funded staff roles; without it, the first row.
+await boot.run("product-role-policy", () => readProductRolePolicyAsConfigured(pool, environment.REGISTER_VERSION,
+  environment.STAFF_ACCESS.policyVersion === 2 && environment.STAFF_ACCESS.internalAllowancePolicy !== undefined));
 // Exactly ONE process-owned Argon2 worker pool. It is created before the
 // repository and the registration service, both of which receive this same
 // instance, and every worker completes its ready handshake before `listen`, so
