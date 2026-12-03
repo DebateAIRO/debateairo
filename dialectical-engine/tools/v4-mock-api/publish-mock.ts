@@ -12,31 +12,34 @@ export type PublishOutcome = (typeof PUBLISH_OUTCOMES)[number];
 
 const REFUSED_MESSAGE = "The content check refused to publish this debate. It stays private.";
 
-/** The refusal statement each refusal answer carries (PublicationRefusalStatementSchema). */
-function statementOf(outcome: PublishOutcome): Record<string, unknown> | null {
-  const base = { automated: true, visibility: "PRIVATE" };
-  switch (outcome) {
-    case "TERMS": return { ...base, outcome: "BLOCK", parts: ["ARGUMENTS"], ground: "TERMS" };
-    case "ILLEGAL": return { ...base, outcome: "BLOCK", parts: ["SUMMARY", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL" };
-    case "PERSONAL": return { ...base, outcome: "BLOCK", parts: ["QUESTION", "STORY"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "STORY"] } };
-    case "MIXED": return { ...base, outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS", personal_details: { parts: ["QUESTION"] } };
-    case "UNSURE": return { ...base, outcome: "UNSURE", parts: ["ARGUMENTS"], ground: "TERMS" };
-    case "UNSURE_PERSONAL": return { ...base, outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] } };
-    default: return null;
-  }
-}
+/** The refusal statement each refusal answer carries (PublicationRefusalStatementSchema). Tables, not switches: the source audit asks every
+ *  switch for an exhaustive fall-through. */
+const STATEMENTS: Readonly<Partial<Record<PublishOutcome, Record<string, unknown>>>> = {
+  TERMS: { outcome: "BLOCK", parts: ["ARGUMENTS"], ground: "TERMS" },
+  ILLEGAL: { outcome: "BLOCK", parts: ["SUMMARY", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL" },
+  PERSONAL: { outcome: "BLOCK", parts: ["QUESTION", "STORY"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "STORY"] } },
+  MIXED: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS", personal_details: { parts: ["QUESTION"] } },
+  UNSURE: { outcome: "UNSURE", parts: ["ARGUMENTS"], ground: "TERMS" },
+  UNSURE_PERSONAL: { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] } }
+};
+
+/** The answers that are not a content refusal and not a publish. */
+const OTHER_ANSWERS: Readonly<Partial<Record<PublishOutcome, Readonly<{ status: number; error: string }>>>> = {
+  APPROVAL: { status: 409, error: "PUBLICATION_APPROVAL_REQUIRED" },
+  UNAVAILABLE: { status: 503, error: "PUBLICATION_CHECK_UNAVAILABLE" },
+  REMOVED: { status: 410, error: "DEBATE_REMOVED_BY_CHECK" },
+  LIMIT: { status: 429, error: "ADMISSION_RATE_LIMITED" }
+};
 
 /** The publish route's answer for this setting: its status and body (a published answer names the page `publicRef`). */
 export function publishAnswer(outcome: PublishOutcome, publicRef: string): Readonly<{ status: number; body: Record<string, unknown> }> {
-  const statement = statementOf(outcome);
-  if (statement !== null) return { status: 409, body: { error: "PUBLICATION_CONTENT_REFUSED", message: REFUSED_MESSAGE, statement } };
-  switch (outcome) {
-    case "APPROVAL": return { status: 409, body: { error: "PUBLICATION_APPROVAL_REQUIRED", message: "PUBLICATION_APPROVAL_REQUIRED" } };
-    case "UNAVAILABLE": return { status: 503, body: { error: "PUBLICATION_CHECK_UNAVAILABLE", message: "PUBLICATION_CHECK_UNAVAILABLE" } };
-    case "REMOVED": return { status: 410, body: { error: "DEBATE_REMOVED_BY_CHECK", message: "DEBATE_REMOVED_BY_CHECK" } };
-    case "LIMIT": return { status: 429, body: { error: "ADMISSION_RATE_LIMITED", message: "ADMISSION_RATE_LIMITED" } };
-    default: return { status: 200, body: { state: "PUBLISHED", public_ref: publicRef } };
+  const statement = STATEMENTS[outcome];
+  if (statement !== undefined) {
+    return { status: 409, body: { error: "PUBLICATION_CONTENT_REFUSED", message: REFUSED_MESSAGE, statement: { automated: true, visibility: "PRIVATE", ...statement } } };
   }
+  const other = OTHER_ANSWERS[outcome];
+  if (other !== undefined) return { status: other.status, body: { error: other.error, message: other.error } };
+  return { status: 200, body: { state: "PUBLISHED", public_ref: publicRef } };
 }
 
 /** The approval panel's read: flagged for one category while the setting asks for approval; under review once asked. */

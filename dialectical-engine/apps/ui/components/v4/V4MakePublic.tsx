@@ -6,7 +6,7 @@ import { contractClient } from "@/lib/api";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
-import { publishDebate, rememberPublishReturn, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";
+import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
 import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
@@ -79,12 +79,11 @@ export function V4PublishRefusal({ statement, catalog }: Readonly<{ statement: P
 }
 
 /** The warning, then the security check, in one dialog over the page. Cancel holds focus at first; Escape and Cancel close it. */
-function MakePublicDialog({ runId, confirming, client, catalog, onPress, onCancel, onConfirmed, onError, onBeforeProvider, returnFocusRef }: Readonly<{
+function MakePublicDialog({ runId, confirming, client, catalog, onPress, onCancel, onConfirmed, onError, returnFocusRef }: Readonly<{
   runId: string; confirming: boolean; client: Client; catalog: MessageCatalog;
   /** Where focus goes when the dialog closes, when the control that opened it did not keep focus (a press in Safari focuses nothing). */
   returnFocusRef: React.RefObject<HTMLElement | null>;
   onPress: () => void; onCancel: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void; onError: () => void;
-  onBeforeProvider: () => void;
 }>) {
   const { locale } = useChromeI18n();
   const authCatalog = useSelectedAuthCatalog(locale);
@@ -115,7 +114,7 @@ function MakePublicDialog({ runId, confirming, client, catalog, onPress, onCance
           <div className="stack g12" tabIndex={-1} data-make-public-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
             <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "PUBLISH", target_run_id: runId }}
-              onConfirmed={onConfirmed} onCancel={onCancel} onError={onError} onBeforeProviderRedirect={onBeforeProvider} />
+              onConfirmed={onConfirmed} onCancel={onCancel} onError={onError} />
           </div>
         ) : (
           <div className="row end g8">
@@ -265,7 +264,6 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
           onCancel={() => setPhase(phase.kind === "CONFIRM" ? { kind: "CANCELLED" } : { kind: "IDLE" })}
           onConfirmed={(result) => void confirmed(result)}
           onError={() => setPhase({ kind: "NOT_CONFIRMED" })}
-          onBeforeProvider={() => rememberPublishReturn(runId, `/v4/debate/${encodeURIComponent(runId)}`)}
           returnFocusRef={opener}
         />
       ) : null}

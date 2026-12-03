@@ -1731,8 +1731,11 @@ describe("0171: the security review's fixes in the database", () => {
     expect(reviewAsk.indexOf(REFUSING[1].old)).toBeLessThan(reviewAsk.indexOf("UPDATE identity.step_up_grant g SET consumed_at=clock_timestamp()"));
     expect(reviewAsk.indexOf(REFUSING[1].old)).toBeLessThan(reviewAsk.indexOf("INSERT INTO serve.publication_review_request"));
     // The page's resumed proof says so in words it already has, never that the proof failed.
+    // The ask for review reads the code itself; a resumed publish reads it through the one shared reading of a publish's answer.
     const resume = read("apps/ui/components/auth/SecurityActionResume.tsx");
-    expect(resume.match(/serverCode === 'DIG_NOT_PUBLISHABLE'/gu)).toHaveLength(2);
+    expect(resume.match(/serverCode === 'DIG_NOT_PUBLISHABLE'/gu)).toHaveLength(1);
+    expect(resume).toContain("published?.kind === 'DIG'");
+    expect(read("apps/ui/lib/publication/publishDebate.ts")).toContain('failure.serverCode === "DIG_NOT_PUBLISHABLE") return { kind: "DIG" }');
     const transitionAt = contractSource.indexOf("export const PublicationTransitionSchema");
     const transitionSchema = contractSource.slice(transitionAt, contractSource.indexOf("}).strict();", transitionAt));
     expect([...transitionSchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1])).toEqual(["state", "public_ref"]);

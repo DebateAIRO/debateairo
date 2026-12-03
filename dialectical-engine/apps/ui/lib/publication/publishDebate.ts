@@ -51,35 +51,3 @@ export async function publishDebate(client: Pick<ContractClient, "publishRun">, 
     return publishFailureOf(failure);
   }
 }
-
-/*
- * The way back from a sign-in provider's security check: the provider sends the person to the account's security page, which finishes
- * the publish there. A press that started on the owner's own debate page leaves its address here, for that tab only, so the way back
- * leads to the same page. Only the page's address is kept (never the proof), and nothing else reads it.
- */
-const RETURN_KEY = "debateai.publishReturn";
-
-export function rememberPublishReturn(runId: string, path: string): void {
-  try {
-    window.sessionStorage.setItem(RETURN_KEY, JSON.stringify({ runId, path }));
-  } catch {
-    // Without the tab's storage the way back is the older debate page, as before.
-  }
-}
-
-/** The page a publish of this debate started from, when it was the owner's own debate page; null otherwise. */
-export function publishReturnPath(runId: string): string | null {
-  try {
-    const kept = JSON.parse(window.sessionStorage.getItem(RETURN_KEY) ?? "null") as unknown;
-    if (typeof kept !== "object" || kept === null) return null;
-    const { runId: keptRun, path } = kept as Record<string, unknown>;
-    return keptRun === runId && typeof path === "string" && path.startsWith("/v4/debate/") ? path : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The debate page the way back leads to: the owner's own debate page when the press started there, else the older page. */
-export function publishReturnHref(runId: string): string {
-  return publishReturnPath(runId) ?? `/debate/${runId}`;
-}

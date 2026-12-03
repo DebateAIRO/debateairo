@@ -67,11 +67,10 @@ vi.mock("@/lib/v4/publicState", async (original) => {
     }
   };
 });
-// The security check stands in as two presses: confirmed (with a grant for exactly what it was asked) and refused; and the way out to a
-// sign-in provider, which is where the page leaves its address for the way back.
+// The security check stands in as three presses: confirmed (with a grant for exactly what it was asked), refused and stopped.
 vi.mock("@/components/auth/SecurityConfirmation", () => ({
   SecurityConfirmation: (props: { authorization: { action: string; target_run_id: string }; onConfirmed: (result: unknown) => void;
-    onError?: (failure: unknown) => void; onCancel?: () => void; onBeforeProviderRedirect?: (context: unknown) => unknown }) => {
+    onError?: (failure: unknown) => void; onCancel?: () => void }) => {
     scene.confirmations.push(props.authorization);
     return (
       <div data-stand-in-security="">
@@ -79,7 +78,6 @@ vi.mock("@/components/auth/SecurityConfirmation", () => ({
           step_up_grant: { ...props.authorization, token: GRANT, expires_at: new Date(Date.now() + 300_000).toISOString() } })}>Confirm it is you</button>
         <button type="button" onClick={() => props.onError?.(new Error("refused"))}>Refuse</button>
         <button type="button" onClick={() => props.onCancel?.()}>Stop</button>
-        <button type="button" onClick={() => void props.onBeforeProviderRedirect?.({ authorization: props.authorization, isCurrent: () => true })}>Provider</button>
       </div>
     );
   }
@@ -216,15 +214,6 @@ describe("the warning before anything is sent", () => {
     expect(opener()).not.toBeNull();
   });
 
-  it("leaving for a sign-in provider keeps this page as the way back", async () => {
-    const runId = await mountMap(1600);
-    await press(opener()!);
-    await press(named(CATALOG["v4.makePublic.confirm"]!, dialog()!));
-    await press(named("Provider"));
-    const { publishReturnHref } = await import("../../apps/ui/lib/publication/publishDebate.js");
-    expect(publishReturnHref(runId)).toBe(`/v4/debate/${runId}`);
-    expect(publishReturnHref("another-run")).toBe("/debate/another-run");
-  });
 });
 
 const refusal = (statement: PublicationRefusalStatement) => async () => {
