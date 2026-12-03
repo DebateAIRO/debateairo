@@ -139,14 +139,17 @@ describe("R2", () => {
   // link and explanation.text checked, extract_id and published_on excluded: 113 → 120, 47 → 49, 66 → 71.
   // Each path's AI calls (counts only) add 1 string leaf, calls.paths[].path_id, excluded by its _id name: 120 → 121, 49 → 50.
   // A still-open point carries the place a dig of it sends (open_now[].place, as a card's): 1 string leaf, excluded: 132 → 133, 54 → 55.
-  it("covers the schema with 77 checked paths and 55 excluded strings", async () => {
+  // A public dig's checked point names the page it was checked against by its code (dig_paths[].checked[].extract_id): 1 string leaf,
+  // excluded by its _id name, as a source's own code is: 133 → 134, 55 → 56.
+  it("covers the schema with 77 checked paths and 56 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(133);
-    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(55);
+    expect(leaves).toHaveLength(134);
+    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(56);
+    expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
     for (const leaf of walk(PublicDebateSchema)) {
       const checked = m.CHECKED_TEXT_PATHS.some(p => p.path === leaf.path);
       expect(Number(checked) + Number(m.isExcludedTextPath(leaf.path, leaf.type)), leaf.path).toBe(1);
