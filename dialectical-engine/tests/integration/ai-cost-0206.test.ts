@@ -5,7 +5,7 @@
 // reads are called on the superuser here: the doors only ask TEAM_GRANT around them. Amounts and names are made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPool, migrate, type Pool } from "@debateai/db";
+import { PostgresAiCostRepository, createPool, migrate, type Pool } from "@debateai/db";
 import * as contract from "@debateai/contract";
 import { PostgresModelSpendStore, buildAiCostDebate, buildAiCostPage, type AiCostDebateAnswer, type AiCostSpanAnswer } from "@debateai/budget";
 import { provisionRlsLogins, seedSessionAccount, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
@@ -366,5 +366,22 @@ describe("0206: what the server makes of the two reads", () => {
     await expect(store.recordSpendBasis(spendId, 6, "VENDOR_FIGURE")).resolves.toBe(false);
     expect((await query("SELECT list_micros::int AS list, charge_basis FROM ledger.model_spend_basis WHERE spend_id = $1", [spendId])).rows)
       .toEqual([{ list: 6, charge_basis: "VENDOR_FIGURE" }]);
+  });
+});
+
+describe("0206: the API's repository", () => {
+  it("is refused without staff authority, keeps its time limit to the read's own transaction, and gives the connection back", async () => {
+    const system = createPool(logins.url("API_SYSTEM_DATABASE_URL"), { max: 1 });
+    opened.push(system);
+    const limit = async (): Promise<string> => (await system.query<{ statement_timeout: string }>("SHOW statement_timeout")).rows[0]!.statement_timeout;
+    const before = await limit();
+    const repository = new PostgresAiCostRepository(system);
+    const context = { userId: randomUUID(), staffId: randomUUID(), privilegeSessionId: randomUUID(), securityEpoch: 0, accountSecurityEpoch: 0, grantRevision: 0, designation: "OWNER" };
+    const token = `sha256:${"0".repeat(64)}`;
+    const refused = { message: expect.not.stringContaining("permission denied") as unknown };
+    await expect(repository.readSpan(context as never, token, 7, 10)).rejects.toMatchObject(refused);
+    await expect(repository.readDebate(context as never, token, s.root)).rejects.toMatchObject(refused);
+    // The pool holds one connection: it came back, and the report's limit did not stay on it.
+    expect(await limit()).toBe(before);
   });
 });

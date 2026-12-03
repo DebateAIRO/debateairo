@@ -1,6 +1,5 @@
-import type { Pool } from "pg";
+import type { Pool, QueryResultRow } from "pg";
 import type { StaffContext } from "@debateai/kernel";
-import { guardedAuthorityQuery } from "./staff-access.js";
 
 /**
  * The Owner's AI cost page on the Team page: the spend ledger's charges added up by the database's two staff doors,
@@ -9,18 +8,43 @@ import { guardedAuthorityQuery } from "./staff-access.js";
  * failed steps' list is. Ids, codes, counts and amounts only. The answers come back as the database wrote them; the
  * API arranges them (`@debateai/budget`'s buildAiCostPage and buildAiCostDebate) and checks them against the contract.
  */
+/** How long one of the two reads may run before the database stops it. */
+export const AI_COST_READ_TIMEOUT_MS = 10_000 as const;
+
+/**
+ * One read in its own transaction, stopped by the database after `AI_COST_READ_TIMEOUT_MS`. The staff checks' own
+ * deadline is well under a second, because each answers one narrow question; these two add up a span of the whole
+ * ledger, which takes seconds once the ledger is large, so they carry their own limit and leave that one as it is.
+ * The limit is set for this transaction only, so the connection goes back to the pool unchanged.
+ */
+async function reportQuery<T extends QueryResultRow>(pool: Pool, sql: string, values: readonly unknown[]): Promise<T | undefined> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL statement_timeout='${AI_COST_READ_TIMEOUT_MS}ms'`);
+    const result = await client.query<T>(sql, [...values]);
+    await client.query("COMMIT");
+    return result.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export class PostgresAiCostRepository {
   constructor(private readonly pool: Pool) {}
 
   /** The last `days` UTC days, with at most `limit` of the dearest debates. */
   async readSpan(context: StaffContext, tokenHash: string, days: number, limit: number): Promise<unknown> {
-    return (await guardedAuthorityQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost($1::jsonb,$2,$3,$4) AS cost",
-      [context, tokenHash, days, limit])).rows[0]?.cost ?? null;
+    return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost($1::jsonb,$2,$3,$4) AS cost",
+      [context, tokenHash, days, limit]))?.cost ?? null;
   }
 
   /** One debate's charges; null when the id names no debate, dig or public page. */
   async readDebate(context: StaffContext, tokenHash: string, ref: string): Promise<unknown> {
-    return (await guardedAuthorityQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost_debate($1::jsonb,$2,$3::uuid) AS cost",
-      [context, tokenHash, ref])).rows[0]?.cost ?? null;
+    return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost_debate($1::jsonb,$2,$3::uuid) AS cost",
+      [context, tokenHash, ref]))?.cost ?? null;
   }
 }
