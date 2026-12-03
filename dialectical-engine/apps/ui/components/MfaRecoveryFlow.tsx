@@ -6,13 +6,16 @@ import { Facts, I, Note, type IconName } from "@/components/ui/kit";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
+import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCheck";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
 import { API_BASE, createRecoveryFetch, holdsNoMfaRecovery } from "@/lib/api";
 import { setRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { totpQrMatrix } from "@/lib/totpQr";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { dateLocale as sharedDateLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
+import type { TurnstilePublicConfig } from "@/lib/turnstile";
 import english from "@/messages/en/mfa-recovery.json";
+import resetEnglish from "@/messages/en/password-reset.json";
 const browserClient = createMfaRecoveryClient(createRecoveryFetch(API_BASE), API_BASE);
 // Owner ruling 2026-10-09: "waiting" follows Continue on the ready screen; the finish_* phases come from the emailed finish link.
 // Review 2026-10-09: "already_waiting" stops a second recovery at the email link (I1); "finish_closed" is a finish link that no
@@ -27,7 +30,14 @@ function SetupQr({ uri, label, fallback }: { uri: string; label: string; fallbac
   // The design's QR square (30-auth.js ProtectAuthenticator): black on white whatever the theme, so it stays scannable.
   return <div className="au-qr"><svg className="mfaQr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}><rect width={size} height={size} fill="#FFFFFF" /><path d={path} fill="#121826" /></svg></div>;
 }
-export function MfaRecoveryFlow({ catalog = english, locale = "en", client = browserClient }: Readonly<{ catalog?: MessageCatalog; locale?: LocaleCode; client?: MfaRecoveryClient }>) {
+export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish, locale = "en", client = browserClient, turnstile }: Readonly<{
+  catalog?: MessageCatalog; locale?: LocaleCode; client?: MfaRecoveryClient;
+  /** The password-reset texts, whose two bot-check sentences this page shares. */
+  resetCatalog?: MessageCatalog;
+  /** Public Turnstile config for the request step's bot check (required by the server only while its setting is on). */
+  turnstile?: TurnstilePublicConfig;
+}>) {
+  const botCheck = useBotCheck(turnstile, "mfa-recovery", locale);
   const [phase, setPhase] = useState<Phase>("request"), [email, setEmail] = useState(""), [destination, setDestination] = useState<"primary" | "backup">("primary"), [password, setPassword] = useState(""), [ready, setReady] = useState(false), [code, setCode] = useState(""), [secret, setSecret] = useState(""), [uri, setUri] = useState(""), [label, setLabel] = useState(""), [codes, setCodes] = useState<string[]>([]), [ack, setAck] = useState(""), [expires, setExpires] = useState<string | null>(null), [notBefore, setNotBefore] = useState<string | null>(null), [busy, setBusy] = useState(false), [unknown, setUnknown] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [switchConfirm, setSwitchConfirm] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   // The large sentence on the threads' side is the chrome's default one (home.closingTitle).
@@ -84,7 +94,10 @@ export function MfaRecoveryFlow({ catalog = english, locale = "en", client = bro
     catch (failure) {
       if (!mounted.current) return;
       const status = failure instanceof ContractHttpError ? failure.status : 0, server = failure instanceof ContractHttpError ? failure.serverCode : null;
-      if (status === 401 && server === "MFA_RECOVERY_PROOF_INVALID") { setCode(""); fieldError(PROOF_FIELD[phase] ?? null, text("error.proof")); }
+      const refusal = botCheckRefusal(failure);
+      // The bot check refused the request step: nothing was started, so the form stays and says what to do.
+      if (refusal !== null) setError(refusal === "rejected" ? t(resetCatalog, "error.botCheck.rejected") : t(resetCatalog, "error.botCheck.unavailable"));
+      else if (status === 401 && server === "MFA_RECOVERY_PROOF_INVALID") { setCode(""); fieldError(PROOF_FIELD[phase] ?? null, text("error.proof")); }
       else if (status === 409 && server === "MFA_RECOVERY_ALREADY_WAITING") { clear(); setUnknown(false); setPhase("already_waiting"); }
       else if (status === 429) { setCode(""); setError(text("error.rate")); }
       // A finish link the server no longer accepts (also when re-checking after an unclear reply: it may have just finished).
@@ -147,12 +160,18 @@ export function MfaRecoveryFlow({ catalog = english, locale = "en", client = bro
     {switchConfirm ? <section className="say au-agree recoveryStatus" ref={switchSection} tabIndex={-1} aria-label={text("switch.title")}><p>{text("cancel.pause")}</p><div className="row g8"><button className="btn" type="button" disabled={disabled} onClick={() => { switching.current = true; void perform(async () => { await client.cancelCurrent(); if (mounted.current) showConfirmedCancellation(); }); }}>{text("switch.confirm")}</button><button className="btn out" type="button" disabled={disabled} onClick={() => { setSwitchConfirm(false); switchOpener.current?.focus(); }}>{text("switch.stay")}</button></div></section> : null}
     {phase === "request" ? <>
       {requestNote ? <Note kind="tell">{requestNote}</Note> : null}
-      <form className="au-form authForm" method="post" action="/recover-authenticator" onSubmit={submit(async () => { await client.start(email.trim(), destination); if (mounted.current) { setEmail(""); setPhase("sent"); } })}>
+      <form className="au-form authForm" method="post" action="/recover-authenticator" onSubmit={submit(async () => {
+        const proof = await botCheck.take();
+        // A proof is single-use, whatever the answer: the widget starts over for the next try.
+        try { await client.start(email.trim(), destination, ...withProof(proof)); } finally { botCheck.spent(); }
+        if (mounted.current) { setEmail(""); setPhase("sent"); }
+      })}>
         <div className="stack g16">
           <div className="field authField"><label className="label" htmlFor="mfa-email">{text("email")}</label><input className="input" id="mfa-email" name="email" type="email" autoComplete="email" required aria-invalid="false" disabled={disabled} value={email} onChange={event => setEmail(event.target.value)} aria-describedby="mfa-email-hint" /><p id="mfa-email-hint" className="help">{text("email.hint")}</p></div>
           <div className="field authField"><label className="label" htmlFor="mfa-destination">{text("destination")}</label><span className="selWrap"><select className="select mfaRecoveryDestination" id="mfa-destination" name="destination" disabled={disabled} value={destination} onChange={event => setDestination(event.target.value as "primary" | "backup")}><option value="primary">{text("destination.primary")}</option><option value="backup">{text("destination.backup")}</option></select><I.chev /></span><p className="help">{text("destination.hint")}</p></div>
         </div>
         <div className="stack g12">
+          {botCheck.widget}
           <button className="btn wide authPrimary" disabled={disabled}>{busy ? text("working") : text("request.button")}</button>
           <p className="sm t2">{text("recognized.hint")}</p>
         </div>

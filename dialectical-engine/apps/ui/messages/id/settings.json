@@ -194,6 +194,7 @@
   "settings.security.regenerate": "Buat kode pemulihan baru",
   "settings.security.lockoutReminder": "Anda belum memiliki kode pemulihan atau kunci sandi. Jika telepon Anda hilang, keduanya memungkinkan Anda langsung masuk kembali.",
   "settings.security.lockoutReminderPasskey": "Anda belum memiliki kode pemulihan. Jika kunci sandi Anda hilang, kode pemulihan yang tersimpan adalah satu-satunya cara untuk kembali masuk ke akun Anda.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Anda belum memiliki kode pemulihan. Jika kunci sandi Anda hilang, kata sandi dan kode yang kami kirim lewat email tetap dapat membuat Anda masuk; kode pemulihan yang tersimpan adalah jalan kembali bahkan tanpa email Anda.",
   "settings.security.refreshFailed": "Detail keamanan tidak dapat diperbarui. Muat ulang halaman.",
   "settings.security.pendingRecovery.title": "Seseorang mulai mengganti autentikator Anda",

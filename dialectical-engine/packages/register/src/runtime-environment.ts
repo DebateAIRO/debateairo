@@ -607,8 +607,9 @@ const apiEnvironmentShape = {
     TURNSTILE_SOCKET_PATH: z.string().max(103).regex(/^\/(?!.*(?:^|\/)\.\.?(?:\/|$))[^\0]*\.sock$/u).optional(),
     /**
      * Auth API hardening 2026-10-09. Sign-up and resend always require a Turnstile proof. These two
-     * settings extend it, each OFF by default so the deployed UI (which has no widget there yet)
-     * keeps working; switch one on in the same release that ships its widget:
+     * settings extend it, each OFF by default, because an older website draws no widget there and
+     * sends no proof. The website now draws it on those pages and sends a proof whenever it has one
+     * (ignored while off), so switch one on only once that website is the one being served:
      *   TURNSTILE_LOGIN_REQUIRED=true    — POST /v1/auth/login (email + password step), action "login".
      *   TURNSTILE_RECOVERY_REQUIRED=true — password-reset/start, mfa-recovery/start and recovery/start,
      *                                      actions "password-reset", "mfa-recovery", "account-recovery".

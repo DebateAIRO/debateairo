@@ -195,6 +195,7 @@
   "settings.security.regenerate": "Δημιουργία νέων κωδικών ανάκτησης",
   "settings.security.lockoutReminder": "Δεν έχετε ακόμη κωδικούς ανάκτησης ή κλειδί πρόσβασης. Αν χάσετε το τηλέφωνό σας, με αυτά μπαίνετε ξανά αμέσως.",
   "settings.security.lockoutReminderPasskey": "Δεν έχετε ακόμη κωδικούς ανάκτησης. Αν χάσετε το κλειδί πρόσβασής σας, ένας αποθηκευμένος κωδικός ανάκτησης είναι ο μόνος τρόπος να μπείτε ξανά στον λογαριασμό σας.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Δεν έχετε ακόμη κωδικούς ανάκτησης. Αν χάσετε το κλειδί πρόσβασής σας, μπορείτε ακόμη να μπείτε με τον κωδικό πρόσβασής σας και έναν κωδικό που σας στέλνουμε με email· οι αποθηκευμένοι κωδικοί ανάκτησης είναι τρόπος επιστροφής ακόμη και χωρίς το email σας.",
   "settings.security.refreshFailed": "Δεν ήταν δυνατή η ανανέωση των στοιχείων ασφάλειας. Φορτώστε ξανά τη σελίδα.",
   "settings.security.pendingRecovery.title": "Κάποιος ξεκίνησε να αντικαθιστά την εφαρμογή ελέγχου ταυτότητας σας",

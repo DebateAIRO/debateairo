@@ -58,7 +58,8 @@ export function createPasswordResetClient(fetcher: typeof fetch = fetch, base = 
     try { value = await response.json(); } catch { throw new ContractHttpError("INVALID_RESPONSE", response.status, "Password reset could not be confirmed."); }
     if (response.status !== expectedStatus) {
       const raw = typeof value === "object" && value !== null ? (value as { error?: unknown }).error : null;
-      const code = typeof raw === "string" && /^PASSWORD_RESET_[A-Z_]{1,80}$/.test(raw) ? raw : null;
+      // The bot check's two refusals pass too: the start step answers them while its server setting is on.
+      const code = typeof raw === "string" && /^(?:PASSWORD_RESET_[A-Z_]{1,80}|TURNSTILE_REJECTED|TURNSTILE_UNAVAILABLE)$/.test(raw) ? raw : null;
       throw new ContractHttpError(response.status === 429 ? "RATE_LIMITED" : response.status === 403 ? "FORBIDDEN" : response.status >= 500 ? "SERVER_FAILURE" : "UNPROCESSABLE", response.status, "Password reset was not accepted.", code);
     }
     const parsed = schema.safeParse(value);

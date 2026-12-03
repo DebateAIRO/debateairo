@@ -198,6 +198,7 @@
   "settings.security.regenerate": "Gin cóid aisghabhála nua",
   "settings.security.lockoutReminder": "Níl cóid aisghabhála ná eochair rochtana agat fós. Má chailleann tú d’fhón, ligeann siad duit filleadh isteach láithreach.",
   "settings.security.lockoutReminderPasskey": "Níl cóid aisghabhála agat fós. Má chailleann tú d’eochair rochtana, is é cód aisghabhála sábháilte an t-aon bhealach ar ais isteach i do chuntas.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Níl cóid aisghabhála agat fós. Má chailleann tú d’eochair rochtana, ligfidh do phasfhocal agus cód a sheolaimid chugat ar ríomhphost isteach thú fós; is bealach ar ais iad cóid aisghabhála sábháilte fiú gan do ríomhphost.",
   "settings.security.refreshFailed": "Níorbh fhéidir na sonraí slándála a athnuachan. Athlódáil an leathanach.",
   "settings.security.pendingRecovery.title": "Thosaigh duine éigin ar d’aip fíordheimhnithe a athsholáthar",

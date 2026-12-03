@@ -15,6 +15,10 @@ import { EphemeralCodes } from './EphemeralCodes';
 import { clearStoredSupportConversation } from '../support/conversation';
 import { useFormAnnouncer } from './InlineFieldMessage';
 import { useDeadlineWarning, useStepFocus } from './timedStep';
+import { botCheckRefusal, useBotCheck, withProof } from './BotCheck';
+import { useSelectedAuthCatalog } from '../AuthShell';
+import { useChromeI18n } from '@/lib/i18n/I18nProvider';
+import type { TurnstilePublicConfig } from '@/lib/turnstile';
 
 const browserClient = createRecoveryPermitClient(createRecoveryFetch(API_BASE), API_BASE);
 /** The fresh proof the new recovery codes need, as on Settings and in the "Don't get locked out" card. */
@@ -66,13 +70,25 @@ export function splitBefore(parts: readonly string[], phrase: string): string[] 
  * is read once and taken out of the address bar, and stays only in memory. The set-up after the finish link reuses the
  * /recover pieces unchanged, with the same short-lived authority they get after a saved code.
  */
-export function RecoveryHelpFlow({ catalog, locale, client = browserClient, accountClient = contractClient, onDone = () => window.location.assign('/') }: {
+/** The page at /recover/help: the reader's language and `auth` catalogue, and the public bot-check config its server page read. */
+export function RecoveryHelpPage({ turnstile }: { turnstile?: TurnstilePublicConfig }) {
+    const { locale } = useChromeI18n();
+    const catalog = useSelectedAuthCatalog(locale);
+    return <RecoveryHelpFlow catalog={catalog} locale={locale} turnstile={turnstile}/>;
+}
+export function RecoveryHelpFlow({ catalog, locale, client = browserClient, accountClient = contractClient, onDone = () => window.location.assign('/'), turnstile }: {
     catalog: MessageCatalog;
     locale: LocaleCode;
     client?: RecoveryPermitClient;
     accountClient?: ContractClient;
     onDone?: () => void;
+    /**
+     * Public Turnstile config for the start step's bot check. The server asks for it with /recover's own action while
+     * its recovery setting is on, as the request goes to the same people.
+     */
+    turnstile?: TurnstilePublicConfig;
 }) {
+    const botCheck = useBotCheck(turnstile, 'account-recovery', locale);
     const started = useRef(false);
     const mounted = useRef(true);
     const flight = useRef(false);
@@ -109,7 +125,10 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
             if (!mounted.current) return;
             const server = failure instanceof ContractHttpError ? failure.serverCode : null;
             const status = failure instanceof ContractHttpError ? failure.status : 0;
-            if (server === 'RECOVERY_PERMIT_PROOF_INVALID' && field === 'password') fail('password', 'auth.recoveryHelp.wrongPassword');
+            const refusal = botCheckRefusal(failure);
+            // The bot check refused the start step: nothing was sent, so the form stays and says what to do.
+            if (refusal !== null) fail(null, refusal === 'rejected' ? 'auth.botCheck.rejected' : 'auth.botCheck.unavailable');
+            else if (server === 'RECOVERY_PERMIT_PROOF_INVALID' && field === 'password') fail('password', 'auth.recoveryHelp.wrongPassword');
             else if (server === 'RECOVERY_PERMIT_INPUT_INVALID' && field === 'email') fail('email', 'auth.invalidEmail');
             // A link the server no longer takes, or a request it cannot take: one sentence, no reason.
             else if (server === 'RECOVERY_PERMIT_INVALID' || server === 'RECOVERY_PERMIT_INPUT_INVALID' || status === 410) { forget(); setPhase('invalid'); }
@@ -240,10 +259,13 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
             <form className="stack g16 authForm" method="post" action="/recover/help" noValidate onSubmit={submit('email', async () => {
                 const address = email.trim();
                 if (!signInEmailShape(address)) { fail('email', 'auth.invalidEmail'); return; }
-                await client.start(address);
+                const proof = await botCheck.take();
+                // A proof is single-use, whatever the answer: the widget starts over for the next try.
+                try { await client.start(address, ...withProof(proof)); } finally { botCheck.spent(); }
                 if (mounted.current) { setEmail(''); setPhase('sent'); }
             })}>
                 <div className={invalid('email') ? 'field bad authField' : 'field authField'}><label className="label" htmlFor={FIELD_ID.email}>{text('auth.email')}</label><input className="input" id={FIELD_ID.email} name="email" type="email" autoComplete="email" disabled={busy} value={email} onChange={event => setEmail(event.target.value)} aria-invalid={invalid('email')} aria-describedby={describedBy('email', 'recover-help-email-hint')}/><p id="recover-help-email-hint" className="help">{text('auth.recoveryHelp.email.hint')}</p></div>
+                {botCheck.widget}
                 <button type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? text('auth.recoveryHelp.working') : text('auth.recoveryHelp.start.button')}</button>
             </form>
         </> : null}
