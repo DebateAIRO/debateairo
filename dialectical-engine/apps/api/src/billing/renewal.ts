@@ -29,7 +29,7 @@ import {
 } from "./renewal-rules.js";
 import { chargeEvent, newChargeId, subscriptionEvent } from "./rows.js";
 import type { ChargeSettlement } from "./settlement.js";
-import { endGivenBackRenewal, writeDunningAttempt } from "./settlement-renewal.js";
+import { endGivenBackRenewal, paidMonthCreditOverride, writeDunningAttempt } from "./settlement-renewal.js";
 import { quoteTaxAt, storedTaxContext } from "./stored-tax-context.js";
 
 /** N11: what a NETOPIA renewal needs (N8's connectors). */
@@ -583,10 +583,11 @@ export class RenewalService {
    * Ruling Q-1: while an outage blocks the renewal of the period starting at `periodStart` (the tax service down,
    * NETOPIA unreachable or refusing our key, a charge whose outcome is still unknown), the plan stays: ONE
    * `RENEWAL_PENDING` entitlement event per period moves `paid_through` to `renewalPendingUntil` (72 hours past the
-   * due instant), with no email. Written under the owner lock, and only while the subscription, folded again inside
-   * it, is still ACTIVE on that period with no cancel pending (a cancel, a withdrawal or an erasure in between is
-   * never overridden). Nothing is written once the window is over: A8a then ends paid access at `paid_through`.
-   * Returns whether it wrote.
+   * due instant), with no email. The row keeps the plan and pays for no month: past the period end the person stays in
+   * the month that was paid (billing-core `computePaidWindows`). Written under the owner lock, and only while the
+   * subscription, folded again inside it, is still ACTIVE on that period with no cancel pending (a cancel, a
+   * withdrawal or an erasure in between is never overridden). Nothing is written once the window is over: A8a then
+   * ends paid access at `paid_through`. Returns whether it wrote.
    */
   async holdPending(state: SubscriptionState, periodStart: Date, now: Date, code: string): Promise<boolean> {
     const until = renewalPendingUntil(state, periodStart);
@@ -600,7 +601,8 @@ export class RenewalService {
         || fresh.currentPeriodEnd?.getTime() !== periodStart.getTime()) return false;
       await this.deps.entitlements.append(client, {
         ownerRef: fresh.ownerRef, planId: fresh.planId, periodAnchorAt: fresh.periodAnchorAt, cause: "RENEWAL_PENDING",
-        effectiveAt: now, subscriptionId: fresh.subscriptionId, paidThrough: until, monthCreditOverrideMicros: null
+        effectiveAt: now, subscriptionId: fresh.subscriptionId, paidThrough: until,
+        monthCreditOverrideMicros: await paidMonthCreditOverride(this.deps.repository, client, fresh, now)
       });
       return true;
     });
@@ -876,7 +878,8 @@ export class RenewalService {
       }));
       await this.deps.entitlements.append(client, {
         ownerRef: fresh.ownerRef, planId: fresh.planId, periodAnchorAt: fresh.periodAnchorAt!, cause: "RENEWAL_POSTPONED",
-        effectiveAt: now, subscriptionId: fresh.subscriptionId, paidThrough: until, monthCreditOverrideMicros: null
+        effectiveAt: now, subscriptionId: fresh.subscriptionId, paidThrough: until,
+        monthCreditOverrideMicros: await paidMonthCreditOverride(this.deps.repository, client, fresh, now)
       });
       return true;
     });

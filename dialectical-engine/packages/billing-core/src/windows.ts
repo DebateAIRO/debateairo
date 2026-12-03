@@ -43,10 +43,21 @@ function windowOf(startMs: number, endMs: number): TimeWindow {
   return Object.freeze({ start: new Date(startMs), end: new Date(endMs) });
 }
 
-export function computeWindows(
-  anchor: Date,
-  now: Date
-): Readonly<{ month: TimeWindow; week: TimeWindow; day: TimeWindow }> {
+export type PersonTimeWindows = Readonly<{ month: TimeWindow; week: TimeWindow; day: TimeWindow }>;
+
+/** The month [`startMs`, `endMs`) with the 7-day and the 24-hour block `nowMs` falls in, both counted from its start. */
+function tiled(startMs: number, endMs: number, nowMs: number): PersonTimeWindows {
+  const elapsedMs = nowMs - startMs;
+  const weekStartMs = startMs + Math.floor(elapsedMs / SPAN.weekMs) * SPAN.weekMs;
+  const dayStartMs = startMs + Math.floor(elapsedMs / SPAN.dayMs) * SPAN.dayMs;
+  return Object.freeze({
+    month: windowOf(startMs, endMs),
+    week: windowOf(weekStartMs, Math.min(weekStartMs + SPAN.weekMs, endMs)),
+    day: windowOf(dayStartMs, Math.min(dayStartMs + SPAN.dayMs, endMs))
+  });
+}
+
+export function computeWindows(anchor: Date, now: Date): PersonTimeWindows {
   const anchorMs = instantOf(anchor, "anchor");
   const nowMs = instantOf(now, "now");
   if (nowMs < anchorMs) {
@@ -64,14 +75,47 @@ export function computeWindows(
     startMs = periodStartIn(anchor, year, month);
   }
   const endMs = month === 11 ? periodStartIn(anchor, year + 1, 0) : periodStartIn(anchor, year, month + 1);
-  const elapsedMs = nowMs - startMs;
-  const weekStartMs = startMs + Math.floor(elapsedMs / SPAN.weekMs) * SPAN.weekMs;
-  const dayStartMs = startMs + Math.floor(elapsedMs / SPAN.dayMs) * SPAN.dayMs;
-  return Object.freeze({
-    month: windowOf(startMs, endMs),
-    week: windowOf(weekStartMs, Math.min(weekStartMs + SPAN.weekMs, endMs)),
-    day: windowOf(dayStartMs, Math.min(dayStartMs + SPAN.dayMs, endMs))
-  });
+  return tiled(startMs, endMs, nowMs);
+}
+
+/**
+ * The entitlement causes that only KEEP a paid plan past the month it paid for, and pay for nothing themselves: a
+ * renewal waiting for its notice, a failed renewal being retried, a renewal waiting out an outage. (The same three
+ * that `packages/db` lists as extending `paid_through`.)
+ */
+export const PLAN_KEPT_CAUSES: ReadonlyArray<string> = Object.freeze(["RENEWAL_POSTPONED", "PAST_DUE_GRACE", "RENEWAL_PENDING"]);
+
+/**
+ * A MONTH NOBODY PAID FOR GIVES NO QUOTA. A paid plan's windows at `now`, given when its paid access ends
+ * (`paidThrough`; null for Free) and whether the entitlement in force only keeps the plan (`onlyKept`: one of
+ * `PLAN_KEPT_CAUSES`).
+ *
+ * Every payment pays through the end of a month window, so a `paidThrough` that falls short of the end of the month
+ * `now` is in means that month was not paid: the plan is only being kept (retry days after a failed renewal, an
+ * outage, a notice wait, an upgrade paid while its renewal waits). The person then stays in the month before it, the
+ * last one paid, made longer until `paidThrough`: what was used since that month started still counts, so only what was
+ * left of it can be used, and nothing at all once it is used up. Its days and weeks go on in the same 24-hour and
+ * 7-day blocks from its start. The renewal's payment writes a row paid through the new month's end, and the new month
+ * then starts at the renewal date as always, with what was used since that date counted in it.
+ *
+ * A row that only keeps the plan is written by the renewal pass minutes before the paid month ends at the earliest.
+ * In those minutes the month is still the paid one, unchanged. Anywhere earlier in a month, such a row can only be past
+ * the paid month's end, whatever its `paidThrough` says, so a long wait never turns into a paid month.
+ */
+export function computePaidWindows(
+  anchor: Date, now: Date, access: Readonly<{ paidThrough: Date | null; onlyKept: boolean }>
+): PersonTimeWindows {
+  const current = computeWindows(anchor, now);
+  if (access.paidThrough === null) return current;
+  const nowMs = now.getTime();
+  const paidThroughMs = instantOf(access.paidThrough, "paidThrough");
+  const monthEndMs = current.month.end.getTime();
+  const unpaid = paidThroughMs < monthEndMs || (access.onlyKept && monthEndMs - nowMs > SPAN.dayMs);
+  const beforeMs = current.month.start.getTime() - 1;
+  // No month before this one (the plan's first): nothing to fall back on, and no writer makes such a row.
+  if (!unpaid || beforeMs < anchor.getTime()) return current;
+  const paid = computeWindows(anchor, new Date(beforeMs)).month;
+  return tiled(paid.start.getTime(), paidThroughMs > nowMs ? paidThroughMs : monthEndMs, nowMs);
 }
 
 /**
@@ -101,6 +145,11 @@ export function personWindowsFor(
   closeBasisPoints: number,
   monthCreditOverrideMicros: number | null = null
 ): ReadonlyArray<PersonWindow> {
+  checkLimitInputs(closeBasisPoints, monthCreditOverrideMicros);
+  return personWindowsOver(plan, computeWindows(anchor, now), closeBasisPoints, monthCreditOverrideMicros);
+}
+
+function checkLimitInputs(closeBasisPoints: number, monthCreditOverrideMicros: number | null): void {
   if (!Number.isInteger(closeBasisPoints) || closeBasisPoints < CLOSE_EDGE.least || closeBasisPoints > CLOSE_EDGE.most) {
     throw new TypedDomainError("BILLING_WINDOW_INPUT_INVALID", "The close edge is outside 5000-10000 basis points");
   }
@@ -110,7 +159,16 @@ export function personWindowsFor(
     && (!Number.isSafeInteger(monthCreditOverrideMicros) || monthCreditOverrideMicros < 1)) {
     throw new TypedDomainError("BILLING_WINDOW_INPUT_INVALID", "A month credit override is a positive whole number of micro-units");
   }
-  const windows = computeWindows(anchor, now);
+}
+
+/** `personWindowsFor` over windows already computed (`computeWindows`, or `computePaidWindows` for a kept plan). */
+export function personWindowsOver(
+  plan: BillingPlan,
+  windows: PersonTimeWindows,
+  closeBasisPoints: number,
+  monthCreditOverrideMicros: number | null = null
+): ReadonlyArray<PersonWindow> {
+  checkLimitInputs(closeBasisPoints, monthCreditOverrideMicros);
   const monthLimit = monthCreditOverrideMicros ?? plan.monthlyCreditMicros;
   const overflow = plan.finishOverflowMicros ?? null;
   const reserveInside = plan.reserveHeld === "INSIDE_LIMITS" ? plan.reserveMicros ?? 0 : 0;
