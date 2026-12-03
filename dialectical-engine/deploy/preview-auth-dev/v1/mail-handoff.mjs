@@ -140,38 +140,47 @@ function selectTemplatedMail(message,text,end,lines,options){
  const delivered=recipient===to?message:Buffer.concat([message.subarray(0,toAt),Buffer.from(`To: ${recipient}`),message.subarray(toEnd)]);
  return {family:'templated',message:delivered,recipient};
 }
+// The boundary of a reset or recovery mail's two parts (security-mail-message.ts SECURITY_MAIL_BOUNDARY).
+const SECURITY_BOUNDARY='dialectical-security-v1';
+// Each family of reset and recovery mail: the path of its links, the link kinds it may carry, its events, and the flow its renderer is asked for.
+const EXTERNAL_FAMILIES=Object.freeze({
+ 'password-reset':Object.freeze({path:'/reset-password',kinds:/^#(token|cancel)=([A-Za-z0-9_-]{43})$/,events:['PROOF','COMPLETED','CANCELLED','REFUSED'],flow:null}),
+ 'backup-email':Object.freeze({path:'/verify-backup-email',kinds:/^#(token|cancel)=([A-Za-z0-9_-]{43})$/,events:['PROOF','VERIFIED'],flow:'backup_email'}),
+ 'mfa-recovery':Object.freeze({path:'/recover-authenticator',kinds:/^#(token|cancel|finish)=([A-Za-z0-9_-]{43})$/,events:['PROOF','STARTED','WAITING','FINISH','COMPLETED','CANCELLED','REFUSED'],flow:'mfa_recovery'}),
+ 'recovery-permit':Object.freeze({path:'/recover/help',kinds:/^#(token|cancel|finish)=([A-Za-z0-9_-]{43})$/,events:['PROOF','WAITING','FINISH','REFUSED','CANCELLED'],flow:'recovery_permit'})
+});
 /**
- * Reset, backup-email and authenticator-recovery mail: plain text, byte-equal to the release's own renderer for one of
- * its events, on the origin `options.publicAppUrl` (its Message-ID host and its links).
+ * Reset, recovery-email, authenticator-recovery and team-help mail: byte-equal to the release's own renderer for one of
+ * its events, on the origin `options.publicAppUrl` (its Message-ID host and its links). The renderer is asked again
+ * with what the mail carries: its links, read from the plain part where each stands on a line of its own, and the one
+ * moment it prints, read from X-Mail-Instant (the words show that moment as a person reads it, so it is not parsed).
  */
 function selectExternalMail(message,text,end,headers,lines,options){
  const origin=options.publicAppUrl,host=new URL(origin).hostname.replaceAll('.','\\.');
- // C22.1 (D-118): the producer's names only. The seven every family writes are required; Content-Transfer-Encoding is admitted only as base64.
- // Order is not pinned (the families order their headers differently); the byte-equality re-render below is the authority.
- const producerNames=['from','to','subject','content-language','message-id','mime-version','content-type','content-transfer-encoding'];
- const requiredNames=['from','to','subject','content-language','message-id','mime-version','content-type'];
- if([...headers.keys()].some(name=>!producerNames.includes(name))||!requiredNames.every(name=>headers.has(name))||lines[0]!==`From: ${options.from}`
-  ||headers.get('content-type')!=='text/plain; charset=UTF-8'||(headers.has('content-transfer-encoding')&&headers.get('content-transfer-encoding')!=='base64'))refuse();
- const id=new RegExp(`^<(password-reset|backup-email|mfa-recovery)-([0-9a-f-]{36})@${host}>$`,'i').exec(headers.get('message-id')??'');if(!id)refuse();
- // C22.1 (D-118): a base64 body is decoded before anything is read from it. The wording is localized, so no sentence is matched:
- // the body's single ISO-8601 instant is the PROOF expiry, or the WAITING notBefore (measured: each carries exactly one). Zero or two instants leave it unset.
- const bodyText=headers.get('content-transfer-encoding')==='base64'?Buffer.from(text.slice(end+4).replace(/\r\n/g,''),'base64').toString('utf8'):text.slice(end+4);
- const instants=[...bodyText.matchAll(/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z/g)].map(m=>m[0]);
- const instant=instants.length===1?new Date(instants[0]):null;
+ // The producer's header names only; every one but the instant is required. The byte-equality re-render below is the authority.
+ const producerNames=['from','to','subject','reply-to','message-id','content-language','x-mail-instant','mime-version','content-type'];
+ if([...headers.keys()].some(name=>!producerNames.includes(name))||!producerNames.every(name=>name==='x-mail-instant'||headers.has(name))||lines[0]!==`From: Dialectical Engine <${options.from}>`
+  ||headers.get('content-type')!==`multipart/alternative; boundary="${SECURITY_BOUNDARY}"`)refuse();
+ const id=new RegExp(`^<(password-reset|backup-email|mfa-recovery|recovery-permit)-([0-9a-f-]{36})@${host}>$`,'i').exec(headers.get('message-id')??'');if(!id||!Object.hasOwn(EXTERNAL_FAMILIES,id[1]))refuse();
+ const family=EXTERNAL_FAMILIES[id[1]];
+ // The instant is the PROOF or FINISH link's end, or the WAITING notBefore; a mail that prints no moment carries none.
+ const stamp=headers.get('x-mail-instant');
+ if(stamp!==undefined&&!/^(?:0|[1-9][0-9]{0,15})$/.test(stamp))refuse();
+ const instant=stamp===undefined?null:new Date(Number(stamp));
  const expiresAt=instant??new Date(0);
- const path=id[1]==='password-reset'?'/reset-password':id[1]==='backup-email'?'/verify-backup-email':'/recover-authenticator';
- const links=bodyText.split('\r\n').filter(line=>line.startsWith(`${origin}${path}#`));const proofs={};
- // Only the authenticator recovery family ever carries a finish link.
- const kinds=id[1]==='mfa-recovery'?/^#(token|cancel|finish)=([A-Za-z0-9_-]{43})$/:/^#(token|cancel)=([A-Za-z0-9_-]{43})$/;
- for(const link of links){const match=kinds.exec(new URL(link).hash);if(!match||proofs[match[1]])refuse();proofs[match[1]]=match[2];}
- const events=id[1]==='password-reset'?['PROOF','COMPLETED','CANCELLED','REFUSED']:id[1]==='backup-email'?['PROOF','VERIFIED']:['PROOF','STARTED','WAITING','FINISH','COMPLETED','CANCELLED','REFUSED'];
- for(const event of events){
+ // Only the plain part is read here, for the links; the re-render below covers every byte of both parts.
+ const head=`--${SECURITY_BOUNDARY}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`,body=text.slice(end+4),stop=body.indexOf(`\r\n--${SECURITY_BOUNDARY}\r\n`);
+ if(!body.startsWith(head)||stop<head.length)refuse();
+ const bodyText=utf8(Buffer.from(body.slice(head.length,stop).replace(/\r\n/g,''),'base64'));
+ const links=bodyText.split('\r\n').filter(line=>line.startsWith(`${origin}${family.path}#`));const proofs={};
+ for(const link of links){const match=family.kinds.exec(new URL(link).hash);if(!match||proofs[match[1]])refuse();proofs[match[1]]=match[2];}
+ for(const event of family.events){
   const dto={messageId:id[2],recipient:headers.get('to'),expiresAt,mailLocale:headers.get('content-language'),event,
    ...(event==='PROOF'?{token:proofs.token}:{}),
    ...((event==='PROOF'&&id[1]!=='backup-email'||(event==='STARTED'||event==='WAITING')&&proofs.cancel)?{cancelToken:proofs.cancel}:{}),
    ...(event==='WAITING'?{notBefore:instant??new Date(Number.NaN)}:{}),
    ...(event==='FINISH'?{finishToken:proofs.finish}:{})};
-  try{const rendered=id[1]==='password-reset'?options.renderPasswordResetMail(dto,options):options.renderEmailRecoveryMail({...dto,flow:id[1]==='backup-email'?'backup_email':'mfa_recovery'},options);
+  try{const rendered=family.flow===null?options.renderPasswordResetMail(dto,options):options.renderEmailRecoveryMail({...dto,flow:family.flow},options);
    if(Buffer.from(rendered).equals(message))return {family:'external',message};
   }catch{/* Only exact equality from an admitted public producer can select a family. */}
  }

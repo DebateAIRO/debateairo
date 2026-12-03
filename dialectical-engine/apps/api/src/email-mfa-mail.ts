@@ -1,55 +1,79 @@
 import type { RecoveryMailWork } from "./registration.js";
 import{authorizeOutboundMail,isOutboundMailAuthorizer}from"./mail-channel.js";import type{OutboundMailAuthorizer}from"./outbound-mail-gate.js";import{spawn}from"node:child_process";import{decrypt,type ReadableUserDekStore}from"@debateai/crypto";import type{AuthPolicy}from"@debateai/register";import type{EmailRecoveryNotice}from"../../../packages/db/src/email-mfa-recovery.js";import{isSingleDeliverableRecipient,MailDeliveryError}from"./mail-channel.js";import{emailRecoveryNoticeAad,type EmailRecoveryFlow}from"./email-mfa-recovery.js";
-import { copyOf } from "@debateai/mail-templates";
+import type { FrameBlock } from "@debateai/mail-templates";
+import { buildSecurityMailMessage, mailMoment, securityMailCopy } from "./security-mail-message.js";
 import { catalogLocaleOf, MAIL_LOCALE_VALUES } from "./mail-locale.js";
-import { encodeHeaderText, transferBody } from "./mail-mime.js";
 export type EmailRecoveryMail=Readonly<{flow:EmailRecoveryFlow;messageId:string;event:"PROOF"|"VERIFIED"|"STARTED"|"WAITING"|"FINISH"|"COMPLETED"|"CANCELLED"|"REFUSED";recipient:string;expiresAt:Date;token?:string;cancelToken?:string;notBefore?:Date;finishToken?:string;mailLocale?:string}>;
 export interface EmailRecoveryMailSender{send(mail:EmailRecoveryMail):Promise<void>;}
 const bearer=/^[A-Za-z0-9_-]{43}$/;
 export function renderEmailRecoveryMail(mail:EmailRecoveryMail,options:Readonly<{from:string;publicAppUrl:string}>):string{
- // R-13, R-22, R-23: the copy is the catalogue of the language stored on the row; a mail that carries none is English (the pinned default).
+ // The copy is the catalogue of the language stored on the row; a mail that carries none is English.
  const locale=mail.mailLocale??"en",catalogue=catalogLocaleOf(locale);
- // The lost authenticator app's mails and the Owner's permit's (0188) carry the same fields: a cancel link beside the proof link and in the notice of the wait, and a finish link.
+ // The lost authenticator app's mails and the team-help mails carry the same fields: a cancel link beside the proof link and in the notice of the wait, and a finish link.
  const linked=mail.flow!=="backup_email";
  const origin=new URL(options.publicAppUrl),allowed=["flow","messageId","event","recipient","expiresAt","mailLocale",...(mail.event==="PROOF"?["token",...(linked?["cancelToken"]:[])]:mail.flow==="mfa_recovery"&&mail.event==="STARTED"?["cancelToken"]:linked&&mail.event==="WAITING"?["notBefore","cancelToken"]:linked&&mail.event==="FINISH"?["finishToken"]:[])];
  if(Object.keys(mail).some(k=>!allowed.includes(k))||!['backup_email','mfa_recovery','recovery_permit'].includes(mail.flow)||!MAIL_LOCALE_VALUES.includes(locale)||origin.protocol!=="https:"||origin.username||origin.password||!/^noreply@[^@\s,;<>]+$/u.test(options.from)||!isSingleDeliverableRecipient(mail.recipient)||!/^[0-9a-f-]{36}$/i.test(mail.messageId)||!(mail.expiresAt instanceof Date)||!Number.isFinite(mail.expiresAt.getTime()))throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
  const link=(kind:"token"|"cancel"|"finish",value:string)=>{if(!bearer.test(value))throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");const u=new URL(mail.flow==="backup_email"?"/verify-backup-email":mail.flow==="recovery_permit"?"/recover/help":"/recover-authenticator",origin.origin);u.hash=`${kind}=${value}`;return u.toString();};
- // One sentence of the copy, with its placeholders ({expiry}, {notBefore}) filled from the values the mail already carries.
- const copy=(key:string,values:Readonly<Record<string,string>>={})=>Object.entries(values).reduce((text,[name,value])=>text.split(`{${name}}`).join(value),copyOf(catalogue,key));
- const expiry=mail.expiresAt.toISOString();
- let subject:string,body:string[];
+ const words=securityMailCopy(catalogue),expiry=mailMoment(mail.expiresAt,catalogue);
+ const invalid=():never=>{throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");};
+ const family=mail.flow==="backup_email"?"backup":mail.flow==="recovery_permit"?"permit":"mfa";
+ const key=(event:string,slot:string)=>`auth.emr.${family}.${event}.${slot}`;
+ // The moment the mail prints, if any: the end of a link, or the end of a safety wait.
+ let instant:Date|null=null,name:string,blocks:FrameBlock[];
+ // A safety wait is announced to every address of the account so that its real owner can stop it: the one button
+ // cancels. An address that may not cancel gets the same notice with the other way to stop it and no button.
+ const waiting=():FrameBlock[]=>{
+  if(!(mail.notBefore instanceof Date)||!Number.isFinite(mail.notBefore.getTime()))return invalid();
+  instant=mail.notBefore;const notBefore=mailMoment(mail.notBefore,catalogue);
+  return[words.paragraph(key("waiting","body")),words.paragraph(key("waiting","safe"),{notBefore}),...(family==="permit"?[words.paragraph(key("waiting","after"))]:[]),
+   ...(mail.cancelToken?[words.aside("mail.common.notYou",key("waiting","aside")),words.button(key("waiting","action"),link("cancel",mail.cancelToken))]:[words.aside("mail.common.notYou",key("waiting","asideNoLink"))])];
+ };
+ const finish=():FrameBlock[]=>{
+  if(!mail.finishToken)return invalid();
+  instant=mail.expiresAt;
+  return[words.paragraph(key("finish","body")),words.button(key("finish","action"),link("finish",mail.finishToken)),words.small(key("finish","validity"),{expiry}),words.aside("mail.common.notYou",key("finish","aside"))];
+ };
  if(mail.flow==="backup_email"){
-  if(mail.event==="PROOF"){if(!mail.token)throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.backup.proof.subject");body=[copy("auth.emr.backup.proof.p1"),copy("auth.emr.backup.proof.p2"),link("token",mail.token),"",copy("auth.emr.backup.proof.p3",{expiry}),copy("auth.emr.backup.proof.p4")];}
-  else if(mail.event==="VERIFIED"){subject=copy("auth.emr.backup.verified.subject");body=[copy("auth.emr.backup.verified.p1"),copy("auth.emr.backup.verified.p2")];}
-  else throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
- }else if(mail.flow==="recovery_permit"){
-  // The Owner's permit: the mailbox link, the notice of the 72 hours, the finish link, and the two short endings.
   if(mail.event==="PROOF"){
-   if(!mail.token||!mail.cancelToken)throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.permit.proof.subject");body=[copy("auth.emr.permit.proof.p1"),copy("auth.emr.permit.proof.p2"),link("token",mail.token),"",copy("auth.emr.permit.proof.p3",{expiry}),copy("auth.emr.permit.proof.p4"),"",copy("auth.emr.permit.proof.p5"),link("cancel",mail.cancelToken),copy("auth.emr.permit.proof.p6")];
-  }else if(mail.event==="WAITING"){
-   // An address that may not cancel gets the same notice without the link; signing in stops the request for everyone.
-   if(!(mail.notBefore instanceof Date)||!Number.isFinite(mail.notBefore.getTime()))throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.permit.waiting.subject");body=[copy("auth.emr.permit.waiting.p1"),copy("auth.emr.permit.waiting.p2",{notBefore:mail.notBefore.toISOString()}),copy("auth.emr.permit.waiting.p3")];if(mail.cancelToken)body.push("",copy("auth.emr.permit.waiting.p4"),link("cancel",mail.cancelToken),copy("auth.emr.permit.waiting.p5"));body.push("",copy("auth.emr.permit.waiting.p6"));
-  }else if(mail.event==="FINISH"){
-   if(!mail.finishToken)throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.permit.finish.subject");body=[copy("auth.emr.permit.finish.p1"),copy("auth.emr.permit.finish.p2"),link("finish",mail.finishToken),"",copy("auth.emr.permit.finish.p3",{expiry}),copy("auth.emr.permit.finish.p4"),copy("auth.emr.permit.finish.p5")];
-  }else if(mail.event==="REFUSED"||mail.event==="CANCELLED"){
-   const name=mail.event==="REFUSED"?"refused":"cancelled";subject=copy(`auth.emr.permit.${name}.subject`);body=[copy(`auth.emr.permit.${name}.statement`)];
-  }else throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
+   if(!mail.token)return invalid();
+   name="proof";instant=mail.expiresAt;
+   blocks=[words.paragraph(key("proof","body")),words.button(key("proof","action"),link("token",mail.token)),words.small(key("proof","validity"),{expiry}),words.aside("mail.common.notAsked",key("proof","aside"))];
+  }else if(mail.event==="VERIFIED"){name="verified";blocks=[words.paragraph(key("verified","body"))];}
+  else return invalid();
+ }else if(mail.flow==="recovery_permit"){
+  // Help from the team: the mailbox link, the notice of the 72 hours, the finish link, and the two short endings.
+  if(mail.event==="PROOF"){
+   if(!mail.token||!mail.cancelToken)return invalid();
+   name="proof";instant=mail.expiresAt;
+   blocks=[words.paragraph(key("proof","body")),words.paragraph(key("proof","yes")),words.button(key("proof","action"),link("token",mail.token)),words.small(key("proof","validity"),{expiry}),
+    words.aside("mail.common.notYou",key("proof","aside")),words.link(key("proof","cancel"),link("cancel",mail.cancelToken))];
+  }else if(mail.event==="WAITING"){name="waiting";blocks=waiting();}
+  else if(mail.event==="FINISH"){name="finish";blocks=finish();}
+  else if(mail.event==="REFUSED"){name="refused";blocks=[words.paragraph(key("refused","body")),words.paragraph(key("refused","again"))];}
+  else if(mail.event==="CANCELLED"){name="cancelled";blocks=[words.paragraph(key("cancelled","body"))];}
+  else return invalid();
  }else if(mail.event==="PROOF"){
-  if(!mail.token||!mail.cancelToken)throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.mfa.proof.subject");body=[copy("auth.emr.mfa.proof.p1"),copy("auth.emr.mfa.proof.p2"),link("token",mail.token),"",copy("auth.emr.mfa.proof.p3",{expiry}),copy("auth.emr.mfa.proof.p4"),copy("auth.emr.mfa.proof.p5"),copy("auth.emr.mfa.proof.p6"),"",copy("auth.emr.mfa.proof.p7"),link("cancel",mail.cancelToken),copy("auth.emr.mfa.proof.p8")];
- }else if(mail.event==="WAITING"){
-  // Owner ruling 2026-10-09: the 24-hour wait. Nothing is replaced before notBefore; a signed-in session can also cancel.
-  if(!(mail.notBefore instanceof Date)||!Number.isFinite(mail.notBefore.getTime()))throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.mfa.waiting.subject");body=[copy("auth.emr.mfa.waiting.p1"),copy("auth.emr.mfa.waiting.p2",{notBefore:mail.notBefore.toISOString()}),copy("auth.emr.mfa.waiting.p3")];if(mail.cancelToken)body.push("",copy("auth.emr.mfa.waiting.p4"),link("cancel",mail.cancelToken),copy("auth.emr.mfa.waiting.p5"));body.push("",copy("auth.emr.mfa.waiting.p6"));
- }else if(mail.event==="FINISH"){
-  if(!mail.finishToken)throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");subject=copy("auth.emr.mfa.finish.subject");body=[copy("auth.emr.mfa.finish.p1"),copy("auth.emr.mfa.finish.p2"),link("finish",mail.finishToken),"",copy("auth.emr.mfa.finish.p3",{expiry}),copy("auth.emr.mfa.finish.p4"),copy("auth.emr.mfa.finish.p5")];
- }else{
-  const names={STARTED:"started",COMPLETED:"completed",CANCELLED:"cancelled",REFUSED:"refused"};
-  if(!Object.hasOwn(names,mail.event))throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
-  const name=names[mail.event as keyof typeof names];subject=copy(`auth.emr.mfa.${name}.subject`);body=[copy(`auth.emr.mfa.${name}.statement`)];
-  // The STARTED cancel sentences are the words of the PROOF and WAITING copy (V-19: the STARTED event has no copy of its own for them).
-  if(mail.event==="STARTED"&&mail.cancelToken)body.push("",copy("auth.emr.mfa.proof.p7"),link("cancel",mail.cancelToken),copy("auth.emr.mfa.waiting.p5"));
- }
- const prefix=mail.flow==="backup_email"?"backup-email":mail.flow==="recovery_permit"?"recovery-permit":"mfa-recovery";const text=[copy("auth.common.greeting"),"",...body,"",copy("auth.common.signoff"),""].join("\r\n");const transfer=transferBody(text);return[`From: ${options.from}`,`To: ${mail.recipient}`,`Subject: ${encodeHeaderText(subject)}`,`Message-ID: <${prefix}-${mail.messageId}@${origin.hostname}>`,"MIME-Version: 1.0",`Content-Language: ${catalogue}`,"Content-Type: text/plain; charset=UTF-8",...(transfer.contentTransferEncoding===null?[]:[`Content-Transfer-Encoding: ${transfer.contentTransferEncoding}`]),"",transfer.body].join("\r\n");
+  if(!mail.token||!mail.cancelToken)return invalid();
+  name="proof";instant=mail.expiresAt;
+  blocks=[words.paragraph(key("proof","body")),words.button(key("proof","action"),link("token",mail.token)),words.small(key("proof","validity"),{expiry}),
+   words.aside("mail.common.notAsked",key("proof","aside")),words.link(key("proof","cancel"),link("cancel",mail.cancelToken))];
+ }else if(mail.event==="WAITING"){name="waiting";blocks=waiting();}
+ else if(mail.event==="FINISH"){name="finish";blocks=finish();}
+ else if(mail.event==="STARTED"){
+  name="started";
+  blocks=[words.paragraph(key("started","body")),...(mail.cancelToken?[words.aside("mail.common.notYou",key("started","aside")),words.link(key("proof","cancel"),link("cancel",mail.cancelToken))]:[])];
+ }else if(mail.event==="COMPLETED"){name="completed";blocks=[words.paragraph(key("completed","body")),words.paragraph(key("completed","next")),words.aside("mail.common.notYou","auth.common.writeNow")];}
+ else if(mail.event==="CANCELLED"){name="cancelled";blocks=[words.paragraph(key("cancelled","body")),words.paragraph(key("cancelled","paused"))];}
+ else if(mail.event==="REFUSED"){name="refused";blocks=[words.paragraph(key("refused","body"))];}
+ else return invalid();
+ const prefix=mail.flow==="backup_email"?"backup-email":mail.flow==="recovery_permit"?"recovery-permit":"mfa-recovery";
+ const subject=words.say(key(name,"subject"));
+ return buildSecurityMailMessage({from:options.from,to:mail.recipient,catalogue,messageId:`${prefix}-${mail.messageId}@${origin.hostname}`,instant,copy:words,
+  subject,preheader:words.say(key(name,"preheader")),
+  // The mails that open with a sentence of their own; the others open with their subject.
+  headline:OWN_HEADLINE.has(`${family}.${name}`)?words.say(key(name,"headline")):subject,blocks});
 }
+const OWN_HEADLINE:ReadonlySet<string>=new Set(["backup.proof","mfa.waiting","mfa.finish","mfa.completed","mfa.cancelled","mfa.refused","permit.proof","permit.waiting","permit.finish","permit.refused","permit.cancelled"]);
 export class SendmailEmailRecoverySender implements EmailRecoveryMailSender{
  constructor(private readonly options:Readonly<{executable:string;from:string;publicAppUrl:string;timeoutMs:number;gate:OutboundMailAuthorizer}>){if(!options.executable||!Number.isInteger(options.timeoutMs)||options.timeoutMs<1||!isOutboundMailAuthorizer(options.gate))throw new MailDeliveryError("EMAIL_RECOVERY_MAIL_CONFIGURATION_INVALID");}
  // The outbound mail gate, last, before the spawn (security class: inside the reserve).
