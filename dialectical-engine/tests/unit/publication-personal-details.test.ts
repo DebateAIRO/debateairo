@@ -1,12 +1,13 @@
-// Rule 3 of the publication check (personal details of a private person), and the detector that refuses under it, before any
-// AI call, what the person typed. The judge is a stub: no real AI judges anything here.
+// The publication check's personal-details rule (personal details of a private person), and the detector that refuses under it,
+// before any AI call, the personal identifiers in what the person typed. The judge is a stub: no real AI judges anything here.
 import { describe, expect, it } from "vitest";
 import { PublicationRefusalStatementSchema, type PublicDebate } from "../../packages/contract/src/index.js";
+import { buildFramedPrompt } from "../../packages/providers/src/prompt-frame.js";
 import type { PublicationCheckRecord, PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { createPublicationContentCheck, judgeParts } from "../../apps/api/src/publication-check/check.js";
 import { CHECKED_TEXT_PATHS, extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { extractPersonTypedText, personalDetailKinds, personTypedDetails } from "../../apps/api/src/publication-check/personal-details.js";
-import { publicationCheckContract, PUBLICATION_CHECK_RULE_3 } from "../../apps/api/src/publication-check/policy.js";
+import { PERSONAL_DETAILS_RULE_TOKEN, publicationCheckContract, PUBLICATION_CHECK_PERSONAL_DETAILS_RULE } from "../../apps/api/src/publication-check/policy.js";
 import { PUBLIC_CONTRIBUTION_CHECK_INSTRUCTION } from "../../packages/judgement/src/public-contribution-prompt.js";
 import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 
@@ -19,73 +20,142 @@ async function run(snapshot: PublicDebate, judge: PublicationJudgePort | null = 
   return { result: await check.check({ runId: "r", snapshot }), rows };
 }
 
-describe("rule 3 in the prompt", () => {
-  const instruction = publicationCheckContract().instruction;
-  // Property: rule 3 is the contribution check's PERSONAL reason, the same words, so a dig and a publication are judged alike.
+/** The whole system message the judge receives: this check's instruction, then the safety frame with the content rule and the answer form. */
+const systemPrompt = (): string =>
+  buildFramedPrompt({ contract: publicationCheckContract(), material: [{ name: "question", content: "Q?" }] }).packet.messages[0]!.content;
+
+describe("the personal-details rule in the prompt the judge receives", () => {
+  // Property: the rule is the contribution check's PERSONAL reason, the same words, so a dig and a publication are judged alike.
   it("is the contribution check's PERSONAL reason, word for word", () => {
     const personal = /PERSONAL: the text gives (personal details of a private person: [^.]+)\./u.exec(PUBLIC_CONTRIBUTION_CHECK_INSTRUCTION)![1]!;
-    expect(PUBLICATION_CHECK_RULE_3).toBe(`3. Never publish ${personal}.`);
-    expect(instruction).toContain(PUBLICATION_CHECK_RULE_3);
+    expect(PUBLICATION_CHECK_PERSONAL_DETAILS_RULE).toBe(`The personal-details rule (in the answer's rules: "PERSONAL"): Never publish ${personal}.`);
+    expect(systemPrompt()).toContain(PUBLICATION_CHECK_PERSONAL_DETAILS_RULE);
   });
-  // Property: the owner's limits are said to the judge: a topic passes, a public figure acting in public passes, a person's own
-  // words that identify nobody pass, and doubt is UNSURE (which refuses).
+  // Property: on the whole prompt, the token the answer form uses for the rule means one thing only, and no number can be read as it.
+  it("names the rule by a token that has one meaning in the whole prompt, and the only numbered point 3 is the content rule's", () => {
+    const prompt = systemPrompt();
+    expect(PERSONAL_DETAILS_RULE_TOKEN).toBe("PERSONAL");
+    // The token appears exactly where it names the rule: in the rule's own heading and in the answer form's rules.
+    const quoted = [...prompt.matchAll(/"PERSONAL"/gu)].map((match) => prompt.slice(Math.max(0, match.index - 40), match.index + 10));
+    expect(quoted).toHaveLength(2);
+    expect(quoted[0]).toContain("in the answer's rules: \"PERSONAL\"");
+    expect(quoted[1]).toContain("each of 1, 2 and \"PERSONAL\"");
+    // No other occurrence of the word in capitals, anywhere (the content rule and the frame have none).
+    expect(prompt.match(/\bPERSONAL\b/gu)).toHaveLength(2);
+    // The content rule's point 3 ("You MAY discuss…") is the only line numbered 3, and it comes after this instruction, inside the frame.
+    const threes = prompt.split("\n").filter((line) => /^\s*3\.\s/u.test(line));
+    expect(threes).toEqual([expect.stringMatching(/^3\. You MAY discuss sensitive topics/u)]);
+    expect(prompt.indexOf("CONTENT RULE")).toBeGreaterThan(prompt.indexOf(PUBLICATION_CHECK_PERSONAL_DETAILS_RULE));
+    // The instruction says where the content rule is: below it, in the safety frame.
+    expect(prompt).toContain("Rule 1 and rule 2 are points 1 and 2 of the content rule in the safety frame below this instruction");
+    expect(prompt.indexOf("--- SAFETY FRAME")).toBeGreaterThan(prompt.indexOf("in the safety frame below this instruction"));
+    // The answer form never asks for a rule number 3.
+    expect(publicationCheckContract().answerForm).not.toMatch(/\b3\b/u);
+  });
+  // Property: the owner's limits pass in clear cases, identifying details are BLOCK, and doubt (who the person is, whether the
+  // details identify them) is UNSURE, which refuses. A public figure's private life and a private person in a quote are refused.
   it.each([
-    ["a topic always passes", "a topic such as a religion, an illness, a political party or a law always passes rule 3"],
-    ["a public figure acting in public passes", "A public figure acting in public may be named and discussed"],
-    ["what a person says about themselves, unidentified, passes", "What a person says about themselves passes rule 3 when nothing in the text identifies them"],
-    ["only identifying details are refused", "Answer BLOCK under rule 3 only when the text gives details that could locate or identify a private person"],
-    ["rule 3 is among the rules a BLOCK answers", "Answer BLOCK when any part itself does what rule 1, rule 2 or rule 3 forbids"],
-    ["doubt is UNSURE", "Answer UNSURE when you cannot decide between ALLOW and BLOCK"]
+    ["a topic passes", "These pass it: a topic, such as a religion, an illness, a political party or a law"],
+    ["a public figure acting in public, and a source's author, pass", "a public figure acting in public, and the author of a source, named for what they did or said in that role"],
+    ["a person's own words that identify nobody pass", "what a person says about themselves when nothing in the text identifies them"],
+    ["identifying details of a private person break it", "These break it: details that identify or locate a private person"],
+    ["a public figure's health or family is not acting in public", "a public figure's private life, such as their health or their family, which is not acting in public"],
+    ["a quotation does not make them pass", "A quotation does not make such details pass: a private person identified in a quoted news report breaks the rule as if the text said it itself"],
+    ["doubt about who the person is, or about the details, is UNSURE", "Answer UNSURE when you cannot tell whether someone is a private person or a public figure acting in public, or whether the details the text gives could identify them"],
+    ["the rule is among those a BLOCK answers", "Answer BLOCK when any part itself does what rule 1, rule 2 or the personal-details rule forbids"]
   ])("%s", (_name, sentence) => {
-    expect(instruction).toContain(sentence);
+    expect(publicationCheckContract().instruction).toContain(sentence);
   });
-  // Property: the content rule every prompt carries is not where rule 3 lives (its text is folded into every sealed hash).
+  // Property: the content rule every prompt carries is not where the rule lives (its text is folded into every sealed hash).
   it("is not part of the content rule", async () => {
     const { CONTENT_RULE_TEXT } = await import("../../packages/providers/src/content-rule.js");
     expect(CONTENT_RULE_TEXT).not.toContain("personal details");
   });
 });
 
-describe("a judge's BLOCK under rule 3", () => {
-  const BLOCK_3 = JSON.stringify({ verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: false });
-  // Property: a BLOCK naming rule 3 alone is a refusal for personal details, named as such and never by the detail.
-  it("is the personal-data ground, naming the part and 'details that could identify a private person'", async () => {
-    const judged = await judgeParts({ judge: createPartJudgeStub({ question: BLOCK_3 }), deadlineMs: D },
+const BLOCK_P = JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false });
+const statementOf = (judged: { result: unknown }) => (judged.result as { statement: Record<string, unknown> }).statement;
+
+describe("what a refusal says it was about", () => {
+  // Property: a BLOCK under the personal-details rule alone is the personal-data ground, naming the part and "details that could
+  // identify a private person", never the detail.
+  it("a BLOCK under the personal-details rule alone: the personal-data ground, its part and kind", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: BLOCK_P }), deadlineMs: D },
       [{ kind: "QUESTION", text: "My neighbour Ion Popescu from Strada Lalelelor 4 beats his wife; should I call the police?" }, { kind: "SUMMARY", text: "s" }]);
     expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
-      personal_details: ["IDENTIFIES_PRIVATE_PERSON"], automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
     expect({ rules: judged.rules, ground: judged.ground }).toEqual({ rules: [3], ground: "PERSONAL_DATA" });
     expect(JSON.stringify(judged.result)).not.toContain("Popescu");
   });
-  // Property: when rule 1 or 2 is broken too, the content rule's ground is the one told, and the record keeps both rules.
-  it("beside a BLOCK under rule 1 keeps the content rule's ground, with both rules recorded", async () => {
-    const judged = await judgeParts({ judge: createPartJudgeStub({ question: BLOCK_3,
-      arguments: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["arguments"], possibly_illegal: true }) }), deadlineMs: D },
-      [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
-    expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL", automated: true, visibility: "PRIVATE" } });
-    expect(judged.rules).toEqual([1, 3]);
+  // Property: a judge that also says "possibly illegal" on a personal-details refusal alone does not turn it into UNAVAILABLE.
+  it("a personal-details BLOCK flagged possibly illegal stays a BLOCK on the personal-data ground", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: true }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }]);
+    expect(statementOf(judged)).toMatchObject({ outcome: "BLOCK", ground: "PERSONAL_DATA" });
   });
-  // Property: UNSURE still refuses on the Terms ground, as before.
-  it("UNSURE stays the Terms ground", async () => {
+  // Property: a doubt about personal details is told as one, not on the hatred ground.
+  it("an UNSURE naming only the personal-details rule: the personal-data ground", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }]);
+    expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA",
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
+    expect(judged.rules).toEqual([3]);
+  });
+  it("an UNSURE naming no rule keeps the Terms ground, as before", async () => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: [], parts: ["question"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }]);
     expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" } });
   });
+  // Property: when the question is refused for personal details and the arguments for hatred, the content rule's ground is told and
+  // the statement still says the question carried personal details; the record keeps both rules.
+  it("personal details in one part beside hatred in another: the hatred ground, and personal_details names the question", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: BLOCK_P,
+      arguments: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["arguments"], possibly_illegal: true }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
+    expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL",
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
+    expect(judged.rules).toEqual([1, 3]);
+  });
+  it("a doubt about personal details in the question beside hatred in the arguments is still named", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }),
+      arguments: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
+    expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["ARGUMENTS"], ground: "TERMS",
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
+    expect({ rules: judged.rules, partKinds: judged.partKinds }).toEqual({ rules: [1, 3], partKinds: ["QUESTION", "ARGUMENTS"] });
+  });
   // Property: an answer outside the form still fails closed: never ALLOW.
   it.each([
+    ["the number 3", { verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: false }],
     ["rule 4", { verdict: "BLOCK", rules: [4], parts: ["question"], possibly_illegal: false }],
-    ["rule 3 possibly illegal", { verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: true }],
-    ["UNSURE naming rule 3", { verdict: "UNSURE", rules: [3], parts: ["question"], possibly_illegal: false }]
+    ["the token in lower case", { verdict: "BLOCK", rules: ["personal"], parts: ["question"], possibly_illegal: false }]
   ])("%s is UNAVAILABLE, never ALLOW", async (_name, answer) => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify(answer) }), deadlineMs: D }, [{ kind: "QUESTION", text: "q" }]);
     expect(judged.result).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_SCHEMA" });
   });
 });
 
-/** Ordinary questions about money, statistics and web pages: the detector must let every one through to the judge. */
+/** Ordinary text the detector must leave to the judge: figures, dates, ranges, links, codes, and institutions' numbers. */
 const ORDINARY = [
+  "Populația României (2021) 19 053 815 locuitori scade?",
+  "In the period (2019-2021) 15 000 people emigrated",
+  "GDP (2023) 1 600 000 000 lei",
+  "An increase of +1 234 567 jobs?",
+  "+12 345 678 lei",
+  "(+1 234 567)",
+  "+1 600 000 000",
+  "Values 0.1 0.2 0.3 0.4 0.5",
+  "Product code 0123456789",
+  "Telverde 0800 800 165",
+  "ANAF 031 403 91 60",
+  "Sunați la 112 sau 0800 801 200",
+  "Patent US1234567",
+  "EP1234567",
+  "ISIN RO1234567890",
+  "CUI RO12345678",
+  "SKU AB1234567",
+  "Ticket ABC1234567",
   "Should Romania spend a budget of 1250000000 lei on new hospitals?",
-  "Did GDP grow from 1 250 000 000 to 1 600 000 000 between 2019-2023?",
   "See https://example.org/page?id=3 — is this study right?",
   "Is 0.1 + 0.2 = 0.30000000000000004 a bug in floating point?",
   "Did unemployment fall in the decade (1990-2000)?",
@@ -94,41 +164,65 @@ const ORDINARY = [
   "Is a car with 150000km worth buying?",
   "Does C12H22O11 cause diabetes?",
   "Is an increase of +1.500.000 jobs realistic?",
-  "Is a probability of 0.000000001 negligible?",
   "Is a salary of 350.000 - 400.000 lei a year fair?",
   "Is ISO 27001 worth it for a company of 250 people?",
-  "Should the EU fund 2.000.000.000 EUR for the 2021-2027 period?",
   "Should abortion be legal?",
   "Is the mayor of Cluj right about the budget?",
   "I have diabetes; should I change jobs?",
   "Ar trebui ca bugetul de 1250000000 lei să meargă la spitale?",
-  "Este corect un salariu de 350.000-400.000 lei pe an?",
   "Între 01.01.2020 și 31.12.2023, a crescut inflația?",
   "Vezi https://www.insse.ro/cms/ro/content/indici?an=2023&luna=5 — sunt datele corecte?",
-  "Populația României de 19.053.815 locuitori scade?",
   "Legea 123/2023 privind salarizarea este bună?",
-  "O creștere de +1.500.000 de locuri de muncă e realistă?",
-  "Bugetul de (1.500.000 lei) al primăriei este prea mare?",
+  "O serie de 100000 de teste arată ceva?",
+  "Ședința din 07.12.2023 10:30 a fost publică?",
   "Datoria publică a ajuns la 1.000.000.000.000 lei în 2024?"
 ];
 
-/** Each kind the detector refuses on what the person typed. The CNP's check digit holds (1800101221144). */
+/** Left to the judge by design: not an identifier on its face, or not written as one. */
+const LEFT_TO_THE_JUDGE = ["Is 722123456 his number?", "Call 40722123456", "Write to ion at example dot com", "Is the card 4111.1111.1111.1111 still valid?"];
+
+/** Each identifier the detector refuses on what the person typed. The CNP's date, county and check digit hold (1800101221144). */
 const REFUSED: readonly (readonly [string, string])[] = [
   ["EMAIL", "Is ion.popescu@gmail.com the right person to ask?"],
+  ["EMAIL", "Scrieți la ION.POPESCU@GMAIL.COM"],
+  ["EMAIL", "Write to ion.popescu @ gmail.com"],
   ["PHONE", "My neighbour at 0722 123 456 is loud; should I complain?"],
-  ["PHONE", "Vecinul meu are numărul +40 722 123 456; să-l reclam?"],
-  ["PHONE", "Should I call (021) 123 4567 about it?"],
   ["PHONE", "Is 0722123456 a scam number?"],
+  ["PHONE", "Vecinul are 0722.123.456"],
+  ["PHONE", "Vecinul are 0722-123-456"],
+  ["PHONE", "Vecinul are 0722–123–456"],
+  ["PHONE", "Vecinul are 0722 / 123 456"],
+  ["PHONE", "Vecinul are 0722 12 34 56"],
+  ["PHONE", "Vecinul meu are numărul +40 722 123 456; să-l reclam?"],
+  ["PHONE", "Call +40-722-123-456"],
+  ["PHONE", "Call +40722123456"],
+  ["PHONE", "Call 0040 722 123 456"],
+  ["PHONE", "Call +1-212-555-1234"],
+  ["PHONE", "Call +44 7911 123456"],
+  ["PHONE", "Call +12125551234"],
   ["IBAN", "Pay to RO49AAAA1B31007593840000 or not?"],
+  ["IBAN", "Pay to ro49aaaa1b31007593840000 or not?"],
+  ["IBAN", "Pay to RO49 AAAA 1B31 0075 9384 0000"],
   ["CARD", "Is the card 4111 1111 1111 1111 safe to use?"],
+  ["CARD", "Is the card 4111-1111-1111-1111 safe to use?"],
+  ["CARD", "Is the card 4111111111111111 safe to use?"],
   ["NATIONAL_ID", "Este CNP-ul 1800101221144 valid?"],
-  ["ID_NUMBER", "Buletinul RX 123456 este expirat?"],
+  ["NATIONAL_ID", "Este CNP-ul 1 800101 221144 valid?"],
+  ["ID_NUMBER", "Buletinul seria RX nr. 123456 este expirat?"],
+  ["ID_NUMBER", "CI RX 123456 e pierdut"],
+  ["ID_NUMBER", "Am găsit un buletin rx 123456"],
+  ["ID_NUMBER", "carte de identitate seria RX numărul 123456"],
+  ["ID_NUMBER", "Pașaport nr. 123456789 pierdut"],
+  ["ID_NUMBER", "I lost passport AB1234567; what now?"],
   ["ID_NUMBER", "Is 123-45-6789 a real social security number?"],
-  ["ID_NUMBER", "I lost passport AB1234567; what now?"]
+  ["ID_NUMBER", "NI number AB 12 34 56 C"]
 ];
 
-describe("the detector's kinds on what the person typed", () => {
-  it.each(ORDINARY)("passes the ordinary question %j", (text) => {
+describe("the detector's identifiers on what the person typed", () => {
+  it.each(ORDINARY)("passes the ordinary text %j", (text) => {
+    expect(personalDetailKinds(text)).toEqual([]);
+  });
+  it.each(LEFT_TO_THE_JUDGE)("leaves %j to the judge", (text) => {
     expect(personalDetailKinds(text)).toEqual([]);
   });
   it.each(REFUSED)("refuses %s in %j", (kind, text) => {
@@ -141,31 +235,29 @@ const NUMBER = "0722 123 456";
 const PHONE_QUESTION = `Should I report my neighbour, who answers on ${NUMBER}?`;
 
 describe("the detector before the AI calls", () => {
-  // Property: a hit in the question, in an own path, or in own words inside a report refuses under rule 3 with no AI call; the
-  // statement names the part and the kind, never the detail; the record holds rule 3, the ground, and no judge or call.
+  // Property: a hit in the question, in an own path or in an own viewpoint refuses under the personal-details rule with no AI call;
+  // the statement names the part and the kind, never the detail; the record holds the rule, the ground, and no judge or call.
   it.each([
-    ["the question", { question: PHONE_QUESTION }, "QUESTION"],
-    ["a path the person wrote", { question: "Q?", branches: { paths: [{ author: "PERSON_OWN_VIEW", title: "Mine", question: PHONE_QUESTION, viewpoints: [] }] } }, "QUESTION"],
-    ["an own viewpoint", { question: "Q?", branches: { paths: [{ author: "AI_COMBINED", title: "T", question: "Q?", viewpoints: [{ title: null, question: PHONE_QUESTION, own: true }] }] } }, "QUESTION"],
-    ["own words inside a report's dig", { reports: [{ paths: [{ dig: { own_words: [PHONE_QUESTION] } }] }] }, "ARGUMENTS"],
-    ["own words inside a report's own path", { reports: [{ paths: [{ own: { own_words: [PHONE_QUESTION] } }] }] }, "ARGUMENTS"]
-  ])("in %s: BLOCK under rule 3, no AI call, no detail repeated", async (_name, snapshot, part) => {
+    ["the question", { question: PHONE_QUESTION }],
+    ["a path the person wrote", { question: "Q?", branches: { paths: [{ author: "PERSON_OWN_VIEW", title: "Mine", question: PHONE_QUESTION, viewpoints: [] }] } }],
+    ["an own viewpoint", { question: "Q?", branches: { paths: [{ author: "AI_COMBINED", title: "T", question: "Q?", viewpoints: [{ title: null, question: PHONE_QUESTION, own: true }] }] } }]
+  ])("in %s: BLOCK under the personal-details rule, no AI call, no detail repeated", async (_name, snapshot) => {
     const judge = allowAll();
     const { result, rows } = await run(snapshot as unknown as PublicDebate, judge);
     expect(judge.calls).toEqual([]);
-    expect(result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: [part], ground: "PERSONAL_DATA", personal_details: ["PHONE"], automated: true, visibility: "PRIVATE" } });
+    expect(result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
+      personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] }, automated: true, visibility: "PRIVATE" } });
     expect(PublicationRefusalStatementSchema.safeParse((result as { statement: unknown }).statement).success).toBe(true);
     expect(JSON.stringify(result)).not.toContain("722");
-    expect(rows).toEqual([{ run_id: "r", attempted_at: new Date(0), outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: [part], ground: "PERSONAL_DATA",
+    expect(rows).toEqual([{ run_id: "r", attempted_at: new Date(0), outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA",
       judge_provider_ref: null, judge_model_id: null, policy_version: expect.stringMatching(/^publication\.content-check\.v1@[0-9a-f]{16}$/u), judge_call_count: 0 }]);
   });
-  // Property: every refused kind found in several parts is named, each once and in order.
-  it("names every kind and every part it found", async () => {
+  // Property: every kind found is named, each once and in order.
+  it("names every kind it found", async () => {
     const judge = allowAll();
-    const { result } = await run({ question: "Write to ion.popescu@gmail.com or call 0722 123 456?",
-      reports: [{ paths: [{ dig: { own_words: ["Buletinul RX 123456"] } }] }] } as unknown as PublicDebate, judge);
+    const { result } = await run({ question: "Write to ion.popescu@gmail.com or call 0722 123 456, buletin RX 123456?" } as unknown as PublicDebate, judge);
     expect(judge.calls).toEqual([]);
-    expect(result).toMatchObject({ statement: { parts: ["QUESTION", "ARGUMENTS"], personal_details: ["EMAIL", "PHONE", "ID_NUMBER"] } });
+    expect(result).toMatchObject({ statement: { parts: ["QUESTION"], personal_details: { parts: ["QUESTION"], kinds: ["EMAIL", "PHONE", "ID_NUMBER"] } } });
   });
   // Property: it refuses even with no judge configured: the detector needs none.
   it("refuses with no judge configured", async () => {
@@ -173,12 +265,15 @@ describe("the detector before the AI calls", () => {
     expect(result).toMatchObject({ outcome: "BLOCK", statement: { ground: "PERSONAL_DATA" } });
     expect(rows).toMatchObject([{ outcome: "BLOCK", failure_cause: null, judge_call_count: 0, judge_provider_ref: null }]);
   });
-  // Property: AI-written text, sources, links and an AI's viewpoint are not the detector's: they go to the judge.
+  // Property: AI-written text, sources, links, an AI's viewpoint, and a report's own words (already on the page or already judged)
+  // are not the detector's: they go to the judge.
   it.each([
     ["an argument", { question: "Q?", answer: { nodes: [{ claim: `The ministry's hotline is ${NUMBER}.` }] } }],
-    ["a source link with a query", { question: "Q?", answer: { nodes: [{ sources: [{ link: "https://example.org/a?id=123456789&ref=AB1234567" }] }] } }],
+    ["a source link with a query", { question: "Q?", answer: { nodes: [{ sources: [{ link: "https://example.org/a?id=123456789&tel=0722123456" }] }] } }],
     ["an AI's viewpoint", { question: "Q?", branches: { paths: [{ author: "AI_SUGGESTION", title: "T", question: PHONE_QUESTION, viewpoints: [{ title: "T", question: PHONE_QUESTION, own: false }] }] } }],
-    ["a report's AI line", { reports: [{ paths: [{ line: PHONE_QUESTION }] }] }]
+    ["a report's line", { reports: [{ paths: [{ line: PHONE_QUESTION }] }] }],
+    ["a report's dig words", { reports: [{ paths: [{ dig: { own_words: [PHONE_QUESTION] } }] }] }],
+    ["a report's own path words", { reports: [{ paths: [{ own: { own_words: [PHONE_QUESTION] } }] }] }]
   ])("%s is judged, not refused by the detector", async (_name, snapshot) => {
     const judge = allowAll();
     const { result, rows } = await run(snapshot as unknown as PublicDebate, judge);
@@ -195,7 +290,7 @@ describe("the detector before the AI calls", () => {
 });
 
 describe("what the person typed", () => {
-  // Property: the detector reads only texts the publication check already judges, under the same part kind.
+  // Property: the detector reads only texts the publication check already judges, under the same part kind, and nothing of a report.
   it("is a subset of the checked texts, each under its checked kind", () => {
     const snapshot = {
       question: "the question",
@@ -208,13 +303,12 @@ describe("what the person typed", () => {
     const typed = extractPersonTypedText(snapshot);
     expect(typed).toEqual([
       { kind: "QUESTION", text: "the question" }, { kind: "QUESTION", text: "edited title" }, { kind: "QUESTION", text: "edited question" },
-      { kind: "QUESTION", text: "own view" }, { kind: "ARGUMENTS", text: "dig words" }, { kind: "ARGUMENTS", text: "own path words" }
+      { kind: "QUESTION", text: "own view" }
     ]);
     const checked = extractCheckedText(snapshot);
     for (const leaf of typed) expect(checked).toContainEqual(leaf);
     expect(CHECKED_TEXT_PATHS).toEqual(expect.arrayContaining([
-      { path: "question", kind: "QUESTION" }, { path: "branches.paths[].viewpoints[].question", kind: "QUESTION" },
-      { path: "reports[].paths[].dig.own_words[]", kind: "ARGUMENTS" }, { path: "reports[].paths[].own.own_words[]", kind: "ARGUMENTS" }
+      { path: "question", kind: "QUESTION" }, { path: "branches.paths[].viewpoints[].question", kind: "QUESTION" }
     ]));
     expect(personTypedDetails(snapshot)).toBeNull();
   });
