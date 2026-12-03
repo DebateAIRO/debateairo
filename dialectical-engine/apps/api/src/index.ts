@@ -5001,16 +5001,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const textGoesPublic = owner !== null && (newQuestion
       ? ask.free_public_notice === true && options.publicTree !== undefined && (await decidedOnce(owner.ownerRef)).settings.plan_tier === "free"
       : publicAdmission !== null);
-    const questionCheck = options.questionCheck;
-    const checked = (text: string) => textGoesPublic ? questionCheck.check(text, { textGoesPublic: true }) : questionCheck.check(text);
     // A public dig sent without paths still names the person's own views among its picks: they are read with its line when the line
     // does not already say them.
     const digViews = !textGoesPublic || newQuestion || start !== null ? []
       : (publicAdmission?.picks ?? []).map((pick) => pick.text.trim()).filter((text) => text !== "" && !ask.question_line.includes(text));
     const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
-    const outcome = start === null
-      ? await checked(digViews.length === 0 ? wholeLine : `${wholeLine}\n\n${digViews.join("\n")}`)
-      : startCheckText === null ? null : await checked(startCheckText);
+    const checkedText = start !== null ? startCheckText : digViews.length === 0 ? wholeLine : `${wholeLine}\n\n${digViews.join("\n")}`;
+    const outcome = checkedText === null ? null
+      : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
     const answer = outcome === null ? null : answerForOutcome(outcome, asker.edgeCountry);
     if (answer !== null) return refusedWith(answer);
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
