@@ -15,8 +15,8 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  signStartCombine, startBriefCandidateHash, startMembersHash, startRefQuestionOf, startRefVersionOf, verifyStartCheck, verifyStartCombine,
-  verifyStartList, verifyStartMenu, type StartCombineContext, type StartRefBinding, type StartRefCheck, type StartStepKey
+  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startRefQuestionOf, startRefVersionOf,
+  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type StartCombineContext, type StartRefBinding, type StartRefCheck, type StartStepKey
 } from "./start-step/signing.js";
 import type { StartStepBinding } from "./start-step/step.js";
 
@@ -139,7 +139,7 @@ const checkOf = (ownerScope: string, planKey: DebateShapePlanKey, reading: Readi
  * and the whole line is checked as today. `now` is not read: nothing expires (answer Q8).
  */
 export function verifyStartCheckAtAsk(input: Readonly<{ key: StartStepKey; binding: Omit<StartRefBinding, "questionLine">; ask: AskRequest;
-  now: Date }>): Readonly<{ lock: QuestionLanguageLock; questionEdited: boolean }> | null {
+  now: Date }>): Readonly<{ lock: QuestionLanguageLock; questionEdited: boolean; judgedAsPublicText: boolean }> | null {
   const { key, binding, ask } = input;
   const check = ask.start_check;
   if (check === undefined) return null;
@@ -156,7 +156,8 @@ export function verifyStartCheckAtAsk(input: Readonly<{ key: StartStepKey; bindi
       assertOfReading(key, signed.ref, reading);
       swapQuestion = swapQuestionOf(menu, swap.card_id);
     }
-    return Object.freeze({ lock, questionEdited: editedOf(ask.question_line, reading, swapQuestion) });
+    return Object.freeze({ lock, questionEdited: editedOf(ask.question_line, reading, swapQuestion),
+      judgedAsPublicText: startCheckJudgedAsPublicText(key, check.ref) });
   } catch (error) {
     if (error instanceof TypedDomainError && error.code.startsWith("START_PATHS_")) return null;
     throw error;
@@ -469,8 +470,11 @@ export function startStepOnInView(view: StartStepView): boolean {
   return startWidthsOfView(view, "free") !== null;
 }
 
-/** What `startHandOverOf` answers: the hand-over `submit` takes, and whether the line sent is not the one the AIs read at Next. */
-export type StartHandOverAtAsk = AskStartHandOver & Readonly<{ questionEdited: boolean }>;
+/**
+ * What `startHandOverOf` answers: the hand-over `submit` takes, whether the line sent is not the one the AIs read at Next, and whether
+ * Next's check judged that line as text that will be public (false without a check).
+ */
+export type StartHandOverAtAsk = AskStartHandOver & Readonly<{ questionEdited: boolean; checkJudgedAsPublicText: boolean }>;
 
 /**
  * The hand-over of an ask that carries start members (`start_check`, `start_paths`) or a dig's picks, else null (today's ask). In
@@ -507,7 +511,8 @@ export function startHandOverOf(input: Readonly<{ key: StartStepKey | undefined;
   // always false), so a check sent with a dig's picks must still say whether the dig's line is the line it vouches for; else a
   // check signed for one question would let any other line past Start's question check.
   return Object.freeze({ binding: Object.freeze({ planKey, settingsVersion }), verified, lock: checked?.lock ?? null,
-    questionEdited: (verified?.questionEdited ?? false) || (checked?.questionEdited ?? false) });
+    questionEdited: (verified?.questionEdited ?? false) || (checked?.questionEdited ?? false),
+    checkJudgedAsPublicText: checked?.judgedAsPublicText ?? false });
 }
 
 /**

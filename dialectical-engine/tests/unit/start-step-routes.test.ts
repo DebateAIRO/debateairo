@@ -170,7 +170,7 @@ describe("POST /v1/asks/paths/lists", () => {
       expect(framesOf(response.body).at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
       expect(seen.lists).toHaveLength(1);
       expect(seen.lists[0]).toMatchObject({ question_line: Q, reading_level: "plain", ownerRef: OWNER, ownerScope: SCOPE, funding: null,
-        planKey: "premium", settingsVersion: ACTIVE, country: "RO" });
+        planKey: "premium", settingsVersion: ACTIVE, country: "RO", textGoesPublic: false });
       expect(seen.signals[0]!.aborted).toBe(true);
     } finally {
       await api.close();

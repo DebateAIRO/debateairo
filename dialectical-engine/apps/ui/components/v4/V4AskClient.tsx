@@ -54,6 +54,7 @@ import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
 } from "@/lib/v4/questionBox";
 import { assumedAnswersOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
+import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { reloadPage, useSiteVersion } from "@/lib/v4/siteVersion";
 import { handOffStart } from "@/lib/v4/startHandOff";
@@ -392,6 +393,11 @@ function nextFrame(run: () => void): void {
   else setTimeout(run, 16);
 }
 
+/** Focus a field once a closing screen has handed focus back (two frames: the screen's own hand-back comes first). */
+function focusAfterScreen(field: Readonly<{ current: HTMLElement | null }>): void {
+  nextFrame(() => nextFrame(() => field.current?.focus()));
+}
+
 /**
  * Task 76b (choose-f19, "the fold"): `target` starts where `from` was (one transform from the top left, no transition), then
  * on the next frame goes to its place under the fold's own token (`.v4FoldMoving`). False when nothing moved (no size to
@@ -612,7 +618,10 @@ function V4AskForm({
     showDeclinedLine: false,
     // Once the API has said there is no session, a room read could only be refused. While the session is still checked,
     // or when its read merely failed (the person may be signed in), the room is read as always.
-    roomReads: !(session === "OUT" && sessionRefused)
+    roomReads: !(session === "OUT" && sessionRefused),
+    // A wording the check offered at Start instead of a question that would be public: it replaces the person's own words where they
+    // typed them (step 2's box, keeping the answers' sentences under them; or step 1's question), and the cursor goes there.
+    onAlternative: (text) => { putAlternative(text); }
   });
   // Task 76e (owner answer Q8): the site updated while the page is open (the room read again every 5 minutes, on focus and on
   // becoming visible, Task 70b's refreshRoom); its latest room is the start step's, so the new widths reach the card.
@@ -685,6 +694,19 @@ function V4AskForm({
     if (boxFlashTimer.current !== null) clearTimeout(boxFlashTimer.current);
   }, []);
   const boxField = useRef<HTMLTextAreaElement>(null);
+  /**
+   * A wording the question check offered instead of a refused question that would be public: on step 2 it replaces the person's own
+   * words in the box (the answers' sentences under them stay), on step 1 the question; the cursor goes there. Nothing is sent.
+   */
+  function putAlternative(text: string): void {
+    if (step === "read") {
+      setBox((current) => boxOwnWords(current, text));
+      focusAfterScreen(boxField);
+      return;
+    }
+    setQuestion(text);
+    focusAfterScreen(questionField);
+  }
   const stepTwo = useRef<HTMLDivElement>(null);
   // Design Document v2 (16b): the person chose their own words ("Use my words instead") over the sentence that says the question
   // back, until "Show how we read it" or a new reading; and that press puts the cursor in the box once it is drawn.
@@ -1580,7 +1602,12 @@ function V4AskForm({
 
   // Task 76 (ask-f7): the check's refusal from the lists stream opens the check's own screen once, with "Edit my question";
   // closing it (or the help numbers it may lead to) returns to step 1 with the words untouched.
-  const refusalAtNext = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, backLabel: t(catalog, "v4.ask.editMyQuestion") });
+  const refusalAtNext = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, backLabel: t(catalog, "v4.ask.editMyQuestion"),
+    // The check at Next refused details that could identify a person in a Free question (which goes public): the screen says so in its
+    // own lines, with the wording the check offered instead, which goes into step 1's question (the screen's close leads back there).
+    linesFor: personalDetailsLinesFor(catalog),
+    alternativeFor: (refusal, dig) => !isPersonalDetailsRefusal(refusal) ? null
+      : { ...personalDetailsAlternativeWords(catalog, dig), use: (text) => { setQuestion(text); focusAfterScreen(questionField); } } });
   const streamRefusal = step === "read" && start.phase === "REFUSED" ? start.refusal : null;
   const refusalShown = useRef<unknown>(null);
   const refusalFromStream = useRef(false);

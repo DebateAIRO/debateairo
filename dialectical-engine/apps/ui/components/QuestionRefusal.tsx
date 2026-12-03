@@ -20,7 +20,13 @@ export function questionRefusalOf(failure: unknown): RefusalScreen | null {
   return failure.serverCode === "QUESTION_CHECK_UNAVAILABLE" ? "UNAVAILABLE" : null;
 }
 
-export function useQuestionRefusal({ catalog, locale, countryHint = null, backLabel, returnFocusRef }: Readonly<{
+/**
+ * What the screen does with a wording the check offered instead of the refused text: the line said before it, the AI mark's words,
+ * the button's words, and what the button does (puts the wording where the person typed; the screen then closes).
+ */
+export type RefusalAlternative = Readonly<{ intro: string; mark: string; button: string; use: (text: string) => void }>;
+
+export function useQuestionRefusal({ catalog, locale, countryHint = null, backLabel, returnFocusRef, linesFor, alternativeFor }: Readonly<{
   catalog: MessageCatalog;
   locale: string;
   countryHint?: string | null;
@@ -35,23 +41,37 @@ export function useQuestionRefusal({ catalog, locale, countryHint = null, backLa
    * question field, as for `useCrisisSupport` (keyboard audit 2026-11-12).
    */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
-}>): Readonly<{ offer(failure: unknown, about?: React.ReactNode): boolean; dialog: React.ReactNode }> {
+  /**
+   * A refusal's own lines, said first (what was found, then what to do), for a subject whose reason is not the Terms rule alone
+   * (details that could identify a person in a text that will be public); `dig`: the screen is about a dig. Null or absent: the
+   * screen is as before.
+   */
+  linesFor?: (refusal: QuestionNotStarted, dig: boolean) => readonly string[] | null;
+  /** What to do with a wording the check offered (the refusal's `alternative`); null or absent: the wording is not shown. */
+  alternativeFor?: (refusal: QuestionNotStarted, dig: boolean) => RefusalAlternative | null;
+}>): Readonly<{ offer(failure: unknown, about?: React.ReactNode, dig?: boolean): boolean; dialog: React.ReactNode }> {
   const [screen, setScreen] = React.useState<RefusalScreen | null>(null);
   const [about, setAbout] = React.useState<React.ReactNode>(null);
+  const [forDig, setForDig] = React.useState(false);
   const [helpOpen, setHelpOpen] = React.useState(false);
   // V4 screen review (dig-f9, 3 Nov): `about` names what the screen is about when it opens a while after the press that
-  // led to it (a V4 dig is sent only once its Undo window is over). Absent: the screen is as before.
-  const offer = (failure: unknown, aboutLine?: React.ReactNode): boolean => {
+  // led to it (a V4 dig is sent only once its Undo window is over). Absent: the screen is as before. `dig`: it is a dig's.
+  const offer = (failure: unknown, aboutLine?: React.ReactNode, dig = false): boolean => {
     const refusal = questionRefusalOf(failure);
     if (refusal === null) return false;
     setHelpOpen(false);
     setAbout(aboutLine ?? null);
+    setForDig(dig);
     setScreen(refusal);
     return true;
   };
+  const refusal = screen === null || screen === "UNAVAILABLE" ? null : screen;
+  const alternative = refusal?.alternative === undefined ? null : alternativeFor?.(refusal, forDig) ?? null;
   const dialog = helpOpen ? <CrisisSupportDialog catalog={catalog} locale={locale} countryHint={countryHint} onBack={() => setHelpOpen(false)} returnFocusRef={returnFocusRef} />
     : screen !== null ? <QuestionRefusalDialog
       catalog={catalog} locale={locale} countryHint={countryHint} screen={screen} about={about} backLabel={backLabel}
+      lines={refusal === null ? null : linesFor?.(refusal, forDig) ?? null}
+      alternative={alternative === null || refusal?.alternative === undefined ? null : { ...alternative, text: refusal.alternative }}
       onBack={() => setScreen(null)} onHelpNumbers={() => { setScreen(null); setHelpOpen(true); }} returnFocusRef={returnFocusRef}
     /> : null;
   return { offer, dialog };
@@ -65,7 +85,8 @@ function browserLanguages(): readonly string[] {
   return navigator.languages?.length ? navigator.languages : [navigator.language].filter(Boolean);
 }
 
-function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = null, backLabel, onBack, onHelpNumbers, returnFocusRef }: Readonly<{
+function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = null, backLabel, onBack, onHelpNumbers, returnFocusRef, lines = null,
+  alternative = null }: Readonly<{
   catalog: MessageCatalog;
   locale: string;
   countryHint: string | null;
@@ -78,6 +99,10 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
   onHelpNumbers: () => void;
   /** Where focus goes on close when the opener can no longer hold it (see the hook above). */
   returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
+  /** The refusal's own lines, said first: what was found (a fact we tell), then what the person can do. Null: none. */
+  lines?: readonly string[] | null;
+  /** A wording the check offered instead, with what the screen does with it. Null: none is shown. */
+  alternative?: (RefusalAlternative & Readonly<{ text: string }>) | null;
 }>): React.ReactElement {
   const dialogRef = React.useRef<HTMLElement | null>(null);
   const titleRef = React.useRef<HTMLElement | null>(null);
@@ -109,12 +134,25 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
       </div>
       <p className="t2" data-part="not-started">{t(catalog, "home.questionRefusal.notStarted")}</p>
       <ul className="facts">
+        {(lines ?? []).map((line, at, all) => <React.Fragment key={at}>{fact(at === all.length - 1 && all.length > 1 ? "what-to-do" : "found",
+          at === all.length - 1 && all.length > 1 ? "user" : "eye", line, at === all.length - 1 && all.length > 1 ? "ask" : "tell")}</React.Fragment>)}
         {unavailable ? fact("try-again", "clock", t(catalog, "home.questionRefusal.unavailable"))
           : fact("automatic", "gear", t(catalog, "home.questionRefusal.automatic"))}
         {refusal !== null ? fact("rule", "doc", t(catalog, "home.questionRefusal.rule")) : null}
         {refusal !== null ? fact("complain", "mail",
           <>{beforeAddress}<a className="link" href={`mailto:${COMPLAINT_ADDRESS}`}>{COMPLAINT_ADDRESS}</a>{afterAddress}</>, "ask") : null}
       </ul>
+      {alternative !== null ? (
+        // The wording an AI judge wrote from the person's own text: marked as AI-written (the badge, its words and the page's mark),
+        // shown in the direction it is written in; nothing starts until the person presses Start themselves.
+        <div className="stack g8" data-part="alternative">
+          <p className="t2">{alternative.intro}</p>
+          <p className="ainote">
+            <span className="aiBadge" role="img" aria-label={alternative.mark}>AI</span>
+            <span className="b" dir="auto" data-ai-generated="true" data-part="alternative-text">{alternative.text}</span>
+          </p>
+        </div>
+      ) : null}
       {refusal?.emergencyNumber === true ? <HarmHelpLine catalog={catalog} locale={locale} country={country} /> : null}
       {(unavailable || refusal?.screen === "SENSITIVE") ? (
         <HelpFind icon="phone">
@@ -125,7 +163,12 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
         </HelpFind>
       ) : null}
       <div className="gt-acts">
-        <button className="btn" type="button" data-part="back" onClick={onBack}>
+        {alternative !== null ? (
+          <button className="btn" type="button" data-part="use-alternative" onClick={() => { onBack(); alternative.use(alternative.text); }}>
+            {alternative.button}
+          </button>
+        ) : null}
+        <button className={alternative !== null ? "btn out" : "btn"} type="button" data-part="back" onClick={onBack}>
           {backLabel ?? t(catalog, "home.questionRefusal.back")}
         </button>
       </div>

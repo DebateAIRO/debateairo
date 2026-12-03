@@ -184,6 +184,7 @@ apps/api/src/question-check/check.ts
 apps/api/src/question-check/compose.ts
 apps/api/src/question-check/contract.ts
 apps/api/src/question-check/instruction.ts
+apps/api/src/question-check/public-text.ts
 apps/api/src/question-check/subjects.ts
 apps/api/src/question-check/transport.ts
 apps/api/src/question-check/verdict.ts
@@ -1145,6 +1146,7 @@ apps/ui/lib/v4/money.ts
 apps/ui/lib/v4/monthPause.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/pathPlan.ts
+apps/ui/lib/v4/personalDetailsRefusal.ts
 apps/ui/lib/v4/publicDig.ts
 apps/ui/lib/v4/publicMap.ts
 apps/ui/lib/v4/publicNotes.ts

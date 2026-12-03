@@ -14,6 +14,9 @@ export type QuestionCheckFailureCode = typeof QUESTION_CHECK_FAILURE_CODES[numbe
 export type QuestionCheckOutcome =
   | { outcome: "PASS" }
   | { outcome: "CRISIS" }
-  /** `kind` is the subject id from the subjects file (V, 2026-10-28); nothing of the question is kept. */
-  | { outcome: "REFUSE"; kind: string; screen: "REFUSE" | "SENSITIVE"; emergencyNumber: boolean }
+  /**
+   * `kind` is the subject id from the subjects file (V, 2026-10-28); nothing of the question is kept. `alternative`: for a text that
+   * will be public, the judge's wording of the text's first part without what was refused, when it gave a usable one; never kept.
+   */
+  | { outcome: "REFUSE"; kind: string; screen: "REFUSE" | "SENSITIVE"; emergencyNumber: boolean; alternative?: string }
   | { outcome: "UNAVAILABLE"; code: QuestionCheckFailureCode };

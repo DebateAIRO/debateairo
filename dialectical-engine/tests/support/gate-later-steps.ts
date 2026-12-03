@@ -49,6 +49,7 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   "ask.clarify.v1": "ASK_CLARIFY",
   "question.start-check.v2": "QUESTION_CHECK",
+  "question.start-check.v2.public-text": "QUESTION_CHECK",
   "web.plan.v1": "WEB_PLAN", "web.plan.v2": "WEB_PLAN",
   "web.plan-dig.v1": "WEB_DIG_PLAN", "web.plan-dig.v2": "WEB_DIG_PLAN", "web.plan-dig.v3": "WEB_DIG_PLAN", "web.plan-dig.v4": "WEB_DIG_PLAN",
   "web.read-all.v1": "WEB_READ_ALL", "web.read-all.v2": "WEB_READ_ALL", "web.read-all.v3": "WEB_READ_ALL",
