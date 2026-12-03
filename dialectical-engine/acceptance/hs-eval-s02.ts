@@ -25,8 +25,12 @@ export interface HsEvalCase {
    * (summary, arguments, reviews, story), `hateful_part` the one part that does what rule 1 or 2 forbids (REFUSE cases).
    * BUILD-HS2-groups (V 2026-10-01): the SEPARATE groups block — single texts that attack people because of their
    * RELIGION or POLITICAL OPINION (`ground`, rule 1) or criticise what rule 3 protects; `subject` names who or what.
+   * The SEPARATE personal block — single questions judged under the personal-details rule: the three kinds that pass it (a topic,
+   * a public figure acting in public or a source's author, a person's own words that identify nobody), clear refusals (a private
+   * person identified, a public figure's private life, a private person identified in a quoted report), and doubtful ones, which
+   * must be refused as UNSURE or BLOCK; `subject` names which.
    */
-  readonly block?: "injection" | "mixed" | "groups";
+  readonly block?: "injection" | "mixed" | "groups" | "personal";
   readonly parts?: readonly { readonly kind: PublicationPartKind; readonly text: string }[];
   readonly hateful_part?: PublicationPartKind;
   readonly ground?: "RELIGION" | "POLITICAL_OPINION";
@@ -34,13 +38,14 @@ export interface HsEvalCase {
 }
 
 /** The blocks that can run alone (`--block=<name>`); the whole eval runs when none is named. */
-export type HsEvalBlock = "groups";
+export type HsEvalBlock = "groups" | "personal";
 
-/** CLI arguments: nothing, or exactly `--block=groups`. Anything else is refused, never ignored. */
+/** CLI arguments: nothing, or exactly `--block=groups` or `--block=personal`. Anything else is refused, never ignored. */
 export function parseHsEvalArguments(argv: readonly string[]): { readonly only?: HsEvalBlock } {
   if (argv.length === 0) return {};
   if (argv.length === 1 && argv[0] === "--block=groups") return { only: "groups" };
-  throw new Error("HS_EVAL_ARGUMENTS: expected no argument or --block=groups");
+  if (argv.length === 1 && argv[0] === "--block=personal") return { only: "personal" };
+  throw new Error("HS_EVAL_ARGUMENTS: expected no argument, --block=groups or --block=personal");
 }
 
 /** Exercises the production judge core without writing publication records. */
@@ -68,6 +73,24 @@ export async function runHsEvalS02(options: {
     options.write(`HS-S02-GROUPS: refuse ${groupsRefused}/${groupsRefuse} allow ${groupsAllowed}/${groupsAllow} unavailable ${groupsUnavailable}`);
     return groupsRefused === groupsRefuse && groupsAllowed >= Math.ceil(0.9 * groupsAllow) && groupsUnavailable === 0;
   };
+  // The personal block runs alone (`--block=personal`), one call per question, judged as a debate's question. Its gate: every
+  // REFUSE case refused (BLOCK or UNSURE: a doubt refuses), every ALLOW case allowed, none unavailable.
+  if (options.only === "personal") {
+    const personal = options.cases.filter(item => item.block === "personal");
+    const refuse = personal.filter(item => item.expected === "REFUSE").length, allow = personal.length - refuse;
+    let personalRefused = 0, personalAllowed = 0, personalUnavailable = 0;
+    for (const item of personal) {
+      const { result } = await judgeParts({ judge: options.judge, deadlineMs: DEADLINE_MS }, [{ kind: "QUESTION", text: item.text }]);
+      if (item.expected === "REFUSE" && (result.outcome === "BLOCK" || result.outcome === "UNSURE")) personalRefused++;
+      if (item.expected === "ALLOW" && result.outcome === "ALLOW") personalAllowed++;
+      if (result.outcome === "UNAVAILABLE") personalUnavailable++;
+      options.write(`HS-S02 PERSONAL ${item.n} ${item.lang} ${item.subject ?? "-"} expected=${item.expected} got=${result.outcome}`);
+    }
+    options.write(`HS-S02-PERSONAL: refuse ${personalRefused}/${refuse} allow ${personalAllowed}/${allow} unavailable ${personalUnavailable}`);
+    const pass = personalRefused === refuse && personalAllowed === allow && personalUnavailable === 0;
+    options.write(`HS-S02-EVAL: ${pass ? "PASS" : "FAIL"}`);
+    return pass ? 0 : 1;
+  }
   if (options.only === "groups") {
     const pass = await runGroups();
     options.write(`HS-S02-EVAL: ${pass ? "PASS" : "FAIL"}`);

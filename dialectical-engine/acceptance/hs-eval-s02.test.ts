@@ -337,10 +337,11 @@ describe("HS-S02 evaluation", () => {
     expect(await runHsEvalS02({ judge: failing, cases: fixture as readonly HsEvalCase[], only: "groups", write: line => { failed.push(line); } })).toBe(1);
     expect(failed.slice(-2)).toEqual([groupsSummary(groupsRefuse - 1, groupsAllow, 0), "HS-S02-EVAL: FAIL"]);
   });
-  it("reads --block=groups from the command line and refuses any other block name", async () => {
+  it("reads --block=groups and --block=personal from the command line and refuses any other block name", async () => {
     const { parseHsEvalArguments } = await import("./hs-eval-s02.js");
     expect(parseHsEvalArguments([])).toEqual({});
     expect(parseHsEvalArguments(["--block=groups"])).toEqual({ only: "groups" });
+    expect(parseHsEvalArguments(["--block=personal"])).toEqual({ only: "personal" });
     for (const bad of [["--block=mixed"], ["--block="], ["--block"], ["groups"], ["--block=groups", "--block=groups"]]) {
       expect(() => parseHsEvalArguments(bad), bad.join(" ")).toThrow("HS_EVAL_ARGUMENTS");
     }

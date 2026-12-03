@@ -272,6 +272,16 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
       record: { outcome: "UNSURE", failure_cause: null, rules: [], part_kinds: ["QUESTION"], ground: "TERMS" }
     },
     {
+      // The personal-details rule: the judge finds personal details of a private person in the question.
+      outcome: "BLOCK under the personal-details rule",
+      step: { question: JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }) },
+      result: {
+        state: "REFUSED",
+        statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }
+      },
+      record: { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }
+    },
+    {
       outcome: "UNAVAILABLE",
       step: { question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") },
       result: { state: "CHECK_UNAVAILABLE" },
@@ -281,7 +291,7 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
 
   for (const refusal of refusals) {
     it(`${refusal.outcome}: the debate stays private and unchanged, one content-free record, the canary nowhere`, async () => {
-      const run = await attempt(refusal.outcome.toLowerCase(), refusal.step);
+      const run = await attempt(refusal.outcome.toLowerCase().replace(/ /gu, "-"), refusal.step);
       expect(run.result).toEqual(refusal.result);
       // One call per part kind the debate carries, the question's first.
       expect(run.judge.calls[0]).toEqual(["question"]);

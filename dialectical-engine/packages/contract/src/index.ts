@@ -1480,20 +1480,39 @@ export const consumerSecurityContractSchemas=Object.freeze({NewPasskeysResponseS
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
 export type PublicationPartKind = z.infer<typeof PublicationPartKindSchema>;
-export const PublicationRefusalGroundSchema = z.enum(["TERMS", "TERMS_AND_POSSIBLY_ILLEGAL"]);
+/**
+ * PERSONAL_DATA: the ground of a refusal (or a doubt) under the publication check's personal-details rule alone. When that rule is
+ * one of several, the content rule's ground is told, and `personal_details` still says where personal details were found.
+ */
+export const PublicationRefusalGroundSchema = z.enum(["TERMS", "TERMS_AND_POSSIBLY_ILLEGAL", "PERSONAL_DATA"]);
+const inOrder = <T>(order: readonly T[], values: readonly T[]): boolean =>
+  values.every((value, index) => index === 0 || order.indexOf(values[index - 1]!) < order.indexOf(value));
+/**
+ * Where the personal-details rule refused or doubted the text: the parts, in publication order, each once. Never what was found:
+ * the judge names the rule and the parts, nothing else.
+ */
+export const PublicationPersonalDetailsSchema = z.object({
+  parts: z.array(PublicationPartKindSchema).min(1)
+}).strict().superRefine((found, context) => {
+  if (!inOrder(PUBLICATION_PART_KINDS, found.parts)) context.addIssue({ code: "custom", path: ["parts"], message: "Parts must be unique and in publication order" });
+});
 export const PublicationRefusalStatementSchema = z.object({
   outcome: z.enum(["BLOCK", "UNSURE"]),
   parts: z.array(PublicationPartKindSchema).min(1),
   ground: PublicationRefusalGroundSchema,
+  /** Present whenever the personal-details rule refused or doubted any part, beside whatever ground applies. */
+  personal_details: PublicationPersonalDetailsSchema.optional(),
   automated: z.literal(true),
   visibility: z.literal("PRIVATE")
 }).strict().superRefine((statement, context) => {
-  if (!statement.parts.every((part, index, parts) => index === 0
-    || PUBLICATION_PART_KINDS.indexOf(parts[index - 1]!) < PUBLICATION_PART_KINDS.indexOf(part))) {
+  if (!inOrder(PUBLICATION_PART_KINDS, statement.parts)) {
     context.addIssue({ code: "custom", path: ["parts"], message: "Parts must be unique and in publication order" });
   }
-  if (statement.outcome === "UNSURE" && statement.ground !== "TERMS") {
-    context.addIssue({ code: "custom", path: ["ground"], message: "An uncertain refusal must use the Terms ground" });
+  if (statement.outcome === "UNSURE" && statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL") {
+    context.addIssue({ code: "custom", path: ["ground"], message: "An uncertain refusal cannot claim possible illegality" });
+  }
+  if (statement.ground === "PERSONAL_DATA" && statement.personal_details === undefined) {
+    context.addIssue({ code: "custom", path: ["personal_details"], message: "A refusal on the personal-data ground says where the personal details were" });
   }
 });
 export type PublicationRefusalStatement = z.infer<typeof PublicationRefusalStatementSchema>;

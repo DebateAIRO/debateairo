@@ -4,7 +4,7 @@ import type { PromptPacket } from "../../../../packages/providers/src/index.js";
 import { buildFramedPrompt } from "../../../../packages/providers/src/prompt-frame.js";
 import { extractCheckedText, packJudgeCalls, type CheckedText } from "./material.js";
 import { publicationCheckContract, PUBLICATION_CHECK_POLICY_VERSION } from "./policy.js";
-import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, type JudgeCallResult } from "./verdict.js";
+import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, PERSONAL_DETAILS_RULE, type JudgeCallResult, type PublicationCheckRule } from "./verdict.js";
 
 export type JudgeFailureCause = "JUDGE_NOT_CONFIGURED" | "JUDGE_DOOR_REFUSED" | "JUDGE_TRANSPORT_FAILED"
   | "JUDGE_HTTP_STATUS" | "JUDGE_DEADLINE" | "JUDGE_ANSWER_NOT_JSON" | "JUDGE_ANSWER_SCHEMA" | "JUDGE_ANSWER_UNKNOWN_PART";
@@ -25,7 +25,7 @@ export interface PublicationCheckRecord {
   readonly attempted_at: Date;
   readonly outcome: PublicationCheckResult["outcome"];
   readonly failure_cause: JudgeFailureCause | null;
-  readonly rules: readonly (1 | 2)[];
+  readonly rules: readonly PublicationCheckRule[];
   readonly part_kinds: readonly PublicationPartKind[];
   readonly ground: PublicationRefusalGround | null;
   readonly judge_provider_ref: string | null;
@@ -78,7 +78,7 @@ export type JudgedParts = {
   result: PublicationCheckResult;
   /** What the judge reported across this check's calls; empty when it reported nothing. */
   usage?: Readonly<{ input_tokens?: number; output_tokens?: number; cost_usd?: number }>;
-  rules: readonly (1 | 2)[];
+  rules: readonly PublicationCheckRule[];
   partKinds: readonly PublicationPartKind[];
   ground: PublicationRefusalGround | null;
   judgeCallCount: number;
@@ -105,7 +105,6 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const concurrency = options.maxConcurrentCalls ?? PUBLICATION_CHECK_MAX_CALLS_IN_FLIGHT;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError("Invalid judge concurrency");
   const results: JudgeCallResult[] = new Array(calls.length);
-  const sentFieldNames = new Set<string>();
   let next = 0, judgeCallCount = 0;
   const usage: { input_tokens?: number; output_tokens?: number; cost_usd?: number } = {};
   const add = (key: keyof typeof usage, value: number | undefined) => { if (value !== undefined) usage[key] = (usage[key] ?? 0) + value; };
@@ -117,7 +116,6 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
         const { packet, fence } = buildFramedPrompt({ contract: publicationCheckContract(), material: call.fields });
         const expectedCall = judgeCallValue(fence);
         judgeCallCount++;
-        for (const field of call.fields) sentFieldNames.add(field.name);
         const response = await withinDeadline(judge!, packet, signal);
         add("input_tokens", response.usage?.input_tokens);
         add("output_tokens", response.usage?.output_tokens);
@@ -135,13 +133,33 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const combined = combineJudgeCalls(results);
   if (combined.outcome === "ALLOW") return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
   if (combined.outcome === "UNAVAILABLE") return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
-  const names = combined.outcome === "UNSURE" && combined.parts.length === 0
-    ? [...sentFieldNames] : combined.parts;
-  const partKinds = PUBLICATION_PART_KINDS.filter(kind => names.includes(kind.toLowerCase()));
-  const ground = combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
+  // Every part any call refused or doubted is told, each with what it was refused or doubted for. A call that named no part
+  // stands for its own fields (one part kind per call), never for the parts the other calls carried. The personal-details rule's
+  // parts are told as personal details; every other refused or doubted part (under rule 1 or 2, or a doubt that named no rule)
+  // keeps the content rule's ground.
+  const contentNames = new Set<string>(), personalNames = new Set<string>();
+  const rules = new Set<PublicationCheckRule>();
+  results.forEach((result, index) => {
+    if (!result?.ok || result.answer.verdict === "ALLOW") return;
+    const names = result.answer.parts.length > 0 ? result.answer.parts : calls[index]!.fields.map(field => field.name);
+    const personal = result.answer.rules.includes(PERSONAL_DETAILS_RULE);
+    const content = result.answer.rules.length === 0 || result.answer.rules.some(rule => rule !== PERSONAL_DETAILS_RULE);
+    for (const name of names) {
+      if (personal) personalNames.add(name);
+      if (content) contentNames.add(name);
+    }
+    for (const rule of result.answer.rules) rules.add(rule);
+  });
+  const partsOf = (names: ReadonlySet<string>) => PUBLICATION_PART_KINDS.filter(kind => names.has(kind.toLowerCase()));
+  const personalParts = partsOf(personalNames), contentParts = partsOf(contentNames);
+  const partKinds = PUBLICATION_PART_KINDS.filter(kind => personalParts.includes(kind) || contentParts.includes(kind));
+  const ground: PublicationRefusalGround = contentParts.length === 0 ? "PERSONAL_DATA"
+    : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
   return {
-    result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground, automated: true, visibility: "PRIVATE" } },
-    rules: combined.outcome === "BLOCK" ? combined.rules : [], partKinds, ground, judgeCallCount, usage
+    result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
+      ...(personalParts.length > 0 ? { personal_details: { parts: personalParts } } : {}),
+      automated: true, visibility: "PRIVATE" } },
+    rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage
   };
 }
 

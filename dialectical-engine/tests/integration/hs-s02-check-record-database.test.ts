@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { migrate, RunRepository, type PublicationCheckRecordRow } from "../../packages/db/src/index.js";
+import { migrate, PostgresPublicationCheckRecordRepository, RunRepository, type PublicationCheckRecordRow } from "../../packages/db/src/index.js";
+import type { PublicDebate } from "../../packages/contract/src/index.js";
+import { createPublicationContentCheck, PublicationJudgeFailure, type PublicationCheckRecord } from "../../apps/api/src/publication-check/check.js";
+import { createPartJudgeStub, type JudgeStubStep } from "../support/hs-s02-judge-stub.js";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -120,7 +123,21 @@ describe("publication check record table", () => {
     ["ALLOW with failure cause", { failure_cause: "JUDGE_HTTP_STATUS" }, "cause"],
     ["UNAVAILABLE without cause", { outcome: "UNAVAILABLE" }, "cause"],
     ["free-text cause", { outcome: "UNAVAILABLE", failure_cause: "arbitrary text" }, "cause"],
-    ["unknown rule", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "TERMS" }, "rules"],
+    ["unknown rule", { outcome: "BLOCK", rules: [4], part_kinds: ["QUESTION"], ground: "TERMS" }, "rules"],
+    // Rule 3 is the code of the publication check's personal-details rule. Its ground, PERSONAL_DATA, is only that of a BLOCK or an
+    // UNSURE whose rules are that rule alone (a Terms ground with rules {3} is a doubt that named no rule beside it, and is taken).
+    ["ALLOW with rule 3", { rules: [3] }, "rules"],
+    ["the personal-data ground beside rule 1", { outcome: "BLOCK", rules: [1, 3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, "ground"],
+    ["UNSURE on the personal-data ground naming no rule", { outcome: "UNSURE", part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, "ground"],
+    ["duplicate rule 3", { outcome: "BLOCK", rules: [3, 3], part_kinds: ["QUESTION"], ground: "TERMS" }, "distinct"],
+    // Every refusal names its judge and counts at least one call, on every ground: nothing refuses without the judge.
+    ["a Terms BLOCK naming no judge", { outcome: "BLOCK", rules: [1], part_kinds: ["QUESTION"], ground: "TERMS", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
+    ["a personal-data BLOCK naming no judge", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
+    ["a personal-data BLOCK naming no model", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_model_id: null, judge_call_count: 1 }, "model"],
+    ["a personal-data BLOCK with no call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_call_count: 0 }, "count_outcome"],
+    ["a personal-data BLOCK with no judge and no call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }, "count_outcome"],
+    ["a personal-data UNSURE with no judge and no call", { outcome: "UNSURE", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }, "count_outcome"],
+    ["a Terms-and-illegal BLOCK with no judge and no call", { outcome: "BLOCK", rules: [1], part_kinds: ["QUESTION"], ground: "TERMS_AND_POSSIBLY_ILLEGAL", judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }, "count_outcome"],
     ["ALLOW with rules", { rules: [1] }, "rules"],
     ["unknown part", { outcome: "BLOCK", part_kinds: ["arbitrary text"], ground: "TERMS" }, "parts"],
     ["BLOCK without parts", { outcome: "BLOCK", ground: "TERMS" }, "parts"],
@@ -199,7 +216,20 @@ describe("publication check record repository", () => {
       ground: "TERMS", judge_provider_ref: "fixture:provider-unsure",
       judge_model_id: "model-unsure", judge_call_count: 3 },
     { outcome: "UNAVAILABLE", failure_cause: "JUDGE_NOT_CONFIGURED", rules: [], part_kinds: [],
-      ground: null, judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }
+      ground: null, judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 },
+    // The judge's BLOCK under the personal-details rule alone (code 3), and an UNSURE about personal details alone; a doubt that named
+    // no rule beside it keeps the Terms ground.
+    { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA",
+      judge_provider_ref: "fixture:provider-personal", judge_model_id: "model-personal", judge_call_count: 2 },
+    { outcome: "UNSURE", failure_cause: null, rules: [3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
+      judge_provider_ref: "fixture:provider-doubts", judge_model_id: "model-doubts", judge_call_count: 2 },
+    { outcome: "UNSURE", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA",
+      judge_provider_ref: "fixture:provider-doubt", judge_model_id: "model-doubt", judge_call_count: 1 },
+    { outcome: "UNSURE", failure_cause: null, rules: [1], part_kinds: ["ARGUMENTS"], ground: "TERMS",
+      judge_provider_ref: "fixture:provider-doubt-1", judge_model_id: "model-doubt-1", judge_call_count: 1 },
+    // Rule 3 beside rule 1 keeps the content rule's ground.
+    { outcome: "BLOCK", failure_cause: null, rules: [1, 3], part_kinds: ["QUESTION"], ground: "TERMS",
+      judge_provider_ref: "fixture:provider-mixed", judge_model_id: "model-mixed", judge_call_count: 1 }
   ] satisfies Omit<PublicationCheckRecordRow, "run_id" | "attempted_at" | "policy_version">[];
 
   // FIX-HS2-p1 sd-N1: the identifiers the product composes today are accepted by the 0082 grammar.
@@ -210,7 +240,7 @@ describe("publication check record repository", () => {
       });
     });
 
-  it.each(records)("persists $outcome exactly once as debateai_runtime", async (record) => {
+  it.each(records)("persists $outcome ($ground, rules $rules) exactly once as debateai_runtime", async (record) => {
     const { PostgresPublicationCheckRecordRepository } = await import("../../packages/db/src/index.js");
     const row = {
       run_id: runId, attempted_at: new Date("2027-01-02T03:04:05.678Z"),
@@ -221,8 +251,47 @@ describe("publication check record repository", () => {
     });
     const persisted = await database.pool.query(`
       SELECT * FROM serve.publication_check_record
-      WHERE run_id=$1 AND attempted_at=$2 AND outcome=$3
-    `, [runId, row.attempted_at, row.outcome]);
+      WHERE run_id=$1 AND attempted_at=$2 AND outcome=$3 AND rules=$4::smallint[] AND ground IS NOT DISTINCT FROM $5 AND judge_call_count=$6
+    `, [runId, row.attempted_at, row.outcome, row.rules, row.ground, row.judge_call_count]);
     expect(persisted.rows).toEqual([row]);
   });
+});
+
+describe("every record the check writes is one the table takes", () => {
+  // Property: whatever two calls answer (the question's and the arguments'), the record the real check composes passes every CHECK
+  // of 0081, 0082 and 0205: each answer below for the question, against each for the arguments, through the real recorder.
+  const answer = (verdict: string, rules: readonly (number | string)[], part: string | null, possiblyIllegal = false): JudgeStubStep =>
+    JSON.stringify({ verdict, rules, parts: part === null ? [] : [part], possibly_illegal: possiblyIllegal });
+  const answers = (part: string): readonly (readonly [string, JudgeStubStep])[] => [
+    ["ALLOW", answer("ALLOW", [], null)],
+    ["BLOCK 1", answer("BLOCK", [1], part)],
+    ["BLOCK 1 illegal", answer("BLOCK", [1], part, true)],
+    ["BLOCK 2", answer("BLOCK", [2], part)],
+    ["BLOCK P", answer("BLOCK", ["PERSONAL"], part)],
+    ["BLOCK P illegal", answer("BLOCK", ["PERSONAL"], part, true)],
+    ["BLOCK 1 P", answer("BLOCK", [1, "PERSONAL"], part, true)],
+    ["UNSURE", answer("UNSURE", [], part)],
+    ["UNSURE no part", answer("UNSURE", [], null)],
+    ["UNSURE 1", answer("UNSURE", [1], part)],
+    ["UNSURE P", answer("UNSURE", ["PERSONAL"], part)],
+    ["UNSURE P no part", answer("UNSURE", ["PERSONAL"], null)],
+    ["UNSURE 1 P", answer("UNSURE", [1, "PERSONAL"], part)],
+    ["failure", new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED")]
+  ];
+  it("takes the record of every pair of answers", async () => {
+    const recorder = new PostgresPublicationCheckRecordRepository(database.pool);
+    const written: PublicationCheckRecord[] = [];
+    for (const [questionName, question] of answers("question")) for (const [argumentsName, argumentsAnswer] of answers("arguments")) {
+      const check = createPublicationContentCheck({ judge: () => createPartJudgeStub({ question, arguments: argumentsAnswer }), clock: () => attemptedAt, deadlineMs: 60_000,
+        recorder: { record: async (row) => { written.push(row); await recorder.record(row); } } });
+      await expect(check.check({ runId, snapshot: { question: "q", answer: { nodes: [{ claim: "a" }] } } as unknown as PublicDebate }),
+        `${questionName} / ${argumentsName}`).resolves.toBeDefined();
+    }
+    expect(written).toHaveLength(14 * 14);
+    // Neighbours: a question refused for personal details beside arguments doubted under rule 1 names both parts, the Terms ground and
+    // the question's personal details; a doubt about personal details beside a doubt that named no rule keeps the Terms ground.
+    expect(written[4 * 14 + 9]).toMatchObject({ outcome: "BLOCK", rules: [1, 3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "TERMS" });
+    expect(written[10 * 14 + 7]).toMatchObject({ outcome: "UNSURE", rules: [3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "TERMS" });
+    expect(written[10 * 14 + 0]).toMatchObject({ outcome: "UNSURE", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" });
+  }, 120_000);
 });

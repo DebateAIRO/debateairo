@@ -15,9 +15,10 @@ export type PublicationCheckRecordRow = Readonly<{
     | "JUDGE_DOOR_REFUSED"
     | "JUDGE_NOT_CONFIGURED"
     | null;
-  rules: readonly (1 | 2)[];
+  /** Rules 1 and 2 of the content rule; 3, the check's own, personal details of a private person. */
+  rules: readonly (1 | 2 | 3)[];
   part_kinds: readonly ("QUESTION" | "SUMMARY" | "ARGUMENTS" | "REVIEWS" | "STORY")[];
-  ground: "TERMS" | "TERMS_AND_POSSIBLY_ILLEGAL" | null;
+  ground: "TERMS" | "TERMS_AND_POSSIBLY_ILLEGAL" | "PERSONAL_DATA" | null;
   judge_provider_ref: string | null;
   judge_model_id: string | null;
   policy_version: string;

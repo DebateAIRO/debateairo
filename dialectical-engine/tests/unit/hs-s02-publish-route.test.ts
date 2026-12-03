@@ -626,15 +626,15 @@ describe("hate-speech S02 publish path", () => {
       expectNoTextOrIdentifier(response.body, answer, publicRefs);
     });
 
-    it("UNSURE with parts [] → 409 naming every kind that was sent, ground TERMS", async () => {
+    it("UNSURE with parts [] → 409 naming the kind its own call carried, ground TERMS", async () => {
       const answer = servedAnswer();
       const { response, publicRefs } = await attempt(createPartJudgeStub(UNSURE_NO_PARTS), answer);
       expect(response.statusCode).toBe(409);
-      // The fixture publishes a question, a summary, two claims and two review reasons, and no story.
+      // One part kind per call: the question's call doubted without naming a part; the summary, claims and reviews were allowed.
       expect(response.json()).toStrictEqual({
         error: "PUBLICATION_CONTENT_REFUSED",
         message: REFUSED_MESSAGE,
-        statement: { outcome: "UNSURE", parts: ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS"], ground: "TERMS", automated: true, visibility: "PRIVATE" }
+        statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" }
       });
       expectNoTextOrIdentifier(response.body, answer, publicRefs);
     });

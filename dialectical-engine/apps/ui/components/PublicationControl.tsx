@@ -429,6 +429,9 @@ export function PublicationStatement({statement,catalog}:{statement:PublicationR
     REVIEWS: t(catalog, "public.publication.contentCheck.part.reviews"),
     STORY: t(catalog, "public.publication.contentCheck.part.story")
   };
+  // The Terms line names section 7's rule on violence and hatred; a refusal on the personal-data ground was not made under it, so
+  // that line is left out there, and the statement keeps the lines that are true for every refusal.
+  const contentRuleGround = statement.ground !== "PERSONAL_DATA";
 
   return (
         <div className="stack g16" role="status">
@@ -441,7 +444,7 @@ export function PublicationStatement({statement,catalog}:{statement:PublicationR
           <div className="cl-rec stack g8">
             <p className="t2">{t(catalog, "public.publication.contentCheck.partsIntro")}</p>
             <ul className="cl-parts">{statement.parts.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
-            <p>{t(catalog, "public.publication.contentCheck.groundTerms")}</p>
+            {contentRuleGround ? <p>{t(catalog, "public.publication.contentCheck.groundTerms")}</p> : null}
             {statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL"
               ? <p>{t(catalog, "public.publication.contentCheck.groundIllegal")}</p> : null}
           </div>

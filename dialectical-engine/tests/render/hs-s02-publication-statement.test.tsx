@@ -251,6 +251,21 @@ describe("publication statement", () => {
   });
 });
 
+describe("a refusal for personal details", () => {
+  // Property: the statement says the debate was not published, where, who decided, that it stays private and how to appeal; it
+  // never shows the content rule's ground line (section 7 on violence and hatred), which is not what refused it.
+  it.each([["en", english], ["ro", romanian]] as const)("renders the personal-data statement without the hatred ground in %s", async (_locale, catalog) => {
+    respond = async () => Response.json({ ...refusal, statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } }, { status: 409 });
+    await mount(catalog); await openAndSubmit(catalog);
+    const line = (key: string) => (catalog as Record<string, string>)[prefix + key]!;
+    expect(statementChildren()).toEqual([
+      line("refusedHeading"), line("refusedWhatBlock"), line("partsIntro"), [line("part.question")],
+      line("automated"), line("stillPrivate"), line("appeal")
+    ]);
+  });
+});
+
 describe("locales", () => {
   // Property: every locale has all 15 readable messages and preserves the literal appeal address.
   it.each(locales)("provides the full statement in %s", (locale) => {

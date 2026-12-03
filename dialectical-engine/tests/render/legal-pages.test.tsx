@@ -677,7 +677,7 @@ describe("the model providers page lists the companies the API's targets reach (
         "Search questions the models write from the debate: to find evidence on the web",
         "The text of the web pages a search found, with the question and the answer being examined: to read them for evidence",
         "The synthesis of a finished debate: to check it for four categories",
-        "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content",
+        "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content and for personal details of a private person",
         "A question before a debate starts: to check whether the debate may start",
         REPORT_CHECK_LINE,
         "Before a debate starts: suggesting clarifying questions",
