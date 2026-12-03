@@ -8,12 +8,12 @@ import {
 } from "../../apps/api/src/account-mail-template.mjs";
 import { renderEmailRecoveryMail, type EmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
 import { renderPasswordResetMail, type PasswordResetMail } from "../../apps/api/src/password-reset-mail.js";
+import { accountMailDress } from "../../apps/api/src/account-mail-dress.js";
 
 /**
- * Mission email-locale, S01 FIX-S01-p1-code (REV-S01-p1-translation N6; SPEC-v4 R-33): plain-text parts get no bidi
- * control character; `ar` and `he` change only the HTML `dir`. The guard renders every account template for the 37
- * display locales (two time zones each) and every password-reset and email-recovery mail for the 35 catalogue codes,
- * then reads each plain-text part as a reader gets it (the account part through its MIME base64 encoding).
+ * Plain-text parts get no bidi control character; `ar` and `he` change only the HTML `dir`. The guard renders every
+ * account template for the 37 display locales (two time zones each) and every password-reset and email-recovery mail
+ * for the 35 catalogue codes, then reads each plain-text part as a reader gets it, through its MIME base64 encoding.
  * The Bidi_Control set is U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069.
  */
 
@@ -54,17 +54,21 @@ function accountMail(template: AccountMailTemplate, locale: string, timeZone: st
     recipient: RECIPIENT,
     display: { locale, timeZone },
     expiresAt: EXPIRES,
-    copy: (key: string) => copyOf(catalogOf(locale), key),
+    copy: (key: string) => copyOf(catalogOf(locale), key), ...accountMailDress(),
     ...(link === undefined ? {} : { url: new URL(`${link}${ACCOUNT_TOKEN}`) }),
     ...(template.startsWith("email-change-") ? { newEmail: NEW_EMAIL } : {}),
     ...(template.startsWith("security-") ? { messageId: MESSAGE_ID } : {})
   };
 }
 
-/** The decoded text/plain parts of one serialized mail: a multipart mail has its parts, a single-part mail is one. */
+/**
+ * The decoded text/plain parts of one serialized mail: a multipart mail has its parts, a single-part mail is one. Every
+ * mail here has exactly one, so a mail whose parts are not found fails rather than passing with nothing read.
+ */
 function plainPartsOf(message: string): string[] {
-  const segments = message.includes(`--${ACCOUNT_MAIL_BOUNDARY}`) ? message.split(`--${ACCOUNT_MAIL_BOUNDARY}`) : [message];
-  return segments.flatMap((segment) => {
+  const boundary = /^Content-Type: multipart\/alternative; boundary="([^"]+)"\r$/m.exec(message)?.[1];
+  const segments = boundary === undefined ? [message] : message.split(`--${boundary}`);
+  const parts = segments.flatMap((segment) => {
     const split = segment.indexOf("\r\n\r\n");
     if (split < 0 || !/^Content-Type: text\/plain/m.test(segment.slice(0, split))) return [];
     const head = segment.slice(0, split);
@@ -73,6 +77,8 @@ function plainPartsOf(message: string): string[] {
       ? Buffer.from(raw.replace(/\r\n/g, ""), "base64").toString("utf8")
       : raw];
   });
+  expect(parts).toHaveLength(1);
+  return parts;
 }
 
 const bidiIn = (text: string): string[] => [...text].filter((character) => BIDI_CONTROL.test(character))
@@ -84,6 +90,14 @@ describe("R-33: no bidi control character in any plain-text part", () => {
     // 0200 adds the "new sign-in" notice (security-new-sign-in-v1).
     expect(ACCOUNT_MAIL_TEMPLATES).toHaveLength(15);
     expect(CODES).toHaveLength(35);
+  });
+
+  it("reads the plain part of each kind of mail through its own boundary", () => {
+    const account = serializeAccountMail(accountMail("verification-v1", "he", null), FROM);
+    expect(account).toContain(`boundary="${ACCOUNT_MAIL_BOUNDARY}"`);
+    expect(plainPartsOf(account)[0]).toContain(`${ACCOUNT_LINKS["verification-v1"]}${ACCOUNT_TOKEN}`);
+    const reset = renderPasswordResetMail({ messageId: MESSAGE_ID, event: "PROOF", recipient: RECIPIENT, expiresAt: EXPIRES, mailLocale: "he", token: TOKEN, cancelToken: CANCEL }, PWR_OPTIONS);
+    expect(plainPartsOf(reset)[0]).toContain(`${PWR_OPTIONS.publicAppUrl}/reset-password#token=${TOKEN}`);
   });
 
   for (const locale of ACCOUNT_MAIL_LOCALES) {
@@ -125,7 +139,16 @@ describe("R-33: no bidi control character in any plain-text part", () => {
         { flow: "mfa_recovery", event: "FINISH", finishToken: FINISH },
         { flow: "mfa_recovery", event: "COMPLETED" },
         { flow: "mfa_recovery", event: "CANCELLED" },
-        { flow: "mfa_recovery", event: "REFUSED" }
+        { flow: "mfa_recovery", event: "REFUSED" },
+        { flow: "backup_email", event: "VERIFIED" },
+        { flow: "mfa_recovery", event: "STARTED" },
+        { flow: "mfa_recovery", event: "WAITING", notBefore: NOT_BEFORE },
+        { flow: "recovery_permit", event: "PROOF", token: TOKEN, cancelToken: CANCEL },
+        { flow: "recovery_permit", event: "WAITING", notBefore: NOT_BEFORE, cancelToken: CANCEL },
+        { flow: "recovery_permit", event: "WAITING", notBefore: NOT_BEFORE },
+        { flow: "recovery_permit", event: "FINISH", finishToken: FINISH },
+        { flow: "recovery_permit", event: "REFUSED" },
+        { flow: "recovery_permit", event: "CANCELLED" }
       ];
       for (const fields of emr) {
         const mail: EmailRecoveryMail = { ...fields, messageId: MESSAGE_ID, recipient: RECIPIENT, expiresAt: EXPIRES, mailLocale: code };
