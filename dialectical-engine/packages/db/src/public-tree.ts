@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import type { MainAnswerUpdateRecord, MainAnswerUpdateRead, PathClimbNext, PathLineEntry, PathUpdateCauseKind, PathUpdateKind, PathUpdateRecord, PathUpdateTurnRead } from "./tree-updates.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
+import type { RefusalRecord } from "./public-debates.js";
 
 /**
  * The public tree (migration 0147; plan 2026-10-31-r22-owner-changes decisions 13 and 22), through 0147's definers only. Every dig on a public
@@ -50,6 +51,11 @@ export type PublicReportState = Readonly<{
   report_version: number; state: "NOT_STARTED" | "WRITING" | "FAILED" | "CHECKING" | "ON_PAGE" | "KEPT_OFF" | "TAKEN_OFF";
   requested_at: string; recorded_at: string | null; own: boolean;
 }>;
+
+/** 0206: one of the person's own reports the page's check refused, with that check's codes (null when its record is not there). */
+export type OwnReportRefusal = RefusalRecord & Readonly<{ report_version: number }>;
+/** 0206: the outcome the runner recorded for a report the public page shows: whether its last check left a reservation. */
+export type PublicReportOutcomeRead = Readonly<{ report_version: number; outcome: "READY" | "READY_WITH_RESERVATION" }>;
 
 /** The API's pool (debateai_billing_runtime). */
 export class PostgresPublicTreeRepository {
@@ -114,6 +120,15 @@ export class PostgresPublicTreeRepository {
   async readReportStates(ownerRef: string, publicationRef: string): Promise<readonly PublicReportState[] | null> {
     return (await this.pool.query<{ states: PublicReportState[] | null }>("SELECT identity.read_public_report_states($1,$2) AS states",
       [ownerRef, publicationRef])).rows[0]?.states ?? null;
+  }
+
+  /**
+   * 0206's identity.read_own_public_report_refusals: the person's own reports on a public debate (they pressed for them) that the page's check
+   * kept off the page, each with its check's codes, oldest first; on the request login inside their own request. Empty for anyone else.
+   */
+  async readOwnReportRefusals(ownerRef: string, publicationRef: string): Promise<readonly OwnReportRefusal[]> {
+    return (await this.pool.query<{ refusals: OwnReportRefusal[] }>("SELECT identity.read_own_public_report_refusals($1,$2) AS refusals",
+      [ownerRef, publicationRef])).rows[0]?.refusals ?? [];
   }
 
   async readTreeOfRun(runId: string): Promise<PublicTreeOfRun | null> {
@@ -291,6 +306,11 @@ export class PostgresPublicPageRepository {
 
   async readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]> {
     return (await this.pool.query<{ reports: PublicReportCopyRead[] }>("SELECT identity.read_public_debate_reports($1) AS reports", [publicationRef])).rows[0]!.reports;
+  }
+
+  /** 0206: the outcome of each report the public page shows (`readReports`' rows), so a report read from its copy keeps its reservation line. */
+  async readReportOutcomes(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]> {
+    return (await this.pool.query<{ outcomes: PublicReportOutcomeRead[] }>("SELECT identity.read_public_debate_report_outcomes($1) AS outcomes", [publicationRef])).rows[0]!.outcomes;
   }
 
   async recordSkip(sourceId: string, publicationRef: string, kind: "PATH" | "MAIN_ANSWER" | "REPORT", code: string): Promise<"RECORDED" | "ALREADY"> {

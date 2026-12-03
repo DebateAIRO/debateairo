@@ -3875,6 +3875,29 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[])"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0206_refusal_reasons_and_report_reservation.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.settle_public_contribution_refused(uuid,uuid,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0206_refusal_reasons_and_report_reservation.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_free_debate_refusal(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_own_dig_refusals(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_own_public_report_refusals(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0206_refusal_reasons_and_report_reservation.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

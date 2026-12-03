@@ -4,6 +4,7 @@ import {
   type CryptoEnvelope
 } from "@debateai/crypto";
 import type { AuthSourceContext } from "./identity.js";
+import type { RefusalRecord } from "./public-debates.js";
 import { crossAccount, crossAccountPool } from "./account-context.js";
 import { withPublicationContentLease, type PublicationLeaseMode } from "./publication-lease.js";
 import { FLOOR_BASIS_INCOMPLETE_SQL } from "./serve-disclosure.js";
@@ -560,14 +561,21 @@ export class PostgresPublicationRepository {
      * identity.read_free_debate_refused_by_check). False for every other debate, and when the connection is not the owner's.
      */
     keptPrivate: boolean;
+    /**
+     * 0206: for a debate kept private, the codes of the check's record that kept it so (identity.read_free_debate_refusal, the same owner
+     * questions): its outcome, rules and ground. Null for every other debate, and when the record is not there.
+     */
+    keptPrivateRecord: RefusalRecord | null;
   }> | null> {
     const result = await this.pool.query<{
       state: "PRIVATE" | "PUBLISHED";
       publication_ref: string | null;
       dig: boolean;
       kept_private: boolean;
+      kept_private_record: RefusalRecord | null;
     }>(`
-      SELECT COALESCE(latest.state,'PRIVATE') AS state,
+      SELECT shown.*, CASE WHEN shown.kept_private THEN identity.read_free_debate_refusal($3,shown.run_id) END AS kept_private_record
+      FROM (SELECT run.run_id, COALESCE(latest.state,'PRIVATE') AS state,
         CASE WHEN latest.state='PUBLISHED' THEN latest.publication_ref ELSE NULL END AS publication_ref,
         identity.read_run_is_dig($3,run.run_id) IS TRUE AS dig,
         COALESCE(latest.state,'PRIVATE')='PRIVATE'
@@ -582,14 +590,15 @@ export class PostgresPublicationRepository {
         WHERE event.run_id=run.run_id
         ORDER BY event.at_seq DESC LIMIT 1
       ) AS latest ON true
-      WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$3,NULL)
+      WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$3,NULL)) AS shown
     `, [runId, userId, ownerRef]);
     const row = result.rows[0];
     return row === undefined ? null : Object.freeze({
       state: row.state,
       publicRef: row.publication_ref,
       dig: row.dig,
-      keptPrivate: row.kept_private
+      keptPrivate: row.kept_private,
+      keptPrivateRecord: row.kept_private ? row.kept_private_record : null
     });
   }
 
