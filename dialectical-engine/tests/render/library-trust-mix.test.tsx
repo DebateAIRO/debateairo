@@ -112,13 +112,11 @@ describe("the public library row's \"how sure\" mix (LibraryPublic)", () => {
 });
 
 describe("the public library row names no model", () => {
-  it("says how many AI models argued, as the debate page counts its AIs, and never a model's name", () => {
+  it("never names a model and counts none: how many AIs took part is said only by the totals line", () => {
     const models = ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
     const row = library([{ ...ROW, models }]).querySelector("article.lb-pub")!;
-    const meta = row.querySelector(".lb-meta")!;
-    expect([...meta.children].map((part) => part.textContent)).toContain("4 AI models");
+    expect(row.querySelector(".lb-meta")!.textContent).not.toMatch(/model/iu);
     for (const name of ["DeepSeek", "GLM", "Qwen", "Claude", "Haiku", "deepseek-ai", "zai-org"]) expect(row.textContent, name).not.toContain(name);
-    // A row with no models says nothing about them.
     expect(library([ROW]).querySelector(".lb-meta")!.textContent).not.toMatch(/model/iu);
   });
 });

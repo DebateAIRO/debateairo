@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { PublicDebateSummary } from "@debateai/contract";
 import { isComplete, relativeTime, statusLabel } from "@/lib/format";
 import type { DebateSummary } from "@/lib/types";
-import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ResetSentence } from "@/components/billing/ResetSentence";
 
@@ -17,7 +17,6 @@ import { upvoteMessageCatalog } from "@/lib/upvoteWords";
 import { Beam, CardGo, Mix, Spot, State } from "@/components/ui/kit";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
-import { totalsParts } from "@/lib/v4/runTotals";
 import { shelfDigHref, shelfStateText, type ShelfState } from "@/lib/v4/mapShelf";
 import { publicCountsOf } from "@/lib/v4/trust";
 import { TRUST_WORDS } from "@/lib/v4/types";
@@ -81,9 +80,8 @@ function EmptyList({ text }: { text: string }) {
  * The person's own debates are laid out as "My questions" lays them out (lib/v4/homeList.ts): a dig hangs under its question's card,
  * a dig on someone else's public page is a card of its own marked with that page's question, and a question's card says its totals line.
  * The redesign (build/app/screens/20-lists-report.js, Library; 28 Nov 2026): each of the person's debates is a living card,
- * one link to its map: an optional flag line, the question, the quiet line (how many AI models, never which: no model's
- * name is shown on a card), what a waiting or
- * failed debate has to say, its state and, at the end, when it was asked. A debate really running has a thread travelling
+ * one link to its map: an optional flag line, the question, its totals line (how many AIs, never which: no model's name
+ * and no count of models is shown on a card but through that line), what a waiting or failed debate has to say, its state and, at the end, when it was asked. A debate really running has a thread travelling
  * its edge and says the person can leave the page.
  */
 export function DebatesBuffer({
@@ -128,9 +126,7 @@ export function DebatesBuffer({
         const state: RowState = checking ? "generating" : failed ? "failed" : isComplete(debate.status) ? "complete"
           : waits(debate.status) ? "waiting" : "generating";
         const running = state === "generating" && !checking;
-        const models = debate.models;
         const shelf = debate.shelf;
-        const totaled = shelf !== undefined && totalsParts(shelf.totals, cardWords, locale).length > 0;
         const publicDig = shelf?.kind === "PUBLIC_DIG";
         return (
           <li key={debate.id} className="card lb-card" data-library-row="" data-flagged={flagged ? "true" : undefined}
@@ -149,9 +145,6 @@ export function DebatesBuffer({
                 {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
                 {shelf !== undefined && shelf.kind === "PUBLIC_DIG" && shelf.mainQuestion !== null
                   ? <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on="">{t(cardWords, "v4.maps.digOn", { question: shelf.mainQuestion })}</p> : null}
-                <Meta parts={[
-                  models.length > 0 && !totaled ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null
-                ]} />
                 {/* The debate's totals line, its digs counted in, as its page says it (none on a dig's card). */}
                 {shelf?.kind === "QUESTION" ? <V4Totals totals={shelf.totals} catalog={cardWords} locale={locale} className="lb-totals" /> : null}
               </div>
@@ -196,14 +189,13 @@ const SHELF_STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "b
 };
 
 /*
- * Public summaries carry the model IDs already disclosed by the published nodes; a card counts them and names none. Legacy
- * answer-only publications keep the same typed absence. The redesign (LibraryPublic): a public debate is a card with the upvote
- * box at its start (the approved shape, drawn in ink), the question, the quiet line (by whom, when, how many AI models, how sure), the "how sure"
+ * A card names no model and counts none: how many AIs took part is said only by the totals line. The redesign (LibraryPublic): a
+ * public debate is a card with the upvote box at its start (the approved shape, drawn in ink), the question, the quiet line (by
+ * whom, when, how sure), the "how sure"
  * mix with its sentence for a screen reader (owner, 30 Nov 2026), the verdict and "See its page". The list stays in the
  * server's order.
  * A row that carries its page's totals says the page's own totals line under its question (V4Totals, the one line the debate page says,
- * its digs counted in); the line names how many AIs took part, so the quiet line then leaves its count of AI models out. A row without
- * totals shows no line and keeps that count.
+ * its digs counted in). A row without totals shows no line.
  */
 export function PublicDebatesBuffer({
   debates,
@@ -230,7 +222,6 @@ export function PublicDebatesBuffer({
   return (
     <ul className="cards two rise lb-votes">
       {debates.map((debate) => {
-        const models = debate.models ?? [];
         // A components-only snapshot whose label the engine kept (spec 2026-09-26 §14.4.4) shows that label, in the words
         // every other row uses, instead of "verdict unavailable" (Task M6).
         const label = debate.verdict ?? debate.floor_verdict ?? null;
@@ -244,7 +235,6 @@ export function PublicDebatesBuffer({
         // when a second AI checked at least one point, as the page draws its bar; said in the page's own words for a screen reader.
         const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
         const drawn = mix !== null && TRUST_WORDS.some((word) => mix.counts[word] > 0) ? mix : null;
-        const totaled = totalsParts(debate.totals, cardWords, locale).length > 0;
         const words = (
           <div className="grow">
             <div className="lb-title">
@@ -254,7 +244,6 @@ export function PublicDebatesBuffer({
               <Meta parts={[
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },
                 { key: "when", text: relativeTime(debate.published_at, timeCatalog, locale) },
-                models.length > 0 && !totaled ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null,
                 debate.confidence_band ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null
               ]} />
               <V4Totals totals={debate.totals} catalog={cardWords} locale={locale} className="lb-totals" />

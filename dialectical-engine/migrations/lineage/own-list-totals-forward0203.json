@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0203_own_list_totals.sql",
-    "sha256": "be9979befa8d18de2c16673a9a217e4a333fa9d5961f9cd1260b98826408ae4c"
+    "sha256": "831cf97872a9af2858f94014662315bc02469c6c815845c5b8d15a8fb1a9d8ba"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

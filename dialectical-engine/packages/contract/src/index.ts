@@ -1819,8 +1819,14 @@ export const AnswerSummarySchema = z.object({
   // V4 start step, Task 79c (owner answer Q33 A, 5 Nov), last: whether this is a dig made on someone else's public page, and its pick.
   ...publicDigRowMembers(),
   // The run this one was dug from, as its investigation keeps it (null: a first debate in an investigation); absent when the run is in
-  // no investigation or the list could not read it.
+  // no investigation, was dug from a run that is not the reader's own, or the list could not read it.
   dug_from: z.uuid().nullable().optional(),
+  // On a dig with `dug_from`: whether its first place is a path's, so a dig written off English is named by its pick, never by the path's
+  // line (the account's dig link says the same, read one run at a time). Absent when not known.
+  dig_path_first: z.boolean().optional(),
+  // On a dig: its investigation's first debate, where a list hangs it when the debate it was dug from is not on the list's page; only when
+  // that debate is the reader's own.
+  dig_root: z.uuid().optional(),
   // The debate's totals line, as its own page counts it (RunCalls.totals): the debate and every dig below it. Absent on a dig's row, and
   // when the list could not count it: the card then shows no line.
   totals: RunTotalsSchema.optional()
@@ -1833,8 +1839,10 @@ export const OpenRunSummarySchema = z.object({
   created_at_sequence: z.number().int().positive(),
   // V4 start step, Task 79c, last: the same two members on a run still open (a dig on a public page that is still running).
   ...publicDigRowMembers(),
-  // The run this one was dug from, as on a served row; a run still open has no totals line.
-  dug_from: z.uuid().nullable().optional()
+  // The run this one was dug from and whether its first place is a path's, as on a served row; a run still open has no totals line.
+  dug_from: z.uuid().nullable().optional(),
+  dig_path_first: z.boolean().optional(),
+  dig_root: z.uuid().optional()
 }).strict().superRefine((run, context) => {
   if ((run.state === "FAILED") !== (run.terminal_reason !== null)) {
     context.addIssue({

@@ -2359,18 +2359,21 @@ send hundreds of queries for one page. This step adds the one definer that answe
   (`loadForward0203`, appended last to `STEPS`, `MIGRATION_FORWARD0203_` refusals): one definer owned by 0115's export owner
   (the owner of 0133's and 0132's tables and of 0137's contributions; the step refuses to apply, `OWN_RUN_TOTALS_OWNER_UNABLE`,
   where that owner could not read what the read reads or run what it runs).
-  - `identity.read_own_run_totals(uuid,uuid[])`: for one owner and up to 256 runs, each run that is that owner's
-    (0131's `identity.page_memory_run_owned`: the run's newest ownership event names that owner, the account is live, the
-    debate not erased), with the members of its investigation that are that owner's (each run and the run it was dug from,
-    as 0133's reader keeps them since 0171) and whether it was itself dug from another; for that run and those members, each
-    web search's outcome and each reading's page, maker and outcome, while each is that owner's (0132's reader's rule since
-    0171); and, for that owner's dig on a public debate, whether that page is still the debate's current publication (0137's
-    `core.current_publication_of_run`). A run that is not that owner's and one that does not exist are both simply absent. A
-    connection whose request names another owner gets nothing (0171's `identity.request_owner_matches`). Nothing else leaves
-    it: no text, no sealed content, no amount.
+  - `identity.read_own_run_totals(uuid,uuid[])`: for one owner and the first 256 runs named (an array of any shape is read flat,
+    in order), each run that is that owner's (0131's `identity.page_memory_run_owned`: the run's newest ownership event names
+    that owner, the account is live, the debate not erased). For each: whether it was dug from another; the run it was dug
+    from, whether its first place is a path's (what a dig's name needs off English) and its investigation's first debate,
+    each only while that run is that owner's too, so no other account's run id is handed back for a row. For a run that is no
+    dig: every member of its investigation, read through the run's own member row of that owner, as 0133's
+    `identity.read_investigation_of_run` gives them to the debate's page since 0171, so the list walks the same tree the page
+    walks; and, for that run and those members, each web search's outcome and each reading's page, maker and outcome, while
+    each is that owner's (0132's reader's rule since 0171). For that owner's dig on a public debate: whether that page is still
+    the debate's current publication (0137's `core.current_publication_of_run`). A run that is not that owner's and one that
+    does not exist are both simply absent. A connection whose request names another owner gets nothing (0171's
+    `identity.request_owner_matches`). Nothing else leaves it: no text, no sealed content, no amount.
 - EXECUTE is `debateai_runtime`'s, as 0132's and 0133's run-keyed readers: the answer list (`GET /v1/answers`) reads it on the
   request login, once per page of rows, beside one ledger query for the same page's AI calls
-  (`readRunTotalsOfRuns`, `packages/serve/src/run-totals.ts`). The census of what the request logins may call names it among
+  (`readOwnRunListFacts`, `packages/serve/src/run-totals.ts`). The census of what the request logins may call names it among
   the owner's own readers (`tests/integration/security-review-hardening-database.test.ts`). Its behaviour on real rows is
   `tests/integration/own-list-totals-0203.test.ts`.
 

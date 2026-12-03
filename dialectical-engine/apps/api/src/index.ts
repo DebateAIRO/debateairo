@@ -1944,7 +1944,7 @@ export interface AskApplication {
   /** How many AI calls the reader's own debate made, and what for (counts only); null for another's. Absent: the route answers not found. */
   readRunCalls?(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null>;
   /**
-   * What the reader's own list knows of a page of their runs, in two queries for the whole page: each run's totals as its own page counts
+   * What the reader's own list knows of a page of their runs, in one query for the whole page: each run's totals as its own page counts
    * them (none for a dig), the run it was dug from, and whether their dig on a public debate still has its page. A run not theirs is absent.
    * Absent: the list's rows carry none of it.
    */
@@ -5621,9 +5621,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       return item;
     }))).filter((item) => item !== null);
-    // V4 start step, Task 79c (owner answer Q33 A): each row says whether it is a dig made on someone else's public page, and its pick.
     const runRefs = [...items, ...index.open_runs].map((row) => row.run_ref);
-    // What the list knows of the page's own runs, in two queries for the whole page (0203): each served debate's totals line, as its
+    // What the list knows of the page's own runs, in one query for the whole page (0203): each served debate's totals line, as its
     // own page counts it (none for a dig), the run each was dug from, and whether a dig on a public debate still has its page. A read
     // that fails leaves the rows without them.
     const facts: ReadonlyMap<string, OwnRunListFacts> = options.application.readOwnRunListFacts === undefined || runRefs.length === 0 ? new Map()
@@ -5631,7 +5630,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         console.error(JSON.stringify({ event: "api.answers.list_facts_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
         return new Map<string, OwnRunListFacts>();
       });
-    // V4 start step, Task 79c (owner answer Q33 A): each row says whether it is a dig made on someone else's public page, and its pick.
+    // Each row says whether it is a dig made on someone else's public page, with its pick, and while it is on that page, the page and path.
     const publicDigs = await publicDigsOfRows(request, runRefs, facts);
     const publicPart = (runRef: string) => {
       if (publicDigs === null) return {};
@@ -5649,7 +5648,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const listPart = (runRef: string, served: boolean) => {
       const known = facts.get(runRef.toLowerCase());
       if (known === undefined) return {};
-      return { ...(known.dugFrom === undefined ? {} : { dug_from: known.dugFrom }), ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
+      return { ...(known.dugFrom === undefined ? {} : { dug_from: known.dugFrom }),
+        ...(typeof known.dugFrom === "string" && known.pathFirst !== null ? { dig_path_first: known.pathFirst } : {}),
+        ...(known.digRoot === null ? {} : { dig_root: known.digRoot }),
+        ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
     };
     return reply.send(AnswerIndexSchema.parse({ ...index,
       items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true) })),

@@ -33,7 +33,8 @@ type Executor = Pick<Pool, "query"> | PoolClient;
 /** What the count reads: the runs counted, each try's provider ref and recorded maker, and the runs' web rows. */
 export type RunTotalsRows = Readonly<{
   runIds: readonly string[];
-  tries: readonly Readonly<{ actorRef: string; maker: string | null }>[];
+  /** The tries, each with its provider ref and recorded maker; `count` tries alike when given as a group (one when absent). */
+  tries: readonly Readonly<{ actorRef: string; maker: string | null; count?: number }>[];
   /** Each search's outcome, and whether the first run counted sent it; `first` absent when not known. */
   searches: readonly Readonly<{ outcome: string; first?: boolean }>[];
   /** The first run counted is itself a dig (the run asked was dug from another): it is no first debate, so its own searches are not told apart. */
@@ -97,7 +98,7 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
     : sent.every((search) => search.first !== undefined) ? sent.filter((search) => search.first === true).length : undefined;
   return RunTotalsSchema.parse({
     ais: atMost(makers.size, RUN_TOTALS_LIMITS.aisMax),
-    calls: atMost(rows.tries.length, max),
+    calls: atMost(rows.tries.reduce((sum, one) => sum + (one.count ?? 1), 0), max),
     searches: atMost(sent.length, max),
     pages: atMost(pages.size, max),
     digs: atMost(Math.max(rows.runIds.length - 1, 0), RUN_TOTALS_LIMITS.digsMax),
@@ -117,23 +118,26 @@ export async function readRunTotalsRows(executor: Executor, runId: string): Prom
 /** The most runs one list read asks about (0203's function answers for 256 at most). */
 const OWN_RUN_LIST_MAX = 256;
 
-/** One try of a model call in the ledger: its run, its provider ref and the maker its reply was recorded with. */
-type LedgerTry = Readonly<{ runId: string; actorRef: string; maker: string | null }>;
+/**
+ * Tries of a model call in the ledger alike in their run, provider ref and the maker their reply was recorded with: how many, and the
+ * first one's attempt (the tries' order, which decides which recorded maker stands for a ref: ./run-totals.ts makerKeysOf).
+ */
+type LedgerTry = Readonly<{ runId: string; actorRef: string; maker: string | null; count: number; firstAttempt: string }>;
 /** What a run's web step kept that the totals count: each search's outcome, and each reading's page, maker and outcome. */
 type RunWebRows = Readonly<{ searches: readonly string[]; readings: readonly Readonly<{ pageId: string; maker: string; outcome: string }>[] }>;
 
 /** Every try of a model call in these runs, in one query: each try once (its newest row), as ./run-call-rows.ts counts them. */
 async function readLedgerTries(executor: Executor, runIds: readonly string[]): Promise<readonly LedgerTry[]> {
   if (runIds.length === 0) return [];
-  const rows = (await executor.query<{ run_id: string; actor_ref: string; maker: string | null }>(
-    `SELECT DISTINCT ON (entry.attempt_id) entry.run_id::text AS run_id, entry.actor_ref, artifact.maker
+  const rows = (await executor.query<{ run_id: string; attempt_id: string; actor_ref: string; maker: string | null }>(
+    `SELECT DISTINCT ON (entry.attempt_id) entry.run_id::text AS run_id, entry.attempt_id::text AS attempt_id, entry.actor_ref, artifact.maker
        FROM ledger.ledger_entry AS entry
        LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref
       WHERE entry.run_id = ANY($1::uuid[]) AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL
         AND entry.call_site_key IS NOT NULL
         AND NOT evaluator.ledger_entry_is_authenticated_scope(entry.ledger_entry_id)
       ORDER BY entry.attempt_id, entry.sequence DESC`, [[...runIds]])).rows;
-  return rows.map((row) => Object.freeze({ runId: row.run_id.toLowerCase(), actorRef: row.actor_ref, maker: row.maker }));
+  return rows.map((row) => Object.freeze({ runId: row.run_id.toLowerCase(), actorRef: row.actor_ref, maker: row.maker, count: 1, firstAttempt: row.attempt_id }));
 }
 
 /**
@@ -145,7 +149,9 @@ function rowsOfRuns(runIds: readonly string[], tries: readonly LedgerTry[], web:
   const counted = new Set(ids);
   const rows: RunTotalsRows = {
     runIds,
-    tries: Object.freeze(tries.filter((one) => counted.has(one.runId)).map((one) => Object.freeze({ actorRef: one.actorRef, maker: one.maker }))),
+    tries: Object.freeze(tries.filter((one) => counted.has(one.runId))
+      .sort((a, b) => (a.firstAttempt < b.firstAttempt ? -1 : a.firstAttempt > b.firstAttempt ? 1 : 0))
+      .map((one) => Object.freeze({ actorRef: one.actorRef, maker: one.maker, count: one.count }))),
     searches: Object.freeze(ids.flatMap((id, at) => (web.get(id)?.searches ?? []).map((outcome) => Object.freeze({ outcome, first: at === 0 })))),
     readings: Object.freeze(ids.flatMap((id) => (web.get(id)?.readings ?? []).map((reading) => Object.freeze({ ...reading }))))
   };
@@ -168,9 +174,10 @@ export async function readRowsOfRuns(executor: Executor, runIds: readonly string
 
 /** What 0203's identity.read_own_run_totals answers. */
 type OwnRunTotalsRead = Readonly<{
-  runs: readonly Readonly<{ run_id: string; member: boolean; parent_run_id: string | null;
+  runs: readonly Readonly<{ run_id: string; dig: boolean; member: boolean; parent_run_id: string | null; path_first: boolean | null; root_run_id: string | null;
     members: readonly Readonly<{ run_id: string; parent_run_id: string | null }>[]; public_page_current: boolean | null }>[];
   web: readonly Readonly<{ run_id: string; searches: readonly string[]; readings: readonly Readonly<{ page_id: string; maker: string; outcome: string }>[] }>[];
+  tries: readonly Readonly<{ run_id: string; actor_ref: string; maker: string | null; count: number; first_attempt: string }>[];
 }>;
 
 const isUuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(value);
@@ -180,13 +187,16 @@ const isList = (value: unknown, each: (one: Record<string, unknown>) => boolean)
 /** The function's answer in its shape, or a refusal: a list built on a shape it does not know would count wrong. */
 function ownRunTotalsReadOf(raw: unknown): OwnRunTotalsRead {
   const value = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-  const runsOk = isList(value.runs, (run) => isUuid(run.run_id) && typeof run.member === "boolean"
-    && (run.parent_run_id === null || isUuid(run.parent_run_id))
+  const runsOk = isList(value.runs, (run) => isUuid(run.run_id) && typeof run.dig === "boolean" && typeof run.member === "boolean"
+    && (run.parent_run_id === null || isUuid(run.parent_run_id)) && (run.path_first === null || typeof run.path_first === "boolean")
+    && (run.root_run_id === null || isUuid(run.root_run_id))
     && isList(run.members, (member) => isUuid(member.run_id) && (member.parent_run_id === null || isUuid(member.parent_run_id)))
     && (run.public_page_current === null || typeof run.public_page_current === "boolean"));
   const webOk = isList(value.web, (one) => isUuid(one.run_id) && Array.isArray(one.searches) && one.searches.every((outcome) => typeof outcome === "string")
     && isList(one.readings, (reading) => isUuid(reading.page_id) && typeof reading.maker === "string" && typeof reading.outcome === "string"));
-  if (!runsOk || !webOk) throw new TypeError("OWN_RUN_TOTALS_SHAPE");
+  const triesOk = isList(value.tries, (one) => isUuid(one.run_id) && typeof one.actor_ref === "string" && (one.maker === null || typeof one.maker === "string")
+    && Number.isInteger(one.count) && (one.count as number) > 0 && isUuid(one.first_attempt));
+  if (!runsOk || !webOk || !triesOk) throw new TypeError("OWN_RUN_TOTALS_SHAPE");
   return value as unknown as OwnRunTotalsRead;
 }
 
@@ -194,16 +204,24 @@ function ownRunTotalsReadOf(raw: unknown): OwnRunTotalsRead {
 export type OwnRunListFacts = Readonly<{
   /** The debate and the digs below it, as its own page counts them; absent for a run that is itself a dig, a public one included. */
   totals?: RunTotals;
-  /** The run it was dug from (null: a first debate in an investigation); undefined when the run is in no investigation. */
+  /**
+   * The run it was dug from (null: a first debate in an investigation); undefined when the run is in no investigation, or was dug from a
+   * run that is not the owner's (no other account's run id leaves for a browser).
+   */
   dugFrom: string | null | undefined;
+  /** For a dig with a known parent: whether its first place is a path's (what its name needs off English); null when not known. */
+  pathFirst: boolean | null;
+  /** For a dig: its investigation's first debate, where it hangs on a list, when that debate is the owner's own; null otherwise. */
+  digRoot: string | null;
   /** For the owner's dig on a public debate: whether that page is still the debate's current publication; null for any other run. */
   publicPageCurrent: boolean | null;
 }>;
 
 /**
- * For a page of the owner's list, in two queries whatever its length: 0203's identity.read_own_run_totals (each run's investigation
- * members and the web rows of every run counted) and one ledger query for every try of those runs. Each run's totals are built by the
- * same rows and the same count its own page uses (rowsOfRuns, runTotalsOf). A run that is not the owner's is not in the answer.
+ * For a page of the owner's list, in one query whatever its length: 0203's identity.read_own_run_totals (each run's investigation members,
+ * the web rows of every run counted, and their AI calls counted by run, provider ref and recorded maker, the ledger's row rule asked once
+ * per run rather than once per row). Each run's totals are built by the same rows and the same count its own page uses (rowsOfRuns,
+ * runTotalsOf). A run that is not the owner's is not in the answer.
  */
 export async function readOwnRunListFacts(executor: Executor, ownerRef: string, runIds: readonly string[]): Promise<ReadonlyMap<string, OwnRunListFacts>> {
   const asked = [...new Set(runIds.map((id) => id.toLowerCase()))].slice(0, OWN_RUN_LIST_MAX);
@@ -213,15 +231,18 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
   const web = new Map(read.web.map((one): [string, RunWebRows] => [one.run_id.toLowerCase(), {
     searches: one.searches, readings: one.readings.map((reading) => ({ pageId: reading.page_id, maker: reading.maker, outcome: reading.outcome }))
   }]));
-  const counted = new Map(read.runs.map((run) => [run.run_id.toLowerCase(), runAndDigsBelow(run.run_id, run.members)] as const));
-  const tries = await readLedgerTries(executor, [...new Set([...counted.values()].flat())]);
+  // Only a run that is no dig gets a line, so only those runs' trees are counted (the read gives no members, web rows or calls for a dig).
+  const counted = new Map(read.runs.filter((run) => !run.dig).map((run) => [run.run_id.toLowerCase(), runAndDigsBelow(run.run_id, run.members)] as const));
+  const tries: readonly LedgerTry[] = read.tries.map((one) => ({ runId: one.run_id.toLowerCase(), actorRef: one.actor_ref, maker: one.maker,
+    count: one.count, firstAttempt: one.first_attempt.toLowerCase() }));
   return new Map(read.runs.map((run): [string, OwnRunListFacts] => {
     const id = run.run_id.toLowerCase();
-    // A dig: dug from another in its investigation, or a dig joined to a public debate's tree (which is in no investigation).
-    const isDig = (run.member && run.parent_run_id !== null) || run.public_page_current !== null;
+    const tree = counted.get(id);
     return [id, Object.freeze({
-      ...(isDig ? {} : { totals: runTotalsOf(rowsOfRuns(counted.get(id)!, tries, web, false)) }),
+      ...(tree === undefined ? {} : { totals: runTotalsOf(rowsOfRuns(tree, tries, web, false)) }),
       dugFrom: run.member ? run.parent_run_id?.toLowerCase() ?? null : undefined,
+      pathFirst: run.member ? run.path_first : null,
+      digRoot: run.root_run_id?.toLowerCase() ?? null,
       publicPageCurrent: run.public_page_current
     })];
   }));

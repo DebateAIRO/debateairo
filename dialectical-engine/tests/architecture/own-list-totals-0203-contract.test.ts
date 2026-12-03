@@ -62,23 +62,65 @@ describe("0203: what the person's own lists need", () => {
     expect(auditMigrationN1Compatibility(SQL_PATH, unreviewed, context).map((finding) => finding.split(" ")[1])).toEqual(["N1_DYNAMIC_SQL"]);
   });
 
-  it("answers only for the owner the connection names, only that owner's runs and members, and at most 256 runs", () => {
+  it("answers only for the owner the connection names and that owner's runs, the first 256 named, flat, in order", () => {
     const text = body();
     expect(text).toContain("RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$");
-    expect(text).toContain("FROM pg_catalog.unnest(p_run_ids[1:256]) AS asked(run_id)");
-    expect(text).toContain("WHERE p_owner_ref IS NOT NULL AND asked.run_id IS NOT NULL AND identity.request_owner_matches(p_owner_ref) AND identity.page_memory_run_owned(p_owner_ref, asked.run_id)");
-    expect(text).toContain("JOIN identity.investigation_member AS own ON own.run_id = asked.run_id AND own.owner_ref = p_owner_ref");
-    expect(text).toContain("JOIN identity.investigation_member AS member ON member.investigation_id = own.investigation_id AND member.owner_ref = p_owner_ref");
+    // unnest reads an array of any shape flat; the ordinality cuts by position, never by the first dimension alone.
+    expect(text).toContain("FROM pg_catalog.unnest(p_run_ids) WITH ORDINALITY AS named(run_id, at) WHERE named.at <= 256 AND named.run_id IS NOT NULL");
+    expect(text).not.toMatch(/p_run_ids\[/u);
+    expect(text).toContain("WHERE p_owner_ref IS NOT NULL AND identity.request_owner_matches(p_owner_ref) AND identity.page_memory_run_owned(p_owner_ref, named.run_id)");
+  });
+
+  it("walks the tree the debate's page walks: the investigation through the run's own member row, then every member, none filtered", () => {
+    const text = body();
+    expect(text).toContain("LEFT JOIN identity.investigation_member AS own ON own.run_id = named.run_id AND own.owner_ref = p_owner_ref");
+    expect(text).toContain("FROM asked JOIN identity.investigation_member AS member ON member.investigation_id = asked.investigation_id WHERE asked.parent_run_id IS NULL AND NOT asked.public_dig");
+    expect(text).not.toMatch(/member\.owner_ref/u);
+    // The page's reader of 0133, as 0171 leaves it: the asked run's own row decides, then every member of the investigation.
+    const page = read("migrations/0133_investigations.sql");
+    expect(page).toContain("'members', COALESCE((SELECT jsonb_agg(jsonb_build_object('run_id', member.run_id, 'parent_run_id', member.parent_run_id,");
+    expect(read("migrations/0171_security_review_hardening.sql")).toContain('"new": "WHERE member.run_id = p_run_id AND identity.request_owner_matches(member.owner_ref)"');
     // A run's web rows only while it is that owner's, as 0132's reader since 0171.
     expect(text).toContain("FROM counted WHERE identity.page_memory_run_owned(p_owner_ref, counted.run_id)");
+  });
+
+  it("hands back no other account's run id for a row: a parent, its first place and the first debate only while that run is the owner's", () => {
+    const text = body();
+    expect(text).toContain("'parent_run_id', CASE WHEN identity.page_memory_run_owned(p_owner_ref, asked.parent_run_id) THEN asked.parent_run_id END");
+    expect(text).toContain("'member', asked.in_investigation AND (asked.parent_run_id IS NULL OR identity.page_memory_run_owned(p_owner_ref, asked.parent_run_id))");
+    expect(text).toContain("'path_first', CASE WHEN asked.parent_run_id IS NOT NULL AND identity.page_memory_run_owned(p_owner_ref, asked.parent_run_id) AND pg_catalog.cardinality(asked.places) > 0 THEN asked.places[1] LIKE 'path:%' END");
+    expect(text).toContain("'root_run_id', CASE WHEN asked.parent_run_id IS NOT NULL AND identity.page_memory_run_owned(p_owner_ref, asked.root_run_id) THEN asked.root_run_id END");
     expect(text).toContain("contribution.dig_run_id = asked.run_id AND contribution.owner_ref = p_owner_ref");
+  });
+
+  it("counts the AI calls the ledger's row rule gives the owner, asking the rule's own question once per run, and leaves the evaluator's out as the page does", () => {
+    const text = body();
+    expect(text).toContain("WHERE entry.run_id IN (SELECT counted.run_id FROM counted WHERE core.run_is_owned_by(counted.run_id, p_owner_ref, 'owner:' || p_owner_ref::text))");
+    // 0130's row rule on the ledger is that same question of the request's owner.
+    expect(read("migrations/0130_row_level_security.sql")).toContain("CREATE POLICY rls_account ON ledger.ledger_entry AS PERMISSIVE FOR ALL TO debateai_runtime USING (rls.owns_run(run_id))");
+    expect(text).toContain("SELECT DISTINCT ON (entry.attempt_id) entry.run_id, entry.attempt_id, entry.actor_ref, artifact.maker");
+    expect(text).toContain("AND NOT (entry.actor_ref = 'provider:evaluator-vllm' AND evaluator.ledger_entry_is_authenticated_scope(entry.ledger_entry_id))");
+    // That shortcut holds while the scope's authorization asks for the evaluator's provider first: 0040's definition, which no later step
+    // replaces or patches.
+    const steps = readdirSync(new URL("migrations/", ROOT)).filter((entry) => /^\d{4}_.*\.sql$/u.test(entry)).sort();
+    const defining = steps.filter((name) => read(`migrations/${name}`).includes("CREATE OR REPLACE FUNCTION evaluator.provider_call_request_is_authorized("));
+    expect(defining).toEqual(["0040_account_erasure.sql"]);
+    expect(read("migrations/0171_security_review_hardening.sql")).not.toMatch(/"signature": "evaluator\.(?:provider_call_request_is_authorized|ledger_entry_is_authenticated_scope)/u);
+    const authorized = read("migrations/0040_account_erasure.sql");
+    const at = authorized.indexOf("CREATE OR REPLACE FUNCTION evaluator.provider_call_request_is_authorized(");
+    expect(authorized.slice(at, authorized.indexOf("$$;", at)).replace(/\s+/gu, " ")).toContain("SELECT p_run_id IS NOT NULL AND p_provider_ref='provider:evaluator-vllm' AND (");
+    expect(read("migrations/0040_account_erasure.sql").replace(/\s+/gu, " ")).toContain(
+      "AND evaluator.provider_call_request_is_authorized( entry.run_id,entry.call_site_key,entry.subject_item_id,entry.actor_ref )");
+    expect(text).toContain("'tries', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', grouped.run_id, 'actor_ref', grouped.actor_ref,");
   });
 
   it("hands back counts' inputs only: outcomes, page ids and makers; no text, no sealed content, no amount", () => {
     const text = body();
-    expect(text).not.toMatch(/content_ciphertext|content_attestation|charge_micros|question|text_digest|path_ref/u);
+    expect(text).not.toMatch(/content_ciphertext|content_attestation|charge_micros|question|text_digest|path_ref|raw_text/u);
+    // The places are read for one thing: whether the first is a path's.
+    expect(text.match(/places/gu)).toHaveLength(3);
     expect(text).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u);
-    for (const key of ["'run_id'", "'member'", "'parent_run_id'", "'members'", "'public_page_current'", "'web'", "'searches'", "'readings'", "'page_id'", "'maker'", "'outcome'"]) {
+    for (const key of ["'run_id'", "'dig'", "'member'", "'parent_run_id'", "'path_first'", "'root_run_id'", "'members'", "'public_page_current'", "'web'", "'searches'", "'readings'", "'page_id'", "'maker'", "'outcome'"]) {
       expect(text, key).toContain(key);
     }
   });

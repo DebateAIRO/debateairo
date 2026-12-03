@@ -836,14 +836,28 @@ function storyRead(run: MockRun, now = Date.now()) {
  * which the website's view keeps when the draft parts are held back.
  */
 const SEEDED_MAP_BAR = Object.freeze({ sure: 4, sure_for_case: 5, still_argued: 2, didnt_hold: 1 });
+/**
+ * The run a row was dug from, as the API's list names it (0203): from the run's investigation, null for its first debate, with
+ * whether the dig's first place is a path's and the investigation's first debate; nothing for a run in no investigation or a dig on
+ * someone else's public page.
+ */
+function investigationPart(run: MockRun): { dug_from?: string | null; dig_path_first?: boolean; dig_root?: string } {
+  const investigation = run.publicDig === undefined ? investigationOf(run.runRef) : undefined;
+  if (investigation === undefined) return {};
+  if (investigation.root_run_id === run.runRef) return { dug_from: null };
+  const link = investigation.digs.find((record) => record.child_run_id === run.runRef);
+  if (link === undefined) return {};
+  const first = link.places[0];
+  return { dug_from: link.parent_run_id, ...(first === undefined ? {} : { dig_path_first: first.startsWith("path:") }), dig_root: investigation.root_run_id };
+}
+
 function shelfPart(run: MockRun, served: boolean, now: number) {
-  const dugFrom = digLinks.find((record) => record.child_run_id === run.runRef)?.parent_run_id ?? null;
   // A public dig's row names its page only while the dig is on it, as the API's list does.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const onPage = (run.answer as any)?.contribution?.state === "ON_THE_PAGE";
-  if (served) return { map_bar: { ...SEEDED_MAP_BAR }, changed_since_visit: !lastVisits.has(run.runRef), dug_from: dugFrom, ...publicDigRowPart(run.publicDig, onPage) };
+  if (served) return { map_bar: { ...SEEDED_MAP_BAR }, changed_since_visit: !lastVisits.has(run.runRef), ...investigationPart(run), ...publicDigRowPart(run.publicDig, onPage) };
   const working = !["WAITING", "FAILED"].includes(stateOf(run, now));
-  return { ...(working && run.startedAt !== undefined ? { started_at: iso(run.startedAt) } : {}), dug_from: dugFrom, ...publicDigRowPart(run.publicDig, onPage) };
+  return { ...(working && run.startedAt !== undefined ? { started_at: iso(run.startedAt) } : {}), ...investigationPart(run), ...publicDigRowPart(run.publicDig, onPage) };
 }
 
 /** A settled run's calls, as its own read counts them (calls-seed.ts); null while it has no answer. */
@@ -876,9 +890,10 @@ function mockTotalsOf(run: MockRun): ReturnType<typeof mockRunTotals> | null {
 
 /** A served row's totals line, as the API's list carries it: none on a dig's row (a public one included). */
 function listTotalsPart(run: MockRun): { totals?: ReturnType<typeof mockRunTotals> } {
-  if (run.publicDig !== undefined || digLinks.some((record) => record.child_run_id === run.runRef)) return {};
+  if (run.publicDig !== undefined || investigationOf(run.runRef)?.digs.some((record) => record.child_run_id === run.runRef) === true
+    || digLinks.some((record) => record.child_run_id === run.runRef)) return {};
   const totals = mockTotalsOf(run);
-  return totals === null || totals.calls === 0 ? {} : { totals };
+  return totals === null ? {} : { totals };
 }
 
 function answerIndex(limit: number, offset: number, now = Date.now()) {

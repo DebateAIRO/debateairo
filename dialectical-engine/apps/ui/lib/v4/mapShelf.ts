@@ -1,4 +1,5 @@
 import { DIG_LEVEL_MAX, RunTotalsSchema, type AnswerIndex, type ContractClient, type RunTotals } from "@debateai/contract";
+import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digPicksOf, ownWords, parseDigDetail } from "./askText.js";
 import { digParentOf, type IndexEntry } from "./digIndex.js";
@@ -24,11 +25,14 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
  *  - `started_at` (an open run): "Being looked into, started 14:00"; without it, "Being looked into";
  *  - `map_bar` ({ sure, sure_for_case, still_argued, didnt_hold }, whole numbers): the map's four-shade bar; without it, none;
  *  - `changed_since_visit` (true): the "New" dot (the map changed since the person last opened it); without it, none;
- *  - `dug_from` (a run id, or null for a first question): the dig link, so no per-row read is needed; without it, read;
+ *  - `dug_from` (a run id, or null for a first question in an investigation), with `dig_path_first` (whether the dig's first
+ *    place is a path's) and `dig_root` (its investigation's first debate): the dig link, so no per-row read is needed; without
+ *    `dug_from`, the link is read;
  *  - `dug_on_public` (true) with `dig_pick` (its first pick's words as the person sent them): a dig the person made on
  *    someone else's public page, a card of its own (below), with `dig_public_ref` and `dig_public_place` while it is on
- *    that page: the page and the path of it the dig was made on.
- * The contract's answer-list rows are strict today, so these arrive only once the contract names them.
+ *    that page: the page and the path of it the dig was made on;
+ *  - `totals`: a served debate's totals line, as its own page counts it.
+ * The contract names each of them; an older server's rows leave them out, and a row without one is read as before.
  *
  * Every dig opens where it belongs, never a page of the dig alone: a dig of the person's own debate opens that debate's map
  * with the dig open (`?dig=<the dig's run>`, under the card of the question it belongs to; a dig of a dig opens the question's
@@ -69,6 +73,10 @@ export type ShelfRow = Readonly<{
   publicPlace: string | null;
   /** A served debate's totals line as its own page counts it (`totals`); null on a dig, an open run, or a row without it. */
   totals: RunTotals | null;
+  /** Whether the dig's first place is a path's, as the server reads it beside `dug_from` (`dig_path_first`); null when not said. */
+  pathFirst: boolean | null;
+  /** The dig's investigation's first debate (`dig_root`), where it hangs when the run it was dug from is not among the rows; null when not said. */
+  digRoot: string | null;
 }>;
 
 /**
@@ -152,7 +160,7 @@ function barOf(value: unknown): TrustCounts | null {
 
 /** The optional fields of one answer-list row (see the header). */
 export function shelfExtrasOf(row: object):
-  Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace" | "totals"> {
+  Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace" | "totals" | "pathFirst" | "digRoot"> {
   const loose = row as Readonly<Record<string, unknown>>;
   const started = loose.started_at;
   const dug = loose.dug_from;
@@ -169,7 +177,9 @@ export function shelfExtrasOf(row: object):
     publicPick: pick.length > 0 ? pick : null,
     publicRef,
     publicPlace: place.length > 0 ? place : null,
-    totals: totalsOf(loose.totals)
+    totals: totalsOf(loose.totals),
+    pathFirst: typeof loose.dig_path_first === "boolean" ? loose.dig_path_first : null,
+    digRoot: typeof loose.dig_root === "string" && loose.dig_root.length > 0 ? loose.dig_root : null
   };
 }
 
@@ -198,7 +208,9 @@ function joined(known: ShelfRow | undefined, row: ShelfRow): ShelfRow {
     publicPick: lead.publicPick ?? other.publicPick,
     publicRef: lead.publicRef ?? other.publicRef,
     publicPlace: lead.publicRef !== null ? lead.publicPlace : other.publicPlace,
-    totals: lead.totals ?? other.totals
+    totals: lead.totals ?? other.totals,
+    pathFirst: lead.pathFirst ?? other.pathFirst,
+    digRoot: lead.digRoot ?? other.digRoot
   });
 }
 
@@ -244,8 +256,8 @@ function isCard(place: ShelfPlace | undefined): boolean {
  * every language. Not known (no place recorded, a dig found by its text): every line is read as a pick, as before.
  * Two known limits, off English only: picks of a path that left the map before the dig was sent (lib/v4/suggestions.ts
  * draftTarget finds no path, but the picks' places still name it first) lose their first pick to the path's place, so the
- * shelf shows the next pick or the one pick's short label; and a row that names its link itself (`dug_from`, in no contract
- * yet) is never read, so its first line is not known until the server says that too.
+ * shelf shows the next pick or the one pick's short label. A row that names its link itself (`dug_from`) is not read again: its
+ * first place comes with it (`dig_path_first`).
  */
 export function shelfPicksOf(questionLine: string, catalog: MessageCatalog, pathFirst: boolean | null = null): readonly string[] {
   const detail = parseDigDetail(questionLine, catalog);
@@ -275,8 +287,11 @@ export function shelfPlaceOf(row: ShelfRow, links: ReadonlyMap<string, DigLinkRe
   const read = links.get(row.runId);
   const known = read === undefined || read === "FAILED" ? undefined : read;
   const linked = row.dugFrom !== undefined ? row.dugFrom : known?.parent;
-  const pathFirst = known?.pathFirst ?? null;
+  // The dig link's first place when it was read, else what the server said beside `dug_from`: a dig written off English is named by its pick.
+  const pathFirst = known?.pathFirst ?? row.pathFirst;
   if (typeof linked === "string") return Object.freeze({ kind: "DIG", parent: linked, pathFirst });
+  // A dig whose parent is not named (another account's run) still hangs under its investigation's first debate when that is the person's.
+  if (row.digRoot !== null) return Object.freeze({ kind: "DIG", parent: row.digRoot, pathFirst });
   if (parseDigDetail(row.questionLine, catalog) !== null) {
     return Object.freeze({ kind: "DIG", parent: digParentOf(row.runId, row.questionLine, entries, catalog)?.runId ?? null, pathFirst });
   }
@@ -350,17 +365,22 @@ export function buildShelf(
     const pause = row.state === "WORKING" ? pauses.get(row.runId) ?? null : null;
     return pause === null ? { state: row.state, pause: null } : { state: "PAUSED", pause };
   };
-  /** The card a dig hangs under, and the card's own dig on the way to it (the dig itself for a dig of the card's question). */
+  const byRun = new Map(rows.map((row) => [row.runId, row] as const));
+  /**
+   * The card a dig hangs under, and the card's own dig on the way to it (the dig itself for a dig of the card's question). A dig whose
+   * parent is not among the rows hangs under its investigation's first debate when the server named it and that debate is a card here.
+   */
   const rootOf = (runId: string): Readonly<{ root: string; top: string }> | null => {
     let at = runId;
     let top = runId;
     const seen = new Set<string>();
+    const rootCard = byRun.get(runId)?.digRoot ?? null;
     // A chain is at most DIG_LEVEL_MAX digs long; anything longer (or a loop) hangs nowhere.
     for (let step = 0; step <= DIG_LEVEL_MAX + 1; step += 1) {
       if (seen.has(at)) return null;
       seen.add(at);
       const place = places.get(at);
-      if (place === undefined) return null;
+      if (place === undefined) return rootCard !== null && isCard(places.get(rootCard)) ? { root: rootCard, top } : null;
       if (place.kind !== "DIG") return { root: at, top };
       if (place.parent === null) return null;
       top = at;
@@ -476,8 +496,7 @@ export type ShelfOptions = Readonly<{
  * it), the list ends, or `maxPages` pages were read. A failed list read throws; a failed dig-link read falls back.
  */
 export async function readMapShelf(want: number, catalog: MessageCatalog, options: ShelfOptions = {}): Promise<ShelfRead> {
-  // The browser's client, loaded only when none is given: the placement above is also used on the server (the home page's own list).
-  const client = options.client ?? (await import("../api.js")).contractClient;
+  const client = options.client ?? contractClient;
   const cache = options.cache ?? new Map();
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? Math.max(4, Math.ceil((want + 1) / 8))));
   const places = new Map<string, ShelfPlace>();

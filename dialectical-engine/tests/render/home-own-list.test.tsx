@@ -97,7 +97,7 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
     for (const dig of digs) expect(host.querySelector(`[id="${dig.getAttribute("aria-describedby")}"]`)!.textContent).toBe("Should my town close the centre to cars?");
   });
 
-  it("says the question's totals line on its card, in place of its count of AI models; a row without totals keeps the count", () => {
+  it("says the question's totals line on its card; no card, with or without the line, shows a count of AI models", () => {
     const host = home();
     const card = cardOf(host, "Should my town close the centre to cars?");
     expect(flat(card.querySelector("[data-v4-totals]"))).toBe("What went into this answer: 4 AIs, each from a different company · 58 AI calls · "
@@ -105,7 +105,8 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
     expect(flat(card.querySelector(".lb-meta"))).not.toContain("AI models");
     const plain = cardOf(host, "Should our library open on Sundays?");
     expect(plain.querySelector("[data-v4-totals]")).toBeNull();
-    expect(flat(plain.querySelector(".lb-meta"))).toContain("3 AI models");
+    expect(plain.textContent).not.toContain("AI models");
+    expect(host.querySelector("[data-shelf-public-dig]")!.textContent).not.toContain("AI models");
   });
 
   it("makes a dig on someone else's public page a card of its own, marked with that page's question, with no totals line", () => {

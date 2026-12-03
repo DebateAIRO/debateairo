@@ -69,7 +69,7 @@ type Faults = Partial<Readonly<{ readOwn: string; readRun: string; pick: string 
 type Seen = { readOwn: string[]; readRun: string[]; picks: string[] };
 
 function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>>;
-  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts>; factReads?: (readonly string[])[] }> = {}) {
+  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS"; factReads?: (readonly string[])[] }> = {}) {
   const contributions = input.contributions ?? CONTRIBUTIONS;
   const seen: Seen = { readOwn: [], readRun: [], picks: [] };
   const faults = input.faults ?? {};
@@ -78,6 +78,7 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
     readAnswerIndex: async () => INDEX,
     ...(input.facts === undefined ? {} : { readOwnRunListFacts: async (runIds: readonly string[]) => {
       input.factReads?.push(runIds);
+      if (input.facts === "FAILS") throw new Error("list facts down");
       return input.facts!;
     } }),
     readRun: async (runId: string) => {
@@ -186,12 +187,12 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     const totals = { ais: 4, calls: 58, searches: 3, pages: 7, digs: 1, first_searches: 0 };
     const factReads: (readonly string[])[] = [];
     const facts = new Map<string, OwnRunListFacts>([
-      [QUESTION, { totals, dugFrom: undefined, publicPageCurrent: null }],
-      [OWN_PUBLIC, { totals, dugFrom: null, publicPageCurrent: null }],
-      [OWN_DIG, { dugFrom: OWN_PUBLIC, publicPageCurrent: null }],
-      [PUBLIC_DIG, { dugFrom: undefined, publicPageCurrent: true }],
+      [QUESTION, { totals, dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: null }],
+      [OWN_PUBLIC, { totals, dugFrom: null, pathFirst: null, digRoot: null, publicPageCurrent: null }],
+      [OWN_DIG, { dugFrom: OWN_PUBLIC, pathFirst: true, digRoot: OWN_PUBLIC, publicPageCurrent: null }],
+      [PUBLIC_DIG, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: true }],
       // The public page this dig was on is no longer its debate's current publication: its card opens the dig's own map.
-      [NO_PICK_DIG, { dugFrom: undefined, publicPageCurrent: false }]
+      [NO_PICK_DIG, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: false }]
     ]);
     const { api } = apiOver({ contributions: [contribution(OWN_DIG, OWN_PUBLIC, OWN_PUBLIC, ON_PAGE), contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE),
       contribution(NO_PICK_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)], facts, factReads });
@@ -202,11 +203,27 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     expect(rowOf(index, QUESTION)).toMatchObject({ totals });
     expect(Object.hasOwn(rowOf(index, QUESTION), "dug_from")).toBe(false);
     expect(rowOf(index, OWN_PUBLIC)).toMatchObject({ totals, dug_from: null });
-    expect(rowOf(index, OWN_DIG)).toMatchObject({ dug_from: OWN_PUBLIC });
+    expect(rowOf(index, OWN_DIG)).toMatchObject({ dug_from: OWN_PUBLIC, dig_path_first: true, dig_root: OWN_PUBLIC });
+    expect(Object.hasOwn(rowOf(index, PUBLIC_DIG), "dig_root")).toBe(false);
     expect(Object.hasOwn(rowOf(index, OWN_DIG), "totals")).toBe(false);
     expect(rowOf(index, PUBLIC_DIG)).toMatchObject({ dig_public_ref: PUBLICATION });
     expect(Object.hasOwn(rowOf(index, NO_PICK_DIG), "dig_public_ref")).toBe(false);
     expect(Object.keys(rowOf(index, OWN_PUBLIC)).slice(-3)).toEqual(["dug_on_public", "dug_from", "totals"]);
+    expect(Object.keys(rowOf(index, OWN_DIG)).slice(-4)).toEqual(["dug_on_public", "dug_from", "dig_path_first", "dig_root"]);
+    expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
+    await api.close();
+  });
+
+  it("a list read that fails serves the list without the line, the parents or the page names it would have given", async () => {
+    const factReads: (readonly string[])[] = [];
+    const { api } = apiOver({ contributions: [contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)], facts: "FAILS", factReads });
+    const index = await readIndex(api);
+    expect(factReads).toHaveLength(1);
+    for (const row of [...index.items, ...index.open_runs]) {
+      for (const member of ["totals", "dug_from", "dig_path_first", "dig_root"]) expect(Object.hasOwn(row, member), `${String(row.run_ref)} ${member}`).toBe(false);
+    }
+    // The public dig's card keeps its page, as before the list's own read (what the read would add is that the page is still current).
+    expect(rowOf(index, PUBLIC_DIG)).toMatchObject({ dug_on_public: true, dig_public_ref: PUBLICATION });
     expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
     await api.close();
   });
@@ -244,8 +261,10 @@ describe("the contract's rows name the two members (Task 79c)", () => {
 
   it("both row shapes end with them, optional: an old row parses unchanged", () => {
     // The list's own members follow them: the run a row was dug from, and on a served row its totals line.
-    expect(Object.keys(AnswerSummarySchema.shape).slice(-6)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from", "totals"]);
-    expect(Object.keys(OpenRunSummarySchema.shape).slice(-5)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from"]);
+    expect(Object.keys(AnswerSummarySchema.shape).slice(-8)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
+      "dig_path_first", "dig_root", "totals"]);
+    expect(Object.keys(OpenRunSummarySchema.shape).slice(-7)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
+      "dig_path_first", "dig_root"]);
     for (const schema of [AnswerSummarySchema, OpenRunSummarySchema]) {
       const json = z.toJSONSchema(schema, { unrepresentable: "any" }) as { required: string[] };
       expect(json.required).not.toContain("dug_on_public");

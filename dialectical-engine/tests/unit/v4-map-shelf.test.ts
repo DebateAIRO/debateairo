@@ -4,7 +4,7 @@ import type { AnswerIndex, DigLinks, DigSuggestion } from "@debateai/contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { digPicksOf, digQuestion, parseDigDetail } from "../../apps/ui/lib/v4/askText.js";
-import { mergeShelfRows, readMapShelf, shelfCardHref, shelfDigHref, shelfExtrasOf, shelfPicksOf, type ShelfClient } from "../../apps/ui/lib/v4/mapShelf.js";
+import { mergeShelfRows, readMapShelf, shelfCardHref, shelfDigHref, shelfExtrasOf, shelfOfIndex, shelfPicksOf, type ShelfClient } from "../../apps/ui/lib/v4/mapShelf.js";
 import { placesOf } from "../../apps/ui/lib/v4/suggestions.js";
 import type { DigTarget, V4DigPick, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
 import { usedUpLine } from "../../apps/ui/lib/v4/money.js";
@@ -62,7 +62,7 @@ const client = (readAnswerIndex: ReturnType<typeof answerList>, readDigLinks: Re
 describe("what the server may add to a row", () => {
   it("reads the start time, the four-shade bar, the New dot and the dig link only when they are well formed", () => {
     const none = { startedAt: null, bar: null, changed: false, dugFrom: undefined, publicDig: false, publicPick: null, publicRef: null, publicPlace: null,
-      totals: null };
+      totals: null, pathFirst: null, digRoot: null };
     expect(shelfExtrasOf({})).toEqual(none);
     expect(shelfExtrasOf({
       started_at: "2026-11-04T14:00:00.000Z", map_bar: { sure: 2, sure_for_case: 3, still_argued: 1, didnt_hold: 0 },
@@ -258,6 +258,35 @@ describe("readMapShelf", () => {
       [id(2), "Storage is still too dear.", false]
     ]);
     expect(shelf.maps[0]!.digs.every((dig) => !dig.pick.includes("did not hold"))).toBe(true);
+
+    // The same digs as the server names them on each row (dug_from with dig_path_first): no link is read, and each is still named by its
+    // pick, on "My questions" and on the home page's list, which lay out by the one rule.
+    const expected = shelf.maps[0]!.digs.map((dig) => [dig.runId, dig.pick, dig.more]);
+    const named = (at: number, target: DigTarget) => {
+      const first = placesOf(target)[0];
+      return { dug_from: id(1), ...(first === undefined ? {} : { dig_path_first: first.startsWith("path:") }), dig_root: id(1) };
+    };
+    const rows = [...written.map(({ at, line }, index) => ({ run: id(at), seq: at * 10, line, extra: named(at, digs[index]![1]) })),
+      { run: id(1), seq: 10, line: parent, extra: { dug_from: null } }];
+    const noLinks = digLinks({});
+    const served = await readMapShelf(5, CATALOG, { client: client(answerList(rows), noLinks) });
+    expect(noLinks).not.toHaveBeenCalled();
+    expect(served.maps[0]!.digs.map((dig) => [dig.runId, dig.pick, dig.more])).toEqual(expected);
+    const home = shelfOfIndex(pageOf(rows, [], 50, 0), CATALOG);
+    expect(home.map((map) => map.runId)).toEqual([id(1)]);
+    expect(home[0]!.digs.map((dig) => [dig.runId, dig.pick, dig.more])).toEqual(expected);
+  });
+
+  it("a dig whose parent is not among the rows hangs under its investigation's first debate when the server names it", () => {
+    const rows = [
+      { run: id(3), seq: 30, line: "Look deeper into this part of the answer: Shops lose trade.", extra: { dig_root: id(1) } },
+      { run: id(1), seq: 10, line: "Should my town close the centre to cars?", extra: { dug_from: null } }
+    ];
+    const home = shelfOfIndex(pageOf(rows, [], 50, 0), CATALOG);
+    expect(home.map((map) => [map.runId, map.digs.map((dig) => dig.runId)])).toEqual([[id(1), [id(3)]]]);
+    // Its own dug_from naming a parent that is off the page: the same.
+    const deeper = shelfOfIndex(pageOf([{ ...rows[0]!, extra: { dug_from: id(2), dig_root: id(1) } }, rows[1]!], [], 50, 0), CATALOG);
+    expect(deeper.map((map) => [map.runId, map.digs.map((dig) => dig.runId)])).toEqual([[id(1), [id(3)]]]);
   });
 
   it("off English with no place recorded, nothing tells the lines apart: every line is read as a pick, as before", () => {

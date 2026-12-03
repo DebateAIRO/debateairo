@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
-import { readOwnRunListFacts, readRunTotals } from "@debateai/serve";
+import { ServeRepository, readOwnRunListFacts, readRunTotals } from "@debateai/serve";
 import { inAccountRequest, provisionRlsLogins, seedSessionAccount, type RlsTestAccount } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -87,18 +87,23 @@ async function web(owner: RlsTestAccount, runId: string, searches: readonly stri
     })]);
 }
 
-/** An investigation of the owner's: its root, and each dig with the run it was dug from. */
-async function investigation(owner: RlsTestAccount, root: string, digs: readonly (readonly [child: string, parent: string])[]): Promise<void> {
+/**
+ * An investigation of the owner's: its root, and each dig with the run it was dug from, its first place (a pick's by default) and,
+ * when given, another owner's member (as 0137's retired join once put a public dig into the author's investigation).
+ */
+async function investigation(owner: RlsTestAccount, root: string,
+  digs: readonly (readonly [child: string, parent: string, places?: string, memberOwner?: RlsTestAccount])[]): Promise<void> {
   const investigationId = randomUUID();
   await seeded([
     ["INSERT INTO identity.investigation (investigation_id,owner_ref,root_run_id,state) VALUES ($1,$2,$3,'open')", [investigationId, owner.ownerRef, root]],
     ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref) VALUES ($1,$2,$3)", [root, investigationId, owner.ownerRef]],
-    ...digs.map(([child, parent]) => [
-      "INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,$4,'{b1}','quick')",
-      [child, investigationId, owner.ownerRef, parent]] as const)]);
+    ...digs.map(([child, parent, places, memberOwner]) => [
+      "INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,$4,$5::text[],'quick')",
+      [child, investigationId, (memberOwner ?? owner).ownerRef, parent, places ?? "{b1}"]] as const)]);
 }
 
-type Runs = Readonly<{ root: string; dig: string; deeper: string; failed: string; plain: string; searchedFirst: string; bens: string }>;
+type Runs = Readonly<{ root: string; dig: string; deeper: string; failed: string; plain: string; searchedFirst: string; bens: string;
+  mixedRoot: string; bensDig: string; anasUnderBens: string; pathDig: string }>;
 let runs: Runs;
 
 beforeAll(async () => {
@@ -127,7 +132,15 @@ beforeAll(async () => {
   const bens = ben.runId;
   await tryOf(bens, "JUDGE", "preview:fixture-a", "Z.AI");
   await web(ben, bens, ["FOUND"]);
-  runs = { root, dig, deeper, failed, plain, searchedFirst, bens };
+  // An investigation with another owner's member: Ana's debate, Ben's dig of it, and Ana's dig of Ben's dig; a dig of a path's picks.
+  const [mixedRoot, anasUnderBens, pathDig] = [await ownRun(ana), await ownRun(ana), await ownRun(ana)];
+  const bensDig = await ownRun(ben);
+  await investigation(ana, mixedRoot, [[bensDig, mixedRoot, "{path:b1}", ben], [anasUnderBens, bensDig], [pathDig, mixedRoot, "{path:b2,pick:x}"]]);
+  await tryOf(mixedRoot, "JUDGE", "preview:fixture-a", "Z.AI");
+  await tryOf(bensDig, "JUDGE", "preview:deepseek-v4-1-flash", "DeepSeek");
+  await web(ben, bensDig, ["FOUND"]);
+  await tryOf(anasUnderBens, "JUDGE", "preview:gpt-6-luna", "OpenAI");
+  runs = { root, dig, deeper, failed, plain, searchedFirst, bens, mixedRoot, bensDig, anasUnderBens, pathDig };
 }, 600_000);
 afterAll(async () => { await database?.stop(); });
 
@@ -164,7 +177,7 @@ describe("0203: what the person's own lists need", () => {
     expect([...facts.keys()]).toEqual([runs.root]);
     const raw = await asAna(async () => (await runtime.query<{ facts: { runs: unknown[]; web: { run_id: string }[] } }>(
       "SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts", [ana.ownerRef, [runs.bens, missing]])).rows[0]!.facts);
-    expect(raw).toEqual({ runs: [], web: [] });
+    expect(raw).toEqual({ runs: [], web: [], tries: [] });
   });
 
   it("gives another connection nothing: Ben's request asking for Ana's runs, under her owner or his", async () => {
@@ -175,17 +188,79 @@ describe("0203: what the person's own lists need", () => {
     expect([...(await asBen(() => readOwnRunListFacts(runtime, ben.ownerRef, [runs.bens, runs.root]))).keys()]).toEqual([runs.bens]);
   });
 
-  it("asks two queries for a page of runs, whatever its length: the function once and the ledger once", async () => {
+  it("asks one query for a page of runs, whatever its length", async () => {
     const counted = async (ids: readonly string[]): Promise<number> => {
       let count = 0;
       const executor = { query: (...args: Parameters<Pool["query"]>) => { count += 1; return (runtime.query as (...a: unknown[]) => unknown)(...args); } } as unknown as Pool;
       await asAna(() => readOwnRunListFacts(executor, ana.ownerRef, ids));
       return count;
     };
-    expect(await counted([runs.root])).toBe(2);
+    expect(await counted([runs.root])).toBe(1);
     const many = [runs.root, runs.dig, runs.deeper, runs.failed, runs.plain, runs.searchedFirst, ...Array.from({ length: 30 }, () => randomUUID())];
-    expect(await counted(many)).toBe(2);
+    expect(await counted(many)).toBe(1);
     expect(await counted([])).toBe(0);
+  });
+
+  it("walks an investigation with another owner's member as the debate's page does, and counts exactly what the page counts", async () => {
+    const facts = await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [runs.mixedRoot]));
+    const page = await asAna(() => readRunTotals(runtime, runs.mixedRoot));
+    // Through Ben's dig to Ana's dig below it; Ben's own calls and searches are not Ana's to read, on the page or on the list.
+    expect(page).toMatchObject({ calls: 2, digs: 3, searches: 0 });
+    expect(facts.get(runs.mixedRoot)?.totals).toEqual(page);
+  });
+
+  it("names no other account's run as a row's parent: a dig of Ben's dig has no parent, and hangs under Ana's own first debate", async () => {
+    const anas = await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [runs.anasUnderBens, runs.pathDig, runs.dig]));
+    expect(anas.get(runs.anasUnderBens)).toMatchObject({ dugFrom: undefined, pathFirst: null, digRoot: runs.mixedRoot });
+    expect(anas.get(runs.anasUnderBens)?.totals).toBeUndefined();
+    // Ana's own digs: their parent, whether their first place is a path's, and their first debate.
+    expect(anas.get(runs.pathDig)).toMatchObject({ dugFrom: runs.mixedRoot, pathFirst: true, digRoot: runs.mixedRoot });
+    expect(anas.get(runs.dig)).toMatchObject({ dugFrom: runs.root, pathFirst: false, digRoot: runs.root });
+    // Ben's list: his dig's parent and first debate are Ana's private runs, so neither reaches him.
+    const bens = await inAccountRequest(ben.token, () => readOwnRunListFacts(runtime, ben.ownerRef, [runs.bensDig]));
+    expect(bens.get(runs.bensDig)).toMatchObject({ dugFrom: undefined, pathFirst: null, digRoot: null });
+    expect(JSON.stringify([...bens.values()])).not.toContain(runs.mixedRoot);
+    // The function's own answer to Ben holds no id of Ana's anywhere.
+    const raw = await inAccountRequest(ben.token, async () => (await runtime.query<{ facts: unknown }>(
+      "SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts", [ben.ownerRef, [runs.bensDig]])).rows[0]!.facts);
+    expect(JSON.stringify(raw)).not.toContain(runs.mixedRoot);
+    // The same through the API's own read on the request login (the route's), with the owner's ownership.
+    const serve = new ServeRepository(runtime);
+    const viaRoute = await inAccountRequest(ben.token, () => serve.readOwnRunListFactsProjection([runs.bensDig], { ownerRef: ben.ownerRef, legacyAskerId: null }));
+    expect(viaRoute.get(runs.bensDig)?.dugFrom).toBeUndefined();
+    const anasRoute = await asAna(() => serve.readOwnRunListFactsProjection([runs.mixedRoot], { ownerRef: ana.ownerRef, legacyAskerId: null }));
+    expect(anasRoute.get(runs.mixedRoot)?.totals).toEqual(await asAna(() => readRunTotals(runtime, runs.mixedRoot)));
+  });
+
+  it("reads an array of any shape flat and cuts it at 256 by position", async () => {
+    const ask = (ids: unknown) => asAna(async () => (await runtime.query<{ facts: { runs: { run_id: string }[] } }>(
+      "SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts", [ana.ownerRef, ids])).rows[0]!.facts.runs.map((run) => run.run_id));
+    // A two-dimensional array: every run in it is read.
+    expect((await ask([[runs.root, runs.plain], [runs.searchedFirst, runs.dig]])).sort()).toEqual([runs.root, runs.plain, runs.searchedFirst, runs.dig].sort());
+    // Past the 256th position nothing is read, whatever the dimension.
+    const filler = Array.from({ length: 256 }, () => randomUUID());
+    expect(await ask([...filler, runs.root])).toEqual([]);
+    expect(await ask([[...filler.slice(0, 128)], [...filler.slice(128, 255), runs.root]])).toEqual([runs.root]);
+    expect(await ask([[...filler.slice(0, 128)], [...filler.slice(128), runs.root].slice(0, 128)])).toEqual([]);
+  });
+
+  it("says whether Ana's dig on a public debate still has its page: true while it is the debate's current publication, false once it is not", async () => {
+    const author = await seedSessionAccount(database.pool, "own-list-author");
+    const anasPublicDig = await ownRun(ana);
+    const [first, second] = [randomUUID(), randomUUID()];
+    const visibility = async (ref: string) => {
+      const seq = (await query("SELECT ledger.allocate_sequence() AS seq")).rows[0]!.seq as string;
+      await seeded([["INSERT INTO core.run_visibility_event (run_id,publication_ref,state,actor_audit_token,warning_version,occurred_at,at_seq) VALUES ($1,$2,'PUBLISHED',$3,'PUBLIC_INDEXED_V1',now(),$4)",
+        [author.runId, ref, randomUUID(), seq]]]);
+    };
+    await visibility(first);
+    await seeded([["INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref) VALUES ($1,$2,$3,$4,$4,'b1')",
+      [anasPublicDig, ana.ownerRef, first, author.runId]]]);
+    const read = async () => (await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [anasPublicDig]))).get(anasPublicDig);
+    expect(await read()).toMatchObject({ publicPageCurrent: true, dugFrom: undefined });
+    expect((await read())?.totals).toBeUndefined();
+    await visibility(second);
+    expect((await read())?.publicPageCurrent).toBe(false);
   });
 
   it("is debateai_runtime's alone to call, and refused to the erasure login", async () => {
@@ -193,5 +268,7 @@ describe("0203: what the person's own lists need", () => {
       WHERE p.oid = 'identity.read_own_run_totals(uuid,uuid[])'::regprocedure AND a.privilege_type = 'EXECUTE'
         AND a.grantee <> p.proowner`)).rows[0]!.grantees as string[];
     expect(acl).toEqual(["debateai_runtime"]);
+    const erasure = (await provisionRlsLogins(database)).apiPools().erasure;
+    await expect(erasure.query("SELECT identity.read_own_run_totals($1,$2::uuid[])", [ana.ownerRef, [runs.root]])).rejects.toMatchObject({ code: "42501" });
   });
 });

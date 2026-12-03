@@ -3619,7 +3619,7 @@ export class ServeRepository {
 
   /**
    * What the owner's list knows of a page of their runs (./run-totals.ts readOwnRunListFacts): each run's totals as its own page counts
-   * them, the run it was dug from, and whether the owner's dig on a public debate still has its page. Two queries for the whole page.
+   * them, the run it was dug from, and whether the owner's dig on a public debate still has its page. One query for the whole page.
    * Nothing for a legacy asker (no owner to ask for), and a run that is not the owner's is simply absent.
    */
   async readOwnRunListFactsProjection(runIds: readonly string[], ownership: RunOwnershipInput): Promise<ReadonlyMap<string, OwnRunListFacts>> {
