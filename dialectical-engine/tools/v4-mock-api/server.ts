@@ -34,6 +34,7 @@ import {
   ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
+import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, type PublishOutcome } from "./publish-mock.js";
 import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
@@ -235,6 +236,11 @@ let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_
 const PUBLIC_DIG_SHARE_MODES = ["OFF", "ON"] as const;
 let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_PUBLIC_DIG_SHARE", process.env.MOCK_PUBLIC_DIG_SHARE, PUBLIC_DIG_SHARE_MODES, "OFF");
 let sessionOut = false;
+/** "Make public" (publish-mock.ts): the answer the publish route gives, how long it holds it, and the debates published through it. */
+let publishOutcome: PublishOutcome = "PUBLISH";
+let publishDelaySeconds = 0;
+const publishedRuns = new Map<string, string>();
+const reviewAsked = new Set<string>();
 const PUBLIC_CHECK_MS = 10_000;
 const PUBLIC_REPORT_MS = 8_000;
 /** W4-4: how long the mock's readers take over a page added to researched. */
@@ -1287,6 +1293,8 @@ function reportSharePart(investigation: Investigation, plan: PlanMode = planMode
  * PUBLISHED; "#private" in a Free question plays a question its check kept private. Every other question is private.
  */
 function runVisibility(run: MockRun, draft: boolean): Record<string, unknown> {
+  const pressed = publishedRuns.get(run.runRef);
+  if (pressed !== undefined) return { state: "PUBLISHED", public_ref: pressed };
   if (publicState !== "PRIVATE") return visibilityOf(publicState, draft, publicPage);
   if (run.web !== "FREE" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") return { state: "PRIVATE", public_ref: null };
   return { state: "PUBLISHED", public_ref: `f3${run.runRef.slice(2)}` };
@@ -1957,6 +1965,8 @@ function mockState() {
     climb_played_at: climbPlayedAt === null ? null : iso(climbPlayedAt),
     public: publicMode,
     public_state: publicState,
+    publish: publishOutcome,
+    publish_delay_seconds: publishDelaySeconds,
     public_dig_share: publicDigShareMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
@@ -2046,6 +2056,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const pause = url.searchParams.get("pause");
         const publicSetting = url.searchParams.get("public");
         const publicStateSetting = url.searchParams.get("publicstate");
+        const publishSetting = url.searchParams.get("publish");
+        const publishDelaySetting = url.searchParams.get("publishdelay");
         const reportSetting = url.searchParams.get("report");
         const digSetting = url.searchParams.get("dig");
         const liveSetting = url.searchParams.get("live");
@@ -2083,6 +2095,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         if (publicSetting !== null) publicMode = choice("public", publicSetting, PUBLIC_MODES, publicMode);
         if (publicStateSetting !== null) publicState = choice("publicstate", publicStateSetting, PUBLIC_STATES, publicState);
+        if (publishSetting === "RESET") {
+          publishedRuns.clear();
+          reviewAsked.clear();
+        } else if (publishSetting !== null) publishOutcome = choice("publish", publishSetting, PUBLISH_OUTCOMES, publishOutcome);
+        if (publishDelaySetting !== null) {
+          const seconds = Number(publishDelaySetting);
+          if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) throw new Error(`publishdelay=${publishDelaySetting}`);
+          publishDelaySeconds = seconds;
+        }
         const publicPageSetting = url.searchParams.get("publicpage");
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
@@ -2104,7 +2125,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2115,7 +2136,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2505,6 +2526,28 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       });
     }
     return sendJson(req, res, 200, investigationBody(investigation), DraftInvestigationSchema);
+  }
+
+  // "Make public" (publish-mock.ts): the publish press, answered as the setting says once its delay has passed; the approval panel's read
+  // and its ask. A stranger has neither (401, as the API's user routes).
+  if (parts[1] === "runs" && parts.length === 4 && (parts[3] === "publish" || parts[3] === "publication-review")) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const run = runs.get(parts[2]!);
+    if (run === undefined) return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
+    if (parts[3] === "publication-review") {
+      if (isGet) return sendJson(req, res, 200, publicationReviewOf(publishOutcome, reviewAsked.has(run.runRef)), C.PublicationReviewStateSchema);
+      if (method === "POST") {
+        reviewAsked.add(run.runRef);
+        return sendJson(req, res, 200, { state: "UNDER_REVIEW" });
+      }
+    }
+    if (parts[3] === "publish" && method === "POST") {
+      if (publishDelaySeconds > 0) await new Promise((resolve) => setTimeout(resolve, publishDelaySeconds * 1000));
+      const publicRef = `f5${run.runRef.slice(2)}`;
+      const answer = publishAnswer(publishOutcome, publicRef);
+      if (answer.status === 200) publishedRuns.set(run.runRef, publicRef);
+      return sendJson(req, res, answer.status, answer.body);
+    }
   }
 
   // ---- runs ----
