@@ -307,15 +307,34 @@ async function expectedDigCalls(run: string) {
   const counts = runCallCountsByKind(runCallsOf({ runRef: run, tries: sites.tries, pathOfNode: (nodeId) => sites.rootPlaceOf.get(nodeId) ?? null }));
   return { total: counts.reduce((sum, one) => sum + one.calls + one.retries, 0), counts };
 }
-/** The totals the page should show: the published debate's runs counted together, and each dig on the page on its own; makers once. */
-async function expectedTotals(published: readonly string[], digs: readonly string[]) {
+/**
+ * The totals the page should show: the published debate's runs counted together, and each dig on the page on its own; makers once.
+ * `firstSearches`: the searches the first debate sent itself, as the test seeded them (none unless it seeded some).
+ */
+async function expectedTotals(published: readonly string[], digs: readonly string[], firstSearches = 0) {
   const base = runTotalsOf(await readRowsOfRuns(database.pool, published));
   const each = await Promise.all(digs.map((run) => readRowsOfRuns(database.pool, [run])));
   const makers = new Set([...makerKeysOf(await readRowsOfRuns(database.pool, published)), ...each.flatMap((rows) => [...makerKeysOf(rows)])]);
   const counted = each.map((rows) => runTotalsOf(rows));
   return { ais: makers.size, calls: base.calls + counted.reduce((sum, one) => sum + one.calls, 0), searches: base.searches + counted.reduce((sum, one) => sum + one.searches, 0),
-    pages: base.pages + counted.reduce((sum, one) => sum + one.pages, 0), digs: base.digs + digs.length,
-    ...(base.first_searches === undefined ? {} : { first_searches: base.first_searches }) };
+    pages: base.pages + counted.reduce((sum, one) => sum + one.pages, 0), digs: base.digs + digs.length, first_searches: firstSearches };
+}
+
+/** Web searches a run sent, as the runner's web step records them (rows written with their triggers off, as its definers would). */
+async function searchesSent(owner: StoryEncryptedOwner, runId: string, count: number): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    for (let at = 0; at < count; at += 1) {
+      await seed.query(`INSERT INTO identity.web_search (search_id,run_id,owner_ref,path_ref,side,language_kind,language,look_back,
+          outcome,charge_micros,result_count,content_ciphertext,content_attestation)
+        VALUES ($1,$2,$3,'b1','for','english','en','none','FOUND',0,1,$4::jsonb,$5)`,
+        [randomUUID(), runId, owner.ownerRef, JSON.stringify({ v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "YQ==" }),
+          Buffer.alloc(32, 7)]);
+    }
+    await seed.query("COMMIT");
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
 }
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
@@ -506,6 +525,25 @@ describe("a stranger's dig on a public debate", () => {
     expect(levels.every((version) => version === PIECE_VERSION)).toBe(true);
     expect(await versionsOf("SELECT settings_version FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(JSON.stringify(shown)).not.toContain("settings_version");
+  });
+
+  it("the totals line tells the first debate's own searches from its digs': the first debate's, never a dig's, are its own", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    // The first debate searched twice, the stranger's dig once: the page counts three searches, two of them the first debate's.
+    const searched = await publishedDebate(ana);
+    await searchesSent(ana, searched.root, 2);
+    const world = vendors();
+    const run = await dig(dan, searched, world);
+    await searchesSent(dan, run, 1);
+    await settleAll(world);
+    expect((await page(searched.ref)).calls?.totals).toMatchObject({ searches: 3, first_searches: 2, digs: 1 });
+    // Only the dig searched (three times): the first debate sent none.
+    const plain = await publishedDebate(ana);
+    const later = vendors();
+    const digRun = await dig(eve, plain, later);
+    await searchesSent(eve, digRun, 3);
+    await settleAll(later);
+    expect((await page(plain.ref)).calls?.totals).toMatchObject({ searches: 3, first_searches: 0, digs: 1 });
   });
 
   it("counts that cannot be read hold a dig's copy back for a later pass; past its give-up the copy goes without them and the page shows no totals line", async () => {
