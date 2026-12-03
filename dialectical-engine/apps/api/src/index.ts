@@ -4519,13 +4519,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return null;
       });
     // Migration 0206: the person's own reports on this page that its check kept off it, with why; theirs alone, read on the request login inside
-    // their own request. A read that fails says none.
+    // their own request, the newest within the contract's limit. This list never fails the route: a read that fails, or a list the contract
+    // would refuse, answers as before, with no list.
     const keptOff = !publicationRef.success || options.publicTree === undefined ? []
       : await Promise.resolve().then(() => options.publicTree!.tree.readOwnReportRefusals(authenticated.ownerRef, publicationRef.data)).catch((): readonly OwnReportRefusal[] => []);
-    return reply.send(OwnPublicDebateSchema.parse({ run_id: runId, ...(keptOff.length === 0 ? {} : { kept_off_reports: keptOff.map((row) => {
+    const listed = keptOff.slice(-WEB_CONTRACT_LIMITS.reportVersionsMax).map((row) => {
       const reason = reasonOfRecord(row);
       return reason === undefined ? { report_version: row.report_version } : { report_version: row.report_version, refusal: reason };
-    }) }) }));
+    });
+    const answer = OwnPublicDebateSchema.safeParse({ run_id: runId, ...(listed.length === 0 ? {} : { kept_off_reports: listed }) });
+    if (!answer.success) console.error(JSON.stringify({ event: "api.own_public_debate.kept_off_unsent" }));
+    return reply.send(answer.success ? answer.data : OwnPublicDebateSchema.parse({ run_id: runId }));
   });
   // Decisions 13 and 16: a report on a public debate, by anyone with credit, while nothing is ongoing. The asks' budget: a stranger can press it. Their username is only a reference, and they pay.
   api.post<{ Params: { id: string } }>("/v1/public/debates/:id/report", credentialRoutePolicy("POST /v1/public/debates/{id}/report"), async (request, reply) => {

@@ -101,7 +101,7 @@ async function visibilityFor(reader: Readonly<{ userId: string; ownerRef: string
   return read;
 }
 const ownersRead = (runId: string) => visibilityFor(owner, ownerToken, runId);
-const keptPrivate = (reason: Readonly<{ grounds: readonly PublicRefusalReason["grounds"][number][]; unsure: boolean }>) => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: reason });
+const keptPrivate = (reason: Readonly<{ grounds: readonly PublicRefusalReason["grounds"][number][]; certainty: "REFUSED" | "REFUSED_OR_DOUBTED" | "DOUBTED" }>) => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: reason });
 
 /** One of the new readers, asked on `pool` inside the request of `token`. */
 async function asked(pool: Pool, token: string | null, sql: string, params: readonly unknown[]): Promise<unknown> {
@@ -129,15 +129,15 @@ afterAll(async () => {
 describe("0206: the owner of a Free debate the check kept private is told why", () => {
   it.each([
     ["personal details", { question: answer("BLOCK", ["PERSONAL"], "question") }, { outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" },
-      { grounds: ["PERSONAL_DATA"], unsure: false }],
+      { grounds: ["PERSONAL_DATA"], certainty: "REFUSED_OR_DOUBTED" }],
     ["the content rules", { question: answer("BLOCK", [1], "question") }, { outcome: "BLOCK", rules: [1], ground: "TERMS" },
-      { grounds: ["CONTENT"], unsure: false }],
+      { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" }],
     ["a mix: personal details in one part, the content rules in another", { question: answer("BLOCK", ["PERSONAL"], "question"), summary: answer("BLOCK", [2], "summary") },
-      { outcome: "BLOCK", rules: [2, 3], ground: "TERMS" }, { grounds: ["PERSONAL_DATA", "CONTENT"], unsure: false }],
+      { outcome: "BLOCK", rules: [2, 3], ground: "TERMS" }, { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" }],
     ["could not confirm it holds no personal details", { question: answer("UNSURE", ["PERSONAL"], "question") }, { outcome: "UNSURE", rules: [3], ground: "PERSONAL_DATA" },
-      { grounds: ["PERSONAL_DATA"], unsure: true }],
+      { grounds: ["PERSONAL_DATA"], certainty: "DOUBTED" }],
     ["could not confirm, naming no rule (the content rule's ground, as the paid press says it)", { question: answer("UNSURE", [], "question") },
-      { outcome: "UNSURE", rules: [], ground: "TERMS" }, { grounds: ["CONTENT"], unsure: true }]
+      { outcome: "UNSURE", rules: [], ground: "TERMS" }, { grounds: ["CONTENT"], certainty: "DOUBTED" }]
   ] as const)("%s: the record's codes, and the owner's visibility read says why", async (label, steps, record, reason) => {
     const run = await freeDebate(label.slice(0, 12));
     expect(await sweep(run, steps)).toBe("REFUSED");
@@ -186,7 +186,8 @@ describe("0206: the owner of a Free debate the check kept private is told why", 
 });
 
 describe("0206: the other readers give a person their own refusals only", () => {
-  it("a dig's and a report's refusals: another person, no session, and a missing debate or page all read the same empty list", async () => {
+  // With real rows of another person's (a refused dig, a climb kept off, a report kept off) and the caller's own reference: public-tree-flow.test.ts.
+  it("a dig's and a report's refusals with no rows anywhere: every caller reads the same empty list", async () => {
     const tree = new PostgresPublicTreeRepository(request);
     const digs = new PostgresPublicDebateRepository(request);
     // Neither has a dig or a report anywhere; what each reads is what a stranger reads of anyone's (the rows themselves: public-tree-flow).
@@ -198,7 +199,7 @@ describe("0206: the other readers give a person their own refusals only", () => 
     expect(await asked(request, null, "identity.read_public_debate_report_outcomes($1)", [randomUUID()])).toEqual([]);
   });
 
-  it("the runner's settle keeps its reason only with the refusal it records, refuses a reason that is not the check's, and its table never changes", async () => {
+  it("the runner's settle keeps its reason only with the refusal it records, refuses a reason that is not the check's, and its table has its guards", async () => {
     const runner = createPool(logins.url("RUNNER_DATABASE_URL"), { max: 1 });
     opened.push(runner);
     const contributions = new PostgresPublicDebateRunnerRepository(runner);
@@ -216,7 +217,8 @@ describe("0206: the other readers give a person their own refusals only", () => 
       .toEqual([{ definition: "FOREIGN KEY (dig_run_id) REFERENCES identity.public_contribution(dig_run_id) ON DELETE CASCADE" }]);
     expect((await database.pool.query<{ name: string }>(`SELECT t.tgname AS name FROM pg_trigger t
       WHERE t.tgrelid='identity.public_contribution_refusal'::regclass AND NOT t.tgisinternal ORDER BY 1`)).rows.map((row) => row.name))
-      .toEqual(["reject_mutation", "reject_truncate"]);
+      .toEqual(["guard_delete", "reject_mutation", "reject_truncate"]);
+    // Each login's own UPDATE and DELETE, and the cascade that does take a reason: public-tree-flow.test.ts, on a real refusal.
   });
 
   it("who may call what: each function is one role's, and no request role reads the new table", async () => {

@@ -144,8 +144,8 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
       if (parsed.kind !== "PARSED") continue;
       const reply: PublicContributionCheckReply = parsed.value;
       settings.log("PUBLIC_CONTRIBUTION_CHECKED", { runId: digRunId, verdict: reply.verdict, reason: reply.reason, level: dig.level });
-      // A refusal without a reason breaks the reply's own schema (PublicContributionCheckReplySchema), so a REFUSE always names one.
-      return reply.verdict === "ALLOW" || reply.reason === null ? Object.freeze({ kind: "ALLOW" as const }) : Object.freeze({ kind: "REFUSE" as const, reason: reply.reason });
+      // A refusal is a refusal whatever it names: one without a reason (which the reply's schema already refuses) is kept as a doubt, never allowed.
+      return reply.verdict === "ALLOW" ? Object.freeze({ kind: "ALLOW" as const }) : Object.freeze({ kind: "REFUSE" as const, reason: reply.reason ?? "UNSURE" });
     } catch (error) {
       settings.log("PUBLIC_CONTRIBUTION_CHECK_CALL_FAILED", { runId: digRunId, round: at + 1, code: codeOf(error) });
     }

@@ -193,13 +193,15 @@ describe("the globe line", () => {
 
   // Migration 0206: why, from the codes of the check's record, as the API sends it beside KEPT_PRIVATE; never anything of the text.
   it.each([
-    ["personal details", { grounds: ["PERSONAL_DATA"], unsure: false }, "Kept private: the check found details that could identify a person, so it has no public page."],
-    ["the content rules", { grounds: ["CONTENT"], unsure: false }, "Kept private: the check found content that breaks our content rules, so it has no public page."],
-    ["a mix", { grounds: ["PERSONAL_DATA", "CONTENT"], unsure: false },
-      "Kept private: the check found details that could identify a person and content that breaks our content rules, so it has no public page."],
-    ["could not confirm, personal details", { grounds: ["PERSONAL_DATA"], unsure: true },
+    ["personal details", { grounds: ["PERSONAL_DATA"], certainty: "REFUSED_OR_DOUBTED" },
+      "Kept private: the check refused it, or could not confirm it may be public, because of details that could identify a person, so it has no public page."],
+    ["the content rules", { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" },
+      "Kept private: the check refused it, or could not confirm it may be public, under our content rules, so it has no public page."],
+    ["a mix", { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" },
+      "Kept private: the check refused it, or could not confirm it may be public, because of details that could identify a person and under our content rules, so it has no public page."],
+    ["could not confirm, personal details", { grounds: ["PERSONAL_DATA"], certainty: "DOUBTED" },
       "Kept private: the check could not confirm that it holds no details that could identify a person, so it has no public page."],
-    ["could not confirm, no rule named", { grounds: [], unsure: true }, "Kept private: the check could not confirm that it may be made public, so it has no public page."]
+    ["could not confirm, no rule named", { grounds: [], certainty: "DOUBTED" }, "Kept private: the check could not confirm that it may be made public, so it has no public page."]
   ] as const)("kept private for %s: the API's own answer, read through the website's client, says why, with the three facts", async (_label, reason, said) => {
     const asked: string[] = [];
     const client = websiteClientAnswering({ ...KEPT_PRIVATE_ANSWER, public_stage_reason: reason }, asked);
@@ -214,7 +216,7 @@ describe("the globe line", () => {
   });
 
   it("a reason the contract does not know is left out, never guessed: the line says only that it did not pass", async () => {
-    visibility.read = vi.fn(async () => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["NAMES"], unsure: false } }));
+    visibility.read = vi.fn(async () => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["NAMES"], certainty: "REFUSED_OR_DOUBTED" } }));
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);

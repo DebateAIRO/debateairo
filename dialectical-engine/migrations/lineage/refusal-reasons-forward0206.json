@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0206_refusal_reasons_and_report_reservation.sql",
-    "sha256": "a6ecc006cc58f7a6b30617e5885a88cdde7b10d0f0f22c723e63ff6e2cde38db"
+    "sha256": "428e6eed1b7ba5f6a9a5b54c2b9361c28aab2557c0a22ceef6a60396b86ac683"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

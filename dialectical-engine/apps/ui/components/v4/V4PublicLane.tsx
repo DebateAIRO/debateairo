@@ -885,6 +885,8 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   const [step, setStep] = useState(() => reportCheckEvery(Date.now() - startedMs));
   const settled = useRef(false);
   const lastRead = useRef(Number.NEGATIVE_INFINITY);
+  // Only a person known to be signed in has an own read to ask: a visitor's checks never call it.
+  const signedIn = usePublicSignedIn() === true;
   const settle = useCallback((state: ReportSettled) => {
     if (settled.current) return;
     settled.current = true;
@@ -905,13 +907,13 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
     // Only this version's failure counts: an earlier one that failed says nothing about it.
     if (writing?.state === "FAILED" && writing.report_version === version) { settle("FAILED"); return "DONE"; }
     // Migration 0206: the person's own report the page's check kept off it never shows; their own read says so, and why.
-    const keptOff = (await ownKeptOffReports(debate.public_ref)).find((entry) => entry.report_version === version);
+    const keptOff = signedIn ? (await ownKeptOffReports(debate.public_ref)).find((entry) => entry.report_version === version) : undefined;
     if (!stillWanted()) return "DONE";
     if (keptOff !== undefined) { settle(keptOff.refusal === undefined ? { kind: "KEPT_OFF" } : { kind: "KEPT_OFF", refusal: keptOff.refusal }); return "DONE"; }
     if (Date.now() >= longerAt) setLonger(true);
     setStep(reportCheckEvery(Date.now() - startedMs));
     return "AGAIN";
-  }, [debate.public_ref, version, settle, startedMs, longerAt]);
+  }, [debate.public_ref, version, settle, startedMs, longerAt, signedIn]);
   const polling = useWaitPolling(check, { everyMs: step, hiddenEveryMs: REPORT_HIDDEN_PAUSE_MS });
   useEffect(() => {
     // The line comes at 10 minutes even when no check answers just then.

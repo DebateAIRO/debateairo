@@ -521,12 +521,12 @@ describe("the owner's controls on the public address", () => {
   // Migration 0206: the page's one own read also hands the report bar the person's own reports its check kept off; no second read.
   it("a signed-in person's own report kept off the page is said under the report button, from the same one read", async () => {
     scene.session = "OTHER";
-    scene.keptOff = [{ report_version: 9, refusal: { grounds: ["OFF_TOPIC"], unsure: false } }];
+    scene.keptOff = [{ report_version: 9, refusal: { grounds: ["CONTENT"], certainty: "DOUBTED" } }];
     try {
       const main = await mountPublic();
       expect(scene.ownReads).toEqual([REF]);
       expect(main.querySelector("[data-public-report-kept-off='9'] [data-refusal-why]")!.textContent)
-        .toBe("Your report, number 9, was not put on this page: the check found that it is not about the debate's subject. The page is unchanged.");
+        .toBe("Your report, number 9, was not put on this page: the check could not confirm that it keeps to our content rules. The page is unchanged.");
     } finally {
       scene.keptOff = [];
     }

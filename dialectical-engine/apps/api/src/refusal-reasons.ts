@@ -17,16 +17,18 @@ export function reasonOfRecord(record: RefusalRecord | null | undefined): Public
   const grounds: PublicRefusalGround[] = [];
   if (rules.includes(3) || record.ground === "PERSONAL_DATA") grounds.push("PERSONAL_DATA");
   if (rules.includes(1) || rules.includes(2) || record.ground === "TERMS" || record.ground === "TERMS_AND_POSSIBLY_ILLEGAL") grounds.push("CONTENT");
-  return { grounds, unsure: record.outcome === "UNSURE" };
+  // A BLOCK record gathers the rules of every part the check refused or only doubted (check.ts), and cannot tell them apart: it never
+  // says which ground was found, only that the check refused or could not confirm. An UNSURE record holds doubts alone.
+  return { grounds, certainty: record.outcome === "UNSURE" ? "DOUBTED" : "REFUSED_OR_DOUBTED" };
 }
 
 /** The runner's contribution check's reason as the person is told it: UNSURE is a doubt that names no rule. */
 export function reasonOfRunnerCheck(reason: PublicContributionRefusalReason): PublicRefusalReason {
   switch (reason) {
-    case "CONTENT": return { grounds: ["CONTENT"], unsure: false };
-    case "PERSONAL": return { grounds: ["PERSONAL_DATA"], unsure: false };
-    case "OFF_TOPIC": return { grounds: ["OFF_TOPIC"], unsure: false };
-    case "UNSURE": return { grounds: [], unsure: true };
+    case "CONTENT": return { grounds: ["CONTENT"], certainty: "REFUSED" };
+    case "PERSONAL": return { grounds: ["PERSONAL_DATA"], certainty: "REFUSED" };
+    case "OFF_TOPIC": return { grounds: ["OFF_TOPIC"], certainty: "REFUSED" };
+    case "UNSURE": return { grounds: [], certainty: "DOUBTED" };
     default: return exhaustive(reason);
   }
 }
@@ -37,15 +39,18 @@ export function reasonOfRefusal(row: OwnDigRefusal): PublicRefusalReason | undef
 }
 
 /**
- * Several refusals of one part told as one: every ground any of them named, and a doubt only when every one of them was a doubt. Undefined
- * when none of them has known codes.
+ * Several refusals of one part told as one: every ground any of them named. Refused only when every one was a refusal on its grounds, a doubt
+ * only when every one was a doubt; any other mix is "refused or could not confirm", so no ground that was only doubted is told as found.
+ * Undefined when none of them has known codes.
  */
 export function mergedReason(reasons: readonly (PublicRefusalReason | undefined)[]): PublicRefusalReason | undefined {
   const known = reasons.filter((reason): reason is PublicRefusalReason => reason !== undefined);
   if (known.length === 0) return undefined;
   const order: readonly PublicRefusalGround[] = ["PERSONAL_DATA", "CONTENT", "OFF_TOPIC"];
   const named = new Set(known.flatMap((reason) => reason.grounds));
-  return { grounds: order.filter((ground) => named.has(ground)), unsure: known.every((reason) => reason.unsure) };
+  const certainty = known.every((reason) => reason.certainty === "DOUBTED") ? "DOUBTED"
+    : known.every((reason) => reason.certainty === "REFUSED") ? "REFUSED" : "REFUSED_OR_DOUBTED";
+  return { grounds: order.filter((ground) => named.has(ground)), certainty };
 }
 
 /**

@@ -6,7 +6,8 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0206, a refusal says why to its own person and a public report keeps its reservation line (expand; migrations/lineage/README.md
  * "A refusal says why, and a public report's reservation (0206)"): one insert-only table, identity.public_contribution_refusal (the
- * runner's check's reason for a contribution it refused, a code), and five definers: the runner's settle that keeps that reason
+ * runner's check's reason for a contribution it refused, a code; no delete but its contribution's cascade, by its guard), and five
+ * definers: the runner's settle that keeps that reason
  * (the cross-account marker's), three readers of a refusal's codes, each for its own person only (the API's billing role's), and
  * the outcomes of the reports a public page shows (debateai_runtime's, as the page's own reader). No earlier object, column or
  * grant changes. It keeps 0130's verifier and amends no earlier step.
@@ -18,6 +19,7 @@ const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0205_publication_check_personal_data.sql";
 const TABLES: readonly string[] = ["identity.public_contribution_refusal"];
 const FUNCTIONS: readonly string[] = [
+  "identity.guard_public_contribution_refusal()",
   "identity.settle_public_contribution_refused(uuid,uuid,text)",
   "identity.read_free_debate_refusal(uuid,uuid)",
   "identity.read_own_dig_refusals(uuid,uuid)",

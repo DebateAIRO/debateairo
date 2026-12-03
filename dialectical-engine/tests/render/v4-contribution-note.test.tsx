@@ -140,16 +140,16 @@ describe("the digger's view of a dig on a public debate", () => {
   const facts = (): string[] => [...page().querySelectorAll(".mp-pContrib [data-refusal-facts] p")].map((line) => line.textContent ?? "");
 
   it.each([
-    ["personal details", { grounds: ["PERSONAL_DATA"], unsure: false },
+    ["personal details (the dig check's own refusal)", { grounds: ["PERSONAL_DATA"], certainty: "REFUSED" },
       "This stayed private: the check found details that could identify a person, so the public page is unchanged. Only you can see it."],
-    ["off the debate's subject", { grounds: ["OFF_TOPIC"], unsure: false },
+    ["off the debate's subject", { grounds: ["OFF_TOPIC"], certainty: "REFUSED" },
       "This stayed private: the check found that it is not about the debate's subject, so the public page is unchanged. Only you can see it."],
-    ["the content rules", { grounds: ["CONTENT"], unsure: false },
+    ["the content rules", { grounds: ["CONTENT"], certainty: "REFUSED" },
       "This stayed private: the check found content that breaks our content rules, so the public page is unchanged. Only you can see it."],
-    ["could not confirm", { grounds: [], unsure: true },
+    ["could not confirm", { grounds: [], certainty: "DOUBTED" },
       "This stayed private: the check could not confirm that it may be made public, so the public page is unchanged. Only you can see it."],
-    ["a mix", { grounds: ["PERSONAL_DATA", "CONTENT"], unsure: false },
-      "This stayed private: the check found details that could identify a person and content that breaks our content rules, so the public page is unchanged. Only you can see it."]
+    ["a mix (the publication check's record of a refusal, which never says found)", { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" },
+      "This stayed private: the check refused it, or could not confirm it may be public, because of details that could identify a person and under our content rules, so the public page is unchanged. Only you can see it."]
   ] as const)("kept private for %s: the line says why, then that an automated check decided and how to ask a person to review it", async (_label, refusal, said) => {
     harness.answer = told({ refusal });
     await mountMap(1600, RUN);
@@ -167,7 +167,7 @@ describe("the digger's view of a dig on a public debate", () => {
   it("on the page, with what it changed above itself kept off: one line per part, with why, and the facts", async () => {
     const answer = dig("ON_THE_PAGE", REWRITE, {});
     harness.answer = { ...answer, contribution: { ...answer.contribution!, kept_off: [
-      { part: "PATH", refusal: { grounds: ["PERSONAL_DATA"], unsure: true } }, { part: "MAIN_ANSWER" }] } } as Answer;
+      { part: "PATH", refusal: { grounds: ["PERSONAL_DATA"], certainty: "DOUBTED" } }, { part: "MAIN_ANSWER" }] } } as Answer;
     await mountMap(1600, RUN);
     const lines = [...page().querySelectorAll("[data-contribution-kept-off]")].map((line) => line.textContent);
     expect(lines).toEqual([

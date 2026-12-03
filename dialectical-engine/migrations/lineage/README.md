@@ -2521,7 +2521,9 @@ report's own row records its outcome.
   `packages/db/src/migration-forward0206.ts` (`loadForward0206`, appended last to `STEPS`, `MIGRATION_FORWARD0206_` refusals).
   - `identity.public_contribution_refusal`: one row per contribution the runner's check refused, its reason as a code. Insert
     only (`core.reject_mutation` on UPDATE, the truncate guard), and it goes with its contribution (`ON DELETE CASCADE`), so the
-    erasure of a refused dig (0137's forget deletes its contribution) takes it.
+    erasure of a refused dig (0137's forget deletes its contribution) takes it. No other delete: its guard,
+    `identity.guard_public_contribution_refusal()`, lets a delete through only from inside another trigger (the cascade's) and
+    refuses one asked of the table itself, 55000 `PUBLIC_DEBATE_APPEND_ONLY`, whoever asks.
   - `identity.settle_public_contribution_refused(uuid,uuid,text)`: the runner's refusal. 0137's
     `identity.settle_public_contribution` with REFUSED under the check's id, and the reason kept beside it only when that settle
     is the one that records it (an ALREADY adds nothing). The cross-account marker's (`debateai_rls_all_accounts`), as 0137's settle
@@ -2534,11 +2536,21 @@ report's own row records its outcome.
     refused it (the contribution then names that check), else the dig's newest BLOCK or UNSURE record from before it was
     settled; and each update of an allowed one the page's check refused (a skip `REFUSED` of the climb's path or of the main
     answer it wrote), with the dig's newest BLOCK or UNSURE record from before that skip.
-  - `identity.read_own_public_report_refusals(uuid,uuid)`: for one owner and one public debate, each report they pressed for
-    (the report's writer) that the page's check refused, with its newest BLOCK or UNSURE record of 0149's.
+  - `identity.read_own_public_report_refusals(uuid,uuid)`: for one owner and one public debate, while it is public under that
+    link (`core.run_is_published`, the question the page's own readers ask; a page no longer public reads as one that does not
+    exist), each report they pressed for (the report's writer) that the page's check refused, with its newest BLOCK or UNSURE
+    record of 0149's: the newest 100, the most the contract lists.
   - `identity.read_public_debate_report_outcomes(uuid)`: for one public debate, each report its page shows (0150's
     `identity.read_public_debate_reports`' own rows) with the outcome the runner recorded, `READY` or
     `READY_WITH_RESERVATION`: no text, no person. `debateai_runtime`'s, as that reader.
+- A climb's or a main answer's record names the dig's run, not the update, so an update kept off is matched to the dig's newest
+  record from at or before its skip, by time alone. Two updates of one dig refused in the same pass are each told the right
+  reason only while the API's clock and the database's agree; around a release switch, when two processes may check updates of
+  the same dig, one update can be told with the reason of another update of that dig. It is a reason the check really gave
+  that dig, never another person's.
+- Not in the person's export: a refusal's reason is a code the checks keep about what the site did with a person's text, as the
+  check records it sits beside (0081's and 0149's, which no export reads either), not something the person gave. The person reads
+  it on the page of the debate, the dig or the report it is about.
 - Each reason goes only to its own person: the Free debate's owner, the digger, the person who pressed for the report. Another
   person's request, a request with no session, and a debate, run or report that does not exist all read alike (null for the Free
   debate's read, an empty list for the two others). The three readers are the API's billing role's alone
@@ -2552,7 +2564,7 @@ report's own row records its outcome.
   (`tests/integration/security-review-hardening-database.test.ts`). The behaviour on real rows is
   `tests/integration/refusal-reasons-0206.test.ts` and `tests/integration/public-tree-flow.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and five new functions, no earlier function,
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table, its guard and five new functions, no earlier function,
 column or grant changed, and no billing relation or function, so its manifest names 0130's verifier
 (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. One statement carries a
 `-- n1: reviewed <reason>` line: the `DO` block that gives the new table and functions their owners. It amends no earlier step

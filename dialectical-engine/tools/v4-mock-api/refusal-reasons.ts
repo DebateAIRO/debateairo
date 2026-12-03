@@ -15,15 +15,20 @@ export type KeptOffMode = (typeof KEPT_OFF_MODES)[number];
 export const ON_OFF = ["OFF", "ON"] as const;
 export type OnOff = (typeof ON_OFF)[number];
 
-/** The reason a mode stands for; NONE: a refusal whose codes are not known (sent with no reason, as the real API does). */
-export function reasonOfMode(mode: RefusalMode): PublicRefusalReason | undefined {
+/**
+ * The reason a mode stands for, as the real API would send it from `source`: the dig check names one reason and refuses on it; the
+ * publication check's record (the Free debate, what a dig changed above itself, a report) never tells a refused ground from a doubted one
+ * on a refusal, and never names OFF_TOPIC. NONE: a refusal whose codes are not known (sent with no reason, as the real API does).
+ */
+export function reasonOfMode(mode: RefusalMode, source: "DIG_CHECK" | "RECORD" = "RECORD"): PublicRefusalReason | undefined {
+  const refused = source === "DIG_CHECK" ? "REFUSED" as const : "REFUSED_OR_DOUBTED" as const;
   switch (mode) {
-    case "PERSONAL_DATA": return { grounds: ["PERSONAL_DATA"], unsure: false };
-    case "CONTENT": return { grounds: ["CONTENT"], unsure: false };
-    case "OFF_TOPIC": return { grounds: ["OFF_TOPIC"], unsure: false };
-    case "MIXED": return { grounds: ["PERSONAL_DATA", "CONTENT"], unsure: false };
-    case "UNSURE": return { grounds: [], unsure: true };
-    case "UNSURE_PERSONAL_DATA": return { grounds: ["PERSONAL_DATA"], unsure: true };
+    case "PERSONAL_DATA": return { grounds: ["PERSONAL_DATA"], certainty: refused };
+    case "CONTENT": return { grounds: ["CONTENT"], certainty: refused };
+    case "OFF_TOPIC": return source === "DIG_CHECK" ? { grounds: ["OFF_TOPIC"], certainty: "REFUSED" } : undefined;
+    case "MIXED": return source === "DIG_CHECK" ? undefined : { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" };
+    case "UNSURE": return { grounds: [], certainty: "DOUBTED" };
+    case "UNSURE_PERSONAL_DATA": return source === "DIG_CHECK" ? { grounds: [], certainty: "DOUBTED" } : { grounds: ["PERSONAL_DATA"], certainty: "DOUBTED" };
     case "NONE": return undefined;
     default: return exhaustive(mode);
   }

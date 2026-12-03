@@ -578,11 +578,9 @@ export class PostgresPublicationRepository {
       publication_ref: string | null;
       dig: boolean;
       kept_private: boolean;
-      kept_private_record: RefusalRecord | null;
       may_publish: boolean;
     }>(`
-      SELECT shown.*, CASE WHEN shown.kept_private THEN identity.read_free_debate_refusal($3,shown.run_id) END AS kept_private_record
-      FROM (SELECT run.run_id, COALESCE(latest.state,'PRIVATE') AS state,
+      SELECT COALESCE(latest.state,'PRIVATE') AS state,
         CASE WHEN latest.state='PUBLISHED' THEN latest.publication_ref ELSE NULL END AS publication_ref,
         dig_read.is_dig IS TRUE AS dig,
         COALESCE(latest.state,'PRIVATE')='PRIVATE'
@@ -604,15 +602,19 @@ export class PostgresPublicationRepository {
         WHERE event.run_id=run.run_id
         ORDER BY event.at_seq DESC LIMIT 1
       ) AS latest ON true
-      WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$3,NULL)) AS shown
+      WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$3,NULL)
     `, [runId, userId, ownerRef]);
     const row = result.rows[0];
+    // 0206: why, read on its own after the read above, and only for a debate kept private. A reason that cannot be read is no reason:
+    // the owner is still told the debate was kept private, never a failed read.
+    const keptPrivateRecord = row === undefined || !row.kept_private ? null : await this.pool.query<{ record: RefusalRecord | null }>(
+      "SELECT identity.read_free_debate_refusal($1,$2) AS record", [ownerRef, runId]).then((read) => read.rows[0]?.record ?? null, () => null);
     return row === undefined ? null : Object.freeze({
       state: row.state,
       publicRef: row.publication_ref,
       dig: row.dig,
       keptPrivate: row.kept_private,
-      keptPrivateRecord: row.kept_private ? row.kept_private_record : null,
+      keptPrivateRecord,
       mayPublish: row.may_publish
     });
   }

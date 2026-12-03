@@ -96,7 +96,7 @@ const flush = async (): Promise<void> => { await act(async () => { for (let i = 
 const LANE = { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null };
 /** The page as PublicDebatePageClient draws it: one lane around the head's report button and the body (whose own provider then adds nothing). */
 /** Migration 0206: the person's own reports the page's check kept off it, as the page's one own read hands them to the report bar. */
-let keptOffReports: readonly Readonly<{ report_version: number; refusal?: { grounds: ("PERSONAL_DATA" | "CONTENT" | "OFF_TOPIC")[]; unsure: boolean } }>[] = [];
+let keptOffReports: readonly Readonly<{ report_version: number; refusal?: { grounds: ("PERSONAL_DATA" | "CONTENT" | "OFF_TOPIC")[]; certainty: "REFUSED" | "REFUSED_OR_DOUBTED" | "DOUBTED" } }>[] = [];
 const overview = (page: PublicDebate, withLane: boolean) => (withLane ? (
   <V4PublicLaneProvider debate={page} lane={LANE}>
     <V4PublicReportBar debate={page} catalog={V4} locale="en" keptOffReports={keptOffReports} />
@@ -1463,13 +1463,13 @@ describe("Write a report", () => {
     await click(press());
     expect(card()).not.toBeNull();
     lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null,
-      kept_off_reports: [{ report_version: 2, refusal: { grounds: ["PERSONAL_DATA"], unsure: false } }] }));
+      kept_off_reports: [{ report_version: 2, refusal: { grounds: ["PERSONAL_DATA"], certainty: "REFUSED_OR_DOUBTED" } }] }));
     await advance(15_000);
     expect(card()).toBeNull();
     const note = host!.querySelector("[data-public-report-kept-off]")!;
     expect(note.getAttribute("role")).toBe("alert");
     expect(note.querySelector("[data-refusal-why]")!.textContent)
-      .toBe("Your report, number 2, was not put on this page: the check found details that could identify a person. The page is unchanged.");
+      .toBe("Your report, number 2, was not put on this page: the check refused it, or could not confirm it may be public, because of details that could identify a person. The page is unchanged.");
     expect([...note.querySelectorAll("[data-refusal-facts] p")].map((line) => line.textContent)).toEqual([V4["v4.makePublic.refused.automated"], V4["v4.makePublic.refused.appeal"]]);
     expect(host!.querySelector("[data-public-report-failed]")).toBeNull();
     expect(document.activeElement).toBe(buttons(V4["v4.investigation.writeAgain"]!)[0]);

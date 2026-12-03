@@ -44,8 +44,8 @@ const END_CHECK_ALLOWS: FreeEndCheck = Object.freeze({ stateOf: async () => "SHO
 const PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null });
 // Since 0206 (changed on purpose from 0189's case) the owner is also told why, from the codes of the check's record: BLOCK under rule 1 is the
 // content rules; an UNSURE naming no rule keeps the content rule's ground, so it could not confirm the content rules.
-const KEPT_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["CONTENT"], unsure: false } });
-const KEPT_PRIVATE_UNSURE = Object.freeze({ ...KEPT_PRIVATE, public_stage_reason: { grounds: ["CONTENT"], unsure: true } });
+const KEPT_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" } });
+const KEPT_PRIVATE_UNSURE = Object.freeze({ ...KEPT_PRIVATE, public_stage_reason: { grounds: ["CONTENT"], certainty: "DOUBTED" } });
 
 let database: TestDatabase;
 let logins: RlsLogins;

@@ -769,7 +769,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
     try {
       const page = this.publicPage;
       const [updates, reports, reportOutcomes] = await Promise.all([page.readUpdates(publicationRef), page.readReports(publicationRef),
-        Promise.resolve().then(() => page.readReportOutcomes?.(publicationRef) ?? []).catch((): readonly PublicReportOutcomeRead[] => [])]);
+        Promise.resolve().then(() => page.readReportOutcomes?.(publicationRef) ?? []).catch((error: unknown): readonly PublicReportOutcomeRead[] => {
+          // The page is served without the reservation lines (its reports read as their copies say), and the miss is told once, content-free.
+          console.error(JSON.stringify({ event: "api.publication.report_outcomes_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+          return [];
+        })]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
       return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });

@@ -308,9 +308,9 @@ describe("a public report that could not be written, or that the page's check ke
     const api = apiOver(world);
     const read = await readOf(api);
     expect(read.versions).toEqual([
-      { report_version: 1, closed_at: at(5), state: "FAILED", written_at: at(20), kept_off: true, refusal: { grounds: ["PERSONAL_DATA"], unsure: false } },
-      { report_version: 2, closed_at: at(6), state: "FAILED", written_at: at(21), kept_off: true, refusal: { grounds: ["PERSONAL_DATA", "CONTENT"], unsure: false } },
-      { report_version: 3, closed_at: at(7), state: "FAILED", written_at: at(22), kept_off: true, refusal: { grounds: ["CONTENT"], unsure: true } },
+      { report_version: 1, closed_at: at(5), state: "FAILED", written_at: at(20), kept_off: true, refusal: { grounds: ["PERSONAL_DATA"], certainty: "REFUSED_OR_DOUBTED" } },
+      { report_version: 2, closed_at: at(6), state: "FAILED", written_at: at(21), kept_off: true, refusal: { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" } },
+      { report_version: 3, closed_at: at(7), state: "FAILED", written_at: at(22), kept_off: true, refusal: { grounds: ["CONTENT"], certainty: "DOUBTED" } },
       { report_version: 4, closed_at: at(8), state: "FAILED", written_at: at(23), kept_off: true },
       { report_version: 5, closed_at: at(9), state: "FAILED", written_at: at(24) }
     ]);

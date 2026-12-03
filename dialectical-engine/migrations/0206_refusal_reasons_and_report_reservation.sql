@@ -8,7 +8,8 @@
 -- 0147's identity.public_page_skip (what the page's sweep left off the page, and why, by source). The runner's own check of a
 -- dig's contribution returns a reason too (CONTENT, PERSONAL, OFF_TOPIC or UNSURE), which was only logged. This step:
 --   identity.public_contribution_refusal          one row per contribution the runner's check refused: its reason, a code. Insert
---                                                 only; it goes with its contribution (ON DELETE CASCADE), so an erased dig takes it.
+--                                                 only; it goes with its contribution (ON DELETE CASCADE), so an erased dig takes it,
+--                                                 and no other delete is taken (identity.guard_public_contribution_refusal).
 --   identity.settle_public_contribution_refused   the runner's refusal: settles 0137's contribution REFUSED, as 0137's settle does,
 --                                                 and when that settle is the one that records it, keeps the reason beside it.
 --   identity.read_free_debate_refusal             for one debate of one owner: the record that kept a Free debate private (the
@@ -18,11 +19,15 @@
 --                                                 scope): each the check refused, with the runner's reason or the publication
 --                                                 check's record; and each update of an allowed one (the climb's path, the main
 --                                                 answer) the page's check refused, with its record.
---   identity.read_own_public_report_refusals      for one owner and one public debate, each report they pressed for that the
---                                                 page's check refused, with its record.
+--   identity.read_own_public_report_refusals      for one owner and one public debate, while it is public, each report they pressed
+--                                                 for that the page's check refused, with its record (the newest 100).
 --   identity.read_public_debate_report_outcomes   for one public debate, each report its page shows with the outcome the runner
 --                                                 recorded (READY or READY_WITH_RESERVATION): no text, no person.
 -- A record's outcome, rules and ground are codes: never any text, never a quote of what was refused.
+--
+-- Not in the person's export: a refusal's reason is a code the checks keep about what the site did with a person's text, as the check
+-- records it sits beside (0081's and 0149's, which no export reads either), not something the person gave; the person reads it on the
+-- page of the debate, the dig or the report it is about, for as long as that stands.
 --
 -- Who learns which. Each reason only to its own person: the owner of the Free debate (the two questions of 0189's reader, in
 -- its order: 0171's identity.request_owner_matches, then 0131's identity.page_memory_run_owned), the digger (the contribution's
@@ -35,7 +40,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and five new functions, which the release before never touches; no column, no
+--   expand          additive only: one new table and six new functions, which the release before never touches; no column, no
 --                   earlier function and no grant of an earlier object changes. The release before keeps settling a refusal
 --                   with 0137's settle, which records no reason: its contribution then reads with none, and the person is told
 --                   it was kept private without one.
@@ -56,6 +61,20 @@ SELECT core.install_truncate_guard('identity.public_contribution_refusal');
 DROP TRIGGER IF EXISTS reject_mutation ON identity.public_contribution_refusal;
 CREATE TRIGGER reject_mutation BEFORE UPDATE ON identity.public_contribution_refusal
 FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
+-- A reason goes only with its contribution: a delete is the cascade's alone (fired from the contribution's own delete, so from inside
+-- another trigger); one asked of the table itself is refused, 55000 PUBLIC_DEBATE_APPEND_ONLY, whoever asks.
+CREATE OR REPLACE FUNCTION identity.guard_public_contribution_refusal() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog
+AS $$
+BEGIN
+  IF pg_catalog.pg_trigger_depth() > 1 THEN RETURN OLD; END IF;
+  RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_DEBATE_APPEND_ONLY';
+END;
+$$;
+DROP TRIGGER IF EXISTS guard_delete ON identity.public_contribution_refusal;
+CREATE TRIGGER guard_delete BEFORE DELETE ON identity.public_contribution_refusal
+FOR EACH ROW EXECUTE FUNCTION identity.guard_public_contribution_refusal();
 
 -- The runner's check refused a contribution: 0137's settle, REFUSED under the check's id, and the reason when that settle records it.
 -- RECORDED, ALREADY (a check is there, the first stays, and no reason is added), NOT_FOUND. Refusal 22023 PUBLIC_CONTRIBUTION_INVALID.
@@ -135,19 +154,24 @@ $$;
 
 -- 4. A report on a public debate ----------------------------------------------------------------------------------------------
 -- The owner's own reports on one public debate (they pressed for them) that the page's check refused (a skip REFUSED), each with its
--- newest BLOCK or UNSURE record (0149's), oldest first. Another's report is never in it.
+-- newest BLOCK or UNSURE record (0149's): the newest 100, oldest first, while the debate is public under this very link (the question
+-- the page's own readers ask; a page no longer public reads as one that does not exist). Another's report is never in it.
 CREATE OR REPLACE FUNCTION identity.read_own_public_report_refusals(p_owner_ref uuid, p_publication_ref uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('report_version', report.report_version,
-      'outcome', (found.record).outcome, 'rules', pg_catalog.to_jsonb((found.record).rules), 'ground', (found.record).ground)
-      ORDER BY report.report_version), '[]'::jsonb)
-  FROM identity.public_report AS report
-    JOIN identity.public_page_skip AS skip ON skip.source_id = report.report_id AND skip.kind = 'REPORT' AND skip.code = 'REFUSED'
-    LEFT JOIN LATERAL (SELECT checked FROM identity.public_report_check AS checked
-      WHERE checked.report_id = report.report_id AND checked.outcome IN ('BLOCK','UNSURE')
-      ORDER BY checked.attempted_at DESC LIMIT 1) AS found(record) ON true
-  WHERE p_owner_ref IS NOT NULL AND p_publication_ref IS NOT NULL AND identity.request_owner_matches(p_owner_ref)
-    AND report.publication_ref = p_publication_ref AND report.writer_ref = p_owner_ref
+  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('report_version', newest.report_version,
+      'outcome', (newest.record).outcome, 'rules', pg_catalog.to_jsonb((newest.record).rules), 'ground', (newest.record).ground)
+      ORDER BY newest.report_version), '[]'::jsonb)
+  FROM (
+    SELECT report.report_version, found.record
+    FROM identity.public_report AS report
+      JOIN identity.public_page_skip AS skip ON skip.source_id = report.report_id AND skip.kind = 'REPORT' AND skip.code = 'REFUSED'
+      LEFT JOIN LATERAL (SELECT checked FROM identity.public_report_check AS checked
+        WHERE checked.report_id = report.report_id AND checked.outcome IN ('BLOCK','UNSURE')
+        ORDER BY checked.attempted_at DESC LIMIT 1) AS found(record) ON true
+    WHERE p_owner_ref IS NOT NULL AND p_publication_ref IS NOT NULL AND identity.request_owner_matches(p_owner_ref)
+      AND report.publication_ref = p_publication_ref AND report.writer_ref = p_owner_ref
+      AND core.run_is_published(core.run_of_publication(p_publication_ref), p_publication_ref)
+    ORDER BY report.report_version DESC LIMIT 100) AS newest
 $$;
 
 -- The reports one public page shows (0150's identity.read_public_debate_reports' rows), each with the outcome the runner recorded.
@@ -165,7 +189,7 @@ $$;
 -- 0171's identity.read_run_is_dig, as 0189's; the three other readers are the owner's of 0150's identity.read_public_debate_reports.
 -- The step refuses to apply where an owner could not read a table its functions read, or run a function they call, so no read
 -- meets a table or function it cannot use.
--- n1: reviewed sets the owners of the one table and five functions this step creates and checks what each owner may read and run; the release before never touches them
+-- n1: reviewed sets the owners of the one table and six functions this step creates and checks what each owner may read and run; the release before never touches them
 DO $refusal_reasons_owner$
 DECLARE
   v_contribution name;
@@ -180,6 +204,7 @@ BEGIN
     WHERE p.oid = 'identity.read_public_debate_reports(uuid)'::regprocedure;
   EXECUTE pg_catalog.format('ALTER TABLE identity.public_contribution_refusal OWNER TO %I', v_contribution);
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.settle_public_contribution_refused(uuid,uuid,text) OWNER TO %I', v_contribution);
+  EXECUTE pg_catalog.format('ALTER FUNCTION identity.guard_public_contribution_refusal() OWNER TO %I', v_contribution);
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.read_free_debate_refusal(uuid,uuid) OWNER TO %I', v_free);
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.read_own_dig_refusals(uuid,uuid) OWNER TO %I', v_page);
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.read_own_public_report_refusals(uuid,uuid) OWNER TO %I', v_page);
@@ -204,6 +229,7 @@ $refusal_reasons_owner$;
 
 REVOKE ALL ON identity.public_contribution_refusal
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner;
+REVOKE ALL ON FUNCTION identity.guard_public_contribution_refusal() FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.settle_public_contribution_refused(uuid,uuid,text)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION identity.read_free_debate_refusal(uuid,uuid)

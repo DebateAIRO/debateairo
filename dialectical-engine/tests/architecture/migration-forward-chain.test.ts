@@ -1923,7 +1923,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth");
   });
 
-  it("chains a refusal saying why with a public report's reservation 0206 after 0205 as an expand step with one table and five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a refusal saying why with a public report's reservation 0206 after 0205 as an expand step with one table, its guard and five definers, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // The chain head: one insert-only table, the runner's settle that keeps its reason, three readers of a refusal's codes and the outcomes of a
@@ -1955,6 +1955,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "SELECT core.install_truncate_guard('identity.public_contribution_refusal');",
       "DROP TRIGGER IF EXISTS reject_mutation ON identity.public_contribution_refusal;",
       "CREATE TRIGGER reject_mutation BEFORE UPDATE ON identity.public_contribution_refusal",
+      "CREATE OR REPLACE FUNCTION identity.guard_public_contribution_refusal() RETURNS trigger",
+      "DROP TRIGGER IF EXISTS guard_delete ON identity.public_contribution_refusal;",
+      "CREATE TRIGGER guard_delete BEFORE DELETE ON identity.public_contribution_refusal",
       "CREATE OR REPLACE FUNCTION identity.settle_public_contribution_refused(p_run_id uuid, p_check_ref uuid, p_reason text) RETURNS text",
       "CREATE OR REPLACE FUNCTION identity.read_free_debate_refusal(p_owner_ref uuid, p_run_id uuid) RETURNS jsonb",
       "CREATE OR REPLACE FUNCTION identity.read_own_dig_refusals(p_owner_ref uuid, p_run_id uuid) RETURNS jsonb",
@@ -1962,6 +1965,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "CREATE OR REPLACE FUNCTION identity.read_public_debate_report_outcomes(p_publication_ref uuid) RETURNS jsonb",
       "DO $refusal_reasons_owner$",
       "REVOKE ALL ON identity.public_contribution_refusal",
+      "REVOKE ALL ON FUNCTION identity.guard_public_contribution_refusal() FROM PUBLIC;",
       ...FUNCTIONS.map((signature) => `REVOKE ALL ON FUNCTION ${signature}`),
       "GRANT EXECUTE ON FUNCTION identity.settle_public_contribution_refused(uuid,uuid,text) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_free_debate_refusal(uuid,uuid) TO debateai_billing_runtime;",
@@ -1983,7 +1987,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const loader = await readFile(new URL("migration-forward0206.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0205_publication_check_personal_data.sql";');
     expect(loader).toContain('const TABLES: readonly string[] = ["identity.public_contribution_refusal"];');
-    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    for (const signature of [...FUNCTIONS, "identity.guard_public_contribution_refusal()"]) expect(loader, signature).toContain(`"${signature}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## A refusal says why, and a public report's reservation (0206)"));
     expect(section.startsWith("## A refusal says why, and a public report's reservation (0206)")).toBe(true);
