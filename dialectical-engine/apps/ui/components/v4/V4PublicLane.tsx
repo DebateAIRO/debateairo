@@ -6,10 +6,11 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { WEB_CONTRACT_LIMITS, publicAddedPathRefOf, type DigSuggestion, type PublicDebate } from "@debateai/contract";
 import { V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from "@/components/v4/V4PublicDig";
-import { I, Tile } from "@/components/ui/kit";
+import { I, Tile, TrustWord } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { PublicSourceCard } from "@/components/v4/V4PublicSource";
 import { CitedText } from "@/components/v4/V4CitedText";
+import { sourcesLine } from "@/components/v4/V4Sources";
 import { V4WaitCard } from "@/components/v4/V4WaitCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import {
@@ -674,8 +675,10 @@ export function digFromWords(makers: ReadonlyMap<string, string | null>, digRef:
  * public-f23). The redesign: the path's note, a grey rule beside it. On the debate's own paths the dig box sits apart, where to dig from here
  * (V4PublicDigBox, from V4PublicPage); on a dig's own path it sits in the note, under that path.
  */
-export function V4PublicPathNote({ path, catalog, locale, actions = true, depth = 0, onOpenSub }: Readonly<{
+export function V4PublicPathNote({ path, catalog, locale, actions = true, depth = 0, onOpenSub, level }: Readonly<{
   path: PublicPathView; catalog: MessageCatalog; locale: string; actions?: boolean; depth?: number;
+  /** The debate's reading level: at Plain words a checked point's basis line is left out, as on a first debate's point. Absent: shown. */
+  level?: ReadingLevel;
   /**
    * The map shows a dig's own paths under this path (the public page's map): each is named here as a way to it, which opens it there,
    * not written out again. Absent: they are written out here, each with its own note.
@@ -690,6 +693,8 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
   const anchor = { id: publicPathAnchor(path), tabIndex: -1 };
   // A code in the points whose source is listed under this path links to that source.
   const cited = digSourceTargets(path);
+  // The points checked against a page they cite carry the mark a first debate's checked point carries; the rest stay plain text.
+  const marked = new Set(path.checked ?? []);
   if (path.summary === null && changed.length === 0 && path.additions.length === 0 && path.points.length === 0 && digs.length === 0 && !digBox) {
     // Nothing to say yet: the place stays, so a dig's result can still be shown and glowed here.
     return <span className="pd-anchor" {...anchor} />;
@@ -702,9 +707,11 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
       {/* A dig path's arguments as the AIs wrote them, unedited (they may carry source codes and quotes in other languages): folded,
           under the path's own line, which says what they came to. A code whose source is listed links to it. */}
       {path.points.length === 0 ? null : (
-        <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")}>
+        <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")} defaultOpen={marked.size > 0}>
           <div className="stack g4" data-public-dig-points>
-            {path.points.map((point, at) => <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>)}
+            {path.points.map((point, at) => (marked.has(at + 1)
+              ? <PublicDigCheckedPoint key={`p${at}`} text={point} place={at + 1} path={path} targets={cited} level={level} catalog={catalog} locale={locale} />
+              : <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>))}
           </div>
         </Fold>
       )}
@@ -725,7 +732,7 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
             <div key={own.ref} className="stack g4">
               <p dir="auto" data-ai-generated="true" data-public-dig-path-line>{own.line}</p>
               <p className="sm mut" data-public-dig-from>{digFromWords(makers, dig.ref, catalog)}</p>
-              <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} />
+              <V4PublicPathNote path={own} catalog={catalog} locale={locale} actions={actions} depth={depth + 1} level={level} />
             </div>
           )))}
           {/* The dig's own AI calls, after its paths, as each of the debate's paths has its own after its note: counts only. */}
@@ -733,6 +740,34 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
         </div>
       ))}
       {digBox ? <V4PublicDigBox path={path} catalog={catalog} locale={locale} /> : null}
+    </div>
+  );
+}
+
+/**
+ * A dig path's point checked against a page it cites, drawn as a first debate's checked point is (V4PublicPanel's PublicPoint): the trust
+ * word "Sure", its words, the line saying why (left out at Plain words) and its pages folded into one "From …" line, each a link with its
+ * short quote. Only the sources the path lists for this point are shown: nothing more is published than the path's own list.
+ */
+function PublicDigCheckedPoint({ text, place, path, targets, level, catalog, locale }: Readonly<{
+  text: string; place: number; path: PublicPathView; targets: ReadonlyMap<string, string>; level: ReadingLevel | undefined; catalog: MessageCatalog; locale: string;
+}>) {
+  const sources = path.sources.filter((source) => source.cited_by.includes(place));
+  return (
+    <div className="pd-pt" data-public-dig-point-checked="">
+      <p className="sm"><TrustWord kind="sure">{t(catalog, "v4.trust.SURE")}</TrustWord></p>
+      <p className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={text} targets={targets} /></p>
+      {level === "plain" ? null : <p className="sm t2" data-public-basis="">{t(catalog, "v4.web.sureBasis")}</p>}
+      <Fold className="pd-mini pd-miniS" head={sourcesLine(sources, catalog, locale)}>
+        <div className="cards" data-public-dig-point-sources>
+          {sources.map((source) => (
+            <PublicSourceCard key={source.extract_id} code={source.extract_id} catalog={catalog} site={source.site} link={source.link} title={source.title}
+              about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}
+              date={source.published_on === null ? null : formatDate(locale, `${source.published_on}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })}
+              flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])]} />
+          ))}
+        </div>
+      </Fold>
     </div>
   );
 }

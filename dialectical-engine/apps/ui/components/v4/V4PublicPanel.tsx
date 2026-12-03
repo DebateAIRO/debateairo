@@ -329,7 +329,8 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
         )}
         {/* What the dig gave back: the word is on the line above; its note, what it settled and what is still open here. */}
         {path.result === undefined ? null : <V4DigGaveBack view={path.result} catalog={catalog} word={pathSureOf(path, view)?.kind !== "result"} lang={storyLocale} />}
-        {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} onOpenSub={onOpenSub} />}
+        {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} onOpenSub={onOpenSub}
+          level={publicDebateLevel(debate)} />}
       </section>
       {found}
       {path.open.length > 0 ? (
@@ -456,7 +457,7 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
       <section className="mp-sec m4PanelSection" data-public-sub={sub.id}>
         <p className="sm mut" data-public-dig-from>{digFromWords(makers, sub.digRef, catalog)}</p>
         {sub.view.result === undefined ? null : <V4DigGaveBack view={sub.view.result} catalog={catalog} lang={props.storyLocale} />}
-        <V4PublicPathNote path={sub.view} catalog={catalog} locale={locale} actions={props.actions} depth={1} />
+        <V4PublicPathNote path={sub.view} catalog={catalog} locale={locale} actions={props.actions} depth={1} level={publicDebateLevel(debate)} />
       </section>
       {dig === undefined ? null : <V4PublicDigCalls calls={dig.calls} catalog={catalog} />}
       {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(cardLabel(sub.view.line), 120)} placement="foot" /> : null}

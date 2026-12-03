@@ -1,6 +1,6 @@
 import {
   type PublicDigCalls,
-  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf,
+  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPlaces,
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
@@ -55,6 +55,11 @@ export type PublicPathView = {
   points: readonly string[];
   /** On a dig's own path, the checked extracts its points cite, each under the code the points write ("S1-22"); this dig's alone. Empty elsewhere. */
   sources: readonly PublicDigSource[];
+  /**
+   * On a dig's own path, the places (from 1) of its points checked against a page they cite, each cited by one of `sources`
+   * (`publicDigCheckedPlaces`): the page marks them as a first debate's checked point is marked. Absent or empty: none is marked.
+   */
+  checked?: readonly number[];
   /** Newest first. */
   additions: PublicAddition[];
   digs: PublicDigView[];
@@ -127,9 +132,11 @@ export function digSourceTargets(path: Pick<PublicPathView, "digRef" | "ref" | "
 /** A dig on the page: its reference, its own paths, and its own AI calls as the page's newest copy of it counted them (null: none kept). */
 export type PublicDigView = { ref: string | null; paths: PublicPathView[]; calls: PublicDigCalls | null };
 
-function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null): PublicPathView {
+function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null, basis: PublicContribution["basis"]): PublicPathView {
+  // A contribution whose result rests on reasoning alone marks none of its points, whatever its paths say.
+  const checked = publicDigCheckedPlaces(path, basis);
   return { ref: path.position_ref, digRef, canDig: digRef !== null, line: path.line, fate: path.fate, title: null, ownWords: [], summary: null, points: path.points,
-    sources: path.sources ?? [], additions: [], digs: [] };
+    sources: path.sources ?? [], ...(checked.length === 0 ? {} : { checked }), additions: [], digs: [] };
 }
 
 /** Task 63: a chosen path's title and the person's own words in it; none for a story path that is no chosen path. */
@@ -166,7 +173,7 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     if (path === null) continue;
     if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
       const ref = contribution.update_ref ?? null;
-      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref)), calls: contribution.calls ?? null };
+      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own) => digPathView(own, ref, contribution.basis)), calls: contribution.calls ?? null };
       digs.push(dig);
       path.digs.push(dig);
     }

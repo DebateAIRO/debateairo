@@ -15,7 +15,7 @@ import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
 import { mergedPublicDebate, pathCopyOf, publicMaterialOf } from "../../apps/api/src/public-tree.js";
 import { publicPointsOf } from "../../apps/runner/src/path-climb.js";
-import { readPublicDigSources } from "../../apps/runner/src/public-dig-sources.js";
+import { readPublicDigChecked, readPublicDigSources } from "../../apps/runner/src/public-dig-sources.js";
 import { postgresWebStepPorts, webStepRowId } from "../../apps/runner/src/web-step.js";
 import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -23,6 +23,7 @@ import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { recordNodeReviewAlone } from "../support/unsafeReviewWrites.js";
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;
@@ -63,6 +64,16 @@ async function point(runId: string, text: string, locator: string | null): Promi
     await writer.addStrangerRestatement({ nodeId: added, text: `${text} restated`, checkStatus: "PASS" });
     return added;
   });
+}
+
+/** A second AI's review of a point: another maker's artifact, and its outcome. */
+async function review(runId: string, nodeId: string, outcome: "agree" | "dispute"): Promise<void> {
+  const author = (await database.pool.query<{ provenance_ref: string }>("SELECT provenance_ref::text AS provenance_ref FROM core.node WHERE node_id = $1", [nodeId])).rows[0]!.provenance_ref;
+  const reviewer = randomUUID();
+  await new LedgerRepository(database.pool).appendRawArtifact({ artifactId: reviewer, attemptId: randomUUID(), runId, providerRef: "provider:b", provider: "test-layer",
+    model: "model:b", maker: "house-b", modelVersion: "model:b", rawText: "{}", metadata: {}, parseStatus: "PARSED",
+    inputHash: "d".repeat(64), contractHash: "b".repeat(64), contentHash: "e".repeat(64) });
+  await recordNodeReviewAlone(database.pool, { runId, nodeId, authorRawArtifactRef: author, reviewRawArtifactRef: reviewer, outcome, reasons: ["A made-up reason."] });
 }
 
 /** The web step as it stores a dig's evidence: per group a search, its pages, reader 1's note, the extracts (labelled S<group>-<n>) and their shown quotes. */
@@ -142,9 +153,45 @@ describe("a public dig's sources, from its kept extracts to the page", () => {
       if (code !== "S9-9") expect(path.sources.map((source) => source.extract_id)).toContain(code);
     }
 
+    // The "checked on the web" mark: no point a second AI reviewed yet, so none is marked; the page shows the points as before.
+    expect([...await readPublicDigChecked(runner, dig, false, digPaths)]).toEqual([]);
+    expect(shown.every((path) => path.checked === undefined)).toBe(true);
+
     // What a later dig reads: each source by the point of this dig that cites it.
     const material = publicMaterialOf(page, { now: new Date("2026-11-22T00:00:00.000Z") });
     expect(material.digs[0]!.paths[0]!.extracts.map((extract) => [extract.point_id, extract.label])).toEqual([
       [`${updateId}:1:1`, "S1-1"], [`${updateId}:1:1`, "S1-2"], [`${updateId}:1:2`, "S2-1"]]);
+  });
+
+  it("marks the point checked against a page it cites, by the one rule, from the runner's read to the page; a reasoned point and a disputed one stay unmarked", async () => {
+    const dig = await createEncryptedStoryRun(database.pool, owner, "Do winter boats run empty?");
+    await persistTerminalRun({ pool: database.pool, runId: dig, fixtureKey: randomUUID(), factBundle: FACTS });
+    await webStep(dig, [["port.example.org", "boats.example.org"]]);
+    const texts = ["Winter boats leave half empty (S1-1).", "Fewer boats would do.", "The boats are full on weekends (S1-2)."];
+    const ids = [await point(dig, texts[0]!, "S1-1"), await point(dig, texts[1]!, null), await point(dig, texts[2]!, "S1-2")];
+    await review(dig, ids[0]!, "agree");
+    await review(dig, ids[1]!, "agree");
+    await review(dig, ids[2]!, "dispute");
+    const digPaths = [{ positionRef: "b1", statement: "Winter boats run empty.", extracts: [],
+      points: ids.map((id, at) => ({ id, text: texts[at]!, onId: null, side: "for" as const, trust: null, disputed: at === 2 })) }];
+
+    // The runner's read, through its own login: only the looked-up point a second AI agreed with is checked. A Free dig never is.
+    const checked = await readPublicDigChecked(runner, dig, false, digPaths);
+    expect([...checked]).toEqual([["b1", [1]]]);
+    expect([...await readPublicDigChecked(runner, dig, true, digPaths)]).toEqual([]);
+
+    // Sealed with the row, copied by the page's sweep, served on the page, drawn by the page's model.
+    const listed = await readPublicDigSources(runner, dig, digPaths);
+    const row = { text: { line: "Winter boats run empty: held up.", summary: "A dig looked at winter boats.", fate: "HELD_UP" }, what_changed: ["Winter is covered now."],
+      view_reason: null, rests_on: [], dig_paths: [{ position_ref: "b1", line: "Winter boats run empty.", fate: "HELD_UP" }],
+      public_points: publicPointsOf(digPaths, listed, checked), result: "SETTLED", basis: "SOURCES" };
+    const copy = pathCopyOf(JSON.parse(JSON.stringify(row)), { ownRewrite: true, writtenAt: "2026-11-20T10:00:00.000Z", onRef: null })!;
+    expect(copy.dig_checked).toEqual([{ position_ref: "b1", places: [1] }]);
+    const { contributions: seeded, ...snapshot } = PublicDebateSchema.parse(seedPublicDebates()[0]);
+    const update: PublicPageUpdateRead = { update_seq: 1, update_id: randomUUID(), kind: "PATH", position_ref: seeded![0]!.position_ref, recorded_at: "2026-11-20T10:00:00.000Z",
+      contributed_at: "2026-11-20T10:00:00.000Z", contributor: "Quiet Heron", content: copy as never };
+    const page: PublicDebate = PublicDebateSchema.parse(mergedPublicDebate(snapshot as PublicDebate, { updates: [update], reports: [], open: (content) => content }));
+    expect(page.contributions![0]!.dig_paths![0]!.checked).toEqual([1]);
+    expect(publicPathViews(page).flatMap((view) => view.digs.flatMap((one) => one.paths)).map((path) => path.checked)).toEqual([[1]]);
   });
 });
