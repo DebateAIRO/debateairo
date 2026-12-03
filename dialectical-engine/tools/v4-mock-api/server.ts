@@ -1731,7 +1731,7 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   // Task 79c (owner answer Q33 A): the mock's public debates are someone else's, so a dig sent with `public_parent` is a dig made on
   // someone else's public page; "Your maps" shows it as its own card with its first pick (none: a dig of the whole path).
   // The public page's path the dig was made on: its first place, when that names a path ("path:<position>").
-  const publicPlace = publicParent?.places.find((place) => place.startsWith("path:"))?.slice("path:".length) ?? null;
+  const publicPlace = publicParent?.places.find((place: string) => place.startsWith("path:"))?.slice("path:".length) ?? null;
   const publicDig = publicParent === undefined ? undefined
     : Object.freeze({ pick: publicParent.picks?.[0]?.text ?? null, publicRef: publicParent.public_ref, place: publicPlace });
   // V4 start step, Task 80 (ask-f2 and owner answer Q14; choose-d2 and owner answer Q8; start-step.ts): a Free new question without the
