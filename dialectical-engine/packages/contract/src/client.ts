@@ -575,6 +575,9 @@ export interface ContractClient {
     answer_length?: AnswerLength;
     /** Plan 2026-10-30 W1-6 (Q14): a dig's room read, so the answer says the dig's share of today; only when given. */
     dig_parent?: string;
+    /** A dig on a public page: the page (and the dig it digs under), in place of `dig_parent`. */
+    dig_public_ref?: string;
+    dig_public_under?: string;
     dig_mode?: DigLinkMode;
     dig_picks?: number;
   }>): Promise<AskRoomResponse>;
@@ -1081,6 +1084,8 @@ export function createContractClient(
       scrutiny?: Scrutiny;
       answer_length?: AnswerLength;
       dig_parent?: string;
+      dig_public_ref?: string;
+      dig_public_under?: string;
       dig_mode?: DigLinkMode;
       dig_picks?: number;
     }>) => request(`/v1/asks/room?${new URLSearchParams({
@@ -1091,6 +1096,8 @@ export function createContractClient(
       ...(input.scrutiny === undefined ? {} : { scrutiny: input.scrutiny }),
       ...(input.answer_length === undefined ? {} : { answer_length: input.answer_length }),
       ...(input.dig_parent === undefined ? {} : { dig_parent: input.dig_parent }),
+      ...(input.dig_public_ref === undefined ? {} : { dig_public_ref: input.dig_public_ref }),
+      ...(input.dig_public_under === undefined ? {} : { dig_public_under: input.dig_public_under }),
       ...(input.dig_mode === undefined ? {} : { dig_mode: input.dig_mode }),
       ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) })
     }).toString()}`, AskRoomResponseSchema),

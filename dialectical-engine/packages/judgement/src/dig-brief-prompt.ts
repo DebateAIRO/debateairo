@@ -68,8 +68,11 @@ export const DIG_BRIEF_V1_PROMPT_CONTRACT: PromptContract = Object.freeze({
 /** Version 1's own sealed list, in its place in the engine's seal. */
 export const DIG_BRIEF_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([DIG_BRIEF_V1_PROMPT_CONTRACT]);
 
-/** Version 2's added line of the instruction: the note for a dig of one path for each candidate. */
-// OWNER WORDING — the owner's decision of what the debaters are told (how likely the candidate is, and what would follow from it).
+/**
+ * Version 2's added line of the instruction: it asks for the note a dig of one path for each candidate carries, which tells each path's AIs
+ * to argue how likely their candidate is and what would follow from it, written in the debate's language like every other line.
+ */
+// OWNER WORDING
 export const DIG_BRIEF_PER_CANDIDATE_SENTENCE = "note_per_candidate, one line of two or three sentences for the AIs who will argue the dig "
   + "if the person chooses one path for each candidate answer, so that each path argues one candidate alone, not for the person: it tells "
   + "them, in so many words, to argue how likely their path's candidate answer is and what would follow from it; then what was already "

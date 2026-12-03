@@ -31,13 +31,18 @@ import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-lan
 /** The server's bound on the whole call, the one retry included. The page waits a little past it. */
 const DIG_BRIEF_DEADLINE_MS = 20_000;
 
-/** What the call is sent with: the clarifying call's model and effort, with room for a brief of the contract's lengths. */
+/**
+ * What the call is sent with: the clarifying call's model and effort, with room for a brief of the contract's lengths. The largest reply
+ * the answer form allows is about 5 300 characters (the goal 400, three candidates 600, "settled when" 300, four lines found 960, two
+ * questions with four answers each 1 360, the two notes 1 400, and the JSON around them); written in a language that takes 2 to 2.5
+ * characters a token, that is up to about 2 650 tokens, so the cap leaves a third more than that.
+ */
 export const DIG_BRIEF_MODEL_SETTINGS: QuestionLanguageFastCheck = Object.freeze({
   provider: "anthropic",
   model: "claude-haiku-5-5",
   effort: "low",
   timeoutMs: DIG_BRIEF_DEADLINE_MS,
-  maxOutputTokens: 2_500,
+  maxOutputTokens: 3_600,
   priceMicrosUsdPerMillionTokens: Object.freeze({ input: 0, output: 0 })
 });
 

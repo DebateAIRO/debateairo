@@ -5414,7 +5414,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const access = ownershipFor(request);
     // Plan 2026-10-30 dig-model revision W3-2: a read for a dig names its parent; the parent is checked as the ask will
     // check it (the person's, below the deepest level), and the answer gives the dig's share of today.
-    const digParent = query.data.dig_parent;
+    let digParent = query.data.dig_parent;
     let digLevel: number | undefined;
     if (digParent !== undefined && options.digModel !== undefined) {
       const level = access.ownerRef === null ? null : await options.digModel.readDigLevel(access.ownerRef, digParent);
@@ -5423,6 +5423,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(409).send(DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }));
       }
       digLevel = level + 1;
+    }
+    // A dig on a public page names the page, not a run: the debate it digs and its level are read from the public tree, as its ask's
+    // admission reads them (`admitPublicDig`), and its share is then a dig's like any other.
+    if (query.data.dig_public_ref !== undefined) {
+      const read = options.publicTree === undefined ? null
+        : await options.publicTree.tree.readDigParent(query.data.dig_public_ref, query.data.dig_public_under ?? null);
+      if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      if (read.level > DIG_LEVEL_MAX) {
+        return reply.status(409).send(DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }));
+      }
+      digParent = read.parent_run_id;
+      digLevel = read.level;
     }
     const digMember = digParent === undefined ? {} : {
       dig: Object.freeze({ parentRunId: digParent, mode: query.data.dig_mode ?? "quick" as const, picks: query.data.dig_picks ?? null,
