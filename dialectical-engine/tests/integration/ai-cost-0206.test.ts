@@ -6,6 +6,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPool, migrate, type Pool } from "@debateai/db";
+import * as contract from "@debateai/contract";
+import { PostgresModelSpendStore, buildAiCostDebate, buildAiCostPage, type AiCostDebateAnswer, type AiCostSpanAnswer } from "@debateai/budget";
 import { provisionRlsLogins, seedSessionAccount, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -331,5 +333,38 @@ describe("0206: a span of days", () => {
       await expect(query("SELECT ledger.read_ai_cost_span($1,$2)", [days, limit]), `${String(days)} ${String(limit)}`)
         .rejects.toMatchObject({ code: "22023", message: "AI_COST_INPUT_INVALID" });
     }
+  });
+});
+
+describe("0206: what the server makes of the two reads", () => {
+  it("one debate: the database's answer fits the page's contract once arranged, and its parts, steps and models each add up to the total", async () => {
+    const page = contract.AiCostDebateSchema.parse(buildAiCostDebate((await debate(s.root)) as unknown as AiCostDebateAnswer));
+    expect(page.total).toMatchObject({ charge_micros: 305, charges: 7, list_micros: 265, listed_charge_micros: 230, listed_charges: 5, fallback_charges: 2 });
+    expect(page.parts.map((part) => [part.kind, part.run_id, part.public_dig, part.charge_micros])).toEqual([
+      ["DEBATE", s.root, false, 195], ["STORY", s.root, false, 70], ["DIG", s.privateDig, false, 25], ["DIG", s.publicDig, true, 15]]);
+    for (const lines of [page.parts, page.steps, page.models]) {
+      expect(lines.reduce((sum, line) => sum + line.charge_micros, 0)).toBe(page.total.charge_micros);
+      expect(lines.reduce((sum, line) => sum + line.charges, 0)).toBe(page.total.charges);
+    }
+    expect(page.steps[0]).toMatchObject({ code: "JUDGE:review", words: "the second AI's check of each point", charge_micros: 190 });
+  });
+
+  it("a span of days: the database's answer fits the page's contract once arranged", async () => {
+    const read = (await query("SELECT ledger.read_ai_cost_span(7,50) AS read")).rows[0]!.read as AiCostSpanAnswer;
+    const page = contract.AiCostPageSchema.parse(buildAiCostPage(read, 7, () => undefined));
+    expect(page.debates).toMatchObject({ count: 3, median_micros: 305, ninetieth_micros: 461 });
+    expect(page.debates.dearest.map((line) => line.root_run_id)).toEqual([s.alone, s.root, s.small]);
+    expect(page.outside.map((line) => [line.source, line.words === null])).toEqual([["PRE_START", false], ["SUPPORT", false]]);
+    // No gate knows these made-up providers, so each stays a line of its own under its own name.
+    expect(page.vendors.every((line) => line.vendor.startsWith("provider:"))).toBe(true);
+  });
+
+  it("the meter's store writes a basis on the runner's login: once, and false the second time", async () => {
+    const spendId = await charge({ runId: s.small, source: "RUN", provider: "provider:alpha", micros: 4, day: daysAgo(30) });
+    const store = new PostgresModelSpendStore(runner);
+    await expect(store.recordSpendBasis(spendId, 6, "VENDOR_FIGURE")).resolves.toBe(true);
+    await expect(store.recordSpendBasis(spendId, 6, "VENDOR_FIGURE")).resolves.toBe(false);
+    expect((await query("SELECT list_micros::int AS list, charge_basis FROM ledger.model_spend_basis WHERE spend_id = $1", [spendId])).rows)
+      .toEqual([{ list: 6, charge_basis: "VENDOR_FIGURE" }]);
   });
 });
