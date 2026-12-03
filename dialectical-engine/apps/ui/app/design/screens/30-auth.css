@@ -141,8 +141,8 @@ label.au-clauses,.consentText.stack{cursor:pointer}
 .authCodes > .note + .au-codes{margin-top:12px}
 /* the enrolment's parts are the flow's own groups (ProtectAuthenticator: the QR panel, the key's fold, the code, the passkey): the flow's 24px between them */
 .au-flow .authEnrollment{gap:24px}
-/* the QR code drawn from the set-up address: black on white whatever the theme, so it stays scannable */
-.au-qr svg{position:absolute;inset:10px;width:calc(100% - 20px);height:calc(100% - 20px)}
+/* the QR code drawn from the set-up address fills its white square (its quiet zone is drawn inside the code), clipped to the box's corners; its size is set once, with the Security dialog's, in 40-settings.css */
+.au-qr{overflow:hidden}
 @media (prefers-reduced-motion: reduce){
   .rise > :is(.au-form,.au-group) > *{animation:none}
 }

@@ -169,7 +169,6 @@
 /* the real QR code fills the design's box, black on white whatever the theme, so it stays scannable */
 .st-qr.is-code{padding:8px;border-style:solid;background:#FFFFFF}
 .st-qr > svg,.au-qr > svg{display:block;width:100%;height:100%}
-.au-qr > svg{position:relative;width:calc(100% - 16px);height:calc(100% - 16px)}
 /* the setup key, once "Use a setup key instead" is pressed in the dialog */
 .st-key{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border-radius:12px;background:var(--raised)}
 .st-keyT{min-width:0;font-size:1.125rem;font-weight:600;line-height:1.4;letter-spacing:.04em;word-spacing:.3em;font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
