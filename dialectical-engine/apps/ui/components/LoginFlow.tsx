@@ -9,6 +9,7 @@ import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
 import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFieldMessage';
 import { EmailCodeForm, type SentEmailCode } from '@/components/auth/EmailCodeForm';
 import { VerificationResend } from '@/components/auth/VerificationResend';
+import { botCheckRefusal, useBotCheck, withProof } from '@/components/auth/BotCheck';
 import { useStepFocus } from '@/components/auth/timedStep';
 import { AuthAlert, Choice, RouteRow, questionAndAction } from '@/components/auth/AuthParts';
 import { makePasskey } from '@/components/auth/SecurityEnrollment';
@@ -59,11 +60,15 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     client?: LoginClient;
     onAuthenticated?: () => void | Promise<void>;
     browser?: ConsumerWebAuthnBrowser;
-    /** Public Turnstile config for the verification-email resend entry (the endpoint requires the proof). */
+    /**
+     * Public Turnstile config: the email and password step's bot check (action "login", required by the server only
+     * while its setting is on), and the verification-email resend entry's (always required there).
+     */
     turnstile?: TurnstilePublicConfig;
 }) {
     const browser = useRef(provided ?? createConsumerWebAuthnBrowser()).current;
     const { locale } = useChromeI18n();
+    const botCheck = useBotCheck(turnstile, 'login', locale);
     const flight = useRef(false);
     const dispatched = useRef(false);
     const [completing, setCompleting] = useState(false);
@@ -392,10 +397,15 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         setBusy(true);
         setError(null);
         const owner = sequence.current;
+        let checked = false;
         try {
             if (!await waitForConditionalPreparation(owner))
                 return;
-            const result = await client.beginLogin(address, secret);
+            const proof = await botCheck.take();
+            checked = true;
+            if (owner !== sequence.current)
+                return;
+            const result = await client.beginLogin(address, secret, ...withProof(proof));
             if (owner !== sequence.current)
                 return;
             setPassword('');
@@ -408,12 +418,19 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             attempt.current.edited();
         }
         catch (failure) {
-            // Paid plans G3a: an address where the service is not offered gets the sign-up page's sentence.
+            // The bot check's refusal says what to do about it. Paid plans G3a: an address where the service is not
+            // offered gets the sign-up page's sentence.
+            const refusal = botCheckRefusal(failure);
             if (owner === sequence.current)
-                setError(failure instanceof ContractHttpError && failure.serverCode === 'COUNTRY_SERVICE_UNAVAILABLE'
+                setError(refusal === 'rejected' ? t(catalog, "auth.botCheck.rejected") : refusal === 'unavailable' ? t(catalog, "auth.botCheck.unavailable")
+                    : failure instanceof ContractHttpError && failure.serverCode === 'COUNTRY_SERVICE_UNAVAILABLE'
                     ? t(catalog, "auth.signUp.countryUnavailable") : t(catalog, "auth.login.signInFailed"));
         }
         finally {
+            // A proof is single-use, whatever the answer, and a check that failed may pass when run again: the widget
+            // starts over for the next try.
+            if (checked)
+                botCheck.spent();
             if (owner === sequence.current) {
                 flight.current = false;
                 dispatched.current = false;
@@ -717,6 +734,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 setPassword(e.target.value);
                 setPasswordError(null);
             }} required aria-invalid={!!passwordError} aria-describedby={passwordError ? 'login-password-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-password-error" message={passwordError}/></div>
+ {botCheck.widget}
  <button type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>
  {credentialsAnnouncer.region}
  </form>

@@ -1,9 +1,10 @@
-"use client";
-import { RecoveryHelpFlow } from '@/components/auth/RecoveryHelpFlow';
-import { useSelectedAuthCatalog } from '@/components/AuthShell';
-import { useChromeI18n } from '@/lib/i18n/I18nProvider';
-export default function RecoverHelpPage() {
-    const { locale } = useChromeI18n();
-    const catalog = useSelectedAuthCatalog(locale);
-    return <RecoveryHelpFlow catalog={catalog} locale={locale}/>;
+import { headers } from "next/headers";
+import { RecoveryHelpPage } from "@/components/auth/RecoveryHelpFlow";
+import { publicTurnstileConfig } from "@/lib/turnstile";
+import { NONCE_REQUEST_HEADER } from "../../../content-security-policy.mjs";
+
+export default async function RecoverHelpPage() {
+    // Public config only: the bot check on the start step, read per request with this page's script nonce.
+    const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, (await headers()).get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === "production");
+    return <RecoveryHelpPage turnstile={turnstile}/>;
 }

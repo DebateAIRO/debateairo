@@ -685,6 +685,7 @@ apps/ui/components/TopBar.tsx
 apps/ui/components/VerdictBanner.tsx
 apps/ui/components/accountNavigation.source-test.mjs
 apps/ui/components/auth/AuthParts.tsx
+apps/ui/components/auth/BotCheck.tsx
 apps/ui/components/auth/EmailCodeForm.tsx
 apps/ui/components/auth/EmailPendingScreen.tsx
 apps/ui/components/auth/EphemeralCodes.tsx

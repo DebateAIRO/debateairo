@@ -1,4 +1,5 @@
-export type TurnstileAction = "signup" | "resend-verification";
+/** The relay's closed set (deploy/turnstile/siteverify-response.mjs TURNSTILE_ACTIONS); each proof is bound to one. */
+export type TurnstileAction = "signup" | "resend-verification" | "login" | "password-reset" | "mfa-recovery" | "account-recovery";
 export type TurnstilePublicConfig = Readonly<{ siteKey: string; nonce: string }>;
 export interface TurnstileRenderOptions {
   sitekey: string; action: TurnstileAction; language: string;
