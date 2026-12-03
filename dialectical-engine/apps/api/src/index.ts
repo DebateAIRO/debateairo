@@ -4498,11 +4498,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.get<{ Params: { id: string } }>("/v1/account/own-public-debates/:id", routePolicy("GET /v1/account/own-public-debates/{id}"), async (request, reply) => {
     const authenticated = request.authenticatedSession;
     if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    // The same budget as the person's other reads of public debates (their own votes), charged before the reference is looked at.
+    if (!admitOrRefuse(reply, "publicVotes", "GET /v1/account/own-public-debates/{id}", authenticated.ownerRef)) return reply;
     reply.header("Cache-Control", "no-store");
     const publicationRef = ResourceIdSchema.safeParse(request.params.id);
     const read = options.publications?.readOwnedPublication;
     const runId = !publicationRef.success || read === undefined ? null
-      : await read.call(options.publications, { publicationRef: publicationRef.data, authenticated }).catch(() => null);
+      : await read.call(options.publications, { publicationRef: publicationRef.data, authenticated }).catch(() => {
+        // A read that failed answers as "not yours", with one journal line that names nothing (no person, no page).
+        console.error(JSON.stringify({ event: "api.own_public_debate.read_failed" }));
+        return null;
+      });
     return reply.send(OwnPublicDebateSchema.parse({ run_id: runId }));
   });
   // Decisions 13 and 16: a report on a public debate, by anyone with credit, while nothing is ongoing. The asks' budget: a stranger can press it. Their username is only a reference, and they pay.

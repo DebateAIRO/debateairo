@@ -805,6 +805,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     authenticated: AuthenticatedSession;
   }>): Promise<string | null> {
     if (this.publicReadsHeld()) return null;
+    // A page hidden for a review shows nobody anything of the debate, its owner's controls included.
+    if (await this.isUnderReview(input.publicationRef)) return null;
     const snapshot = await this.repository.readPublic(input.publicationRef);
     if (snapshot === null) return null;
     const visibility = await this.repository.readOwnedVisibility(snapshot.runId, input.authenticated.userId, input.authenticated.ownerRef);
