@@ -77,8 +77,9 @@ describe("the report by email: the sweep", () => {
     expect(mail.attachments).toEqual([{ filename: PDF.filename, contentType: "application/pdf", content: (PDF as Extract<ReportPdf, { kind: "PDF" }>).bytes }]);
     const text = textOf(mail);
     expect(text).toContain("Subject: Your report is ready");
-    expect(text).toContain("It is attached to this email as a PDF.");
-    expect(text).toContain(`Read it on the site: ${APP}/v4/debate/${ROOT}/report`);
+    expect(text).toContain("The report you asked for is ready. It's attached to this email as a PDF.");
+    // The report page is the mail's one button; the plain part prints its address under the button's words.
+    expect(text).toContain(`Read it on the site:\n${APP}/v4/debate/${ROOT}/report`);
     // The site's own words that an AI wrote the report and that it may be inaccurate, and that it is no professional advice.
     expect(text).toContain("This report was written by AI models from the debate's arguments and may be inaccurate.");
     expect(text).toContain("It is not medical, psychological, legal or financial advice, or any other professional advice.");
@@ -146,13 +147,20 @@ describe("the report by email: the sweep", () => {
       .toContain("We couldn't make the PDF this time, so this email carries only the link to your report.");
   });
 
-  it("on a public debate the mail links the public page too", async () => {
+  it("on a public debate the mail still links only the report page, never the public page", async () => {
     const { repository } = repositoryOf({ wish: { publicationRef: PUBLICATION } });
     const { reconciler, channel } = sweepOf({ repository });
     await reconciler.reconcile();
     const { mail, raw } = (channel as MemoryTemplatedMailSender).messages[0]!;
-    expect(mail.params.publicUrl).toBe(`${APP}/public/debate/${PUBLICATION}`);
-    expect(textOf(mail)).toContain(`It is on the debate's public page too: ${APP}/public/debate/${PUBLICATION}`);
+    expect(mail.params).toEqual({ reportUrl: `${APP}/v4/debate/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "false" });
+    const rendered = renderMail(mail.templateId, mail.locale, mail.params, { attached: mailAttachmentFactsOf(mail.attachments ?? []) });
+    for (const part of [rendered.text, rendered.html, raw]) {
+      expect(part).not.toContain(PUBLICATION);
+      expect(part).not.toContain("/public/debate/");
+    }
+    // The template takes no public link at all: a caller that passes one is refused.
+    expect(() => renderMail("REPORT_READY", "en", { ...mail.params, publicUrl: `${APP}/public/debate/${PUBLICATION}` }))
+      .toThrow("MAIL_TEMPLATE_PARAM_UNKNOWN");
   });
 
   it("nothing is sent when the claim ran out or the account is not active, nor when the report is no longer readable", async () => {
@@ -185,7 +193,7 @@ describe("the report by email: the sweep", () => {
   });
 
   it("the links are built from the site's address alone", () => {
-    expect(reportMailParams({ appUrl: APP, rootRunId: ROOT, publicationRef: null, missing: "SIZE" }))
+    expect(reportMailParams({ appUrl: APP, rootRunId: ROOT, missing: "SIZE" }))
       .toEqual({ reportUrl: `${APP}/v4/debate/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "true" });
   });
 });
