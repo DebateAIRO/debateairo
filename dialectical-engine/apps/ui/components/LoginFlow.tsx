@@ -12,6 +12,7 @@ import { VerificationResend } from '@/components/auth/VerificationResend';
 import { useStepFocus } from '@/components/auth/timedStep';
 import { AuthAlert, Choice, RouteRow, questionAndAction } from '@/components/auth/AuthParts';
 import { makePasskey } from '@/components/auth/SecurityEnrollment';
+import { LockoutPrompt, type LockoutPromptClient } from '@/components/auth/LockoutPrompt';
 import { Fold } from '@/components/ui/live';
 import { I } from '@/components/ui/kit';
 import { matchingSecurityGrant } from '@/lib/securityConfirmation';
@@ -27,7 +28,7 @@ import { signInEmailShape } from '@/lib/authFormValidation';
 import { formatDate, t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
 import authEnglish from '@/messages/en/auth.json';
-type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'sendEmailSignInCode' | 'completeEmailSignInCode' | 'authMethods'>>;
+type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'sendEmailSignInCode' | 'completeEmailSignInCode' | 'authMethods'>> & Partial<LockoutPromptClient>;
 /** How this sign-in's second step was done, as far as the offer of a passkey on this device needs to know. */
 type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string } | { kind: 'email'; address: string };
 /**
@@ -96,6 +97,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     // `emailed`: the sign-in used a code we emailed, so a passkey added now waits 7 days before it confirms account changes;
     // `trustedFrom` is from when, once the site has said.
     const [after, setAfter] = useState<{ stage: 'offer' | 'added' | 'ended'; accountLabel?: string; emailed?: boolean; trustedFrom?: string } | null>(null);
+    // Signed in with no passkey offer: the recovery-codes reminder checks the account and shows only when it has no
+    // unused code (see LockoutPrompt). One card per sign-in, so a sign-in that offers a passkey never shows it too.
+    const [reminding, setReminding] = useState(false);
     // "Email me a code": the last code sent (a new object for each), kept while "Back" shows the other ways, so pressing
     // the choice again reopens it instead of sending another; `emailOpen` is whether its step is on screen.
     // `signInEnded` is set once the sign-in itself is over (the code's 10 minutes, or the site refused it), when only
@@ -161,6 +165,12 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             left.current = false;
             setError(null);
             setAfter({ stage: 'offer', accountLabel: proof.kind === 'passkey' ? undefined : proof.address, emailed: proof.kind === 'email' });
+            return;
+        }
+        // The reminder needs to read the account and to make codes; a client without them goes straight on.
+        if (client.authMethods && client.regenerateRecoveryCodes) {
+            setError(null);
+            setReminding(true);
             return;
         }
         // A used recovery code is never refilled, so there is no replacement code to show first.
@@ -588,6 +598,10 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
  </>}
  {afterAnnouncer.region}
  </AuthShell>;
+    // Signed in: the reminder for an account with no unused recovery code. While it checks, the screen says so under
+    // "Welcome back"; an account that has codes goes on without seeing a card.
+    if (reminding)
+        return <LockoutPrompt moment="sign-in" catalog={catalog} client={client as LockoutPromptClient} onDone={() => void onAuthenticated()} frame={(head, body, focusTitle) => <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon={head?.icon ?? "key"} title={head?.title ?? t(catalog, "auth.login.welcomeBack")} description={head?.lede ?? ""} focusTitle={focusTitle} footer={null}>{body}</AuthShell>}/>;
     if (resending)
         return <VerificationResend catalog={catalog} client={client} turnstile={turnstile} onBack={() => {
                 backFromResend.current = true;

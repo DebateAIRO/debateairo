@@ -104,6 +104,8 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     // Set once this flow's own MFA set-up has signed the person in: the "don't get locked out" card comes first,
     // still under the set-up heading (the flow's kind is cleared by then).
     const [secured, setSecured] = useState(false);
+    // Signed in (not a new account): the recovery-codes reminder checks the account, and shows only when it has no unused code.
+    const [reminding, setReminding] = useState(false);
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
     const [termsAccepted, setTermsAccepted] = useState(false);
     const [policyOpen, setPolicyOpen] = useState(false);
@@ -253,7 +255,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     }, [italyFocusRequest, busy]);
     // Keyboard audit 2026-11-12 (AUTH-4): the security set-up, and then the lock-out card, replace the form under a new
     // headline; focus lands on it. The other changes keep the card, whose first line says what happened (the site's guard).
-    const moved = useStepFocus(kind === 'enroll' ? 'enroll' : secured ? 'secured' : 'flow');
+    const moved = useStepFocus(kind === 'enroll' ? 'enroll' : secured ? 'secured' : reminding ? 'reminding' : 'flow');
     function finish(result: AuthenticationResponse, sessionAlreadyAnnounced = false, enrolled = false) {
         if (result.status !== 'authenticated')
             return;
@@ -265,7 +267,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         if (enrolled)
             setSecured(true);
         else
-            navigateAuthenticated();
+            setReminding(true);
     }
     function finishStepUp(result: StepUpResponse) {
         window.dispatchEvent(new Event('debateai:staff-session-ended'));
@@ -468,6 +470,8 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     const say = kind === 'signup' || kind === 'enroll' || secured ? t(catalog, "auth.signUp.title") : t(catalog, "auth.login.welcomeBack");
     if (secured)
         return <LockoutPrompt catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => <AuthScreen say={say} head={card ?? head} focusTitle={focusTitle}>{body}</AuthScreen>}/>;
+    if (reminding)
+        return <LockoutPrompt moment="sign-in" catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => <AuthScreen say={say} head={card ?? { title: t(catalog, "auth.login.welcomeBack"), icon: 'key' as const }} focusTitle={focusTitle}>{body}</AuthScreen>}/>;
     return <AuthScreen say={say} head={head} focusTitle={moved}>
  {error ? <AuthAlert>{error}</AuthAlert> : null}
  {returnToQuestion && !stepUpResult ? <a className="btn wide authPrimary" href="/new">{t(catalog, 'auth.continue')}</a> : null}

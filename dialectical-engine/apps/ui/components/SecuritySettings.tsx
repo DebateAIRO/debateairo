@@ -19,7 +19,7 @@ import { EphemeralCodes } from './auth/EphemeralCodes';
 import { useFormAnnouncer } from './auth/InlineFieldMessage';
 import { useDeadlineWarning } from './auth/timedStep';
 import { focusIsLost } from '@/lib/focusGuard';
-import { lockoutNeed } from '@/lib/lockoutRisk';
+import { hasNoRecoveryCodes, lockoutNeed } from '@/lib/lockoutRisk';
 import { useMfaRecoveryCatalog } from './MfaRecoveryCatalog';
 import { OkTag, Sec, SettingsNav, SettingsPage, StDialog, StTile, bareWords, type SettingsNavLabels } from './settings/SettingsFrame';
 import { I } from './ui/kit';
@@ -344,6 +344,8 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         }
     }
     const need = methods ? lockoutNeed(methods) : 'none';
+    // The reminder line shows for every account with no unused recovery code; `need` picks its sentence.
+    const noCodes = !!methods && hasNoRecoveryCodes(methods);
     const emailCodes = methods?.email_codes;
     // Switching emailed codes off would leave one passkey as the only way in: no authenticator app, no recovery code left.
     const onePasskeyLeft = !!methods && methods.recovery_codes_remaining === 0 && !methods.methods.some(value => value.type === 'totp')
@@ -401,8 +403,9 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, locale, 
         }}>{t(authCatalog, 'auth.onboarding.tryAgain')}</button></div> : null}</div></div>
         <PhoneProfileCard catalog={catalog} authCatalog={authCatalog} client={client} resume={phoneResume} onUpdated={phoneUpdated}/>
         {returnToQuestion ? <div className="row"><a className="btn" href="/new">{t(authCatalog, 'auth.continue')}</a></div> : null}
-        <Sec id="protect" title={t(authCatalog, 'auth.enroll.securityTitle')} icon="shield" kind={need !== 'none' ? 'ask' : 'tell'} cls={lit ? 'crest lit' : undefined} headingFocusable>
-            {need !== 'none' ? <div className="note ask" data-lockout-reminder><I.warn /><div><p className="t2">{need !== 'codes' ? t(catalog, 'settings.security.lockoutReminder') : emailCodes === 'on' ? t(catalog, 'settings.security.lockoutReminderPasskeyEmail') : t(catalog, 'settings.security.lockoutReminderPasskey')}</p></div></div> : null}
+        <Sec id="protect" title={t(authCatalog, 'auth.enroll.securityTitle')} icon="shield" kind={noCodes ? 'ask' : 'tell'} cls={lit ? 'crest lit' : undefined} headingFocusable>
+            {noCodes ? <div className="note ask" data-lockout-reminder><I.warn /><div className="stack g8"><p className="t2">{need === 'none' ? t(catalog, 'settings.security.lockoutReminderBoth') : need !== 'codes' ? t(catalog, 'settings.security.lockoutReminder') : emailCodes === 'on' ? t(catalog, 'settings.security.lockoutReminderPasskeyEmail') : t(catalog, 'settings.security.lockoutReminderPasskey')}</p>
+                <div className="row"><button type="button" className={off('btn sm', busy)} disabled={busy} data-make-codes onClick={() => choose({ action: 'REGENERATE_RECOVERY_CODES' })}>{t(authCatalog, 'auth.codesReminder.make')}</button></div></div></div> : null}
             <div className="stack g12">
                 {methods && methods.methods.length > 0 ? <ul className="rows">{methods.methods.map(method => <li key={method.factor_id}><div className="st-meth st-row">
                     <StTile icon={method.type === 'passkey' ? 'key' : 'phone'} size="sm"/>

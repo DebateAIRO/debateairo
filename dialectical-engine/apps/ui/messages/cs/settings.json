@@ -197,6 +197,7 @@
   "settings.security.regenerate": "Vygenerovat nové obnovovací kódy",
   "settings.security.lockoutReminder": "Zatím nemáte žádné obnovovací kódy ani přístupový klíč. Pokud ztratíte telefon, díky nim se do účtu hned znovu dostanete.",
   "settings.security.lockoutReminderPasskey": "Zatím nemáte žádné kódy pro obnovení. Pokud přijdete o přístupový klíč, je uložený kód pro obnovení jedinou cestou zpět k vašemu účtu.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Zatím nemáte žádné kódy pro obnovení. Pokud přijdete o přístupový klíč, stále se přihlásíte heslem a kódem, který vám pošleme e-mailem; uložené kódy pro obnovení jsou cestou zpět i bez vašeho e-mailu.",
   "settings.security.refreshFailed": "Podrobnosti zabezpečení se nepodařilo obnovit. Načtěte stránku znovu.",
   "settings.security.pendingRecovery.title": "Někdo zahájil výměnu vaší ověřovací aplikace",
