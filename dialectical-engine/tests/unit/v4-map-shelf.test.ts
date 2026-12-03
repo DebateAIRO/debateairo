@@ -61,7 +61,8 @@ const client = (readAnswerIndex: ReturnType<typeof answerList>, readDigLinks: Re
 
 describe("what the server may add to a row", () => {
   it("reads the start time, the four-shade bar, the New dot and the dig link only when they are well formed", () => {
-    const none = { startedAt: null, bar: null, changed: false, dugFrom: undefined, publicDig: false, publicPick: null, publicRef: null, publicPlace: null };
+    const none = { startedAt: null, bar: null, changed: false, dugFrom: undefined, publicDig: false, publicPick: null, publicRef: null, publicPlace: null,
+      totals: null };
     expect(shelfExtrasOf({})).toEqual(none);
     expect(shelfExtrasOf({
       started_at: "2026-11-04T14:00:00.000Z", map_bar: { sure: 2, sure_for_case: 3, still_argued: 1, didnt_hold: 0 },

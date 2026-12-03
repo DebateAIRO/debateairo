@@ -1,10 +1,10 @@
-import { DIG_LEVEL_MAX, type AnswerIndex, type ContractClient } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { DIG_LEVEL_MAX, RunTotalsSchema, type AnswerIndex, type ContractClient, type RunTotals } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digPicksOf, ownWords, parseDigDetail } from "./askText.js";
 import { digParentOf, type IndexEntry } from "./digIndex.js";
 import { cardLabel } from "./mapLooks.js";
 import { QUESTION_PARAMS } from "./questionAddress.js";
+import { stateWordText, whenText } from "./stateWords.js";
 import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
 
 /*
@@ -67,6 +67,8 @@ export type ShelfRow = Readonly<{
   /** The public page such a dig shows on (`dig_public_ref`), and the path of that page it was made on (`dig_public_place`). */
   publicRef: string | null;
   publicPlace: string | null;
+  /** A served debate's totals line as its own page counts it (`totals`); null on a dig, an open run, or a row without it. */
+  totals: RunTotals | null;
 }>;
 
 /**
@@ -87,6 +89,8 @@ export type ShelfMap = Readonly<{
   publicPage: Readonly<{ ref: string; place: string | null }> | null;
   /** A public dig's mark: the question of the public debate it was made on, as the dig's own text names it; null otherwise or when not known. */
   mainQuestion: string | null;
+  /** A question's totals line, the debate and its digs counted together, as its page says it; null on a public dig and when not known. */
+  totals: RunTotals | null;
   state: ShelfState;
   /** Set when state is PAUSED. */
   pause: ShelfPause | null;
@@ -147,7 +151,8 @@ function barOf(value: unknown): TrustCounts | null {
 }
 
 /** The optional fields of one answer-list row (see the header). */
-export function shelfExtrasOf(row: object): Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace"> {
+export function shelfExtrasOf(row: object):
+  Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace" | "totals"> {
   const loose = row as Readonly<Record<string, unknown>>;
   const started = loose.started_at;
   const dug = loose.dug_from;
@@ -163,8 +168,16 @@ export function shelfExtrasOf(row: object): Pick<ShelfRow, "startedAt" | "bar" |
     publicDig,
     publicPick: pick.length > 0 ? pick : null,
     publicRef,
-    publicPlace: place.length > 0 ? place : null
+    publicPlace: place.length > 0 ? place : null,
+    totals: totalsOf(loose.totals)
   };
+}
+
+/** A row's `totals`, or null when absent or not in the contract's shape. */
+function totalsOf(value: unknown): RunTotals | null {
+  if (value === undefined) return null;
+  const parsed = RunTotalsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** One row per run: a served answer wins over an open run of the same debate; what either says is kept. */
@@ -184,7 +197,8 @@ function joined(known: ShelfRow | undefined, row: ShelfRow): ShelfRow {
     publicDig: lead.publicDig || other.publicDig,
     publicPick: lead.publicPick ?? other.publicPick,
     publicRef: lead.publicRef ?? other.publicRef,
-    publicPlace: lead.publicRef !== null ? lead.publicPlace : other.publicPlace
+    publicPlace: lead.publicRef !== null ? lead.publicPlace : other.publicPlace,
+    totals: lead.totals ?? other.totals
   });
 }
 
@@ -377,11 +391,53 @@ export function buildShelf(
       runId: row.runId, kind, question,
       publicPage: publicCard && row.publicRef !== null ? Object.freeze({ ref: row.publicRef, place: row.publicPlace }) : null,
       mainQuestion: publicCard ? publicDigMainQuestion(row.questionLine, catalog) : null,
+      totals: publicCard ? null : row.totals,
       ...stateOf(row), startedAt: row.startedAt, bar: row.bar, changed: row.changed,
       digs: Object.freeze(digsOf.get(row.runId) ?? [])
     }));
   }
   return Object.freeze(maps);
+}
+
+/**
+ * The one state word (wait-f13, map-f34, journey-f22): "Looking into it · Started 14:00", "Waiting", "Paused until
+ * 1 December" (the month wall; "Ready to continue" once the new month has started), "Ready", "Didn't finish". From the shared list
+ * itself (./stateWords.ts) and the waiting card's "Started 14:00", so a list keeps no words of its own.
+ */
+export function shelfStateText(
+  state: ShelfState, startedAt: string | null, catalog: MessageCatalog, locale: string, pause: ShelfPause | null = null
+): string {
+  switch (state) {
+    case "PAUSED":
+      return pause === null
+        ? t(catalog, "v4.state.PAUSED.noDate")
+        : stateWordText({ kind: "PAUSED", until: pause.until, canContinue: pause.canContinue }, catalog, locale);
+    case "WORKING": {
+      const word = stateWordText({ kind: "LOOKING" }, catalog, locale);
+      const since = startedAt === null ? "" : whenText(startedAt, locale) ?? "";
+      return since === "" ? word : `${word} · ${t(catalog, "v4.wait.started", { time: since })}`;
+    }
+    case "WAITING":
+      return stateWordText({ kind: "WAITING", startsAfter: null }, catalog, locale);
+    case "READY":
+      return stateWordText({ kind: "READY" }, catalog, locale);
+    case "FAILED":
+      return stateWordText({ kind: "DIDNT_FINISH" }, catalog, locale);
+  }
+}
+
+/**
+ * One page of the answer list laid out as "My questions" lays it out, with nothing more read: the cards, newest first, each
+ * question with its digs, a dig on someone else's public page a card of its own. The places come from what the rows say (the
+ * server's `dug_from`, the public mark), else from a dig's own text; the home page's "Your debates" uses it, so both lists place,
+ * name and link a dig by the one rule.
+ */
+export function shelfOfIndex(index: Pick<AnswerIndex, "items" | "open_runs">, catalog: MessageCatalog): readonly ShelfMap[] {
+  const rows = mergeShelfRows([], index);
+  const entries = rows.map(entryOf);
+  const noLinks: DigLinkCache = new Map();
+  const places = new Map(rows.map((row) => [row.runId, shelfPlaceOf(row, noLinks, entries, catalog)] as const));
+  return buildShelf(rows, places, catalog, rows.length);
 }
 
 /** The month pause of a run the list calls running, or null (not paused, or the read failed: the word stays). */
@@ -420,7 +476,8 @@ export type ShelfOptions = Readonly<{
  * it), the list ends, or `maxPages` pages were read. A failed list read throws; a failed dig-link read falls back.
  */
 export async function readMapShelf(want: number, catalog: MessageCatalog, options: ShelfOptions = {}): Promise<ShelfRead> {
-  const client = options.client ?? contractClient;
+  // The browser's client, loaded only when none is given: the placement above is also used on the server (the home page's own list).
+  const client = options.client ?? (await import("../api.js")).contractClient;
   const cache = options.cache ?? new Map();
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? Math.max(4, Math.ceil((want + 1) / 8))));
   const places = new Map<string, ShelfPlace>();

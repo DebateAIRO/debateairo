@@ -28,6 +28,7 @@ import { formatMoney, pricedTax, type PricedTax } from "@/lib/billing/format";
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
+import { homeListOf } from "@/lib/v4/homeList";
 import { I } from "@/components/ui/kit";
 
 const WarnIcon = I.warn;
@@ -196,7 +197,8 @@ export default async function HomePage({
   } else {
     try {
       const page = await listDebatesPageServer(token, undefined, userAgent, clientIp);
-      debates = page.summaries;
+      // Laid out as "My questions" is: digs under their question's card, a dig on someone else's public page a card of its own.
+      debates = homeListOf(page.summaries, page.index, await loadNamespace(locale, "v4"));
       sessionConfirmed = true;
     } catch {
       error = t(catalog, "home.sessionUnconfirmed");
@@ -259,9 +261,10 @@ export default async function HomePage({
   // the cards share with the V4 pages ("Open the map", "See its page", "You can leave this page. It keeps going.") are read
   // from that catalogue, so they are the same words everywhere.
   // The public rows' "How sure" sentence is the page's own: its label and the v4.sure.* sentences. So is a row's totals line: the
-  // v4.totals.* words the debate page says it in.
+  // v4.totals.* words the debate page says it in. A dig under a card says its pick and state as "My questions" does (v4.maps.dig*,
+  // v4.state.*).
   const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
-    || key.startsWith("v4.totals."));
+    || key.startsWith("v4.totals.") || key.startsWith("v4.maps.dig") || key.startsWith("v4.state."));
 
   const home = (
     <div className="main lb-page">

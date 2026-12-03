@@ -16,9 +16,10 @@ test("Turn 3 library shares one row anatomy and carries real public model metada
   // Both lists' rows say how many AI models argued, from the row's own record (a public row may carry none), and name none. A
   // public row that carries its page's totals line says it there instead (the line names how many AIs took part).
   assert.match(library, /const models = debate\.models \?\? \[\];/);
-  assert.equal(library.match(/models\.length > 0 \? \{ key: "count", text: tPlural\(catalog, "home\.models", models\.length, locale\) \} : null/g)?.length, 1);
-  assert.equal(library.match(/models\.length > 0 && !totaled \? \{ key: "count", text: tPlural\(catalog, "home\.models", models\.length, locale\) \} : null/g)?.length, 1);
+  assert.equal(library.match(/models\.length > 0 \? \{ key: "count", text: tPlural\(catalog, "home\.models", models\.length, locale\) \} : null/g), null);
+  assert.equal(library.match(/models\.length > 0 && !totaled \? \{ key: "count", text: tPlural\(catalog, "home\.models", models\.length, locale\) \} : null/g)?.length, 2);
   assert.match(library, /<V4Totals totals=\{debate\.totals\} catalog=\{cardWords\} locale=\{locale\} className="lb-totals" \/>/);
+  assert.match(library, /<V4Totals totals=\{shelf\.totals\} catalog=\{cardWords\} locale=\{locale\} className="lb-totals" \/>/);
   assert.doesNotMatch(library, /modelNames|modelMeta|key: "names"/);
   // The redesign's tabs (kit .tabs): the current one is told apart by its fill, its text colour, its shadow and its weight.
   assert.match(kit, /\.tab\.on\{background:var\(--surface\);color:var\(--ink\);font-weight:600;box-shadow:/);

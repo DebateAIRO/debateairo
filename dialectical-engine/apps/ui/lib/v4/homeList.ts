@@ -1,0 +1,23 @@
+import type { AnswerIndex } from "@debateai/contract";
+import type { MessageCatalog } from "../i18n/translate.js";
+import type { DebateSummary } from "../types.js";
+import { shelfCardHref, shelfOfIndex } from "./mapShelf.js";
+
+/*
+ * The home page's "Your debates", laid out as "My questions" is (./mapShelf.ts shelfOfIndex, the one rule for both lists): a dig of
+ * the person's own debate is no row of its own, it hangs under its question's card and opens that question's map at the dig; a dig on
+ * someone else's public page is a card of its own, marked with that page's question, and opens the page at the dig while it is on it.
+ * Each card keeps what the home row already says (its state, its flag line, what a waiting or failed debate has to say). A dig whose
+ * question is not on this page hangs nowhere and is left out, as "My questions" leaves it out until its question is read.
+ */
+export function homeListOf(summaries: readonly DebateSummary[], index: Pick<AnswerIndex, "items" | "open_runs">, catalog: MessageCatalog): DebateSummary[] {
+  const cards = new Map(shelfOfIndex(index, catalog).map((map) => [map.runId, map] as const));
+  return summaries.flatMap((summary) => {
+    const runRef = summary.run_ref ?? summary.id;
+    const map = cards.get(runRef);
+    if (map === undefined) return [];
+    return [{ ...summary, shelf: Object.freeze({
+      kind: map.kind, runRef, title: map.question, href: shelfCardHref(map), mainQuestion: map.mainQuestion, totals: map.totals, digs: map.digs
+    }) }];
+  });
+}

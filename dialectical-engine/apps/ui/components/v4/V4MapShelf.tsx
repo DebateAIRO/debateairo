@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CardGo, Mix, State, Tile } from "@/components/ui/kit";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
+import { V4Totals } from "@/components/v4/V4Totals";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { readMapShelf, shelfCardHref, shelfDigHref, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
+import { readMapShelf, shelfCardHref, shelfDigHref, shelfStateText, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
 
@@ -75,38 +76,8 @@ export function useMapShelf(input: Readonly<{ enabled: boolean; want: number; ca
   return { load, busy, retry };
 }
 
-/** A clock time ("14:00"), with the day in front when it is not today: the one V4 clock form (lib/v4/stateWords.ts). */
-function startedText(iso: string, locale: string): string {
-  return whenText(iso, locale) ?? "";
-}
-
-/**
- * The one state word (wait-f13, map-f34, journey-f22): "Looking into it · Started 14:00", "Waiting", "Paused until
- * 1 December" (the month wall; "Ready to continue" once the new month has started), "Ready", "Didn't finish". WHOLE-12
- * (the wave-2 checks, 4 Nov): from the shared list itself (lib/v4/stateWords.ts) and the waiting card's "Started 14:00"
- * (journey-f16), so the shelf keeps no words of its own.
- */
-export function shelfStateText(
-  state: ShelfState, startedAt: string | null, catalog: MessageCatalog, locale: string, pause: ShelfPause | null = null
-): string {
-  switch (state) {
-    case "PAUSED":
-      return pause === null
-        ? t(catalog, "v4.state.PAUSED.noDate")
-        : stateWordText({ kind: "PAUSED", until: pause.until, canContinue: pause.canContinue }, catalog, locale);
-    case "WORKING": {
-      const word = stateWordText({ kind: "LOOKING" }, catalog, locale);
-      const since = startedAt === null ? "" : startedText(startedAt, locale);
-      return since === "" ? word : `${word} · ${t(catalog, "v4.wait.started", { time: since })}`;
-    }
-    case "WAITING":
-      return stateWordText({ kind: "WAITING", startsAfter: null }, catalog, locale);
-    case "READY":
-      return stateWordText({ kind: "READY" }, catalog, locale);
-    case "FAILED":
-      return stateWordText({ kind: "DIDNT_FINISH" }, catalog, locale);
-  }
-}
+/** The one state word, shared with every list (lib/v4/mapShelf.ts). */
+export { shelfStateText } from "@/lib/v4/mapShelf";
 
 /** The design's state line (kit.state) for a shelf state: its kind, its word, and the start time as its quiet extra. */
 const STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "bad">> = Object.freeze({
@@ -116,7 +87,7 @@ function ShelfStateLine({ state, startedAt, pause, catalog, locale }: Readonly<{
   state: ShelfState; startedAt: string | null; pause: ShelfPause | null; catalog: MessageCatalog; locale: string;
 }>) {
   if (state === "WORKING") {
-    const since = startedAt === null ? "" : startedText(startedAt, locale);
+    const since = startedAt === null ? "" : whenText(startedAt, locale) ?? "";
     // The leading space keeps "Started 14:00" a word of its own for a screen reader; the state's row draws nothing for it.
     return (
       <State kind="run" className="state run a4ShelfState" data-state={state} extra={since === "" ? undefined : ` ${t(catalog, "v4.wait.started", { time: since })}`}>
@@ -174,6 +145,8 @@ function MapCard({ map, catalog, locale, digsMax }: Readonly<{
       {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
         <span className="sm t2 a4ShelfOn" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</span>
       )}
+      {/* A question's totals line, its digs counted in, as its page says it (a public dig's card has none). */}
+      {map.kind === "QUESTION" ? <V4Totals totals={map.totals} catalog={catalog} locale={locale} className="a4ShelfTotals" /> : null}
       {bar === null ? null : (
         <span className="a4ShelfBar" role="img" aria-label={t(catalog, "v4.bar.label", { counts: howSureSentence(bar, catalog) })}>
           <Mix sure={bar.SURE} cased={bar.SURE_FOR_CASE} argued={bar.STILL_ARGUED} fell={bar.DIDNT_HOLD} />
