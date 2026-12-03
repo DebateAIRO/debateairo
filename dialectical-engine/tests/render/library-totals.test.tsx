@@ -121,7 +121,7 @@ describe("the public list's cards say their page's totals line", () => {
     const sheet = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
     // A part is kept whole by being one inline box; the line is not balanced into a narrow column, and on a card it takes the card's width.
     expect(sheet("apps/ui/app/design/screens/12-map.css")).toMatch(/\.m4TotalsPart\{display:inline-block;max-width:100%\}/u);
-    expect(sheet("apps/ui/app/design/screens/12-map.css")).not.toMatch(/\.m4Totals\{[^}]*text-wrap:balance/u);
+    expect(sheet("apps/ui/app/design/screens/12-map.css")).toMatch(/\.m4Totals\{margin:0;text-wrap:wrap\}/u);
     expect(sheet("apps/ui/app/design/screens/20-lists-report.css")).toMatch(/\.lb-totals\{align-self:stretch;/u);
   });
 

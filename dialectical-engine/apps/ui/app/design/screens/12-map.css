@@ -633,7 +633,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 }
 /* what went into an answer: one quiet line of counts under it. Inside a dark answer card it takes the card's second ink;
    on the public page it is drawn up under the answer it belongs to; on the report it keeps clear of the headline. */
-.m4Totals{margin:0}
+/* the totals line fills each line before it wraps (a paragraph's "pretty" wrapping would break it early to even out the last line) */
+.m4Totals{margin:0;text-wrap:wrap}
 /* one part of the totals line with its dot: the line wraps between parts only */
 .m4TotalsPart{display:inline-block;max-width:100%}
 .slab .m4Totals,.rp-cov .m4Totals{color:var(--slab-2)}
