@@ -131,7 +131,7 @@ describe("a person's own map", () => {
     expect(openNowSelection(dugMap, [dig], change!)).toBe("open:w");
     expect(openNowSelection(dugMap, [dig], { kind: "CARD", place: "o:1", text: "Gone." })).toBeNull();
     // A point under a path the map does not draw and no dig of it is here: nothing to open.
-    expect(openNowSelection(dugMap, [dig], { ...still!, under: "b2@d9000000-0000-4000-8000-000000000009" } as typeof still)).toBeNull();
+    expect(openNowSelection(dugMap, [dig], { ...still!, under: "b2@d9000000-0000-4000-8000-000000000009" } as NonNullable<typeof still>)).toBeNull();
     // A dig whose rewrite kept its result gives that, whatever the map keeps.
     const rewrite = PATH_REWRITES[DIG_RUNS.root]!.paths[0]!.history[0]!;
     expect(digViewResult(doneDig(DIG_RUNS.ownView, ["path:n-mix"], rewrite), null)!.result).toBe("SETTLED");
