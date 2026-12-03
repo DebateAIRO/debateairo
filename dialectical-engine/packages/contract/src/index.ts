@@ -25,7 +25,7 @@ export * from "./run-paths.js";
 import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
 // How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
 export * from "./run-calls.js";
-import { PublicRunCallsSchema, RunCallsSchema } from "./run-calls.js";
+import { PublicRunCallsSchema, RunCallsSchema, RunTotalsSchema } from "./run-calls.js";
 // V4 start step, Task 39c: a question not started yet, as the account keeps it (saved questions spec 2026-11-04).
 export * from "./saved-questions.js";
 import { SavedQuestionIdSchema } from "./saved-questions.js";
@@ -1643,7 +1643,11 @@ export const PublicDebateSummarySchema = z.object({
   // The row's "how sure" mix (design frame LibraryPublic; owner, 30 Nov 2026): how many published points carry each trust word
   // and how many were not checked, counted by the page's own rule (web.ts publicTrustCounts), so the row and its page agree.
   // Counts only, never a point, a score or a model. Absent for a debate published without its tree, and from an earlier API.
-  trust_counts: PublicTrustCountsSchema.optional()
+  trust_counts: PublicTrustCountsSchema.optional(),
+  // The row's totals line (what went into the answer, the digs the page shows counted in), the very totals the page shows under its
+  // question (`PublicDebate.calls.totals`), so the row and its page say the same line. Absent when the page has none, and from an
+  // earlier API: the row then shows no line.
+  totals: RunTotalsSchema.optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 

@@ -22,7 +22,7 @@ import {
   type ReadingLevel,
   type PurposeLines
 } from "@debateai/contract";
-import { PublicRunCallsSchema, type PublicRunCalls } from "@debateai/contract";
+import { PublicRunCallsSchema, type PublicRunCalls, type RunTotals } from "@debateai/contract";
 import { readRunCallRows, readRunTotals, runCallsOf } from "@debateai/serve";
 import {
   hashToken,
@@ -558,6 +558,7 @@ export interface PublicationApplication {
       confidence_band: string | null;
       vote_count?: number;
       trust_counts?: PublicTrustCounts;
+      totals?: RunTotals;
     }>[];
     total: number;
   }>>;
@@ -1118,6 +1119,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       floor_verdict?: AnswerFloor["verdict_state"];
       vote_count?: number;
       trust_counts?: PublicTrustCounts;
+      totals?: RunTotals;
     }>[];
     total: number;
   }>> {
@@ -1148,7 +1150,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         vote_count: page.upvotes?.[publicationRef] ?? 0,
         // Task M6: the floor's label only (spec §14.4.4), for the library row.
         ...(debate.floor === undefined ? {} : { floor_verdict: debate.floor.verdict_state }),
-        ...(trust === null ? {} : { trust_counts: Object.freeze(trust) })
+        ...(trust === null ? {} : { trust_counts: Object.freeze(trust) }),
+        // The page's own totals line, from the page just read (its digs counted in as their copies counted them): nothing more is read.
+        ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals })
       }));
     }
     return Object.freeze({ items: Object.freeze(items), total: page.total });

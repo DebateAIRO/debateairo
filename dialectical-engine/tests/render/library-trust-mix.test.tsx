@@ -107,7 +107,7 @@ describe("the public library row's \"how sure\" mix (LibraryPublic)", () => {
     for (const counts of samples) for (const key of howSureKeys(counts, 1)) expect(words[key], key).toBeDefined();
     const page = readFileSync(resolve(process.cwd(), "apps/ui/app/page.tsx"), "utf8");
     expect(page).toContain('"v4.panel.confidence"]);');
-    expect(page).toContain('(key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure."));');
+    expect(page).toContain('(key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")');
   });
 });
 

@@ -55,7 +55,9 @@ export function publicList(debates: readonly unknown[], isPublic: (publicRef: st
     return {
       public_ref: page.public_ref, author_pseudonym: page.author_pseudonym, question: page.question, published_at: page.published_at,
       verdict: page.answer.verdict, confidence_band: page.answer.confidence_band, vote_count: countOf(page.public_ref),
-      ...(trust === null ? {} : { trust_counts: trust })
+      ...(trust === null ? {} : { trust_counts: trust }),
+      // The page's own totals line, as the API's list carries it.
+      ...(page.calls?.totals === undefined ? {} : { totals: page.calls.totals })
     };
   });
   return { items, total: kept.length };

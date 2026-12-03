@@ -123,6 +123,8 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         dig_paths: [{ position_ref: "p-towns", line: "Small towns behave like large cities here: partly held.", fate: "PARTLY_HELD", points: ["Only a few towns were studied."] }]
       }],
       main_answer_update: { updated_at: "2026-10-28T16:00:00.000Z", segments: [{ text: "Better service first, and free fares for those who need them, also in small towns, though the studies there are few." }] },
+      // The totals line: the debate itself looked nothing up; only its dig searched the web.
+      calls: { paths: [], totals: { ais: 4, calls: 58, searches: 3, pages: 7, digs: 1, first_searches: 0 } },
       reports: [REPORT],
       // V4 start step, Task 75d: the level the debate was asked at, last, as the API copies it at publish time. The page below was
       // published before the level was copied: it names none and reads as Plain words.
@@ -153,6 +155,8 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       point("n-shops", "Shops on streets that lose parking lose customers.", "dispute", 0.4),
       point("p-paint", "Painted lines on busy roads alone bring many new riders.", "agree", 0.3)
     ], "p-network", ["n-network", "n-riders", "n-safety", "n-cost"], ["n-shops"])),
+    // The totals line: the debate looked things up, and so did its dig.
+    calls: { paths: [], totals: { ais: 5, calls: 212, searches: 12, pages: 41, digs: 1, first_searches: 9 } },
     contributions: [{
       position_ref: "p-paint", contributor: "Calm Otter", contributed_on: "2026-11-05",
       line: "Painted lines alone bring many new riders: didn't hold. Riders came only where the paint joined a protected route.",

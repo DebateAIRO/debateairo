@@ -126,11 +126,12 @@ async function landingTop(headerStore: Headers): Promise<ReturnType<typeof topDe
 
 /**
  * The landing's words: home and chrome, the map's own words (v4) its hero shows and the question asked twice borrows
- * ("How sure:", a point's two basis lines), and the plans section's and that question's own (billing).
+ * ("How sure:", a point's two basis lines) and its closing list's totals lines say, and the plans section's and that question's
+ * own (billing).
  */
 const LANDING_KEYS: readonly string[] = [
   "v4.trust.", "v4.map.col", "v4.map.openKind.", "v4.map.starHint", "v4.map.legendStar", "v4.ground.open", "v4.paths.",
-  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "v4.panel.confidence", "v4.web.ownKnowledge", "v4.web.sureBasis",
+  "v4.public.side.", "v4.digLive.step.CHECKING", "v4.state.READY", "v4.panel.confidence", "v4.web.ownKnowledge", "v4.web.sureBasis", "v4.totals.",
   "billing.pricing.", "billing.twice."
 ];
 const landingCatalog = (catalog: MessageCatalog, ...more: MessageCatalog[]): MessageCatalog => Object.freeze({
@@ -257,8 +258,10 @@ export default async function HomePage({
   // on one side, the box that takes the question on the other, then the two tabs and the list as living cards. The few words
   // the cards share with the V4 pages ("Open the map", "See its page", "You can leave this page. It keeps going.") are read
   // from that catalogue, so they are the same words everywhere.
-  // The public rows' "How sure" sentence (owner, 30 Nov 2026) is the page's own: its label and the v4.sure.* sentences.
-  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure."));
+  // The public rows' "How sure" sentence (owner, 30 Nov 2026) is the page's own: its label and the v4.sure.* sentences. So is a row's
+  // totals line: the v4.totals.* words the debate page says it in.
+  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
+    || key.startsWith("v4.totals."));
 
   const home = (
     <div className="main lb-page">

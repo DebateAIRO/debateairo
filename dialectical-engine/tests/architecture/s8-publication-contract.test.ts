@@ -233,8 +233,10 @@ describe("Accounts S8 publication architecture", () => {
     // The owner's decision of 30 Nov 2026 (design frame LibraryPublic): the row's "how sure" mix, counts only, in its own strict
     // shape (web.ts), counted by the page's own rule.
     expect(summarySchema).toContain("trust_counts: PublicTrustCountsSchema.optional()");
+    // The row's totals line: the page's own totals (counts only, run-calls.ts RunTotals), so the row and its page say one line.
+    expect(summarySchema).toContain("totals: RunTotalsSchema.optional()");
     expect([...summarySchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals"]);
     for (const forbidden of [...ownerOnly, "leading_node_id", "basis_incomplete", "floor_reason"]) {
       expect(summarySchema).not.toContain(forbidden);
     }
