@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Този отчет не можа да бъде написан. Можете да го напишете отново.",
   "v4.investigation.keepDigging": "Продължете да се задълбочавате",
   "v4.investigation.pdfUnavailable": "PDF файлът още не е наличен на този език. Използвайте „Отпечатайте“, за да запазите този отчет.",
-  "v4.investigation.fromReport": "От Вашия отчет, версия {n}",
   "v4.investigation.firstAnswer": "Вижте отговора от първия дебат",
   "v4.contribution.CHECKING": "Един модел с ИИ го проверява, преди да може да промени публичната страница.",
   "v4.contribution.ON_THE_PAGE": "Това промени публичната страница.",

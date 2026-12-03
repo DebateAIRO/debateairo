@@ -57,7 +57,7 @@ import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequ
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
+  OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
@@ -2396,6 +2396,8 @@ export const contractInventory = Object.freeze({
     "PUT /v1/public/debates/{id}/vote",
     "DELETE /v1/public/debates/{id}/vote",
     "GET /v1/account/public-debate-votes",
+    // Whether a public debate is the signed-in person's own (its public page then shows them their owner's controls).
+    "GET /v1/account/own-public-debates/{id}",
     "GET /v1/geo/availability",
     "POST /v1/support/messages",
     "GET /v1/support/status",
@@ -2523,6 +2525,8 @@ export const contractInventory = Object.freeze({
     PublicContributionSchema, PublicMainAnswerSchema, PublicReportVersionSchema, PublicReportRequestSchema, PublicReportAcceptedSchema, PublicDebateRefusedSchema,
     // Upvotes on public debates (./web.ts): the press's request and answer, and the own-votes read.
     PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
+    // Whether a public debate is the signed-in person's own.
+    OwnPublicDebateSchema,
     // Decision 29: dynamic step 2.
     AskClarifyRequestSchema, AskClarifyResponseSchema,
     // The dig brief (./dig-brief.ts).

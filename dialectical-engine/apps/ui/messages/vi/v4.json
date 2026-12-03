@@ -732,7 +732,6 @@
   "v4.investigation.failed": "Không viết được báo cáo này. Bạn có thể viết lại.",
   "v4.investigation.keepDigging": "Tiếp tục đào sâu",
   "v4.investigation.pdfUnavailable": "Tệp PDF chưa có sẵn bằng ngôn ngữ này. Hãy dùng nút In để lưu báo cáo này.",
-  "v4.investigation.fromReport": "Từ báo cáo của bạn, phiên bản {n}",
   "v4.investigation.firstAnswer": "Xem câu trả lời của cuộc tranh luận đầu tiên",
   "v4.contribution.CHECKING": "Một AI đang kiểm tra điều này trước khi nó có thể thay đổi trang công khai.",
   "v4.contribution.ON_THE_PAGE": "Điều này đã thay đổi trang công khai.",

@@ -752,7 +752,6 @@
   "v4.investigation.failed": "Šo pārskatu neizdevās uzrakstīt. Varat to uzrakstīt vēlreiz.",
   "v4.investigation.keepDigging": "Turpināt iedziļināties",
   "v4.investigation.pdfUnavailable": "PDF šajā valodā vēl nav pieejams. Lai saglabātu šo pārskatu, izmantojiet „Drukāt”.",
-  "v4.investigation.fromReport": "No jūsu pārskata, {n}. versija",
   "v4.investigation.firstAnswer": "Skatīt pirmo debašu atbildi",
   "v4.contribution.CHECKING": "MI modelis to pārbauda, pirms tas var mainīt publisko lapu.",
   "v4.contribution.ON_THE_PAGE": "Tas mainīja publisko lapu.",

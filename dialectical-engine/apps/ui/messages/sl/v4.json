@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Tega poročila ni bilo mogoče napisati. Lahko ga napišete znova.",
   "v4.investigation.keepDigging": "Nadaljujte s poglabljanjem",
   "v4.investigation.pdfUnavailable": "PDF v tem jeziku še ni na voljo. Za shranjevanje tega poročila uporabite »Natisni«.",
-  "v4.investigation.fromReport": "Iz vašega poročila, različica {n}",
   "v4.investigation.firstAnswer": "Oglejte si odgovor prve razprave",
   "v4.contribution.CHECKING": "Model UI to preverja, preden lahko spremeni javno stran.",
   "v4.contribution.ON_THE_PAGE": "To je spremenilo javno stran.",

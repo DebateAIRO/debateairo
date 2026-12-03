@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import type { MessageCatalog } from "@/lib/i18n/translate";
@@ -23,6 +24,7 @@ export function PublicDebateOverview({
   locale = storyLocale,
   lane,
   plansHref,
+  beforeMap,
   onDetails,
   onRead
 }: {
@@ -44,6 +46,8 @@ export function PublicDebateOverview({
   lane?: V4PublicLaneConfig;
   /** The plans page's address while paid plans are sold (the live public page only): see V4PublicAnswerFirst. */
   plansHref?: string;
+  /** The owner's own notes above the map, when the page's owner reads it (the live public page only). */
+  beforeMap?: ReactNode;
   /** A publication review's "Details" (no lane only; public-f1: a stranger's page has no Details drawer). */
   onDetails: () => void;
   /** A publication review's "Read" on each side's strongest point (no lane only). */
@@ -59,6 +63,7 @@ export function PublicDebateOverview({
       locale={locale}
       actions={lane !== undefined}
       {...(plansHref === undefined ? {} : { plansHref })}
+      {...(beforeMap === undefined ? {} : { beforeMap })}
       {...(lane === undefined ? { reviewDoors: { onDetails, onRead } } : {})}
     />
   );

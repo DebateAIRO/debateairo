@@ -742,7 +742,6 @@
   "v4.investigation.failed": "यह रिपोर्ट लिखी नहीं जा सकी। आप इसे फिर से लिखवा सकते हैं।",
   "v4.investigation.keepDigging": "गहरी खोज जारी रखें",
   "v4.investigation.pdfUnavailable": "PDF अभी इस भाषा में उपलब्ध नहीं है। यह रिपोर्ट सहेजने के लिए प्रिंट करें का इस्तेमाल करें।",
-  "v4.investigation.fromReport": "आपकी रिपोर्ट से, संस्करण {n}",
   "v4.investigation.firstAnswer": "पहले वाद-विवाद का उत्तर देखें",
   "v4.contribution.CHECKING": "सार्वजनिक पेज बदल सकने से पहले एक AI इसे जाँच रहा है।",
   "v4.contribution.ON_THE_PAGE": "इसने सार्वजनिक पेज बदल दिया।",

@@ -752,7 +752,6 @@
   "v4.investigation.failed": "Ce rapport n’a pas pu être rédigé. Vous pouvez le rédiger à nouveau.",
   "v4.investigation.keepDigging": "Continuer à approfondir",
   "v4.investigation.pdfUnavailable": "Le PDF n’est pas encore disponible dans cette langue. Utilisez Imprimer pour enregistrer ce rapport.",
-  "v4.investigation.fromReport": "Tiré de votre rapport, version {n}",
   "v4.investigation.firstAnswer": "Voir la réponse du premier débat",
   "v4.contribution.CHECKING": "Un modèle d’IA vérifie ceci avant que cela puisse modifier la page publique.",
   "v4.contribution.ON_THE_PAGE": "Ceci a modifié la page publique.",

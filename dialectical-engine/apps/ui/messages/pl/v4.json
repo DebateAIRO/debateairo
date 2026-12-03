@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Tego raportu nie udało się napisać. Możesz napisać go ponownie.",
   "v4.investigation.keepDigging": "Pogłębiaj dalej",
   "v4.investigation.pdfUnavailable": "PDF nie jest jeszcze dostępny w tym języku. Użyj przycisku Drukuj, aby zapisać ten raport.",
-  "v4.investigation.fromReport": "Z Twojego raportu, wersja {n}",
   "v4.investigation.firstAnswer": "Zobacz odpowiedź pierwszej debaty",
   "v4.contribution.CHECKING": "Model AI sprawdza to, zanim będzie mogło zmienić publiczną stronę.",
   "v4.contribution.ON_THE_PAGE": "To zmieniło publiczną stronę.",

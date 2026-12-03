@@ -132,6 +132,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "PUT /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "vote" },
   { route: "DELETE /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "withdraw-vote" },
   { route: "GET /v1/account/public-debate-votes", auth: "user", resource: "public-debate", action: "read-own-votes" },
+  { route: "GET /v1/account/own-public-debates/{id}", auth: "user", resource: "public-debate", action: "read-own-debate" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // One stateless message door. The removed session and case doors have no policy.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -438,7 +439,8 @@ describe("S7 deny-by-default authorization", () => {
     // confirms an everyday action (POST /v1/auth/step-up/email-code/send and …/complete): 236.
     // The owner's map of a public debate reads what its page added (GET /v1/runs/{id}/public-changes): 237.
     // The dig brief (POST /v1/asks/dig-brief): 238.
-    expect(contractInventory.routes).toHaveLength(238);
+    // Whether a public debate is the signed-in person's own (GET /v1/account/own-public-debates/{id}): 239.
+    expect(contractInventory.routes).toHaveLength(239);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

@@ -7,6 +7,20 @@
 .pd-byW{display:flex;align-items:center;gap:10px;min-width:0}
 .pd-by .tag{box-shadow:inset 0 0 0 1px var(--line)}
 .pd-acts{display:flex;flex-wrap:wrap;gap:8px}
+/* The debate's head (V4DebateHead), the same on both of its addresses: the report's button and its lines wrap in one row. */
+.v4HeadReport{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;position:relative}
+.v4HeadReport:empty{display:none}
+.v4HeadReport > *{min-width:0;max-width:100%}
+.v4HeadReport > .v4Extras{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.v4HeadReport .m4RepStrip-top{max-width:100%}
+/* on a computer the strip "Write a report" opened by the head's button hangs under it, over the page, so the head keeps its height and
+   nothing under it moves; on a phone it stays in the head's flow */
+@media (min-width:760px){
+  .v4HeadReport .m4RepStrip-top{position:absolute;top:calc(100% + 8px);left:0;z-index:6;max-width:calc(100vw - var(--gut) * 2)}
+}
+/* a place kept for a part whose read has not answered: its room, drawn empty */
+.v4HeadHeld{visibility:hidden}
+.v4DebateHead [data-debate-owner]:empty{display:none}
 .pd-ans{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px 64px;padding:36px 40px}
 .pd-ansL{display:flex;flex-direction:column;gap:16px;min-width:0}
 .pd-ansH{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.14;font-weight:600;letter-spacing:-.01em;color:var(--slab-ink);text-wrap:balance}

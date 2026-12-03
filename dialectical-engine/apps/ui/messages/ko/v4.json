@@ -732,7 +732,6 @@
   "v4.investigation.failed": "이 보고서를 작성하지 못했습니다. 다시 작성할 수 있습니다.",
   "v4.investigation.keepDigging": "계속 파고들기",
   "v4.investigation.pdfUnavailable": "이 언어로는 아직 PDF를 제공하지 않습니다. 이 보고서를 저장하려면 인쇄를 이용하세요.",
-  "v4.investigation.fromReport": "내 보고서 버전 {n}에서",
   "v4.investigation.firstAnswer": "첫 토론의 답변 보기",
   "v4.contribution.CHECKING": "공개 페이지를 바꾸기 전에 AI가 이 내용을 확인하고 있습니다.",
   "v4.contribution.ON_THE_PAGE": "이 내용이 공개 페이지에 반영되었습니다.",
