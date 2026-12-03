@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RunTotalsSchema } from "@debateai/contract";
 import { encrypt, generateDek } from "@debateai/crypto";
 import { createPool, PostgresReportMailSweepRepository, type Pool } from "@debateai/db";
-import { mailAttachmentFactsOf } from "@debateai/mail-templates";
+import { mailAttachmentFactsOf, renderMail } from "@debateai/mail-templates";
 import { MemoryTemplatedMailSender, type TemplatedMail } from "../../apps/api/src/mail-channel.js";
 import { ReportMailReconciler, type ReportMailPorts } from "../../apps/api/src/report-mail.js";
 import { reportPdfMaker, type ReportPdfMaker } from "../../apps/api/src/report-pdf.js";
@@ -164,7 +164,7 @@ describe("0198: the report by email", () => {
     expect(bytes.toString("latin1")).toContain("trainedAlgorithmicMedia");
   }, 600_000);
 
-  it("on a public debate the wish is the public report's, and the mail links the public page too", async () => {
+  it("on a public debate the wish is the public report's, and the mail still links only the report page", async () => {
     const visitor = await world.account("otto");
     await world.database.pool.query(`UPDATE identity."user" SET email_ciphertext=$2::jsonb WHERE owner_ref=$1`, [visitor.ownerRef,
       JSON.stringify(encrypt(dek, Buffer.from("otto@example.test"), ["identity", "user.email_ciphertext", visitor.userId, "run:none", visitor.userId, `user-dek:${visitor.userId}`, "1"]))]);
@@ -181,8 +181,15 @@ describe("0198: the report by email", () => {
     const publication = (await world.database.pool.query<{ publication_ref: string }>(
       "SELECT report.publication_ref FROM identity.report_mail_wish AS wish JOIN identity.public_report AS report ON report.report_id = wish.public_report_id WHERE wish.owner_ref=$1",
       [visitor.ownerRef])).rows[0]!.publication_ref;
-    expect(channel.messages[0]!.mail).toMatchObject({ to: "otto@example.test",
-      params: { reportUrl: `${APP}/v4/debate/${publicRoot}/report`, publicUrl: `${APP}/public/debate/${publication}` } });
+    const { mail } = channel.messages[0]!;
+    expect(mail).toMatchObject({ to: "otto@example.test" });
+    expect(mail.params).toEqual({ reportUrl: `${APP}/v4/debate/${publicRoot}/report`, pdfLanguage: "false", pdfTooLarge: "false" });
+    // The person asked for the report; the public page is not named, in either part of the mail.
+    const rendered = renderMail(mail.templateId, mail.locale, mail.params, { attached: mailAttachmentFactsOf(mail.attachments ?? []) });
+    for (const part of [rendered.text, rendered.html]) {
+      expect(part).not.toContain(publication);
+      expect(part).not.toContain("/public/debate/");
+    }
   }, 900_000);
 
   it("only the API's billing role writes a wish, only the cross-account marker runs the sweep, only the export worker reads it", async () => {

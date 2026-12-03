@@ -454,7 +454,7 @@ describe("P11b dunning, the period-end sweep, the yearly reminder and the look-a
 
 describe("B2 only refusal 20 is retried by itself (NETOPIA answers 2026-10-21, Q15)", () => {
   /** The sentences that promise a retry, which a refusal not retried by itself must never get. */
-  const PROMISES = ["while we try again", "We will try again", "We will make one last try", "Our second try"];
+  const PROMISES = ["while we try again", "We'll try again", "We'll make one last try", "Our second try", "Use a different card"];
 
   it("never charges a card refused with code 22 again: charge-less attempts on the retry days, M5A–C say so, then the end", async () => {
     const { paid, failedAt } = await firstFailure("22");
@@ -466,7 +466,7 @@ describe("B2 only refusal 20 is retried by itself (NETOPIA answers 2026-10-21, Q
     expect(m5a.params).toMatchObject({ endDate, bankDeclined: "true" });
     expect(m5a.text).toContain("We couldn't take this month's payment for your Plus plan, and we won't try this card again.");
     expect(m5a.text).toContain("Your bank refused the payment.");
-    expect(m5a.text).toContain("To keep it after that, add a card, and we'll take the payment from it straight away: ");
+    expect(m5a.text).toContain("To keep it after that, add a card, and we'll take the payment from it straight away.\n\nAdd a card:\n");
     for (const promise of PROMISES) expect(m5a.text).not.toContain(promise);
     const sent = h.payments.chargesFor(orderId);
     for (const [day, attempt, template] of [[1, 2, "M5B"], [3, 3, "M5C"]] as const) {
@@ -485,7 +485,8 @@ describe("B2 only refusal 20 is retried by itself (NETOPIA answers 2026-10-21, Q
       for (const promise of PROMISES) expect(email.text, template).not.toContain(promise);
       expect(email.text).toContain(template === "M5C"
         ? "This is our last reminder. If you don't add a card by "
-        : "To keep it after that, add a card, and we'll take the payment from it straight away: ");
+        : "To keep it after that, add a card, and we'll take the payment from it straight away.");
+      expect(email.text).toContain("\n\nAdd a card:\n");
       // A second pass the same day writes nothing more.
       const written = (await h.repository.subscriptionEvents(orderId)).length;
       await h.maintenance.runOnce();
@@ -509,8 +510,9 @@ describe("B2 only refusal 20 is retried by itself (NETOPIA answers 2026-10-21, Q
     const m5a = await queuedEmail(`M5A:${first!.chargeId}`);
     expect(m5a.params.endDate).toBeUndefined();
     expect(m5a.params.retryDate).toBe(new Date(failedAt.getTime() + DAY).toISOString());
-    expect(m5a.text).toContain("You keep your plan while we try again.");
-    expect(m5a.text).toContain("We will try again on ");
+    expect(m5a.text).toContain("You keep your plan while we try again on ");
+    expect(m5a.text).toContain("\n\nUse a different card:\n");
+    expect(m5a.text).not.toContain("we won't try this card again");
     h.clock.now = new Date(failedAt.getTime() + DAY + MINUTE);
     h.payments.failNextCharge(orderId, "DECLINED", "20");
     await h.maintenance.runOnce();
@@ -523,7 +525,7 @@ describe("B2 only refusal 20 is retried by itself (NETOPIA answers 2026-10-21, Q
     });
     const m5b = await queuedEmail(`M5B:${charges[1]!.chargeId}`);
     expect(m5b.params.endDate).toBeUndefined();
-    expect(m5b.text).toContain("Our second try did not work either. We will try again on ");
+    expect(m5b.text).toContain("Our second try didn't work either. We'll try again on ");
   });
 
   it("charges at once with the new card after a card change, after a refusal not retried by itself and after its charge-less attempt", async () => {
