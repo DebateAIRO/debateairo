@@ -1,5 +1,6 @@
 import type { AnswerContribution, PublicRefusalGround, PublicRefusalReason } from "@debateai/contract";
 import type { OwnDigRefusal, PublicContributionRefusalReason, RefusalRecord } from "@debateai/db";
+import { exhaustive } from "@debateai/kernel";
 
 /*
  * Migration 0206: why an automated check kept something of a person's off a public page, told to that person alone, from the codes the
@@ -26,6 +27,7 @@ export function reasonOfRunnerCheck(reason: PublicContributionRefusalReason): Pu
     case "PERSONAL": return { grounds: ["PERSONAL_DATA"], unsure: false };
     case "OFF_TOPIC": return { grounds: ["OFF_TOPIC"], unsure: false };
     case "UNSURE": return { grounds: [], unsure: true };
+    default: return exhaustive(reason);
   }
 }
 

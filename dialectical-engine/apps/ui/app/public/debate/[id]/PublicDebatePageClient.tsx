@@ -14,7 +14,7 @@ import { SupportWidget } from "@/components/support/SupportWidget";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { usePublicOwner } from "@/lib/v4/publicOwner";
+import { usePublicOwnRead } from "@/lib/v4/publicOwner";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -102,7 +102,9 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
     if (takeRetried() && focusIsLost()) title.current?.focus();
   }, []);
   // The owner of this page, signed in, sees their own controls on it; the public read says nothing of who owns it, so their own read does.
-  const ownRunId = usePublicOwner(debate.public_ref, usePublicSignedIn());
+  // One read of the person's own: whether this page is theirs, and their reports its check kept off it (the report bar's line).
+  const ownRead = usePublicOwnRead(debate.public_ref, usePublicSignedIn());
+  const ownRunId = ownRead.runId;
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
   return (
     <V4PublicLaneProvider debate={debate} lane={lane}>
@@ -121,7 +123,7 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
               owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
               // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
               totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
-              report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} />}
+              report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} />}
               acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
               catalog={v4Catalog}
               publicCatalog={publicCatalog}

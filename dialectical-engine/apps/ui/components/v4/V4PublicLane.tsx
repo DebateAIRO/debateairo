@@ -848,6 +848,8 @@ type ReportPressState =
   /** Migration 0206: the person's own report, which the page's check kept off the page; why, when the server says it. */
   | Readonly<{ kind: "KEPT_OFF"; version: number; refusal?: PublicRefusalReason }>;
 
+type OwnKeptOffReport = NonNullable<OwnPublicDebate["kept_off_reports"]>[number];
+
 /** How the waiting card settles: the report is there, it could not be written, or the page's check kept it off (the person's own report). */
 type ReportSettled = "READY" | "FAILED" | Readonly<{ kind: "KEPT_OFF"; refusal?: PublicRefusalReason }>;
 
@@ -1037,7 +1039,10 @@ function ReportButton({ state, press, write, catalog }: Readonly<{
  * that says when a further report can start, the sign-in for a visitor; while a report is written its card stands under the button, and the
  * ready line is read out once.
  */
-export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string }>) {
+export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = [] }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string;
+  /** Migration 0206: the person's own reports on this page its check kept off it, from the page's own read of theirs (none for a visitor). */
+  keptOffReports?: readonly OwnKeptOffReport[];
+}>) {
   const actions = useContext(LaneContext);
   const press = useReportPress(debate);
   const { state } = press;
@@ -1060,8 +1065,7 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
     focusInPlace(target ?? null);
   });
   // Migration 0206: after a reload, the person's own newest report the page's check kept off, while no newer report shows.
-  // Read once the session is known to be one (signed in, its presses ready or still held); a signed-out visitor reads nothing.
-  const earlier = useOwnNewestKeptOff(debate, actions !== null && actions.signedIn !== false && state.kind === "IDLE", actions?.signedIn ?? false);
+  const earlier = state.kind === "IDLE" ? newestKeptOff(debate, keptOffReports) : null;
   const keptOff = state.kind === "KEPT_OFF" ? state : earlier;
   // A page with no way to press (a publication review) has no button.
   if (actions === null) return null;
@@ -1112,22 +1116,11 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
 }
 
 /**
- * Migration 0206: the signed-in person's own newest report on this page that its check kept off it, read once when the page opens (their own
- * read, never the page's), while no report as new or newer shows. Null otherwise, and while it is read.
+ * Migration 0206: the person's own newest report on this page that its check kept off it, from the page's one own read, while no report as new
+ * or newer shows. Null otherwise.
  */
-function useOwnNewestKeptOff(debate: PublicDebate, wanted: boolean, session: boolean | null): Readonly<{ version: number; refusal?: PublicRefusalReason }> | null {
-  const [found, setFound] = useState<Readonly<{ publicRef: string; version: number; refusal?: PublicRefusalReason }> | null>(null);
-  useEffect(() => {
-    if (!wanted) return undefined;
-    let active = true;
-    void ownKeptOffReports(debate.public_ref).then((entries) => {
-      const newest = entries.reduce<(typeof entries)[number] | null>((best, entry) => best === null || entry.report_version > best.report_version ? entry : best, null);
-      if (active) setFound(newest === null ? null : { publicRef: debate.public_ref, version: newest.report_version, ...(newest.refusal === undefined ? {} : { refusal: newest.refusal }) });
-    });
-    return () => {
-      active = false;
-    };
-  }, [debate.public_ref, wanted, session]);
-  if (!wanted || found === null || found.publicRef !== debate.public_ref || reportShown(debate, found.version)) return null;
-  return found.refusal === undefined ? { version: found.version } : { version: found.version, refusal: found.refusal };
+function newestKeptOff(debate: PublicDebate, keptOff: readonly OwnKeptOffReport[]): Readonly<{ version: number; refusal?: PublicRefusalReason }> | null {
+  const newest = keptOff.reduce<OwnKeptOffReport | null>((best, entry) => best === null || entry.report_version > best.report_version ? entry : best, null);
+  if (newest === null || reportShown(debate, newest.report_version)) return null;
+  return newest.refusal === undefined ? { version: newest.report_version } : { version: newest.report_version, refusal: newest.refusal };
 }

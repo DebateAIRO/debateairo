@@ -95,9 +95,11 @@ const flush = async (): Promise<void> => { await act(async () => { for (let i = 
 
 const LANE = { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null };
 /** The page as PublicDebatePageClient draws it: one lane around the head's report button and the body (whose own provider then adds nothing). */
+/** Migration 0206: the person's own reports the page's check kept off it, as the page's one own read hands them to the report bar. */
+let keptOffReports: readonly Readonly<{ report_version: number; refusal?: { grounds: ("PERSONAL_DATA" | "CONTENT" | "OFF_TOPIC")[]; unsure: boolean } }>[] = [];
 const overview = (page: PublicDebate, withLane: boolean) => (withLane ? (
   <V4PublicLaneProvider debate={page} lane={LANE}>
-    <V4PublicReportBar debate={page} catalog={V4} locale="en" />
+    <V4PublicReportBar debate={page} catalog={V4} locale="en" keptOffReports={keptOffReports} />
     <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
       lane={LANE} />
   </V4PublicLaneProvider>
@@ -172,6 +174,7 @@ beforeEach(() => {
   lane.writePublicReport = vi.fn(async () => ({ state: "WRITING", report_version: 2 }));
   lane.readPublicDebate = vi.fn(async () => debate());
   lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null }));
+  keptOffReports = [];
   lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
   lane.askLevels = [];
   lane.accountLevel = "plain";
@@ -1474,7 +1477,7 @@ describe("Write a report", () => {
   });
 
   it("after a reload, the person's own newest report kept off the page says why; an older one, behind a newer report the page shows, says nothing", async () => {
-    lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null, kept_off_reports: [{ report_version: 1 }] }));
+    keptOffReports = [{ report_version: 1 }];
     await mount(debate());
     expect(host!.querySelector("[data-public-report-kept-off] [data-refusal-why]")!.textContent)
       .toBe("Your report, number 1, was not put on this page: it did not pass the check. The page is unchanged.");

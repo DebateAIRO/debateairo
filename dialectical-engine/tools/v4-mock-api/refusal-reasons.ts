@@ -1,4 +1,5 @@
 import type { PublicRefusalReason } from "@debateai/contract";
+import { exhaustive } from "@debateai/kernel";
 
 /*
  * Migration 0206 in the stand-in: why an automated check kept something of the mock's person off a public page, as the real API says it
@@ -24,6 +25,7 @@ export function reasonOfMode(mode: RefusalMode): PublicRefusalReason | undefined
     case "UNSURE": return { grounds: [], unsure: true };
     case "UNSURE_PERSONAL_DATA": return { grounds: ["PERSONAL_DATA"], unsure: true };
     case "NONE": return undefined;
+    default: return exhaustive(mode);
   }
 }
 
