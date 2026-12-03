@@ -216,5 +216,9 @@
   "legal.contact.boxes": "اكتب إلى العنوان المناسب",
   "legal.contact.authorities": "السلطات العامة",
   "legal.contact.company": "الشركة",
-  "legal.contact.legalNotice": "اقرأ المعلومات القانونية"
+  "legal.contact.legalNotice": "اقرأ المعلومات القانونية",
+  "legal.about.title": "من نحن",
+  "legal.about.letter": "رسالة من الأشخاص الذين بنوه",
+  "legal.about.story": "كيف وصلنا إلى هنا",
+  "legal.about.team": "الفريق"
 }

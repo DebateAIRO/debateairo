@@ -216,5 +216,9 @@
   "legal.contact.boxes": "כתבו לכתובת הנכונה",
   "legal.contact.authorities": "רשויות ציבוריות",
   "legal.contact.company": "החברה",
-  "legal.contact.legalNotice": "לקריאת ההודעה המשפטית"
+  "legal.contact.legalNotice": "לקריאת ההודעה המשפטית",
+  "legal.about.title": "מי אנחנו",
+  "legal.about.letter": "מכתב מהאנשים שבנו אותו",
+  "legal.about.story": "איך הגענו לכאן",
+  "legal.about.team": "הצוות"
 }

@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Kirjutage õigele aadressile",
   "legal.contact.authorities": "Avaliku sektori asutused",
   "legal.contact.company": "Ettevõte",
-  "legal.contact.legalNotice": "Lugege teenusepakkuja andmeid"
+  "legal.contact.legalNotice": "Lugege teenusepakkuja andmeid",
+  "legal.about.title": "Meist",
+  "legal.about.letter": "Kiri inimestelt, kes selle lõid",
+  "legal.about.story": "Kuidas me siia jõudsime",
+  "legal.about.team": "Meeskond"
 }

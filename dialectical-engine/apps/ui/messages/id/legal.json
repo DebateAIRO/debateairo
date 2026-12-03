@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Tulis ke alamat yang tepat",
   "legal.contact.authorities": "Otoritas publik",
   "legal.contact.company": "Perusahaan",
-  "legal.contact.legalNotice": "Baca informasi hukum"
+  "legal.contact.legalNotice": "Baca informasi hukum",
+  "legal.about.title": "Tentang kami",
+  "legal.about.letter": "Surat dari orang-orang yang membuatnya",
+  "legal.about.story": "Bagaimana kami sampai di sini",
+  "legal.about.team": "Tim"
 }

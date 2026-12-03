@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Írjon a megfelelő címre",
   "legal.contact.authorities": "Közhatóságok",
   "legal.contact.company": "A cég",
-  "legal.contact.legalNotice": "Olvassa el az impresszumot"
+  "legal.contact.legalNotice": "Olvassa el az impresszumot",
+  "legal.about.title": "Rólunk",
+  "legal.about.letter": "Levél azoktól, akik megalkották",
+  "legal.about.story": "Hogyan jutottunk idáig",
+  "legal.about.team": "A csapat"
 }

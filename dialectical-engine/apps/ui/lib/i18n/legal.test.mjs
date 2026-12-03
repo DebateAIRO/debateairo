@@ -33,7 +33,9 @@ const ownedFiles = [
   "app/terms/versions/[sha256]/page.tsx",
   "app/privacy/versions/[sha256]/page.tsx",
   // Owner, 29 Nov 2026: the Contact page, which holds the company's facts the footer held.
-  "app/contact/page.tsx"
+  "app/contact/page.tsx",
+  // Owner, 3 Dec 2026: the About page; its headings are legal.about.*, its unwritten words are lib/about/placeholder.ts.
+  "app/about/page.tsx"
 ];
 const source = (path) => readFileSync(join(root, path), "utf8");
 const english = JSON.parse(source(`messages/en/${namespace}.json`));

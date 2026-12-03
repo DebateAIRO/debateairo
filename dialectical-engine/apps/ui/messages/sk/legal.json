@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Píšte na správnu adresu",
   "legal.contact.authorities": "Orgány verejnej moci",
   "legal.contact.company": "Spoločnosť",
-  "legal.contact.legalNotice": "Prečítajte si informácie o prevádzkovateľovi"
+  "legal.contact.legalNotice": "Prečítajte si informácie o prevádzkovateľovi",
+  "legal.about.title": "O nás",
+  "legal.about.letter": "List od ľudí, ktorí ho vytvorili",
+  "legal.about.story": "Ako sme sa sem dostali",
+  "legal.about.team": "Tím"
 }
