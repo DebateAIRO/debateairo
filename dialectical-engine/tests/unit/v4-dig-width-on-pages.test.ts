@@ -15,6 +15,8 @@ import type { DigTarget, DigView, V4OpenQuestion } from "../../apps/ui/lib/v4/ty
 import { createSeed, STORY_CHANGE_TEXT } from "../../tools/v4-mock-api/seed.js";
 import { DIG_RUNS, PATH_REWRITES, rootOpenNow } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { PUBLIC_REF_FOUR_DAY, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { mockDigBriefAnswer } from "../../tools/v4-mock-api/dig-brief.js";
+import { startAskRefusal } from "../../tools/v4-mock-api/start-step.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 
 /*
@@ -174,5 +176,23 @@ describe("the per-candidate instruction reaches the debaters only with a dig of 
     expect(line).not.toContain(each);
     // A dig without a brief carries no note at all.
     expect(digQuestion(target, parent, catalog, "ro")).not.toContain(each);
+  });
+});
+
+describe("the stand-in answers as the API does", () => {
+  const RUN = "11111111-1111-4111-8111-111111111111";
+  it("a narrower point's brief: NONE when the debate shows no point open under that path; a brief when it does", () => {
+    expect(mockDigBriefAnswer({ parent_run_id: RUN, place: "open:n-smr" }, "AI", () => false)).toMatchObject({ status: 200, body: { source: "NONE" } });
+    expect(mockDigBriefAnswer({ parent_run_id: RUN, place: "open:n-renew" }, "AI", (_request, under) => under === "n-renew").body).toMatchObject({ source: "AI" });
+  });
+
+  it("candidate paths beside the person's picks are refused, START_PATHS_INVALID; alone they pass", () => {
+    const paths = candidateStartPaths(["One", "Two"].map((question, at) => ({ title: question, question, ref: `p${String(at)}.s${String(at)}` })));
+    const ask = (picks: boolean) => ({ question_line: "Which?", risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:x", composition_budget_tier: "low",
+      depth_params: { depth: 1 }, decision_scope: "x", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [],
+      parent: { parent_run_id: RUN, places: ["w"], mode: "quick", ...(picks ? { picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "w", text: "Mine." }] } : {}) },
+      start_paths: paths }) as unknown as Parameters<typeof startAskRefusal>[0]["ask"];
+    expect(startAskRefusal({ ask: ask(true), newQuestion: false, plan: "PLUS" })).toEqual({ status: 400, error: "START_PATHS_INVALID" });
+    expect(startAskRefusal({ ask: ask(false), newQuestion: false, plan: "PLUS" })).toBeNull();
   });
 });
