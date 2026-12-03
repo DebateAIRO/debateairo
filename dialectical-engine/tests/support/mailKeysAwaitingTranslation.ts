@@ -39,5 +39,14 @@ export const MAIL_KEYS_AWAITING_TRANSLATION: ReadonlySet<string> = new Set([
   "mail.statement.readButton"
 ]);
 
+/**
+ * Awaiting sentences that one language already has, because a rule needs it there before the release pass. The plan
+ * email quotes the Settings button that starts a withdrawal, and Romanian law asks that the buyer be told where that
+ * function is: the Romanian mail must quote the button as the Romanian page reads.
+ */
+export const MAIL_KEYS_TRANSLATED_AHEAD: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "mail.M1.withdrawal": Object.freeze(["ro"])
+});
+
 export const awaitsTranslation = (key: string): boolean =>
   MAIL_KEYS_AWAITING_TRANSLATION.has(key) || MAIL_KEY_PREFIXES_AWAITING_TRANSLATION.some((prefix) => key.startsWith(prefix));

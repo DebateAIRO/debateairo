@@ -5,7 +5,7 @@
   "mail.plan.MAX": "Max",
   "mail.M1.subject": "Your {plan} plan is active. Thank you",
   "mail.M1.cancel": "Cancel any time: in Settings, or on [this page]({cancelPageUrl}) without signing in.",
-  "mail.M1.withdrawal": "Changed your mind? You have {withdrawalDays} days to withdraw, wherever you live. Open Settings, go to Subscription and press “Withdraw from contract here”. That is all it takes.",
+  "mail.M1.withdrawal": "V-ați răzgândit? Aveți {withdrawalDays} zile să vă retrageți, oriunde locuiți. Deschideți Setări, mergeți la Abonament și apăsați „Retrageți-vă din contract aici”. Atât este de făcut.",
   "mail.M1.termsAttached": "The Terms you accepted are attached. The latest version is always [online]({termsUrl}).",
   "mail.M1.termsCurrent": "Termenii noștri actuali sunt online la {termsUrl}",
   "mail.M1.headline": "Thank you. Your {plan} plan is active.",

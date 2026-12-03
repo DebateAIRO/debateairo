@@ -7,7 +7,7 @@ import {
 } from "@debateai/mail-templates";
 import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
 import { assertLocalizedCatalog, assertTranslationSample } from "../support/mailCatalogueContract.js";
-import { MAIL_KEYS_AWAITING_TRANSLATION } from "../support/mailKeysAwaitingTranslation.js";
+import { MAIL_KEYS_AWAITING_TRANSLATION, MAIL_KEYS_TRANSLATED_AHEAD } from "../support/mailKeysAwaitingTranslation.js";
 
 const MESSAGES = resolve("packages/mail-templates/messages");
 const read = (path: string): Record<string, string> =>
@@ -238,7 +238,8 @@ describe("P17 mail catalogues", () => {
       const catalogue = read(`${locale}/mail.json`);
       for (const key of awaiting) {
         if (english[key] === undefined) differ.push(`en:${key} missing`);
-        else if (catalogue[key] !== english[key]) differ.push(`${locale}:${key}`);
+        // A language recorded as ahead holds its own sentence; every other one holds the English.
+        else if ((MAIL_KEYS_TRANSLATED_AHEAD[key] ?? []).includes(locale) ? catalogue[key] === english[key] : catalogue[key] !== english[key]) differ.push(`${locale}:${key}`);
       }
     }
     expect(differ).toEqual([]);
