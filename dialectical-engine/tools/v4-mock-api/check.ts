@@ -711,6 +711,14 @@ await step("a public debate with one contribution, a changed main answer, one re
   must(debate.answer.nodes.some((node: Loose) => node.looked_up_checked === true), "one point on a checked page");
   return `${String(debate.contributions.length)} contribution(s), ${String(debate.reports.length)} report(s), ${String(debate.answer.nodes.length)} points`;
 }, (value: string) => value);
+await step("a public dig that searched: its checked point is marked with the page it cites, its reasoned point is not", async () => {
+  const bikes: Loose = await client.readPublicDebate("f4000000-0000-4000-8000-000000000001");
+  const path: Loose = bikes.contributions[0].dig_paths[0];
+  must(bikes.contributions[0].basis === "SOURCES", "a result resting on checked pages");
+  must(JSON.stringify(path.checked) === "[1]" && path.points.length === 2, "the first of two points checked");
+  must(path.sources.some((source: Loose) => source.cited_by.includes(1) && typeof source.link === "string"), "a listed page cites the checked point");
+  return `${String(path.points.length)} points, checked ${JSON.stringify(path.checked)}, from ${String(path.sources[0].site)}`;
+}, (value: string) => value);
 await expectCode("a public debate nobody published", () => client.readPublicDebate("f1000000-0000-4000-8000-00000000ffff"), "NOT_FOUND");
 await step("the digger's four states", async () => {
   for (const [state, runId] of Object.entries(CONTRIBUTION_DIGS)) {
