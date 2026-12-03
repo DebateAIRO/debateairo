@@ -198,7 +198,7 @@ export default async function HomePage({
     try {
       const page = await listDebatesPageServer(token, undefined, userAgent, clientIp);
       // Laid out as "My questions" is: digs under their question's card, a dig on someone else's public page a card of its own.
-      debates = homeListOf(page.summaries, page.index, await loadNamespace(locale, "v4"));
+      debates = page.index === undefined ? page.summaries : homeListOf(page.summaries, page.index, await loadNamespace(locale, "v4"));
       sessionConfirmed = true;
     } catch {
       error = t(catalog, "home.sessionUnconfirmed");

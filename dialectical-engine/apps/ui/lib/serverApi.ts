@@ -102,8 +102,8 @@ export type DebateListPage = {
   summaries: DebateSummary[];
   shown: number;
   total: number;
-  /** The answer list's page as read, which the home page lays out as "My questions" does (lib/v4/homeList.ts). */
-  index: AnswerIndex;
+  /** The answer list's page as read, which the home page lays out as "My questions" does (lib/v4/homeList.ts); absent: rows as they are. */
+  index?: AnswerIndex;
 };
 
 export async function listDebatesPageServer(

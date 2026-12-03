@@ -8,12 +8,15 @@ import { shelfCardHref, shelfOfIndex } from "./mapShelf.js";
  * the person's own debate is no row of its own, it hangs under its question's card and opens that question's map at the dig; a dig on
  * someone else's public page is a card of its own, marked with that page's question, and opens the page at the dig while it is on it.
  * Each card keeps what the home row already says (its state, its flag line, what a waiting or failed debate has to say). A dig whose
- * question is not on this page hangs nowhere and is left out, as "My questions" leaves it out until its question is read.
+ * question is not on this page hangs nowhere and is left out, as "My questions" leaves it out until its question is read. A row the
+ * list's page does not hold stays as it is.
  */
 export function homeListOf(summaries: readonly DebateSummary[], index: Pick<AnswerIndex, "items" | "open_runs">, catalog: MessageCatalog): DebateSummary[] {
   const cards = new Map(shelfOfIndex(index, catalog).map((map) => [map.runId, map] as const));
+  const listed = new Set([...index.items, ...index.open_runs].map((row) => row.run_ref));
   return summaries.flatMap((summary) => {
     const runRef = summary.run_ref ?? summary.id;
+    if (!listed.has(runRef)) return [summary];
     const map = cards.get(runRef);
     if (map === undefined) return [];
     return [{ ...summary, shelf: Object.freeze({
