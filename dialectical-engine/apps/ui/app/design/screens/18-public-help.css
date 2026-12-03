@@ -74,8 +74,12 @@
 /* a point's own sources (PublicPoint lists them in .cards): each card as wide as the design's lone card under the fold */
 .pd-pt .cards > .card.tight.pd-srcC{max-width:480px}
 .pd-srcC q{quotes:"“" "”"}
-.pd-srcTop{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
-.pd-srcTop > p{min-width:0;overflow-wrap:anywhere}
+/* the site keeps its line whole: the arrow sits beside it when both fit, else on the next line at the right; "Opens" shows only in the room
+   left beside the arrow; the site breaks only when it is longer than the card */
+.pd-srcTop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-width:0}
+.pd-srcTop > p{flex:0 1 auto;min-width:0;overflow-wrap:break-word}
+.pd-srcTop > p + *{flex:1 0 36px;min-width:36px;justify-content:flex-end;overflow:hidden}
+.pd-srcTop > p + * > .cardMore{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* the way in for a reader who is not signed in: a quiet card with a grey mark (inside a debate nothing else is coloured) */
 .pd-out{align-self:flex-start;align-items:center;padding-right:20px}
 .pd-outT{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
