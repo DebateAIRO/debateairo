@@ -465,6 +465,20 @@ settledRun({
   question: "Should Europe bet on new nuclear power or on renewables? (asked on the Free plan)",
   askedAt: Date.parse("2026-10-26T09:00:00.000Z"), settleAt: Date.parse("2026-10-26T09:20:00.000Z"), storyReadyAt: 0
 });
+// The debate the first public page was published from (public-seed.ts PUBLIC_REF): the mock's person's own, with the page's question and its
+// main answer as the page shows it, so the owner's own address and the public address show the same debate. With
+// `/__mock/set?publicstate=PUBLISHED` the owner's read names it for that page (and its visibility says it is published there).
+const RUN_PUBLIC_OWN = "f3100000-0000-4000-8000-000000000001";
+settledRun({
+  runRef: RUN_PUBLIC_OWN, answerId: "aaaaf310-0000-4000-8000-000000000001", seq: 41, web: "PAID",
+  question: "Should cities make public transport free?",
+  askedAt: Date.parse("2026-10-20T07:40:00.000Z"), settleAt: Date.parse("2026-10-20T08:00:00.000Z"), storyReadyAt: 0
+}).answer.main_answer = {
+  current: { version: 1, updated_at: "2026-10-28T16:00:00.000Z", trigger: "PATH_REWRITE", position_ref: "n-mix",
+    segments: [{ text: "Better service first, and free fares for those who need them, also in small towns, though the studies there are few." }] },
+  history: [{ version: 1, updated_at: "2026-10-28T16:00:00.000Z", trigger: "PATH_REWRITE", position_ref: "n-mix",
+    segments: [{ text: "Better service first, and free fares for those who need them, also in small towns, though the studies there are few." }] }]
+};
 const searchFailedRun = settledRun({
   runRef: RUN_SEARCH_FAILED, answerId: ANSWER_SEARCH_FAILED, seq: 7, web: "FAILED",
   question: "Should my country keep its old nuclear reactors running for another twenty years?",
@@ -1302,7 +1316,7 @@ function startupCheck(): number {
   check("PUT /v1/public/debates/{id}/vote", C.PublicVoteAnswerSchema, votes.cast);
   check("DELETE /v1/public/debates/{id}/vote", C.PublicVoteAnswerSchema, votes.withdrawn);
   check("GET /v1/account/public-debate-votes", C.OwnPublicVotesSchema, votes.own);
-  check("GET /v1/account/own-public-debates/{id} (own)", C.OwnPublicDebateSchema, { run_id: RUN_SETTLED });
+  check("GET /v1/account/own-public-debates/{id} (own)", C.OwnPublicDebateSchema, { run_id: RUN_PUBLIC_OWN });
   check("GET /v1/account/own-public-debates/{id} (not own)", C.OwnPublicDebateSchema, { run_id: null });
   for (const debate of publicDebates.values()) check(`GET /v1/public/debates/${String(debate.public_ref)}`, C.PublicDebateSchema, debate);
   // public-d2 A (draft): every chip of the public read's draft field is a contract suggestion, with or without its "dug near" day.
@@ -2105,12 +2119,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
   }
-  // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` their debates are published at the page
-  // `publicpage` names, and that page is their first debate's; every other page (another person's, one that does not exist, a malformed
-  // reference) is not theirs, and says so the same way. A stranger's 401 is the account guard's, above.
+  // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
+  // public page is theirs, published from RUN_PUBLIC_OWN; every other page (another person's, one that does not exist, a malformed
+  // reference), and every page with any other setting, is not theirs, and says so the same way. A stranger's 401 is the account guard's, above.
   if (parts[1] === "account" && parts[2] === "own-public-debates" && parts.length === 4 && isGet) {
     const ref = parts[3] ?? "";
-    const own = publicState === "PUBLISHED" && ref === PUBLIC_PAGE_REFS[publicPage] && isPublicNow(ref) ? RUN_SETTLED : null;
+    const own = publicState === "PUBLISHED" && publicPage === "FIRST" && ref === PUBLIC_REF && isPublicNow(ref) ? RUN_PUBLIC_OWN : null;
     return sendJson(req, res, 200, { run_id: own }, C.OwnPublicDebateSchema);
   }
   // Signing in on a second device, the emailed codes, adding a passkey there and a new passkey's wait
@@ -2505,7 +2519,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (sub === "events") return streamEvents(req, res, run);
     // report-f15 / public-f26: PUBLISHED or PRIVATE as the contract says it; the draft view adds the stage before or after the check.
     if (sub === "visibility") {
-      return draftView ? sendJson(req, res, 200, runVisibility(run, true)) : sendJson(req, res, 200, runVisibility(run, false), C.PublicationTransitionSchema);
+      // The contract names the stages before and after the check (RUN_VISIBILITY_PUBLIC_STAGES), so the normal view sends them too.
+      return draftView ? sendJson(req, res, 200, runVisibility(run, true)) : sendJson(req, res, 200, runVisibility(run, true), C.RunVisibilitySchema);
     }
     // The owner's own map of a public debate: what its page shows that the answer does not, read from the page its visibility names, by
     // the API's own rule (apps/api/src/public-tree.ts ownerPublicChangesOf). A question that is not public, or a page the mock does not
