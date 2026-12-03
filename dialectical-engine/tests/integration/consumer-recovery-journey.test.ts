@@ -164,6 +164,27 @@ describe('real consumer recovery crypto and replacement journeys', () => {
         expect(result).not.toHaveProperty('replacementRecoveryCode');
         expect((await db.pool.query('SELECT count(*)::int n FROM identity.recovery_code WHERE user_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL', [a.userId])).rows[0].n).toBe(9);
     });
+    // The reminder after sign-in and the line in Settings show only at zero, so the count must mean "can still be used".
+    it('the account says how many recovery codes are unused: a used or a revoked code is not counted', async () => {
+        const a = await account(), m = a.sessions.consumerProducer().prepare(a.source);
+        await db.pool.query('SELECT identity.insert_consumer_session_internal($1,$2,$3)', [a.userId, { sessionId: m.sessionId, sessionTokenHash: m.sessionTokenHash, csrfTokenHash: m.csrfTokenHash, sessionBindingContext: m.sessionBindingContext, idleExpiresAt: m.idleExpiresAt, absoluteExpiresAt: m.absoluteExpiresAt }, m.bindingHash]);
+        const session = await a.sessions.authenticate(m.sessionToken, a.source);
+        if (!session)
+            throw new Error('NO_SESSION');
+        const security = new ConsumerSecurityService(new PostgresConsumerSecurityRepository(runtime, audit), a.sessions.consumerProducer(), { publicAppUrl: origin, argon2, mfaPolicy, authPolicy });
+        const unused = async () => (await security.authMethods(session)).recovery_codes_remaining;
+        expect(await unused()).toBe(1);
+        await secondCode(a);
+        expect(await unused()).toBe(2);
+        await db.pool.query('UPDATE identity.recovery_code SET consumed_at=now() WHERE user_id=$1 AND code_slot=1', [a.userId]);
+        expect(await unused()).toBe(1);
+        await db.pool.query('UPDATE identity.recovery_code SET revoked_at=now() WHERE user_id=$1 AND code_slot=2', [a.userId]);
+        expect(await unused()).toBe(0);
+        // Another account's codes are never counted in.
+        const other = await account();
+        expect((await db.pool.query('SELECT count(*)::int n FROM identity.recovery_code WHERE user_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL', [other.userId])).rows[0].n).toBe(1);
+        expect(await unused()).toBe(0);
+    });
     it('rolls back replacement, cap consumption, gate clearing and session creation when immutable audit append fails', async () => {
         const a = await account(), p = await proof(a);
         await accept(a, p.recovery_capability);

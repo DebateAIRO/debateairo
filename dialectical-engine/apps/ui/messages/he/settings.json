@@ -196,6 +196,7 @@
   "settings.security.regenerate": "יצירת קודי שחזור חדשים",
   "settings.security.lockoutReminder": "עדיין אין לכם קודי שחזור או מפתח גישה. אם הטלפון יאבד, הם יאפשרו לכם להיכנס שוב מיד.",
   "settings.security.lockoutReminderPasskey": "עדיין אין לכם קודי שחזור. אם מפתח הגישה שלכם יאבד, קוד שחזור שמור הוא הדרך היחידה לחזור לחשבון שלכם.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "עדיין אין לכם קודי שחזור. אם תאבדו את מפתח הגישה, הסיסמה וקוד שנשלח אליכם בדוא״ל עדיין יכניסו אתכם; קודי שחזור שמורים הם דרך לחזור גם בלי הדוא״ל שלכם.",
   "settings.security.refreshFailed": "לא ניתן היה לרענן את פרטי האבטחה. יש לטעון מחדש את הדף.",
   "settings.security.pendingRecovery.title": "מישהו התחיל להחליף את אפליקציית האימות שלכם",

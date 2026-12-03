@@ -7,10 +7,12 @@ import { Facts, Note, type IconName } from "@/components/ui/kit";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
+import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCheck";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
 import { API_BASE, createRecoveryFetch, holdsNoPasswordReset } from "@/lib/api";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { dateLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
+import type { TurnstilePublicConfig } from "@/lib/turnstile";
 import english from "@/messages/en/password-reset.json";
 import mfaEnglish from "@/messages/en/mfa-recovery.json";
 
@@ -22,10 +24,13 @@ const navigateToAuthenticatorRecovery = () => { window.location.assign("/recover
 type Field = "password" | "confirmation" | "code";
 const FIELD_ID: Readonly<Record<Field, string>> = { password: "password-reset-password", confirmation: "password-reset-confirmation", code: "password-reset-code" };
 
-export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, locale = "en", client = browserClient, onRecoverAccess = navigateToRecovery, onRecoverAuthenticator = navigateToAuthenticatorRecovery }: Readonly<{
+export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, locale = "en", client = browserClient, onRecoverAccess = navigateToRecovery, onRecoverAuthenticator = navigateToAuthenticatorRecovery, turnstile }: Readonly<{
   catalog?: MessageCatalog; mfaCatalog?: MessageCatalog; locale?: LocaleCode; client?: PasswordResetClient; onRecoverAccess?: () => void; onRecoverAuthenticator?: () => void;
+  /** Public Turnstile config for the request step's bot check (required by the server only while its setting is on). */
+  turnstile?: TurnstilePublicConfig;
 }>) {
   const [phase, setPhase] = useState<Phase>("request");
+  const botCheck = useBotCheck(turnstile, "password-reset", locale);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -148,7 +153,11 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
       if (!mounted.current) return;
       const status = failure instanceof ContractHttpError ? failure.status : 0;
       const serverCode = failure instanceof ContractHttpError ? failure.serverCode : null;
-      if (status === 401 && serverCode === "PASSWORD_RESET_PROOF_INVALID" && phase === "password_required") {
+      const refusal = botCheckRefusal(failure);
+      // The bot check refused the request step: nothing was started, so the form stays and says what to do.
+      if (refusal !== null) {
+        setError(refusal === "rejected" ? text("error.botCheck.rejected") : text("error.botCheck.unavailable"));
+      } else if (status === 401 && serverCode === "PASSWORD_RESET_PROOF_INVALID" && phase === "password_required") {
         setCode(""); fieldError("code", text("error.code"));
       } else if (status === 400) {
         setCode(""); fieldError("password", text("error.password"));
@@ -229,9 +238,15 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
       {/* What the person will need, said before they ask for the link (ResetPassword). */}
       <Note kind="tell" icon="phone" title={text("request.hint")}>{requestKeep || undefined}</Note>
       <form className="stack g16 authForm" method="post" action="/reset-password" aria-busy={busy} onSubmit={event => {
-        event.preventDefault(); void perform(async () => { await client.start(email.trim()); if (mounted.current) { setEmail(""); setPhase("sent"); } });
+        event.preventDefault(); void perform(async () => {
+          const proof = await botCheck.take();
+          // A proof is single-use, whatever the answer: the widget starts over for the next try.
+          try { await client.start(email.trim(), ...withProof(proof)); } finally { botCheck.spent(); }
+          if (mounted.current) { setEmail(""); setPhase("sent"); }
+        });
       }}>
         <div className="field authField"><label className="label" htmlFor="password-reset-email">{text("email")}</label><input className="input" id="password-reset-email" name="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} aria-describedby="password-reset-email-hint" required aria-invalid="false" disabled={disabled} /><p id="password-reset-email-hint" className="help">{text("email.hint")}</p></div>
+        {botCheck.widget}
         <button className="btn wide authPrimary" disabled={disabled}>{busy ? text("working") : text("request.button")}</button>
       </form>
     </> : null}

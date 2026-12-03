@@ -9,9 +9,11 @@ import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
 import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFieldMessage';
 import { EmailCodeForm, type SentEmailCode } from '@/components/auth/EmailCodeForm';
 import { VerificationResend } from '@/components/auth/VerificationResend';
+import { botCheckRefusal, useBotCheck, withProof } from '@/components/auth/BotCheck';
 import { useStepFocus } from '@/components/auth/timedStep';
 import { AuthAlert, Choice, RouteRow, questionAndAction } from '@/components/auth/AuthParts';
 import { makePasskey } from '@/components/auth/SecurityEnrollment';
+import { LockoutPrompt, type LockoutPromptClient } from '@/components/auth/LockoutPrompt';
 import { Fold } from '@/components/ui/live';
 import { I } from '@/components/ui/kit';
 import { matchingSecurityGrant } from '@/lib/securityConfirmation';
@@ -27,7 +29,7 @@ import { signInEmailShape } from '@/lib/authFormValidation';
 import { formatDate, t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
 import authEnglish from '@/messages/en/auth.json';
-type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'sendEmailSignInCode' | 'completeEmailSignInCode' | 'authMethods'>>;
+type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'sendEmailSignInCode' | 'completeEmailSignInCode' | 'authMethods'>> & Partial<LockoutPromptClient>;
 /** How this sign-in's second step was done, as far as the offer of a passkey on this device needs to know. */
 type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string } | { kind: 'email'; address: string };
 /**
@@ -59,11 +61,15 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     client?: LoginClient;
     onAuthenticated?: () => void | Promise<void>;
     browser?: ConsumerWebAuthnBrowser;
-    /** Public Turnstile config for the verification-email resend entry (the endpoint requires the proof). */
+    /**
+     * Public Turnstile config: the email and password step's bot check (action "login", required by the server only
+     * while its setting is on), and the verification-email resend entry's (always required there).
+     */
     turnstile?: TurnstilePublicConfig;
 }) {
     const browser = useRef(provided ?? createConsumerWebAuthnBrowser()).current;
     const { locale } = useChromeI18n();
+    const botCheck = useBotCheck(turnstile, 'login', locale);
     const flight = useRef(false);
     const dispatched = useRef(false);
     const [completing, setCompleting] = useState(false);
@@ -96,6 +102,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     // `emailed`: the sign-in used a code we emailed, so a passkey added now waits 7 days before it confirms account changes;
     // `trustedFrom` is from when, once the site has said.
     const [after, setAfter] = useState<{ stage: 'offer' | 'added' | 'ended'; accountLabel?: string; emailed?: boolean; trustedFrom?: string } | null>(null);
+    // Signed in with no passkey offer: the recovery-codes reminder checks the account and shows only when it has no
+    // unused code (see LockoutPrompt). One card per sign-in, so a sign-in that offers a passkey never shows it too.
+    const [reminding, setReminding] = useState(false);
     // "Email me a code": the last code sent (a new object for each), kept while "Back" shows the other ways, so pressing
     // the choice again reopens it instead of sending another; `emailOpen` is whether its step is on screen.
     // `signInEnded` is set once the sign-in itself is over (the code's 10 minutes, or the site refused it), when only
@@ -161,6 +170,12 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             left.current = false;
             setError(null);
             setAfter({ stage: 'offer', accountLabel: proof.kind === 'passkey' ? undefined : proof.address, emailed: proof.kind === 'email' });
+            return;
+        }
+        // The reminder needs to read the account and to make codes; a client without them goes straight on.
+        if (client.authMethods && client.regenerateRecoveryCodes) {
+            setError(null);
+            setReminding(true);
             return;
         }
         // A used recovery code is never refilled, so there is no replacement code to show first.
@@ -392,10 +407,15 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         setBusy(true);
         setError(null);
         const owner = sequence.current;
+        let checked = false;
         try {
             if (!await waitForConditionalPreparation(owner))
                 return;
-            const result = await client.beginLogin(address, secret);
+            const proof = await botCheck.take();
+            checked = true;
+            if (owner !== sequence.current)
+                return;
+            const result = await client.beginLogin(address, secret, ...withProof(proof));
             if (owner !== sequence.current)
                 return;
             setPassword('');
@@ -408,12 +428,19 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             attempt.current.edited();
         }
         catch (failure) {
-            // Paid plans G3a: an address where the service is not offered gets the sign-up page's sentence.
+            // The bot check's refusal says what to do about it. Paid plans G3a: an address where the service is not
+            // offered gets the sign-up page's sentence.
+            const refusal = botCheckRefusal(failure);
             if (owner === sequence.current)
-                setError(failure instanceof ContractHttpError && failure.serverCode === 'COUNTRY_SERVICE_UNAVAILABLE'
+                setError(refusal === 'rejected' ? t(catalog, "auth.botCheck.rejected") : refusal === 'unavailable' ? t(catalog, "auth.botCheck.unavailable")
+                    : failure instanceof ContractHttpError && failure.serverCode === 'COUNTRY_SERVICE_UNAVAILABLE'
                     ? t(catalog, "auth.signUp.countryUnavailable") : t(catalog, "auth.login.signInFailed"));
         }
         finally {
+            // A proof is single-use, whatever the answer, and a check that failed may pass when run again: the widget
+            // starts over for the next try.
+            if (checked)
+                botCheck.spent();
             if (owner === sequence.current) {
                 flight.current = false;
                 dispatched.current = false;
@@ -588,6 +615,10 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
  </>}
  {afterAnnouncer.region}
  </AuthShell>;
+    // Signed in: the reminder for an account with no unused recovery code. While it checks, the screen says so under
+    // "Welcome back"; an account that has codes goes on without seeing a card.
+    if (reminding)
+        return <LockoutPrompt moment="sign-in" catalog={catalog} client={client as LockoutPromptClient} onDone={() => void onAuthenticated()} frame={(head, body, focusTitle) => <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon={head?.icon ?? "key"} title={head?.title ?? t(catalog, "auth.login.welcomeBack")} description={head?.lede ?? ""} focusTitle={focusTitle} footer={null}>{body}</AuthShell>}/>;
     if (resending)
         return <VerificationResend catalog={catalog} client={client} turnstile={turnstile} onBack={() => {
                 backFromResend.current = true;
@@ -717,6 +748,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 setPassword(e.target.value);
                 setPasswordError(null);
             }} required aria-invalid={!!passwordError} aria-describedby={passwordError ? 'login-password-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-password-error" message={passwordError}/></div>
+ {botCheck.widget}
  <button type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>
  {credentialsAnnouncer.region}
  </form>
