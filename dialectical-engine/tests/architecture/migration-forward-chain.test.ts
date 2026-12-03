@@ -1698,9 +1698,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // One function of the API's billing role, its owner set by one reviewed DO block. Found by name: what the person's own lists need
-    // (0203) follows it.
+    // (0204) follows it.
     const at = names.indexOf("0202_public_card_dig.sql");
-    expect(names.slice(at - 1, at + 2)).toEqual(["0201_new_passkey_wait.sql", "0202_public_card_dig.sql", "0203_own_list_totals.sql"]);
+    expect(names.slice(at - 1, at + 2)).toEqual(["0201_new_passkey_wait.sql", "0202_public_card_dig.sql", "0204_own_list_totals.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/public-card-dig-forward0202.json")).toString("utf8"))).toEqual({
       version: "public-card-dig-forward0202-v1",
@@ -1746,26 +1746,26 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.join_public_tree", "identity.public_review_row_off", "identity.public_page_skip", "debateai_billing_runtime", "PUBLIC_CARD_DIG_OWNER_UNABLE",
       "tests/integration/public-card-dig-0202.test.ts"
     ]) expect(section, needle).toContain(needle);
-    // The step after it (0203) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    // The step after it (0204) moved the list's end and the step-before pointer on; that step's own test pins them now.
     expect(readme.replace(/\s+/gu, " ")).toContain(
       "and a new passkey waits (0201, below) the ninety-first, and one dig per card under a public debate's main question (0202, below) the ninety-second");
   });
 
-  it("chains what the person's own lists need 0203 after 0202 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
+  it("chains what the person's own lists need 0204 after 0202 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // The chain head: one function of debateai_runtime, its owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0202_public_card_dig.sql", "0203_own_list_totals.sql"]);
+    expect(names.slice(-2)).toEqual(["0202_public_card_dig.sql", "0204_own_list_totals.sql"]);
     const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/own-list-totals-forward0203.json")).toString("utf8"))).toEqual({
-      version: "own-list-totals-forward0203-v1",
+    expect(JSON.parse((await bytesOf("lineage/own-list-totals-forward0204.json")).toString("utf8"))).toEqual({
+      version: "own-list-totals-forward0204-v1",
       baseRecipeSha256: plan.recipeSha256,
       previous: { name: "0202_public_card_dig.sql", manifestSha256: sha256(await bytesOf("lineage/public-card-dig-forward0202.json")), verifierSha256: previous.verifierSha256 },
-      migration: { name: "0203_own_list_totals.sql", sha256: sha256(await bytesOf("0203_own_list_totals.sql")) },
+      migration: { name: "0204_own_list_totals.sql", sha256: sha256(await bytesOf("0204_own_list_totals.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/own-list-totals-forward0203.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/own-list-totals-forward0204.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -1790,22 +1790,22 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const reviewed = lines.findIndex((line) => line.startsWith("-- n1: reviewed "));
     expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(lines[reviewed + 1]).toBe("DO $own_run_totals_owner$");
-    const loader = await readFile(new URL("migration-forward0203.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0204.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.read_own_run_totals(uuid,uuid[])"];');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## What the person's own lists need (0203)"));
-    expect(section.startsWith("## What the person's own lists need (0203)")).toBe(true);
-    for (const needle of ["0202", "0203_own_list_totals.sql", "own-list-totals-forward0203.json", "packages/db/src/migration-forward0203.ts",
-      "MIGRATION_FORWARD0203_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+    const section = readme.slice(readme.indexOf("## What the person's own lists need (0204)"));
+    expect(section.startsWith("## What the person's own lists need (0204)")).toBe(true);
+    for (const needle of ["0202", "0204_own_list_totals.sql", "own-list-totals-forward0204.json", "packages/db/src/migration-forward0204.ts",
+      "MIGRATION_FORWARD0204_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
       "previous.manifestSha256", "migration.sha256", "renumber", "identity.read_own_run_totals(uuid,uuid[])",
       "identity.page_memory_run_owned", "identity.request_owner_matches", "debateai_runtime", "OWN_RUN_TOTALS_OWNER_UNABLE",
-      "tests/integration/own-list-totals-0203.test.ts"
+      "tests/integration/own-list-totals-0204.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and one dig per card under a public debate's main question (0202, below) the ninety-second, and what the person's own lists need (0203, below) the ninety-third. A step is added");
+      "and one dig per card under a public debate's main question (0202, below) the ninety-second, and what the person's own lists need (0204, below) the ninety-third. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0203: 0203, `own-list-totals-forward0203.json`, and", "0131 to 0203 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0204: 0204, `own-list-totals-forward0204.json`, and", "0131 to 0204 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {

@@ -2347,7 +2347,7 @@ Until the step is applied anywhere its SQL may still change; after an SQL edit r
 manifest (the one-liner of 0184's section, with this step's manifest). When another branch takes 0202 first on
 `origin/dev`, renumber this step as 0193's section says and set `previous` to the step then before it.
 
-## What the person's own lists need (0203)
+## What the person's own lists need (0204)
 
 The ninety-third chain step, after one dig per card under a public debate's main question (0202). A card in the person's own
 lists ("Your debates" on the home page, "My questions") says the same totals line as its debate's page: how many AIs, AI calls,
@@ -2356,8 +2356,8 @@ web searches and pages read, the debate and its digs counted together. The debat
 0130's row rule; a list asking those for every row would send hundreds of queries for one page. This step adds the one definer
 that answers the same for a page of debates in one call.
 
-- `0203_own_list_totals.sql`, `own-list-totals-forward0203.json`, `packages/db/src/migration-forward0203.ts`
-  (`loadForward0203`, appended last to `STEPS`, `MIGRATION_FORWARD0203_` refusals): one definer owned by 0115's export owner
+- `0204_own_list_totals.sql`, `own-list-totals-forward0204.json`, `packages/db/src/migration-forward0204.ts`
+  (`loadForward0204`, appended last to `STEPS`, `MIGRATION_FORWARD0204_` refusals): one definer owned by 0115's export owner
   (the owner of 0133's and 0132's tables and of 0137's contributions). The step refuses to apply, `OWN_RUN_TOTALS_OWNER_UNABLE`,
   where that owner could not run a function the read calls, or could not read, with every row, a table the read reads itself or
   through a helper that runs as its caller: `identity.investigation_member`, `identity.investigation`,
@@ -2390,7 +2390,7 @@ that answers the same for a page of debates in one call.
 - EXECUTE is `debateai_runtime`'s, as 0132's and 0133's run-keyed readers: the answer list (`GET /v1/answers`) reads it on the
   request login, in one query per page of rows (`readOwnRunListFacts`, `packages/serve/src/run-totals.ts`). The census of what the request logins may call names it among
   the owner's own readers (`tests/integration/security-review-hardening-database.test.ts`). Its behaviour on real rows is
-  `tests/integration/own-list-totals-0203.test.ts`.
+  `tests/integration/own-list-totals-0204.test.ts`.
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new function the release before never calls, no
 table, no earlier function and no grant of an earlier object changed, and no billing relation or function, so its manifest
@@ -2405,5 +2405,5 @@ stay applied if the site goes back to that release.
 
 Its `previous` is 0202, so its `previous.manifestSha256` is the SHA-256 of `public-card-dig-forward0202.json`.
 Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its
-manifest (the one-liner of 0184's section, with this step's manifest). When another branch takes 0203 first on
+manifest (the one-liner of 0184's section, with this step's manifest). When another branch takes 0204 first on
 `origin/dev`, renumber this step as 0193's section says and set `previous` to the step then before it.

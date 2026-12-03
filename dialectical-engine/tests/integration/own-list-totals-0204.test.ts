@@ -9,7 +9,7 @@ import { inAccountRequest, provisionRlsLogins, seedSessionAccount, type RlsTestA
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
- * 0203, what the person's own lists need, on a real database and the API's own request login (debateai_runtime under its row rule):
+ * 0204, what the person's own lists need, on a real database and the API's own request login (debateai_runtime under its row rule):
  * identity.read_own_run_totals answers for a page of the owner's runs in one call, and readOwnRunListFacts builds each debate's totals
  * from it with the same rows and count the debate's own page uses, so the list's line and the page's line are the same line. Nothing of
  * another owner's, nothing for another connection. The function reads the ledger past its row rule, so the cases where the rule would
@@ -184,7 +184,7 @@ afterAll(async () => { await database?.stop(); });
 
 const asAna = <T,>(read: () => Promise<T>): Promise<T> => inAccountRequest(ana.token, read);
 
-describe("0203: what the person's own lists need", () => {
+describe("0204: what the person's own lists need", () => {
   it("each debate's totals on the list are the very totals its own page reads: digs, a dig of a dig, searches by the first debate and by a dig, a failed dig", async () => {
     const facts = await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [runs.root, runs.searchedFirst, runs.plain]));
     for (const run of [runs.root, runs.searchedFirst, runs.plain]) {
@@ -368,7 +368,7 @@ describe("0203: what the person's own lists need", () => {
   });
 
   it("refuses to apply where its owner could not read what it reads: no rights, or rights under row security it does not pass", async () => {
-    const step = readFileSync(resolve(import.meta.dirname, "../../migrations/0203_own_list_totals.sql"), "utf8");
+    const step = readFileSync(resolve(import.meta.dirname, "../../migrations/0204_own_list_totals.sql"), "utf8");
     const block = step.slice(step.indexOf("DO $own_run_totals_owner$"), step.indexOf("$own_run_totals_owner$;") + "$own_run_totals_owner$;".length);
     expect(block).toContain("OWN_RUN_TOTALS_OWNER_UNABLE");
     const asOwner = async (prepare: (role: string) => readonly string[]): Promise<unknown> => {

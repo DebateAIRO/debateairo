@@ -1,5 +1,5 @@
--- 0203 · What the person's own lists need, for a page of their debates at once (migrations/lineage/README.md "What the person's own
--- lists need (0203)").
+-- 0204 · What the person's own lists need, for a page of their debates at once (migrations/lineage/README.md "What the person's own
+-- lists need (0204)").
 --
 -- Plain words. A card in the person's own lists ("Your debates", "My questions") says the same totals line as its debate's page: how
 -- many AIs, AI calls, web searches and pages read, the debate and its digs counted together. The debate's page counts them from

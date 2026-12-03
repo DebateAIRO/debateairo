@@ -25,7 +25,7 @@ import { previewModelRowForRef } from "@debateai/providers";
  *    dig is no first debate: its totals leave that count out.
  * The debate's page reads through what the API's request login may read for the owner's own runs: the ledger under its row
  * rule (0130), and 0133's and 0132's run-keyed readers (0171), which answer as for nothing stored for a run that is not the
- * connection's. The own lists read a page of runs at once through 0203's definer, which reads the same rows past the ledger's
+ * connection's. The own lists read a page of runs at once through 0204's definer, which reads the same rows past the ledger's
  * row rule and asks the rule's own question itself, once per run (readOwnRunListFacts).
  */
 
@@ -116,7 +116,7 @@ export async function readRunTotalsRows(executor: Executor, runId: string): Prom
   return isDig ? Object.freeze({ ...rows, firstIsDig: true }) : rows;
 }
 
-/** The most runs one list read asks about (0203's function answers for 256 at most). */
+/** The most runs one list read asks about (0204's function answers for 256 at most). */
 const OWN_RUN_LIST_MAX = 256;
 
 /**
@@ -173,7 +173,7 @@ export async function readRowsOfRuns(executor: Executor, runIds: readonly string
   return rowsOfRuns(runIds, tries, byRun, false);
 }
 
-/** What 0203's identity.read_own_run_totals answers. */
+/** What 0204's identity.read_own_run_totals answers. */
 type OwnRunTotalsRead = Readonly<{
   runs: readonly Readonly<{ run_id: string; dig: boolean; member: boolean; parent_run_id: string | null; path_first: boolean | null; root_run_id: string | null;
     members: readonly Readonly<{ run_id: string; parent_run_id: string | null }>[]; public_page_current: boolean | null }>[];
@@ -219,7 +219,7 @@ export type OwnRunListFacts = Readonly<{
 }>;
 
 /**
- * For a page of the owner's list, in one query whatever its length: 0203's identity.read_own_run_totals (each run's investigation members,
+ * For a page of the owner's list, in one query whatever its length: 0204's identity.read_own_run_totals (each run's investigation members,
  * the web rows of every run counted, and their AI calls counted by run, provider ref and recorded maker, the ledger's row rule asked once
  * per run rather than once per row). Each run's totals are built by the same rows and the same count its own page uses (rowsOfRuns,
  * runTotalsOf). A run that is not the owner's is not in the answer.

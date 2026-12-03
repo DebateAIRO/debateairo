@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0203, what the person's own lists need (expand; migrations/lineage/README.md "What the person's own lists need (0203)"): one
+ * 0204, what the person's own lists need (expand; migrations/lineage/README.md "What the person's own lists need (0204)"): one
  * definer granted to debateai_runtime, as 0132's and 0133's run-keyed readers: identity.read_own_run_totals (for one owner and a
  * page of runs: each run's dig link, every member of its investigation as the debate's page walks them, the web searches' outcomes
  * and readings and the AI calls of those runs, counted by run, provider ref and recorded maker, and whether that owner's dig on a
@@ -12,14 +12,14 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * own question itself; the step refuses to apply where the function's owner could not read every row the rule would give. No
  * table, column or table right is added. It keeps 0130's verifier and amends no earlier step.
  */
-const NAME = "0203_own_list_totals.sql";
-const VERSION = "own-list-totals-forward0203-v1";
-const MANIFEST_PATH = "lineage/own-list-totals-forward0203.json";
+const NAME = "0204_own_list_totals.sql";
+const VERSION = "own-list-totals-forward0204-v1";
+const MANIFEST_PATH = "lineage/own-list-totals-forward0204.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0202_public_card_dig.sql";
 const FUNCTIONS: readonly string[] = ["identity.read_own_run_totals(uuid,uuid[])"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0203_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0204_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -37,7 +37,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions }));
 }
 
-export async function loadForward0203(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0204(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

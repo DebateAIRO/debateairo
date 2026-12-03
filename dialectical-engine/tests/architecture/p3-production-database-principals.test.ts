@@ -1945,11 +1945,11 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0202_public_card_dig.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)"]
 },
-// 0203: what the person's own lists need, for a page of their debates at once; the answer list reads it on the request login, as 0132's and
+// 0204: what the person's own lists need, for a page of their debates at once; the answer list reads it on the request login, as 0132's and
 // 0133's run-keyed readers.
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0203_own_list_totals.sql",
+  "source": "migrations/0204_own_list_totals.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[])"]
 }
 ]);
@@ -2598,8 +2598,8 @@ it("discloses exactly 0202's grant: the card's state, to the API's billing role 
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
 });
 
-it("discloses exactly 0203's grant: what the person's own lists need, to the request login's runtime role alone", async () => {
-  const SOURCE = "migrations/0203_own_list_totals.sql";
+it("discloses exactly 0204's grant: what the person's own lists need, to the request login's runtime role alone", async () => {
+  const SOURCE = "migrations/0204_own_list_totals.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";

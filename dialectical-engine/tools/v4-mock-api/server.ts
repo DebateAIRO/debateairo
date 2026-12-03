@@ -851,7 +851,7 @@ function storyRead(run: MockRun, now = Date.now()) {
  */
 const SEEDED_MAP_BAR = Object.freeze({ sure: 4, sure_for_case: 5, still_argued: 2, didnt_hold: 1 });
 /**
- * The run a row was dug from, as the API's list names it (0203): from the run's investigation, null for its first debate, with
+ * The run a row was dug from, as the API's list names it (0204): from the run's investigation, null for its first debate, with
  * whether the dig's first place is a path's and the investigation's first debate; nothing for a run in no investigation or a dig on
  * someone else's public page.
  */

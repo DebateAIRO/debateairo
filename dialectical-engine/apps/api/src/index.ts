@@ -5607,7 +5607,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const own = await tree.contributions.readOwn(ownerRef, runId);
         const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
         if (contribution === undefined || await rootIsTheirs(contribution.root_run_id)) return;
-        // The page must also still be its debate's current publication, as 0203's read says beside the list: a page that went with
+        // The page must also still be its debate's current publication, as 0204's read says beside the list: a page that went with
         // its author's account, or a debate a check took down, is gone, and when that read failed or said nothing the page is not
         // known to be there; either way the card opens the dig's own map.
         const onPage = contributionStateOf(contribution) === "ON_THE_PAGE" && facts.get(runId.toLowerCase())?.publicPageCurrent === true;
@@ -5643,7 +5643,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return item;
     }))).filter((item) => item !== null);
     const runRefs = [...items, ...index.open_runs].map((row) => row.run_ref);
-    // What the list knows of the page's own runs, in one query for the whole page (0203): each served debate's totals line, as its
+    // What the list knows of the page's own runs, in one query for the whole page (0204): each served debate's totals line, as its
     // own page counts it (none for a dig), the run each was dug from, and whether a dig on a public debate still has its page. A read
     // that fails leaves the rows without them.
     const facts: ReadonlyMap<string, OwnRunListFacts> = options.application.readOwnRunListFacts === undefined || runRefs.length === 0 ? new Map()

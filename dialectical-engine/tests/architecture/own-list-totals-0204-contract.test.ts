@@ -11,17 +11,17 @@ import {
 } from "../../tools/orphan-audit/src/index.js";
 
 /**
- * 0203: what the person's own lists need. One definer of debateai_runtime: for one owner and a page of runs, each of that owner's runs
+ * 0204: what the person's own lists need. One definer of debateai_runtime: for one owner and a page of runs, each of that owner's runs
  * with its dig link, every member of its investigation as the debate's page walks them, the web searches' outcomes and readings and the
  * AI calls of those runs (read from the two ledger tables past their row rule, the rule's own question asked by the function), and
  * whether that owner's dig on a public debate still has its page. No table, no earlier function replaced. These are the file's own
- * pins; the behaviour on real logins, compared with the debate's page, is tests/integration/own-list-totals-0203.test.ts.
+ * pins; the behaviour on real logins, compared with the debate's page, is tests/integration/own-list-totals-0204.test.ts.
  */
-const NAME = "0203_own_list_totals.sql";
+const NAME = "0204_own_list_totals.sql";
 const SQL_PATH = `migrations/${NAME}`;
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
-/** The SQL without its `--` comments (no literal or body of 0203 contains `--`). */
+/** The SQL without its `--` comments (no literal or body of 0204 contains `--`). */
 const code = (sql: string): string => sql.split("\n").map((line) => line.replace(/--.*$/u, "")).join("\n");
 const SIGNATURE = "identity.read_own_run_totals(uuid,uuid[])";
 const FUNCTION_NAME = "identity.read_own_run_totals";
@@ -32,7 +32,7 @@ const body = (): string => {
 };
 const EVERYONE = "PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner;";
 
-describe("0203: what the person's own lists need", () => {
+describe("0204: what the person's own lists need", () => {
   it("says truthfully that it is expand and keeps the verifier, and stays outside row security", () => {
     const sql = read(SQL_PATH);
     expect(parseN1Header(NAME, sql)).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
