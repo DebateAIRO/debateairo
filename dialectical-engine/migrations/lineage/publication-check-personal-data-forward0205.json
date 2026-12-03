@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0205_publication_check_personal_data.sql",
-    "sha256": "3dd1f66e6afed887b04b67aba38946f25b7078bca3062ab4a674d91d7c4d2049"
+    "sha256": "3157d52b8681d4ddfbfe4e2c64cedfd7c1e2e14a16b15dfe44e7153bb0dee58c"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

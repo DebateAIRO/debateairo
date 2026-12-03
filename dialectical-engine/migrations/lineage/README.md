@@ -2464,8 +2464,8 @@ manifest (the one-liner of 0184's section, with this step's manifest). When anot
 
 The ninety-fifth chain step, after what the person's own lists need (0204). The publication check now judges by
 rules 1 and 2 of the content rule and by its own personal-details rule: personal details of a private person never go public.
-The judge names that rule by the token `PERSONAL`; the record names it by the code 3. A BLOCK or an UNSURE whose rules are that
-rule alone has the ground `PERSONAL_DATA`, and an UNSURE now names the rules it doubts. Before any AI call a detector reads what
+The judge names that rule by the token `PERSONAL`; the record names it by the code 3. A BLOCK or an UNSURE whose every refused
+or doubted part was under that rule alone has the ground `PERSONAL_DATA`, and an UNSURE now names the rules it doubts. Before any AI call a detector reads what
 the person typed (the question, their own paths and viewpoints); a personal identifier there refuses at once under that rule,
 with no judge asked, so its row names no judge and counts no call. 0081's `serve.publication_check_record` and 0082's CHECKs
 refused such rows, so this step widens six CHECKs of that table and nothing else.
@@ -2475,8 +2475,8 @@ refused such rows, so this step widens six CHECKs of that table and nothing else
   Each CHECK is dropped if it exists and added again under the same name, wider, `NOT VALID` (the rows already there meet the
   narrower rule, so nothing is scanned):
   - `publication_check_record_rules_check`: rules within {1,2,3}, on a BLOCK or an UNSURE;
-  - `publication_check_record_ground_check`: `PERSONAL_DATA` beside `TERMS` and `TERMS_AND_POSSIBLY_ILLEGAL`, exactly when the
-    outcome is BLOCK or UNSURE and the rules are {3};
+  - `publication_check_record_ground_check`: `PERSONAL_DATA` beside `TERMS` and `TERMS_AND_POSSIBLY_ILLEGAL`, only on a BLOCK
+    or an UNSURE whose rules are {3} (a doubt that named no rule beside the personal-details rule keeps a Terms ground);
   - `publication_check_record_provider_check` and `publication_check_record_model_check`: no judge named when none is
     configured (as before) or for the detector's refusal (a `PERSONAL_DATA` BLOCK with no call);
   - `publication_check_record_count_outcome_check`: no call for UNAVAILABLE (as before) or for the detector's refusal, which

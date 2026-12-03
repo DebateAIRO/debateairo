@@ -4,15 +4,15 @@
 -- Plain words. Before anything goes public, the publication check judges its text (0081's serve.publication_check_record holds
 -- one content-free row per attempt). Until now it judged by two rules, 1 and 2 of the content rule, a refusal had one of two
 -- grounds, TERMS or TERMS_AND_POSSIBLY_ILLEGAL, and only a BLOCK named rules. It now has a rule of its own, the personal-details
--- rule: personal details of a private person never go public. The record names it by the code 3. A BLOCK or an UNSURE whose
--- rules are that rule alone has the ground PERSONAL_DATA, and an UNSURE now names the rules it was unsure about. Before any AI
+-- rule: personal details of a private person never go public. The record names it by the code 3. A BLOCK or an UNSURE refused
+-- or doubted under that rule alone has the ground PERSONAL_DATA, and an UNSURE now names the rules it was unsure about. Before any AI
 -- call, a detector reads what the person typed (the question, their own paths); when it finds a personal identifier (an email
 -- address, a mobile number, an IBAN, a card, a personal numeric code, an identity document's number), the text is refused at once
 -- under that rule: no judge is asked, so the row names no judge and counts no call.
 -- 0081 and 0082 refuse such a row, so this step widens six of the table's CHECKs, by name, and nothing else:
 --   publication_check_record_rules_check           rules may name 3 as well as 1 and 2, on a BLOCK or an UNSURE
---   publication_check_record_ground_check          the ground may be PERSONAL_DATA, exactly when the outcome is BLOCK or UNSURE
---                                                  and the rules are {3}
+--   publication_check_record_ground_check          the ground may be PERSONAL_DATA, only on a BLOCK or an UNSURE whose rules
+--                                                  are {3} (a doubt that named no rule beside it keeps a Terms ground)
 --   publication_check_record_provider_check        no judge named: when none is configured (as before), or for the detector's
 --   publication_check_record_model_check           refusal (a PERSONAL_DATA BLOCK with no call)
 --   publication_check_record_count_outcome_check   no call: UNAVAILABLE (as before), or the detector's refusal, which names no
@@ -40,13 +40,13 @@ ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS publication
 ALTER TABLE serve.publication_check_record ADD CONSTRAINT publication_check_record_rules_check CHECK (
   rules <@ ARRAY[1,2,3]::smallint[] AND (outcome IN ('BLOCK','UNSURE') OR cardinality(rules)=0)
 ) NOT VALID;
--- n1: reviewed widens 0081's grounds by PERSONAL_DATA, which only a BLOCK or UNSURE under rule 3 alone takes; the release before writes neither
+-- n1: reviewed widens 0081's grounds by PERSONAL_DATA, which only a BLOCK or UNSURE whose rules are {3} takes; the release before writes neither
 ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS publication_check_record_ground_check;
 ALTER TABLE serve.publication_check_record ADD CONSTRAINT publication_check_record_ground_check CHECK (
   (outcome IN ('BLOCK','UNSURE')) = (ground IS NOT NULL)
   AND (ground IS NULL OR ground IN ('TERMS','TERMS_AND_POSSIBLY_ILLEGAL','PERSONAL_DATA'))
   AND (outcome='BLOCK' OR ground IS DISTINCT FROM 'TERMS_AND_POSSIBLY_ILLEGAL')
-  AND ((ground IS NOT DISTINCT FROM 'PERSONAL_DATA') = (outcome IN ('BLOCK','UNSURE') AND rules = ARRAY[3]::smallint[]))
+  AND (ground IS DISTINCT FROM 'PERSONAL_DATA' OR (outcome IN ('BLOCK','UNSURE') AND rules = ARRAY[3]::smallint[]))
 ) NOT VALID;
 -- n1: reviewed widens 0081's judge rule by the detector's refusal; every row the release before writes names a judge or is JUDGE_NOT_CONFIGURED
 ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS publication_check_record_provider_check;

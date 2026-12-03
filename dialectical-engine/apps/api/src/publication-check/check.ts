@@ -106,7 +106,6 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const concurrency = options.maxConcurrentCalls ?? PUBLICATION_CHECK_MAX_CALLS_IN_FLIGHT;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError("Invalid judge concurrency");
   const results: JudgeCallResult[] = new Array(calls.length);
-  const sentFieldNames = new Set<string>();
   let next = 0, judgeCallCount = 0;
   const usage: { input_tokens?: number; output_tokens?: number; cost_usd?: number } = {};
   const add = (key: keyof typeof usage, value: number | undefined) => { if (value !== undefined) usage[key] = (usage[key] ?? 0) + value; };
@@ -118,7 +117,6 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
         const { packet, fence } = buildFramedPrompt({ contract: publicationCheckContract(), material: call.fields });
         const expectedCall = judgeCallValue(fence);
         judgeCallCount++;
-        for (const field of call.fields) sentFieldNames.add(field.name);
         const response = await withinDeadline(judge!, packet, signal);
         add("input_tokens", response.usage?.input_tokens);
         add("output_tokens", response.usage?.output_tokens);
@@ -136,28 +134,33 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const combined = combineJudgeCalls(results);
   if (combined.outcome === "ALLOW") return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
   if (combined.outcome === "UNAVAILABLE") return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
-  const names = combined.outcome === "UNSURE" && combined.parts.length === 0
-    ? [...sentFieldNames] : combined.parts;
-  const partKinds = PUBLICATION_PART_KINDS.filter(kind => names.includes(kind.toLowerCase()));
-  // Every part the personal-details rule refused or doubted, in any call: the person is told about it beside whatever ground the
-  // outcome has (a question refused for personal details while the arguments were refused for hatred).
-  const personalNames = new Set<string>();
+  // Every part any call refused or doubted is told, each with what it was refused or doubted for. A call that named no part
+  // stands for its own fields (one part kind per call), never for the parts the other calls carried. The personal-details rule's
+  // parts are told as personal details; every other refused or doubted part (under rule 1 or 2, or a doubt that named no rule)
+  // keeps the content rule's ground.
+  const contentNames = new Set<string>(), personalNames = new Set<string>();
+  const rules = new Set<PublicationCheckRule>();
   results.forEach((result, index) => {
-    if (!result?.ok || result.answer.verdict === "ALLOW" || !result.answer.rules.includes(PERSONAL_DETAILS_RULE)) return;
-    for (const name of result.answer.parts.length > 0 ? result.answer.parts : calls[index]!.fields.map(field => field.name)) personalNames.add(name);
+    if (!result?.ok || result.answer.verdict === "ALLOW") return;
+    const names = result.answer.parts.length > 0 ? result.answer.parts : calls[index]!.fields.map(field => field.name);
+    const personal = result.answer.rules.includes(PERSONAL_DETAILS_RULE);
+    const content = result.answer.rules.length === 0 || result.answer.rules.some(rule => rule !== PERSONAL_DETAILS_RULE);
+    for (const name of names) {
+      if (personal) personalNames.add(name);
+      if (content) contentNames.add(name);
+    }
+    for (const rule of result.answer.rules) rules.add(rule);
   });
-  const personalParts = PUBLICATION_PART_KINDS.filter(kind => personalNames.has(kind.toLowerCase()));
-  // The ground follows the rules of the outcome's answers: the personal-data ground when the personal-details rule is the only one
-  // they name, the content rule's otherwise (an UNSURE that names no rule keeps the Terms ground, as before).
-  const personalOnly = combined.rules.length > 0 && combined.rules.every(rule => rule === PERSONAL_DETAILS_RULE);
-  const ground: PublicationRefusalGround = personalOnly ? "PERSONAL_DATA"
+  const partsOf = (names: ReadonlySet<string>) => PUBLICATION_PART_KINDS.filter(kind => names.has(kind.toLowerCase()));
+  const personalParts = partsOf(personalNames), contentParts = partsOf(contentNames);
+  const partKinds = PUBLICATION_PART_KINDS.filter(kind => personalParts.includes(kind) || contentParts.includes(kind));
+  const ground: PublicationRefusalGround = contentParts.length === 0 ? "PERSONAL_DATA"
     : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
-  const rules = [...new Set([...combined.rules, ...(personalParts.length > 0 ? [PERSONAL_DETAILS_RULE] : [])])].sort((x, y) => x - y);
   return {
     result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
       ...(personalParts.length > 0 ? { personal_details: { parts: personalParts, kinds: ["IDENTIFIES_PRIVATE_PERSON" as const] } } : {}),
       automated: true, visibility: "PRIVATE" } },
-    rules, partKinds: PUBLICATION_PART_KINDS.filter(kind => partKinds.includes(kind) || personalParts.includes(kind)), ground, judgeCallCount, usage
+    rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage
   };
 }
 

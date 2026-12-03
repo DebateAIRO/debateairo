@@ -664,14 +664,15 @@ describe("check", () => {
     expect(hung.result).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
     expect(hungCalls).toBe(2); expect(hung.judgeCallCount).toBe(2);
   });
-  // Property: empty UNSURE parts describe only kinds actually sent before the shared deadline.
-  it("does not attribute queued, unsent kinds to an empty UNSURE verdict", async () => {
+  // Property: an UNSURE that names no part stands for its own call's part only: neither a kind sent in another call (here the
+  // arguments, whose call hung) nor a kind still queued at the shared deadline (the story).
+  it("does not attribute another call's kinds, or queued, unsent kinds, to an empty UNSURE verdict", async () => {
     const { judgeParts } = await import("../../apps/api/src/publication-check/check.js");
     const { createJudgeStub } = await import("../support/hs-s02-judge-stub.js");
     const judge = createJudgeStub([JSON.stringify({ ...unsure, parts: [] }), () => new Promise(() => {})]);
     const result = await judgeParts({ judge, deadlineMs: 20, maxConcurrentCalls: 1, maxMaterialCodePoints: 1 },
       [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }, { kind: "STORY", text: "s" }]);
-    expect(result.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS", automated: true, visibility: "PRIVATE" } });
+    expect(result.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" } });
     expect(result.judgeCallCount).toBe(2);
   });
   // FIX-HS2-p1 ct-B4 / pt-B1 / R-D, FIX-HS2-p2 ui-B2 / R-D2, and the owner's ruling of 2026-10-04: D is the register's
