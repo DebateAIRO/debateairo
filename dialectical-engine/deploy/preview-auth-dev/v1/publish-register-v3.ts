@@ -130,7 +130,7 @@ const SCOPE_BOUNDS = Object.freeze({ limit: 1_000_000, windowMs: 86_400_000, cap
  * team funding on; absent means off.
  */
 export type PreviewTeamFundingChoice = Readonly<{ maximumGrantMicros: number; maximumDayMicros: number; maximumWeekMicros: number; maximumLifetimeMs: number }>;
-const TEAM_FUNDING_KEYS = Object.freeze(['maximumDayMicros','maximumGrantMicros','maximumLifetimeMs','maximumWeekMicros']);
+const TEAM_FUNDING_INPUT_KEYS = Object.freeze(['maximumDayMicros','maximumGrantMicros','maximumLifetimeMs','maximumWeekMicros']);
 /**
  * The owner's inputs for a hosted preview publication (the native plan's `hostedBilling`): billing on or off, the
  * per-run and daily ceilings in micro-dollars, the room read's budget (key `owner`, the register's only form), and, since
@@ -158,7 +158,7 @@ const HOSTED_KEYS = Object.freeze(['abuseLimits','askRoomReads','billing','billi
  * the one source_ref the API file's INTERNAL_ALLOWANCE_POLICY_SOURCE_REF line carries too.
  */
 export function previewTeamFundingPolicy(value:unknown):Extract<InternalAllowancePolicy,{enabled:true}> {
-  if(!plain(value)||!exactly(value,TEAM_FUNDING_KEYS))return fail('hosted-billing-team-funding');
+  if(!plain(value)||!exactly(value,TEAM_FUNDING_INPUT_KEYS))return fail('hosted-billing-team-funding');
   const policy=internalAllowancePolicyFromValue({enabled:true,funding_policy_version:1,currency:'USD',maximum_grant_micros:value.maximumGrantMicros,
     maximum_day_micros:value.maximumDayMicros,maximum_week_micros:value.maximumWeekMicros,maximum_lifetime_ms:value.maximumLifetimeMs,finish_allowance_bp:10000},PREVIEW_TEAM_FUNDING_SOURCE_REF);
   return policy.enabled?policy:fail('hosted-billing-team-funding');
