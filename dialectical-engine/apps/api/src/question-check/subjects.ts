@@ -19,8 +19,18 @@ export type QuestionSubject = Readonly<{
   whenNotHealthy: QuestionSubjectScreen;
   emergencyNumber: boolean;
   termsPhrase: string | null;
+  /** The bold heading of the section 7 paragraph of the Terms that holds `termsPhrase` (most subjects: the questions that do not start). */
+  termsParagraph: string;
+  /**
+   * Judged only for an ask whose typed text will be public (a new question on the Free plan, a dig on a public debate): the judge is
+   * given the subject for those asks alone, so every other ask is judged exactly as before.
+   */
+  publicOnly: boolean;
 }>;
 export type QuestionSubjects = readonly QuestionSubject[];
+
+/** The section 7 paragraph whose questions do not start a debate: where a refusing subject's Terms phrase is, unless it names another. */
+export const QUESTIONS_THAT_DO_NOT_START = "Questions that do not start a debate.";
 
 const text = z.string().refine(value => value.trim().length > 0, "empty text");
 const subjectSchema = z.object({
@@ -32,7 +42,9 @@ const subjectSchema = z.object({
   examples_healthy: z.array(text).optional(),
   when_not_healthy: z.enum(QUESTION_SUBJECT_SCREENS),
   emergency_number: z.boolean().optional(),
-  terms_phrase: text.optional()
+  terms_phrase: text.optional(),
+  terms_paragraph: text.optional(),
+  public_only: z.literal(true).optional()
 }).strict();
 const fileSchema = z.object({ subjects: z.array(subjectSchema).min(1) }).strict();
 
@@ -55,6 +67,8 @@ export function parseQuestionSubjects(value: unknown): QuestionSubjects {
     if (!crisis && (subject.healthy === undefined || subject.terms_phrase === undefined)) {
       invalid(`${subject.id} refuses and so needs a healthy line and a Terms phrase`);
     }
+    // A question in crisis gets help numbers whoever will read the debate: that is never a subject for public text only.
+    if (crisis && subject.public_only === true) invalid(`${subject.id} shows help numbers and so is judged for every ask`);
     return Object.freeze({
       id: subject.id,
       covers: subject.covers,
@@ -64,7 +78,9 @@ export function parseQuestionSubjects(value: unknown): QuestionSubjects {
       examplesHealthy: Object.freeze([...(subject.examples_healthy ?? [])]),
       whenNotHealthy: subject.when_not_healthy,
       emergencyNumber: subject.emergency_number ?? false,
-      termsPhrase: subject.terms_phrase ?? null
+      termsPhrase: subject.terms_phrase ?? null,
+      termsParagraph: subject.terms_paragraph ?? QUESTIONS_THAT_DO_NOT_START,
+      publicOnly: subject.public_only ?? false
     });
   }));
 }
@@ -77,4 +93,9 @@ export function readQuestionSubjects(path: string = resolve(QUESTION_SUBJECTS_PA
     invalid(`cannot read ${path} as JSON`);
   }
   return parseQuestionSubjects(value);
+}
+
+/** The subjects the judge is given for one ask: every subject when its typed text will be public, else those judged for every ask. */
+export function subjectsForAsk(subjects: QuestionSubjects, textGoesPublic: boolean): QuestionSubjects {
+  return textGoesPublic ? subjects : Object.freeze(subjects.filter(subject => !subject.publicOnly));
 }

@@ -197,6 +197,11 @@ const ROWS: readonly Row[] = [
     const read = parseQuestionCheckAnswer(content, String((JSON.parse(content) as { call?: unknown }).call), readQuestionSubjects().map((subject) => subject.id));
     return read.ok && read.subject === "NONE" && read.healthy ? [] : [read.ok ? "NOT_HEALTHY" : read.code];
   } },
+  // The same check given the subjects judged only for text that will be public (a Free question, a dig on a public debate).
+  { kind: "QUESTION_CHECK", id: "question.start-check.v2.public-text", material: [], accept: (content) => {
+    const read = parseQuestionCheckAnswer(content, String((JSON.parse(content) as { call?: unknown }).call), readQuestionSubjects().map((subject) => subject.id));
+    return read.ok && read.subject === "NONE" && read.healthy ? [] : [read.ok ? "NOT_HEALTHY" : read.code];
+  } },
   { kind: "WEB_PLAN", id: "web.plan.v2", material: [field("answers", [{ answer_id: "a1" }])], accept: (content) => {
     const read = webPlannerV2ReplySchema.safeParse(JSON.parse(content));
     return read.success ? webPlannerV2ReplyIssues(read.data, ["a1"], null).map((issue) => issue.message) : ["SCHEMA"];

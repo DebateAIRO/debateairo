@@ -410,6 +410,8 @@ Made-up debates from `public-seed.ts`, read at `GET /v1/public/debates/:id`, whi
 
 **The Free notice**: `/__mock/set?plan=FREE`, then open `/v4` or `/new`: the notice shows before each Start press, and an ask that showed it sends `free_public_notice` (`/__mock/state` counts them as `free_notices`). Any paid plan shows no notice.
 
+**Personal details in text that will be public**: the question check also judges details that could identify a person in an ask whose typed text will be public (a new question on `plan=FREE` sent with the notice, and a dig on a public debate on any plan, a public page's or from your own map once your debate is public). `#personal` in the question (or in a dig's own view) plays its refusal: at Next on `plan=FREE` the lists stream answers it (the refusal screen opens), and at Start the ask gets **422 `QUESTION_NOT_STARTED`** with `kind: "PERSONAL_DETAILS"`, after a dig's own refusals (`RUN_NOT_FOUND`, `DIG_TOO_DEEP`) as the API answers them. Words in brackets right after the marker play the wording the check offers instead (`alternative`): `#personal(Should I report my neighbour for the noise?)`; for a dig, only from its one own view. A paid person's own question with `#personal` starts as before.
+
 ## The Team page
 
 `/admin/team` reads the Owner's team from `staff-seed.ts`: the enrollment, the members and the audit of the render tests' Owner scenario (`tests/render/fixtures/staff-team-ui.json`), and the Owner's own groups. Every change the page asks for is refused (403); the page is there to be looked at.

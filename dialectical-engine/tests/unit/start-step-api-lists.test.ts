@@ -15,12 +15,14 @@ import {
   type PreviewProviderTestConfig, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
-import { answerForOutcome, type AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import { QuestionLanguageChoiceNeeded, type QuestionLanguageLock, type QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
-import { newStartStepKey, startTryRefOfCheck, verifyStartCheck, verifyStartList } from "../../apps/api/src/start-step/signing.js";
+import {
+  newStartStepKey, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList
+} from "../../apps/api/src/start-step/signing.js";
 import {
   START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartStepSettings
 } from "../../apps/api/src/start-step/step.js";
@@ -145,8 +147,14 @@ function harness(options: Readonly<{
       return lockOf();
     }
   });
+  // Each call's arguments as given, so an ask judged exactly as before (one argument) is told from one judged as public text.
+  const checkArgs: unknown[][] = [];
   const questionCheck: AskQuestionCheck = Object.freeze({
-    async check(line: string): Promise<QuestionCheckOutcome> { checks.push(line); return options.outcome?.(line) ?? { outcome: "PASS" }; }
+    async check(...args: Parameters<AskQuestionCheck["check"]>): Promise<QuestionCheckOutcome> {
+      checkArgs.push(args);
+      checks.push(args[0]);
+      return options.outcome?.(args[0]) ?? { outcome: "PASS" };
+    }
   });
   const settings = (): StartStepSettings => Object.freeze({ debateShapePolicy: options.policy === undefined ? POLICY_ON : options.policy,
     previewConfig: options.lineUp === false ? undefined : options.config ?? CONFIG, questionLanguage: options.language === false ? undefined : questionLanguage });
@@ -160,11 +168,11 @@ function harness(options: Readonly<{
     return { events, done };
   };
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
-  return { step, key, requests, entries, reports, checks, decided, versions, read, count };
+  return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
 }
 
 const INPUT: StartListsInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
-  ownerScope: `owner:${OWNER}`, funding: GRANT, planKey: "plus", settingsVersion: 30, country: "RO" });
+  ownerScope: `owner:${OWNER}`, funding: GRANT, planKey: "plus", settingsVersion: 30, country: "RO", textGoesPublic: false });
 const inputOf = (over: Partial<StartListsInput> = {}): StartListsInput => Object.freeze({ ...INPUT, ...over });
 /** The order case: Plus's four seats in the speed order answer at 15 s, 20 s, 40 s and 200 s. */
 const ORDER_TIMES = Object.freeze({ [HAIKU]: 15_000, [DEEPSEEK]: 20_000, [QWEN]: 40_000, [GLM]: 200_000 });
@@ -225,6 +233,51 @@ describe("the step port at Next: the lists stream", () => {
       body: answerForOutcome({ outcome: "CRISIS" }, "RO")!.body } }, { event: "end", data: { reason: "REFUSED" } }]);
     expect(crisis.count("START:list:")).toBe(0);
   });
+
+  // The block before text goes public: a Free person's question goes public when it finishes, so the one check at Next is also given the
+  // subjects judged only for public text; every other plan's line is judged exactly as before (one argument).
+  it("a Free person's line is judged as public text; a paid person's exactly as before", async () => {
+    const paid = harness();
+    await readToEnd(paid, INPUT);
+    expect(paid.checkArgs).toEqual([[Q]]);
+    const personal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false };
+    const free = harness({ outcome: () => personal });
+    const events = await readToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }));
+    expect(free.checkArgs).toEqual([[Q, { textGoesPublic: true }]]);
+    expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(personal, "RO")!.body } },
+      { event: "end", data: { reason: "REFUSED" } }]);
+    expect(free.count("START:list:")).toBe(0);
+  });
+
+  it("a wording the check offered rides the refusal when the line is one part (the question box), and only then", async () => {
+    const offered: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false,
+      alternative: "A wording without the details?" };
+    const one = harness({ outcome: () => offered });
+    expect((await readToEnd(one, inputOf({ planKey: "free", textGoesPublic: true })))[0]).toEqual({ event: "refused",
+      data: { status: 422, body: answerForOutcome(offered, "RO")!.body } });
+    expect(answerForOutcome(offered, "RO")!.body.alternative).toBe("A wording without the details?");
+    const two = harness({ outcome: () => offered });
+    const [first] = await readToEnd(two, inputOf({ planKey: "free", textGoesPublic: true, question_line: `${Q}\n\nA second part.` }));
+    expect(first).toEqual({ event: "refused", data: { status: 422, body: answerForOutcome(withoutAlternative(offered), "RO")!.body } });
+    expect((first!.data as { body: Record<string, unknown> }).body.alternative).toBeUndefined();
+  });
+
+  it("the signed check says how the line was judged: as public text for a question that will be public, else as every other line", async () => {
+    const plain = harness();
+    expect(startCheckJudgedAsPublicText(plain.key, checkOf(await readToEnd(plain, INPUT)).check_ref)).toBe(false);
+    const free = harness();
+    expect(startCheckJudgedAsPublicText(free.key, checkOf(await readToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }))).check_ref))
+      .toBe(true);
+  });
+
+  it("the same words judged one way are never reused for the other: each way is asked once, with its own arguments", async () => {
+    const h = harness();
+    await readToEnd(h, INPUT, 2_000);
+    await readToEnd(h, inputOf({ textGoesPublic: true }), 2_000);
+    await readToEnd(h, inputOf({ textGoesPublic: true }), 2_000);
+    expect(h.checkArgs).toEqual([[Q], [Q, { textGoesPublic: true }]]);
+  });
+
 
   it("a check that cannot answer is none CHECK_UNAVAILABLE; no question check at all asks nothing", async () => {
     const down = harness({ outcome: () => ({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" }) });

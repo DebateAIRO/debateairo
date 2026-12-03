@@ -881,7 +881,16 @@ function V4Debate({
   // W3-4 (owner Q14): the room read is for the dig the page would send now, so it says the dig's share of today.
   const ask = useV4Ask({
     catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint, mode: digMode, readingLevel,
-    dig: servedRunId === null || !canDig ? null : { parentRunId: servedRunId, picks: draft.picks.length }
+    dig: servedRunId === null || !canDig ? null : { parentRunId: servedRunId, picks: draft.picks.length },
+    // A dig of this debate once it is public, refused for details that could identify a person in the person's one own view: the wording
+    // the check offered takes that view's place on the tray (still unsent; the person digs again when they choose).
+    onAlternative: (text, dig) => {
+      if (!dig) return;
+      const views = draftRef.current.picks.filter((pick) => pick.kind === "OWN_VIEW");
+      const view = views.length === 1 ? views[0]! : null;
+      if (view === null || view.kind !== "OWN_VIEW") return;
+      commitDraft({ ...draftRef.current, picks: draftRef.current.picks.map((pick) => pick.key === view.key ? { ...view, text } : pick) });
+    }
   });
   const planTier = ask.planTier;
   // Owner's screen review (3 Nov): every dig button's quota words, from its own check with the server (dig-f5), read

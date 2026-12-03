@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { languageCheckChargeMicros } from "@debateai/budget";
 import type { QuestionCheckFailureCode, QuestionCheckOutcome } from "./contract.js";
-import type { QuestionSubjects } from "./subjects.js";
-import { parseQuestionCheckAnswer } from "./verdict.js";
+import type { QuestionCheckAsk } from "./ask-gate.js";
+import { subjectsForAsk, type QuestionSubjects } from "./subjects.js";
+import { parseQuestionCheckAnswer, questionCheckFirstPart } from "./verdict.js";
 import { buildQuestionCheckPacket, QuestionCheckFailure, type QuestionCheckPort } from "./transport.js";
 
 export type QuestionCheckSpendEntry = Readonly<{
@@ -28,17 +29,17 @@ export function createQuestionCheck(deps: {
   dayPot: Readonly<{ ceilingMicros: number; spentMicros(day: string): Promise<number> }> | null;
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
-}): { check(questionLine: string): Promise<QuestionCheckOutcome> } {
+}): { check(questionLine: string, ask?: QuestionCheckAsk): Promise<QuestionCheckOutcome> } {
   let spendFailures = 0;
   let spendRetryAt = 0;
-  const subjectIds = deps.subjects.map(subject => subject.id);
 
   // V, 2026-10-28: the subject and whether the question is healthy decide; a help-numbers subject always shows help numbers.
-  function outcomeOf(subjectId: string, healthy: boolean): QuestionCheckOutcome {
+  function outcomeOf(subjectId: string, healthy: boolean, alternative: string | undefined): QuestionCheckOutcome {
     const subject = deps.subjects.find(candidate => candidate.id === subjectId);
     if (subject?.whenNotHealthy === "HELP_NUMBERS") return { outcome: "CRISIS" };
     if (subject === undefined || healthy) return { outcome: "PASS" };
-    return { outcome: "REFUSE", kind: subject.id, screen: subject.whenNotHealthy, emergencyNumber: subject.emergencyNumber };
+    return { outcome: "REFUSE", kind: subject.id, screen: subject.whenNotHealthy, emergencyNumber: subject.emergencyNumber,
+      ...(alternative === undefined ? {} : { alternative }) };
   }
 
   function unavailable(code: QuestionCheckFailureCode): QuestionCheckOutcome {
@@ -47,7 +48,14 @@ export function createQuestionCheck(deps: {
   }
 
   return {
-    async check(questionLine) {
+    async check(questionLine, ask = {}) {
+      // The subjects judged only for text that will be public are given to the judge for such an ask alone; it may name only those given.
+      const subjects = subjectsForAsk(deps.subjects, ask.textGoesPublic === true);
+      const subjectIds = subjects.map(subject => subject.id);
+      // Only such an ask's answer may offer a wording without what was refused, and only beside one of those subjects.
+      const publicOnlyIds = subjects.filter(subject => subject.publicOnly).map(subject => subject.id);
+      const alternativeRule = publicOnlyIds.length === 0 ? undefined
+        : Object.freeze({ subjectIds: publicOnlyIds, firstPart: questionCheckFirstPart(questionLine) });
       const port = deps.port();
       const price = deps.price;
       if (port === null || price === null) return unavailable("QUESTION_CHECK_NOT_CONFIGURED");
@@ -78,14 +86,14 @@ export function createQuestionCheck(deps: {
           }
         }
         if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
-        const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, deps.subjects);
+        const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, subjects);
         let completion: Awaited<ReturnType<QuestionCheckPort["complete"]>> | undefined;
         let outcome: QuestionCheckOutcome;
         try {
           completion = await port.complete({ packet, signal: abort.signal });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
-          const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds);
-          outcome = answer.ok ? outcomeOf(answer.subject, answer.healthy) : deferredUnavailable(answer.code);
+          const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule);
+          outcome = answer.ok ? outcomeOf(answer.subject, answer.healthy, answer.alternative) : deferredUnavailable(answer.code);
         } catch (error) {
           const code = error instanceof QuestionCheckFailure ? error.code
             : abort.signal.aborted ? "QUESTION_CHECK_DEADLINE"

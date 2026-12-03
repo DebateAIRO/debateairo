@@ -370,7 +370,8 @@ function refusalOf(body: Readonly<Record<string, unknown>>): ContractHttpError {
   const detail = code !== null && message !== null ? `${code}: ${message}` : code ?? message ?? "Contract request failed with 422";
   const parsed = QuestionNotStartedSchema.safeParse(body);
   return new ContractHttpError("UNPROCESSABLE", 422, detail, code, null, null, null, parsed.success
-    ? Object.freeze({ kind: parsed.data.kind, screen: parsed.data.screen, emergencyNumber: parsed.data.emergency_number }) : null);
+    ? Object.freeze({ kind: parsed.data.kind, screen: parsed.data.screen, emergencyNumber: parsed.data.emergency_number,
+      ...(parsed.data.alternative === undefined ? {} : { alternative: parsed.data.alternative }) }) : null);
 }
 
 /** How wide before the menu lands: the room's default (Free at most 3). */

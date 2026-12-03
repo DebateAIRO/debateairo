@@ -215,6 +215,40 @@ export function startStepRoomPart(plan: StartMockPlan, depth: number, now = Date
 
 const widestOf = (plan: StartMockPlan, now: number): number => Math.max(...startStepRoomPart(plan, 1, now).widths.options);
 
+/** The marker that plays the question check's refusal of details that could identify a person, in text that will be public. */
+export const PERSONAL_DETAILS_MARKER = /#personal/iu;
+/** The marker with the wording the judge offers instead, in brackets right after it: `#personal(Should I report my neighbour?)`. */
+const PERSONAL_DETAILS_ALTERNATIVE = /#personal\(([^)]*)\)/iu;
+/** The question check's refusal for it, as the API answers it (422 QUESTION_NOT_STARTED). */
+export const PERSONAL_DETAILS_REFUSAL = Object.freeze({ error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED", kind: "PERSONAL_DETAILS",
+  screen: "REFUSE", emergency_number: false });
+type PersonalDetailsRefusal = typeof PERSONAL_DETAILS_REFUSAL & Readonly<{ alternative?: string }>;
+
+/** The refusal for a text, with the wording in brackets after its marker when there is one (the API's `alternative`). */
+export function personalDetailsRefusalOf(text: string): PersonalDetailsRefusal {
+  const offered = PERSONAL_DETAILS_ALTERNATIVE.exec(text)?.[1]?.trim() ?? "";
+  return offered === "" ? PERSONAL_DETAILS_REFUSAL : Object.freeze({ ...PERSONAL_DETAILS_REFUSAL, alternative: offered });
+}
+
+/**
+ * The question check at Start for an ask whose typed text will be public, as the API judges it: a new question on the Free plan sent
+ * with the Free notice, or a dig on a public debate on any plan, refused when its line or its picks say `#personal`. Null: it goes on.
+ * The wording offered instead is passed on where the API passes it: for a new question, from the question; for a dig, from its one own
+ * view.
+ */
+export function startAskPersonalRefusal(input: Readonly<{ ask: AskRequest; newQuestion: boolean; plan: StartMockPlan; publicDig: boolean }>):
+  PersonalDetailsRefusal | null {
+  const { ask } = input;
+  const goesPublic = input.newQuestion ? input.plan === "FREE" && ask.free_public_notice === true : input.publicDig;
+  if (!goesPublic) return null;
+  const picks = (ask.public_parent ?? ask.parent)?.picks ?? [];
+  const typed = [ask.question_line, ...picks.map((pick) => pick.text), ...(ask.start_paths?.paths ?? []).flatMap((path) => [path.title, path.question])];
+  if (!typed.some((text) => PERSONAL_DETAILS_MARKER.test(text))) return null;
+  const views = picks.filter((pick) => pick.kind === "OWN_VIEW");
+  const offeredFrom = input.newQuestion ? ask.question_line : views.length === 1 ? views[0]!.text : null;
+  return offeredFrom === null ? PERSONAL_DETAILS_REFUSAL : personalDetailsRefusalOf(offeredFrom);
+}
+
 /**
  * POST /v1/asks, as the API refuses before anything starts. The Free notice lock (ask-f2, owner answer Q14): the mock's start step
  * is on for every plan, so a Free new question without `free_public_notice` is held, 403. The paths chosen before Start: the
@@ -662,6 +696,12 @@ async function lists(req: IncomingMessage, res: ServerResponse, path: string, pl
   const asked = parsed.data;
   const now = Date.now();
   const words = asked.question_language_choice?.original_question_line ?? asked.question_line;
+  // The question check at Next, for a Free person's line (it goes public): `#personal` plays its refusal of details that could identify
+  // a person, with the wording in brackets after it as the one offered instead.
+  if (plan === "FREE" && PERSONAL_DETAILS_MARKER.test(words)) {
+    return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "refused", data: { status: 422, body: { ...personalDetailsRefusalOf(words) } } } },
+      { atMs: CHECK_MS, event: { event: "end", data: { reason: "REFUSED" } } }], now, StartListsEventSchema);
+  }
   // #siteupdated named in the question: the room scene starts, its 30 s from this post (a room read may not follow until later).
   if (/#siteupdated/iu.test(words) && roomScene !== "SITEUPDATED") setStartRoomScene("SITEUPDATED", now);
   if (/#mix/iu.test(asked.question_line) && asked.question_language_choice === undefined) {

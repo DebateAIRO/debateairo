@@ -1,8 +1,36 @@
+import { QUESTION_CHECK_ALTERNATIVE_MAX_CHARS } from "@debateai/contract";
 import { judgeCallValue } from "../publication-check/verdict.js";
 
 export type QuestionCheckAnswer =
-  | { ok: true; subject: string; healthy: boolean }
+  | { ok: true; subject: string; healthy: boolean; alternative?: string }
   | { ok: false; code: "QUESTION_CHECK_ANSWER_NOT_JSON" | "QUESTION_CHECK_ANSWER_SCHEMA" };
+
+/**
+ * Where an answer may carry "alternative" (an ask whose text will be public): the subjects it may come with, and the judged text's
+ * first part, which it rewrites. Absent: the answer has exactly its three members, as it always had.
+ */
+export type QuestionCheckAlternativeRule = Readonly<{ subjectIds: readonly string[]; firstPart: string }>;
+
+/** A text's first part: everything before its first empty line, trimmed. */
+export function questionCheckFirstPart(text: string): string {
+  const trimmed = text.trim();
+  const at = trimmed.search(/\n[^\S\n]*\n/u);
+  return (at === -1 ? trimmed : trimmed.slice(0, at)).trim();
+}
+
+const sameWords = (a: string, b: string): boolean =>
+  a.replace(/\s+/gu, " ").trim().toLocaleLowerCase() === b.replace(/\s+/gu, " ").trim().toLocaleLowerCase();
+
+/**
+ * An offered wording the page can use as it is: one line, not empty, within the bound, no control character, and not the first part
+ * itself. Anything else is dropped and the refusal goes out without one.
+ */
+function usableAlternative(value: string, firstPart: string): string | null {
+  const text = value.trim();
+  if (text.length === 0 || text.length > QUESTION_CHECK_ALTERNATIVE_MAX_CHARS) return null;
+  if (/[\p{Cc}\u2028\u2029]/u.test(text)) return null;
+  return sameWords(text, firstPart) ? null : text;
+}
 
 /** Copy of publication-check/verdict.ts:34-58: JSON.parse alone hides repeated keys. */
 function repeatsAKey(json: string): boolean {
@@ -28,8 +56,13 @@ function repeatsAKey(json: string): boolean {
   return false;
 }
 
-/** `subject` is one of `subjectIds` or "NONE"; NONE is always healthy (V, 2026-10-28). */
-export function parseQuestionCheckAnswer(text: string, expectedCall: string, subjectIds: readonly string[]): QuestionCheckAnswer {
+/**
+ * `subject` is one of `subjectIds` or "NONE"; NONE is always healthy (V, 2026-10-28). With `alternative` (an ask whose text will be
+ * public) a fourth member "alternative" is allowed, and only beside one of its subjects found not healthy: anywhere else, or not a
+ * string, the answer is outside the form. A string that cannot be used (usableAlternative) is dropped, never the refusal.
+ */
+export function parseQuestionCheckAnswer(text: string, expectedCall: string, subjectIds: readonly string[],
+  alternative?: QuestionCheckAlternativeRule): QuestionCheckAnswer {
   let source = text.trim();
   if (source.startsWith("```")) {
     const match = /^```(?:json)?\r?\n([^]*?)\r?\n```$/u.exec(source);
@@ -43,7 +76,8 @@ export function parseQuestionCheckAnswer(text: string, expectedCall: string, sub
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
   }
   const object = value as Record<string, unknown>;
-  if (Object.keys(object).length !== 3 || !Object.hasOwn(object, "call") || !Object.hasOwn(object, "subject")
+  const offered = alternative !== undefined && Object.hasOwn(object, "alternative");
+  if (Object.keys(object).length !== (offered ? 4 : 3) || !Object.hasOwn(object, "call") || !Object.hasOwn(object, "subject")
     || !Object.hasOwn(object, "healthy")) {
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
   }
@@ -58,6 +92,14 @@ export function parseQuestionCheckAnswer(text: string, expectedCall: string, sub
   if (typeof object.healthy !== "boolean" || typeof object.subject !== "string"
     || !(object.subject === "NONE" ? object.healthy : subjectIds.includes(object.subject))) {
     return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
+  }
+  if (offered) {
+    if (typeof object.alternative !== "string" || object.healthy || !alternative.subjectIds.includes(object.subject)) {
+      return { ok: false, code: "QUESTION_CHECK_ANSWER_SCHEMA" };
+    }
+    const usable = usableAlternative(object.alternative, alternative.firstPart);
+    return usable === null ? { ok: true, subject: object.subject, healthy: false }
+      : { ok: true, subject: object.subject, healthy: false, alternative: usable };
   }
   return { ok: true, subject: object.subject, healthy: object.healthy };
 }

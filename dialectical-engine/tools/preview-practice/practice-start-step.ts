@@ -188,7 +188,8 @@ export async function drivePracticeStartStep(input: Readonly<{ step: StartStepPo
   const mergeOf = (checkRef: string, signed: readonly SignedStartList[], prior?: SignedStartMenu): Promise<StartMergeResponse> =>
     step.merge({ ...context, question_line: questionLine, check_ref: checkRef, reading_level: readingLevel, lists: [...signed],
       ...(prior === undefined ? {} : { prior_menu: prior }) }, RUNS_ON);
-  await step.lists({ ...context, country: null, question_line: questionLine, reading_level: readingLevel,
+  // The practice tool publishes nothing: its question is judged as private text.
+  await step.lists({ ...context, country: null, textGoesPublic: false, question_line: questionLine, reading_level: readingLevel,
     ...(input.siteLanguage === undefined ? {} : { site_language: input.siteLanguage }) }, (event) => {
     if (event.event === "check") seen.check = event.data.check_ref;
     else if (event.event === "list") lists.push(event.data.list);
