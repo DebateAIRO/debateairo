@@ -130,10 +130,14 @@ describe("publication check record table", () => {
     ["the personal-data ground beside rule 1", { outcome: "BLOCK", rules: [1, 3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, "ground"],
     ["UNSURE on the personal-data ground naming no rule", { outcome: "UNSURE", part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, "ground"],
     ["duplicate rule 3", { outcome: "BLOCK", rules: [3, 3], part_kinds: ["QUESTION"], ground: "TERMS" }, "distinct"],
-    // The detector's refusal names no judge and counts no call; nothing else may.
+    // Every refusal names its judge and counts at least one call, on every ground: nothing refuses without the judge.
     ["a Terms BLOCK naming no judge", { outcome: "BLOCK", rules: [1], part_kinds: ["QUESTION"], ground: "TERMS", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
-    ["a personal-data BLOCK naming no judge after a call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
-    ["a personal-data BLOCK naming a judge with no call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_call_count: 0 }, "count_outcome"],
+    ["a personal-data BLOCK naming no judge", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
+    ["a personal-data BLOCK naming no model", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_model_id: null, judge_call_count: 1 }, "model"],
+    ["a personal-data BLOCK with no call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_call_count: 0 }, "count_outcome"],
+    ["a personal-data BLOCK with no judge and no call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }, "count_outcome"],
+    ["a personal-data UNSURE with no judge and no call", { outcome: "UNSURE", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }, "count_outcome"],
+    ["a Terms-and-illegal BLOCK with no judge and no call", { outcome: "BLOCK", rules: [1], part_kinds: ["QUESTION"], ground: "TERMS_AND_POSSIBLY_ILLEGAL", judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }, "count_outcome"],
     ["ALLOW with rules", { rules: [1] }, "rules"],
     ["unknown part", { outcome: "BLOCK", part_kinds: ["arbitrary text"], ground: "TERMS" }, "parts"],
     ["BLOCK without parts", { outcome: "BLOCK", ground: "TERMS" }, "parts"],
@@ -213,12 +217,12 @@ describe("publication check record repository", () => {
       judge_model_id: "model-unsure", judge_call_count: 3 },
     { outcome: "UNAVAILABLE", failure_cause: "JUDGE_NOT_CONFIGURED", rules: [], part_kinds: [],
       ground: null, judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 },
-    // The judge's BLOCK under the personal-details rule alone (code 3), the detector's, which names no judge and counts no call, and an
-    // UNSURE about personal details alone.
+    // The judge's BLOCK under the personal-details rule alone (code 3), and an UNSURE about personal details alone; a doubt that named
+    // no rule beside it keeps the Terms ground.
     { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA",
       judge_provider_ref: "fixture:provider-personal", judge_model_id: "model-personal", judge_call_count: 2 },
-    { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA",
-      judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 },
+    { outcome: "UNSURE", failure_cause: null, rules: [3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
+      judge_provider_ref: "fixture:provider-doubts", judge_model_id: "model-doubts", judge_call_count: 2 },
     { outcome: "UNSURE", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA",
       judge_provider_ref: "fixture:provider-doubt", judge_model_id: "model-doubt", judge_call_count: 1 },
     { outcome: "UNSURE", failure_cause: null, rules: [1], part_kinds: ["ARGUMENTS"], ground: "TERMS",

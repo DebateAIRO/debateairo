@@ -5,18 +5,17 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0205, the publication check's record holds a refusal for personal details (expand; migrations/lineage/README.md "The publication
- * check's record holds a refusal for personal details (0205)"): six CHECKs of 0081's serve.publication_check_record (four of 0081,
- * two of 0082), each dropped and added again wider under its own name, NOT VALID, so the record takes the personal-details rule (code 3), the ground
- * PERSONAL_DATA (on a BLOCK or an UNSURE) and the detector's refusal, which names no judge and counts no call. No table, column, function or grant is added.
- * It keeps 0130's verifier and amends no earlier step.
+ * check's record holds a refusal for personal details (0205)"): three CHECKs of 0081's serve.publication_check_record (two of 0081,
+ * one of 0082), each dropped and added again wider under its own name, NOT VALID, so the record takes the personal-details rule
+ * (code 3), an UNSURE that names its rules, and the ground PERSONAL_DATA on a BLOCK or an UNSURE under that rule alone. No table,
+ * column, function or grant is added. It keeps 0130's verifier and amends no earlier step.
  */
 const NAME = "0205_publication_check_personal_data.sql";
 const VERSION = "publication-check-personal-data-forward0205-v1";
 const MANIFEST_PATH = "lineage/publication-check-personal-data-forward0205.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0204_own_list_totals.sql";
-const CONSTRAINTS: readonly string[] = ["publication_check_record_count_outcome_check", "publication_check_record_distinct_check", "publication_check_record_ground_check",
-  "publication_check_record_model_check", "publication_check_record_provider_check", "publication_check_record_rules_check"];
+const CONSTRAINTS: readonly string[] = ["publication_check_record_distinct_check", "publication_check_record_ground_check", "publication_check_record_rules_check"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0205_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -25,7 +24,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The six CHECKs: their definitions and whether each is validated. */
+/** The three CHECKs: their definitions and whether each is validated. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const constraints = (await client.query(`
     SELECT c.conname AS name, c.contype AS kind, c.convalidated AS validated, pg_get_constraintdef(c.oid) AS definition

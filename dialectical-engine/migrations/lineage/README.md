@@ -2462,13 +2462,12 @@ manifest (the one-liner of 0184's section, with this step's manifest). When anot
 
 ## The publication check's record holds a refusal for personal details (0205)
 
-The ninety-fifth chain step, after what the person's own lists need (0204). The publication check now judges by
-rules 1 and 2 of the content rule and by its own personal-details rule: personal details of a private person never go public.
-The judge names that rule by the token `PERSONAL`; the record names it by the code 3. A BLOCK or an UNSURE whose every refused
-or doubted part was under that rule alone has the ground `PERSONAL_DATA`, and an UNSURE now names the rules it doubts. Before any AI call a detector reads what
-the person typed (the question, their own paths and viewpoints); a personal identifier there refuses at once under that rule,
-with no judge asked, so its row names no judge and counts no call. 0081's `serve.publication_check_record` and 0082's CHECKs
-refused such rows, so this step widens six CHECKs of that table and nothing else.
+The ninety-fifth chain step, after what the person's own lists need (0204). The publication check's AI now judges by rules 1 and
+2 of the content rule and by the check's own personal-details rule: personal details of a private person never go public. The
+judge names that rule by the token `PERSONAL`; the record names it by the code 3. An UNSURE now names the rules it doubts, and a
+BLOCK or an UNSURE whose every refused or doubted part was under that rule alone has the ground `PERSONAL_DATA`. 0081's
+`serve.publication_check_record` and 0082's CHECKs refused such rows, so this step widens three CHECKs of that table and nothing
+else.
 
 - `0205_publication_check_personal_data.sql`, `publication-check-personal-data-forward0205.json`,
   `packages/db/src/migration-forward0205.ts` (`loadForward0205`, appended last to `STEPS`, `MIGRATION_FORWARD0205_` refusals).
@@ -2477,32 +2476,31 @@ refused such rows, so this step widens six CHECKs of that table and nothing else
   - `publication_check_record_rules_check`: rules within {1,2,3}, on a BLOCK or an UNSURE;
   - `publication_check_record_ground_check`: `PERSONAL_DATA` beside `TERMS` and `TERMS_AND_POSSIBLY_ILLEGAL`, only on a BLOCK
     or an UNSURE whose rules are {3} (a doubt that named no rule beside the personal-details rule keeps a Terms ground);
-  - `publication_check_record_provider_check` and `publication_check_record_model_check`: no judge named when none is
-    configured (as before) or for the detector's refusal (a `PERSONAL_DATA` BLOCK with no call);
-  - `publication_check_record_count_outcome_check`: no call for UNAVAILABLE (as before) or for the detector's refusal, which
-    names no judge;
   - `publication_check_record_distinct_check`: rule 3 at most once, as 1 and 2.
+- 0081's and 0082's CHECKs on the judge's names and on the count of calls are not touched: every row still names its judge and
+  counts at least one call unless the check was unavailable.
 - A report's check is recorded apart, in 0149's `identity.public_report_check`, which holds no CHECK on rules or ground; it
   takes rule 3 and the new ground unchanged.
 - The release before writes only rows every widened CHECK takes, and reads the table in one place: 0189's
-  `identity.read_free_debate_refused_by_check`, which counts any BLOCK or UNSURE row, so a Free debate the detector or the judge
-  kept private under the personal-details rule reads as kept private there too (`tests/integration/public-tree-flow.test.ts`). The runbook's AICHECK groups
-  by outcome and cause only.
-- The table's behaviour: `tests/integration/hs-s02-check-record-database.test.ts` (what it now takes and what it still
-  refuses, each by its own CHECK), and the paths that write it: `tests/integration/hs-s02-publish-database.test.ts`,
-  `tests/integration/public-tree-flow.test.ts`.
+  `identity.read_free_debate_refused_by_check`, which counts any BLOCK or UNSURE row, so a Free debate the judge kept private
+  under the personal-details rule reads as kept private there too (`tests/integration/public-tree-flow.test.ts`). The runbook's
+  AICHECK groups by outcome and cause only.
+- The table's behaviour: `tests/integration/hs-s02-check-record-database.test.ts` (what it now takes, what each widened CHECK
+  still refuses, and the record of every pair of answers the check can be given), and the paths that write it:
+  `tests/integration/hs-s02-publish-database.test.ts`, `tests/integration/public-tree-flow.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: six CHECKs replaced wider under their own names, NOT VALID,
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three CHECKs replaced wider under their own names, NOT VALID,
 each pair under a `-- n1: reviewed <reason>` line; no table, column, function or grant; no billing relation or function, so
 its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It
 amends no earlier step (0081 and 0082 are in the base recipe, which checks file digests, not these CHECKs) and has no
-`replayVerifierSql`: its check is its postcondition digest (the six CHECKs' definitions and that each is not validated), which
+`replayVerifierSql`: its check is its postcondition digest (the three CHECKs' definitions and that each is not validated), which
 every later `migrate()` compares.
 
-The database step goes first: without it, the API's record of a refusal under the personal-details rule fails, the check answers "unavailable"
-and nothing is published. The release before never writes such a row, so the step can stay applied if the site goes back.
+The database step goes first: without it, the API's record of a refusal under the personal-details rule fails, the check answers
+"unavailable" and nothing is published. The release before never writes such a row, so the step can stay applied if the site
+goes back.
 
-Its `previous` is 0204, so its `previous.manifestSha256` is the SHA-256 of `own-list-totals-forward0204.json`. Until the step is applied
-anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of 0184's
-section, with this step's manifest). When another branch takes 0205 first on `origin/dev`, renumber this step as 0193's
+Its `previous` is 0204, so its `previous.manifestSha256` is the SHA-256 of `own-list-totals-forward0204.json`. Until the step is
+applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the one-liner of
+0184's section, with this step's manifest). When another branch takes 0205 first on `origin/dev`, renumber this step as 0193's
 section says and set `previous` to the step then before it.

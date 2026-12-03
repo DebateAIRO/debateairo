@@ -1869,10 +1869,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth");
   });
 
-  it("chains the publication check's record holding a refusal for personal details 0205 after 0204 as an expand step that widens six CHECKs by name, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the publication check's record holding a refusal for personal details 0205 after 0204 as an expand step that widens three CHECKs by name, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: six CHECKs of 0081's record, each dropped and added again wider under its own name, NOT VALID.
+    // The chain head: three CHECKs of 0081's record, each dropped and added again wider under its own name, NOT VALID; the CHECKs on
+    // the judge's names and the count of calls are not touched.
     expect(names.slice(-2)).toEqual(["0204_own_list_totals.sql", "0205_publication_check_personal_data.sql"]);
     const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/publication-check-personal-data-forward0205.json")).toString("utf8"))).toEqual({
@@ -1891,16 +1892,16 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only the six pairs: each DROP CONSTRAINT IF EXISTS followed by the ADD of the same name on the same table, NOT VALID, each under one
+    // Only the three pairs: each DROP CONSTRAINT IF EXISTS followed by the ADD of the same name on the same table, NOT VALID, each under one
     // reviewed line; nothing else, nothing of billing, no grant.
-    const CONSTRAINTS = ["rules", "ground", "provider", "model", "count_outcome", "distinct"].map((name) => `publication_check_record_${name}_check`);
+    const CONSTRAINTS = ["rules", "ground", "distinct"].map((name) => `publication_check_record_${name}_check`);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
     expect(statements.match(/^(?:CREATE|ALTER|REVOKE|GRANT|DROP|INSERT|UPDATE|DELETE|DO)\b.*$/gmu)).toEqual(CONSTRAINTS.flatMap((name) => [
       `ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS ${name};`,
       `ALTER TABLE serve.publication_check_record ADD CONSTRAINT ${name} CHECK (`
     ]));
     expect(statements.match(/\) NOT VALID;$/gmu)).toHaveLength(CONSTRAINTS.length);
-    expect(statements).not.toMatch(/\bbilling\.|\bGRANT\b|\bVALIDATE\b/u);
+    expect(statements).not.toMatch(/\bbilling\.|\bGRANT\b|\bVALIDATE\b|provider_check|model_check|count_outcome_check/u);
     const lines = step.sql.split("\n");
     const reviewed = lines.flatMap((line, index) => line.startsWith("-- n1: reviewed ") ? [lines[index + 1]] : []);
     expect(reviewed).toEqual(CONSTRAINTS.map((name) => `ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS ${name};`));
