@@ -126,6 +126,19 @@ describe("sealed staff policy v2", () => {
     await expect(read(query("productRolePolicy", row.value, { actual_row_count: "4" }), 9, 2)).rejects.toMatchObject({ code: "PRODUCT_ROLE_POLICY_REGISTER_COUNT_MISMATCH" });
   });
 
+  it("reads the role row at start-up in the variant the process's settings name", async () => {
+    const query = (value: unknown) => ({ query: async () => ({ rows: [{ row_key: "productRolePolicy", value_json: value, source_ref: "test:sealed",
+      sealed: true, declared_row_count: 3, actual_row_count: "3" }] }) });
+    const read = exported<(pool: unknown, version: number, teamFunding: boolean) => Promise<unknown>>(register, "readProductRolePolicyAsConfigured");
+    const first = exported<{ value: unknown }>(register, "PRODUCT_ROLE_POLICY_REGISTER_ROW");
+    const funded = exported<{ valueAst: unknown }>(register, "PRODUCT_ROLE_POLICY_FUNDED_V2_REGISTER_ROW");
+    const fundedValue = JSON.parse(exported<(ast: unknown) => string>(register, "canonicalRegisterJson")(funded.valueAst)) as unknown;
+    await expect(read(query(first.value), 9, false)).resolves.toMatchObject({ policyVersion: 1 });
+    await expect(read(query(fundedValue), 9, true)).resolves.toMatchObject({ policyVersion: 2, fundingPolicyVersion: 1 });
+    await expect(read(query(fundedValue), 9, false)).rejects.toMatchObject({ code: "PRODUCT_ROLE_POLICY_INVALID" });
+    await expect(read(query(first.value), 9, true)).rejects.toMatchObject({ code: "PRODUCT_ROLE_POLICY_INVALID" });
+  });
+
   it("requires explicit matching origin/RP and independent alert configuration for v2", () => {
     expect(parseRuntime({})).toEqual({ policyVersion: 1 });
     expect(parseRuntime(configured)).toEqual({ policyVersion: 2, origin: "https://admin.example.test",

@@ -125,21 +125,60 @@ export function validateAnswerSeatsChoice(value) {
  */
 export const HOSTED_CEILING_BOUNDS=Object.freeze({perRunMaxMicros:50_000_000,dailyMaxMicros:200_000_000});
 /**
+ * The source_ref of the allowance row kit v3 seals from the owner's team funding limits (packages/register
+ * staff-access-policy.ts PREVIEW_TEAM_FUNDING_SOURCE_REF; a unit test pins the two equal). The API file's
+ * INTERNAL_ALLOWANCE_POLICY_SOURCE_REF line must carry it, since the API compares the policies source_ref included.
+ */
+export const TEAM_FUNDING_SOURCE_REF='deploy/preview-auth-dev/v1/publish-register-v3.ts#hostedBilling.teamFunding';
+/** The register's longest grant (internal-allowance-policy.ts maximum_lifetime_ms: 31 days; a unit test pins the two equal). */
+export const TEAM_FUNDING_MAX_LIFETIME_MS=2_678_400_000;
+/**
+ * The owner's team funding limits (publish-register-v3.ts PreviewTeamFundingChoice): exactly `maximumGrantMicros`,
+ * `maximumDayMicros` and `maximumWeekMicros` (positive whole micro-dollars, day at most the week, week at most the grant)
+ * and `maximumLifetimeMs` (positive, at most 31 days), the register's own rules (the kit runs the register's parser on
+ * them again). Returns them in one fixed key order.
+ */
+export function validateTeamFundingChoice(value) {
+ const count=(number,max)=>Number.isSafeInteger(number)&&number>=1&&number<=max;
+ exactKeys(value,['maximumGrantMicros','maximumDayMicros','maximumWeekMicros','maximumLifetimeMs'],'PREVIEW_NATIVE_PLAN_REFUSED');
+ if(![value.maximumGrantMicros,value.maximumDayMicros,value.maximumWeekMicros].every(micros=>count(micros,Number.MAX_SAFE_INTEGER))
+  ||!count(value.maximumLifetimeMs,TEAM_FUNDING_MAX_LIFETIME_MS)||value.maximumDayMicros>value.maximumWeekMicros||value.maximumWeekMicros>value.maximumGrantMicros)refuse('PREVIEW_NATIVE_PLAN_REFUSED');
+ return {maximumGrantMicros:value.maximumGrantMicros,maximumDayMicros:value.maximumDayMicros,maximumWeekMicros:value.maximumWeekMicros,maximumLifetimeMs:value.maximumLifetimeMs};
+}
+/**
+ * The eight lines of the API file that switch team funding on with these limits (packages/register runtime-environment.ts
+ * parseStaffAccessEnvironment reads them), in a fixed order. The policy they make equals the one kit v3 seals for the same
+ * limits, source_ref included, which a new grant needs. Each value is a whole number or a fixed text, so no line needs quoting.
+ */
+export function teamFundingEnvironmentLines(teamFunding) {
+ const limits=validateTeamFundingChoice(teamFunding);
+ return ['INTERNAL_ALLOWANCE_POLICY_VERSION=1','INTERNAL_ALLOWANCE_CURRENCY=USD',
+  `INTERNAL_ALLOWANCE_MAXIMUM_GRANT_MICROS=${limits.maximumGrantMicros}`,`INTERNAL_ALLOWANCE_MAXIMUM_DAY_MICROS=${limits.maximumDayMicros}`,
+  `INTERNAL_ALLOWANCE_MAXIMUM_WEEK_MICROS=${limits.maximumWeekMicros}`,`INTERNAL_ALLOWANCE_MAXIMUM_LIFETIME_MS=${limits.maximumLifetimeMs}`,
+  'INTERNAL_ALLOWANCE_FINISH_ALLOWANCE_BP=10000',`INTERNAL_ALLOWANCE_POLICY_SOURCE_REF=${TEAM_FUNDING_SOURCE_REF}`];
+}
+/**
  * The owner's hosted-preview inputs (publish-register-v3.ts PreviewHostedBillingChoice, owner rulings 2026-10-13):
  * exactly `billing` ('on' or 'off'), `perRunCeilingMicros` and `dailyCeilingMicros` (whole micro-dollars, per run at
  * most the day), `askRoomReads` ({limit, windowMs, capacity}: the room read's budget, the register's own bounds), and
- * `billingPlans` and `abuseLimits` (R22 decision 18: the real rows, parsed by the kit, whose only home is this plan).
+ * `billingPlans` and `abuseLimits` (R22 decision 18: the real rows, parsed by the kit, whose only home is this plan),
+ * and optionally `teamFunding` (validateTeamFundingChoice; billing on only): team funding on with those limits.
  * A plan that carries it composes with kit v3 (hosted rows); without it, with kit v2 (local rows, billing off). The
  * kit checks it again before it builds a row. Returns the choice in one fixed key order.
  */
 export function validateHostedBillingChoice(value) {
  const count=(number,max)=>Number.isSafeInteger(number)&&number>=1&&number<=max;
- exactKeys(value,['billing','perRunCeilingMicros','dailyCeilingMicros','askRoomReads','billingPlans','abuseLimits'],'PREVIEW_NATIVE_PLAN_REFUSED');
+ const funded=value!==null&&typeof value==='object'&&Object.hasOwn(value,'teamFunding');
+ exactKeys(value,['billing','perRunCeilingMicros','dailyCeilingMicros','askRoomReads','billingPlans','abuseLimits',...(funded?['teamFunding']:[])],'PREVIEW_NATIVE_PLAN_REFUSED');
  exactKeys(value.askRoomReads,['limit','windowMs','capacity'],'PREVIEW_NATIVE_PLAN_REFUSED');
  const reads=value.askRoomReads;
  if(!['on','off'].includes(value.billing)||!count(value.perRunCeilingMicros,HOSTED_CEILING_BOUNDS.perRunMaxMicros)||!count(value.dailyCeilingMicros,HOSTED_CEILING_BOUNDS.dailyMaxMicros)
   ||value.perRunCeilingMicros>value.dailyCeilingMicros||!count(reads.limit,1_000_000)||!count(reads.windowMs,86_400_000)||!count(reads.capacity,1_048_576))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
- return {billing:value.billing,perRunCeilingMicros:value.perRunCeilingMicros,dailyCeilingMicros:value.dailyCeilingMicros,askRoomReads:{limit:reads.limit,windowMs:reads.windowMs,capacity:reads.capacity},billingPlans:value.billingPlans,abuseLimits:value.abuseLimits};
+ // The API builds the team's funding only with billing on.
+ const teamFunding=funded?validateTeamFundingChoice(value.teamFunding):undefined;
+ if(funded&&value.billing!=='on')refuse('PREVIEW_NATIVE_PLAN_REFUSED');
+ return {billing:value.billing,perRunCeilingMicros:value.perRunCeilingMicros,dailyCeilingMicros:value.dailyCeilingMicros,askRoomReads:{limit:reads.limit,windowMs:reads.windowMs,capacity:reads.capacity},billingPlans:value.billingPlans,abuseLimits:value.abuseLimits,
+  ...(funded?{teamFunding}:{})};
 }
 /** The reviewed native-plan schema check; the release tool runs it before writing a plan. */
 export function validateNativePlan(plan) {

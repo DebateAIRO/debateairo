@@ -163,6 +163,15 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       summary: "A dig looked at cities that painted lanes on busy roads. Cycling grew only where the paint led into a protected network.",
       fate: "FELL", what_changed: ["The dig found that paint alone brought few new riders, so the path still did not hold."],
       update_ref: "f4100000-0000-4000-8000-000000000004", own_rewrite: true, on_ref: null,
+      // The dig's own path, under the path it rewrote: its first point checked against a page it cites (marked, with its source), its
+      // second only reasoned (plain text).
+      dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000d1", line: "Paint that led into no protected route brought few new riders: held up.", fate: "HELD_UP",
+        points: ["In the cities studied, painted lanes on busy roads added only a handful of riders a day [S1-1].",
+          "Riders feel unsafe on a painted line beside fast traffic, so paint alone cannot draw the cautious ones."],
+        sources: [{ extract_id: "S1-1", quote: "Painted lanes on arterial roads added fewer than ten cyclists a day in most of the cities counted.",
+          title: "A made-up count of riders on painted lanes", site: "streets.example.org", link: "https://streets.example.org/painted-lanes", read_depth: "WHOLE",
+          explanation: { text: "A made-up count of cyclists before and after lanes were painted.", language: "en" }, published_on: "2025-05-14", cited_by: [1] }],
+        checked: [{ place: 1, extract_id: "S1-1" }] }],
       // What the dig gave back: it settled the path's fate (it fell), resting on checked pages.
       result: "SETTLED",
       basis: "SOURCES",
@@ -195,6 +204,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         fate: "HELD_UP", what_changed: ["A new path: the careful studies of young children the answer said could change it."],
         update_ref: PUBLIC_ADDED_PATH_UPDATE_REF, own_rewrite: true, on_ref: null,
         // Two paths of the dig's own, under the added path on the map: one whose points cite two checked pages (S1-1, S1-2), one with none.
+        // The first point is checked against its page (marked); the second cites a page only previewed, which no second AI agreed with.
         dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000c1", line: "Studies of young children are few and small: partly held.", fate: "PARTLY_HELD",
           points: ["Most studies of homework look at pupils over twelve [S1-1].", "The few careful studies of children under ten found no clear gain [S1-2]."],
           sources: [
@@ -204,7 +214,8 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
             { extract_id: "S1-2", quote: "In the first school years, children with homework did no better on reading tests.", title: null,
               site: "schools.example.org", link: "https://schools.example.org/early-years", read_depth: "PREVIEW_ONLY", explanation: null, published_on: null,
               cited_by: [2], fewer_readers: true }
-          ] },
+          ],
+          checked: [{ place: 1, extract_id: "S1-1" }] },
         { position_ref: "f4100000-0000-4000-8000-0000000000c2", line: "Reading for fun at home helps young children more than set tasks: still argued.", fate: "SET_ASIDE",
           points: ["Reading for fun builds the habit that later homework relies on."] }],
         added_path: true,

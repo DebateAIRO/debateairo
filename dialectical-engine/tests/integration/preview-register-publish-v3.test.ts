@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { migrate } from '@debateai/db';
+import { migrate, PostgresInternalAllowanceRepository } from '@debateai/db';
 import {
-  loadBootstrapRegister, createPostgresRegisterPublicationPort, canonicalRegisterJson, parseRegisterVersionText,
-  readBillingPolicy, readCostEnvelopePolicy, readAdmissionPolicy, readStoryPolicyFromRegister, readCostEstimateStartPolicy, costEnvelopeBand
+  loadBootstrapRegister, createPostgresRegisterPublicationPort, canonicalRegisterJson, parseCanonicalRegisterJson, parseRegisterVersionText,
+  readBillingPolicy, readCostEnvelopePolicy, readAdmissionPolicy, readStoryPolicyFromRegister, readCostEstimateStartPolicy, costEnvelopeBand,
+  readProductRolePolicyAsConfigured, readStaffAccessPolicy
 } from '@debateai/register';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
+import { parseStaffAccessEnvironment } from '../../packages/register/src/runtime-environment.js';
 import { PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } from '../../packages/providers/src/preview-models.js';
 import { verifyHostedRegisterBootReadiness } from '../../apps/runner/src/hosted-register-publish.js';
 import { buildPreviewSourceRowsV2 } from '../../deploy/preview-auth-dev/v1/publish-register-v2.js';
@@ -68,6 +70,62 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       await expect(publishPreviewRegisterV3(pool, { publicationId: randomUUID(), sourceRef: 'publish kit v3 fixture', snapshot: second, approval: approvalOf(second) })).rejects.toThrow('PREVIEW_REGISTER_BASE_NOT_CURRENT');
       expect(await readSealedSnapshot(pool, '4')).toEqual(v4);
       expect(await readSealedSnapshot(pool, '5')).toEqual(current);
+    } finally { await db.stop(); }
+  }, 180000);
+
+  it('team funding: the database\'s funding reader takes the kit\'s exact rows, as the same policy the API file\'s eight lines make', async () => {
+    const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+    const environment = await import('../../deploy/' + 'preview-auth-dev/v1/environment.mjs');
+    /** Made-up limits: a grant of at most 7, at most 2 a day and 5 a week (dollars), for at most 7 days. */
+    const FUNDING = { maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000, maximumLifetimeMs: 604_800_000 };
+    const STAFF = {
+      STAFF_ACCESS_POLICY_VERSION: '2', PUBLIC_APP_URL: 'https://admin.example.test', STAFF_WEBAUTHN_ORIGIN: 'https://admin.example.test', STAFF_WEBAUTHN_RP_ID: 'admin.example.test',
+      STAFF_INDEPENDENT_ALERT_CONFIG_PATH: '/private/fixture/alert.json', STAFF_ALERT_OPERATOR_MODULE_PATH: '/private/fixture/operator.mjs', STAFF_ALERT_OPERATOR_MODULE_SHA256: 'a'.repeat(64)
+    };
+    const canonical = (value: unknown) => parseCanonicalRegisterJson(Buffer.from(JSON.stringify(value)));
+    const db = await startTestDatabase();
+    try {
+      await migrate(db.pool);
+      const pool = db.pool;
+      const bootstrap = await loadBootstrapRegister();
+      const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
+      // The live shape before team funding (synthetic fixture setup only): kit v2's local rows and the two code-owned staff rows.
+      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation), ...owned] });
+      const v4 = await readSealedSnapshot(pool, '4');
+      const allowances = new PostgresInternalAllowanceRepository(pool);
+
+      // 1. Billing and team funding on, in one version the kit composes and publishes.
+      const on = composePreviewSnapshotV3({ sourceRows: await buildPreviewSourceRowsV3(bootstrap, observation, { ...ON, teamFunding: FUNDING }), baseRows: v4.rows, baseRegisterVersion: '4', baseSnapshotSha256: v4.snapshotSha256 });
+      expect(on.changedKeys).toEqual(expect.arrayContaining(['internalAllowancePolicy', 'productRolePolicy', 'staffAccessPolicy']));
+      expect(await publishPreviewRegisterV3(pool, { publicationId: randomUUID(), sourceRef: 'publish kit v3 fixture', snapshot: on, approval: approvalOf(on) })).toMatchObject({ registerVersion: '5' });
+      // Nothing is selected yet: funding stays off until the selection names the version.
+      expect(await allowances.readPolicy()).toBeNull();
+      // The selection, written as the funding fixture writes it (tests/support/internalFundingFixture.ts).
+      await pool.query('INSERT INTO staff.funding_policy_selection(singleton,register_version) VALUES(true,5) ON CONFLICT(singleton) DO UPDATE SET register_version=5');
+      const selected = await allowances.readPolicy();
+      expect(selected).toMatchObject({ registerVersion: 5, policy: { enabled: true, maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000, maximumLifetimeMs: 604_800_000 } });
+      expect(await allowances.readPolicyAt(5)).toEqual(selected);
+
+      // 2. The API file's eight lines, read by the API's own parser, make the very policy a new grant is checked against.
+      const file = environment.parseEnvironmentText(`${operator.teamFundingEnvironmentLines(FUNDING).join('\n')}\n`);
+      const settings = parseStaffAccessEnvironment({ ...STAFF, ...file });
+      if (settings.policyVersion !== 2 || settings.internalAllowancePolicy === undefined) throw new Error('team funding expected in the parsed settings');
+      expect(canonical(selected!.policy)).toBe(canonical(settings.internalAllowancePolicy));
+
+      // 3. The API's start-up reads of the role and staff rows, with team funding in its settings, take the version.
+      expect(await readProductRolePolicyAsConfigured(pool, 5, true)).toMatchObject({ policyVersion: 2, fundingPolicyVersion: 1 });
+      expect(await readStaffAccessPolicy(pool, 5, 1)).toMatchObject({ policyVersion: 2, fundingPolicyVersion: 1 });
+      // Without team funding in its settings the API refuses this version, as it should.
+      await expect(readProductRolePolicyAsConfigured(pool, 5, false)).rejects.toMatchObject({ code: 'PRODUCT_ROLE_POLICY_INVALID' });
+
+      // 4. A plan without teamFunding over it switches funding off: no funding publication at the new version.
+      const current = await readSealedSnapshot(pool, '5');
+      const off = composePreviewSnapshotV3({ sourceRows: await buildPreviewSourceRowsV3(bootstrap, observation, ON), baseRows: current.rows, baseRegisterVersion: '5', baseSnapshotSha256: current.snapshotSha256 });
+      expect(off.changedKeys).toEqual(['internalAllowancePolicy', 'productRolePolicy', 'staffAccessPolicy']);
+      expect(await publishPreviewRegisterV3(pool, { publicationId: randomUUID(), sourceRef: 'publish kit v3 fixture', snapshot: off, approval: approvalOf(off) })).toMatchObject({ registerVersion: '6' });
+      expect(await allowances.readPolicyAt(6)).toBeNull();
+      expect(await readProductRolePolicyAsConfigured(pool, 6, false)).toMatchObject({ policyVersion: 1 });
+      expect(await readStaffAccessPolicy(pool, 6)).not.toHaveProperty('fundingPolicyVersion');
     } finally { await db.stop(); }
   }, 180000);
 });

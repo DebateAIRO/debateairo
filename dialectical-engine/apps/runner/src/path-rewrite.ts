@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type DigResult, type DigResultBasis, type DigStillOpen, type MakerLineage, type PublicDigSource, type StoryFate
+  DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type DigResult, type DigResultBasis, type DigStillOpen, type MakerLineage, type PublicDigCheckedPoint, type PublicDigSource, type StoryFate
 } from "@debateai/contract";
 import { webExtractTextRef, type PathLineBaseKind, type PathLineEntry, type PathRewriteRecord, type PostgresDigModelRunnerRepository,
   type PostgresTreeUpdateRunnerRepository, type RewriteTurnRead, type WebSealed } from "@debateai/db";
@@ -192,9 +192,11 @@ export type PathRewriteContent = Readonly<{
   dig_suggestions?: readonly DigPathSuggestions[];
   /**
    * Decision 13: on a public dig's own rewrite, its paths' points, as the page will show them, and the sources they cite (public-dig-sources.ts;
-   * absent when they cite none, and on a row sealed before the list was kept).
+   * absent when they cite none, and on a row sealed before the list was kept), and the points checked against the page their locator
+   * names, each by its place and that page's code (absent when none, and on a row sealed before the marks were kept).
    */
-  public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][]; sources?: readonly PublicDigSource[] }>[];
+  public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][]; sources?: readonly PublicDigSource[];
+    checked?: readonly PublicDigCheckedPoint[] }>[];
   /**
    * What the dig gave back, on a dig's own rewrite written by the v4 writer: its result word (code's, `resultOfRewrite`), what it settled
    * (absent when nothing) and the narrower point it left open (absent when none). A row sealed before them, and a climb's row, has none;

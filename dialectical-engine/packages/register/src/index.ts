@@ -1556,6 +1556,7 @@ export {
   productRolePolicyFromRegisterRows,
   readProductRolePolicy,
   readVersionedProductRolePolicy,
+  readProductRolePolicyAsConfigured,
   versionedProductRolePolicyFromRegisterRows,
   type VersionedProductRolePolicy,
   type ProductRolePolicyV2,
@@ -1613,7 +1614,7 @@ export {
   INTERNAL_ALLOWANCE_POLICY_ROW_KEY, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW,
   staffAccessPolicyFromValue, internalAllowancePolicyFromValue,
   readStaffAccessPolicy, readInternalAllowancePolicy,
-  composeStaffPolicyRegisterPublicationRows
+  composeStaffPolicyRegisterPublicationRows, teamFundingRegisterPublicationRows, PREVIEW_TEAM_FUNDING_SOURCE_REF
 } from "./staff-access-policy.js";
 
 export { internalAllowancePolicyValue } from "./internal-allowance-policy.js";

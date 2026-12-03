@@ -41,10 +41,16 @@
 // Line-up and answer seats (side-by-side spec §13, addition D23; owner 2026-10-22): the plan's optional `lineUp` and
 // `answerSeats` pass through to v2's builder (its tenth and eleventh arguments, v3's eleventh and twelfth); the hosted story rows
 // v3 compares are built with the same seats; a carried previewLineUpPolicy row is re-parsed by the register's own reader.
+// Team funding: the owner's optional `hostedBilling.teamFunding` (billing on only) makes the source carry the register's
+// three funded rows (teamFundingRegisterPublicationRows: the funded product roles in place of the first ones, the staff
+// policy with ALLOWANCE_WRITE and the allowance policy under PREVIEW_TEAM_FUNDING_SOURCE_REF); the staff and allowance rows
+// then come from the source, not the base. Without it, a base with team funding gets the code's unfunded staff and
+// allowance rows back (funding off), and an unfunded base keeps its two rows as before. The composed rows are then read
+// as the API reads them at start-up (all three funded or none), and each of the three that changes shows in the delta.
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
-  parseCanonicalRegisterJson, computeRegisterSnapshotSha256, parseRegisterVersionText,
+  canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, parseRegisterVersionText,
   buildConfiguredProviderSetSealedRow, buildConfiguredProviderSetDeploymentRow,
   costEnvelopePolicyFromValue, costEnvelopeBand, COST_ENVELOPE_POLICY_ROW_KEY,
   admissionPolicyFromValue, assertAskRoomAdmissionSealed, assertHostedSupportAdmissionSealed, ADMISSION_POLICY_ROW_KEY,
@@ -59,8 +65,10 @@ import {
   LENGTH_GUIDANCE_POLICY_ROW_KEY, parseLengthGuidancePolicy,
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, parseEngineVersionPolicy,
   type EngineVersionPolicy, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue,
+  PRODUCT_ROLE_POLICY_ROW_KEY, PRODUCT_ROLE_POLICY_REGISTER_ROW, productRolePolicyFromRegisterRows, versionedProductRolePolicyFromRegisterRows,
   type BootstrapRegister, type CallConcurrencyPolicy, type DebateShapePolicy, type LengthGuidancePolicy, type QuestionLanguagePolicy, type RegisterPublicationRow
 } from '@debateai/register';
+import type { InternalAllowancePolicy } from '@debateai/kernel';
 import { costEnvelopeGuardPolicy } from '@debateai/budget';
 import { mapPromptContractHash } from '@debateai/map';
 import { resolveDebateShapeRunnerSettings } from '../../../apps/runner/src/debate-shape-boot.js';
@@ -69,7 +77,10 @@ import { buildDevelopmentStoryRegisterRows } from '../../../apps/runner/src/dev-
 import { assertPreviewLineUpSeatable, type PreviewLineUp } from '@debateai/providers';
 import { PREVIEW_GLM_PROVIDER_REFS } from '../../../packages/providers/src/preview-test.js';
 import { PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRowForRef, previewRefsAreReviewedSet } from '../../../packages/providers/src/preview-models.js';
-import { staffAccessPolicyFromValue } from '../../../packages/register/src/staff-access-policy.js';
+import {
+  staffAccessPolicyFromValue, teamFundingRegisterPublicationRows, PREVIEW_TEAM_FUNDING_SOURCE_REF,
+  STAFF_ACCESS_POLICY_ROW_KEY, INTERNAL_ALLOWANCE_POLICY_ROW_KEY, STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW
+} from '../../../packages/register/src/staff-access-policy.js';
 import { internalAllowancePolicyFromValue } from '../../../packages/register/src/internal-allowance-policy.js';
 import { publishPreviewRegister, type RuntimeObservation, type PreviewSnapshot } from './publish-register.js';
 import {
@@ -100,6 +111,9 @@ export const PREVIEW_SANDBOX_WITHDRAWAL_COUNTRY = 'US' as const;
 /** Why each owner-input row changed, as the proposal shows it to the owner. */
 const OWNER_INPUT_REASON = 'owner-hosted-billing-input' as const;
 const OWNER_INPUT_KEYS = Object.freeze([COST_ENVELOPE_POLICY_ROW_KEY, ADMISSION_POLICY_ROW_KEY, BILLING_POLICY_ROW_KEY, BILLING_PLANS_ROW_KEY, ABUSE_LIMITS_ROW_KEY] as string[]);
+/** Why a team funding row changed: the owner's plan switched team funding on, changed its limits, or left it out (off). */
+const TEAM_FUNDING_REASON = 'owner-team-funding-input' as const;
+const TEAM_FUNDING_ROW_KEYS = Object.freeze([PRODUCT_ROLE_POLICY_ROW_KEY, STAFF_ACCESS_POLICY_ROW_KEY, INTERNAL_ALLOWANCE_POLICY_ROW_KEY] as string[]);
 const OWNER_RULING = 'owner rulings 2026-10-13: hosted preview, NETOPIA and Quaderno sandboxes';
 
 /**
@@ -111,9 +125,17 @@ export const PREVIEW_HOSTED_CEILING_BOUNDS = Object.freeze({ perRunMaxMicros: 50
 const SCOPE_BOUNDS = Object.freeze({ limit: 1_000_000, windowMs: 86_400_000, capacity: 1_048_576 });
 
 /**
+ * The owner's team funding limits (`hostedBilling.teamFunding`): the most one grant may give, per day, per week, in
+ * micro-dollars (day <= week <= grant), and the longest a grant may run, in milliseconds (at most 31 days). Present means
+ * team funding on; absent means off.
+ */
+export type PreviewTeamFundingChoice = Readonly<{ maximumGrantMicros: number; maximumDayMicros: number; maximumWeekMicros: number; maximumLifetimeMs: number }>;
+const TEAM_FUNDING_INPUT_KEYS = Object.freeze(['maximumDayMicros','maximumGrantMicros','maximumLifetimeMs','maximumWeekMicros']);
+/**
  * The owner's inputs for a hosted preview publication (the native plan's `hostedBilling`): billing on or off, the
  * per-run and daily ceilings in micro-dollars, the room read's budget (key `owner`, the register's only form), and, since
  * R22 decision 18, the real `billingPlans` and `abuseLimits` rows, whose only home is the owner's plan on the server.
+ * The optional `teamFunding` switches team funding on, with billing on only (the API builds funding only on hosted billing).
  */
 export type PreviewHostedBillingChoice = Readonly<{
   billing: 'on' | 'off';
@@ -122,15 +144,29 @@ export type PreviewHostedBillingChoice = Readonly<{
   askRoomReads: Readonly<{ limit: number; windowMs: number; capacity: number }>;
   billingPlans: unknown;
   abuseLimits: unknown;
+  teamFunding?: PreviewTeamFundingChoice;
 }>;
 
 const plain = (value:unknown):value is Record<string,unknown> => value!==null&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype;
 const exactly = (value:Record<string,unknown>,keys:readonly string[]) => Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 const whole = (value:unknown,most:number):value is number => Number.isSafeInteger(value)&&(value as number)>=1&&(value as number)<=most;
+const HOSTED_KEYS = Object.freeze(['abuseLimits','askRoomReads','billing','billingPlans','dailyCeilingMicros','perRunCeilingMicros']);
+
+/**
+ * The allowance policy the owner's team funding limits seal, by the register's own parser (INTERNAL_ALLOWANCE_POLICY_INVALID:
+ * a number that is not a positive whole one, a day above the week, a week above the grant, a lifetime over 31 days), under
+ * the one source_ref the API file's INTERNAL_ALLOWANCE_POLICY_SOURCE_REF line carries too.
+ */
+export function previewTeamFundingPolicy(value:unknown):Extract<InternalAllowancePolicy,{enabled:true}> {
+  if(!plain(value)||!exactly(value,TEAM_FUNDING_INPUT_KEYS))return fail('hosted-billing-team-funding');
+  const policy=internalAllowancePolicyFromValue({enabled:true,funding_policy_version:1,currency:'USD',maximum_grant_micros:value.maximumGrantMicros,
+    maximum_day_micros:value.maximumDayMicros,maximum_week_micros:value.maximumWeekMicros,maximum_lifetime_ms:value.maximumLifetimeMs,finish_allowance_bp:10000},PREVIEW_TEAM_FUNDING_SOURCE_REF);
+  return policy.enabled?policy:fail('hosted-billing-team-funding');
+}
 
 /** The one check of the owner's inputs (the native operator runs the same rule before it opens the database). */
 export function previewHostedBillingChoice(value:unknown):PreviewHostedBillingChoice {
-  if(!plain(value)||!exactly(value,['abuseLimits','askRoomReads','billing','billingPlans','dailyCeilingMicros','perRunCeilingMicros']))return fail('hosted-billing-choice');
+  if(!plain(value)||!exactly(value,Object.hasOwn(value,'teamFunding')?[...HOSTED_KEYS,'teamFunding']:HOSTED_KEYS))return fail('hosted-billing-choice');
   const reads=value.askRoomReads;
   if(value.billing!=='on'&&value.billing!=='off')return fail('hosted-billing-choice');
   if(!whole(value.perRunCeilingMicros,PREVIEW_HOSTED_CEILING_BOUNDS.perRunMaxMicros)||!whole(value.dailyCeilingMicros,PREVIEW_HOSTED_CEILING_BOUNDS.dailyMaxMicros)
@@ -141,9 +177,14 @@ export function previewHostedBillingChoice(value:unknown):PreviewHostedBillingCh
   const plans=billingPlansFromValue(value.billingPlans,OWNER_RULING);
   abuseLimitsFromValue(value.abuseLimits,OWNER_RULING);
   if(value.billing==='on'&&billingPlansAreMadeUp(plans))return fail('hosted-billing-plans-made-up');
+  // Team funding, by the register's own allowance parser as well; the API builds funding only with billing on.
+  const funding=Object.hasOwn(value,'teamFunding')?previewTeamFundingPolicy(value.teamFunding):null;
+  if(funding!==null&&value.billing!=='on')return fail('hosted-billing-team-funding-needs-billing');
   return Object.freeze({billing:value.billing,perRunCeilingMicros:value.perRunCeilingMicros,dailyCeilingMicros:value.dailyCeilingMicros,
     askRoomReads:Object.freeze({limit:reads.limit,windowMs:reads.windowMs,capacity:reads.capacity}),
-    billingPlans:value.billingPlans,abuseLimits:value.abuseLimits});
+    billingPlans:value.billingPlans,abuseLimits:value.abuseLimits,
+    ...(funding===null?{}:{teamFunding:Object.freeze({maximumGrantMicros:funding.maximumGrantMicros,maximumDayMicros:funding.maximumDayMicros,
+      maximumWeekMicros:funding.maximumWeekMicros,maximumLifetimeMs:funding.maximumLifetimeMs})})});
 }
 
 const canonicalValue = (value:unknown) => parseCanonicalRegisterJson(Buffer.from(JSON.stringify(value),'utf8'));
@@ -215,7 +256,15 @@ export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runt
     sourceRef:COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef};
   const rows=[...local.map(row=>replaced.get(row.rowKey)??row),estimateStart,storyCost];
   if(!sourceKeysReviewedV3(rows.map(row=>row.rowKey)))fail('source-key-list');
-  return Object.freeze(rows.map(row=>Object.freeze({...row})));
+  // Team funding on: the register's three funded rows. The role row replaces the code's first one, and the staff and
+  // allowance rows, otherwise carried from the base, come from the owner's plan (composePreviewSnapshotV3 checks them).
+  const funded=choice.teamFunding===undefined?rows:(()=>{
+    const role=rows.find(row=>row.rowKey===PRODUCT_ROLE_POLICY_ROW_KEY);
+    if(role?.valueJsonText!==canonicalRegisterJson(PRODUCT_ROLE_POLICY_REGISTER_ROW.valueAst)||role.sourceRef!==PRODUCT_ROLE_POLICY_REGISTER_ROW.sourceRef)fail('team-funding-role-row');
+    const [fundedRole,staff,allowance]=teamFundingRegisterPublicationRows(previewTeamFundingPolicy(choice.teamFunding));
+    return [...rows.map(row=>row.rowKey===PRODUCT_ROLE_POLICY_ROW_KEY?fundedRole:row),staff,allowance];
+  })();
+  return Object.freeze(funded.map(row=>Object.freeze({...row})));
 }
 
 const sameKeys = (actual:readonly string[], expected:readonly string[]) =>
@@ -337,6 +386,51 @@ export function assertHostedPreviewBootRows(rows:readonly RegisterPublicationRow
   }
 }
 
+/**
+ * The team funding the source carries: null without the staff and allowance rows (the base's are kept, or put back to
+ * the code's when the base's are funded), or the allowance policy when the source holds exactly the three rows the
+ * register builds for it under PREVIEW_TEAM_FUNDING_SOURCE_REF (buildPreviewSourceRowsV3). Any other staff or allowance
+ * row in the source refuses, as before team funding.
+ */
+function sourceTeamFunding(source:ReadonlyMap<string,RegisterPublicationRow>):Extract<InternalAllowancePolicy,{enabled:true}>|null {
+  const staff=source.get(STAFF_ACCESS_POLICY_ROW_KEY),allowance=source.get(INTERNAL_ALLOWANCE_POLICY_ROW_KEY);
+  if(staff===undefined&&allowance===undefined)return null;
+  if(staff===undefined||allowance===undefined||allowance.sourceRef!==PREVIEW_TEAM_FUNDING_SOURCE_REF)return fail('base-owned-row-in-source');
+  let policy:InternalAllowancePolicy;
+  try { policy=internalAllowancePolicyFromValue(JSON.parse(allowance.valueJsonText),allowance.sourceRef); } catch { return fail('base-owned-row-in-source'); }
+  if(!policy.enabled)return fail('base-owned-row-in-source');
+  for(const expected of teamFundingRegisterPublicationRows(policy)){
+    const own=source.get(expected.rowKey);
+    if(own?.valueJsonText!==expected.valueJsonText||own.sourceRef!==expected.sourceRef)fail('base-owned-row-in-source');
+  }
+  return policy;
+}
+/** Whether a version's rows have team funding on in any of the three rows (a version this kit published has all or none). */
+const fundedAnywhere = (rows:ReadonlyMap<string,RegisterPublicationRow>) =>
+  [PRODUCT_ROLE_POLICY_ROW_KEY,STAFF_ACCESS_POLICY_ROW_KEY].some(key=>Object.hasOwn(JSON.parse(rows.get(key)?.valueJsonText??'{}'),'funding_policy_version'))
+  ||JSON.parse(rows.get(INTERNAL_ALLOWANCE_POLICY_ROW_KEY)?.valueJsonText??'{}').enabled===true;
+
+/**
+ * The API's start-up reads of the three team funding rows, asked of composed rows before anything is sealed. The API
+ * file names team funding exactly when the allowance row is enabled (the eight INTERNAL_ALLOWANCE_* lines); the API then
+ * reads the role row in the funded variant, else the first row (readProductRolePolicyAsConfigured), and the staff row in
+ * the same variant (readStaffAccessPolicy). Anything else is a mix of funded and unfunded rows: team-funding-rows-mixed.
+ * Funding without billing on refuses too (team-funding-needs-billing): the API builds the team's funding only then.
+ */
+export function assertPreviewTeamFundingRows(rows:readonly RegisterPublicationRow[]):void {
+  const map=new Map(rows.map(row=>[row.rowKey,row]));
+  const row=(key:string)=>map.get(key)??fail(`hosted-row-missing:${key}`);
+  const role=row(PRODUCT_ROLE_POLICY_ROW_KEY),staff=row(STAFF_ACCESS_POLICY_ROW_KEY),allowance=row(INTERNAL_ALLOWANCE_POLICY_ROW_KEY);
+  const funded=internalAllowancePolicyFromValue(JSON.parse(allowance.valueJsonText),allowance.sourceRef).enabled;
+  if(funded&&JSON.parse(row(BILLING_POLICY_ROW_KEY).valueJsonText).enabled!==true)fail('team-funding-needs-billing');
+  try {
+    const roleRows=[{rowKey:PRODUCT_ROLE_POLICY_ROW_KEY,value:JSON.parse(role.valueJsonText) as unknown,sourceRef:role.sourceRef}];
+    if(funded)versionedProductRolePolicyFromRegisterRows(roleRows,2,{fundingPolicyVersion:1});
+    else productRolePolicyFromRegisterRows(roleRows);
+    if(staffAccessPolicyFromValue(JSON.parse(staff.valueJsonText),staff.sourceRef).fundingPolicyVersion!==(funded?1:undefined))throw new TypeError('variant');
+  } catch { fail('team-funding-rows-mixed'); }
+}
+
 export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string}>) {
   const source=canonicalRows(input.sourceRows),base=canonicalRows(input.baseRows);
   const baseRegisterVersion=parseRegisterVersionText(input.baseRegisterVersion);
@@ -345,9 +439,9 @@ export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly Reg
   const owned=PREVIEW_BASE_OWNED_KEYS as readonly string[];
   // Each rule refuses on its own, before the key list, so every one is separately observable (v2's order).
   if([...sourceMap.keys(),...baseMap.keys()].some(key=>FORBIDDEN_KEYS.includes(key)))fail('support-or-scorecard-row');
-  if(source.some(row=>owned.includes(row.rowKey)))fail('base-owned-row-in-source');
+  const funding=sourceTeamFunding(sourceMap);
   if(owned.some(key=>!baseMap.has(key)))fail('base-owned-row-missing');
-  if(!sourceKeysReviewedV3(source.map(row=>row.rowKey)))fail('source-key-list');
+  if(!sourceKeysReviewedV3(source.filter(row=>!owned.includes(row.rowKey)).map(row=>row.rowKey)))fail('source-key-list');
   const optional=PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 as readonly string[];
   const carried=base.filter(row=>optional.includes(row.rowKey)&&!sourceMap.has(row.rowKey));
   for(const row of carried){
@@ -373,15 +467,25 @@ export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly Reg
   const staff=baseMap.get('staffAccessPolicy')!,internal=baseMap.get('internalAllowancePolicy')!;
   staffAccessPolicyFromValue(JSON.parse(staff.valueJsonText),staff.sourceRef);
   internalAllowancePolicyFromValue(JSON.parse(internal.valueJsonText),internal.sourceRef);
-  const rows=canonicalRows([...source,...owned.map(key=>baseMap.get(key)!),...carried]);
+  // The staff and allowance rows: the source's when it switches team funding on; the base's, unchanged, when neither
+  // has it; the code's unfunded rows when the base has it and the plan does not (beside the source's first role row).
+  const baseFunded=fundedAnywhere(baseMap);
+  const ownedRows=funding!==null?owned.map(key=>sourceMap.get(key)!):!baseFunded?owned.map(key=>baseMap.get(key)!)
+    :[STAFF_ACCESS_POLICY_REGISTER_ROW,INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row=>({rowKey:row.rowKey,valueJsonText:canonicalRegisterJson(row.valueAst),sourceRef:row.sourceRef}));
+  const rows=canonicalRows([...source.filter(row=>!owned.includes(row.rowKey)),...ownedRows,...carried]);
   assertHostedPreviewBootRows(rows);
+  assertPreviewTeamFundingRows(rows);
+  // The delta covers the source's rows and the two staff rows; a carried optional row equals the base's and never shows.
+  const fundingInvolved=funding!==null||baseFunded;
   const delta:SnapshotDeltaV2[]=[];
-  for(const row of source){
+  for(const row of rows){
+    if(!sourceMap.has(row.rowKey)&&!owned.includes(row.rowKey))continue;
     const old=baseMap.get(row.rowKey);
     if(old&&old.valueJsonText===row.valueJsonText&&old.sourceRef===row.sourceRef)continue;
     delta.push(Object.freeze({
       rowKey:row.rowKey,change:old?'changed' as const:'added' as const,
-      reason:!old?'added-source-key':row.rowKey==='nodeRuntimeVersion'?'observed-node-runtime':OWNER_INPUT_KEYS.includes(row.rowKey)?OWNER_INPUT_REASON:'reviewed-current-source-facet',
+      reason:!old?'added-source-key':row.rowKey==='nodeRuntimeVersion'?'observed-node-runtime':OWNER_INPUT_KEYS.includes(row.rowKey)?OWNER_INPUT_REASON
+        :fundingInvolved&&TEAM_FUNDING_ROW_KEYS.includes(row.rowKey)?TEAM_FUNDING_REASON:'reviewed-current-source-facet',
       oldValueJsonText:old?.valueJsonText??null,newValueJsonText:row.valueJsonText,oldSourceRef:old?.sourceRef??null,newSourceRef:row.sourceRef,
       oldValueSha256:old?sha(old.valueJsonText):null,newValueSha256:sha(row.valueJsonText),
       oldSourceRefSha256:old?sha(old.sourceRef):null,newSourceRefSha256:sha(row.sourceRef)

@@ -1425,6 +1425,35 @@ describe('native-plan: the hosted preview (publish kit v3, owner rulings 2026-10
       expect(() => kit.previewHostedBillingChoice(bad), name).toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED');
     }
   });
+
+  /** Made-up team funding limits (tests/unit/preview-team-funding.test.ts has the rules in full). */
+  const FUNDING = { maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000, maximumLifetimeMs: 604_800_000 };
+  it('plan --hosted-billing with teamFunding: the plan carries it, the proposal shows the three funded rows as the owner\'s team funding input, and publish takes it on', async () => {
+    const funded = { ...HOSTED_ON, teamFunding: FUNDING };
+    const t = await staged(funded);
+    expect(t.plan.hostedBilling).toEqual(funded);
+    expect(Object.keys(t.plan.hostedBilling)).toEqual(['billing', 'perRunCeilingMicros', 'dailyCeilingMicros', 'askRoomReads', 'billingPlans', 'abuseLimits', 'teamFunding']);
+    const proposal = t.proposalOf();
+    expect(proposal.changedKeys).toEqual(['abuseLimits', 'admissionPolicy', 'billingPlans', 'billingPolicy', 'costEnvelopePolicy', 'internalAllowancePolicy', 'nodeRuntimeVersion', 'productRolePolicy', 'staffAccessPolicy']);
+    for (const key of ['internalAllowancePolicy', 'productRolePolicy', 'staffAccessPolicy']) expect(proposal.delta.find((entry: any) => entry.rowKey === key).reason, key).toBe('owner-team-funding-input');
+    const written = t.writeProposal(proposal);
+    const publishPlan = read(await run(t.nativePlan('publish', ['--proposal', written.path, '--approved-delta-sha256', t.snapshot.deltaSha256], join(t.s.art, 'native-plan-plan.json')), t.s.layout, deps));
+    expect(publishPlan.hostedBilling).toEqual(funded);
+    expect(publishPlan.approval.deltaSha256).toBe(t.snapshot.deltaSha256);
+  });
+
+  it.each([
+    ['team funding with billing off', { ...HOSTED, teamFunding: FUNDING }],
+    ['a day above the week', { ...HOSTED_ON, teamFunding: { ...FUNDING, maximumDayMicros: 5_000_001 } }],
+    ['a lifetime over 31 days', { ...HOSTED_ON, teamFunding: { ...FUNDING, maximumLifetimeMs: 2_678_400_001 } }],
+    ['a limit missing', { ...HOSTED_ON, teamFunding: { maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000 } }]
+  ])('refuses --hosted-billing with %s, as the kit does, and writes nothing', async (_name, value) => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-refused.json');
+    await expect(run(t.nativePlan('plan', ['--hosted-billing', JSON.stringify(value)]).with(-1, out), t.s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED', fields: ['--hosted-billing'] });
+    expect(existsSync(out)).toBe(false);
+    expect(() => kit.previewHostedBillingChoice(value)).toThrow();
+  });
 });
 
 // Side-by-side spec §5 (G6): the newer release's list of the database steps it adds, which the older release's native verify
@@ -1690,5 +1719,44 @@ describe('site-inputs: the site\'s numbers for an upload (release guide SB3)', (
     const t = staged(), fewer = copy();
     fewer.billingPlans.plans.pop();
     await expect(run(t.argv('report', fewer), t.s.layout)).rejects.toMatchObject({ code: 'SITE_PLAN_LIST_DIFFERS' });
+  });
+
+  /** Made-up team funding limits (tests/unit/preview-team-funding.test.ts has the rules in full). */
+  const FUNDING = { maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000, maximumLifetimeMs: 604_800_000 };
+  it('compose takes teamFunding from the file only when named, the native operator checks its limits, and it goes off the same way', async () => {
+    const t = staged(), file = { ...copy(), teamFunding: FUNDING };
+    await expect(run(t.argv('compose', file, ['--out', t.out]), t.s.layout, checks)).rejects.toMatchObject({ code: 'SITE_CHANGE_NOT_NAMED', fields: ['teamFunding'] });
+    expect(existsSync(t.out)).toBe(false);
+    expect(await run(t.argv('compose', file, ['--change', 'teamFunding', '--out', t.out]), t.s.layout, checks)).toMatchObject({ change: ['teamFunding'], limits: [] });
+    const record = JSON.parse(readFileSync(t.out, 'utf8'));
+    expect(record.hostedBilling).toEqual({ ...LIVE, teamFunding: FUNDING });
+    expect(record.lines).toContain('DIFFERENT teamFunding: switched on');
+    expect(JSON.stringify(record.lines)).not.toMatch(/\d{3,}/);
+    expect(operator.validateHostedBillingChoice(record.hostedBilling)).toEqual(record.hostedBilling);
+    // A limit the rules refuse stops at the native operator's check, and nothing is written.
+    const bad = staged();
+    await expect(run(bad.argv('compose', { ...copy(), teamFunding: { ...FUNDING, maximumDayMicros: 6_000_000 } }, ['--change', 'teamFunding', '--out', bad.out]), bad.s.layout, checks))
+      .rejects.toMatchObject({ code: 'SITE_INPUTS_REFUSED', fields: ['--site'] });
+    expect(existsSync(bad.out)).toBe(false);
+    // Live with team funding, the file without it, named: the new version's inputs have none (funding off).
+    const funded = staged({ ...LIVE, teamFunding: FUNDING });
+    expect((await run(funded.argv('report', copy()), funded.s.layout) as { lines: string[] }).lines).toContain('DIFFERENT teamFunding: switched off');
+    await run(funded.argv('compose', copy(), ['--change', 'teamFunding', '--out', funded.out]), funded.s.layout, checks);
+    expect(JSON.parse(readFileSync(funded.out, 'utf8')).hostedBilling).toEqual(LIVE);
+  });
+
+  it('team-funding-env: the eight API file lines for the file\'s teamFunding, and nothing else read or written', async () => {
+    const s = server();
+    const result = await run(['team-funding-env', '--site', JSON.stringify({ ...copy(), teamFunding: FUNDING })], s.layout);
+    expect(result).toEqual({ event: 'PREVIEW_TEAM_FUNDING_ENV', lines: operator.teamFundingEnvironmentLines(FUNDING) });
+    expect((result as { lines: string[] }).lines).toHaveLength(8);
+    // Only teamFunding is read: the file's billing word and other inputs do not matter here.
+    expect(await run(['team-funding-env', '--site', JSON.stringify({ teamFunding: FUNDING })], s.layout)).toEqual(result);
+    await expect(run(['team-funding-env', '--site', JSON.stringify(copy())], s.layout)).rejects.toMatchObject({ code: 'TEAM_FUNDING_ABSENT', fields: ['--site'] });
+    await expect(run(['team-funding-env', '--site', JSON.stringify({ ...copy(), teamFunding: { ...FUNDING, maximumWeekMicros: 8_000_000 } })], s.layout))
+      .rejects.toMatchObject({ code: 'SITE_INPUTS_REFUSED', fields: ['--site'] });
+    await expect(run(['team-funding-env', '--site', 'teamFunding=1'], s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED', fields: ['--site'] });
+    expect(() => tool.parseArguments(['team-funding-env', '--site', '{}', '--out', '/x.json'])).toThrow(/ARGUMENTS_REFUSED/);
+    expect(() => tool.parseArguments(['team-funding-env'])).toThrow(/ARGUMENTS_REFUSED/);
   });
 });
