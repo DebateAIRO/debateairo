@@ -117,8 +117,8 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
       </div>
       <p className="t2" data-part="not-started">{t(catalog, "home.questionRefusal.notStarted")}</p>
       <ul className="facts">
-        {(lines ?? []).map((line, at, all) => fact(at === all.length - 1 && all.length > 1 ? "what-to-do" : "found",
-          at === all.length - 1 && all.length > 1 ? "user" : "eye", line, at === all.length - 1 && all.length > 1 ? "ask" : "tell"))}
+        {(lines ?? []).map((line, at, all) => <React.Fragment key={at}>{fact(at === all.length - 1 && all.length > 1 ? "what-to-do" : "found",
+          at === all.length - 1 && all.length > 1 ? "user" : "eye", line, at === all.length - 1 && all.length > 1 ? "ask" : "tell")}</React.Fragment>)}
         {unavailable ? fact("try-again", "clock", t(catalog, "home.questionRefusal.unavailable"))
           : fact("automatic", "gear", t(catalog, "home.questionRefusal.automatic"))}
         {refusal !== null ? fact("rule", "doc", t(catalog, "home.questionRefusal.rule")) : null}
