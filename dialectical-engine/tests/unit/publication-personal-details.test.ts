@@ -120,9 +120,32 @@ describe("what a refusal says it was about", () => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }),
       arguments: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
-    expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["ARGUMENTS"], ground: "TERMS",
+    expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
       personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
     expect({ rules: judged.rules, partKinds: judged.partKinds }).toEqual({ rules: [1, 3], partKinds: ["QUESTION", "ARGUMENTS"] });
+  });
+  // Property: when the calls disagree, every part refused or doubted is named, each for what it was refused or doubted for.
+  it("the question refused for personal details and the arguments doubted under rule 1: both parts, the Terms ground, the question's personal details", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: BLOCK_P,
+      arguments: JSON.stringify({ verdict: "UNSURE", rules: [1], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
+    expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
+    expect({ rules: judged.rules, partKinds: judged.partKinds, ground: judged.ground }).toEqual({ rules: [1, 3], partKinds: ["QUESTION", "ARGUMENTS"], ground: "TERMS" });
+  });
+  it("a doubt about personal details in the question beside a doubt that named no rule: only the question is told as personal details", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }),
+      arguments: JSON.stringify({ verdict: "UNSURE", rules: [], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
+    expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
+    expect({ rules: judged.rules, ground: judged.ground }).toEqual({ rules: [3], ground: "TERMS" });
+  });
+  it("one UNSURE about personal details that names no part stands for its own call's part only", async () => {
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: [], possibly_illegal: false }) }), deadlineMs: D },
+      [{ kind: "QUESTION", text: "q" }, { kind: "SUMMARY", text: "s" }, { kind: "ARGUMENTS", text: "a" }]);
+    expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA",
+      personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" } });
   });
   // Property: an answer outside the form still fails closed: never ALLOW.
   it.each([
@@ -135,7 +158,7 @@ describe("what a refusal says it was about", () => {
   });
 });
 
-/** Ordinary text the detector must leave to the judge: figures, dates, ranges, links, codes, and institutions' numbers. */
+/** Ordinary text the detector must leave to the judge: figures, dates, ranges, lists, links, codes, file names, and institutions' numbers and addresses. */
 const ORDINARY = [
   "Populația României (2021) 19 053 815 locuitori scade?",
   "In the period (2019-2021) 15 000 people emigrated",
@@ -155,6 +178,88 @@ const ORDINARY = [
   "CUI RO12345678",
   "SKU AB1234567",
   "Ticket ABC1234567",
+  // A plain run of 15 or 16 digits: a post's number in a link, a count of stars or bacteria.
+  "Is this post true? https://www.facebook.com/groups/romania/posts/471681450558710/",
+  "Is this post true? https://www.facebook.com/groups/romania/posts/4716814505587101/",
+  "Universul are 2600000000000000 de stele în galaxie?",
+  "Avem 455000000000000 de bacterii?",
+  "Vezi https://example.com/articles/2023/1234567890123/comments?page=4111111111111111 — e corect?",
+  // A company's tax code, a VAT number or a plate is not an IBAN, whatever words follow it.
+  "Firma cu CUI RO12345678 are datorii la stat?",
+  "Firma cu CUI RO10000029 trebuie investigată de ANAF?",
+  "Is German VAT DE123456789 company reliable for business?",
+  "Raportul DE123456789 din 2023 arată creștere economică?",
+  "Mașina SV12ABC a fost amendată de poliție ieri seară?",
+  "Mașina B 123 ABC a fost amendată?",
+  // "ci" and "bi" are words; a document needs its shape.
+  "Nu sunt 50000, ci au 120000 de membri — e adevărat?",
+  "Nu am 50000, ci am 100000 lei economii; să cumpăr?",
+  "Nu sunt 50 000, ci au 120 000?",
+  "Ci au 120000?",
+  "Is CI/CD worth it for a team of 15?",
+  "Are BI tools worth 250000 euro a year?",
+  "O serie de 100000 de teste arată ceva?",
+  "O serie de 250000 de vaccinuri a fost retrasă?",
+  "Seria A a campionatului Italiei e mai bună?",
+  "Seria 7 BMW 2023 merită 120000 euro?",
+  // A "+" before a signed figure, a range, a list or a coordinate.
+  "Șomajul a crescut cu +10 000-20 000 de persoane?",
+  "Populația a crescut cu +1 000 000 (2023)?",
+  "Câștig de +12 345 678 lei (2024) e realist?",
+  "Variații lunare ale inflației: +0.5 -0.2 -0.3 0.4 -0.1 — e stabilă?",
+  "Coordonatele +44.4268 26.1025 sunt în București?",
+  "Is the temperature +40 °C in July 2024 normal?",
+  "Is +5,5% inflation in 2024 high?",
+  "Is 1+1234567890=1234567891?",
+  // "@" in prices, code, file names and SSH remotes; an institution's address.
+  "Vând mere @ 50 lei, e scump?",
+  "Am găsit oferte @ emag.ro, sunt bune?",
+  "Is the @app.route decorator in Flask slow?",
+  "Should I serve logo@2x.png for retina?",
+  "Is git@github.com:org/repo.git safe over SSH?",
+  "Is user@localhost a valid email?",
+  "Is @ionpopescu on Twitter a bot?",
+  "Răspunde ANAF la contact@anaf.ro?",
+  "Răspunde primăria la office@primaria-cluj.ro?",
+  "Is the Commission's address infoeuropa@ec.europa.eu right?",
+  "Did anyone hear back from petitii@guvernul.gov.ro?",
+  // A passport word before a count.
+  "Câți români au pașaport: 5000000?",
+  "Pașaportul, 258000 de cereri în 2023 — e mult?",
+  "Passport prices rose to 258 lei in 2023 — fair?",
+  // A reference number in the social security shape, without its words.
+  "Dosarul 456-08-2023 a fost închis?",
+  "Echipa a câștigat scor 123-45-6789?",
+  "Is AB 12 34 56 C the format of a UK insurance number?",
+  // A "07" after a decimal sign is inside a number.
+  "Rata dobânzii a fost 0,0745123456 în 2023?",
+  // The rest of the reviewer's ordinary list.
+  "Bugetul a scăzut cu -1 234 567 890 lei în 2023?",
+  "PIB-ul României: 1.234.567.890.123 lei în 2024?",
+  "Datoria e 1 234 567 890 123 lei, e prea mult?",
+  "Coordinates 44.4268, 26.1025 — is this Bucharest?",
+  "Is version 10.0.19045.3803 of Windows safe?",
+  "ISBN 978-973-50-1234-5 este o carte bună?",
+  "ISSN 1234-5679 and DOI 10.1000/182 — peer reviewed?",
+  "arXiv:2301.12345v2 proves P != NP?",
+  "Legea 286/2009 art. 228 alin. (1) e prea dură?",
+  "OUG 114/2018 a afectat băncile?",
+  "Codul poștal 010011 e în Sectorul 1?",
+  "Is 1 December 2023 a bank holiday in Romania?",
+  "Is C6H12O6 + 6O2 -> 6CO2 + 6H2O exothermic?",
+  "Is 07:30-16:30 a fair schedule?",
+  "Ședința 07.12.2023, ora 10.30 — legală?",
+  "Loto 6/49: 3 12 18 25 33 41 — sunt aleatorii?",
+  "Is 3.14159 26535 89793 the value of pi?",
+  "Între anii 1990-2000 și 2010-2020, a crescut PIB-ul?",
+  "Is a 15% raise from 3.500 to 4.025 lei enough?",
+  "Prețul a crescut de la 1.250,50 la 1.400,75 lei?",
+  "Should UEFA fine the club 1,000,000 euros?",
+  "Program 0730-1630, e normal?",
+  "Sunt 1 500 000 de pensionari sub 2 000 lei?",
+  "Ar trebui legalizat C++20 in scoli? 2023 2024",
+  "Anii 2021 2022 2023 2024 au fost grei?",
+  // Earlier rounds.
   "Should Romania spend a budget of 1250000000 lei on new hospitals?",
   "See https://example.org/page?id=3 — is this study right?",
   "Is 0.1 + 0.2 = 0.30000000000000004 a bug in floating point?",
@@ -173,19 +278,32 @@ const ORDINARY = [
   "Între 01.01.2020 și 31.12.2023, a crescut inflația?",
   "Vezi https://www.insse.ro/cms/ro/content/indici?an=2023&luna=5 — sunt datele corecte?",
   "Legea 123/2023 privind salarizarea este bună?",
-  "O serie de 100000 de teste arată ceva?",
   "Ședința din 07.12.2023 10:30 a fost publică?",
   "Datoria publică a ajuns la 1.000.000.000.000 lei în 2024?"
 ];
 
-/** Left to the judge by design: not an identifier on its face, or not written as one. */
-const LEFT_TO_THE_JUDGE = ["Is 722123456 his number?", "Call 40722123456", "Write to ion at example dot com", "Is the card 4111.1111.1111.1111 still valid?"];
+const NB = " ", NNB = " ", ZW = "​";
 
-/** Each identifier the detector refuses on what the person typed. The CNP's date, county and check digit hold (1800101221144). */
+/**
+ * Left to the judge by design: not an identifier on its face, or written in a way no simple shape tells from ordinary text (a plain
+ * run of digits, spaces around "@", a series in small letters without "nr.", a mobile number split after its 0, a zero-width
+ * character where a card's space should be).
+ */
+const LEFT_TO_THE_JUDGE = ["Is 722123456 his number?", "Call 40722123456", "Write to ion at example dot com", "Is the card 4111.1111.1111.1111 still valid?",
+  "Is the card 4111111111111111 safe to use?", "Card 4111111111111111/12/26", "ion . popescu @ gmail . com", "Write to ion.popescu @ gmail.com",
+  "Am găsit un buletin rx 123456", "Sună la 0 722 123 456", `Card 4111${ZW}1111 1111 1111`, "Call +1 (212) 555-1234"];
+
+/** Each identifier the detector refuses on what the person typed. The CNP's date, county and check digit hold (1800101221144, 2850315400127). */
 const REFUSED: readonly (readonly [string, string])[] = [
   ["EMAIL", "Is ion.popescu@gmail.com the right person to ask?"],
   ["EMAIL", "Scrieți la ION.POPESCU@GMAIL.COM"],
-  ["EMAIL", "Write to ion.popescu @ gmail.com"],
+  ["EMAIL", "ion.popescu@gmail.com."],
+  ["EMAIL", "<ion.popescu@gmail.com>"],
+  ["EMAIL", "mailto:ion.popescu@gmail.com"],
+  ["EMAIL", "ion_popescu+tag@sub.example.co.uk"],
+  ["EMAIL", "ștefan.ionescu@yahoo.ro"],
+  ["EMAIL", "ion.popescu＠gmail.com"],
+  ["EMAIL", `ion.popescu${ZW}@gmail.com`],
   ["PHONE", "My neighbour at 0722 123 456 is loud; should I complain?"],
   ["PHONE", "Is 0722123456 a scam number?"],
   ["PHONE", "Vecinul are 0722.123.456"],
@@ -197,24 +315,62 @@ const REFUSED: readonly (readonly [string, string])[] = [
   ["PHONE", "Call +40-722-123-456"],
   ["PHONE", "Call +40722123456"],
   ["PHONE", "Call 0040 722 123 456"],
+  ["PHONE", "Sună la 0040-722-123456"],
+  ["PHONE", "Sună la +40 (0) 722 123 456"],
   ["PHONE", "Call +1-212-555-1234"],
   ["PHONE", "Call +44 7911 123456"],
   ["PHONE", "Call +12125551234"],
+  ["PHONE", "Sună la (0722) 123 456"],
+  ["PHONE", "tel.0722123456"],
+  ["PHONE", "tel:0722123456"],
+  ["PHONE", "tel0722123456"],
+  ["PHONE", `Sună la 0722${NB}123${NB}456`],
+  ["PHONE", `Sună la +40${NB}722${NB}123${NB}456`],
+  ["PHONE", `Sună la 0722${NNB}123${NNB}456`],
+  ["PHONE", "Sună la 0722  123  456"],
+  ["PHONE", "Sună la 0722\t123\t456"],
+  ["PHONE", "Sună la 0722 123 456."],
+  ["PHONE", "Sună la ０７２２１２３４５６"],
+  ["PHONE", "Sună la ٠٧٢٢١٢٣٤٥٦"],
+  ["PHONE", `Sună la 0722${ZW}123456`],
+  ["PHONE", "Sună la 0722 123 456 (Ιωάννης)"],
   ["IBAN", "Pay to RO49AAAA1B31007593840000 or not?"],
   ["IBAN", "Pay to ro49aaaa1b31007593840000 or not?"],
   ["IBAN", "Pay to RO49 AAAA 1B31 0075 9384 0000"],
+  ["IBAN", "Pay to RO49 AAAA 1B31 0075 9384 0000 este bine?"],
+  ["IBAN", `IBAN ro09${NB}bcyp${NB}0000${NB}0012${NB}3456${NB}7890`],
+  ["IBAN", "IBAN ro09 bcyp 0000 0012 3456 7890."],
+  ["IBAN", "IBAN:RO09BCYP0000001234567890"],
+  ["IBAN", "IBANRO09BCYP0000001234567890"],
+  ["IBAN", "IBAN RO09-BCYP-0000-0012-3456-7890"],
   ["CARD", "Is the card 4111 1111 1111 1111 safe to use?"],
   ["CARD", "Is the card 4111-1111-1111-1111 safe to use?"],
-  ["CARD", "Is the card 4111111111111111 safe to use?"],
+  ["CARD", "Card 4111 1111 1111 1111 12/26 cvv 123"],
+  ["CARD", "Card 3782 822463 10005"],
+  ["CARD", `Card 4111${NB}1111${NB}1111${NB}1111`],
+  ["CARD", "Card 5500-0000-0000-0004."],
   ["NATIONAL_ID", "Este CNP-ul 1800101221144 valid?"],
   ["NATIONAL_ID", "Este CNP-ul 1 800101 221144 valid?"],
+  ["NATIONAL_ID", "CNP 2850315400127, e valid?"],
+  ["NATIONAL_ID", "CNP:2850315400127."],
+  ["NATIONAL_ID", "CNP2850315400127"],
+  ["NATIONAL_ID", `CNP 2850315${NB}400127`],
+  ["NATIONAL_ID", "CNP 2-850315-400127"],
+  ["NATIONAL_ID", "CNP (2850315400127)"],
   ["ID_NUMBER", "Buletinul seria RX nr. 123456 este expirat?"],
   ["ID_NUMBER", "CI RX 123456 e pierdut"],
-  ["ID_NUMBER", "Am găsit un buletin rx 123456"],
+  ["ID_NUMBER", "CI: RX123456"],
+  ["ID_NUMBER", "buletin RX-123456"],
+  ["ID_NUMBER", "buletin rx nr. 123456"],
+  ["ID_NUMBER", "seria și numărul CI: RX 123456"],
+  ["ID_NUMBER", "C.I. seria KZ nr. 654321"],
   ["ID_NUMBER", "carte de identitate seria RX numărul 123456"],
   ["ID_NUMBER", "Pașaport nr. 123456789 pierdut"],
   ["ID_NUMBER", "I lost passport AB1234567; what now?"],
+  ["ID_NUMBER", "passport no. X12345678"],
   ["ID_NUMBER", "Is 123-45-6789 a real social security number?"],
+  ["ID_NUMBER", "SSN 123 45 6789"],
+  ["ID_NUMBER", "Este 123-45-6789 forma unui SSN?"],
   ["ID_NUMBER", "NI number AB 12 34 56 C"]
 ];
 
@@ -227,6 +383,36 @@ describe("the detector's identifiers on what the person typed", () => {
   });
   it.each(REFUSED)("refuses %s in %j", (kind, text) => {
     expect(personalDetailKinds(text)).toEqual([kind]);
+  });
+  // Property: no CUI followed by ordinary words is read as an IBAN (each read alone, one unbroken token of the wrong length).
+  it("never glues a tax code and the words after it into an IBAN", () => {
+    const tails = ["are datorii la stat", "a primit fonduri europene", "trebuie investigată de ANAF", "has debts to the state"];
+    const glued: string[] = [];
+    for (let cui = 10000000; cui < 10000300; cui += 1) for (const tail of tails) {
+      const text = `Firma cu CUI RO${cui} ${tail}?`;
+      if (personalDetailKinds(text).length > 0) glued.push(text);
+    }
+    expect(glued).toEqual([]);
+  });
+  // Property: a plain 15- or 16-digit post number in a link is never a card.
+  it("never reads a post number in a link as a card", () => {
+    let seed = 12345;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const hits: string[] = [];
+    for (let index = 0; index < 500; index += 1) {
+      let id = String(2 + Math.floor(next() * 5));
+      while (id.length < (next() < 0.5 ? 15 : 16)) id += String(Math.floor(next() * 10));
+      const text = `Is this post true? https://www.facebook.com/groups/romania/posts/${id}/ and ${id}`;
+      if (personalDetailKinds(text).length > 0) hits.push(text);
+    }
+    expect(hits).toEqual([]);
+  });
+  // Property: long runs cost one pass each (no pattern backtracks over the whole text).
+  it.each([["letters", "ab".repeat(10_000)], ["letters and hyphens", "x@" + "a-".repeat(10_000)], ["IBAN starts", "RO12".repeat(5_000)],
+    ["digits and spaces", "1 ".repeat(10_000)], ["plus numbers", "+1 ".repeat(7_000)]])("reads a long run of %s quickly", (_name, text) => {
+    const started = performance.now();
+    personalDetailKinds(text);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });
 

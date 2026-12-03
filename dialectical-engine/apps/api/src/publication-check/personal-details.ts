@@ -10,20 +10,19 @@ import type { CheckedText } from "./material.js";
  * doubtful is left to the judge, which reads every text anyway: a refusal here keeps a debate private for good, and a question
  * refused at the ask never starts, so a false alarm costs far more than a miss.
  *
- * What it refuses:
- *  - an email address (upper or lower case, and with spaces around the `@`);
- *  - an IBAN whose check digits hold, at its country's length (upper or lower case, grouped by spaces);
- *  - a Romanian personal numeric code whose date, county and check digit hold (plain, or grouped by spaces or dots);
- *  - a card number whose Luhn digit holds, written as a card (15 or 16 digits starting 2 to 6, plain or in groups of four,
- *    or 4-6-5, split by spaces or dashes);
- *  - a Romanian mobile number (07 and eight more digits; or +40 or 0040 and nine digits starting with 7) in its usual groupings,
- *    split by spaces, dots, hyphens, en dashes or slashes;
- *  - a number written with `+` and a country code, ten to fifteen digits in all, that is not a figure grouped in thousands;
- *  - an identity document's number with the words that make it one (seria, CI, buletin, carte de identitate, pașaport,
- *    passport), a US social security number, a UK national insurance number.
- * What it leaves to the judge: landlines, short numbers and 08xx/09xx service numbers (usually an institution's), a number
- * without the leading 0 or country code, an address spelled out in words, a card number with dots, a bare run of letters and
- * digits (a patent, an ISIN, a company's tax code, a product code), and any figure, date, range or decimal.
+ * What it refuses, looked for in the text made plain (plainText: one kind of space, plain digits, no invisible characters, no links):
+ *  - a private email address: one unbroken address, not a file name, an SSH remote, a role mailbox or a public authority's;
+ *  - an IBAN of its country's length whose check digits hold: one unbroken token, or groups of four split by spaces or hyphens;
+ *  - a Romanian personal numeric code whose date, county and check digit hold (plain, or split by spaces, dots or hyphens);
+ *  - a card number whose Luhn digit holds, written as a card: groups of four, or 4-6-5, split by spaces or hyphens;
+ *  - a Romanian mobile number (07 and eight more digits; or +40 or 0040 and nine digits starting with 7) in its usual groupings;
+ *  - one number written with "+" and a country code, ten to fifteen digits, that is not a figure, a list or a range;
+ *  - an identity document's number in a document's shape after the words that make it one, a passport's number, and a US social
+ *    security or UK national insurance number with their own words.
+ * What it leaves to the judge: landlines, short numbers and service numbers (usually an institution's), a number without the
+ * leading 0 or country code, an address spelled out in words or with spaces around the "@", an institution's address, a plain run
+ * of digits (a card or a post's number read the same), a card with dots, a bare run of letters and digits (a patent, an ISIN, a
+ * tax code, a product code), anything inside a link, and any figure, date, range, list or decimal.
  */
 
 /** The authors whose path title and question are the person's own words (start-paths-at-ask.ts storedPathOf). */
@@ -57,13 +56,53 @@ export function extractPersonTypedText(snapshot: PublicDebate): readonly Checked
   return out;
 }
 
+/* ------------------------------------------------------------------------------------------------ the text, made plain */
+
+/**
+ * The text the identifiers are looked for in: the same characters a reader sees, written one way. Full-width and Arabic-Indic
+ * digits and the full-width "@" become their plain forms, characters that take no room (zero-width spaces and joiners, soft
+ * hyphens) go, every kind of space and a tab become one plain space, "(0722)" loses its brackets, a label glued to its number
+ * ("tel0722…", "CNP2850…", "IBANRO09…") gets a space, and web addresses are blanked out: a link is left to the judge.
+ */
+function plainText(text: string): string {
+  let plain = text.normalize("NFKC")
+    .replace(/[٠-٩]/gu, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/gu, (digit) => String(digit.charCodeAt(0) - 0x06F0))
+    .replace(/[­​-‍⁠﻿]/gu, "")
+    .replace(/[\t   -   　]/gu, " ")
+    .replace(/ {2,}/gu, " ")
+    .replace(/\((0\d{3})\)/gu, "$1")
+    .replace(/(?<![\p{L}\p{N}])(tel|telefon|mobil|phone|cnp|iban)(?=\d|\+\d|[A-Za-z]{2}\d{2})/giu, "$1 ");
+  // The scheme is bounded and starts a token, so a long run of letters costs one pass.
+  plain = plain.replace(/(?<![a-z0-9+.-])(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.)\S+/giu, (link) => " ".repeat(link.length));
+  return plain;
+}
+
 /* ------------------------------------------------------------------------------------------------ the identifiers, each alone */
 
-/** No digit, letter or `+` right before; no digit right after: a match never starts or ends inside a longer token. */
-const BEFORE = "(?<![\\p{L}\\p{N}+])";
-const AFTER = "(?!\\p{N})";
+/** Nothing of a longer token right before: no letter or digit, and no digit with a decimal sign. */
+const START = "(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,])";
 
-const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64} ?@ ?[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,8}\.\p{L}{2,24}(?![\p{L}\p{N}])/iu;
+/**
+ * A private email address: one unbroken address (no spaces around the "@"), not a file name ("logo@2x.png"), not an SSH remote
+ * ("git@github.com:org/repo.git"), not an institution's: a role mailbox (ROLE_MAILBOXES) or a public authority's domain
+ * (PUBLIC_DOMAIN). Those, and addresses spelled out in words, are left to the judge.
+ */
+const EMAIL = /(?<![\p{L}\p{N}._%+-])([\p{L}\p{N}._%+-]{1,64})@([\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,8}\.(\p{L}{2,24}))(?![\p{L}\p{N}]|:[^\s])/gu;
+const FILE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "pdf", "txt", "md", "json", "js", "ts", "py", "rb", "go", "java", "css", "html", "htm", "xml", "yml", "yaml", "zip", "gz", "tar", "exe", "dll", "so", "git", "sh", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "mp3", "mp4", "wav", "mov", "avi"]);
+const ROLE_MAILBOXES: ReadonlySet<string> = new Set(["contact", "office", "info", "secretariat", "registratura", "relatii", "relatiipublice", "relatii.publice", "relatii-publice",
+  "presa", "press", "media", "comunicare", "petitii", "cabinet", "support", "suport", "help", "admin", "administrator", "webmaster", "hello", "dpo", "gdpr", "privacy",
+  "juridic", "legal", "sales", "vanzari", "noreply", "no-reply"]);
+const PUBLIC_DOMAIN = /(?:^|\.)(?:gov(?:\.[a-z]{2})?|edu(?:\.[a-z]{2})?|europa\.eu|int|mil)$/iu;
+function hasPrivateEmail(text: string): boolean {
+  for (const match of text.matchAll(EMAIL)) {
+    const [, local, domain, top] = match as unknown as [string, string, string, string];
+    if (FILE_EXTENSIONS.has(top.toLowerCase()) || /^\p{N}/u.test(domain)) continue;
+    if (ROLE_MAILBOXES.has(local.toLowerCase()) || PUBLIC_DOMAIN.test(domain)) continue;
+    return true;
+  }
+  return false;
+}
 
 /** The IBAN length of each country that issues one (the IBAN registry). */
 const IBAN_LENGTHS: Readonly<Record<string, number>> = Object.freeze({
@@ -74,7 +113,8 @@ const IBAN_LENGTHS: Readonly<Record<string, number>> = Object.freeze({
   PS: 29, PT: 25, QA: 29, RO: 24, RS: 22, RU: 33, SA: 24, SC: 31, SD: 18, SE: 24, SI: 19, SK: 24, SM: 27, SO: 23, ST: 25, SV: 28,
   TL: 23, TN: 24, TR: 26, UA: 29, VA: 22, VG: 24, XK: 20
 });
-const IBAN_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}(?=[ ]?[A-Za-z0-9])/gu;
+const IBAN_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}/gu;
+const ALNUM = /^[A-Za-z0-9]$/u;
 
 function ibanValid(compact: string): boolean {
   const rearranged = compact.slice(4) + compact.slice(0, 4);
@@ -85,20 +125,34 @@ function ibanValid(compact: string): boolean {
   }
   return remainder === 1;
 }
-
+/**
+ * The IBAN written from `at` (just after its country and check digits), exactly `rest` more characters long: one unbroken
+ * token, or groups of four split by one kind of separator (a space or a hyphen) at the group boundaries only. Never a word
+ * after it: the next character after the IBAN is no letter or digit.
+ */
+function ibanAt(text: string, at: number, rest: number): string | null {
+  for (const separator of ["", " ", "-"]) {
+    let cursor = at, compact = "", ok = true;
+    for (let read = 0; read < rest; read += 1) {
+      if (separator !== "" && read % 4 === 0) {
+        if (text[cursor] !== separator) { ok = false; break; }
+        cursor += 1;
+      }
+      const character = text[cursor] ?? "";
+      if (!ALNUM.test(character)) { ok = false; break; }
+      compact += character;
+      cursor += 1;
+    }
+    if (ok && !ALNUM.test(text[cursor] ?? "") && !/[\p{L}\p{N}]/u.test(text[cursor] ?? "")) return compact;
+  }
+  return null;
+}
 function hasIban(text: string): boolean {
   for (const match of text.matchAll(IBAN_START)) {
-    const country = match[0].slice(0, 2).toUpperCase();
-    const length = IBAN_LENGTHS[country];
+    const head = match[0].toUpperCase(), length = IBAN_LENGTHS[head.slice(0, 2)];
     if (length === undefined) continue;
-    // The characters from the start, single spaces between groups allowed, up to the country's length.
-    let compact = "";
-    for (let at = match.index; at < text.length && compact.length < length; at += 1) {
-      const character = text[at]!;
-      if (/[A-Za-z0-9]/u.test(character)) compact += character.toUpperCase();
-      else if (!(character === " " && /[A-Za-z0-9]/u.test(text[at + 1] ?? "") && /[A-Za-z0-9]/u.test(text[at - 1] ?? ""))) break;
-    }
-    if (compact.length === length && /^[A-Z]{2}\d{2}[A-Z0-9]+$/u.test(compact) && ibanValid(compact)) return true;
+    const rest = ibanAt(text, match.index + 4, length - 4);
+    if (rest !== null && ibanValid(head + rest.toUpperCase())) return true;
   }
   return false;
 }
@@ -113,8 +167,8 @@ function cnpValid(digits: string): boolean {
   for (let index = 0; index < 12; index += 1) sum += Number(digits[index]) * Number(CNP_KEY[index]);
   return (sum % 11 === 10 ? 1 : sum % 11) === Number(digits[12]);
 }
-/** Thirteen digits, plain or split into groups by single spaces or dots, never a figure grouped in thousands. */
-const CNP_CANDIDATE = new RegExp(`${BEFORE}\\d(?:[ .]?\\d){12}${AFTER}`, "gu");
+/** Thirteen digits, plain or split by single spaces, dots or hyphens, never a figure grouped in thousands. */
+const CNP_CANDIDATE = new RegExp(`${START}\\d(?:[ .-]?\\d){12}(?!\\p{N})(?![.,]\\p{N})`, "gu");
 const THOUSANDS = /^[1-9]\d{0,2}(?:([ .,])\d{3})(?:\1\d{3})*$/u;
 function hasCnp(text: string): boolean {
   for (const match of text.matchAll(CNP_CANDIDATE)) {
@@ -133,52 +187,71 @@ function luhnValid(digits: string): boolean {
   }
   return sum % 10 === 0;
 }
-/** A card as one is written: 15 or 16 digits from 2 to 6, plain; four groups of four; or 4-6-5; split by spaces or dashes. */
-const CARD = new RegExp(`${BEFORE}[2-6](?:\\d{14,15}|\\d{3}(?:[ -]\\d{4}){3}|\\d{3}[ -]\\d{6}[ -]\\d{5})${AFTER}`, "gu");
+/**
+ * A card as one is written: four groups of four starting 2 to 6, or 4-6-5 starting 34 or 37, split by spaces or by hyphens, not
+ * inside a longer token, not a row of years. A plain run of digits is left to the judge: a post's or an order's number reads the same.
+ */
+const CARD = /(?<![\p{L}\p{N}/.,-])(?:[2-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}|3[47]\d{2}([ -])\d{6}\2\d{5})(?!\p{N})(?![-.,/]\p{N})/gu;
 function hasCard(text: string): boolean {
-  for (const match of text.matchAll(CARD)) if (luhnValid(match[0].replace(/\D/gu, ""))) return true;
+  for (const match of text.matchAll(CARD)) {
+    const groups = match[0].split(/[ -]/u);
+    if (groups.every((group) => /^(?:19|20)\d\d$/u.test(group))) continue;
+    if (luhnValid(groups.join(""))) return true;
+  }
   return false;
 }
 
 /** Between a phone number's groups: a space, a dot, a hyphen, an en dash or a slash, with spaces around a slash or a dash. */
 const SEP = "(?: ?[\\-–/] ?| |\\.)";
 /** A Romanian mobile number: 07xx and six more digits, or +40/0040 and nine digits starting with 7, in its usual groupings. */
-const RO_MOBILE = new RegExp(`${BEFORE}(?:(?:\\+|00)40${SEP}?(?:\\(0\\)${SEP}?)?7\\d{2}|07\\d{2})(?:${SEP}?\\d{6}|${SEP}?\\d{3}${SEP}?\\d{3}|${SEP}?\\d{2}${SEP}?\\d{2}${SEP}?\\d{2})${AFTER}`, "u");
-/** A number written with `+` and a country code: digits split by spaces, dots, hyphens, en dashes, slashes or brackets. */
-const INTERNATIONAL = new RegExp(`(?<![\\p{L}\\p{N}])\\+\\d(?:[ .\\-–/()]{0,2}\\d){6,16}${AFTER}`, "gu");
+const RO_MOBILE = new RegExp(`(?<![\\p{L}\\p{N}+])(?<!\\p{N}[.,])(?:(?:\\+|00)40${SEP}?(?:\\(0\\)${SEP}?)?7\\d{2}|07\\d{2})(?:${SEP}?\\d{6}|${SEP}?\\d{3}${SEP}?\\d{3}|${SEP}?\\d{2}${SEP}?\\d{2}${SEP}?\\d{2})(?!\\p{N})(?![.,]\\p{N})`, "u");
+/** A number written with "+": digits split by spaces or by hyphens (one kind), nothing else. */
+const PLUS_NUMBER = /(?<![\p{L}\p{N}.,+-])\+\d(?:[ -]?\d)*/gu;
+/**
+ * A phone written with "+" and a country code: ONE number of 10 to 15 digits, at most one kind of separator, no decimal point,
+ * not all groups of three after the country code (a figure in thousands), and not the first figure of a list or a range.
+ */
+function plusPhone(text: string, match: RegExpMatchArray): boolean {
+  const number = match[0], after = text.slice(match.index! + number.length);
+  const digits = number.replace(/\D/gu, "");
+  if (digits.length < 10 || digits.length > 15) return false;
+  if (number.includes(" ") && number.includes("-")) return false;
+  if (/^[.,]\p{N}/u.test(after) || /^\s*[-–/]\s*[+-]?\p{N}/u.test(after) || /^\s+[+-]\p{N}/u.test(after)) return false;
+  const groups = number.slice(1).split(/[ -]/u);
+  if (groups.length > 1 && groups.slice(1).every((group) => group.length === 3)) return false;
+  return true;
+}
 function hasPhone(text: string): boolean {
   if (RO_MOBILE.test(text)) return true;
-  for (const match of text.matchAll(INTERNATIONAL)) {
-    const rest = match[0].slice(1);
-    const digits = rest.replace(/\D/gu, "");
-    if (digits.length < 10 || digits.length > 15) continue;
-    // A figure grouped in thousands ("+1 600 000 000") is a number, not a phone.
-    if (THOUSANDS.test(rest)) continue;
-    return true;
-  }
+  for (const match of text.matchAll(PLUS_NUMBER)) if (plusPhone(text, match)) return true;
   return false;
 }
 
-/** An identity document's number, only with the words that make it one. */
-const ROMANIAN_ID = /(?<![\p{L}\p{N}])(?:seri[ae]|ci|c\.i\.|bi|buletin(?:ul|ului)?|carte(?:a)? de identitate)(?![\p{L}])[\s:,.]*(?:seri[ae]\s+)?([a-z]{2})(?![\p{L}])[\s:,.]*(?:(?:nr|num[aă]r(?:ul)?|no)\.?\s*)?\d{6}(?!\p{N})/giu;
-/** Two-letter words that follow "serie" or "CI" in ordinary sentences ("o serie de 100000 de teste"): never a document's series. */
-const NOT_A_SERIES: ReadonlySet<string> = new Set(["de", "la", "cu", "pe", "si", "in", "un", "ca", "ce", "nu", "of", "to", "at", "on", "an", "as", "by", "is", "it", "or", "so", "up", "we", "no"]);
-const PASSPORT = /(?<![\p{L}\p{N}])(?:pa[sș]aport(?:ul|ului)?|passport)(?![\p{L}])[\s:,.]*(?:(?:nr|num[aă]r(?:ul)?|no|number)\.?\s*)?[a-z]{0,3}\d{6,9}(?!\p{N})/iu;
-const US_SOCIAL_SECURITY = /(?<![\p{L}\p{N}-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\p{N}-])/u;
-const UK_INSURANCE_NUMBER = /(?<![\p{L}\p{N}])[A-CEGHJ-PR-TW-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![\p{L}\p{N}])/u;
+/**
+ * An identity document's number, only with the words that make it one and only in a document's shape: a series of two letters
+ * and six digits after "seria", "buletin", "carte de identitate", or the capitals "CI" / "BI"; the series in capitals, as printed,
+ * unless "nr." or "numărul" says it is a number. A passport's number after the word, with "nr."/"no."/"number" or with letters in it.
+ * A US social security number or a UK national insurance number only with their own words beside them.
+ */
+const DOC_SHAPE = "[\\s:.,-]*(?:[Ss]eri[ae]\\s+)?([A-Za-z]{2})(?![\\p{L}])[\\s:.,-]*((?:nr|NR|Nr|num[aă]r(?:ul)?|no)\\.?\\s*)?\\d{6}(?!\\p{N})";
+const ID_BY_WORD = new RegExp(`(?<![\\p{L}\\p{N}])(?:[Ss]eri[ae]|[Bb]uletin(?:ul|ului)?|BULETIN|[Cc]artea? de identitate)(?![\\p{L}])${DOC_SHAPE}`, "gu");
+const ID_BY_LETTERS = new RegExp(`(?<![\\p{L}\\p{N}])(?:CI|BI|C\\.I\\.|B\\.I\\.)(?![\\p{L}])${DOC_SHAPE}`, "gu");
+const PASSPORT = /(?<![\p{L}\p{N}])(?:pa[sș]aport(?:ul|ului)?|passport)(?![\p{L}])[\s:]*(?:(?:nr|no|number|num[aă]r(?:ul)?)\.?\s*[a-z]{0,3}\d{6,9}|[a-z]{1,3}\d{6,9})(?!\p{N})/iu;
+const US_SOCIAL_SECURITY = /(?:\bSSN\b|[Ss]ocial [Ss]ecurity)[^.?!\n]{0,40}?(?<![\p{N}-])(?!000|666|9\d\d)\d{3}[- ](?!00)\d{2}[- ](?!0000)\d{4}(?![\p{N}-])|(?<![\p{N}-])(?!000|666|9\d\d)\d{3}[- ](?!00)\d{2}[- ](?!0000)\d{4}(?![\p{N}-])[^.?!\n]{0,40}?(?:\bSSN\b|[Ss]ocial [Ss]ecurity)/u;
+const UK_INSURANCE_NUMBER = /(?:[Nn]ational [Ii]nsurance|\bNINO\b|\bNI\b)[^.?!\n]{0,40}?(?<![\p{L}\p{N}])[A-CEGHJ-PR-TW-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![\p{L}\p{N}])/u;
 function hasIdentityNumber(text: string): boolean {
-  const romanian = [...text.matchAll(ROMANIAN_ID)].some(match => !NOT_A_SERIES.has(match[1]!.toLowerCase()));
-  return romanian || PASSPORT.test(text) || US_SOCIAL_SECURITY.test(text) || UK_INSURANCE_NUMBER.test(text);
+  const shaped = (pattern: RegExp) => [...text.matchAll(pattern)].some((match) => /^[A-Z]{2}$/u.test(match[1]!) || match[2] !== undefined);
+  return shaped(ID_BY_WORD) || shaped(ID_BY_LETTERS) || PASSPORT.test(text) || US_SOCIAL_SECURITY.test(text) || UK_INSURANCE_NUMBER.test(text);
 }
 
 const FINDERS: Readonly<Record<Exclude<PublicationPersonalDetailKind, "IDENTIFIES_PRIVATE_PERSON">, (text: string) => boolean>> = Object.freeze({
-  EMAIL: (text: string) => EMAIL.test(text),
-  PHONE: hasPhone, IBAN: hasIban, CARD: hasCard, NATIONAL_ID: hasCnp, ID_NUMBER: hasIdentityNumber
+  EMAIL: hasPrivateEmail, PHONE: hasPhone, IBAN: hasIban, CARD: hasCard, NATIONAL_ID: hasCnp, ID_NUMBER: hasIdentityNumber
 });
 
 /** The kinds of personal identifier in a text the person typed, each once, in the statement's order. The matched text never leaves. */
 export function personalDetailKinds(text: string): readonly PublicationPersonalDetailKind[] {
-  return PUBLICATION_PERSONAL_DETAIL_KINDS.filter(kind => kind !== "IDENTIFIES_PRIVATE_PERSON" && FINDERS[kind](text));
+  const plain = plainText(text);
+  return PUBLICATION_PERSONAL_DETAIL_KINDS.filter(kind => kind !== "IDENTIFIES_PRIVATE_PERSON" && FINDERS[kind](plain));
 }
 
 export type PersonTypedDetails = Readonly<{ partKinds: readonly PublicationPartKind[]; details: readonly PublicationPersonalDetailKind[] }>;
