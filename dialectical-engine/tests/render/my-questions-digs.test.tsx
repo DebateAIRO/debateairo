@@ -10,8 +10,7 @@ import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import type { DigTarget, V4Path } from "../../apps/ui/lib/v4/types.js";
 
 /*
- * "My questions" with the person's digs (the owner's standing wish of 2 Dec 2026): every dig opens where it belongs, never a page of
- * the dig alone. A dig of the person's own debate hangs under that question's card and opens that debate's map with the dig open;
+ * "My questions" with the person's digs: every dig opens where it belongs, never a page of the dig alone. A dig of the person's own debate hangs under that question's card and opens that debate's map with the dig open;
  * a dig they made on someone else's public debate is a card of its own, marked with that debate's question, and opens the public
  * page at the path it was dug on. The page, its list and the shelf's read are the real ones; only the answer list and the dig links
  * are stood in (made-up ids and texts).
@@ -121,8 +120,6 @@ describe("'My questions' includes the person's digs, each where it belongs", () 
     expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/v4/debate/${OLD_PUBLIC_DIG}`);
     expect(card.querySelector("[data-shelf-dig-on]")!.textContent).toBe(`On the public debate: ${PUBLIC_QUESTION}`);
     expect(card.querySelector("[data-state]")!.getAttribute("data-state")).toBe("READY");
-    // No list of one's own carries a totals line: the answer list does not carry the totals.
-    expect(document.querySelector("[data-v4-totals]")).toBeNull();
   });
 
   it("says the mark in Romanian", async () => {

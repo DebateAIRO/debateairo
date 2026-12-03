@@ -25,7 +25,7 @@
 .lb-meta{display:flex;flex-wrap:wrap;gap:2px 0;max-width:100%;overflow:hidden;font-size:.875rem;line-height:1.45;color:var(--muted)}
 .lb-meta > span{margin:0 21px 0 -11px;padding-left:10px;border-left:1px solid var(--line-strong)}
 /* the page's totals line under the quiet line: what went into the answer, its digs counted in */
-.lb-totals{font-size:.875rem;line-height:1.45}
+.lb-totals{align-self:stretch;font-size:.875rem;line-height:1.45}
 /* the answer, two lines at most; under the hand it comes forward */
 .lb-ans{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;transition:color .25s var(--ease)}
 .card:is(:hover,:focus-within,.is-hot) > .lb-ans{color:var(--ink)}

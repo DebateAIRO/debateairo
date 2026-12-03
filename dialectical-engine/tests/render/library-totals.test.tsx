@@ -110,6 +110,21 @@ describe("the public list's cards say their page's totals line", () => {
     expect(flat(totaled.querySelector(".lb-meta"))).not.toContain("AI models");
   });
 
+  it("wraps only between parts: each part is a box of its own that keeps the dot after it, and the line takes the card's width", () => {
+    const host = library([{ public_ref: WITH, author_pseudonym: "Calm Otter", question: "Should cities make buses free?",
+      published_at: "2026-10-24T08:00:00.000Z", verdict: "SUPPORTED", confidence_band: "moderate", totals: DIGS_ONLY }]);
+    const parts = [...host.querySelectorAll("[data-v4-totals] .m4TotalsPart")].map((part) => part.textContent);
+    expect(parts).toEqual(["4 AIs, each from a different company ·", "58 AI calls ·", "first debate not checked on the web ·",
+      "3 web searches in digs ·", "7 pages read ·", "including its dig"]);
+    // No part starts with a dot, so a dot never starts a line.
+    expect(parts.every((part) => !part!.startsWith("·"))).toBe(true);
+    const sheet = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
+    // A part is kept whole by being one inline box; the line is not balanced into a narrow column, and on a card it takes the card's width.
+    expect(sheet("apps/ui/app/design/screens/12-map.css")).toMatch(/\.m4TotalsPart\{display:inline-block;max-width:100%\}/u);
+    expect(sheet("apps/ui/app/design/screens/12-map.css")).not.toMatch(/\.m4Totals\{[^}]*text-wrap:balance/u);
+    expect(sheet("apps/ui/app/design/screens/20-lists-report.css")).toMatch(/\.lb-totals\{align-self:stretch;/u);
+  });
+
   it("says the line in Romanian", () => {
     const host = library([{ public_ref: WITH, author_pseudonym: "Calm Otter", question: "Ar trebui autobuzele să fie gratuite?",
       published_at: "2026-10-24T08:00:00.000Z", verdict: "SUPPORTED", confidence_band: "moderate", totals: DIGS_ONLY }], "ro");

@@ -258,8 +258,8 @@ export default async function HomePage({
   // on one side, the box that takes the question on the other, then the two tabs and the list as living cards. The few words
   // the cards share with the V4 pages ("Open the map", "See its page", "You can leave this page. It keeps going.") are read
   // from that catalogue, so they are the same words everywhere.
-  // The public rows' "How sure" sentence (owner, 30 Nov 2026) is the page's own: its label and the v4.sure.* sentences. So is a row's
-  // totals line: the v4.totals.* words the debate page says it in.
+  // The public rows' "How sure" sentence is the page's own: its label and the v4.sure.* sentences. So is a row's totals line: the
+  // v4.totals.* words the debate page says it in.
   const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
     || key.startsWith("v4.totals."));
 

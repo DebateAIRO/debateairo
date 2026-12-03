@@ -26,14 +26,14 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
  *  - `changed_since_visit` (true): the "New" dot (the map changed since the person last opened it); without it, none;
  *  - `dug_from` (a run id, or null for a first question): the dig link, so no per-row read is needed; without it, read;
  *  - `dug_on_public` (true) with `dig_pick` (its first pick's words as the person sent them): a dig the person made on
- *    someone else's public page (the start-step session's Task 79c), a card of its own (question 33 A, below), with
- *    `dig_public_ref` and `dig_public_place`: the public page it shows on and the path of that page it was made on.
+ *    someone else's public page, a card of its own (below), with `dig_public_ref` and `dig_public_place` while it is on
+ *    that page: the page and the path of it the dig was made on.
  * The contract's answer-list rows are strict today, so these arrive only once the contract names them.
  *
  * Every dig opens where it belongs, never a page of the dig alone: a dig of the person's own debate opens that debate's map
  * with the dig open (`?dig=<the dig's run>`, under the card of the question it belongs to; a dig of a dig opens the question's
- * own dig it was made under, the map drawing only those); a dig on someone else's public
- * page opens that public page at the path it was dug on (`?at=path:<place>`), its card marked with that page's question.
+ * own dig it was made under, the map drawing only those); a dig on someone else's public page, while it is on that page,
+ * opens it at the path it was dug on (`?at=path:<place>`), else its own map, its card marked with that page's question.
  *
  * journey-f22 / public-f17: the answer list says "running" for a question paused at the month wall too, so each map or dig
  * the shelf shows as being looked into is read once more (GET /v1/runs/{id}, its `month_pause`): a paused one reads

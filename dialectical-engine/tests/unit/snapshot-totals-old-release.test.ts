@@ -7,7 +7,7 @@ import { pageCountsIn, pageCountsOf, pageTotalsOf } from "../../apps/api/src/pub
 
 /*
  * What a public page's snapshot stores stays readable by the release before this one, so a switch back serves every page published
- * since. That release (208992f2a) parses the stored calls with the strict shapes copied below: its totals know `ais`, `calls`, `searches`,
+ * since. That release parses the stored calls with the strict shapes copied below: its totals know `ais`, `calls`, `searches`,
  * `pages` and `digs` and refuse any other member, as here. The paths' rules are copied looser (any path id, any kind), which only lets
  * more through, so a refusal here is a refusal there. The first debate's own searches ride only on the
  * page's copies, whose counts that release reads with a safe parse: a copy it cannot read leaves its page without a totals line, never
@@ -27,7 +27,7 @@ const OLD_PUBLIC_RUN_CALLS = z.object({
   paths: z.array(z.object({ path_id: z.string(), counts: z.array(OLD_CALL_COUNT) }).strict()),
   totals: OLD_RUN_TOTALS.optional()
 }).strict();
-/** The older release's copy counts (apps/api/src/public-page-counts.ts at 208992f2a): `base` strict, with no `first_searches`. */
+/** The older release's copy counts (its apps/api/src/public-page-counts.ts): `base` strict, with no `first_searches`. */
 const DIGEST = /^[0-9a-f]{32}$/u;
 const OLD_PAGE_COUNTS = z.object({
   dig_ref: z.string().regex(DIGEST), calls: OLD_COUNT, searches: OLD_COUNT, pages: OLD_COUNT, maker_refs: z.array(z.string().regex(DIGEST)).max(100),
