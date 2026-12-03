@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { renderPasswordResetMail } from '../../apps/api/src/password-reset-mail.js';
 import { renderEmailRecoveryMail } from '../../apps/api/src/email-mfa-mail.js';
+import { mailAlternatives, withMailPart, withMailParts } from '../support/accountMail.js';
 const mail=await import('../../deploy/'+'preview-auth-dev/v1/mail-handoff.mjs');
 const v4=await import('../../deploy/'+'preview-mail/v4-20261005/sendmail-owned-preview.mjs');
 const template=await import('../../deploy/'+'preview-mail/v4-20261005/account-mail-template.mjs');
@@ -11,11 +12,39 @@ const options={from:'noreply@dezbatere.ro',publicAppUrl:'https://v3-preview.dezb
 const base={messageId:'11111111-1111-4111-8111-111111111111',recipient:'proof@example.test',expiresAt:new Date('2026-10-06T22:00:00Z')};
 const reset=['PROOF','COMPLETED','CANCELLED','REFUSED'] as const;
 const recovery=['PROOF','STARTED','COMPLETED','CANCELLED','REFUSED'] as const;
-function packet(flow:string,event:any,cancel=true){const input={...base,event,...(event==='PROOF'?{token:'T'.repeat(43)}:{}),...((flow==='reset'&&event==='PROOF'||flow==='mfa_recovery'&&(event==='PROOF'||event==='STARTED')&&cancel)?{cancelToken:'C'.repeat(43)}:{})};return Buffer.from(flow==='reset'?renderPasswordResetMail(input as any,options):renderEmailRecoveryMail({...input,flow} as any,options));}
+// Help from the team: the mailbox link, the notice of the 72 hours, the finish link and the two short endings.
+const permit=['PROOF','WAITING','FINISH','REFUSED','CANCELLED'] as const;
+const notBefore=new Date('2026-10-07T21:00:00Z');
+/** What the API's own renderer writes for one event; `cancel` false leaves the cancel link out where it is optional. */
+function packet(flow:string,event:any,cancel=true){
+ const linked=flow==='mfa_recovery'||flow==='recovery_permit';
+ const input={...base,event,...(event==='PROOF'?{token:'T'.repeat(43)}:{}),
+  ...((flow==='reset'||linked)&&event==='PROOF'||(flow==='mfa_recovery'&&event==='STARTED'||linked&&event==='WAITING')&&cancel?{cancelToken:'C'.repeat(43)}:{}),
+  ...(event==='WAITING'?{notBefore}:{}),...(event==='FINISH'?{finishToken:'F'.repeat(43)}:{})};
+ return Buffer.from(flow==='reset'?renderPasswordResetMail(input as any,options):renderEmailRecoveryMail({...input,flow} as any,options));
+}
+/** Both parts of a mail as a reader sees them. */
+const words=(message:Buffer)=>{const {text,html}=mailAlternatives(message.toString());return `${text}\n${html}`;};
+const plain=(message:Buffer)=>mailAlternatives(message.toString()).text;
+/** The mail as the old renderer wrote it: one plain-text part, its sender a bare address. */
+function singlePart(message:Buffer){
+ const text=message.toString(),end=text.indexOf('\r\n\r\n');
+ const head=text.slice(0,end).split('\r\n').filter(line=>!/^(Reply-To|X-Mail-Instant|Content-Type): /.test(line)).map(line=>line.startsWith('From: ')?`From: ${options.from}`:line);
+ return Buffer.from([...head,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',Buffer.from(plain(message)).toString('base64').match(/.{1,76}/g)!.join('\r\n')].join('\r\n'));
+}
 describe('finite public canonical mail selector and opaque handoff',()=>{
- for(const [flow,events] of [['reset',reset],['backup_email',['PROOF','VERIFIED']],['mfa_recovery',recovery]] as const)for(const event of events)it(`preserves complete ${flow}/${event} producer bytes`,()=>{const message=packet(flow,event);const selected=mail.selectCanonicalMail(message,options);expect(selected.family).toBe('external');expect(selected.message.equals(message)).toBe(true);});
- it('preserves a pending-backup STARTED notice without cancellation authority',()=>{const selected=mail.selectCanonicalMail(packet('mfa_recovery','STARTED',false),options);expect(selected.family).toBe('external');expect(selected.message.toString()).not.toContain('#cancel=');});
- it.each(['duplicate','folded','unknown','body','origin','mimetype'])('refuses %s packet ambiguity before delegation',kind=>{let text=packet('reset','PROOF').toString();if(kind==='duplicate')text=text.replace('To:','to: other@example.test\r\nTo:');if(kind==='folded')text=text.replace('To:',' To:');if(kind==='unknown')text=text.replace('MIME-Version:','X-Extra: yes\r\nMIME-Version:');if(kind==='body')text+='additional text';if(kind==='origin')text=text.replaceAll('v3-preview.dezbatere.ro','dezbatere.ro');if(kind==='mimetype')text=text.replace('text/plain','text/html');expect(()=>mail.selectCanonicalMail(Buffer.from(text),options)).toThrow(/^PREVIEW_MAIL_REFUSED$/);});
+ for(const [flow,events] of [['reset',reset],['backup_email',['PROOF','VERIFIED']],['mfa_recovery',recovery],['recovery_permit',permit]] as const)for(const event of events)it(`preserves complete ${flow}/${event} producer bytes`,()=>{const message=packet(flow,event);const selected=mail.selectCanonicalMail(message,options);expect(selected.family).toBe('external');expect(selected.message.equals(message)).toBe(true);});
+ it('preserves a pending-backup STARTED notice without cancellation authority',()=>{const selected=mail.selectCanonicalMail(packet('mfa_recovery','STARTED',false),options);expect(selected.family).toBe('external');expect(words(selected.message)).not.toContain('#cancel=');});
+ it('preserves the notice of the team\'s 72 hours to an address that may not cancel',()=>{const message=packet('recovery_permit','WAITING',false);expect(words(message)).not.toContain('#cancel=');expect(mail.selectCanonicalMail(message,options).message.equals(message)).toBe(true);});
+ it.each(['duplicate','folded','unknown','body','origin','mimetype','single-part','boundary'])('refuses %s packet ambiguity before delegation',kind=>{
+  let message=packet('reset','PROOF');let text=message.toString();
+  if(kind==='duplicate')text=text.replace('To:','to: other@example.test\r\nTo:');if(kind==='folded')text=text.replace('To:',' To:');if(kind==='unknown')text=text.replace('MIME-Version:','X-Extra: yes\r\nMIME-Version:');if(kind==='body')text+='additional text';
+  // Every name of the test origin, the Message-ID's and the links' in both parts, moved to the main one.
+  if(kind==='origin')text=withMailParts(text,t=>t.replaceAll('v3-preview.dezbatere.ro','dezbatere.ro')).toString().replaceAll('v3-preview.dezbatere.ro','dezbatere.ro');
+  if(kind==='mimetype')text=text.replace('text/plain','text/html');
+  if(kind==='single-part')text=singlePart(message).toString();
+  if(kind==='boundary')text=text.replaceAll('dialectical-security-v1','dialectical-security-v2');
+  expect(text).not.toBe(message.toString());expect(()=>mail.selectCanonicalMail(Buffer.from(text),options)).toThrow(/^PREVIEW_MAIL_REFUSED$/);});
  it('delegates each of thirteen current purposes to the unchanged v4 policy and canonical renderer',()=>{expect(template.ACCOUNT_MAIL_TEMPLATES).toHaveLength(13);const paths:any={'verification-v1':'/verify-email#token=','consumer-recovery-v1':'/recover#token=','recovery-v1':'/verify-recovery-email#token=','email-change-confirm-v1':'/settings#email-change=confirm&token=','email-change-notice-v1':'/settings#email-change=cancel&token='};for(const name of template.ACCOUNT_MAIL_TEMPLATES){const input:any={template:name,recipient:base.recipient,display:{locale:'en',timeZone:null},...(name.startsWith('security-')?{messageId:base.messageId}:{}),...(name==='email-change-unavailable-v1'?{}:{expiresAt:base.expiresAt}),...(paths[name]?{url:new URL(options.publicAppUrl+paths[name]+'T'.repeat(43))}:{}),...(name==='email-change-notice-v1'?{newEmail:'next@example.test'}:{})};const message=Buffer.from(template.serializeAccountMail(input,options.from));expect(mail.selectCanonicalMail(message,options).family).toBe('account');expect(v4.ownedForwardingMessage(message,fixture.recipientPolicy)).toBeTruthy();
  for(const [alias,recipient]of Object.entries(fixture.aliases)){
   const packet=Buffer.from(template.serializeAccountMail({...input,recipient},options.from));
@@ -41,44 +70,52 @@ describe('finite public canonical mail selector and opaque handoff',()=>{
 
 });
 // The 24-hour authenticator replacement wait: WAITING goes to every bound email, FINISH only to the proving address.
-const notBefore=new Date('2026-10-07T21:00:00Z');
 function waiting(cancel:boolean){return Buffer.from(renderEmailRecoveryMail({...base,flow:'mfa_recovery',event:'WAITING',notBefore,...(cancel?{cancelToken:'C'.repeat(43)}:{})} as any,options));}
 function finish(){return Buffer.from(renderEmailRecoveryMail({...base,flow:'mfa_recovery',event:'FINISH',finishToken:'F'.repeat(43)} as any,options));}
 const finishLine=`${options.publicAppUrl}/recover-authenticator#finish=${'F'.repeat(43)}`;
-function refused(text:string){expect(()=>mail.selectCanonicalMail(Buffer.from(text),options)).toThrow(/^PREVIEW_MAIL_REFUSED$/);}
+const cancelLine=`${options.publicAppUrl}/recover-authenticator#cancel=${'C'.repeat(43)}`;
+function refused(message:Buffer|string){expect(()=>mail.selectCanonicalMail(Buffer.from(message),options)).toThrow(/^PREVIEW_MAIL_REFUSED$/);}
+/** The header block's `X-Mail-Instant` line changed; the parts stay as they were. */
+const instant=(message:Buffer,change:(line:string)=>string)=>{const text=message.toString(),line=/\r\nX-Mail-Instant: [^\r]*\r\n/.exec(text)![0];return Buffer.from(text.replace(line,change(line)));};
 describe('authenticator recovery WAITING and FINISH mails',()=>{
  it.each([true,false])('preserves complete mfa_recovery/WAITING producer bytes (cancel link: %s)',cancel=>{
-  const message=waiting(cancel);expect(message.toString().includes('/recover-authenticator#cancel=')).toBe(cancel);expect(message.toString()).toContain('nothing is replaced before 2026-10-07T21:00:00.000Z.');
+  const message=waiting(cancel);expect(words(message).includes('/recover-authenticator#cancel=')).toBe(cancel);expect(plain(message)).toContain('nothing is replaced before 7 October 2026, 21:00 (UTC).');
+  expect(message.toString()).toContain(`\r\nX-Mail-Instant: ${notBefore.getTime()}\r\n`);
   const selected=mail.selectCanonicalMail(message,options);expect(selected.family).toBe('external');expect(selected.message.equals(message)).toBe(true);
  });
  it('preserves complete mfa_recovery/FINISH producer bytes',()=>{
-  const message=finish();expect(message.toString()).toContain(finishLine);expect(message.toString()).not.toContain('#cancel=');
+  const message=finish();expect(plain(message)).toContain(`\r\n${finishLine}\r\n`);expect(words(message)).not.toContain('#cancel=');
   const selected=mail.selectCanonicalMail(message,options);expect(selected.family).toBe('external');expect(selected.message.equals(message)).toBe(true);
  });
  it.each([
-  ['changed wording',(t:string)=>t.replace('nothing is replaced before','nothing is replaced after')],
-  ['non-canonical wait time',(t:string)=>t.replace('2026-10-07T21:00:00.000Z','2026-10-07T21:00:00Z')],
-  ['dropped signed-in cancel line',(t:string)=>t.replace('You can also cancel it from any signed-in session: open Settings, then Security.\r\n','')],
-  ['cancel link turned into a finish link',(t:string)=>t.replace('#cancel=','#finish=')],
-  ['duplicated cancel link',(t:string)=>t.replace(`#cancel=${'C'.repeat(43)}`,`#cancel=${'C'.repeat(43)}\r\n${options.publicAppUrl}/recover-authenticator#cancel=${'C'.repeat(43)}`)],
-  ['appended text',(t:string)=>t+'additional text'],
- ])('refuses a tampered WAITING mail: %s',(_name,tamper)=>{const original=waiting(true).toString();const text=tamper(original);expect(text).not.toBe(original);refused(text);});
+  ['changed wording',(m:Buffer)=>withMailPart(m,'plain',t=>t.replace('nothing is replaced before','nothing is replaced after'))],
+  ['another wait time in the words',(m:Buffer)=>withMailParts(m,t=>t.replace('7 October 2026, 21:00','8 October 2026, 21:00'))],
+  ['another wait time in its header',(m:Buffer)=>instant(m,line=>line.replace(String(notBefore.getTime()),String(notBefore.getTime()+86_400_000)))],
+  ['no wait time in its header',(m:Buffer)=>instant(m,()=>'\r\n')],
+  ['dropped signed-in cancel line',(m:Buffer)=>withMailPart(m,'plain',t=>t.replace(" You can also cancel wherever you're signed in: open Settings, then Security.",''))],
+  ['cancel link turned into a finish link',(m:Buffer)=>withMailParts(m,t=>t.replaceAll('#cancel=','#finish='))],
+  ['duplicated cancel link',(m:Buffer)=>withMailPart(m,'plain',t=>t.replace(cancelLine,`${cancelLine}\r\n${cancelLine}`))],
+  ['appended text',(m:Buffer)=>Buffer.concat([m,Buffer.from('additional text')])],
+ ])('refuses a tampered WAITING mail: %s',(_name,tamper)=>{const original=waiting(true);const text=tamper(original);expect(text.equals(original)).toBe(false);refused(text);});
  it.each([
-  ['changed wording',(t:string)=>t.replace('every signed-in session is signed out','some sessions stay signed in')],
-  ['non-canonical expiry time',(t:string)=>t.replace('2026-10-06T22:00:00.000Z','2026-10-06T22:00:00Z')],
-  ['finish link turned into a token link',(t:string)=>t.replace('#finish=','#token=')],
-  ['duplicated finish link',(t:string)=>t.replace(finishLine,`${finishLine}\r\n${finishLine}`)],
-  ['added cancel link',(t:string)=>t.replace(finishLine,`${finishLine}\r\n${options.publicAppUrl}/recover-authenticator#cancel=${'C'.repeat(43)}`)],
-  ['short finish token',(t:string)=>t.replace('F'.repeat(43),'F'.repeat(42))],
-  ['finish link on the backup-email path',(t:string)=>t.replace('/recover-authenticator#finish=','/verify-backup-email#finish=')],
-  ['backup-email family with its own path',(t:string)=>t.replace('<mfa-recovery-','<backup-email-').replace('/recover-authenticator#finish=','/verify-backup-email#finish=')],
- ])('refuses a tampered FINISH mail: %s',(_name,tamper)=>{const original=finish().toString();const text=tamper(original);expect(text).not.toBe(original);refused(text);});
+  ['changed wording',(m:Buffer)=>withMailPart(m,'plain',t=>t.replace("you're signed out everywhere",'some sessions stay signed in'))],
+  ['another expiry in the words',(m:Buffer)=>withMailParts(m,t=>t.replace('6 October 2026, 22:00','7 October 2026, 22:00'))],
+  ['another expiry in its header',(m:Buffer)=>instant(m,line=>line.replace(String(base.expiresAt.getTime()),String(base.expiresAt.getTime()+86_400_000)))],
+  ['a non-numeric expiry in its header',(m:Buffer)=>instant(m,line=>line.replace(String(base.expiresAt.getTime()),new Date(base.expiresAt).toISOString()))],
+  ['finish link turned into a token link',(m:Buffer)=>withMailParts(m,t=>t.replaceAll('#finish=','#token='))],
+  ['duplicated finish link',(m:Buffer)=>withMailPart(m,'plain',t=>t.replace(finishLine,`${finishLine}\r\n${finishLine}`))],
+  ['added cancel link',(m:Buffer)=>withMailPart(m,'plain',t=>t.replace(finishLine,`${finishLine}\r\n${cancelLine}`))],
+  ['short finish token',(m:Buffer)=>withMailParts(m,t=>t.replaceAll('F'.repeat(43),'F'.repeat(42)))],
+  ['finish link on the backup-email path',(m:Buffer)=>withMailParts(m,t=>t.replaceAll('/recover-authenticator#finish=','/verify-backup-email#finish='))],
+  ['backup-email family with its own path',(m:Buffer)=>Buffer.from(withMailParts(m,t=>t.replaceAll('/recover-authenticator#finish=','/verify-backup-email#finish=')).toString().replace('<mfa-recovery-','<backup-email-'))],
+ ])('refuses a tampered FINISH mail: %s',(_name,tamper)=>{const original=finish();const text=tamper(original);expect(text.equals(original)).toBe(false);refused(text);});
  it.each([
-  ['password reset',()=>packet('reset','PROOF').toString().replace('/reset-password#cancel=','/reset-password#finish=')],
-  ['backup email',()=>packet('backup_email','PROOF').toString().replace('/verify-backup-email#token=','/verify-backup-email#finish=')],
-  ['authenticator recovery STARTED',()=>packet('mfa_recovery','STARTED').toString().replace('/recover-authenticator#cancel=','/recover-authenticator#finish=')],
-  ['authenticator recovery PROOF',()=>packet('mfa_recovery','PROOF').toString().replace('/recover-authenticator#cancel=','/recover-authenticator#finish=')],
- ])('refuses a finish link where the producer never writes one: %s',(_name,make)=>{const text=make();expect(text).toContain('#finish=');refused(text);});
+  ['password reset',()=>withMailParts(packet('reset','PROOF'),t=>t.replaceAll('/reset-password#cancel=','/reset-password#finish='))],
+  ['backup email',()=>withMailParts(packet('backup_email','PROOF'),t=>t.replaceAll('/verify-backup-email#token=','/verify-backup-email#finish='))],
+  ['authenticator recovery STARTED',()=>withMailParts(packet('mfa_recovery','STARTED'),t=>t.replaceAll('/recover-authenticator#cancel=','/recover-authenticator#finish='))],
+  ['authenticator recovery PROOF',()=>withMailParts(packet('mfa_recovery','PROOF'),t=>t.replaceAll('/recover-authenticator#cancel=','/recover-authenticator#finish='))],
+  ['team help PROOF',()=>withMailParts(packet('recovery_permit','PROOF'),t=>t.replaceAll('/recover/help#cancel=','/recover/help#finish='))],
+ ])('refuses a finish link where the producer never writes one: %s',(_name,make)=>{const text=make();expect(words(text)).toContain('#finish=');refused(text);});
 });
 
 // Owner rulings 2026-10-13 (hosted preview with NETOPIA's sandbox): the API's templated mail (billing, legal and
