@@ -12,7 +12,7 @@ import { V4CopyLink } from "./V4PublicMark";
  * The top of a debate's page, one component for both of its addresses: the owner's (`/v4/debate/<run id>`) and the public one
  * (`/public/debate/<public ref>`), and for the owner's page while the debate still runs. The same debate shows the same head at both
  * addresses, in this order: the four steps (only while a debate runs); the question as the page's title; who asked it and when (with the
- * upvote count on a public debate); the owner's own lines (the Public / Private mark with "Copy link", what the question used), shown to
+ * upvote count on a public debate); the owner's own lines (the Public / Private mark, what the question used), shown to
  * the owner only; the line that part of it was changed after review; the totals line; the report's one button. "Copy link" and "Report a
  * problem" stand at the end side on a public debate, for everyone. Each page hands the head what it reads from its own source; the head
  * only draws it, so nothing here reads the network.
