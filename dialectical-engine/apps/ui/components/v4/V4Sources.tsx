@@ -176,7 +176,7 @@ export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | u
  * map-d4 A: a point's folded source line, "From iea.org and oecd-nea.org". journey-f23 (the wave-2 review, 4 Nov):
  * nothing counts sources, so every site is named, never "and N more".
  */
-function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, locale: string): string {
+export function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, locale: string): string {
   const sites = [...new Set(sources.map((source) => source.site.trim()).filter((site) => site.length > 0))];
   let named: string;
   try {
