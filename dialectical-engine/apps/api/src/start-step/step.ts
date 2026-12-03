@@ -57,7 +57,11 @@ type NamedLanguage = QuestionLanguage;
 /** Who reads and under what: the room's binding (Task 30's startStepBindingOf) and what funds the person now. */
 export type StartStepContext = Readonly<{ ownerRef: string; ownerScope: string; funding: FundingBasis | null; planKey: DebateShapePlanKey;
   settingsVersion: number }>;
-export type StartListsInput = StartListsRequest & StartStepContext & Readonly<{ country: string | null }>;
+/**
+ * `textGoesPublic`: the question will be public once it finishes (askTextGoesPublic, the rule Start reads too), so its line is judged
+ * with the subjects kept for public text and its signed check says so.
+ */
+export type StartListsInput = StartListsRequest & StartStepContext & Readonly<{ country: string | null; textGoesPublic: boolean }>;
 export type StartMergeInput = StartMergeRequest & StartStepContext;
 export type StartCombineInput = StartCombineRequest & StartStepContext & Readonly<{
   digParent: Readonly<{ questionLine: string; language: NamedLanguage }> | null;
@@ -388,9 +392,8 @@ export function createStartStep(deps: Readonly<{
     }
   };
   /**
-   * The question check; one that throws cannot answer (null), as one that answers UNAVAILABLE. `textGoesPublic`: the question is a Free
-   * person's, which goes public when it finishes, so the same one call is also given the subjects judged only for public text; every
-   * other person's line is judged exactly as before.
+   * The question check; one that throws cannot answer (null), as one that answers UNAVAILABLE. `textGoesPublic`: the question will be
+   * public, so the same one call is also given the subjects judged only for public text; every other line is judged exactly as before.
    */
   const check = async (questionCheck: AskQuestionCheck, line: string, textGoesPublic: boolean): Promise<QuestionCheckOutcome | null> => {
     try {
@@ -425,11 +428,13 @@ export function createStartStep(deps: Readonly<{
     }
     const entry = ready;
     const caller = run.callerFor(entry.tryRef);
-    // A Free person's question goes public when it finishes (the ask holds it for the Free notice otherwise): its line is judged with the
-    // subjects for public text too. A line's check is kept per the way it was judged, so a plan that changed never reuses the other.
-    const textGoesPublic = input.planKey === "free";
+    // A question that will be public is judged with the subjects for public text too. A line's check is kept per the way it was judged
+    // (the judgement's kind and the line, as two members, so no line can spell another's key), so a plan that changed never reuses
+    // the other.
+    const textGoesPublic = input.textGoesPublic;
+    const checkKeyOf = (line: string): string => JSON.stringify([textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE", line]);
     const checkedOnce = (line: string): Promise<QuestionCheckOutcome | null> => {
-      const key = textGoesPublic ? `public\n${line}` : line;
+      const key = checkKeyOf(line);
       const known = entry.checks.get(key);
       if (known !== undefined) return known;
       const asked = check(run.questionCheck, line, textGoesPublic);
@@ -441,7 +446,7 @@ export function createStartStep(deps: Readonly<{
       const asked = checkedOnce(line);
       const outcome = await asked;
       if (outcome === null || outcome.outcome === "UNAVAILABLE") {
-        const key = textGoesPublic ? `public\n${line}` : line;
+        const key = checkKeyOf(line);
         if (entry.checks.get(key) === asked) entry.checks.delete(key);
         return none("CHECK_UNAVAILABLE");
       }
@@ -485,7 +490,7 @@ export function createStartStep(deps: Readonly<{
     const binding = Object.freeze({ ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey,
       settingsVersion: input.settingsVersion });
     publish(reading, { event: "check", data: { check_ref: signStartCheck(deps.key, { ...binding, lock, originalQuestionLine: lock.originalQuestionLine,
-      tryRef: entry.tryRef }),
+      tryRef: entry.tryRef, judgedAsPublicText: textGoesPublic }),
       language: { code: lock.language.code, name: lock.language.name }, seats: seats.length } });
     timed("CHECKED", startedAt);
     // The decision record of 3 Nov and Calls item 8 (wave-4 review): when everyone has gone before the lists start (Back to new words,
@@ -538,10 +543,12 @@ export function createStartStep(deps: Readonly<{
       // Task 28 ruling: with no question check nothing can pass it (submit answers 503 QUESTION_CHECK_UNAVAILABLE), so nothing is asked.
       const questionCheck = deps.questionCheck;
       if (questionCheck === undefined) return answer(none("CHECK_UNAVAILABLE"));
-      // Step 4b: the reading book. These words from this person, on this plan, version, level and language choice, read once.
+      // Step 4b: the reading book. These words from this person, on this plan, version, level, language choice and way of judging
+      // (as text that will be public or not), read once.
       const at = now();
       prune(at);
       const key = keyOf([input.ownerScope, input.planKey, String(input.settingsVersion), input.reading_level,
+        input.textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE",
         input.question_language_choice?.choice ?? "-", input.question_language_choice?.original_question_line ?? input.question_line]);
       const kept = book.get(key);
       if (kept !== undefined) {

@@ -51,7 +51,11 @@ export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
 type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q: string; p: string; s: number; h: string }>;
-type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string }>;
+/**
+ * `j`: how the question check judged the line at Next. PUBLIC_TEXT when it was judged as text that will be public (with the subjects
+ * kept for public text); absent when it was judged as every other line, as every check signed before it existed.
+ */
+type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
 type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string }>;
 type Payload = BoundPayload | CheckPayload | CombinePayload;
 
@@ -151,7 +155,8 @@ function payloadOf(key: StartStepKey, ref: unknown): Payload | null {
   if (value.t === "COMBINE") return isText(value.c) && isText(value.m) ? value as Payload : null;
   if (value.t !== "CHECK" && value.t !== "LIST" && value.t !== "MENU") return null;
   if (!isText(value.q) || !isText(value.p) || !isWhole(value.s)) return null;
-  if (value.t === "CHECK" && (!isRecord(value.l) || !(value.r === null || isText(value.r)) || !(value.y === undefined || isTry(value.y)))) return null;
+  if (value.t === "CHECK" && (!isRecord(value.l) || !(value.r === null || isText(value.r)) || !(value.y === undefined || isTry(value.y))
+    || !(value.j === undefined || value.j === "PUBLIC_TEXT"))) return null;
   return value as Payload;
 }
 
@@ -175,16 +180,18 @@ function assertBound(payload: BoundPayload, h: string, c: StartRefCheck): void {
 /**
  * The check at Next: the language lock the lists were written under, bound to the line checked and (after a rewrite) its original.
  * Task 57d: `tryRef`, the reading's try (newStartTryRef), rides inside it as its last member, so every later call of the reading and its
- * Start name the same try; one of any other shape is never signed (a TypeError, START_TRY_REF_INVALID).
+ * Start name the same try; one of any other shape is never signed (a TypeError, START_TRY_REF_INVALID). `judgedAsPublicText`: the line
+ * was judged as text that will be public, so Start may rely on that judgement for an ask whose text goes public.
  */
 export function signStartCheck(key: StartStepKey, b: StartRefBinding & Readonly<{
-  lock: QuestionLanguageLock; originalQuestionLine: string | null; tryRef?: string;
+  lock: QuestionLanguageLock; originalQuestionLine: string | null; tryRef?: string; judgedAsPublicText?: boolean;
 }>): string {
   if (b.tryRef !== undefined && !isTry(b.tryRef)) throw new TypeError("START_TRY_REF_INVALID");
   const { originalQuestionLine: _original, ...lock } = b.lock;
   void _original;
   const payload: CheckPayload = { ...bound("CHECK", b, contentHash(lock)), l: lock,
-    r: b.originalQuestionLine === null ? null : questionOf(b.originalQuestionLine), ...(b.tryRef === undefined ? {} : { y: b.tryRef }) };
+    r: b.originalQuestionLine === null ? null : questionOf(b.originalQuestionLine), ...(b.tryRef === undefined ? {} : { y: b.tryRef }),
+    ...(b.judgedAsPublicText === true ? { j: "PUBLIC_TEXT" as const } : {}) };
   return seal(key, payload);
 }
 
@@ -260,6 +267,12 @@ const tryOf = (key: StartStepKey, part: string): string =>
 /** A new reading's try: 32 random bytes, never made from anything the person wrote. */
 export function newStartTryRef(): string {
   return randomBytes(32).toString("hex");
+}
+
+/** Whether a check this key signed was judged at Next as text that will be public; false for any other check or string. Never throws. */
+export function startCheckJudgedAsPublicText(key: StartStepKey, ref: string): boolean {
+  const payload = payloadOf(key, ref);
+  return payload !== null && payload.t === "CHECK" && (payload as CheckPayload).j === "PUBLIC_TEXT";
 }
 
 /** The try a check this key signed for this person carries; null for a check that names none, another person's, or any other string. */

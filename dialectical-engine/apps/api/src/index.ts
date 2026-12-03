@@ -41,6 +41,7 @@ import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } fr
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
+import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -4988,19 +4989,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         throw error;
       }
     }
+    // What the person typed goes public word for word when the ask's text will be public (askTextGoesPublic, the rule Next reads too): a
+    // new question on the Free plan sent with the Free notice (on the plan decided here, never the page's word), and a dig that joins a
+    // public debate, on any plan. For such an ask the same one call is also given the subjects judged only for public text (personal
+    // details that could identify a person). A paid plan's own question, one paid for by the team, a dig of a private debate and a dig
+    // the server starts itself for the carry-on are judged exactly as before.
+    const textGoesPublic = owner !== null && askTextGoesPublic({ newQuestion, publicPages: options.publicTree !== undefined,
+      // The plan is read only where it can matter (a new question sent with the notice on a site with public pages).
+      freePlan: newQuestion && ask.free_public_notice === true && options.publicTree !== undefined
+        && (await decidedOnce(owner.ownerRef)).settings.plan_tier === "free",
+      noticeShown: ask.free_public_notice === true, joinsPublicDebate: publicAdmission !== null,
+      serverCarryOn: extras.principal?.carryOn !== undefined });
     // Decision 5 of 31 Oct: place, time and purpose lines the question does not already say are checked with it. V4 start step,
     // Task 36 (read-d2, read-d3): with a hand-over, the one text Start's check reads (`startQuestionCheckText`): on the line as
-    // checked at Next only what is new (null: nothing, no call), on a line changed on step 2 the whole line, and every own word.
+    // checked at Next only what is new (null: nothing, no call), on a line changed on step 2 the whole line, and every own word. Next's
+    // check is relied on for text that will be public only when Next judged that line as public text (its signed check says so) and the
+    // ask is a new question; a dig on a public debate is always judged whole, its line and every view the person wrote.
+    const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
     const startCheckText = start === null ? null : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines,
-      ownWords: start.verified?.ownWords ?? [], startCheckVerified: start.lock !== null, questionEdited: start.questionEdited });
-    // What the person typed goes public word for word when the ask's text will be public: a new question on the Free plan sent with the
-    // Free notice (the condition that records it as going public, below, on the plan decided here, never the page's word), and a dig on
-    // a public debate on any plan (it joins the page). For such an ask the same one call is also given the subjects judged only for
-    // public text (personal details of a private person). A paid plan's own question, one paid for by the team and a dig of a private
-    // debate are judged exactly as before.
-    const textGoesPublic = owner !== null && (newQuestion
-      ? ask.free_public_notice === true && options.publicTree !== undefined && (await decidedOnce(owner.ownerRef)).settings.plan_tier === "free"
-      : publicAdmission !== null);
+      ownWords: start.verified?.ownWords ?? [], startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     // A public dig sent without paths still names the person's own views among its picks: they are read with its line when the line
     // does not already say them.
     const digViews = !textGoesPublic || newQuestion || start !== null ? []
@@ -5306,7 +5313,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       else stream.write(read.data.event, read.data.data);
     };
     try {
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers) }, send, stream.signal);
+      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
+      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
+        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }

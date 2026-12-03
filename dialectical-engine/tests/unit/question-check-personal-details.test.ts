@@ -8,9 +8,10 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type AskRequest, type DigPick, type PurposeAnswer, type StartMenu,
-  type StartPathChoice, type StartPaths
+  QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigPick, type PathId, type PurposeAnswer,
+  type StartMenu, type StartPathChoice, type StartPaths
 } from "@debateai/contract";
+import type { CarryOnDue, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
   engineVersionPolicyStartValues, type DebateShapePolicy, type PlanId
@@ -22,9 +23,10 @@ import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/con
 import {
   QUESTION_CHECK_CONTRACT_ID, QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID, questionCheckContract
 } from "../../apps/api/src/question-check/instruction.js";
+import { askTextGoesPublic, type AskTextFacts } from "../../apps/api/src/question-check/public-text.js";
 import { readQuestionSubjects, subjectsForAsk } from "../../apps/api/src/question-check/subjects.js";
 import { buildQuestionCheckPacket, type QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
-import { newStartStepKey, signStartMenu } from "../../apps/api/src/start-step/signing.js";
+import { newStartStepKey, signStartCheck, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -56,6 +58,22 @@ describe("the subject is given to the judge for an ask whose text will be public
     expect(now.at(-2)).toMatch(/^PERSONAL_DETAILS: Not healthy: The question gives personal details of a private person: /u);
     expect(now.at(-1)).toBe(before.at(-1));
     expect(contract.answerForm).toContain("PERSONAL_DETAILS");
+  });
+});
+
+describe("whether the text will be public: one rule, read at Next and at Start", () => {
+  const NEW: AskTextFacts = { newQuestion: true, publicPages: true, freePlan: true, noticeShown: true, joinsPublicDebate: false, serverCarryOn: false };
+  const DIG: AskTextFacts = { ...NEW, newQuestion: false, freePlan: false, noticeShown: false, joinsPublicDebate: true };
+  it.each([
+    ["a Free question with the notice, on a site with public pages", NEW, true],
+    ["the same on a site with no public pages", { ...NEW, publicPages: false }, false],
+    ["the same on a paid plan", { ...NEW, freePlan: false }, false],
+    ["the same without the notice", { ...NEW, noticeShown: false }, false],
+    ["a dig that joins a public debate, on any plan", DIG, true],
+    ["a dig of a private debate", { ...DIG, joinsPublicDebate: false }, false],
+    ["a dig the server starts for the carry-on, on a public debate", { ...DIG, serverCarryOn: true }, false]
+  ] as const)("%s", (_name, facts, expected) => {
+    expect(askTextGoesPublic(facts)).toBe(expected);
   });
 });
 
@@ -154,8 +172,40 @@ const startPaths = (paths: readonly StartPathChoice[]): StartPaths => ({ source:
   menu: { menu: MENU, ref: signStartMenu(KEY, { ownerScope: `owner:${OWNER}`, questionLine: Q, planKey: "free", settingsVersion: 31, menu: MENU }) } });
 const ownPath = (words: string): StartPathChoice => ({ title: "My own path", question: words, members: [{ own_text: words }] });
 
+/** The carry-on's debate as the tick reads it: one path (b1) whose top suggestion is `suggestion`; the stored ask on the Free plan. */
+const carryOnAnswer = (carryOn: Readonly<{ rootRunId: string; suggestion: string }>): Answer => ({
+  answer_id: "eeeeeeee-5555-4555-8555-555555555555", run_ref: carryOn.rootRunId,
+  web: { paths: [{ position_ref: "b1", search: { status: "NOT_ON_PLAN" }, other_pages: [],
+    suggestions: [{ suggestion_id: "undoc-1", kind: "UNDOCUMENTED", side: null, text: carryOn.suggestion, places: ["p:undoc-1"] }] }] }
+}) as unknown as Answer;
+const carryOnStored = (carryOn: Readonly<{ rootRunId: string }>): StoredAsk => Object.freeze({
+  runId: carryOn.rootRunId, releaseKey: "made-up-release", registerVersion: 31, questionLine: Q,
+  askContract: Object.freeze({ decision_scope: "A made-up decision scope", steering_presets: [], steering_annotations: [], carry_on_to_report: true }),
+  askerId: `owner:${OWNER}`, sessionId: IDENTITY.authenticated.session.session_id, callerScope: "ASKER", asOf: new Date("2026-12-03T08:00:00.000Z"),
+  askerRiskTier: "casual", tierSource: "MACHINE_DEFAULT", tierProvenanceRef: "machine:plan-tier-free", compositionBudgetTier: "low", planTier: "free",
+  depthParams: Object.freeze({ depth: 1 }), argumentLanguageTag: "en", argumentLanguageName: "English", contentEncrypted: true
+}) as unknown as StoredAsk;
+/** The carry-on's marks: the debate is due once, its one path chosen by the AIs with the box ticked. */
+const carryOnMarks = (carryOn: Readonly<{ rootRunId: string }>) => {
+  let claims = 0;
+  const due: CarryOnDue = Object.freeze({ runId: carryOn.rootRunId, ownerRef: OWNER, userId: IDENTITY.authenticated.userId,
+    identitySessionId: IDENTITY.authenticated.session.session_id, begunAt: new Date("2026-12-03T09:00:00.000Z") });
+  return {
+    claimCarryOnDue: async () => (claims++ === 0 ? [due] : []),
+    readCarryOnBegun: async () => [],
+    recordCarryOnDone: async () => "RECORDED" as const,
+    readStartPaths: async (runId: string) => runId !== carryOn.rootRunId ? null : Object.freeze({
+      runId, source: "MENU", width: 3, chosenBy: "AIS", carryOnToReport: true, menu: null,
+      paths: [Object.freeze({ pathId: "b1" as PathId, pathNo: 1, author: "AI_SUGGESTION", title: "Made-up path", question: "Made-up question?",
+        viewpoints: [], ownWords: [] })]
+    }) as unknown as StoredStartPathSet
+  };
+};
+
 type Plan = PlanId | "INTERNAL";
-function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF" }>) {
+/** A carry-on to the report the tick runs: the debate it digs, the suggestion it digs into, and the debate's stored ask. */
+type CarryOn = Readonly<{ rootRunId: string; suggestion: string }>;
+function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn }>) {
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
   const stored: string[] = [];
@@ -169,9 +219,11 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF" }>) {
         ? { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false } : { outcome: "PASS" };
     }
   };
+  const carryOn = input.carryOn;
   const application = {
     submit: async (...args: unknown[]) => { submitted.push(args); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
-    readRunAnswer: async () => null
+    readRunAnswer: async (runId: string) => carryOn === undefined || runId !== carryOn.rootRunId ? null : carryOnAnswer(carryOn),
+    ...(carryOn === undefined ? {} : { readStoredAsk: async (runId: string) => runId === carryOn.rootRunId ? carryOnStored(carryOn) : null })
   } as unknown as AskApplication;
   const billing: AskBilling = Object.freeze({
     plans: PLANS, coarseFit: {} as never, clock: () => new Date("2026-12-03T10:00:00.000Z"),
@@ -181,7 +233,8 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF" }>) {
   });
   const api = buildApi({
     application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
-    allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY, askBilling: billing, questionCheck,
+    allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY, ...(input.billing === false ? {} : { askBilling: billing }), questionCheck,
+    ...(carryOn === undefined ? {} : { carryOn: carryOnMarks(carryOn) }),
     admissionView: async () => viewOf(input.view === "OFF" ? debateShapePolicyStartValues() : POLICY_ON),
     savedQuestions: { remove: async () => { stored.push("savedQuestionRemoved"); return "REMOVED"; } } as never,
     purposeLines: { record: async () => { stored.push("purposeLines"); return "RECORDED" as const; } },
@@ -193,7 +246,8 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF" }>) {
         join: async () => { stored.push("publicJoin"); return { outcome: "JOINED" as const, digLevel: 2 }; }
       } as never,
       contributions: { recordFreeNotice, recordPicks: async () => { stored.push("recordPicks"); return "RECORDED"; } } as never,
-      readPublicDebate: async (ref: string) => ref === PUBLIC_REF ? { story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }] } } as never : null
+      readPublicDebate: async (ref: string) => ref === PUBLIC_REF
+        ? { story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }, { position_ref: "b1", node_refs: [] }] } } as never : null
     }
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
@@ -318,6 +372,65 @@ describe("a dig on a public debate, on any plan (what it adds joins the page)", 
     const h = apiOver({ plan });
     await expectStarted(h, digOf(plan === "FREE" ? "free" : "premium", { parent: ownParent(OWN_PRIVATE_RUN, [view(`Ask ${FLAGGED}.`)]) }));
     expect(h.calls.every((args) => args.length === 1)).toBe(true);
+    await h.api.close();
+  });
+});
+
+/** The language lock a check at Next is signed under (only its shape matters here). */
+const LOCK = Object.freeze({
+  language: Object.freeze({ code: "en", name: "English" }), source: "ELD_SITE", siteLanguage: "en", rewriteAccepted: false,
+  originalQuestionLine: null, trace: Object.freeze({ eld: null, fast: null, contractHash: null }), recordCode: "ELD_SITE", localReason: null
+}) as never;
+/** A check as Next signs it for `line` on `planKey`: judged as public text or as every other line. */
+const signedCheck = (line: string, planKey: "free" | "plus" | "premium", judgedAsPublicText: boolean) => ({
+  ref: signStartCheck(KEY, { ownerScope: `owner:${OWNER}`, questionLine: line, planKey, settingsVersion: 31, lock: LOCK, originalQuestionLine: null,
+    tryRef: "7a".repeat(32), judgedAsPublicText })
+});
+
+describe("a check signed at Next spares Start's check of public text only when Next judged that line as public text", () => {
+  it("a Free question whose check was judged as every other line (an older check, or a plan read differently): the whole line is judged", async () => {
+    const h = apiOver({ plan: "FREE" });
+    const line = `Should I report ${FLAGGED}?`;
+    await expectRefused(h, askOf({ question_line: line, start_check: signedCheck(line, "free", false) }));
+    expect(h.calls).toEqual([[line, { textGoesPublic: true }]]);
+    await h.api.close();
+  });
+
+  it("a Free question whose check was judged as public text: Start reads only what is new (here nothing), and it starts", async () => {
+    const h = apiOver({ plan: "FREE" });
+    await expectStarted(h, askOf({ start_check: signedCheck(Q, "free", true) }));
+    expect(h.calls).toEqual([]);
+    await h.api.close();
+  });
+
+  it.each([false, true])("a public dig carrying a check signed at Next (judged as public text: %s): always judged whole, refused", async (judged) => {
+    const h = apiOver({ plan: "PLUS" });
+    const line = `${Q} Dig: is ${FLAGGED} right?`;
+    await expectRefused(h, digOf("premium", { question_line: line, start_check: signedCheck(line, "plus", judged),
+      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
+    expect(h.calls).toEqual([[line, { textGoesPublic: true }]]);
+    await h.api.close();
+  });
+
+  it("a site with no plans: Next reads every question as private (premium), Start reads the page's Free with the notice, so it judges the whole line", async () => {
+    const h = apiOver({ plan: "FREE", billing: false });
+    const line = `Should I report ${FLAGGED}?`;
+    await expectRefused(h, askOf({ question_line: line, start_check: signedCheck(line, "premium", false) }));
+    expect(h.calls).toEqual([[line, { textGoesPublic: true }]]);
+    await h.api.close();
+  });
+});
+
+describe("the carry-on to the report: a dig the server starts by itself on the person's public debate", () => {
+  // Its line is an AI's suggestion, never the person's typing: it is judged as every other line, without the subjects for public text.
+  it("is judged exactly as before (one argument), so an AI's suggestion naming a person is never refused under this subject", async () => {
+    const h = apiOver({ plan: "FREE", carryOn: { rootRunId: OWN_PUBLIC_RUN, suggestion: `Is ${FLAGGED} right about the pier?` } });
+    const tick = await h.api.carryOnTick();
+    expect(tick.digs).toBe(1);
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]).toHaveLength(1);
+    expect(String(h.calls[0]![0])).toContain(FLAGGED);
+    expect(h.submitted).toHaveLength(1);
     await h.api.close();
   });
 });
