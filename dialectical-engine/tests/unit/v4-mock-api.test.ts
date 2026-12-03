@@ -539,16 +539,16 @@ describe("V4 mock API: the shelf's draft parts of the answer list (owner's scree
     limit: 50, offset: 0, total: 1
   };
 
-  it("pass their draft schema, and today's contract once they are held back", () => {
+  it("pass their draft schema, and today's contract once they are held back; the run a row was dug from is the contract's and stays", () => {
     expect(answerIndexDraftProblems(full)).toEqual([]);
-    expect(stripAnswerIndex(full)).toEqual({ items: [item], open_runs: [open], limit: 50, offset: 0, total: 1 });
+    expect(stripAnswerIndex(full)).toEqual({ items: [{ ...item, dug_from: null }], open_runs: [{ ...open, dug_from: null }], limit: 50, offset: 0, total: 1 });
     expect(AnswerIndexSchema.safeParse(stripAnswerIndex(full)).success).toBe(true);
   });
 
   it("a broken part is caught before it is sent", () => {
     expect(DraftShelfRowPartSchema.safeParse({ map_bar: { sure: 1 } }).success).toBe(false);
     expect(DraftShelfRowPartSchema.safeParse({ started_at: "at two" }).success).toBe(false);
-    expect(DraftShelfRowPartSchema.safeParse({ dug_from: "not-a-run" }).success).toBe(false);
+    expect(AnswerIndexSchema.safeParse({ ...full, items: [{ ...item, dug_from: "not-a-run" }], open_runs: [] }).success).toBe(false);
     expect(answerIndexDraftProblems({ ...full, items: [{ ...item, changed_since_visit: "yes" }] })).toHaveLength(1);
   });
 });

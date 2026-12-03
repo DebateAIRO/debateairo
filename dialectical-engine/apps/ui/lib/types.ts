@@ -19,7 +19,23 @@ export type DebateSummary = {
     asks_used: 0 | 1 | 2;
     visibility: "PRIVATE" | "PUBLISHED";
   } | null;
+  /**
+   * The row as "My questions" lays it out (lib/v4/homeList.ts): its words, where it opens, a public dig's mark, its totals line, and
+   * the digs hung under it. Absent on a row the home page did not lay out.
+   */
+  shelf?: HomeShelfCard;
 };
+
+/** A home row laid out by the shelf's one rule (lib/v4/mapShelf.ts shelfOfIndex). */
+export type HomeShelfCard = Readonly<{
+  kind: "QUESTION" | "PUBLIC_DIG";
+  runRef: string;
+  title: string;
+  href: string;
+  mainQuestion: string | null;
+  totals: import("@debateai/contract").RunTotals | null;
+  digs: readonly import("./v4/mapShelf.js").ShelfDig[];
+}>;
 
 export type Generation = {
   id: string;

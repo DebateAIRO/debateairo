@@ -246,7 +246,7 @@ import {
   carryOnDigOf, carryOnTick, type AskAsker, type AskAsOwnerOutcome, type CarryOnAsker, type CarryOnPorts, type CarryOnTick,
   type WriteReportAsOwnerOutcome
 } from "./carry-on.js";
-import { ServeRepository, SynthesisCheckRepository, readSynthesisTexts, verdictOfRecord, type MemoryQuestionRegistration, type PublicationReviewRepository, type VerdictOfRecord } from "@debateai/serve";
+import { ServeRepository, SynthesisCheckRepository, readSynthesisTexts, verdictOfRecord, type MemoryQuestionRegistration, type OwnRunListFacts, type PublicationReviewRepository, type VerdictOfRecord } from "@debateai/serve";
 import type { SynthesisVerdict, SynthesisCheckCategory } from "@debateai/contract";
 import { applyCriticUnavailableCap, assertMakerAdmission } from "@debateai/critique";
 export {
@@ -1945,6 +1945,12 @@ export interface AskApplication {
   readRunQuotaUsed?(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null>;
   /** How many AI calls the reader's own debate made, and what for (counts only); null for another's. Absent: the route answers not found. */
   readRunCalls?(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null>;
+  /**
+   * What the reader's own list knows of a page of their runs, in one query for the whole page: each run's totals as its own page counts
+   * them (none for a dig), the run it was dug from, and whether their dig on a public debate still has its page. A run not theirs is absent.
+   * Absent: the list's rows carry none of it.
+   */
+  readOwnRunListFacts?(runIds: readonly string[], ownership: RunOwnershipAccess): Promise<ReadonlyMap<string, OwnRunListFacts>>;
   /**
    * Task 57c (owner, 5 Nov: a failed question gives back its path-list charge): at Start, the person's charges before Start of one try
    * (Task 57d: the reading's random id its check carries, signing.ts's startTryRefOfCheck) not yet given to a debate, given to their new
@@ -5581,7 +5587,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // dig's own map, where what became of it is said. A page that stopped being public is not known from this read: no route makes a page
   // private again, and a review that hides it holds its digs off the page, which this read does say.
   type PublicDigOfRow = Readonly<{ pick: string | null; publicRef: string | null; place: string | null }>;
-  const publicDigsOfRows = async (request: AskerOfRequest, runIds: readonly string[]): Promise<ReadonlyMap<string, PublicDigOfRow> | null> => {
+  const publicDigsOfRows = async (request: AskerOfRequest, runIds: readonly string[], facts: ReadonlyMap<string, OwnRunListFacts>):
+    Promise<ReadonlyMap<string, PublicDigOfRow> | null> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const tree = options.publicTree;
     if (ownerRef === undefined || tree === undefined) return null;
@@ -5600,7 +5607,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const own = await tree.contributions.readOwn(ownerRef, runId);
         const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
         if (contribution === undefined || await rootIsTheirs(contribution.root_run_id)) return;
-        const onPage = contributionStateOf(contribution) === "ON_THE_PAGE";
+        // The page must also still be its debate's current publication, as 0204's read says beside the list: a page that went with
+        // its author's account, or a debate a check took down, is gone, and when that read failed or said nothing the page is not
+        // known to be there; either way the card opens the dig's own map.
+        const onPage = contributionStateOf(contribution) === "ON_THE_PAGE" && facts.get(runId.toLowerCase())?.publicPageCurrent === true;
         found.set(runId, { pick: await pickOf(runId).catch(() => null), publicRef: onPage ? contribution.publication_ref : null,
           place: onPage ? contribution.position_ref : null });
       } catch {
@@ -5632,21 +5642,41 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       return item;
     }))).filter((item) => item !== null);
-    // V4 start step, Task 79c (owner answer Q33 A): each row says whether it is a dig made on someone else's public page, and its pick.
-    const publicDigs = await publicDigsOfRows(request, [...items, ...index.open_runs].map((row) => row.run_ref));
-    const marked = <Row extends Readonly<{ run_ref: string }>>(row: Row) => {
-      if (publicDigs === null) return row;
-      const dig = publicDigs.get(row.run_ref);
-      if (dig === undefined) return { ...row, dug_on_public: false };
+    const runRefs = [...items, ...index.open_runs].map((row) => row.run_ref);
+    // What the list knows of the page's own runs, in one query for the whole page (0204): each served debate's totals line, as its
+    // own page counts it (none for a dig), the run each was dug from, and whether a dig on a public debate still has its page. A read
+    // that fails leaves the rows without them.
+    const facts: ReadonlyMap<string, OwnRunListFacts> = options.application.readOwnRunListFacts === undefined || runRefs.length === 0 ? new Map()
+      : await options.application.readOwnRunListFacts(runRefs, ownershipFor(request)).catch((error: unknown) => {
+        console.error(JSON.stringify({ event: "api.answers.list_facts_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+        return new Map<string, OwnRunListFacts>();
+      });
+    // Each row says whether it is a dig made on someone else's public page, with its pick, and while it is on that page, the page and path.
+    const publicDigs = await publicDigsOfRows(request, runRefs, facts);
+    const publicPart = (runRef: string) => {
+      if (publicDigs === null) return {};
+      const dig = publicDigs.get(runRef);
+      if (dig === undefined) return { dug_on_public: false };
       const pick = dig.pick?.trim() ?? "";
       const place = dig.place?.trim() ?? "";
       const page = ResourceIdSchema.safeParse(dig.publicRef ?? "");
-      return { ...row, dug_on_public: true,
+      return { dug_on_public: true,
         ...(pick.length === 0 || pick.length > WEB_CONTRACT_LIMITS.pickTextMaxChars ? {} : { dig_pick: pick }),
         ...(page.success ? { dig_public_ref: page.data.toLowerCase(),
           ...(place.length === 0 || place.length > ANSWER_ROW_LIMITS.publicPlaceMaxChars ? {} : { dig_public_place: place }) } : {}) };
     };
-    return reply.send(AnswerIndexSchema.parse({ ...index, items: items.map(marked), open_runs: index.open_runs.map(marked) }));
+    // The run a row was dug from, when its investigation says; and on a served debate (not a dig), its totals line.
+    const listPart = (runRef: string, served: boolean) => {
+      const known = facts.get(runRef.toLowerCase());
+      if (known === undefined) return {};
+      return { ...(known.dugFrom === undefined ? {} : { dug_from: known.dugFrom }),
+        ...(known.pathFirst === null ? {} : { dig_path_first: known.pathFirst }),
+        ...(known.digRoot === null ? {} : { dig_root: known.digRoot }),
+        ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
+    };
+    return reply.send(AnswerIndexSchema.parse({ ...index,
+      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true) })),
+      open_runs: index.open_runs.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false) })) }));
   });
 
   api.get<{ Params: { id: string }; Querystring: { version?: string } }>("/v1/answers/:id", routePolicy("GET /v1/answers/{id}"), async (request, reply) => {
@@ -8854,6 +8884,11 @@ export class PostgresAskApplication implements AskApplication {
   /** How many AI calls the person's own debate made, and what for (packages/serve run-calls.ts). */
   readRunCalls(runId: string, ownership: RunOwnershipAccess): Promise<RunCalls | null> {
     return this.#serve.readRunCallsProjection(runId, ownership);
+  }
+
+  /** What the person's own list knows of a page of their runs (packages/serve run-totals.ts readOwnRunListFacts). */
+  readOwnRunListFacts(runIds: readonly string[], ownership: RunOwnershipAccess): Promise<ReadonlyMap<string, OwnRunListFacts>> {
+    return this.#serve.readOwnRunListFactsProjection(runIds, ownership);
   }
 
   async readRunQuotaUsed(runId: string, ownership: RunOwnershipAccess): Promise<RunQuotaUsed | null> {

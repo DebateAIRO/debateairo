@@ -850,14 +850,64 @@ function storyRead(run: MockRun, now = Date.now()) {
  * which the website's view keeps when the draft parts are held back.
  */
 const SEEDED_MAP_BAR = Object.freeze({ sure: 4, sure_for_case: 5, still_argued: 2, didnt_hold: 1 });
+/**
+ * The run a row was dug from, as the API's list names it (0204): from the run's investigation, null for its first debate, with
+ * whether the dig's first place is a path's and the investigation's first debate; nothing for a run in no investigation or a dig on
+ * someone else's public page.
+ */
+function investigationPart(run: MockRun): { dug_from?: string | null; dig_path_first?: boolean; dig_root?: string } {
+  const investigation = run.publicDig === undefined ? investigationOf(run.runRef) : undefined;
+  if (investigation === undefined) return {};
+  if (investigation.root_run_id === run.runRef) return { dug_from: null };
+  const link = investigation.digs.find((record) => record.child_run_id === run.runRef);
+  if (link === undefined) return {};
+  const first = link.places[0];
+  return { dug_from: link.parent_run_id, ...(first === undefined ? {} : { dig_path_first: first.startsWith("path:") }), dig_root: investigation.root_run_id };
+}
+
 function shelfPart(run: MockRun, served: boolean, now: number) {
-  const dugFrom = digLinks.find((record) => record.child_run_id === run.runRef)?.parent_run_id ?? null;
   // A public dig's row names its page only while the dig is on it, as the API's list does.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const onPage = (run.answer as any)?.contribution?.state === "ON_THE_PAGE";
-  if (served) return { map_bar: { ...SEEDED_MAP_BAR }, changed_since_visit: !lastVisits.has(run.runRef), dug_from: dugFrom, ...publicDigRowPart(run.publicDig, onPage) };
+  if (served) return { map_bar: { ...SEEDED_MAP_BAR }, changed_since_visit: !lastVisits.has(run.runRef), ...investigationPart(run), ...publicDigRowPart(run.publicDig, onPage) };
   const working = !["WAITING", "FAILED"].includes(stateOf(run, now));
-  return { ...(working && run.startedAt !== undefined ? { started_at: iso(run.startedAt) } : {}), dug_from: dugFrom, ...publicDigRowPart(run.publicDig, onPage) };
+  return { ...(working && run.startedAt !== undefined ? { started_at: iso(run.startedAt) } : {}), ...investigationPart(run), ...publicDigRowPart(run.publicDig, onPage) };
+}
+
+/** A settled run's calls, as its own read counts them (calls-seed.ts); null while it has no answer. */
+function mockCallsOf(one: MockRun): ReturnType<typeof mockRunCalls> | null {
+  const settled = stateOf(one) === "SETTLED" && one.answer !== undefined ? answerNow(one) : null;
+  if (settled === null) return null;
+  const dig = settled.dig !== undefined && settled.dig !== null;
+  const pathIds: string[] = settled.branches?.paths.map((path: { path_id: string }) => path.path_id) ?? (dig ? ["b1"] : []);
+  return mockRunCalls(one.runRef, pathIds, dig);
+}
+
+/** A settled run's totals, the run and every dig below it, as its own page and the list both read them; null while it has no answer. */
+function mockTotalsOf(run: MockRun): ReturnType<typeof mockRunTotals> | null {
+  const own = mockCallsOf(run);
+  if (own === null) return null;
+  const below: ReturnType<typeof mockRunCalls>[] = [];
+  const visit = (parent: string, depth: number): void => {
+    if (depth > 10) return;
+    for (const link of digLinks.filter((record) => record.parent_run_id === parent)) {
+      const child = runs.get(link.child_run_id);
+      const counted = child === undefined ? null : mockCallsOf(child);
+      if (counted !== null) below.push(counted);
+      visit(link.child_run_id, depth + 1);
+    }
+  };
+  visit(run.runRef, 0);
+  const isDig = digLinks.some((record) => record.child_run_id === run.runRef);
+  return mockRunTotals([own, ...below], isDig);
+}
+
+/** A served row's totals line, as the API's list carries it: none on a dig's row (a public one included). */
+function listTotalsPart(run: MockRun): { totals?: ReturnType<typeof mockRunTotals> } {
+  if (run.publicDig !== undefined || investigationOf(run.runRef)?.digs.some((record) => record.child_run_id === run.runRef) === true
+    || digLinks.some((record) => record.child_run_id === run.runRef)) return {};
+  const totals = mockTotalsOf(run);
+  return totals === null ? {} : { totals };
 }
 
 function answerIndex(limit: number, offset: number, now = Date.now()) {
@@ -877,7 +927,8 @@ function answerIndex(limit: number, offset: number, now = Date.now()) {
       builds_on_previous: false,
       created_at_sequence: run.seq,
       models: [...MODELS],
-      ...shelfPart(run, true, now)
+      ...shelfPart(run, true, now),
+      ...listTotalsPart(run)
     })),
     open_runs: open.map((run) => {
       const projection = runProjection(run, now);
@@ -2477,28 +2528,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Each path's AI calls (calls-seed.ts): a debate's paths, or a dig's one; nothing yet before it settles. The totals count
     // the run and every settled dig below it, as the API does.
     if (sub === "calls") {
-      const callsOf = (one: typeof run): ReturnType<typeof mockRunCalls> | null => {
-        const settled = stateOf(one) === "SETTLED" && one.answer !== undefined ? answerNow(one) : null;
-        if (settled === null) return null;
-        const dig = settled.dig !== undefined && settled.dig !== null;
-        const pathIds: string[] = settled.branches?.paths.map((path: { path_id: string }) => path.path_id) ?? (dig ? ["b1"] : []);
-        return mockRunCalls(one.runRef, pathIds, dig);
-      };
-      const own = callsOf(run);
+      const own = mockCallsOf(run);
       if (own === null) return sendJson(req, res, 200, { run_ref: run.runRef, paths: [], whole: [] }, C.RunCallsSchema);
-      const below: ReturnType<typeof mockRunCalls>[] = [];
-      const visit = (parent: string, depth: number): void => {
-        if (depth > 10) return;
-        for (const link of digLinks.filter((record) => record.parent_run_id === parent)) {
-          const child = runs.get(link.child_run_id);
-          const counted = child === undefined ? null : callsOf(child);
-          if (counted !== null) below.push(counted);
-          visit(link.child_run_id, depth + 1);
-        }
-      };
-      visit(run.runRef, 0);
-      const isDig = digLinks.some((record) => record.child_run_id === run.runRef);
-      return sendJson(req, res, 200, { ...own, totals: mockRunTotals([own, ...below], isDig) }, C.RunCallsSchema);
+      return sendJson(req, res, 200, { ...own, totals: mockTotalsOf(run)! }, C.RunCallsSchema);
     }
     if (sub === "investigation") {
       // Draft route (W1-6 / W3-2): the investigation this run belongs to.

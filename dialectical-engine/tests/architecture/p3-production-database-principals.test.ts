@@ -1951,6 +1951,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_authorization_runtime",
   "source": "migrations/0203_session_survives_browser_line_change.sql",
   "grants": ["EXECUTE ON FUNCTION identity.authenticate_session_t9_v2(text,timestamptz,timestamptz)", "EXECUTE ON FUNCTION identity.authenticate_account_erasure_status_session_v2(text,timestamptz)"]
+},
+// 0204: what the person's own lists need, for a page of their debates at once; the answer list reads it on the request login, as 0132's and
+// 0133's run-keyed readers.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0204_own_list_totals.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[])"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -2618,6 +2625,25 @@ it("discloses exactly 0203's grants: the two session lookups without the browser
     "GRANT EXECUTE ON FUNCTION identity.authenticate_session_t9_v2(text,timestamptz,timestamptz) TO debateai_authorization_runtime;"
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+});
+
+it("discloses exactly 0204's grant: what the person's own lists need, to the request login's runtime role alone", async () => {
+  const SOURCE = "migrations/0204_own_list_totals.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0202: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // One function, debateai_runtime's alone, as 0132's and 0133's run-keyed readers: no marker, no export worker, no erasure login, no table grant.
+  expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[]) TO debateai_runtime;"]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
 });
 
 it("discloses exactly 0195's grant: where each report on a public debate stands, to the API's billing role alone", async () => {

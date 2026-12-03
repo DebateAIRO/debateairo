@@ -2189,6 +2189,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_free_debate_refused_by_check(uuid,uuid)",
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
+    // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
+    "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
     "identity.read_public_path_line(uuid)",
     // 0195: where each report on a public debate stands, for its owner or a digger on it, asked as 0189's read is asked.

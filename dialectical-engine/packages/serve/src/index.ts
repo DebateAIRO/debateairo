@@ -118,7 +118,7 @@ export * from "./run-calls.js";
 export * from "./run-call-rows.js";
 export * from "./run-totals.js";
 import { readRunCalls } from "./run-calls.js";
-import { readRunTotals } from "./run-totals.js";
+import { readOwnRunListFacts, readRunTotals, type OwnRunListFacts } from "./run-totals.js";
 // V4 start step, Task 57: a path debate's paths and each path's progress, read from the stored paths, roots, outcomes and marks.
 export * from "./branches.js";
 
@@ -3615,6 +3615,17 @@ export class ServeRepository {
       return null;
     })]);
     return totals === null ? calls : { ...calls, totals };
+  }
+
+  /**
+   * What the owner's list knows of a page of their runs (./run-totals.ts readOwnRunListFacts): each run's totals as its own page counts
+   * them, the run it was dug from, and whether the owner's dig on a public debate still has its page. One query for the whole page.
+   * Nothing for a legacy asker (no owner to ask for), and a run that is not the owner's is simply absent.
+   */
+  async readOwnRunListFactsProjection(runIds: readonly string[], ownership: RunOwnershipInput): Promise<ReadonlyMap<string, OwnRunListFacts>> {
+    const access = normalizeRunOwnership(ownership);
+    if (access.ownerRef === null || runIds.length === 0) return new Map();
+    return readOwnRunListFacts(this.pool, access.ownerRef, runIds);
   }
 
   async readExecutionLedgerDigest(answerId: string, ownership: RunOwnershipInput): Promise<ExecutionLedgerDigest | null> {

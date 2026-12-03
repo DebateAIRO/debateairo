@@ -65,7 +65,8 @@ beforeEach(() => {
         { dug_on_public: true, dig_pick: "Cars pollute city air", dig_public_ref: PAGE, dig_public_place: "n-free" }),
       row(OWN_DIG, 20, "Look deeper into this part of the answer: Shops lose trade.\n\nThis follows from an earlier question: “Should my town close the centre to cars?”",
         { dug_on_public: false }),
-      row(QUESTION, 10, "Should my town close the centre to cars?", { dug_on_public: false })
+      row(QUESTION, 10, "Should my town close the centre to cars?", { dug_on_public: false, dug_from: null,
+        totals: { ais: 3, calls: 40, searches: 0, pages: 0, digs: 1, first_searches: 0 } })
     ],
     open_runs: [], limit: 32, offset: 0, total: 4
   } as unknown as AnswerIndex;
@@ -102,6 +103,15 @@ describe("'My questions' includes the person's digs, each where it belongs", () 
     expect(cardOf("Dig: Shops lose trade.")).toBeUndefined();
     expect([...document.querySelectorAll<HTMLAnchorElement>(".mq-card a")].map((link) => link.getAttribute("href")))
       .not.toContain(`/v4/debate/${OWN_DIG}`);
+  });
+
+  it("a question's card says its totals line, its digs counted in; a dig's line and a public dig's card say none", async () => {
+    await mount(EN, "en");
+    const card = cardOf("Should my town close the centre to cars?");
+    expect(card.querySelector("[data-v4-totals]")!.textContent!.replace(/\s+/gu, " ").trim())
+      .toBe("What went into this answer: 3 AIs, each from a different company · 40 AI calls · not checked on the web · including its dig");
+    expect(card.querySelectorAll("[data-v4-totals]")).toHaveLength(1);
+    expect(cardOf("Dig: Cars pollute city air").querySelector("[data-v4-totals]")).toBeNull();
   });
 
   it("a dig on someone else's public debate is marked with that debate's question and opens the public page at the dig", async () => {

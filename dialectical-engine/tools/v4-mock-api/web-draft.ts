@@ -240,19 +240,18 @@ export function stripUsage<T extends Json>(usage: T): T {
 /**
  * The owner's screen review (3 Nov 2026, "Your maps", ask-d5 B / map-f34): what the ask page's shelf reads from a row of
  * GET /v1/answers once the server says it (the API and the contract do not yet): when an open run started (`started_at`),
- * its map's four-shade bar (`map_bar`), whether the map changed since the person last opened it (`changed_since_visit`)
- * and the debate it was dug from (`dug_from`, null for a first question). The contract's rows are strict, so these are
- * held back from the website until the contract names them; /__mock/draft/v1/answers shows them.
+ * its map's four-shade bar (`map_bar`) and whether the map changed since the person last opened it (`changed_since_visit`).
+ * The contract's rows are strict, so these are held back from the website until the contract names them;
+ * /__mock/draft/v1/answers shows them. The debate a row was dug from (`dug_from`) is the contract's now, and reaches the website.
  */
-const SHELF_ROW_KEYS = ["started_at", "map_bar", "changed_since_visit", "dug_from"] as const;
+const SHELF_ROW_KEYS = ["started_at", "map_bar", "changed_since_visit"] as const;
 export const DraftShelfRowPartSchema = z.object({
   started_at: z.iso.datetime().optional(),
   map_bar: z.object({
     sure: z.number().int().nonnegative(), sure_for_case: z.number().int().nonnegative(),
     still_argued: z.number().int().nonnegative(), didnt_hold: z.number().int().nonnegative()
   }).strict().optional(),
-  changed_since_visit: z.boolean().optional(),
-  dug_from: z.uuid().nullable().optional()
+  changed_since_visit: z.boolean().optional()
 });
 
 /**

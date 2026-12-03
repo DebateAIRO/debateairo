@@ -1,0 +1,18 @@
+{
+  "version": "own-list-totals-forward0204-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0203_session_survives_browser_line_change.sql",
+    "manifestSha256": "a76216727f40f5ba0a468d1ba76da472d7a69962c02fab1685224718477f1daa",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0204_own_list_totals.sql",
+    "sha256": "924160be3b6308453e66038e24febce1249f3198248e62f31b5097b3f121f3b5"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}
