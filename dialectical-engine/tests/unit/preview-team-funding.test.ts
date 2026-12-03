@@ -41,8 +41,8 @@ const fundedRows = (limits: typeof FUNDING = FUNDING) => teamFundingRegisterPubl
 /** The live hosted shape before team funding: kit v2's local rows plus the two code-owned staff rows (v12), then a billing-on version over it (v13). */
 async function fixture() {
   const bootstrap = await loadBootstrapRegister();
-  const v12 = sorted([...await buildPreviewSourceRowsV2(bootstrap, runtime) as Row[], asRow(STAFF_ACCESS_POLICY_REGISTER_ROW), asRow(INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW)]);
-  const v13 = [...compose(await buildPreviewSourceRowsV3(bootstrap, runtime, ON) as Row[], v12, '12').rows] as Row[];
+  const v12 = sorted([...await buildPreviewSourceRowsV2(bootstrap, runtime), asRow(STAFF_ACCESS_POLICY_REGISTER_ROW), asRow(INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW)] as Row[]);
+  const v13 = [...compose([...await buildPreviewSourceRowsV3(bootstrap, runtime, ON)] as Row[], v12, '12').rows] as Row[];
   const source = async (choice: unknown) => [...await buildPreviewSourceRowsV3(bootstrap, runtime, choice)] as Row[];
   return { bootstrap, v12, v13, source };
 }
@@ -50,7 +50,7 @@ async function fixture() {
 describe('team funding: the register builds the three rows once', () => {
   it('the staff publication composer and the kit share one builder, byte for byte', () => {
     const policy = previewTeamFundingPolicy(FUNDING);
-    const composed = composeStaffPolicyRegisterPublicationRows([asRow(PRODUCT_ROLE_POLICY_REGISTER_ROW)], { policyVersion: 2, internalAllowance: policy });
+    const composed = composeStaffPolicyRegisterPublicationRows([asRow(PRODUCT_ROLE_POLICY_REGISTER_ROW)] as any, { policyVersion: 2, internalAllowance: policy });
     expect(composed).toEqual(fundedRows());
     expect(fundedRows().map(row => row.rowKey)).toEqual(['productRolePolicy', 'staffAccessPolicy', 'internalAllowancePolicy']);
     // The role and staff rows keep the register's own source references; the allowance row carries the kit's fixed one.
