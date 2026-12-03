@@ -345,6 +345,18 @@ export async function readPublishableMapView(
 }
 
 /**
+ * The calls a snapshot stores: each path's, and the totals without `first_searches`. A snapshot is read by every release that serves the
+ * page, the one before this one too, whose strict totals shape knows no such member: stored, it would make every page published since
+ * unreadable after a switch back. The page's copies carry the count (public-page-counts.ts, read tolerantly), and from the snapshot alone the
+ * line knows it when the debate had no dig or sent no search (lib/v4/runTotals.ts). None without a path's calls.
+ */
+export function publishableCallsOf(paths: PublicRunCalls["paths"], totals: RunTotals | null): PublicRunCalls | null {
+  if (paths.length === 0) return null;
+  const { first_searches: _first, ...stored } = totals ?? { ais: 0, calls: 0, searches: 0, pages: 0, digs: 0 };
+  return PublicRunCallsSchema.parse({ paths, ...(totals === null ? {} : { totals: stored }) });
+}
+
+/**
  * Each path's AI calls for the public snapshot, and the totals of the debate and the digs made on it so far (readRunTotals):
  * counts only, read under the owner's own check (runCallsOf, packages/serve). The snapshot is written once, so its totals
  * stay as they were when the owner published. A debate with no path's calls, or a read that fails, publishes none, with one
@@ -369,7 +381,7 @@ async function readPublishableCalls(
     if (read === null) return null;
     const { rows, totals } = read;
     const calls = runCallsOf({ runRef: input.runId, tries: rows.tries, pathOfNode: (nodeId) => rows.rootPlaceOf.get(nodeId) ?? null });
-    return calls.paths.length === 0 ? null : PublicRunCallsSchema.parse({ paths: calls.paths, ...(totals === null ? {} : { totals }) });
+    return publishableCallsOf(calls.paths, totals);
   } catch (error) {
     console.error(JSON.stringify(Object.freeze({
       event: "api.publication.calls_not_published",

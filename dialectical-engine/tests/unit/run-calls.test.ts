@@ -201,6 +201,13 @@ describe("a debate's totals", () => {
     expect(runTotalsOf(rows({ searches: [{ outcome: "FOUND" }] }))).toEqual({ ais: 0, calls: 0, searches: 1, pages: 0, digs: 0, first_searches: 1 });
   });
 
+  it("does not count them apart for a run that is itself a dig: a dig is no first debate", () => {
+    const sent = (first: boolean) => ({ outcome: "FOUND", first });
+    expect(runTotalsOf(rows({ runIds: [DIG, DEEPER], searches: [sent(false)], firstIsDig: true })))
+      .toEqual({ ais: 0, calls: 0, searches: 1, pages: 0, digs: 1 });
+    expect(runTotalsOf(rows({ runIds: [DIG], searches: [sent(true)], firstIsDig: true }))).toEqual({ ais: 0, calls: 0, searches: 1, pages: 0, digs: 0 });
+  });
+
   it("counts every try of the practice debate as its calls, as its paths' and its own counts add up", () => {
     const fixture = JSON.parse(readFileSync(new URL("../fixtures/run-calls/plus-five-paths.json", import.meta.url), "utf8")) as { tries: string[] };
     const calls = runCallsOf({ runRef: RUN, tries: fixture.tries.map((callSiteKey) => ({ callSiteKey })), pathOfNode: none });

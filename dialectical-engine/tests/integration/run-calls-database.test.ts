@@ -243,9 +243,9 @@ describe("the totals of a debate and its digs", () => {
     // Makers: z.ai, deepseek, maker-x, openai, xiaomi, anthropic, alibaba. Calls: 5 + 2 + 1 + 1 (the attempt written twice is one try). Searches: 2 + 1,
     // the debate's own 2. Pages: 1 + 1.
     expect(await readRunTotals(database.pool, root)).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
-    // A dig counts itself and the dig below it, never its parent or its sibling.
-    expect(await readRunTotals(database.pool, dig)).toEqual({ ais: 3, calls: 3, searches: 1, pages: 1, digs: 1, first_searches: 1 });
-    expect(await readRunTotals(database.pool, deeper)).toEqual({ ais: 1, calls: 1, searches: 0, pages: 0, digs: 0, first_searches: 0 });
+    // A dig counts itself and the dig below it, never its parent or its sibling. It is no first debate: its own searches are not told apart.
+    expect(await readRunTotals(database.pool, dig)).toEqual({ ais: 3, calls: 3, searches: 1, pages: 1, digs: 1 });
+    expect(await readRunTotals(database.pool, deeper)).toEqual({ ais: 1, calls: 1, searches: 0, pages: 0, digs: 0 });
     // The owner's read carries the totals beside the run's own counts.
     const calls = await new ServeRepository(database.pool).readRunCallsProjection(root, { ownerRef: ana.ownerRef, legacyAskerId: null });
     expect(calls?.totals).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
