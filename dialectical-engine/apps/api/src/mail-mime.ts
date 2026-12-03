@@ -9,6 +9,9 @@ export type MailAttachment = Readonly<{
   content: Uint8Array;
 }>;
 
+/** The name an inbox shows as the sender: the product's, the same on every mail, so a person sees one sender. */
+export const MAIL_SENDER_NAME = "Dialectical Engine";
+
 const FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const BOUNDARY = /^[A-Za-z0-9]{16,64}$/;
 
@@ -49,7 +52,10 @@ export function buildTemplatedMessage(input: Readonly<{
   boundary: string;
   /** C12 (R-31): the catalogue code of the text, e.g. ro; a user mail always names it. */
   contentLanguage?: string;
-  /** 0157 (D6): where a reply goes, for the moderation mails only: the complaints route, office@. From stays noreply@. */
+  /**
+   * Where a reply goes: the support address, or for a moderation mail the complaints address. The sender itself
+   * stays the no-reply address, which nobody reads.
+   */
   replyTo?: string;
 }>): string {
   if (!BOUNDARY.test(input.boundary)) throw new TypeError("MAIL_BOUNDARY_INVALID");
@@ -58,7 +64,7 @@ export function buildTemplatedMessage(input: Readonly<{
   const mixed = `mixed-${input.boundary}`;
   const alternative = `alt-${input.boundary}`;
   const lines = [
-    `From: ${input.from}`,
+    `From: ${MAIL_SENDER_NAME} <${input.from}>`,
     `To: ${input.to}`,
     ...(input.messageId === null ? [] : [`Message-ID: <${input.messageId}@debateai.local>`]),
     `Subject: ${encodeHeaderText(input.subject)}`,

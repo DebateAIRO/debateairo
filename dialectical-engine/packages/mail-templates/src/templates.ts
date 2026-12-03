@@ -228,10 +228,10 @@ const notTaken: ReadonlyArray<MailParagraph> = Object.freeze([
  * The end of a failed-payment mail: the card request by `endDate` when the card is not tried again, else the retry
  * date; then the one button, named for the case.
  */
-const lastM5 = (noRetry: string, retried: string): ReadonlyArray<MailParagraph> => Object.freeze([
-  Object.freeze({ ifParam: "endDate", test: "present", then: noRetry, otherwise: retried }),
-  Object.freeze({ button: "cardPageUrl", label: { ifParam: "endDate", test: "present", then: "mail.M5.addCardButton", otherwise: "mail.M5.otherCardButton" } })
-] as const);
+const lastM5 = (noRetry: string, retried: string): ReadonlyArray<MailParagraph> => Object.freeze<MailParagraph[]>([
+  { ifParam: "endDate", test: "present", then: noRetry, otherwise: retried },
+  { button: "cardPageUrl", label: { ifParam: "endDate", test: "present", then: "mail.M5.addCardButton", otherwise: "mail.M5.otherCardButton" } }
+]);
 /** Each of the three mails has its own subject, so the last one never reads as a repeat of the first. */
 const failedPayment = (subject: string, noRetry: string, retried: string): MailTemplateDefinition => define({
   catalogue: "mail", subject, headline: "mail.M5.subject", preheader: "mail.M5.preheader",

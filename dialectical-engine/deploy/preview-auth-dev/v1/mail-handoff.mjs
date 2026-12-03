@@ -24,8 +24,11 @@ const ACCOUNT_MAIL_MAX_BYTES=262144;
 export const TEMPLATED_MAIL_MAX_BYTES=12*1024*1024;
 const TEMPLATED_ATTACHMENTS_MAX=4,TEMPLATED_ATTACHMENT_BYTES_MAX=8*1024*1024;
 const FROM='noreply@dezbatere.ro';
-// 0157 (D6): the moderation mails' one Reply-To, the complaints route of Terms §10 (SELLER_COMPANY.emails.authorities).
-const REPLY_TO='office@dezbatere.ro';
+// The two addresses a templated mail may name for replies: the complaints route of Terms §10 on a moderation mail
+// (SELLER_COMPANY.emails.authorities) and the support address on every other mail to a user (emails.general).
+const REPLY_TOS=Object.freeze(['office@dezbatere.ro','support@dezbatere.ro']);
+// The sender line of a templated mail: the product's name before the fixed address (mail-mime.ts MAIL_SENDER_NAME).
+const TEMPLATED_FROM=`From: Dialectical Engine <${FROM}>`;
 /** One base64 body: 76-character lines of the base64 alphabet, the last one possibly shorter. */
 function base64Body(lines){
  if(lines.length<1||lines.some((line,index)=>!/^[A-Za-z0-9+/=]{1,76}$/.test(line)||(index<lines.length-1&&line.length!==76)))refuse();
@@ -98,13 +101,13 @@ function selectTemplatedMail(message,text,end,lines,options){
  const languageAt=lines.findIndex(line=>line.startsWith('Content-Language: '));
  const contentLanguage=languageAt<0?undefined:/^Content-Language: ([a-z]{2})$/.exec(lines[languageAt])?.[1];
  if(languageAt>=0&&(contentLanguage===undefined||languageAt!==lines.length-3))refuse();
- // 0157 (D6): a moderation mail answers to office@; the selector admits that one address, right after Subject, and rebuilds it.
+ // A reply goes to one of two known addresses; the selector admits only those, right after Subject, and rebuilds the line.
  const replyAt=lines.findIndex(line=>line.startsWith('Reply-To: '));
- const replyTo=replyAt<0?undefined:lines[replyAt]===`Reply-To: ${REPLY_TO}`?REPLY_TO:undefined;
+ const replyTo=replyAt<0?undefined:REPLY_TOS.find(address=>lines[replyAt]===`Reply-To: ${address}`);
  if(replyAt>=0&&(replyTo===undefined||!lines[replyAt-1]?.startsWith('Subject: ')))refuse();
  const core=lines.filter((_,index)=>index!==languageAt&&index!==replyAt);
  const withId=core.length===6;
- if(!boundary||![5,6].includes(core.length)||core[0]!==`From: ${FROM}`||!core[1].startsWith('To: ')||core.at(-2)!=='MIME-Version: 1.0')refuse();
+ if(!boundary||![5,6].includes(core.length)||core[0]!==TEMPLATED_FROM||!core[1].startsWith('To: ')||core.at(-2)!=='MIME-Version: 1.0')refuse();
  const messageId=withId?/^Message-ID: <([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})@debateai\.local>$/i.exec(core[2])?.[1]:null;
  if(messageId===undefined||!core[withId?3:2].startsWith('Subject: '))refuse();
  const to=core[1].slice(4),subject=subjectText(core[withId?3:2].slice(9));
