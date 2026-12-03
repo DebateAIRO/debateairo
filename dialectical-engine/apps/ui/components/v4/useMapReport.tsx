@@ -293,7 +293,13 @@ export function useMapReport(input: MapReportInput): MapReport {
     </p>
   ) : null;
   const headerItem = (goodTime: boolean): ReactNode => {
-    if (start.at === "top") return null;
+    // While the strip it opened hangs under it, the button's place is kept, empty, so the head keeps its height and nothing under it moves.
+    if (start.at === "top") {
+      return (
+        <span className={`btn out mp-reportHold m4Btn m4DebReportHold${atBottom}`} aria-hidden="true" data-report-hold=""
+          data-hold-label={writeWords} data-hold-other={t(catalog, "v4.reportButton.read")}>{newerSize}</span>
+      );
+    }
     // Task 56c: no "Good time to write your report" on a button that waits for the reset.
     const good = goodTime && waitLine === null;
     // Question 2 A: before the first check answers, the place is held with no words (ask-f16: nothing moves when it comes).

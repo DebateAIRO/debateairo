@@ -5,7 +5,6 @@ import type { ReportMoment } from "@/lib/v4/mapLooks";
 import type { MoneyLine } from "@/lib/v4/money";
 import { levelHref } from "@/lib/v4/storage";
 import type { ReadingLevel } from "@/lib/v4/types";
-import { NewDot } from "./V4MapTree";
 import { Beam, I, State, Tile, cx } from "@/components/ui/kit";
 import { V4Steps } from "./V4Steps";
 
@@ -70,11 +69,6 @@ type RailProps = Readonly<{
   /** dig-f29: the report moment as the page works it out; absent: decision 8's first version (goodTimeForReport). */
   moment?: ReportMoment;
   /**
-   * V4 screen review (3 Nov 2026), journey-f17: the report this page saw being written is ready and not opened yet; its
-   * step carries the "New" dot until it is.
-   */
-  reportReady?: boolean;
-  /**
    * V4 screen review (3 Nov 2026), report-d2: the report waits for digs, is being written ("Being written · Started 14:02",
    * with the working dot) or could not be written; its step says so. Absent: nothing waits.
    */
@@ -103,7 +97,6 @@ function Steps(props: Readonly<{ rail: RailProps; reportHref: string }>) {
       current="map"
       shape="line"
       hrefs={{ report: props.reportHref }}
-      reportMark={props.rail.reportReady === true ? <NewDot catalog={catalog} /> : null}
       catalog={catalog}
     />
   );

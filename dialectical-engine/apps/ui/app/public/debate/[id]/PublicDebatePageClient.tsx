@@ -4,8 +4,7 @@ import { useEffect, useRef } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
-import { V4DebateHead } from "@/components/v4/V4DebateHead";
-import { V4PublicFlag } from "@/components/v4/V4PublicFlag";
+import { V4DebateHead, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
@@ -32,10 +31,9 @@ import { takeRetried } from "./CouldNotLoad";
  *   - Kept from the old page, in the reader's language: the site's AI notice (its strip, with the AI transparency link: published debates are labelled
  *     for readers), and, at the foot, that published debates may be indexed and when the evidence dates from (PublicAnswerDisclosure without its
  *     engine lines).
- * The redesign (build/app/screens/18-public-help.js, 28 Nov 2026): the site's one top bar (the layout's); the page's head (V4DebateHead, the same head
- * the owner's own address draws) holds the question, the byline under a globe, the totals line, the report button and "Report a problem"; then the
- * answer and the map; for a reader who is not signed in the page's one call, "Ask your own question", with the threads behind it; and the standing
- * notice on the blue tint (we tell).
+ * The site's one top bar (the layout's); the page's head (V4DebateHead, the same head the owner's own address draws) holds the question, the
+ * byline under a globe, the totals line, the report button, "Copy link" and "Report a problem"; then the answer and the map; for a reader who is
+ * not signed in the page's one call, "Ask your own question", with the threads behind it; and the standing notice on the blue tint (we tell).
  * One page for everyone, with a few more controls for its owner: once the owner's own read (usePublicOwner) says this page is theirs, the head adds
  * their Public mark with "Copy link" and what the question used, and above the map what their digs did since their last visit and the line while a
  * dig is at work. Nobody else sees any of these, and the public read itself carries nothing about who is reading.
@@ -124,7 +122,7 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
               // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
               totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
               report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} />}
-              flag={<V4PublicFlag publicRef={debate.public_ref} catalog={v4Catalog} placement="top" />}
+              acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
               catalog={v4Catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
@@ -140,7 +138,7 @@ function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCat
             locale={locale}
             lane={lane}
             {...(plansHref === undefined ? {} : { plansHref })}
-            {...(ownRunId === null ? {} : { beforeMap: <V4PublicOwnerNotes runId={ownRunId} catalog={v4Catalog} locale={locale} /> })}
+            {...(ownRunId === null ? {} : { beforeMap: <V4PublicOwnerNotes runId={ownRunId} debate={debate} catalog={v4Catalog} locale={locale} /> })}
             onDetails={() => undefined}
             onRead={() => undefined}
           />

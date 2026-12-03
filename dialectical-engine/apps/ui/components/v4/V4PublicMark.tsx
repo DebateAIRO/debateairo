@@ -141,6 +141,6 @@ export function V4PublicMark({ stage, catalog, onPublicPage = false }: Readonly<
 
 /** The line for one debate, reading its stage itself (a page that has no other use for it: the report). */
 export function V4PublicMarkFor({ runId, catalog }: Readonly<{ runId: string | null; catalog: MessageCatalog }>) {
-  const stage = usePublicStage(runId);
+  const stage = usePublicStage(runId) ?? null;
   return <V4PublicMark stage={stage} catalog={catalog} />;
 }

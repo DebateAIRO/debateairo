@@ -956,7 +956,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
           catalog={catalog}
         />
       ) : null}
-      {/* map-d1: with the answer card above the map, this panel shows the evidence only. The debate's own answer is the only
+      {/* With the answer card above the map, this panel shows the evidence only. The debate's own answer is the only
           answer it ever shows: a report never takes its place. */}
       {panel.answerOnTop === true ? null : (
         <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
