@@ -314,7 +314,8 @@ async function expectedTotals(published: readonly string[], digs: readonly strin
   const makers = new Set([...makerKeysOf(await readRowsOfRuns(database.pool, published)), ...each.flatMap((rows) => [...makerKeysOf(rows)])]);
   const counted = each.map((rows) => runTotalsOf(rows));
   return { ais: makers.size, calls: base.calls + counted.reduce((sum, one) => sum + one.calls, 0), searches: base.searches + counted.reduce((sum, one) => sum + one.searches, 0),
-    pages: base.pages + counted.reduce((sum, one) => sum + one.pages, 0), digs: base.digs + digs.length };
+    pages: base.pages + counted.reduce((sum, one) => sum + one.pages, 0), digs: base.digs + digs.length,
+    ...(base.first_searches === undefined ? {} : { first_searches: base.first_searches }) };
 }
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */

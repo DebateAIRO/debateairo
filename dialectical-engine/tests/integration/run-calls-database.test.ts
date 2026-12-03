@@ -98,7 +98,7 @@ describe("a debate's calls over the ledger", () => {
       ],
       whole: [{ kind: "STORY", calls: 1, retries: 0 }],
       // The debate alone (it is in no investigation): one maker's seven tries, and no web row.
-      totals: { ais: 1, calls: 7, searches: 0, pages: 0, digs: 0 }
+      totals: { ais: 1, calls: 7, searches: 0, pages: 0, digs: 0, first_searches: 0 }
     });
     // Another asker's read of the same debate: nothing.
     expect(await new ServeRepository(database.pool).readRunCallsProjection(runId, { ownerRef: null, legacyAskerId: `asker:${marker()}` }))
@@ -240,26 +240,27 @@ describe("the totals of a debate and its digs", () => {
 
   it("counts the debate and every dig below the run asked: makers once each, every try, the searches sent and the pages read", async () => {
     const { root, dig, deeper } = runs;
-    // Makers: z.ai, deepseek, maker-x, openai, xiaomi, anthropic, alibaba. Calls: 5 + 2 + 1 + 1 (the attempt written twice is one try). Searches: 2 + 1. Pages: 1 + 1.
-    expect(await readRunTotals(database.pool, root)).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+    // Makers: z.ai, deepseek, maker-x, openai, xiaomi, anthropic, alibaba. Calls: 5 + 2 + 1 + 1 (the attempt written twice is one try). Searches: 2 + 1,
+    // the debate's own 2. Pages: 1 + 1.
+    expect(await readRunTotals(database.pool, root)).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
     // A dig counts itself and the dig below it, never its parent or its sibling.
-    expect(await readRunTotals(database.pool, dig)).toEqual({ ais: 3, calls: 3, searches: 1, pages: 1, digs: 1 });
-    expect(await readRunTotals(database.pool, deeper)).toEqual({ ais: 1, calls: 1, searches: 0, pages: 0, digs: 0 });
+    expect(await readRunTotals(database.pool, dig)).toEqual({ ais: 3, calls: 3, searches: 1, pages: 1, digs: 1, first_searches: 1 });
+    expect(await readRunTotals(database.pool, deeper)).toEqual({ ais: 1, calls: 1, searches: 0, pages: 0, digs: 0, first_searches: 0 });
     // The owner's read carries the totals beside the run's own counts.
     const calls = await new ServeRepository(database.pool).readRunCallsProjection(root, { ownerRef: ana.ownerRef, legacyAskerId: null });
-    expect(calls?.totals).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+    expect(calls?.totals).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
   });
 
   it("is read on the API's request login for the owner's own debate, and is nothing of another account's", async () => {
     // Ana's request on the request login (debateai_runtime under its row rule, 0130, and 0132's and 0133's readers, 0171).
     const asAna = await inAccountRequest(ana.token, () => readRunTotals(runtime, ana.runId));
-    expect(asAna).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+    expect(asAna).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
     // Ben's request reads none of Ana's rows: no investigation, no try, no web row.
-    expect(await inAccountRequest(ben.token, () => readRunTotals(runtime, ana.runId))).toEqual({ ais: 0, calls: 0, searches: 0, pages: 0, digs: 0 });
+    expect(await inAccountRequest(ben.token, () => readRunTotals(runtime, ana.runId))).toEqual({ ais: 0, calls: 0, searches: 0, pages: 0, digs: 0, first_searches: 0 });
     // Through the owner's projection on the same login: Ana's own, and nothing for Ben.
     const serve = new ServeRepository(runtime);
     expect((await inAccountRequest(ana.token, () => serve.readRunCallsProjection(ana.runId, { ownerRef: ana.ownerRef, legacyAskerId: null })))?.totals)
-      .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+      .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
     expect(await inAccountRequest(ben.token, () => serve.readRunCallsProjection(ana.runId, { ownerRef: ben.ownerRef, legacyAskerId: null }))).toBeNull();
   });
 
@@ -267,7 +268,7 @@ describe("the totals of a debate and its digs", () => {
     const page = randomUUID();
     // Published after every dig joined: the debate as published is all four runs; the copy's dig (the first dig) is counted alone.
     const all = await readPageCounts(runtime, { publicationRef: page, rootRunId: ana.runId, publishedAt: new Date(Date.now() + 60_000), digRunId: runs.dig });
-    expect(all.base).toMatchObject({ calls: 9, searches: 3, pages: 2, digs: 3 });
+    expect(all.base).toMatchObject({ calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
     expect(all.base.maker_refs).toHaveLength(7);
     expect(all).toMatchObject({ calls: 2, searches: 1, pages: 1 });
     expect(all.maker_refs).toHaveLength(2);
@@ -284,8 +285,8 @@ describe("the totals of a debate and its digs", () => {
 
   it("is read outside any request on the API's system login, as the report mail sweep reads it for the owner", async () => {
     // Outside a request the request pool sends its statements to its system target (the cross-account marker's login).
-    expect(await readRunTotals(runtime, ana.runId)).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+    expect(await readRunTotals(runtime, ana.runId)).toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
     expect((await new ServeRepository(runtime).readRunCallsProjection(ana.runId, { ownerRef: ana.ownerRef, legacyAskerId: null }))?.totals)
-      .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3 });
+      .toEqual({ ais: 7, calls: 9, searches: 3, pages: 2, digs: 3, first_searches: 2 });
   });
 });
