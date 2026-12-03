@@ -277,7 +277,7 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
       step: { question: JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }) },
       result: {
         state: "REFUSED",
-        statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" }
+        statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }
       },
       record: { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }
     },
@@ -314,25 +314,6 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
       expect(run.lines.filter((line) => line.includes(run.canary))).toEqual([]);
     }, 120_000);
   }
-
-  it("a phone number in the question: the detector refuses before any judge call, the statement names the part and the kind, one record under the personal-details rule naming no judge", async () => {
-    const canary = `HSCANARY-${randomUUID()}`;
-    const { runId, answer } = await settledRun("detector", canary);
-    const judge = createPartJudgeStub({});
-    const contentCheck = createPublicationContentCheck({ judge: () => judge, recorder: new PostgresPublicationCheckRecordRepository(database.pool), clock: () => ATTEMPTED_AT, deadlineMs: D });
-    const grantToken = await publishGrant(runId);
-    const countsBefore = await tableCounts();
-    const { result, lines } = await capturingLogs(() => application.publish({ runId, answer: { ...answer, question_line: `${answer.question_line} Call me on 0722 123 456.` },
-      authenticated: ownerSession(), grantToken, source, contentCheck }));
-    expect(result).toEqual({ state: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] }, automated: true, visibility: "PRIVATE" } });
-    expect(judge.calls).toEqual([]);
-    await expect(application.readOwnedVisibility({ runId, authenticated: ownerSession() })).resolves.toEqual({ state: "PRIVATE", public_ref: null });
-    expect(await tableCounts()).toEqual(countsBefore);
-    expect(await checkRecords(runId)).toEqual([{ ...expectedRecord(runId, { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, 0),
-      judge_provider_ref: null, judge_model_id: null }]);
-    expect(await tablesHolding("0722 123 456")).toEqual([]);
-    expect(lines.filter((line) => line.includes("0722 123 456") || line.includes(canary))).toEqual([]);
-  }, 120_000);
 
   it("ALLOW publishes, records ALLOW, and still writes the canary into no row and no log line", async () => {
     const run = await attempt("allow", {});

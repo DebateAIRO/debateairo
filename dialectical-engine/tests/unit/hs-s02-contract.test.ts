@@ -26,12 +26,11 @@ describe("statement schema", () => {
     { ...refusal.statement, parts: ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] },
     { ...refusal.statement, outcome: "UNSURE", ground: "TERMS", parts: ["STORY"] },
     { ...refusal.statement, ground: "TERMS" },
-    // A refusal for personal details says where and what it found, in order; beside another ground, or on an UNSURE, too.
-    { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] }, automated: true, visibility: "PRIVATE" },
-    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "ARGUMENTS"],
-      kinds: ["EMAIL", "PHONE", "IBAN", "CARD", "NATIONAL_ID", "ID_NUMBER", "IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" },
-    { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" },
-    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL", personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" }
+    // A refusal for personal details says where it found them; beside another ground, or on an UNSURE, too.
+    { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" },
+    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "ARGUMENTS"] }, automated: true, visibility: "PRIVATE" },
+    { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" },
+    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }
   ])("accepts the valid statement %j", (statement) => {
     expect(contract.PublicationRefusalStatementSchema?.safeParse(statement)).toEqual({ success: true, data: statement });
   });
@@ -48,17 +47,15 @@ describe("statement schema", () => {
     ["human decision", { automated: false }],
     ["public visibility", { visibility: "PUBLISHED" }],
     ["free text", { reason: "untrusted text" }],
-    // The personal-data ground always says where and what; what it found is named by part and kind only.
-    ["personal data without where and what", { ground: "PERSONAL_DATA" }],
-    ["personal details as a bare list", { ground: "PERSONAL_DATA", personal_details: ["PHONE"] }],
-    ["personal details with no part", { ground: "PERSONAL_DATA", personal_details: { parts: [], kinds: ["PHONE"] } }],
-    ["personal details with no kind", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: [] } }],
-    ["an unknown kind", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["URL_QUERY"] } }],
-    ["the detail itself", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["0722 123 456"] } }],
-    ["unordered kinds", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE", "EMAIL"] } }],
-    ["duplicate kinds", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE", "PHONE"] } }],
-    ["unordered personal parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["ARGUMENTS", "QUESTION"], kinds: ["PHONE"] } }],
-    ["the detail as an extra member", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"], value: "0722 123 456" } }]
+    // The personal-data ground always says where; what it found is never in the statement.
+    ["personal data without where", { ground: "PERSONAL_DATA" }],
+    ["personal details as a bare list", { ground: "PERSONAL_DATA", personal_details: ["QUESTION"] }],
+    ["personal details with no part", { ground: "PERSONAL_DATA", personal_details: { parts: [] } }],
+    ["unordered personal parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["ARGUMENTS", "QUESTION"] } }],
+    ["duplicate personal parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "QUESTION"] } }],
+    ["an unknown personal part", { ground: "PERSONAL_DATA", personal_details: { parts: ["TITLE"] } }],
+    ["a kind beside the parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] } }],
+    ["the detail itself", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], value: "0722 123 456" } }]
   ])("rejects %s", (_name, patch) => {
     expect(contract.PublicationRefusalStatementSchema?.safeParse({ ...refusal.statement, ...patch }).success).toBe(false);
   });
@@ -118,8 +115,8 @@ describe("the release before reads this release's refusal statements", () => {
     expect(WayBackRefusal.safeParse(body).success).toBe(true);
   });
   it.each([
-    ["on the personal-data ground", { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] }, automated: true, visibility: "PRIVATE" }],
-    ["on the Terms ground, naming personal details too", { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS", personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" }]
+    ["on the personal-data ground", { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }],
+    ["on the Terms ground, naming personal details too", { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }]
   ])("a statement that names personal details (%s) does not parse there", (_name, statement) => {
     const body = contract.PublicationContentRefusalSchema.parse({ ...refusal, statement });
     expect(WayBackRefusal.safeParse(body).success).toBe(false);

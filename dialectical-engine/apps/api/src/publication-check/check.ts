@@ -4,7 +4,6 @@ import type { PromptPacket } from "../../../../packages/providers/src/index.js";
 import { buildFramedPrompt } from "../../../../packages/providers/src/prompt-frame.js";
 import { extractCheckedText, packJudgeCalls, type CheckedText } from "./material.js";
 import { publicationCheckContract, PUBLICATION_CHECK_POLICY_VERSION } from "./policy.js";
-import { personTypedDetails } from "./personal-details.js";
 import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, PERSONAL_DETAILS_RULE, type JudgeCallResult, type PublicationCheckRule } from "./verdict.js";
 
 export type JudgeFailureCause = "JUDGE_NOT_CONFIGURED" | "JUDGE_DOOR_REFUSED" | "JUDGE_TRANSPORT_FAILED"
@@ -158,23 +157,9 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
     : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
   return {
     result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
-      ...(personalParts.length > 0 ? { personal_details: { parts: personalParts, kinds: ["IDENTIFIES_PRIVATE_PERSON" as const] } } : {}),
+      ...(personalParts.length > 0 ? { personal_details: { parts: personalParts } } : {}),
       automated: true, visibility: "PRIVATE" } },
     rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage
-  };
-}
-
-/**
- * The detector's refusal (personal-details.ts): what the person typed carries a personal identifier, so the text is refused under
- * the personal-details rule before any AI call, and nothing is spent. It names no judge and counts no call.
- */
-function refusedByDetector(snapshot: PublicDebate): JudgedParts | null {
-  const found = personTypedDetails(snapshot);
-  if (found === null) return null;
-  return {
-    result: { outcome: "BLOCK", statement: { outcome: "BLOCK", parts: [...found.partKinds], ground: "PERSONAL_DATA",
-      personal_details: { parts: [...found.partKinds], kinds: [...found.details] }, automated: true, visibility: "PRIVATE" } },
-    rules: [PERSONAL_DETAILS_RULE], partKinds: found.partKinds, ground: "PERSONAL_DATA", judgeCallCount: 0
   };
 }
 
@@ -190,14 +175,12 @@ export function createPublicationContentCheck(deps: {
 }): PublicationContentCheck {
   return { async check({ runId, snapshot }) {
     const attemptedAt = deps.clock(), judge = configuredJudge(deps.judge());
-    const detected = refusedByDetector(snapshot);
-    const judged = detected ?? await judgeParts({ ...deps, judge }, extractCheckedText(snapshot));
-    const judgeNamed = detected === null ? judge : null;
+    const judged = await judgeParts({ ...deps, judge }, extractCheckedText(snapshot));
     await deps.recorder.record({
       run_id: runId, attempted_at: attemptedAt, outcome: judged.result.outcome,
       failure_cause: judged.result.outcome === "UNAVAILABLE" ? judged.result.cause : null,
       rules: judged.rules, part_kinds: judged.partKinds, ground: judged.ground,
-      judge_provider_ref: judgeNamed?.providerRef ?? null, judge_model_id: judgeNamed?.modelId ?? null,
+      judge_provider_ref: judge?.providerRef ?? null, judge_model_id: judge?.modelId ?? null,
       policy_version: PUBLICATION_CHECK_POLICY_VERSION, judge_call_count: judged.judgeCallCount
     });
     if (judged.judgeCallCount > 0) {

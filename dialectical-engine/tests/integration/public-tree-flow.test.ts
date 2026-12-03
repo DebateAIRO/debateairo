@@ -2097,24 +2097,6 @@ describe("Free debates go public when finished", () => {
     const records = (await database.pool.query("SELECT outcome,judge_provider_ref,judge_model_id,judge_call_count FROM serve.publication_check_record WHERE run_id=$1", [run])).rows;
     expect(records).toEqual([{ outcome: "ALLOW", judge_provider_ref: "anthropic", judge_model_id: "claude-haiku-5-5", judge_call_count: gate.executed.length }]);
   });
-
-  it("a Free debate whose clarifying answer gives a phone number is kept private by the detector, recorded under the personal-details rule, with no AI call, and its owner is told it was kept private", async () => {
-    const ana = await account();
-    const run = await finishedFree(ana);
-    const owner = { userId: ana.userId, ownerRef: ana.ownerRef };
-    const judge = createPartJudgeStub({});
-    const check = createPublicationContentCheck({ judge: () => judge, recorder: new PostgresPublicationCheckRecordRepository(api), clock: () => new Date(), deadlineMs: 60_000 });
-    const purposeLines = { answers: [{ question: "Who can we ask?", answer: "My neighbour, on 0722 123 456" }] } as never;
-    const answer = answerOf(run);
-    expect(await application().publishFreeDebate({ runId: run, answer, owner, purposeLines, source: { ip: "", userAgent: "", requestId: "test" }, contentCheck: check,
-      endCheck: endCheckAllows, store: freeStore(), lease: stageLease(answer) })).toBe("REFUSED");
-    expect(judge.calls).toEqual([]);
-    expect((await database.pool.query("SELECT outcome,rules,part_kinds,ground,judge_provider_ref,judge_call_count FROM serve.publication_check_record WHERE run_id=$1", [run])).rows)
-      .toEqual([{ outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_call_count: 0 }]);
-    expect((await database.pool.query("SELECT 1 FROM core.run_visibility_event WHERE run_id=$1", [run])).rowCount).toBe(0);
-    // 0189's reader, which the release before reads too, takes the refusal as any other: kept private by the check.
-    expect((await database.pool.query<{ refused: boolean }>("SELECT identity.read_free_debate_refused_by_check($1,$2) AS refused", [ana.ownerRef, run])).rows[0]!.refused).toBe(true);
-  });
 });
 
 /*
