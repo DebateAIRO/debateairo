@@ -3071,8 +3071,8 @@ for EV in api.funding.selection_differs api.staff.tools_locked; do echo "since t
 if [ "$AL" = 0 ] && [ "$RS" = unfunded ]; then W='off'
 elif [ "$AL" != 8 ] || [ "$RS" != funded ] || [ "$FU" != true ]; then W='on but not usable yet: the API file and its settings version disagree about team funding (at an upload: SB5e; otherwise ask)'
 elif [ "$CH" = none ]; then W='on but not usable yet: no funding choice (FUNDCHOICE)'
-elif [ "$CS" != "names settings version $CH; its limits: SAME as the API file's lines" ]; then W='on but not usable yet: the funding choice is not this release'"'"'s limits (FUNDCHOICE)'
-elif [ "$TN" = 0 ] || [ "$TP" != true ]; then W='on but not usable yet: the team'"'"'s month limit is not set above zero (Spending limits, on the Team page)'
+elif [ "$CS" != "names settings version $CH; its limits: SAME as the API file's lines" ]; then W="on but not usable yet: the funding choice is not this release's limits (FUNDCHOICE)"
+elif [ "$TN" = 0 ] || [ "$TP" != true ]; then W="on but not usable yet: the team's month limit is not set above zero (Spending limits, on the Team page)"
 else W='on and usable'; fi
 echo "team funding: $W"
 echo FUNDCHECK_DONE
