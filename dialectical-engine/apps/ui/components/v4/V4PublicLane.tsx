@@ -1060,7 +1060,8 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
     focusInPlace(target ?? null);
   });
   // Migration 0206: after a reload, the person's own newest report the page's check kept off, while no newer report shows.
-  const earlier = useOwnNewestKeptOff(debate, actions?.signedIn === true && state.kind === "IDLE");
+  // Read once the session is known to be one (signed in, its presses ready or still held); a signed-out visitor reads nothing.
+  const earlier = useOwnNewestKeptOff(debate, actions !== null && actions.signedIn !== false && state.kind === "IDLE", actions?.signedIn ?? false);
   const keptOff = state.kind === "KEPT_OFF" ? state : earlier;
   // A page with no way to press (a publication review) has no button.
   if (actions === null) return null;
@@ -1096,11 +1097,14 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
         <p className="err" role="alert" data-public-report-failed><I.warn /><span>{t(catalog, "v4.investigation.failed")}</span></p>
       ) : null}
       {keptOff !== null ? (
-        <div className="note stack g4" role={state.kind === "KEPT_OFF" ? "alert" : undefined} data-public-report-kept-off={keptOff.version}>
-          <p className="sm" data-refusal-why={refusalWhyKey(keptOff.refusal)}>
-            {t(catalog, "v4.public.report.keptOff", { version: keptOff.version, why: t(catalog, refusalWhyKey(keptOff.refusal)) })}
-          </p>
-          <V4RefusalFacts catalog={catalog} />
+        <div className="note" role={state.kind === "KEPT_OFF" ? "alert" : undefined} data-public-report-kept-off={keptOff.version}>
+          <I.info />
+          <div className="stack g4">
+            <p className="sm" data-refusal-why={refusalWhyKey(keptOff.refusal)}>
+              {t(catalog, "v4.public.report.keptOff", { version: keptOff.version, why: t(catalog, refusalWhyKey(keptOff.refusal)) })}
+            </p>
+            <V4RefusalFacts catalog={catalog} />
+          </div>
         </div>
       ) : null}
     </div>
@@ -1111,7 +1115,7 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
  * Migration 0206: the signed-in person's own newest report on this page that its check kept off it, read once when the page opens (their own
  * read, never the page's), while no report as new or newer shows. Null otherwise, and while it is read.
  */
-function useOwnNewestKeptOff(debate: PublicDebate, wanted: boolean): Readonly<{ version: number; refusal?: PublicRefusalReason }> | null {
+function useOwnNewestKeptOff(debate: PublicDebate, wanted: boolean, session: boolean | null): Readonly<{ version: number; refusal?: PublicRefusalReason }> | null {
   const [found, setFound] = useState<Readonly<{ publicRef: string; version: number; refusal?: PublicRefusalReason }> | null>(null);
   useEffect(() => {
     if (!wanted) return undefined;
@@ -1123,7 +1127,7 @@ function useOwnNewestKeptOff(debate: PublicDebate, wanted: boolean): Readonly<{ 
     return () => {
       active = false;
     };
-  }, [debate.public_ref, wanted]);
+  }, [debate.public_ref, wanted, session]);
   if (!wanted || found === null || found.publicRef !== debate.public_ref || reportShown(debate, found.version)) return null;
   return found.refusal === undefined ? { version: found.version } : { version: found.version, refusal: found.refusal };
 }

@@ -623,6 +623,21 @@ describe("the report page's versions", () => {
     expect(versionLabels(node)[0]).toBe("Version 3 · being written");
   });
 
+  // Migration 0206: the person who pressed for a public report the page's check kept off is told so, and why, with what every refusal says.
+  it("a public debate's report the page's check kept off says why, that it was automated and how to ask for a review, and still offers \"Write it again\"", async () => {
+    vi.setSystemTime(new Date("2026-10-31T09:30:00.000Z"));
+    const runId = crypto.randomUUID();
+    const keptOff = { ...failed(2), kept_off: true as const, refusal: { grounds: ["PERSONAL_DATA" as const, "CONTENT" as const], unsure: false } };
+    reports.load = vi.fn(async () => InvestigationReportsSchema.parse({ ...investigation(runId, "CLOSED", [finished(1, "2026-10-30T09:20:00.000Z"), keptOff], 0), public_debate: true }));
+    const node = versionSection(await mountReport(runId))!;
+    const status = node.querySelector("[data-report-status]")!;
+    expect(status.querySelector("[data-report-kept-off]")!.textContent).toBe(word("v4.investigation.keptOff", { why: word("v4.refusal.why.MIXED") }));
+    expect(status.textContent).not.toContain(word("v4.investigation.failed"));
+    expect(status.textContent).toContain(word("v4.refusal.automated"));
+    expect(status.textContent).toContain(word("v4.refusal.appeal"));
+    expect(buttonOf(node, "Write it again")).not.toBeNull();
+  });
+
   it("f6: Keep digging whose answer is lost says it could not confirm digging is open", async () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));

@@ -29,6 +29,8 @@ const lane = vi.hoisted(() => ({
   submit: vi.fn(),
   writePublicReport: vi.fn(),
   readPublicDebate: vi.fn(),
+  // Migration 0206: the person's own read of a public page, with their reports its check kept off it (none by default).
+  readOwnPublicDebate: vi.fn(async (): Promise<unknown> => ({ run_id: null })),
   readRun: vi.fn(),
   readRunAnswer: vi.fn(),
   // The dig brief's read: none by default (the card's own words are the question).
@@ -53,6 +55,7 @@ vi.mock("@/lib/api", async (original) => ({
   contractClient: {
     writePublicReport: (...args: unknown[]) => lane.writePublicReport(...args),
     readPublicDebate: (...args: unknown[]) => lane.readPublicDebate(...args),
+    readOwnPublicDebate: (...args: unknown[]) => lane.readOwnPublicDebate(...args),
     readRun: (...args: unknown[]) => lane.readRun(...args),
     readRunAnswer: (...args: unknown[]) => lane.readRunAnswer(...args),
     digBrief: (...args: unknown[]) => lane.digBrief(...args),
@@ -168,6 +171,7 @@ beforeEach(() => {
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
   lane.writePublicReport = vi.fn(async () => ({ state: "WRITING", report_version: 2 }));
   lane.readPublicDebate = vi.fn(async () => debate());
+  lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null }));
   lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
   lane.askLevels = [];
   lane.accountLevel = "plain";
@@ -1446,6 +1450,38 @@ describe("Write a report", () => {
     expect(lane.writePublicReport).toHaveBeenCalledTimes(1);
     expect(card()).not.toBeNull();
     expect(host!.querySelector("[data-public-report-failed]")).toBeNull();
+  });
+
+  // Migration 0206: the person who pressed is told why the page's check kept their report off it, from their own read; nobody else is.
+  it("a report the page's check kept off: the card goes, and the presser is told why, that it was automated, and how to ask for a review", async () => {
+    vi.useFakeTimers();
+    const page = debate();
+    await mount(page);
+    await click(press());
+    expect(card()).not.toBeNull();
+    lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null,
+      kept_off_reports: [{ report_version: 2, refusal: { grounds: ["PERSONAL_DATA"], unsure: false } }] }));
+    await advance(15_000);
+    expect(card()).toBeNull();
+    const note = host!.querySelector("[data-public-report-kept-off]")!;
+    expect(note.getAttribute("role")).toBe("alert");
+    expect(note.querySelector("[data-refusal-why]")!.textContent)
+      .toBe("Your report, number 2, was not put on this page: the check found details that could identify a person. The page is unchanged.");
+    expect([...note.querySelectorAll("[data-refusal-facts] p")].map((line) => line.textContent)).toEqual([V4["v4.refusal.automated"], V4["v4.refusal.appeal"]]);
+    expect(host!.querySelector("[data-public-report-failed]")).toBeNull();
+    expect(document.activeElement).toBe(buttons(V4["v4.investigation.writeAgain"]!)[0]);
+    expect(lane.refresh).not.toHaveBeenCalled();
+  });
+
+  it("after a reload, the person's own newest report kept off the page says why; an older one, behind a newer report the page shows, says nothing", async () => {
+    lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null, kept_off_reports: [{ report_version: 1 }] }));
+    await mount(debate());
+    expect(host!.querySelector("[data-public-report-kept-off] [data-refusal-why]")!.textContent)
+      .toBe("Your report, number 1, was not put on this page: it did not pass the check. The page is unchanged.");
+    await act(async () => root?.unmount());
+    host?.remove();
+    await mount(withVersion(debate(), 2));
+    expect(host!.querySelector("[data-public-report-kept-off]")).toBeNull();
   });
 
   it("a check that fails on a lost connection after a sign-out in another tab is tried again: the page's read needs no session", async () => {

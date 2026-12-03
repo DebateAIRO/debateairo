@@ -102,7 +102,11 @@ describe("0195: where each report on a public debate stands", () => {
     await seeded([report(4, author.ownerRef, "READY", keptOff), skipped(keptOff)]);
     const off = await author.client.readInvestigation(root);
     expect(off.versions.map((version) => [version.report_version, version.state])).toEqual([[1, "READY"], [2, "FAILED"], [3, "FAILED"]]);
-    expect(reportStageOf(off)).toEqual({ kind: "FAILED", version: 3 });
+    // Since 0206 (changed on purpose from 0195's case) the owner who pressed is also told the page's check kept it off; its check left no
+    // record here, so no reason is said.
+    expect(reportStageOf(off)).toEqual({ kind: "FAILED", version: 3, keptOff: {} });
+    expect(off.versions[2]).toMatchObject({ state: "FAILED", kept_off: true });
+    expect(off.versions[2]).not.toHaveProperty("refusal");
     // What the database says, for the owner and for the visitor: every version, each one's own mark for the asker alone.
     const ownerToken = await seedLiveSession(world.database.pool, author.userId);
     expect((await statesAsked(ownerToken, author.ownerRef))?.map((entry) => [entry.report_version, entry.state, entry.own])).toEqual([
