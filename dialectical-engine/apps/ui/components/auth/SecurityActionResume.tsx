@@ -15,6 +15,7 @@ import { I } from '../ui/kit';
 import { emailShape } from '@/lib/authFormValidation';
 import { refusalMessage } from '../DataExportCard';
 import { formatDate } from '@/lib/i18n/translate';
+import { publishFailureOf } from '@/lib/publication/publishDebate';
 export type SecurityResumeHandler = (authorization: StepUpAuthorizationRequest, initialProof: ConfirmedSecurityAction) => void | Promise<void>;
 /** Task12 consumes onResume for its profile/method/provider panels; proof remains one-use and exact. */
 export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
@@ -163,24 +164,27 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                     setStatus(t(publicCatalog, key));
                     return;
                 }
-                if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_REMOVED_BY_CHECK' && 'target_run_id' in grant) {
+                // What a publish's answer means is the one shared reading (lib/publication/publishDebate.ts).
+                const published = action === 'PUBLISH' ? publishFailureOf(failure) : null;
+                if (published?.kind === 'REMOVED' && 'target_run_id' in grant) {
                     if (onRemovedByCheck) onRemovedByCheck(grant.target_run_id);
                     else window.location.assign(`/debate/${grant.target_run_id}`);
                     return;
                 }
-                if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.serverCode === 'PUBLICATION_APPROVAL_REQUIRED') {
+                if (published?.kind === 'APPROVAL_REQUIRED') {
                     setStatus(t(publicCatalog, 'public.publication.approvalRequired'));
                 }
                 // Security review F2 (0171): a dig is never published; a resumed publish of one is no failed proof.
-                else if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.serverCode === 'DIG_NOT_PUBLISHABLE') {
+                else if (published?.kind === 'DIG') {
                     setStatus(t(publicCatalog, 'public.publication.statusUnavailable'));
                 }
-                else if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.statement) {
-                    setStatement(failure.statement);
+                else if (published?.kind === 'REFUSED') {
+                    setStatement(published.statement);
                     setStatus(null);
                 }
-                else if (action === 'PUBLISH')
-                    setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'PUBLICATION_CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable' : failure instanceof ContractHttpError && failure.status < 500 ? 'public.publication.changeUnauthorized' : 'public.publication.statusUnavailable'));
+                else if (published !== null)
+                    setStatus(t(publicCatalog, published.kind === 'CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable'
+                        : published.kind === 'UNKNOWN' || published.kind === 'PUBLISHING_UNAVAILABLE' ? 'public.publication.statusUnavailable' : 'public.publication.changeUnauthorized'));
                 else if (action === 'DELETE_PRIVATE_DEBATE')
                     setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_MUST_BE_PRIVATE' ? 'public.publication.mustBePrivate' : failure instanceof ContractHttpError && failure.serverCode === 'LEGACY_CONTENT_RETAINED' ? 'public.publication.legacyRetained' : 'public.publication.deletionUnauthorized'));
                 else if (action === 'DELETE_ACCOUNT')

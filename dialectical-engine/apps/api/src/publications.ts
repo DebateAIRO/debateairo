@@ -521,6 +521,8 @@ export interface PublicationApplication {
   /**
    * Security review F2: `dig` (true) only for a dig, which is never published, so the page offers no Publish.
    * `public_stage` KEPT_PRIVATE only for a private Free debate the publication check refused, which stays private for good.
+   * `may_publish` (true) only for the owner's own finished private debate that is not a dig and did not run on Free: where the page
+   * offers "Make public".
    */
   readOwnedVisibility(input: Readonly<{
     runId: string;
@@ -530,6 +532,7 @@ export interface PublicationApplication {
     public_ref: string | null;
     dig?: boolean;
     public_stage?: "KEPT_PRIVATE";
+    may_publish?: boolean;
   }> | null>;
   /**
    * The session owner's own debate published at this reference (its run id), or null: no such page, a page not public now, or a page someone
@@ -821,6 +824,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     public_ref: string | null;
     dig?: boolean;
     public_stage?: "KEPT_PRIVATE";
+    may_publish?: boolean;
   }> | null> {
     const visibility = await this.repository.readOwnedVisibility(
       input.runId,
@@ -834,7 +838,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       ...(visibility.dig === true ? { dig: true } : {}),
       // Said only of a private Free debate the publication check refused (0189), so the owner's page can say it stays
       // private for good. Every other debate reads as before; the stages before the check are not sent.
-      ...(visibility.state === "PRIVATE" && visibility.keptPrivate === true ? { public_stage: "KEPT_PRIVATE" as const } : {})
+      ...(visibility.state === "PRIVATE" && visibility.keptPrivate === true ? { public_stage: "KEPT_PRIVATE" as const } : {}),
+      // Said only where the owner's page offers "Make public"; every other debate reads as before.
+      ...(visibility.state === "PRIVATE" && visibility.mayPublish === true ? { may_publish: true } : {})
     });
   }
 

@@ -292,7 +292,9 @@ describe("Accounts S8 publication architecture", () => {
     for (const control of [applicationControl]) {
       expect(control).toContain("<SecurityConfirmation");
     expect(control).toContain("authorization={{action,target_run_id:runId}}");
-      expect(control).toContain("publishRun(runId, grant.token)");
+      // The press is the one shared publish (lib/publication/publishDebate.ts), with the confirmed grant.
+      expect(control).toContain("publishDebate(client, runId, result.step_up_grant.token)");
+      expect(await read("apps/ui/lib/publication/publishDebate.ts")).toContain("client.publishRun(runId, grantToken)");
       expect(control).not.toContain("unpublishRun");
       expect(control).toContain('type="checkbox"');
       expect(control).toContain('t(catalog, "public.publication.publishWarning")');

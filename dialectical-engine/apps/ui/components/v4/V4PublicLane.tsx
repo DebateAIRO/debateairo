@@ -144,7 +144,18 @@ type LaneActions = Readonly<{
    * the words that say when a further report can start ("This report can start after 08:00."); null otherwise (signed out too).
    */
   reportWait: string | null;
+  /**
+   * A wording the question check offered for the one own view of a dig sent from a box on this page, refused for details that could
+   * identify a person: the box it came from (`place`, placeKeyOf) puts it in that view's field. `serial` tells two offers apart.
+   * Absent or null: none.
+   */
+  alternative?: Readonly<{ place: string; text: string; serial: number }> | null;
 }>;
+
+/** One dig box's place on the page: the dig it hangs under and the point it digs. */
+function placeKeyOf(path: PublicPathView): string {
+  return `${path.digRef ?? ""}|${path.card?.place ?? path.point?.place ?? `path:${path.ref}`}`;
+}
 
 const LaneContext = createContext<LaneActions | null>(null);
 
@@ -182,8 +193,16 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     readingLevel: level,
     // Once the debate shows a report, a further one waits for the reset like a dig (Task 56c, publicReportWaitLine): a dig refused
     // in a used-up month then says nothing of writing a report (lib/v4/publicPage.ts publicDigRefusalWords).
-    publicReportWaits: (debate.reports ?? []).length > 0
+    publicReportWaits: (debate.reports ?? []).length > 0,
+    // The wording the check offered for a refused dig's one own view goes back to the box that sent it (the last one sent from here).
+    onAlternative: (text, dig) => {
+      const place = sentFrom.current;
+      if (!dig || place === null) return;
+      setAlternative((last) => ({ place, text, serial: (last?.serial ?? 0) + 1 }));
+    }
   });
+  const sentFrom = useRef<string | null>(null);
+  const [alternative, setAlternative] = useState<Readonly<{ place: string; text: string; serial: number }> | null>(null);
   const { submit, room, planTier, submitting, dialogs } = ask;
   // The send runs after the Undo window, perhaps once the person has left this page: it uses the hook's last submit, which
   // reads everything through refs (as the map's digs do).
@@ -265,6 +284,7 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     const about = placeAboutLine({ text: cardLabel(path.line), ai: true }, catalog);
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       let outcome: V4AskOutcome;
+      sentFrom.current = placeKeyOf(path);
       try {
         // ASK-4: a dig carries AI-written text around the person's views; the hook reads the views for crisis words itself.
         // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
@@ -319,9 +339,9 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    shareFor, startDig, writeReport, reportWait
+    shareFor, startDig, writeReport, reportWait, alternative
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
-    writeReport, reportWait]);
+    writeReport, reportWait, alternative]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);
@@ -481,6 +501,22 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     if (scroll) box.current?.scrollIntoView?.({ block: "center" });
     field.focus({ preventScroll: scroll });
   });
+  // A wording the check offered for this box's one own view (its dig was refused for details that could identify a person): it takes
+  // that view's place in its field, the box opens on it, and the cursor goes there. Nothing is sent.
+  const alternative = actions?.alternative ?? null;
+  const appliedAlternative = useRef(0);
+  useEffect(() => {
+    if (alternative === null || alternative.serial === appliedAlternative.current || alternative.place !== placeKeyOf(path)) return;
+    appliedAlternative.current = alternative.serial;
+    const written = views.filter((view) => view.text.trim().length > 0);
+    const target = written.length === 1 ? written[0]! : views.length === 1 ? views[0]! : null;
+    if (target === null) return;
+    setViews(views.map((view) => (view.id === target.id ? { ...view, text: alternative.text } : view)));
+    setRefusal(null);
+    setWriting(true);
+    setOpen(true);
+    focusNext.current = { kind: "FIELD", id: target.id };
+  }, [alternative, path, views]);
   // What became of the dig this box sent: started (the box closes; the card under the path takes over), refused (the box
   // stays with the person's words and says why here, so the site's note steps back), or undone (the box is as it was).
   const pending = pendingId === null ? null : entries.find((entry) => entry.id === pendingId) ?? null;

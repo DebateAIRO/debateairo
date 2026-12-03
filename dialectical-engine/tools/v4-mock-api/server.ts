@@ -34,6 +34,7 @@ import {
   ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
+import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
 import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
@@ -49,7 +50,7 @@ import { windowsForPlan } from "./plan-windows.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
-  routeStartStep, setStartRoomScene, setStartStepLogging, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
+  routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
@@ -60,7 +61,7 @@ import { routeStaff } from "./staff-seed.js";
 import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
-  RECOVERY_CODES_STATES, sessionOf, setEmailCodes, setNewPasskeyScene, setRecoveryCodes
+  RECOVERY_CODES_STATES, sessionOf, setEmailCodes, setNewPasskeyScene, setRecoveryCodes, takeGrant
 } from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import { ownerPublicChangesOf } from "../../apps/api/src/public-tree.js";
@@ -235,6 +236,13 @@ let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_
 const PUBLIC_DIG_SHARE_MODES = ["OFF", "ON"] as const;
 let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_PUBLIC_DIG_SHARE", process.env.MOCK_PUBLIC_DIG_SHARE, PUBLIC_DIG_SHARE_MODES, "OFF");
 let sessionOut = false;
+/** "Make public" (publish-mock.ts): the answer the publish route gives, how long it holds it, and the debates published through it. */
+let publishOutcome: PublishOutcome = "PUBLISH";
+let publishDelaySeconds = 0;
+const publishedRuns = new Map<string, string>();
+const reviewAsked = new Set<string>();
+/** A removal notice the end-of-debate check left by a press (REMOVED), taken once by POST /v1/account/removal-notice/take. */
+let removalNoticeWaiting = false;
 const PUBLIC_CHECK_MS = 10_000;
 const PUBLIC_REPORT_MS = 8_000;
 /** W4-4: how long the mock's readers take over a page added to researched. */
@@ -742,6 +750,11 @@ function digLevelOfRun(runRef: string): number {
  * level, and each pick with who wrote it — the person's own view, or a suggestion as written or edited (compared with the
  * text the parent's answer suggested).
  */
+/** The mock person's own debate is public: the first public page, published from RUN_PUBLIC_OWN, while it is shown. */
+function ownRunIsPublic(runId: string): boolean {
+  return runId === RUN_PUBLIC_OWN && publicState === "PUBLISHED" && publicPage === "FIRST" && isPublicNow(PUBLIC_REF);
+}
+
 function digPartOf(parent: DraftAskParent, level: number) {
   const parentAnswer = runs.get(parent.parent_run_id)?.answer;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1287,9 +1300,24 @@ function reportSharePart(investigation: Investigation, plan: PlanMode = planMode
  * PUBLISHED; "#private" in a Free question plays a question its check kept private. Every other question is private.
  */
 function runVisibility(run: MockRun, draft: boolean): Record<string, unknown> {
+  const pressed = publishedRuns.get(run.runRef);
+  if (pressed !== undefined) return { state: "PUBLISHED", public_ref: pressed };
   if (publicState !== "PRIVATE") return visibilityOf(publicState, draft, publicPage);
-  if (run.web !== "FREE" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") return { state: "PRIVATE", public_ref: null };
+  if (run.web !== "FREE" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") {
+    // As the API: `may_publish` only on a finished private debate that is not a dig and did not run on Free.
+    return { state: "PRIVATE", public_ref: null, ...(mayPublish(run) ? { may_publish: true } : {}) };
+  }
   return { state: "PUBLISHED", public_ref: `f3${run.runRef.slice(2)}` };
+}
+
+/** A dig of the person's own debate, or one made on someone else's public page: never published. */
+function runIsDig(run: MockRun): boolean {
+  return run.publicDig !== undefined || (run.answer as { dig?: unknown } | undefined)?.dig !== undefined;
+}
+
+/** The owner may press Publish on it (the API's visibility read, packages/db readOwnedVisibility): finished, not a dig, not run on Free. */
+function mayPublish(run: MockRun): boolean {
+  return stateOf(run) === "SETTLED" && run.monthPaused !== true && !runIsDig(run) && run.web !== "FREE" && !publishedRuns.has(run.runRef);
 }
 
 /** GET /v1/runs/{id}/investigation as the website reads it (R22 W5-1): each closing as a report version, the current one the newest finished. */
@@ -1422,7 +1450,7 @@ function startupCheck(): number {
     if (run.monthPaused === true && stateOf(run) === "RUNNING" && !("month_pause" in normalRun)) {
       throw new Error(`MOCK_SEED_INVALID: GET /v1/runs/${run.runRef} (normal view) lost its month pause`);
     }
-    check(`GET /v1/runs/${run.runRef}/visibility`, C.PublicationTransitionSchema, runVisibility(run, false));
+    check(`GET /v1/runs/${run.runRef}/visibility`, C.RunVisibilitySchema, runVisibility(run, false));
     for (const state of PUBLIC_STATES) check(`GET /v1/runs/${run.runRef}/visibility (${state})`, C.PublicationTransitionSchema, visibilityOf(state, false));
     check(`GET /v1/runs/${run.runRef}/last-visit`, C.LastVisitSchema, { seen_at: null, items: null });
     check(`GET /v1/runs/${run.runRef}/dig-links`, C.DigLinksSchema, digLinksOf(run.runRef));
@@ -1828,7 +1856,6 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     sendJson(req, res, startRefusal.status, { error: startRefusal.error, message: startRefusal.error });
     return;
   }
-  if (parsed.data.free_public_notice === true && parent === null && publicParent === undefined) freeNotices += 1;
   if (parent !== null && !runs.has(parent.parent_run_id)) {
     log("PARENT_NOT_FOUND", null);
     sendJson(req, res, 404, { error: "RUN_NOT_FOUND", message: "RUN_NOT_FOUND" });
@@ -1843,6 +1870,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
       ...(C.DigTooDeepSchema === undefined ? [] : [C.DigTooDeepSchema]));
     return;
   }
+  // The question check, once the dig is admitted as the API admits it (start-step.ts startAskPersonalRefusal): `#personal` plays its
+  // refusal for an ask whose text will be public, with the wording in brackets after it when there is one.
+  const personalRefusal = startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,
+    publicDig: publicParent !== undefined || (parent !== null && ownRunIsPublic(parent.parent_run_id)) });
+  if (personalRefusal !== null) {
+    log("REFUSED_QUESTION_NOT_STARTED", null);
+    sendJson(req, res, 422, personalRefusal);
+    return;
+  }
+  if (parsed.data.free_public_notice === true && parent === null && publicParent === undefined) freeNotices += 1;
   const ask = parsed.data;
   const question: string = ask.question_line.trim();
   // Task 75d (owner, 5 Nov): the level the run is kept at, as POST /v1/asks keeps it: a dig on a public page the page's, a dig its
@@ -1958,6 +1995,8 @@ function mockState() {
     climb_played_at: climbPlayedAt === null ? null : iso(climbPlayedAt),
     public: publicMode,
     public_state: publicState,
+    publish: publishOutcome,
+    publish_delay_seconds: publishDelaySeconds,
     public_dig_share: publicDigShareMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
@@ -2047,6 +2086,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const pause = url.searchParams.get("pause");
         const publicSetting = url.searchParams.get("public");
         const publicStateSetting = url.searchParams.get("publicstate");
+        const publishSetting = url.searchParams.get("publish");
+        const publishDelaySetting = url.searchParams.get("publishdelay");
         const reportSetting = url.searchParams.get("report");
         const digSetting = url.searchParams.get("dig");
         const liveSetting = url.searchParams.get("live");
@@ -2084,6 +2125,16 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         if (publicSetting !== null) publicMode = choice("public", publicSetting, PUBLIC_MODES, publicMode);
         if (publicStateSetting !== null) publicState = choice("publicstate", publicStateSetting, PUBLIC_STATES, publicState);
+        if (publishSetting === "RESET") {
+          publishedRuns.clear();
+          reviewAsked.clear();
+          removalNoticeWaiting = false;
+        } else if (publishSetting !== null) publishOutcome = choice("publish", publishSetting, PUBLISH_OUTCOMES, publishOutcome);
+        if (publishDelaySetting !== null) {
+          const seconds = Number(publishDelaySetting);
+          if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) throw new Error(`publishdelay=${publishDelaySetting}`);
+          publishDelaySeconds = seconds;
+        }
         const publicPageSetting = url.searchParams.get("publicpage");
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
@@ -2107,7 +2158,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2118,7 +2169,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2144,6 +2195,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   if (path === "/v1/session" && isGet) return sendJson(req, res, 200, SESSION, C.SessionSchema);
   // ask-d6 A: the V4 header's round account button shows the address's first letter (refused as the session is, signed out).
+  // The removal notice a press's end-of-debate check left (publish=REMOVED): true once, then false, as the API's take.
+  if (path === "/v1/account/removal-notice/take" && method === "POST") {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const notice = removalNoticeWaiting;
+    removalNoticeWaiting = false;
+    return sendJson(req, res, 200, { notice }, C.RemovalNoticeTakeSchema);
+  }
   if (path === "/v1/account/email" && isGet) {
     return sessionOut ? sendJson(req, res, 401, { error: "SESSION_REQUIRED" }) : sendJson(req, res, 200, ACCOUNT_EMAIL, C.AccountEmailSchema);
   }
@@ -2394,7 +2452,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   // ---- runs: account memory (0131) and investigations (draft), which also take a POST ----
-  if (parts[1] === "runs" && parts.length === 4 && method === "POST") {
+  // ("Make public" reads its own body further on: a body is read once.)
+  if (parts[1] === "runs" && parts.length === 4 && method === "POST" && parts[3] !== "publish" && parts[3] !== "publication-review") {
     const run = runs.get(parts[2]!);
     if (run === undefined) return sendJson(req, res, 404, { error: "RUN_NOT_FOUND" });
     const body = await readJsonBody(req).catch(() => undefined);
@@ -2508,6 +2567,35 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       });
     }
     return sendJson(req, res, 200, investigationBody(investigation), DraftInvestigationSchema);
+  }
+
+  // "Make public" (publish-mock.ts): the publish press, answered as the setting says once its delay has passed; the approval panel's read
+  // and its ask. A stranger has neither (401, as the API's user routes).
+  if (parts[1] === "runs" && parts.length === 4 && (parts[3] === "publish" || parts[3] === "publication-review")) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const run = runs.get(parts[2]!);
+    if (run === undefined) return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
+    if (parts[3] === "publication-review") {
+      if (isGet) return sendJson(req, res, 200, publicationReviewOf(publishOutcome, reviewAsked.has(run.runRef)), C.PublicationReviewStateSchema);
+      if (method === "POST") {
+        reviewAsked.add(run.runRef);
+        return sendJson(req, res, 200, { state: "UNDER_REVIEW" });
+      }
+    }
+    if (parts[3] === "publish" && method === "POST") {
+      // As the API (apps/api/src/index.ts, POST /v1/runs/:id/publish): a grant not given for this debate, a debate already public and one
+      // with no finished answer all answer the same 404; a dig 409. Only then is the setting's answer given.
+      const body = await readJsonBody(req).catch(() => null) as { step_up_grant?: unknown } | null;
+      if (!takeGrant(body?.step_up_grant, "PUBLISH", run.runRef)) return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
+      if (runIsDig(run)) return sendJson(req, res, 409, { error: "DIG_NOT_PUBLISHABLE", message: "DIG_NOT_PUBLISHABLE" });
+      if (runVisibility(run, false).state === "PUBLISHED" || stateOf(run) !== "SETTLED") return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
+      if (publishDelaySeconds > 0) await new Promise((resolve) => setTimeout(resolve, publishDelaySeconds * 1000));
+      const publicRef = `f5${run.runRef.slice(2)}`;
+      const answer = publishAnswer(publishOutcome, publicRef);
+      if (publishPublishes(publishOutcome)) publishedRuns.set(run.runRef, publicRef);
+      if (publishOutcome === "REMOVED") removalNoticeWaiting = true;
+      return sendJson(req, res, answer.status, answer.body, undefined, answer.headers);
+    }
   }
 
   // ---- runs ----
