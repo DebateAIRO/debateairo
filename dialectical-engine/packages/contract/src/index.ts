@@ -1817,7 +1817,13 @@ export const AnswerSummarySchema = z.object({
   // omission rather than by an empty claim about what ran.
   models: z.array(z.string().trim().min(1)).optional(),
   // V4 start step, Task 79c (owner answer Q33 A, 5 Nov), last: whether this is a dig made on someone else's public page, and its pick.
-  ...publicDigRowMembers()
+  ...publicDigRowMembers(),
+  // The run this one was dug from, as its investigation keeps it (null: a first debate in an investigation); absent when the run is in
+  // no investigation or the list could not read it.
+  dug_from: z.uuid().nullable().optional(),
+  // The debate's totals line, as its own page counts it (RunCalls.totals): the debate and every dig below it. Absent on a dig's row, and
+  // when the list could not count it: the card then shows no line.
+  totals: RunTotalsSchema.optional()
 }).strict().superRefine(publicDigRowCheck);
 export const OpenRunSummarySchema = z.object({
   run_ref: z.string().min(1),
@@ -1826,7 +1832,9 @@ export const OpenRunSummarySchema = z.object({
   terminal_reason: z.string().trim().min(1).nullable(),
   created_at_sequence: z.number().int().positive(),
   // V4 start step, Task 79c, last: the same two members on a run still open (a dig on a public page that is still running).
-  ...publicDigRowMembers()
+  ...publicDigRowMembers(),
+  // The run this one was dug from, as on a served row; a run still open has no totals line.
+  dug_from: z.uuid().nullable().optional()
 }).strict().superRefine((run, context) => {
   if ((run.state === "FAILED") !== (run.terminal_reason !== null)) {
     context.addIssue({
