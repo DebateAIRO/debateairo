@@ -256,7 +256,7 @@ describe("a refusal for personal details", () => {
   // never shows the content rule's ground line (section 7 on violence and hatred), which is not what refused it.
   it.each([["en", english], ["ro", romanian]] as const)("renders the personal-data statement without the hatred ground in %s", async (_locale, catalog) => {
     respond = async () => Response.json({ ...refusal, statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
-      personal_details: ["PHONE"], automated: true, visibility: "PRIVATE" } }, { status: 409 });
+      personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] }, automated: true, visibility: "PRIVATE" } }, { status: 409 });
     await mount(catalog); await openAndSubmit(catalog);
     const line = (key: string) => (catalog as Record<string, string>)[prefix + key]!;
     expect(statementChildren()).toEqual([

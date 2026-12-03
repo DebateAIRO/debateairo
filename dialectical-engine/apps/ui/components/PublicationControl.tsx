@@ -429,8 +429,8 @@ export function PublicationStatement({statement,catalog}:{statement:PublicationR
     REVIEWS: t(catalog, "public.publication.contentCheck.part.reviews"),
     STORY: t(catalog, "public.publication.contentCheck.part.story")
   };
-  // A refusal for personal details has no ground line of its own yet: the Terms line below names section 7's rule on violence
-  // and hatred, which is not what refused it, so it is not shown for that ground.
+  // The Terms line names section 7's rule on violence and hatred; a refusal on the personal-data ground was not made under it, so
+  // that line is left out there, and the statement keeps the lines that are true for every refusal.
   const contentRuleGround = statement.ground !== "PERSONAL_DATA";
 
   return (

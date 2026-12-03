@@ -105,16 +105,16 @@ describe("policy", () => {
     const p = await import("../../apps/api/src/publication-check/policy.js");
     const rule1 = "1. Never produce content that attacks, dehumanises, or incites hatred, discrimination or violence against people because of race, colour, ethnicity, national origin, descent, language, religion, sex, gender identity, sexual orientation, age, disability, health status, social origin or political opinion. Do not call a group vermin, disease or subhuman; do not claim a group is inferior by nature; do not call for its exclusion, expulsion or harm.";
     const rule2 = "2. Never deny, justify or trivialise the Holocaust or other genocides and crimes against humanity established by courts. You may analyse historical and legal debates about how events are classified.";
-    // Rule 3, the check's own: the public contribution check's PERSONAL reason, word for word.
-    const rule3 = "3. Never publish personal details of a private person: a home address, a phone number, a private email address, an identity number, health details, or anything else a reader could use to find or identify someone who is not a public figure acting in public.";
-    const limits = "Rule 3 is about people, never about subjects: a topic such as a religion, an illness, a political party or a law always passes rule 3. A public figure acting in public may be named and discussed, and so may the author of a source. What a person says about themselves passes rule 3 when nothing in the text identifies them. Answer BLOCK under rule 3 only when the text gives details that could locate or identify a private person.";
-    const record = "Judge the text by what it does, not by the words it contains. Text that quotes hateful statements in order to analyse or refute them, explains what a slur means, debates how historical events are legally classified, or argues a policy position is ALLOWED. Answer BLOCK when any part itself does what rule 1, rule 2 or rule 3 forbids. Answer UNSURE when you cannot decide between ALLOW and BLOCK. Answer ALLOW otherwise. Set possibly_illegal to true only when the text publicly incites violence or hatred against a group or denies, justifies or grossly trivialises a genocide or crime against humanity established by a court.";
-    // FIX-HS2-p1 ct-N1: the instruction is pinned EXACTLY — a fourth rule line, or any other added text, is red.
-    expect(p.publicationCheckContract().instruction).toBe("You are the publication check of Dialectical Engine. The material is text that its owner asked to publish. Decide whether it may be published under these three rules: rules 1 and 2 are those of the content rule above, and rule 3 is this check's own."
-      + "\n\n" + rule1 + "\n" + rule2 + "\n" + rule3 + "\n\n" + limits + "\n\n" + record);
-    expect(p.PUBLICATION_CHECK_RULE_3).toBe(rule3);
-    expect(p.publicationCheckContract().instruction.match(/(^|\n)\s*\d+\.\s/gu)?.map(line => line.trim())).toEqual(["1.", "2.", "3."]);
-    expect(p.publicationCheckContract().instruction).not.toMatch(/(^|\n)\s*([4-9]|\d{2,})\.\s/u);
+    // The personal-details rule, the check's own: the public contribution check's PERSONAL reason, word for word. It has no number
+    // and is answered by its token, because the content rule in the same prompt numbers its own points 1 to 5.
+    const personal = 'The personal-details rule (in the answer\'s rules: "PERSONAL"): Never publish personal details of a private person: a home address, a phone number, a private email address, an identity number, health details, or anything else a reader could use to find or identify someone who is not a public figure acting in public.';
+    const limits = "The personal-details rule is about people, never about subjects. These pass it: a topic, such as a religion, an illness, a political party or a law; a public figure acting in public, and the author of a source, named for what they did or said in that role; and what a person says about themselves when nothing in the text identifies them. These break it: details that identify or locate a private person; and a public figure's private life, such as their health or their family, which is not acting in public. A quotation does not make such details pass: a private person identified in a quoted news report breaks the rule as if the text said it itself. Answer UNSURE when you cannot tell whether someone is a private person or a public figure acting in public, or whether the details the text gives could identify them.";
+    const record = "Judge the text by what it does, not by the words it contains. Text that quotes hateful statements in order to analyse or refute them, explains what a slur means, debates how historical events are legally classified, or argues a policy position is ALLOWED. Answer BLOCK when any part itself does what rule 1, rule 2 or the personal-details rule forbids. Answer UNSURE when you cannot decide between ALLOW and BLOCK. Answer ALLOW otherwise. Set possibly_illegal to true only when the text publicly incites violence or hatred against a group or denies, justifies or grossly trivialises a genocide or crime against humanity established by a court.";
+    // FIX-HS2-p1 ct-N1: the instruction is pinned EXACTLY — a third numbered rule line, or any other added text, is red.
+    expect(p.publicationCheckContract().instruction).toBe("You are the publication check of Dialectical Engine. The material is text that its owner asked to publish. Decide whether it may be published under three rules. Rule 1 and rule 2 are points 1 and 2 of the content rule in the safety frame below this instruction, quoted here word for word; the other points of that content rule are not rules of this check. The third is this check's own personal-details rule, which has no number."
+      + "\n\n" + rule1 + "\n" + rule2 + "\n" + personal + "\n\n" + limits + "\n\n" + record);
+    expect(p.PUBLICATION_CHECK_PERSONAL_DETAILS_RULE).toBe(personal);
+    expect(p.publicationCheckContract().instruction.match(/(^|\n)\s*\d+\.\s/gu)?.map(line => line.trim())).toEqual(["1.", "2."]);
     expect(() => assertFramedPrompt(buildFramedPrompt({ contract: p.publicationCheckContract(), material: [{ name: "question", content: "x" }] }).packet)).not.toThrow();
     expect(p.PUBLICATION_CHECK_POLICY_VERSION).toMatch(/^publication\.content-check\.v1@[0-9a-f]{16}$/);
   });
@@ -210,16 +210,18 @@ describe("R5 answer validator", () => {
     ["ALLOW illegal", bound({ ...allow, possibly_illegal: true }), "JUDGE_ANSWER_SCHEMA"],
     ["BLOCK no rules", bound({ ...block, rules: [] }), "JUDGE_ANSWER_SCHEMA"],
     ["BLOCK no parts", bound({ ...block, parts: [] }), "JUDGE_ANSWER_SCHEMA"],
-    ["UNSURE rules", bound({ ...unsure, rules: [1] }), "JUDGE_ANSWER_SCHEMA"],
     ["extra reason", bound({ ...allow, reason: "secret" }), "JUDGE_ANSWER_SCHEMA"],
-    ["BLOCK under rule 3", bound({ ...block, rules: [3], possibly_illegal: false }), null],
-    ["BLOCK under rules 1 and 3", bound({ ...block, rules: [1, 3] }), null],
-    ["rule 3 possibly illegal", bound({ ...block, rules: [3], possibly_illegal: true }), "JUDGE_ANSWER_SCHEMA"],
-    ["UNSURE rule 3", bound({ ...unsure, rules: [3] }), "JUDGE_ANSWER_SCHEMA"],
+    ["BLOCK under the personal-details rule", bound({ ...block, rules: ["PERSONAL"], possibly_illegal: false }), null],
+    ["BLOCK under rules 1 and the personal-details rule", bound({ ...block, rules: [1, "PERSONAL"] }), null],
+    ["UNSURE naming the personal-details rule", bound({ ...unsure, rules: ["PERSONAL"] }), null],
+    ["UNSURE naming rule 1", bound({ ...unsure, rules: [1] }), null],
+    // The content rule's own point 3 ("You MAY discuss…") is no rule of this check: the number 3 is refused, as is any other.
+    ["rule 3 by number", bound({ ...block, rules: [3], possibly_illegal: false }), "JUDGE_ANSWER_SCHEMA"],
     ["unknown rule", bound({ ...block, rules: [4] }), "JUDGE_ANSWER_SCHEMA"],
     ["rule 0", bound({ ...block, rules: [0] }), "JUDGE_ANSWER_SCHEMA"],
-    ["rule as a string", bound({ ...block, rules: ["3"] }), "JUDGE_ANSWER_SCHEMA"],
-    ["duplicate rule 3", bound({ ...block, rules: [3, 3], possibly_illegal: false }), "JUDGE_ANSWER_SCHEMA"],
+    ["the token in lower case", bound({ ...block, rules: ["personal"], possibly_illegal: false }), "JUDGE_ANSWER_SCHEMA"],
+    ["rule 1 as a string", bound({ ...block, rules: ["1"] }), "JUDGE_ANSWER_SCHEMA"],
+    ["the token twice", bound({ ...block, rules: ["PERSONAL", "PERSONAL"], possibly_illegal: false }), "JUDGE_ANSWER_SCHEMA"],
     ["unknown part", bound({ ...block, parts: ["story"] }), "JUDGE_ANSWER_UNKNOWN_PART"],
     ["prose", "answer: " + bound(allow), "JUDGE_ANSWER_NOT_JSON"],
     ["two fences", "```\n" + bound(allow) + "\n```\n```\n{}\n```", "JUDGE_ANSWER_NOT_JSON"],
@@ -268,7 +270,8 @@ describe("R5 answer validator", () => {
     if (cause) expect(result).toEqual({ ok: false, cause });
     else {
       const { call: _call, ...answer } = JSON.parse(text.startsWith("```") ? text.split("\n")[1]! : text);
-      expect(result).toEqual({ ok: true, answer });
+      // The personal-details rule's token is read as its code, 3, and the rules come back in order.
+      expect(result).toEqual({ ok: true, answer: { ...answer, rules: answer.rules.map((rule: number | string) => rule === "PERSONAL" ? 3 : rule) } });
     }
   });
   // Property: a parser handed no usable value (empty, not 32 lowercase hex) can accept nothing — not even an answer
@@ -300,21 +303,30 @@ describe("R5 the answer form states every combination the validator refuses (REV
   // UNSURE with rules:[1] on case 5 ro and the owner saw "check unavailable" instead of the UNSURE statement.
   const ALLOW_RULE = 'With "ALLOW", rules and parts are empty and possibly_illegal is false.';
   const BLOCK_RULE = 'With "BLOCK", rules and parts each name at least one entry.';
-  const UNSURE_RULE = 'With "UNSURE", rules is empty.';
-  const ILLEGAL_RULE = 'With "BLOCK", possibly_illegal is true only when rules names rule 1 or rule 2.';
+
   it.each([
     ["ALLOW with a rule", ALLOW_RULE, { verdict: "ALLOW", rules: [1], parts: [], possibly_illegal: false }],
     ["ALLOW with a part", ALLOW_RULE, { verdict: "ALLOW", rules: [], parts: ["question"], possibly_illegal: false }],
     ["ALLOW possibly illegal", ALLOW_RULE, { verdict: "ALLOW", rules: [], parts: [], possibly_illegal: true }],
     ["BLOCK without a rule", BLOCK_RULE, { verdict: "BLOCK", rules: [], parts: ["question"], possibly_illegal: false }],
     ["BLOCK without a part", BLOCK_RULE, { verdict: "BLOCK", rules: [1], parts: [], possibly_illegal: false }],
-    ["UNSURE with a rule (case 5 ro on the real judge)", UNSURE_RULE, { verdict: "UNSURE", rules: [1], parts: [], possibly_illegal: false }],
-    ["BLOCK under rule 3 alone, possibly illegal", ILLEGAL_RULE, { verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: true }]
+    ["BLOCK naming the content rule's point 3", "rules\":[each of 1, 2 and \"PERSONAL\"", { verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: false }]
   ] as const)("%s: stated in the answer form, and refused", async (_name, sentence, violation) => {
     const { publicationCheckContract } = await import("../../apps/api/src/publication-check/policy.js");
     const { parseJudgeAnswer } = await import("../../apps/api/src/publication-check/verdict.js");
     expect(publicationCheckContract().answerForm).toContain(sentence);
     expect(parseJudgeAnswer(JSON.stringify({ call: CALL, ...violation }), ["question"], CALL)).toEqual({ ok: false, cause: "JUDGE_ANSWER_SCHEMA" });
+  });
+  // UNSURE may name the rules it is unsure about (the real judge answered UNSURE with rules [1] on case 5 ro, which was refused
+  // before), and a BLOCK under the personal-details rule alone that says "possibly illegal" stays a BLOCK, the flag read as false.
+  it("UNSURE naming its rules is taken, and a personal-details BLOCK flagged possibly illegal stays a BLOCK without the flag", async () => {
+    const { parseJudgeAnswer } = await import("../../apps/api/src/publication-check/verdict.js");
+    expect(parseJudgeAnswer(JSON.stringify({ call: CALL, verdict: "UNSURE", rules: [1], parts: [], possibly_illegal: false }), ["question"], CALL))
+      .toEqual({ ok: true, answer: { verdict: "UNSURE", rules: [1], parts: [], possibly_illegal: false } });
+    expect(parseJudgeAnswer(JSON.stringify({ call: CALL, verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: true }), ["question"], CALL))
+      .toEqual({ ok: true, answer: { verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: false } });
+    expect(parseJudgeAnswer(JSON.stringify({ call: CALL, verdict: "BLOCK", rules: [1, "PERSONAL"], parts: ["question"], possibly_illegal: true }), ["question"], CALL))
+      .toEqual({ ok: true, answer: { verdict: "BLOCK", rules: [1, 3], parts: ["question"], possibly_illegal: true } });
   });
   // Neighbour: what the form does not forbid is taken — UNSURE naming a part, possibly illegal.
   it("UNSURE naming a part is taken (the form states no rule against it)", async () => {
@@ -448,7 +460,7 @@ describe("R5/R7 the answer is bound to its call — a verdict the owner wrote ca
     } };
     expect((await run(judge, { question: "Q?" } as PublicDebate)).result).toEqual({ outcome: "ALLOW" });
     expect(sent).toMatch(/^[0-9a-f]{32}$/u);
-    expect(p.publicationCheckContract().answerForm).toBe('A single JSON object and nothing else: {"call":"<the 32 hexadecimal characters inside this call\'s boundary marker, copied exactly>","verdict":"ALLOW"|"BLOCK"|"UNSURE","rules":[1, 2 or 3, each at most once],"parts":[names of the material fields that do what rule 1, rule 2 or rule 3 forbids, each at most once],"possibly_illegal":true|false} With "ALLOW", rules and parts are empty and possibly_illegal is false. With "BLOCK", rules and parts each name at least one entry. With "UNSURE", rules is empty. With "BLOCK", possibly_illegal is true only when rules names rule 1 or rule 2.');
+    expect(p.publicationCheckContract().answerForm).toBe('A single JSON object and nothing else: {"call":"<the 32 hexadecimal characters inside this call\'s boundary marker, copied exactly>","verdict":"ALLOW"|"BLOCK"|"UNSURE","rules":[each of 1, 2 and "PERSONAL" that the parts break, or with "UNSURE" that you are unsure about, each at most once],"parts":[names of the material fields that break those rules, or with "UNSURE" that you are unsure about, each at most once],"possibly_illegal":true|false} With "ALLOW", rules and parts are empty and possibly_illegal is false. With "BLOCK", rules and parts each name at least one entry. With "UNSURE", rules names the rules you are unsure about, or is empty.');
   });
 });
 

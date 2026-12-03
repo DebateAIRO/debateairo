@@ -5,7 +5,7 @@ import { buildFramedPrompt } from "../../../../packages/providers/src/prompt-fra
 import { extractCheckedText, packJudgeCalls, type CheckedText } from "./material.js";
 import { publicationCheckContract, PUBLICATION_CHECK_POLICY_VERSION } from "./policy.js";
 import { personTypedDetails } from "./personal-details.js";
-import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, type JudgeCallResult, type PublicationCheckRule } from "./verdict.js";
+import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, PERSONAL_DETAILS_RULE, type JudgeCallResult, type PublicationCheckRule } from "./verdict.js";
 
 export type JudgeFailureCause = "JUDGE_NOT_CONFIGURED" | "JUDGE_DOOR_REFUSED" | "JUDGE_TRANSPORT_FAILED"
   | "JUDGE_HTTP_STATUS" | "JUDGE_DEADLINE" | "JUDGE_ANSWER_NOT_JSON" | "JUDGE_ANSWER_SCHEMA" | "JUDGE_ANSWER_UNKNOWN_PART";
@@ -139,27 +139,39 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const names = combined.outcome === "UNSURE" && combined.parts.length === 0
     ? [...sentFieldNames] : combined.parts;
   const partKinds = PUBLICATION_PART_KINDS.filter(kind => names.includes(kind.toLowerCase()));
-  // A BLOCK under rule 3 alone is a refusal for personal details; one that names rule 1 or 2 keeps the content rule's ground.
-  const personal = combined.outcome === "BLOCK" && !combined.rules.some(rule => rule === 1 || rule === 2);
-  const ground: PublicationRefusalGround = personal ? "PERSONAL_DATA"
+  // Every part the personal-details rule refused or doubted, in any call: the person is told about it beside whatever ground the
+  // outcome has (a question refused for personal details while the arguments were refused for hatred).
+  const personalNames = new Set<string>();
+  results.forEach((result, index) => {
+    if (!result?.ok || result.answer.verdict === "ALLOW" || !result.answer.rules.includes(PERSONAL_DETAILS_RULE)) return;
+    for (const name of result.answer.parts.length > 0 ? result.answer.parts : calls[index]!.fields.map(field => field.name)) personalNames.add(name);
+  });
+  const personalParts = PUBLICATION_PART_KINDS.filter(kind => personalNames.has(kind.toLowerCase()));
+  // The ground follows the rules of the outcome's answers: the personal-data ground when the personal-details rule is the only one
+  // they name, the content rule's otherwise (an UNSURE that names no rule keeps the Terms ground, as before).
+  const personalOnly = combined.rules.length > 0 && combined.rules.every(rule => rule === PERSONAL_DETAILS_RULE);
+  const ground: PublicationRefusalGround = personalOnly ? "PERSONAL_DATA"
     : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
+  const rules = [...new Set([...combined.rules, ...(personalParts.length > 0 ? [PERSONAL_DETAILS_RULE] : [])])].sort((x, y) => x - y);
   return {
     result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
-      ...(personal ? { personal_details: ["IDENTIFIES_PRIVATE_PERSON" as const] } : {}), automated: true, visibility: "PRIVATE" } },
-    rules: combined.outcome === "BLOCK" ? combined.rules : [], partKinds, ground, judgeCallCount, usage
+      ...(personalParts.length > 0 ? { personal_details: { parts: personalParts, kinds: ["IDENTIFIES_PRIVATE_PERSON" as const] } } : {}),
+      automated: true, visibility: "PRIVATE" } },
+    rules, partKinds: PUBLICATION_PART_KINDS.filter(kind => partKinds.includes(kind) || personalParts.includes(kind)), ground, judgeCallCount, usage
   };
 }
 
 /**
- * The detector's refusal (personal-details.ts): what the person typed carries a personal detail, so the text is refused under
- * rule 3 before any AI call, and nothing is spent. It names no judge and counts no call.
+ * The detector's refusal (personal-details.ts): what the person typed carries a personal identifier, so the text is refused under
+ * the personal-details rule before any AI call, and nothing is spent. It names no judge and counts no call.
  */
 function refusedByDetector(snapshot: PublicDebate): JudgedParts | null {
   const found = personTypedDetails(snapshot);
   if (found === null) return null;
   return {
-    result: { outcome: "BLOCK", statement: { outcome: "BLOCK", parts: [...found.partKinds], ground: "PERSONAL_DATA", personal_details: [...found.details], automated: true, visibility: "PRIVATE" } },
-    rules: [3], partKinds: found.partKinds, ground: "PERSONAL_DATA", judgeCallCount: 0
+    result: { outcome: "BLOCK", statement: { outcome: "BLOCK", parts: [...found.partKinds], ground: "PERSONAL_DATA",
+      personal_details: { parts: [...found.partKinds], kinds: [...found.details] }, automated: true, visibility: "PRIVATE" } },
+    rules: [PERSONAL_DETAILS_RULE], partKinds: found.partKinds, ground: "PERSONAL_DATA", judgeCallCount: 0
   };
 }
 
