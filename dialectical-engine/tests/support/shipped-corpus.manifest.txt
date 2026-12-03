@@ -11,6 +11,7 @@
 # tests/unit/s1-1-depth-contract.test.ts and are NOT duplicated here.
 
 apps/api/src/account-erasure.ts
+apps/api/src/account-mail-dress.ts
 apps/api/src/account-mail-template.d.mts
 apps/api/src/account-mail-template.mjs
 apps/api/src/account-memory.ts
@@ -215,6 +216,7 @@ apps/api/src/run-key-store-report.ts
 apps/api/src/saved-questions/routes.ts
 apps/api/src/saved-questions/service.ts
 apps/api/src/saved-questions/store.ts
+apps/api/src/security-mail-message.ts
 apps/api/src/sessions.ts
 apps/api/src/settings-check-cli.ts
 apps/api/src/settings-check.ts
