@@ -3860,6 +3860,13 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)"
       ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0203_own_list_totals.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[])"
+      ]
     }
   ],
   "privilegeRevocations": [
