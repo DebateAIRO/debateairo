@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -25,14 +25,20 @@ import { V4DigProgress } from "./V4Rail";
  */
 
 /** The owner's lines under the byline: the public mark and what the question used; nothing when there is neither. */
-export function V4OwnerHeadLines({ stage, share, onPublicPage = false, catalog }: Readonly<{
-  stage: PublicStage | null; share: QuestionShare | null; onPublicPage?: boolean; catalog: MessageCatalog;
+export function V4OwnerHeadLines({ stage, share, onPublicPage = false, makePublic = null, placeRef, catalog }: Readonly<{
+  stage: PublicStage | null; share: QuestionShare | null; onPublicPage?: boolean;
+  /** On the owner's own private debate that can be published: the "Private" mark with "Make public" (V4MakePublic), in the mark's place. */
+  makePublic?: ReactNode;
+  /** The mark's place, which keeps focus when the mark changes (a debate just made public). */
+  placeRef?: RefObject<HTMLDivElement | null>;
+  catalog: MessageCatalog;
 }>) {
-  if (stage === null && share === null) return null;
+  const mark = stage === null ? makePublic : <V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} />;
+  if (mark === null && share === null) return null;
   return (
     <>
       {/* The head has the one "Copy link", at its end side; the mark says the state and leads to the public page. */}
-      <V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} />
+      {mark === null ? null : <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place="">{mark}</div>}
       {share === null ? null : <p className="sm mut m4QuestionShare" data-question-share="">{questionShareText(share, catalog)}</p>}
     </>
   );

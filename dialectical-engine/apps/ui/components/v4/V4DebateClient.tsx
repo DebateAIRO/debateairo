@@ -91,7 +91,8 @@ import { selectedDigOf, usePausedBarJob } from "@/lib/v4/usePausedBarJob";
 import {
   addToResearched, loadAnswer, loadDigProgress, loadDigTrail, loadDigView, loadStory, loadV4, storyReadFailed, type DigTrail, type V4Load
 } from "@/lib/v4/load";
-import { researchedWaiting } from "@/lib/v4/web";
+import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
+import { V4MakePublic } from "@/components/v4/V4MakePublic";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, typicalShareLine, type MoneyLine } from "@/lib/v4/money";
@@ -1187,8 +1188,12 @@ function V4Debate({
   const stageRunId = served !== null
     ? (served.answer.contribution !== undefined ? null : isDigMap ? (trail?.complete === true ? trail.steps[0]?.runId ?? null : null) : servedRunId)
     : runRead !== null && !isDigPage && recordParent === null ? runId : null;
-  const stageRead = usePublicStage(stageRunId, answerVersion);
-  const publicStage = stageRead ?? null;
+  // A debate just made public here: its new state is the publish's own answer until the visibility read says it too (read again at once).
+  const [madePublic, setMadePublic] = useState<Readonly<{ runId: string; publicRef: string; round: number }> | null>(null);
+  const stageRead = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}`);
+  const publicStage = stageRead?.kind !== "PUBLIC" && madePublic !== null && madePublic.runId === stageRunId
+    ? { kind: "PUBLIC" as const, publicRef: madePublic.publicRef }
+    : stageRead ?? null;
   /** The visibility read has not answered yet: nothing is drawn as private or public until it has. */
   const stagePending = stageRunId !== null && stageRead === undefined;
   // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
@@ -1790,6 +1795,8 @@ function V4Debate({
   }, [runWaits]);
   // The head's title: when the debate finishes, its steps go from the head; focus that was on them goes to the title, which stays.
   const headTitleRef = useRef<HTMLHeadingElement | null>(null);
+  /** The owner's mark's place in the head, which keeps focus when the mark changes (a debate just made public). */
+  const markPlaceRef = useRef<HTMLDivElement | null>(null);
   const focusInSteps = useRef(false);
   useEffect(() => {
     const note = (event: FocusEvent): void => {
@@ -2211,6 +2218,10 @@ function V4Debate({
             : { kind: "PUBLISHED", author: publicCopy.author_name_gone === true ? t(catalog, "v4.public.aContributor") : publicCopy.author_pseudonym,
               at: publicCopy.published_at })
           : served === null ? null : { kind: "ASKED", at: served.answer.as_of };
+  // "Make public" beside the quiet "Private" mark: only on the owner's own finished debate that is private now (the visibility read has
+  // answered and names no stage), is not a dig (a dig is never published) and did not run on Free (a Free debate goes public by itself).
+  const canMakePublic = !runPhase && !stagePending && publicStage === null && !isDigMap && !isDigPage && recordParent === null
+    && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined && !ranOnFree(served.answer);
   // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
@@ -2254,7 +2265,15 @@ function V4Debate({
               byline={byline}
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
-              owner={<V4OwnerHeadLines stage={publicStage} share={ownerShare} catalog={catalog} />}
+              owner={<V4OwnerHeadLines stage={publicStage} share={ownerShare} placeRef={markPlaceRef} catalog={catalog}
+                makePublic={canMakePublic && servedRunId !== null ? (
+                  <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
+                    onPublished={(visibility) => {
+                      if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
+                        setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1 }));
+                      }
+                    }} />
+                ) : null} />}
               totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals" />}
               // The report older than the debate says so before its button, as on the public page; a report ready since the page
               // opened marks the button.

@@ -271,10 +271,10 @@ describe("on the map", () => {
     expect(page().textContent).not.toContain(CATALOG["v4.publicMark.addsToPublic"]);
   });
 
-  it("a private debate, or a read that fails: no line, nothing said about going public", async () => {
+  it("a private debate: only its quiet Private mark (with Make public); a read that fails: no line; nothing said about going public", async () => {
     await mountMap();
     await settle();
-    expect(page().querySelector(".v4PublicMark")).toBeNull();
+    expect([...page().querySelectorAll(".v4PublicMark")].map((mark) => mark.getAttribute("data-public-stage"))).toEqual(["PRIVATE"]);
     await unmountMap();
     visibility.read = vi.fn(async () => { throw new Error("offline"); });
     await mountMap();
