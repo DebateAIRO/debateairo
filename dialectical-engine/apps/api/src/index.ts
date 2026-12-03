@@ -2087,8 +2087,8 @@ export interface ApiOptions {
   /**
    * Auth API hardening 2026-10-09 (server setting TURNSTILE_LOGIN_REQUIRED, default off): the
    * email + password step of POST /v1/auth/login requires a single-use Turnstile proof with the
-   * action "login". Off until the UI ships the sign-in widget; when on it fails closed exactly like
-   * sign-up. The second step (challenge + code) is bound to the first and needs no new proof.
+   * action "login". Off until the website being served draws the sign-in widget; when on it fails
+   * closed exactly like sign-up. The second step (challenge + code) is bound to the first and needs no new proof.
    */
   readonly turnstileLoginRequired?: boolean;
   /**

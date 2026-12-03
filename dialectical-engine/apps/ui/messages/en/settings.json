@@ -195,6 +195,7 @@
   "settings.security.regenerate": "Generate new recovery codes",
   "settings.security.lockoutReminder": "You have no recovery codes or passkey yet. If you lose your phone, they let you back in straight away.",
   "settings.security.lockoutReminderPasskey": "You have no recovery codes yet. If you lose your passkey, a saved recovery code is the only way back into your account.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "You have no recovery codes yet. If you lose your passkey, your password and a code we email you still let you in; saved recovery codes are a way back even without your email.",
   "settings.security.refreshFailed": "Security details could not be refreshed. Reload the page.",
   "settings.security.pendingRecovery.title": "Someone started replacing your authenticator",

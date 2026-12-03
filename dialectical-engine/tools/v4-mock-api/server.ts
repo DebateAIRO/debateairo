@@ -60,7 +60,7 @@ import { routeStaff } from "./staff-seed.js";
 import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
-  sessionOf, setEmailCodes, setNewPasskeyScene
+  RECOVERY_CODES_STATES, sessionOf, setEmailCodes, setNewPasskeyScene, setRecoveryCodes
 } from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
 import { ownerPublicChangesOf } from "../../apps/api/src/public-tree.js";
@@ -1345,6 +1345,7 @@ function startupCheck(): number {
   check("POST /v1/auth/passkeys/after-sign-in", C.StepUpResponseSchema, passkeyAfterSignIn.grant);
   check("POST /v1/auth/passkeys/enrollment/options", C.PasskeyRegistrationOptionsResponseSchema, passkeyAfterSignIn.options);
   check("GET /v1/account/auth-methods", C.AuthMethodsResponseSchema, passkeyAfterSignIn.methods);
+  check("POST /v1/account/recovery-codes/regenerate", C.RecoveryCodesResponseSchema, passkeyAfterSignIn.recoveryCodes);
   check("GET /v1/auth/sessions", C.SessionListSchema, passkeyAfterSignIn.sessions);
   check("POST /v1/auth/login/email-code/send", C.EmailSignInCodeSentResponseSchema, passkeyAfterSignIn.codeSent);
   check("GET /v1/account/new-passkeys", C.NewPasskeysResponseSchema, passkeyAfterSignIn.newPasskeys);
@@ -2108,6 +2109,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (newPasskeySetting !== null) setNewPasskeyScene(choice("newpasskey", newPasskeySetting, NEW_PASSKEY_SCENES, "NONE"));
         const emailCodesSetting = url.searchParams.get("emailcodes");
         if (emailCodesSetting !== null) setEmailCodes(choice("emailcodes", emailCodesSetting, EMAIL_CODES_STATES, "ON"));
+        const recoveryCodesSetting = url.searchParams.get("codes");
+        if (recoveryCodesSetting !== null) setRecoveryCodes(choice("codes", recoveryCodesSetting, RECOVERY_CODES_STATES, "SOME"));
         const sessionSetting = url.searchParams.get("session");
         if (sessionSetting !== null) sessionOut = choice("session", sessionSetting, ["IN", "OUT"] as const, sessionOut ? "OUT" : "IN") === "OUT";
         if (pause !== null) {
@@ -2118,7 +2121,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2129,7 +2132,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
