@@ -216,7 +216,7 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     try { opened = correctedPiece(input.open(report.content), correctionsOf("REPORT", String(report.report_version))); } catch { continue; }
     const parsed = PublicReportVersionSchema.safeParse({ ...(isRecord(opened) ? opened : {}), report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer });
     if (parsed.success) {
-      reports.push(parsed.data);
+      reports.push(withWebChecked(parsed.data));
       if (newestReport === null || report.report_version > newestReport.report_version) newestReport = report;
     }
   }
@@ -673,25 +673,34 @@ export async function ownDigStandingOf(pool: Pool, digRunId: string, parentRunId
   }
 }
 
+/** What the page stores of a public report: the members the release before reads, and nothing else. */
+export type PublicReportCopy = Omit<PublicReportVersion, "report_version" | "written_at" | "writer" | "state" | "web_checked">;
+
 /**
- * The page's copy of a public report, from what the runner sealed: its texts, its sources, its paths, whether it was shortened, and, from a
- * runner that keeps them, whether its last check left a reservation (`state`) and whether the debate rests on any page looked up on the web
- * (`web_checked`), so the page and the PDF say both to every reader. A report written before they were kept has neither, and its copy has
- * neither. Null: the sealed value does not open into a report.
+ * The page's copy of a public report, from what the runner sealed: its texts, its sources, its paths and whether it was shortened. The
+ * release before reads a copy by parsing it whole against its own strict report, so the copy holds only those members: the reservation
+ * (`state`) and the web flag (`web_checked`) the runner seals beside them stay in its sealed report, and the page works the web flag out
+ * when it reads the copy (`withWebChecked`). Null: the sealed value does not open into a report.
  */
-export function publicReportCopyOf(opened: unknown): Omit<PublicReportVersion, "report_version" | "written_at" | "writer"> | null {
+export function publicReportCopyOf(opened: unknown): PublicReportCopy | null {
   if (!isRecord(opened)) return null;
   const answer = InvestigationReportAnswerSchema.safeParse(opened.answer);
   const story = InvestigationReportStorySchema.nullable().safeParse(opened.story);
   const sources = InvestigationReportSourceSchema.array().safeParse(opened.sources);
   const paths = InvestigationReportPathSchema.array().optional().safeParse(opened.paths);
   if (!answer.success || !story.success || !sources.success || !paths.success) return null;
-  const state = PublicReportVersionSchema.shape.state.safeParse(opened.state);
-  return {
-    answer: answer.data, story: story.data, sources: sources.data, ...(paths.data === undefined ? {} : { paths: paths.data }), shortened: opened.shortened === true,
-    ...(state.success && state.data !== undefined ? { state: state.data } : {}),
-    ...(typeof opened.web_checked === "boolean" ? { web_checked: opened.web_checked } : {})
-  };
+  return { answer: answer.data, story: story.data, sources: sources.data, ...(paths.data === undefined ? {} : { paths: paths.data }), shortened: opened.shortened === true };
+}
+
+/**
+ * A report as the page serves it, with whether the debate it was written over rests on any page looked up on the web. A copy that says it
+ * keeps its word. Otherwise the report's own sources decide: the runner calls a debate checked when its material held an extract, and the
+ * report lists each such extract the contract accepts, so a listed source means a page was looked up. Two reports list none although a
+ * page was looked up: one whose every extract the contract refused, and one too large to keep even its sources (`fittedReportContent`'s
+ * last step). Both read as not checked: the page may say less than happened, never more.
+ */
+function withWebChecked(report: PublicReportVersion): PublicReportVersion {
+  return report.web_checked === undefined ? { ...report, web_checked: report.sources.length > 0 } : report;
 }
 
 /* ----------------------------------------------------------------- the page's sweep */
@@ -815,6 +824,13 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     ...result });
 }
 
+/** A sealed main-answer version as it goes on the page: its segments and what moved. Null: it holds no segments the page can show. */
+export function publicAnswerCopyOf(value: unknown, writtenAt: string): PublicAnswerCopy | null {
+  if (!isRecord(value) || !Array.isArray(value.segments) || !value.segments.every((segment) => typeof segment === "string")) return null;
+  const moved = movedOf(value);
+  return Object.freeze({ v: 1 as const, segments: value.segments as readonly string[], written_at: writtenAt, ...(moved === undefined ? {} : { moved }) });
+}
+
 /** A page update's turn key (checksInTurn): the update's own id, apart from the run ids the other checks are keyed by. */
 const PAGE_UPDATE_TURN_PREFIX = "page:";
 
@@ -864,9 +880,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         const on = owed.step === 0 ? await deps.tree.readTreeOfRun(await parentOfDig(deps.pool, owed.dig_run_id)) : null;
         content = pathCopyOf(opened, { ownRewrite: owed.step === 0, writtenAt, onRef: on?.dig_update_id ?? null, positionRef: owed.position_ref });
       } else {
-        const moved = isRecord(opened) ? movedOf(opened) : undefined;
-        content = isRecord(opened) && Array.isArray(opened.segments) && opened.segments.every((segment) => typeof segment === "string")
-          ? Object.freeze({ v: 1 as const, segments: opened.segments as readonly string[], written_at: writtenAt, ...(moved === undefined ? {} : { moved }) }) : null;
+        content = publicAnswerCopyOf(opened, writtenAt);
       }
       if (content === null) {
         await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "UNREADABLE");
