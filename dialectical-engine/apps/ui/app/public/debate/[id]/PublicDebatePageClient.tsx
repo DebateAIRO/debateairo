@@ -4,19 +4,18 @@ import { useEffect, useRef } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
+import { V4DebateHead } from "@/components/v4/V4DebateHead";
 import { V4PublicFlag } from "@/components/v4/V4PublicFlag";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
-import { V4CopyLink } from "@/components/v4/V4PublicMark";
+import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
 import { SupportWidget } from "@/components/support/SupportWidget";
-import { Tile, VoteArrow } from "@/components/ui/kit";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import type { LocaleCode } from "@/lib/i18n/locales";
-import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
-import { publicPageHref } from "@/lib/v4/publicState";
-import { shortVoteCount } from "@/lib/upvoteWords";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { usePublicOwner } from "@/lib/v4/publicOwner";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { focusIsLost } from "@/lib/focusGuard";
@@ -33,9 +32,13 @@ import { takeRetried } from "./CouldNotLoad";
  *   - Kept from the old page, in the reader's language: the site's AI notice (its strip, with the AI transparency link: published debates are labelled
  *     for readers), and, at the foot, that published debates may be indexed and when the evidence dates from (PublicAnswerDisclosure without its
  *     engine lines).
- * The redesign (build/app/screens/18-public-help.js, 28 Nov 2026): the site's one top bar (the layout's) with no quota ring; the page's head holds the
- * question, the byline under a globe, the report button, "Copy link" and "Report a problem"; then the answer and the paths; for a reader who is not signed in the
- * page's one call, "Ask your own question", with the threads behind it; and the standing notice on the blue tint (we tell).
+ * The redesign (build/app/screens/18-public-help.js, 28 Nov 2026): the site's one top bar (the layout's); the page's head (V4DebateHead, the same head
+ * the owner's own address draws) holds the question, the byline under a globe, the totals line, the report button and "Report a problem"; then the
+ * answer and the map; for a reader who is not signed in the page's one call, "Ask your own question", with the threads behind it; and the standing
+ * notice on the blue tint (we tell).
+ * One page for everyone, with a few more controls for its owner: once the owner's own read (usePublicOwner) says this page is theirs, the head adds
+ * their Public mark with "Copy link" and what the question used, and above the map what their digs did since their last visit and the line while a
+ * dig is at work. Nobody else sees any of these, and the public read itself carries nothing about who is reading.
  * The props of the old workspace's catalogues stay, so the server page and its callers need no change; they are no longer read.
  * The byline's upvote count (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): a tag after the byline, shown, never
  * pressed (the vote box lives on the library's list of public debates); none when the API sent no count (its count read failed, or an
@@ -77,77 +80,78 @@ export function PublicDebatePageClient({
   /** The plans page's address while paid plans are sold; none while billing is off. */
   plansHref?: string;
 }) {
+  const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
+  return (
+    <V4PublicSessionProvider>
+      <PublicDebatePage debate={debate} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
+        homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} {...(plansHref === undefined ? {} : { plansHref })} />
+      <SupportWidget />
+    </V4PublicSessionProvider>
+  );
+}
+
+/** The page inside the session's one read, so the owner's own read can follow it. */
+function PublicDebatePage({ debate, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane, plansHref }: Readonly<{
+  debate: PublicDebate; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
+  homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string;
+}>) {
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
-  // The owner's answer to question 4 (5 Nov 2026, A): the long form with the year, "published 3 November 2026".
-  const published = t(publicCatalog, "public.header.byline", { author, date: formatDate(locale, debate.published_at, { dateStyle: "long" }) });
   // Keyboard audit 2026-11-12: brought by "Try again" on the couldn't-load note, which went with the note: focus goes to
   // the question, the page's heading. A fresh load takes no focus (it starts at its top).
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (takeRetried() && focusIsLost()) title.current?.focus();
   }, []);
+  // The owner of this page, signed in, sees their own controls on it; the public read says nothing of who owns it, so their own read does.
+  const ownRunId = usePublicOwner(debate.public_ref, usePublicSignedIn());
   // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
-  const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
   return (
-    <V4PublicSessionProvider>
-      <V4PublicLaneProvider debate={debate} lane={lane}>
-        {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
-        <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
-          <div className="pd-wrap">
-            <div className="stack g16">
-              <header className="pd-head">
-                <div className="stack g12">
-                  <h1 ref={title} tabIndex={-1} className="h-page pd-title" lang={storyLocale} dir="auto">{debate.question}</h1>
-                  <div className="pd-by">
-                    <div className="pd-byW"><Tile icon="globe" kind="pair" size="sm" /><p className="sm t2" data-public-byline>{published}</p></div>
-                    {debate.vote_count === undefined ? null : (
-                      <span className="tag" data-public-votes>
-                        <span className="voteMark">
-                          <VoteArrow />
-                          <span aria-hidden="true">{shortVoteCount(locale, debate.vote_count)}</span>
-                          <span className="sr">{t(homeCatalog, "home.landing.topVotes", { count: debate.vote_count })}</span>
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                  {debate.changed_after_review === true
-                    ? <p className="sm mut" data-public-changed>{t(v4Catalog, "v4.public.changedAfterReview")}</p>
-                    : null}
-                  {/* What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before. */}
-                  <V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />
-                  {/* The report is one button beside the question: Write a report, Read the report, or the older report's two ways. */}
-                  <V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} />
-                </div>
-                <div className="pd-acts" data-public-acts>
-                  {/* public-f26 (owner's screen review): "Copy link" at the top of the public page too (the phone's share sheet there). */}
-                  <V4CopyLink href={publicPageHref(debate.public_ref)} catalog={v4Catalog} className="btn out sm" icon lineClassName="sm t2 pd-copied" />
-                  <V4PublicFlag publicRef={debate.public_ref} catalog={v4Catalog} placement="top" />
-                </div>
-              </header>
-              <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
-            </div>
-            <PublicDebateOverview
-              debate={debate}
-              catalog={publicCatalog}
-              storyCatalog={storyCatalog}
-              storyLocale={storyLocale}
+    <V4PublicLaneProvider debate={debate} lane={lane}>
+      {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
+      <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
+        <div className="pd-wrap">
+          <div className="stack g16">
+            {/* The debate's head, the same at the owner's own address (components/v4/V4DebateHead.tsx). */}
+            <V4DebateHead
+              question={debate.question}
+              lang={storyLocale}
+              titleRef={title}
+              byline={{ kind: "PUBLISHED", author, at: debate.published_at }}
+              {...(debate.vote_count === undefined ? {} : { votes: debate.vote_count })}
+              changedAfterReview={debate.changed_after_review === true}
+              owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
+              // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
+              totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
+              report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} />}
+              flag={<V4PublicFlag publicRef={debate.public_ref} catalog={v4Catalog} placement="top" />}
+              catalog={v4Catalog}
+              publicCatalog={publicCatalog}
+              homeCatalog={homeCatalog}
               locale={locale}
-              lane={lane}
-              {...(plansHref === undefined ? {} : { plansHref })}
-              onDetails={() => undefined}
-              onRead={() => undefined}
             />
-            <AskYourOwn catalog={v4Catalog} />
-            <section className="pd-disc" aria-label={t(publicCatalog, "public.disclosure.aria")} data-public-foot>
-              <PublicAnswerDisclosure answer={debate.answer} catalog={publicCatalog} locale={locale} engineLines={false}
-                title={t(v4Catalog, "v4.publicMark.public")} />
-            </section>
+            <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
           </div>
+          <PublicDebateOverview
+            debate={debate}
+            catalog={publicCatalog}
+            storyCatalog={storyCatalog}
+            storyLocale={storyLocale}
+            locale={locale}
+            lane={lane}
+            {...(plansHref === undefined ? {} : { plansHref })}
+            {...(ownRunId === null ? {} : { beforeMap: <V4PublicOwnerNotes runId={ownRunId} catalog={v4Catalog} locale={locale} /> })}
+            onDetails={() => undefined}
+            onRead={() => undefined}
+          />
+          <AskYourOwn catalog={v4Catalog} />
+          <section className="pd-disc" aria-label={t(publicCatalog, "public.disclosure.aria")} data-public-foot>
+            <PublicAnswerDisclosure answer={debate.answer} catalog={publicCatalog} locale={locale} engineLines={false}
+              title={t(v4Catalog, "v4.publicMark.public")} />
+          </section>
         </div>
-      </V4PublicLaneProvider>
-      <SupportWidget />
-    </V4PublicSessionProvider>
+      </div>
+    </V4PublicLaneProvider>
   );
 }
 

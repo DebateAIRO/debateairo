@@ -7,6 +7,9 @@
 .pd-byW{display:flex;align-items:center;gap:10px;min-width:0}
 .pd-by .tag{box-shadow:inset 0 0 0 1px var(--line)}
 .pd-acts{display:flex;flex-wrap:wrap;gap:8px}
+/* The debate's head (V4DebateHead), the same on both of its addresses: the report's button and its lines wrap in one row. */
+.v4HeadReport{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0}
+.v4HeadReport:empty{display:none}
 .pd-ans{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px 64px;padding:36px 40px}
 .pd-ansL{display:flex;flex-direction:column;gap:16px;min-width:0}
 .pd-ansH{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.14;font-weight:600;letter-spacing:-.01em;color:var(--slab-ink);text-wrap:balance}

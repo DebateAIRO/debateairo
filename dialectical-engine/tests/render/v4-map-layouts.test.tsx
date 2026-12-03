@@ -38,7 +38,7 @@ describe("map-d3: the map at each width", () => {
     expect(page().querySelector(".m4DebLayout-laptop")).not.toBeNull();
     // The redesign (12-map.js): the four steps sit at the top of the page at every width (kit Steps), the report's step a
     // link named by its words; the rounds and the one count are the line above the map.
-    const reportStep = page().querySelector<HTMLAnchorElement>(".mp-head .a4Steps a.a4StepsLink")!;
+    const reportStep = page().querySelector<HTMLAnchorElement>(".m4DebHeadFrame .a4Steps a.a4StepsLink")!;
     expect(reportStep.textContent).toBe(CATALOG["v4.rail.stepReport"]);
     expect(reportStep.getAttribute("href")).toMatch(/\/report$/u);
     const mapCol = page().querySelector(".m4DebMapCol")!;
@@ -62,7 +62,7 @@ describe("map-d3: the map at each width", () => {
     expect(page().querySelector(".m4DebMapCol .m4Out")).not.toBeNull();
     expect(page().querySelector(".m4Map")).toBeNull();
     // The steps at the top (12-map.js), the rounds' line above the outline.
-    expect(page().querySelector(".mp-head .a4Steps")).not.toBeNull();
+    expect(page().querySelector(".m4DebHeadFrame .a4Steps")).not.toBeNull();
     expect(page().querySelector(".m4DebMapCol .m4DebRail-column")).not.toBeNull();
   });
 
@@ -78,7 +78,7 @@ describe("map-f7 / map-d3 B / map-f23: the phone", () => {
   it("pins where you are, lists the paths under the answer, and opens the sheet at the outline with the steps at its foot", async () => {
     await mountMap(375);
     // The question's own screen is the design's phone page (12-map.js .mp-ph): the steps at the top, no where bar.
-    expect(page().querySelector(".mp-head .a4Steps")).not.toBeNull();
+    expect(page().querySelector(".m4DebHeadFrame .a4Steps")).not.toBeNull();
     expect(page().querySelector(".m4WhereBar")).toBeNull();
     expect(page().querySelector(".m4DebMapCol")).toBeNull();
     const list = page().querySelector(".m4PathList")!;

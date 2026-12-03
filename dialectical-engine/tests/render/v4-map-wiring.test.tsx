@@ -183,8 +183,8 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     // The top bar's one report button says "Write a report"; the bottom bar's job says "Write my report".
     .filter((element) => [CATALOG["v4.public.report.write"], CATALOG["v4.rail.writeReport"]].includes(label(element)))
     .filter((element) => !element.classList.contains("m4DebReportAtBottom") && element.closest(".m4StackAside") === null);
-  // The redesign: the page's top row (12-map.js .mp-head) holds the button the header was handed.
-  const inHeader = (elements: Element[]): Element[] => elements.filter((element) => element.closest(".mp-head") !== null);
+  // The debate's head (V4DebateHead) holds the button the header was handed.
+  const inHeader = (elements: Element[]): Element[] => elements.filter((element) => element.closest("[data-debate-head]") !== null);
   /** The words a button shows (dig-f29's "Good time" words are for screen readers only). */
   function label(element: Element): string {
     const copy = element.cloneNode(true) as Element;
@@ -199,7 +199,7 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     await mountMap(375, runId);
     await settle(50);
     // The top bar still holds its button (a computer shows it); on a phone it steps aside.
-    expect(page().querySelector(".mp-head .m4DebReportLink")).not.toBeNull();
+    expect(page().querySelector("[data-debate-head] .m4DebReportLink")).not.toBeNull();
     expect(shownWriteReport()).toHaveLength(1);
     expect(inHeader(shownWriteReport())).toEqual([]);
   });
@@ -210,7 +210,7 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
     reports.load = async () => investigation(runId, "OPEN", [], 1);
     await mountMap(375, runId);
     await settle(50);
-    const bottom = shownWriteReport().find((element) => element.closest(".mp-head") === null) as HTMLElement;
+    const bottom = shownWriteReport().find((element) => element.closest("[data-debate-head]") === null) as HTMLElement;
     await click(bottom);
     expect(page().querySelector(".m4StackPhone [data-report-strip]")).not.toBeNull();
     expect(inHeader(shownWriteReport())).toEqual([]);

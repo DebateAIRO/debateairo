@@ -310,11 +310,11 @@ describe("dig-f31: the phone's pinned bar", () => {
 });
 
 describe("map-f9: 'This question: N% of today'", () => {
-  it("the top line holds the question on one line and this question's share, read again after a quota moment", async () => {
+  it("the head holds the question and, among the owner's lines, this question's share, read again after a quota moment", async () => {
     harness.questionShare = { scope: "PERSON_DAY", percent: 11 };
     await mountMap();
-    const line = page().querySelector<HTMLElement>(".m4TopLine")!;
-    expect(line.querySelector(".m4TopLineQuestion")?.textContent?.length).toBeGreaterThan(0);
+    const line = page().querySelector<HTMLElement>("[data-debate-head]")!;
+    expect(line.querySelector("[data-debate-title]")?.textContent?.length).toBeGreaterThan(0);
     expect(line.querySelector(".m4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 11 }));
     harness.questionShare = { scope: "PERSON_DAY", percent: 14 };
     await act(async () => quotaChanged());
@@ -324,8 +324,8 @@ describe("map-f9: 'This question: N% of today'", () => {
 
   it("without the server's figure only the question shows", async () => {
     await mountMap();
-    expect(page().querySelector(".m4TopLine .m4QuestionShare")).toBeNull();
-    expect(page().querySelector(".m4TopLine .m4TopLineQuestion")).not.toBeNull();
+    expect(page().querySelector("[data-debate-head] .m4QuestionShare")).toBeNull();
+    expect(page().querySelector("[data-debate-head] [data-debate-title]")).not.toBeNull();
   });
 
   it("on the phone: on the question's own screen, in the pinned bar elsewhere, and the borrow notices there too", async () => {
@@ -333,13 +333,13 @@ describe("map-f9: 'This question: N% of today'", () => {
     harness.borrowed = [{ scope: "PERSON_DAY", run_ref: "run-a", percent: 4, next_window_starts_at: RESET }];
     await mountMap(375);
     const words = word("v4.debate.questionShare.PERSON_MONTH", { percent: 30 });
-    // The design's phone page (12-map.js): the question's line at the top carries the share, as on a computer, and only it.
-    expect(page().querySelector(".m4TopLine .m4QuestionShare")?.textContent).toBe(words);
+    // The design's phone page (12-map.js): the head at the top carries the share, as on a computer, and only it.
+    expect(page().querySelector("[data-debate-head] .m4QuestionShare")?.textContent).toBe(words);
     expect(page().querySelectorAll(".m4QuestionShare")).toHaveLength(1);
     expect(page().querySelector(".m4DebPhoneUsage")).toBeNull();
     await unmountMap();
     await mountMap(375, crypto.randomUUID(), "n-smr");
-    expect(page().querySelector(".m4TopLine .m4QuestionShare")).toBeNull();
+    expect(page().querySelector("[data-debate-head] .m4QuestionShare")).toBeNull();
     expect(stack()!.querySelector(".m4QuestionShare")?.textContent).toBe(words);
     expect(page().querySelector(".m4DebPhoneUsage")?.textContent).toBe(word("v4.money.borrowed.PERSON_DAY", { percent: 4 }));
   });

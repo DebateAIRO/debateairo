@@ -81,7 +81,11 @@ export function V4CopyLink({ href, catalog, className = "link mp-sLinkBtn", icon
   );
 }
 
-export function V4PublicMark({ stage, catalog }: Readonly<{ stage: PublicStage | null; catalog: MessageCatalog }>) {
+export function V4PublicMark({ stage, catalog, onPublicPage = false }: Readonly<{
+  stage: PublicStage | null; catalog: MessageCatalog;
+  /** Drawn on the public page itself (for its owner): "See its page" would lead to the page already open, so it is left out. */
+  onPublicPage?: boolean;
+}>) {
   // A stage after another one on this page gets the 1-second highlight (the first one does not). The line is keyed by
   // its stage, so each change plays it once.
   const shown = useRef<string | null>(null);
@@ -125,7 +129,7 @@ export function V4PublicMark({ stage, catalog }: Readonly<{ stage: PublicStage |
           <Tile icon="globe" kind="pair" size="sm" />
           <p className="sm t2 row g8">
             <span className="b v4PublicMarkWord">{t(catalog, "v4.publicMark.public")}</span>{" "}
-            <Link className="link" href={href}>{t(catalog, "v4.publicMark.seePage")}</Link>{" "}
+            {onPublicPage ? null : <><Link className="link" href={href}>{t(catalog, "v4.publicMark.seePage")}</Link>{" "}</>}
             <V4CopyLink href={href} catalog={catalog} />
           </p>
         </div>

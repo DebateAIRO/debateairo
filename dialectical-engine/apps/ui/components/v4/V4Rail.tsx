@@ -152,6 +152,24 @@ function Rounds(props: Readonly<{ rail: RailProps }>) {
   );
 }
 
+/**
+ * The rail's line alone while digs are at work (a page that has no rail of its own, such as a public debate's page opened by its owner): the
+ * rounds and their states, with the thread on its edge; nothing once every dig has finished.
+ */
+export function V4DigProgress(props: Readonly<{ running: number; paused: number; catalog: MessageCatalog; locale: string }>) {
+  if (props.running + props.paused === 0) return null;
+  const rail: RailProps = {
+    runId: "", level: null, openLeft: 0, variant: "column", catalog: props.catalog, locale: props.locale,
+    digs: { running: props.running, paused: props.paused, done: 0, failed: 0 }
+  };
+  return (
+    <div className="mp-rail m4DebRail m4DebRail-column" role="group" aria-label={t(props.catalog, "v4.rail.roundsTitle")} data-dig-progress="">
+      {props.running > 0 ? <Beam /> : null}
+      <div className="mp-tHead"><Tile icon="map" kind="pair" size="sm" /><Rounds rail={rail} /></div>
+    </div>
+  );
+}
+
 /** The one approved count, as one line: the number in ink. */
 function OpenLine(props: Readonly<{ rail: RailProps }>) {
   const [before = "", after = ""] = t(props.rail.catalog, "v4.rail.openLeftLine", { count: SLOT }).split(SLOT);

@@ -393,7 +393,7 @@ describe("the report's ready moment (journey-f17)", () => {
     expect(link.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
     expect(tabPrefix()).toBe(CATALOG["v4.ready.tab.ready"]);
     // The report's step carries the dot, in the design's steps at the top of the page.
-    expect(page().querySelector(".mp-head .a4Steps .m4MapNew")).not.toBeNull();
+    expect(page().querySelector(".m4DebHeadFrame .a4Steps .m4MapNew")).not.toBeNull();
     // The answer above the map stays the debate's own: a report is read from its button, never in the answer's place.
     expect(card().textContent).not.toContain("The report's answer.");
   });

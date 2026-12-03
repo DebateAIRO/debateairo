@@ -107,14 +107,14 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
     harness.answer = seededAnswer(runId, { dig: digPart(crypto.randomUUID(), 2) });
     await mountMap(1600, runId);
     // The steps sit at the top of the page (12-map.js), on a dig's page too.
-    const top = page().querySelector(".mp-head nav.a4Steps-line")!;
+    const top = page().querySelector(".m4DebHeadFrame nav.a4Steps-line")!;
     expect([...top.querySelectorAll(".a4StepsStep")]).toHaveLength(4);
     expect(top.querySelector("[aria-current=step]")!.textContent).toContain("The map");
   });
 
   it("the laptop keeps the four steps and the report's link, at the top of the page as every width", async () => {
     await mountMap(1280);
-    const top = page().querySelector(".mp-head nav.a4Steps-line")!;
+    const top = page().querySelector(".m4DebHeadFrame nav.a4Steps-line")!;
     expect(top.querySelectorAll(".a4StepsStep")).toHaveLength(4);
     expect(top.querySelector("a.a4StepsLink")!.textContent).toBe("Your report");
   });
@@ -123,7 +123,7 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
 describe("journey-f18: on a phone, the steps are at the top of the page (12-map.js MapPhone)", () => {
   it("the design's steps, the map marked, the report a link; the breadcrumb's bar draws no second marker", async () => {
     const runId = await mountMap(375);
-    const top = page().querySelector(".mp-head nav.a4Steps-line")!;
+    const top = page().querySelector(".m4DebHeadFrame nav.a4Steps-line")!;
     expect(top.querySelector("[aria-current=step]")!.textContent).toBe("The map");
     expect(top.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`^/v4/debate/${runId}/report(?:\\?|$)`, "u"));
     expect(page().querySelectorAll("nav.a4Steps")).toHaveLength(1);

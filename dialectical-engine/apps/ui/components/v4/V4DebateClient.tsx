@@ -40,8 +40,15 @@ import { CARRY_ON_REPORT_POLL_MS, runIsRunning, V4RunRoot } from "@/components/v
 import { V4Outline } from "@/components/v4/V4Outline";
 import { V4Panel } from "@/components/v4/V4Panel";
 import { V4PendingMap } from "@/components/v4/V4PendingMap";
-import { useQuestionShare, V4QuestionShareLine, V4TopLine } from "@/components/v4/V4QuestionShare";
-import { V4PublicMark } from "@/components/v4/V4PublicMark";
+import { useQuestionShare, V4QuestionShareLine } from "@/components/v4/V4QuestionShare";
+import { AiNotice } from "@/components/AiNotice";
+import { V4DebateHead } from "@/components/v4/V4DebateHead";
+import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
+import { V4PublicFlag } from "@/components/v4/V4PublicFlag";
+import { usePublicCopy } from "@/lib/v4/publicOwner";
+import { isLocale } from "@/lib/i18n/locales";
+import { questionLocale } from "@/lib/i18n/questionLocale";
+import publicEnglish from "@/messages/en/public.json";
 import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
@@ -246,6 +253,8 @@ export type V4DebateClientProps = Readonly<{
   homeCatalog: MessageCatalog;
   newDebateCatalog: MessageCatalog;
   billingCatalog: MessageCatalog;
+  /** The `public` catalogue: the head's byline, in the words the debate's public page uses. Absent: English. */
+  publicCatalog?: MessageCatalog;
   locale: string;
   crisisCountryHint: string | null;
 }>;
@@ -394,6 +403,7 @@ function V4Debate({
   homeCatalog,
   newDebateCatalog,
   billingCatalog,
+  publicCatalog = publicEnglish,
   locale,
   crisisCountryHint,
   handOff
@@ -1179,6 +1189,9 @@ function V4Debate({
   // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
   // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
   const onPublicRead = useCallback((read: string, changes: OwnerPublicChanges) => setPublicRead({ runId: read, changes }), []);
+  // A public debate's own map draws the same head as its public page: that page's byline, upvote count and "Report a problem" (a dig's map
+  // names the debate above it, so it keeps its own line).
+  const publicCopy = usePublicCopy(publicStage?.kind === "PUBLIC" && !isDigMap ? publicStage.publicRef : null);
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
     `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
@@ -2073,8 +2086,6 @@ function V4Debate({
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
       {shareLine === null ? null : <p className="sm mut">{t(catalog, shareLine.key, shareLine.values)}</p>}
-      {/* What went into the answer, its digs counted in, once it stands (the count still grows while it runs). */}
-      <V4RunTotals runId={servedRunId} ready={!runPhase && view.phase !== "RUN"} catalog={catalog} locale={locale} />
     </V4AnswerCard>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
@@ -2160,18 +2171,30 @@ function V4Debate({
   const mapPieces = layout !== "phone" && runRoot !== null ? { ...pieces, rootExtra: runRoot } : pieces;
   const pageClass = `mp-stage m4DebPage m4DebLayout-${layout}${hasTray ? " m4DebHasTray" : ""}${sheetOpen ? " m4DebSheetOpen" : ""}`
     + `${panelShown ? "" : " mp-noPanel m4DebNoPanel"}`;
-  // The redesign (12-map.js Map / MapRunning): the head row (the four steps, the question on one line and its share, the one
-  // report button or the strip that asks for it), then the answer on the dark slab, then the map (the rounds line, the tree,
-  // what the marks mean) with the opened item beside it.
+  // The four steps, then the debate's head (V4DebateHead, the same head its public page draws: the question, who asked it and
+  // when, the owner's public mark and share, the totals line, the one report button or the strip that asks for it); then the
+  // answer on the dark slab, then the map (the rounds line, the tree, what the marks mean) with the opened item beside it. While the
+  // debate runs, the head row of 12-map.js MapRunning: the steps and the question as it was sent.
   const headerExtras = header;
+  // journey-f18: the four steps, the same on every V4 page (a phone shows the name of the one it is on), above the page's head.
+  const steps = (
+    <V4Steps
+      current="map"
+      shape="line"
+      hrefs={{ report: reportHref }}
+      reportMark={ready.reportDot ? <NewDot catalog={catalog} /> : null}
+      catalog={catalog}
+    />
+  );
   return (
     <div ref={stageRef} className={pageClass} {...tabPrefix}>
       {/* 12-map.js MapRunning: while the AIs look into it, the threads run behind the page and meet at the waiting card. */}
       {runPhase ? <RunThreads stage={stageRef} /> : null}
-      {/* The tab title follows this heading (DocumentTitle): the person's own words, not the added lines. R2TIME-9: it
-          sits outside the inert wrapper, so the title stays while the phone map is open. wait-f4: the state word above
-          (data-tab-prefix) and the one live region sit outside it too. */}
-      <h1 className="sr">{ownWords(view.question)}</h1>
+      {/* The tab title follows the page's heading (DocumentTitle): the person's own words, not the added lines. Once the answer
+          stands, the heading is the head's title; while the debate runs (its head draws the question as a picture of the first
+          card) and while the phone map is open (R2TIME-9: the head behind it is inert), this one, outside the inert wrapper, holds
+          the title. wait-f4: the state word above (data-tab-prefix) and the one live region sit outside it too. */}
+      {runPhase || sheetOpen ? <h1 className="sr">{ownWords(view.question)}</h1> : null}
       {ready.announcer}
       {/* Task 62 (map-f4): a path that filled in between two reads, said once, politely (the title marked as AI text only when
           an AI wrote it). */}
@@ -2188,29 +2211,46 @@ function V4Debate({
       </p>
       {/* UI-6: while the phone map is open, everything behind it is inert (the sheet is a real modal). */}
       <div key={HEADER_FRAME} className={`mp-main m4DebBehind${runPhase ? " mp-mainRun" : ""}`} inert={sheetOpen}>
+        {runPhase ? (
         <header className={`mp-head${report.headerStrip !== null ? " mp-headStrip" : ""}`}>
-          <div className={runPhase ? "stack g16" : "stack g12"}>
-            {/* journey-f18: the four steps, the same on every V4 page (a phone shows the name of the one it is on). */}
-            <V4Steps
-              current="map"
-              shape="line"
-              hrefs={{ report: reportHref }}
-              reportMark={ready.reportDot ? <NewDot catalog={catalog} /> : null}
-              catalog={catalog}
-            />
-            {/* map-f9: the question on one line and what this question has used. While the AIs look into it, the question is
-                the page's large title (12-map.js MapRunning), as it was sent, its answers' sentences in it (r2-8, answer Q17:
-                the words the map's first card held before the design took that card away). */}
-            {runPhase
-              ? <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{firstCardQuestion(view)}</p>
-              // map-f9: on a phone, away from the question's own screen, the pinned bar says the share instead (said once).
-              : <V4TopLine question={ownWords(view.question)} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
+          <div className="stack g16">
+            {steps}
+            {/* While the AIs look into it, the question is the page's large title (12-map.js MapRunning), as it was sent, its
+                answers' sentences in it (r2-8, answer Q17: the words the map's first card held before the design took that card away). */}
+            <p className="q big mp-runQ m4TopLineQuestion" aria-hidden="true">{firstCardQuestion(view)}</p>
           </div>
           <div className="mp-headEnd">{headerExtras}</div>
         </header>
-        {/* The report older than the debate: its sentence and "Read the older report" under the head, where they wrap (on a phone
-            too) and move nothing in it when they come; the head keeps only the report's one button. */}
-        {runPhase || served === null ? null : report.olderLine}
+        ) : (
+          <div className="stack g16 m4DebHeadFrame">
+            {steps}
+            {/* The debate's head, the same as its public page's (components/v4/V4DebateHead.tsx), from this page's own reads. */}
+            <V4DebateHead
+              question={ownWords(view.question)}
+              lang={questionLocale(served?.language ?? served?.story?.language ?? null, isLocale(locale) ? locale : "en")}
+              byline={publicCopy !== null
+                ? { kind: "PUBLISHED", author: publicCopy.author_name_gone === true ? t(catalog, "v4.public.aContributor") : publicCopy.author_pseudonym,
+                  at: publicCopy.published_at }
+                : served === null ? null : { kind: "ASKED", at: served.answer.as_of }}
+              {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
+              changedAfterReview={publicCopy?.changed_after_review === true}
+              // The owner's own lines: the public mark with "Copy link", and what the question used (map-f9: on a phone, away from the
+              // question's own screen, the pinned bar says the share instead, said once).
+              owner={<V4OwnerHeadLines stage={publicStage} share={layout === "phone" && !rootShown ? null : questionShare} catalog={catalog} />}
+              // What went into the answer, its digs counted in, once it stands.
+              totals={<V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals" />}
+              // The report older than the debate says so before its button, as on the public page.
+              report={<>{report.olderLine}{headerExtras}</>}
+              flag={publicCopy === null ? null : <V4PublicFlag publicRef={publicCopy.public_ref} catalog={catalog} placement="top" />}
+              catalog={catalog}
+              publicCatalog={publicCatalog}
+              homeCatalog={homeCatalog}
+              locale={locale}
+            />
+            {/* A public debate's page labels its AI text for readers under the head; its owner's address shows the same line. */}
+            {publicCopy === null ? null : <AiNotice catalog={homeCatalog} />}
+          </div>
+        )}
         {/* map-f7 / map-d3 B: on the phone, where you are stays pinned under the header, with the live minimap. */}
         {/* The question's own screen is the design's phone page (its steps and its line above); every other place says where
             it is in this bar. */}
@@ -2241,7 +2281,6 @@ function V4Debate({
           {view.dig !== null && view.dig !== undefined ? (
             <V4LevelTrail level={view.dig.level} trail={trail} linkLevel={null} catalog={catalog} />
           ) : null}
-          <V4PublicMark stage={publicStage} catalog={catalog} />
           <V4ContributionNote contribution={served?.answer.contribution} catalog={catalog} />
           {/* Task 62 (wait-f9): while an old debate's short answer is written, the map's first card stands above the answer. */}
           {storyWait ? (

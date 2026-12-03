@@ -165,12 +165,13 @@ describe("the owner's map page", () => {
     vi.useRealTimers();
   });
 
-  it("shows the debate's totals in the answer card once the answer stands", async () => {
+  it("shows the debate's totals in the page's head once the answer stands, as its public page does", async () => {
     const runId = crypto.randomUUID();
     totalsRead.calls = calls(runId);
     await mountMap(1600, runId);
-    const card = page().querySelector(".m4AnswerCard");
-    expect(flat(card?.querySelector("[data-v4-totals]") ?? null)).toContain(FULL_LINE);
+    const head = page().querySelector("[data-debate-head]");
+    expect(flat(head?.querySelector("[data-v4-totals]") ?? null)).toContain(FULL_LINE);
+    expect(page().querySelector(".m4AnswerCard [data-v4-totals]")).toBeNull();
     expect(totalsRead.asked).toContainEqual({ runId, ready: true });
     // The page follows its digs' states (and the digs below it) for this debate, so a dig that settles reads it again.
     const followed = totalsRead.followed.filter((one) => one.runId === runId);
