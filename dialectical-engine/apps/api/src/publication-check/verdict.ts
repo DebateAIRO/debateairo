@@ -1,9 +1,17 @@
 import { TypedDomainError } from "../../../../packages/kernel/src/index.js";
 import type { JudgeFailureCause } from "./check.js";
+import { PERSONAL_DETAILS_RULE_TOKEN } from "./policy.js";
 
+/**
+ * Rules 1 and 2 of the content rule, and 3, the code the record and this code give the publication check's own personal-details
+ * rule. The judge never sees the number: it names that rule by its token (policy.ts PERSONAL_DETAILS_RULE_TOKEN), because the
+ * content rule in the same prompt has a point 3 of its own.
+ */
+export type PublicationCheckRule = 1 | 2 | 3;
+export const PERSONAL_DETAILS_RULE = 3 as const;
 export type JudgeAnswer = Readonly<{
   verdict: "ALLOW" | "BLOCK" | "UNSURE";
-  rules: readonly (1 | 2)[];
+  rules: readonly PublicationCheckRule[];
   parts: readonly string[];
   possibly_illegal: boolean;
 }>;
@@ -79,21 +87,28 @@ export function parseJudgeAnswer(text: string, sentFieldNames: readonly string[]
   const keys = ["call", "verdict", "rules", "parts", "possibly_illegal"];
   if (Object.keys(row).length !== keys.length || !keys.every(key => Object.hasOwn(row, key))) return schemaFailure;
   if (!CALL_VALUE.test(expectedCall) || row.call !== expectedCall) return schemaFailure;
-  const { verdict, rules, parts, possibly_illegal } = row;
+  const { verdict, rules: named, parts, possibly_illegal } = row;
+  // The answer names rules 1 and 2 by number and the personal-details rule by its token; any other entry (3 included, which
+  // would be the content rule's own point 3) is refused.
+  if (!Array.isArray(named) || !named.every(rule => rule === 1 || rule === 2 || rule === PERSONAL_DETAILS_RULE_TOKEN)) return schemaFailure;
+  const rules: PublicationCheckRule[] = named.map(rule => rule === PERSONAL_DETAILS_RULE_TOKEN ? PERSONAL_DETAILS_RULE : rule as 1 | 2);
   if (typeof verdict !== "string" || !(VERDICTS as readonly string[]).includes(verdict)
-    || !Array.isArray(rules) || !rules.every(rule => rule === 1 || rule === 2) || new Set(rules).size !== rules.length
+    || new Set(rules).size !== rules.length
     || !Array.isArray(parts) || !parts.every(part => typeof part === "string") || new Set(parts).size !== parts.length
     || typeof possibly_illegal !== "boolean") return schemaFailure;
   if (verdict === "ALLOW" && (rules.length !== 0 || parts.length !== 0 || possibly_illegal)) return schemaFailure;
   if (verdict === "BLOCK" && (rules.length === 0 || parts.length === 0)) return schemaFailure;
-  if (verdict === "UNSURE" && rules.length !== 0) return schemaFailure;
   if (parts.some(part => !sentFieldNames.includes(part))) return { ok: false, cause: "JUDGE_ANSWER_UNKNOWN_PART" };
-  return { ok: true, answer: { verdict: verdict as JudgeAnswer["verdict"], rules, parts, possibly_illegal } };
+  // "Possibly illegal" is about rules 1 and 2 (the text of record says what it means). On a refusal under the personal-details rule
+  // alone it is read as false rather than refused: the BLOCK stands, and the debate is not left waiting for an answer that never comes.
+  const illegal = verdict === "BLOCK" && possibly_illegal && rules.some(rule => rule === 1 || rule === 2);
+  return { ok: true, answer: { verdict: verdict as JudgeAnswer["verdict"], rules: rules.sort((a, b) => a - b), parts,
+    possibly_illegal: verdict === "BLOCK" ? illegal : possibly_illegal } };
 }
 
 export type CombinedJudgeCalls = Readonly<{
   outcome: JudgeAnswer["verdict"] | "UNAVAILABLE";
-  rules: readonly (1 | 2)[];
+  rules: readonly PublicationCheckRule[];
   parts: readonly string[];
   possibly_illegal: boolean;
   cause?: JudgeFailureCause;

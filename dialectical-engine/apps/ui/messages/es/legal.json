@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Escriba a la dirección adecuada",
   "legal.contact.authorities": "Autoridades públicas",
   "legal.contact.company": "La empresa",
-  "legal.contact.legalNotice": "Leer el aviso legal"
+  "legal.contact.legalNotice": "Leer el aviso legal",
+  "legal.about.title": "Quiénes somos",
+  "legal.about.letter": "Una carta de las personas que lo crearon",
+  "legal.about.story": "Cómo llegamos hasta aquí",
+  "legal.about.team": "El equipo"
 }

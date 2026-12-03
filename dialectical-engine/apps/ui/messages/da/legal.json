@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Skriv til den rigtige adresse",
   "legal.contact.authorities": "Offentlige myndigheder",
   "legal.contact.company": "Virksomheden",
-  "legal.contact.legalNotice": "Læs de juridiske oplysninger"
+  "legal.contact.legalNotice": "Læs de juridiske oplysninger",
+  "legal.about.title": "Om os",
+  "legal.about.letter": "Et brev fra dem, der byggede det",
+  "legal.about.story": "Sådan kom vi hertil",
+  "legal.about.team": "Teamet"
 }

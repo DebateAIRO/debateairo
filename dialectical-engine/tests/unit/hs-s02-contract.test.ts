@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import * as contract from "../../packages/contract/src/index.js";
 import { ContractHttpError, createContractClient } from "../../packages/contract/src/client.js";
 
@@ -24,7 +25,12 @@ describe("statement schema", () => {
   it.each([
     { ...refusal.statement, parts: ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] },
     { ...refusal.statement, outcome: "UNSURE", ground: "TERMS", parts: ["STORY"] },
-    { ...refusal.statement, ground: "TERMS" }
+    { ...refusal.statement, ground: "TERMS" },
+    // A refusal for personal details says where it found them; beside another ground, or on an UNSURE, too.
+    { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" },
+    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "ARGUMENTS"] }, automated: true, visibility: "PRIVATE" },
+    { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" },
+    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }
   ])("accepts the valid statement %j", (statement) => {
     expect(contract.PublicationRefusalStatementSchema?.safeParse(statement)).toEqual({ success: true, data: statement });
   });
@@ -40,7 +46,16 @@ describe("statement schema", () => {
     ["unknown ground", { ground: "LAW" }],
     ["human decision", { automated: false }],
     ["public visibility", { visibility: "PUBLISHED" }],
-    ["free text", { reason: "untrusted text" }]
+    ["free text", { reason: "untrusted text" }],
+    // The personal-data ground always says where; what it found is never in the statement.
+    ["personal data without where", { ground: "PERSONAL_DATA" }],
+    ["personal details as a bare list", { ground: "PERSONAL_DATA", personal_details: ["QUESTION"] }],
+    ["personal details with no part", { ground: "PERSONAL_DATA", personal_details: { parts: [] } }],
+    ["unordered personal parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["ARGUMENTS", "QUESTION"] } }],
+    ["duplicate personal parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION", "QUESTION"] } }],
+    ["an unknown personal part", { ground: "PERSONAL_DATA", personal_details: { parts: ["TITLE"] } }],
+    ["a kind beside the parts", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] } }],
+    ["the detail itself", { ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], value: "0722 123 456" } }]
   ])("rejects %s", (_name, patch) => {
     expect(contract.PublicationRefusalStatementSchema?.safeParse({ ...refusal.statement, ...patch }).success).toBe(false);
   });
@@ -70,5 +85,40 @@ describe("client exposes the statement", () => {
     const error: unknown = await client.publishRun("run-test", "a".repeat(43)).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(ContractHttpError);
     expect(error).toMatchObject({ statement, serverCode, status, code });
+  });
+});
+
+describe("the release before reads this release's refusal statements", () => {
+  // The statement as the release the site runs now parses it, copied from its contract: a page it served that is still open
+  // when this release goes up reads this release's 409 with it. Every statement on the content rule's grounds keeps exactly that
+  // shape. A statement that names personal details does not parse there: such a page shows its generic line ("Publication change was not
+  // authorized...") and the debate stays private; a reload brings this release's page, which shows the whole statement.
+  const PARTS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
+  const WayBackStatement = z.object({
+    outcome: z.enum(["BLOCK", "UNSURE"]),
+    parts: z.array(z.enum(PARTS)).min(1),
+    ground: z.enum(["TERMS", "TERMS_AND_POSSIBLY_ILLEGAL"]),
+    automated: z.literal(true),
+    visibility: z.literal("PRIVATE")
+  }).strict();
+  const WayBackRefusal = z.object({ error: z.literal("PUBLICATION_CONTENT_REFUSED"), message: z.literal(refusal.message), statement: WayBackStatement }).strict();
+  it.each([
+    ["BLOCK, possibly illegal", { verdict: "BLOCK", rules: [1], parts: ["question"], possibly_illegal: true }],
+    ["BLOCK under rules 1 and 2", { verdict: "BLOCK", rules: [1, 2], parts: ["question"], possibly_illegal: false }],
+    ["UNSURE naming rule 1", { verdict: "UNSURE", rules: [1], parts: ["question"], possibly_illegal: false }],
+    ["UNSURE", { verdict: "UNSURE", rules: [], parts: ["question"], possibly_illegal: false }]
+  ])("a statement on the content rule's ground (%s) parses there unchanged", async (_name, answer) => {
+    const { judgeParts } = await import("../../apps/api/src/publication-check/check.js");
+    const { createPartJudgeStub } = await import("../support/hs-s02-judge-stub.js");
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify(answer) }), deadlineMs: 60_000 }, [{ kind: "QUESTION", text: "q" }]);
+    const body = contract.PublicationContentRefusalSchema.parse({ ...refusal, statement: (judged.result as { statement: unknown }).statement });
+    expect(WayBackRefusal.safeParse(body).success).toBe(true);
+  });
+  it.each([
+    ["on the personal-data ground", { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }],
+    ["on the Terms ground, naming personal details too", { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }]
+  ])("a statement that names personal details (%s) does not parse there", (_name, statement) => {
+    const body = contract.PublicationContentRefusalSchema.parse({ ...refusal, statement });
+    expect(WayBackRefusal.safeParse(body).success).toBe(false);
   });
 });

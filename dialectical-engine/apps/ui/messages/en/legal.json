@@ -127,7 +127,7 @@
   "legal.providers.purpose.judging": "Debate text: to judge and check the arguments",
   "legal.providers.purpose.story": "The finished debate: to write the verdict story",
   "legal.providers.purpose.synthesisCheck": "The synthesis of a finished debate: to check it for four categories",
-  "legal.providers.purpose.publicationCheck": "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content",
+  "legal.providers.purpose.publicationCheck": "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content and for personal details of a private person",
   "legal.providers.purpose.reportCheck": "A report made with the Report button, and the debate's public text: to check the report",
   "legal.providers.purpose.questionCheck": "A question before a debate starts: to check whether the debate may start",
   "legal.providers.purpose.clarifyQuestions": "Before a debate starts: suggesting clarifying questions",
@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Write to the right address",
   "legal.contact.authorities": "Public authorities",
   "legal.contact.company": "The company",
-  "legal.contact.legalNotice": "Read the legal notice"
+  "legal.contact.legalNotice": "Read the legal notice",
+  "legal.about.title": "About us",
+  "legal.about.letter": "A letter from the people who built it",
+  "legal.about.story": "How we got here",
+  "legal.about.team": "The team"
 }

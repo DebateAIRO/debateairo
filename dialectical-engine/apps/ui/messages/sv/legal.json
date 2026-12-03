@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Skriv till rätt adress",
   "legal.contact.authorities": "Offentliga myndigheter",
   "legal.contact.company": "Företaget",
-  "legal.contact.legalNotice": "Läs den juridiska informationen"
+  "legal.contact.legalNotice": "Läs den juridiska informationen",
+  "legal.about.title": "Om oss",
+  "legal.about.letter": "Ett brev från människorna som byggde det",
+  "legal.about.story": "Så kom vi hit",
+  "legal.about.team": "Teamet"
 }

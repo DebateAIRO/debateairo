@@ -1,0 +1,54 @@
+/* The design code of build/app/screens/53-about.js, its screen AboutLetter (the owner's choice of four drafts, 3 Dec 2026: a letter from the founders, with the "How we got here" story of the Principles draft after it). The sides that depend on the reading direction are written as start and end, so a right-to-left page mirrors them. */
+.ab-h2{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.12;letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
+.ab-sec{margin-top:80px}
+.ab-secHead{display:flex;flex-direction:column;gap:8px;margin-bottom:24px;max-width:62ch}
+.ab-av{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--pro-bg) 0 50%,var(--con-bg) 50% 100%);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent)}
+.ab-av svg{width:20px;height:20px}
+.ab-facts{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin:0}
+.ab-facts dt{font-size:.875rem;color:var(--text-2)}
+.ab-facts dd{margin:0;font-size:.875rem;color:var(--ink);overflow-wrap:anywhere}
+.ab-facts dd + dt{margin-top:10px}
+.ab-facts dd.ab-strong{font-weight:600}
+.ab-links{display:flex;flex-wrap:wrap;gap:8px 24px}
+.ab-links a{font-size:.875rem;font-weight:500;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.ab-coHead{display:flex;align-items:center;gap:12px}
+/* the head, then the letter with the company beside it */
+.ab-aHead{display:flex;flex-direction:column;gap:14px;padding-top:24px}
+.ab-aHead .lead{max-width:52ch}
+.ab-aGrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:72px;align-items:start;margin-top:56px}
+.ab-letter{display:flex;flex-direction:column;gap:20px;max-width:64ch}
+.ab-letter > p{font-size:1.125rem;line-height:1.6;color:var(--ink)}
+.ab-quote{position:relative;margin:16px 0;padding-inline-start:28px}
+.ab-quote::before{content:"";position:absolute;inset-inline-start:0;top:4px;bottom:4px;width:2px;border-radius:2px;background:linear-gradient(180deg,var(--pro) 0 46%,transparent 46% 54%,var(--con) 54% 100%)}
+.ab-sign{display:flex;align-items:center;gap:16px;margin-top:12px;padding-top:24px;border-top:1px solid var(--line)}
+.ab-signAv{display:flex}
+.ab-signAv .ab-av{box-shadow:0 0 0 3px var(--bg),inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent)}
+.ab-signAv .ab-av + .ab-av{margin-inline-start:-12px}
+.ab-aSide{position:sticky;top:24px;display:flex;flex-direction:column;gap:16px}
+.ab-short{display:flex;flex-direction:column;gap:18px}
+/* how we got here: four steps on one thread that runs from blue to orange (a true sequence, so the list is ordered) */
+.ab-line{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.ab-line::before{content:"";position:absolute;left:0;right:0;top:5px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--pro) 0 48%,var(--con) 52% 100%)}
+[dir="rtl"] .ab-line::before{background:linear-gradient(270deg,var(--pro) 0 48%,var(--con) 52% 100%)}
+.ab-line li{position:relative;display:flex;flex-direction:column;gap:4px;padding:32px 0 0;padding-inline-end:28px}
+.ab-line li::before{content:"";position:absolute;inset-inline-start:0;top:0;width:12px;height:12px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--bg)}
+/* the team, a quiet list in two columns */
+.ab-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px}
+.ab-person{display:flex;align-items:flex-start;gap:16px;padding:18px 0;border-top:1px solid var(--line)}
+.ab-person > div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ab-end{margin-top:80px}
+@media (max-width:759px){
+  .ab-sec{margin-top:56px}
+  .ab-aHead{padding-top:0}
+  .ab-aHead .h-big{font-size:2.25rem;line-height:1.12}
+  .ab-aGrid{grid-template-columns:minmax(0,1fr);gap:40px;margin-top:36px}
+  .ab-aSide{position:static}
+  .ab-quote{padding-inline-start:20px}
+  .ab-line{grid-template-columns:minmax(0,1fr)}
+  .ab-line::before,[dir="rtl"] .ab-line::before{left:auto;right:auto;inset-inline-start:5px;top:0;bottom:0;width:2px;height:auto;background:linear-gradient(180deg,var(--pro) 0 48%,var(--con) 52% 100%)}
+  .ab-line li{padding:0 0 28px;padding-inline-start:32px}
+  .ab-line li:last-child{padding-bottom:0}
+  .ab-line li::before{top:4px}
+  .ab-people{grid-template-columns:minmax(0,1fr)}
+  .ab-end{margin-top:56px}
+}

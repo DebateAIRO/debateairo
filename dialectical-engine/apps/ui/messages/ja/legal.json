@@ -216,5 +216,9 @@
   "legal.contact.boxes": "用件に合った宛先へご連絡ください",
   "legal.contact.authorities": "公的機関",
   "legal.contact.company": "運営会社",
-  "legal.contact.legalNotice": "特定商取引法に基づく表記を読む"
+  "legal.contact.legalNotice": "特定商取引法に基づく表記を読む",
+  "legal.about.title": "私たちについて",
+  "legal.about.letter": "つくった私たちからの手紙",
+  "legal.about.story": "これまでの歩み",
+  "legal.about.team": "チーム"
 }

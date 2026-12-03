@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Пишите по нужному адресу",
   "legal.contact.authorities": "Государственные органы",
   "legal.contact.company": "Компания",
-  "legal.contact.legalNotice": "Читать информацию о компании"
+  "legal.contact.legalNotice": "Читать информацию о компании",
+  "legal.about.title": "О нас",
+  "legal.about.letter": "Письмо от людей, которые его создали",
+  "legal.about.story": "Как мы к этому пришли",
+  "legal.about.team": "Команда"
 }

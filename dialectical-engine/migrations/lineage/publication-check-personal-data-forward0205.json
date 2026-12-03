@@ -1,0 +1,18 @@
+{
+  "version": "publication-check-personal-data-forward0205-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0204_own_list_totals.sql",
+    "manifestSha256": "08fb5cb20d6826c9cdf5a787808af03ad397ef56009f165ee370e20243395626",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0205_publication_check_personal_data.sql",
+    "sha256": "d5180ac1e128bda981838ca480dc9b8e783ebce408153fa88665fc05f2d102bc"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

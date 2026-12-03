@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Kirjoita oikeaan osoitteeseen",
   "legal.contact.authorities": "Viranomaiset",
   "legal.contact.company": "Yritys",
-  "legal.contact.legalNotice": "Lue palveluntarjoajan tiedot"
+  "legal.contact.legalNotice": "Lue palveluntarjoajan tiedot",
+  "legal.about.title": "Tietoa meistä",
+  "legal.about.letter": "Kirje ihmisiltä, jotka rakensivat sen",
+  "legal.about.story": "Miten päädyimme tähän",
+  "legal.about.team": "Tiimi"
 }

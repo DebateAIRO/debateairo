@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Schrijf naar het juiste adres",
   "legal.contact.authorities": "Overheidsinstanties",
   "legal.contact.company": "Het bedrijf",
-  "legal.contact.legalNotice": "Lees de wettelijke informatie"
+  "legal.contact.legalNotice": "Lees de wettelijke informatie",
+  "legal.about.title": "Over ons",
+  "legal.about.letter": "Een brief van de mensen die het hebben gebouwd",
+  "legal.about.story": "Hoe we hier zijn gekomen",
+  "legal.about.team": "Het team"
 }

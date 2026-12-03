@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Scrieți la adresa potrivită",
   "legal.contact.authorities": "Autorități publice",
   "legal.contact.company": "Societatea",
-  "legal.contact.legalNotice": "Citiți informațiile legale"
+  "legal.contact.legalNotice": "Citiți informațiile legale",
+  "legal.about.title": "Despre noi",
+  "legal.about.letter": "O scrisoare de la oamenii care l-au construit",
+  "legal.about.story": "Cum am ajuns aici",
+  "legal.about.team": "Echipa"
 }
