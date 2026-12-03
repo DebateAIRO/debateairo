@@ -456,3 +456,16 @@ export async function readVersionedProductRolePolicy(
     rowKey: row.row_key as typeof PRODUCT_ROLE_POLICY_ROW_KEY, value: row.value_json, sourceRef: row.source_ref
   })), policyVersion, selection);
 }
+
+/**
+ * The API's start-up read. The role row comes in the variant the process's own settings name, as the staff row does
+ * (readStaffAccessPolicy): with team funding in them the version must hold the funded staff roles, without it the
+ * first row. A row of the other variant refuses the start.
+ */
+export function readProductRolePolicyAsConfigured(
+  pool: Pool, registerVersion: number, teamFunding: boolean
+): Promise<VersionedProductRolePolicy> {
+  return teamFunding
+    ? readVersionedProductRolePolicy(pool, registerVersion, 2, { fundingPolicyVersion: 1 })
+    : readProductRolePolicy(pool, registerVersion);
+}

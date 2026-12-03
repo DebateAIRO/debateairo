@@ -134,6 +134,7 @@ if the server shows something else.
 | 3 | your sandbox payment test, on the test name, behind the password | unchanged | close the sandbox records |
 | 4 | mail: allow-list on the new path, then open | password on | MAIL_CLOSE |
 | 5 | the main name, and your staff key on it (5.7) | password on | NAME5 |
+| 5.7b | quotas for team members (team funding): FUNDFILE before an upload, `teamFunding` in its `NEWNUM` and SB5e, then FUNDCHOICE and the quotas on the Team page (after 5.7) | password on or off, as before | FUNDOFF (a quick stop); the numbers file without `teamFunding` at the next upload |
 | 5.8 | the NETOPIA review window: the public pages without the password (after NAME4), then NETOPIA's review (5.8b) | public pages open; sign-in, sign-up, debates and buying behind the password | REVIEW_CLOSE (or PWON) |
 | 5.9 | public debates: publishing switched on (after 5.7), still behind the site password | password on; public debates readable by those who know it | PUBOFF stops the public pages; what was public stays recorded (5.9b) |
 | 5.10 | Caddy's health check without the edge secret (at any time outside an upload, on your yes) | as before; Caddy restarts (usually about a second; see 5.10) | HEALTHBACK |
@@ -529,7 +530,7 @@ elif [ "$GR" = 1 ]; then echo "the AI check for publication and reports: off: th
 else echo "the AI check for publication and reports: off: this release has no way to it (a release that sends it through the Anthropic gate brings it)"; fi
 if [ "$P/$P2" = 1/1 ]; then
   echo "staff tools are on: do your staff work now (1.6); after a rename, enrol your staff key again under the new name (5.7)"
-  [ "$AL" = 0 ] || echo "the file has team allowance lines: they need the staff tools on, so never run STAFFOFF here"
+  [ "$AL" = 0 ] || echo "the file has team allowance lines (team funding is on, 5.7b): they need the staff tools on, so never run STAFFOFF here"
 elif [ "$P" = 0 ] || [ "$P/$P1" = 1/1 ]; then
   echo "staff tools are off: Hide now does not exist on this server now; skip step 2 below (after the rename, STAFFMAIN and REKEY, 5.7, put them on)"
 else
@@ -543,7 +544,8 @@ Read the lines just before `STAFFCHECK_DONE`:
 - `staff tools are on`: the file holds `STAFF_ACCESS_POLICY_VERSION=2`, and the two staff name lines
   (`STAFF_WEBAUTHN_ORIGIN`, `STAFF_WEBAUTHN_RP_ID`) name the name the site answers as. Do the steps below. If the next
   line says `the file has team allowance lines`, never run STAFFOFF on this server: the staff screens then stay on
-  through the rename (5.1b). The count line above it (`team allowance lines: 0`) is not a warning.
+  through the rename (5.1b). Those are team funding's eight lines (5.7b); team funding goes off at an upload, as 5.7b
+  says, never by taking lines out by hand. The count line above it (`team allowance lines: 0`) is not a warning.
 - `staff tools are off`: Hide now does not exist on this server now. Skip step 2 below. Hide now comes back only with
   5.7, after the rename: STAFFMAIN puts the staff screens on under dezbatere.ro, then REKEY lets you enrol your staff
   key there. STAFFMAIN needs the upload's tools-folder swap (SWAP) and its database step (migration 0184), and the two
@@ -610,7 +612,13 @@ harmless. Anything else: ask.
 - `billingPlans`: for each plan its `net_prices`, `monthly_credit_micros`, `reserve_micros`, `finish_overflow_micros`,
   `day_bp` and `week_bp`;
 - `abuseLimits`: `clarify_per_hour`, `clarify_per_day`, `flag_per_person_hour`, `flag_per_debate_day`,
-  `flag_per_site_day`.
+  `flag_per_site_day`;
+- `teamFunding` (optional): the limits of the quotas you may give team members (5.7b). `maximumGrantMicros` is the
+  most one quota may hold in total, `maximumDayMicros` the most it may spend in one day, `maximumWeekMicros` the most
+  in one week, all in micro-dollars, with the day at most the week and the week at most the total; `maximumLifetimeMs`
+  is the longest a quota may run, in milliseconds, at most 31 days. Its presence is what switches team funding on:
+  without it, team funding is off. Naming `teamFunding` in `NEWNUM` is how an upload turns team funding on, changes
+  its limits, or, once you took it out of the file, turns it off. FUNDFILE (5.7b) writes it, or takes it out, for you.
 
 Rules of thumb: Free's `monthly_credit_micros` well below the day ceiling (Free has no day cap, so one account could
 otherwise use the whole day). The day ceiling at or below what the gate pots leave for debates, so people meet the
@@ -739,7 +747,9 @@ AV=$(cat "$S/active-before"); OSITE=${OKEY%%-*}; OSITE=${OSITE#r}
 if [ "$AV" = "$OSITE" ]; then FROM=$S/native-plan.before.json; else FROM=/opt/debateai-v3-preview/artifacts/settings-v$AV/native-plan-verify.json; fi
 [ -f "$FROM" ] || { echo "SITEINPUTS_NOT_DONE: $FROM is missing: ask"; exit 1; }
 [ "$(jq -r .billing <<<"$HB_ON")" = on ] || { echo "SITEINPUTS_NOT_DONE: hosted-billing-v1.json does not read as JSON (put its last good copy back): ask"; exit 1; }
-for K in billing dailyCeilingMicros perRunCeilingMicros askRoomReads billingPlans abuseLimits; do
+for K in billing dailyCeilingMicros perRunCeilingMicros askRoomReads billingPlans abuseLimits teamFunding; do
+  # Team funding has a line only when the file or the live version has it, as SB3's own comparison.
+  [ "$K" != teamFunding ] || [ "$(jq -r '.hostedBilling | has("teamFunding")' "$FROM")/$(jq -r 'has("teamFunding")' <<<"$HB_ON")" != false/false ] || continue
   if [ "$(jq -cS --arg k "$K" 'def norm: if type == "number" then . + 0 elif type == "array" then map(norm) elif type == "object" then map_values(norm) else . end; .hostedBilling[$k] | norm' "$FROM")" = "$(jq -cS --arg k "$K" 'def norm: if type == "number" then . + 0 elif type == "array" then map(norm) elif type == "object" then map_values(norm) else . end; .[$k] | norm' <<<"$HB_ON")" ]; then echo "SAME $K"; else echo "DIFFERENT $K"; fi
 done
 echo SITEINPUTS_DONE
@@ -748,7 +758,9 @@ exit 0
 
 Every line `SAME`: leave `NEWNUM` and `LIMITS` empty; SB3 publishes the live numbers, which are your file's. A line
 `DIFFERENT`: decide before SB3 whether that input is a change you mean (name it in `NEWNUM`) or the file being behind
-(SB3c). `DIFFERENT billing` is never a number change: stop and ask.
+(SB3c). `DIFFERENT billing` is never a number change: stop and ask. While team funding is off in the file and on the
+site, there is no `teamFunding` line at all; `DIFFERENT teamFunding` means you switched it on, changed its limits or
+took it out of the file (FUNDFILE, 5.7b): name it in `NEWNUM`.
 
 ### 1.8 The preparation: the day before, or earlier on the upload day
 
@@ -2162,7 +2174,7 @@ if [ "$P" = 0 ] || { [ "$P" = 1 ] && grep -qx 'STAFF_ACCESS_POLICY_VERSION=1' "$
   exit 0
 fi
 [ "$P" = 1 ] && grep -qx 'STAFF_ACCESS_POLICY_VERSION=2' "$A" || { echo "STAFFOFF_NOT_DONE: the API file's policy line is not one line STAFF_ACCESS_POLICY_VERSION=1 or =2; nothing changed: ask"; exit 1; }
-[ "$AL" = 0 ] || { echo "STAFFOFF_NOT_DONE: the API file has team allowance lines, which the API refuses without the policy line; nothing changed: ask"; exit 1; }
+[ "$AL" = 0 ] || { echo "STAFFOFF_NOT_DONE: the API file has team allowance lines, which the API refuses without the policy line: team funding is on, and it goes off at an upload (5.7b); nothing changed: ask"; exit 1; }
 cp -p "$A" "$K" || { rm -f "$K"; echo "STAFFOFF_NOT_DONE: the copy $K was not kept; nothing changed: ask"; exit 1; }
 { ( umask 077; sed '/^STAFF_ACCESS_POLICY_VERSION=2$/d' "$A" > "$A.new" ) && chown --reference="$A" "$A.new" && chmod --reference="$A" "$A.new"; } || { rm -f "$A.new" "$K"; echo "STAFFOFF_NOT_DONE: the new file was not written; nothing changed: ask"; exit 1; }
 [ "$(diff "$A" "$A.new" | grep -c '^[<>]' || true)" = 1 ] && [ "$(diff "$A" "$A.new" | grep -cx '< STAFF_ACCESS_POLICY_VERSION=2' || true)" = 1 ] || { rm -f "$A.new" "$K"; echo "STAFFOFF_NOT_DONE: not a one-line removal; nothing changed: ask"; exit 1; }
@@ -2937,6 +2949,260 @@ themselves after one hour anyway).
   left on through the rename that first start is NAME3, and the way out is NAME5, 5.1b), that the database's
   `pg_hba.conf` lets the staff recovery login in on the local socket (REKEYCHECK and REKEY check it), and where the
   key-change alert mail arrives. The first time, do each step slowly, and ask if a line differs from the ones above.
+
+### 5.7b Quotas for team members (team funding)
+
+**What it is.** On the Team page (https://dezbatere.ro/admin/team; no menu links to it), tab **Spending limits**, the
+Owner gives a team member a quota: a total, the most in one day and the most in one week, in dollars, and a number of
+days (the panel **Quotas for team members**). That person's debates are then paid from the quota instead of their
+plan, and they pay nothing. What they spend counts in the team's month too. Example, made up: a quota of $7 in total,
+at most $2 a day and $5 a week, for 7 days. On its third day the person has spent $3 of it; a debate they ask that day
+is paid from the quota while the day still has room.
+
+**What it is not.** It does not renew. It ends after its days (at most 31), and the Owner gives again. When it ends,
+or the Owner takes it back, the person's next debates go back to their own plan.
+
+**What stands above it.**
+- The team's month limit, on the same tab (**The team's limit**). Every quota debate counts in it. With no limit set,
+  every quota debate waits: the tab then says "No team limit is set, so the team has no room this month. New team
+  questions wait until one is set."
+- Each AI provider's daily pot (the spending gates, 1.7), as for every debate.
+- `teamFunding` in the numbers file (1.7): the most the Owner can ever type for one person. The panel shows it as "The
+  most you can give: …".
+
+**In order.**
+1. FUNDFILE (below): any day before the upload, with the site up. It changes only the numbers file.
+2. The upload: name `teamFunding` in SB3's `NEWNUM` (the release guide). The proposal then lists three changed rows,
+   `productRolePolicy`, `staffAccessPolicy` and `internalAllowancePolicy`, each with the reason
+   `owner-team-funding-input`; that is the change you approve. Run SB5e after SB5 (on the drained path, right after
+   DR1): it puts the eight `INTERNAL_ALLOWANCE_` lines in the new release's API file, because the API refuses to start
+   on a version with team funding without them. Everything else as written. The practice (SB2) builds the new version
+   with the three rows, but it does not exercise team funding: no quota is given and no debate is paid from one.
+3. After the switch: FUNDCHECK, then FUNDCHOICE (the database's choice, a step by hand: the website must never be able
+   to turn team funding on by itself).
+4. On the site: UNLOCK, the team's month limit, the invitations, the quotas (below).
+
+The staff screens must be on (STAFFCHECK, 1.6, says `staff tools are on`): SB5e refuses team funding without them.
+
+**FUNDFILE.** Fill in the four numbers at the top, in whole dollars and whole days, then run it as root. It checks the
+same rules the site checks (whole numbers from 1, a day at most a week, a week at most the total, 1 to 31 days)
+before it writes anything, and keeps the file before beside it under a dated name. `OFF=yes` (the four left empty)
+takes `teamFunding` out of the file instead: that is the first half of turning team funding off for good. Run it
+before SB2 of the upload; if you run it after SB2, run SB2 again before SB3 (1.7: the practice runs with the file's
+numbers).
+
+```sh
+set -euo pipefail
+# FUNDFILE: team funding's limits written into hosted-billing-v1.json from the four numbers below, or taken out with OFF=yes (a copy of the file before kept beside it). Only the file changes; the site runs on as before. Prints no amount.
+TOTAL=''                                                  # the most one quota may hold in total, in whole dollars
+DAY=''                                                    # the most it may spend in one day, in whole dollars (at most WEEK)
+WEEK=''                                                   # the most it may spend in one week, in whole dollars (at most TOTAL)
+DAYS=''                                                   # the longest a quota may run, in whole days (1 to 31)
+OFF=''                                                    # yes: take teamFunding out of the file instead (leave the four above empty)
+F=/etc/debateai-v3-preview/hosted-billing-v1.json
+[ -f "$F" ] && [ ! -L "$F" ] && [ "$(stat -c '%a %U %h' "$F")" = "600 root 1" ] || { echo "FUNDFILE_NOT_DONE: $F is not root's own 0600 file (nothing changed): ask"; exit 1; }
+jq -e 'type == "object" and (keys - ["teamFunding"] | join(",")) == "abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros"' "$F" > /dev/null 2>&1 || { echo "FUNDFILE_NOT_DONE: $F does not read as the numbers file (put its last good copy back; nothing changed): ask"; exit 1; }
+case "$OFF" in
+  yes) [ -z "$TOTAL$DAY$WEEK$DAYS" ] || { echo "FUNDFILE_NOT_DONE: with OFF=yes, leave TOTAL, DAY, WEEK and DAYS empty (nothing changed)"; exit 1; }
+       FILTER='del(.teamFunding)';;
+  '') for V in "$TOTAL" "$DAY" "$WEEK" "$DAYS"; do printf '%s\n' "$V" | grep -qxE '[1-9][0-9]{0,8}' || { echo "FUNDFILE_NOT_DONE: TOTAL, DAY, WEEK and DAYS must each be a whole number from 1, digits only (nothing changed)"; exit 1; }; done
+      [ "$DAY" -le "$WEEK" ] && [ "$WEEK" -le "$TOTAL" ] || { echo "FUNDFILE_NOT_DONE: a day can't be more than a week, and a week can't be more than the total (nothing changed)"; exit 1; }
+      [ "$DAYS" -le 31 ] || { echo "FUNDFILE_NOT_DONE: DAYS is at most 31 (nothing changed)"; exit 1; }
+      FILTER=".teamFunding = {maximumGrantMicros: $((TOTAL * 1000000)), maximumDayMicros: $((DAY * 1000000)), maximumWeekMicros: $((WEEK * 1000000)), maximumLifetimeMs: $((DAYS * 86400000))}";;
+  *) echo "FUNDFILE_NOT_DONE: OFF is yes or empty (nothing changed)"; exit 1;;
+esac
+if [ "$(jq -cS "$FILTER" "$F")" = "$(jq -cS . "$F")" ]; then echo "the file says this already; nothing changed"; echo FUNDFILE_DONE; exit 0; fi
+K=$F.before-fundfile-$(date -u +%Y%m%dT%H%M%SZ)
+[ ! -e "$K" ] && [ ! -e "$F.new" ] || { echo "FUNDFILE_NOT_DONE: $K or $F.new exists (this step ran a second ago, or stopped half way: look first; nothing changed)"; exit 1; }
+cp -p "$F" "$K" && cmp -s "$F" "$K" || { echo "FUNDFILE_NOT_DONE: the copy of the file before was not kept (nothing changed): ask"; exit 1; }
+( umask 077; jq "$FILTER" "$K" > "$F.new" ) || { echo "FUNDFILE_NOT_DONE: the new file could not be made (nothing changed; its draft is $F.new): ask"; exit 1; }
+jq -e --slurpfile b "$K" 'type == "object" and (keys - ["teamFunding"] | join(",")) == "abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros" and del(.teamFunding) == ($b[0] | del(.teamFunding))' "$F.new" > /dev/null || { echo "FUNDFILE_NOT_DONE: the new file is not the file before with only teamFunding changed (nothing changed; its draft is $F.new): ask"; exit 1; }
+chown root:root "$F.new" && chmod 0600 "$F.new" && mv "$F.new" "$F" || { echo "FUNDFILE_NOT_DONE: the new file is not in place (the file before is $K): ask"; exit 1; }
+[ "$(stat -c '%a %U %h' "$F")" = "600 root 1" ] && jq -e 'type == "object"' "$F" > /dev/null || { echo "FUNDFILE_NOT_DONE: $F is not root's own 0600 JSON file now (the file before is $K): ask"; exit 1; }
+if [ "$OFF" = yes ]; then echo "teamFunding: out of the file; team funding goes off at the next upload that names teamFunding in NEWNUM"; else echo "teamFunding: in the file, four limits; the next upload that names teamFunding in NEWNUM publishes them"; fi
+echo "the file before: $K (it holds your numbers: root only)"
+echo FUNDFILE_DONE
+exit 0
+```
+
+Expect the `teamFunding:` line, the line naming the file before, then `FUNDFILE_DONE`. SITEINPUTS (1.7) then says
+`DIFFERENT teamFunding`; that is the change the upload's `NEWNUM` names. To undo an edit before the upload, put the
+file before back as 1.7 says ("Editing the owner's file", in the release guide under SB3), or run the release guide's
+SB3c with `KEEP='teamFunding'`.
+
+**FUNDCHECK** only reads, and is safe at any time: before the upload (everything off), after it, and whenever a team
+action fails. It prints one line each, never an amount or a name. As root:
+
+```sh
+set -euo pipefail
+# FUNDCHECK: where team funding stands, read-only: the running API's file, its settings version's three rows, the database's choice, the team's month limit, the team, the quotas, the API's journal; then one verdict line. Prints no amount and no name.
+L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1
+lc() { /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node "$L/$1" "${@:2}"; }
+psqlq() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }
+E=/etc/debateai-v3-preview/auth-dev-v1
+ST=$(lc release-check.mjs status 2>&1) || { echo "$ST"; echo "FUNDCHECK_NOT_DONE: release-check.mjs status refused (above): ask"; exit 1; }
+CL=$(jq -r '[.releases[] | select(.state == "CURRENT") | .label] | if length == 1 then .[0] else "" end' <<<"$ST" || true)
+[ -n "$CL" ] || { echo "FUNDCHECK_NOT_DONE: the release table does not name exactly one current release: ask"; exit 1; }
+F=$E/api-$CL.env
+[ -f "$F" ] && [ "$(grep -c '^REGISTER_VERSION=' "$F" || true)" = 1 ] || { echo "FUNDCHECK_NOT_DONE: $F is missing, or does not name one settings version: ask"; exit 1; }
+V=$(sed -n 's/^REGISTER_VERSION=//p' "$F")
+printf '%s\n' "$V" | grep -qxE '[1-9][0-9]{0,15}' || { echo "FUNDCHECK_NOT_DONE: $F does not name one settings version: ask"; exit 1; }
+AL=$(grep -c '^INTERNAL_ALLOWANCE_' "$F" || true)
+fv() { sed -n "s/^INTERNAL_ALLOWANCE_$1=//p" "$F" | head -n 1; }
+LINES=$(jq -cn --arg pv "$(fv POLICY_VERSION)" --arg cur "$(fv CURRENCY)" --arg g "$(fv MAXIMUM_GRANT_MICROS)" --arg d "$(fv MAXIMUM_DAY_MICROS)" --arg w "$(fv MAXIMUM_WEEK_MICROS)" --arg l "$(fv MAXIMUM_LIFETIME_MS)" --arg bp "$(fv FINISH_ALLOWANCE_BP)" --arg src "$(fv POLICY_SOURCE_REF)" '{policy: {enabled: true, funding_policy_version: ($pv | tonumber), currency: $cur, maximum_grant_micros: ($g | tonumber), maximum_day_micros: ($d | tonumber), maximum_week_micros: ($w | tonumber), maximum_lifetime_ms: ($l | tonumber), finish_allowance_bp: ($bp | tonumber)}, sourceRef: $src}' 2>/dev/null || echo unreadable)
+ROWS=$(psqlq "SELECT concat_ws(' ', count(*) FILTER (WHERE (row_key IN ('productRolePolicy', 'staffAccessPolicy') AND value_json ? 'funding_policy_version') OR (row_key = 'internalAllowancePolicy' AND value_json -> 'enabled' = 'true'::jsonb)), (staff.read_internal_funding_policy_at($V) IS NOT NULL)::text) FROM register.register_row WHERE register_version = $V AND row_key IN ('productRolePolicy', 'staffAccessPolicy', 'internalAllowancePolicy')") || { echo "FUNDCHECK_NOT_DONE: the database is unreadable: ask"; exit 1; }
+CH=$(psqlq "SELECT coalesce((SELECT register_version::text FROM staff.funding_policy_selection WHERE singleton), 'none')") || { echo "FUNDCHECK_NOT_DONE: the database is unreadable: ask"; exit 1; }
+CP=$(psqlq "SELECT coalesce((SELECT staff.read_internal_funding_policy_at(register_version)::text FROM staff.funding_policy_selection WHERE singleton), '')") || { echo "FUNDCHECK_NOT_DONE: the database is unreadable: ask"; exit 1; }
+TL=$(psqlq "SELECT concat_ws(' ', count(*), coalesce((SELECT (amount_micros > 0)::text FROM staff.team_limit_event ORDER BY revision DESC LIMIT 1), 'none')) FROM staff.team_limit_event") || { echo "FUNDCHECK_NOT_DONE: the database is unreadable: ask"; exit 1; }
+SA=$(psqlq "SELECT count(*) FROM staff.subject WHERE state = 'ACTIVE'") || { echo "FUNDCHECK_NOT_DONE: the database is unreadable: ask"; exit 1; }
+QA=$(psqlq "SELECT count(*) FROM (SELECT DISTINCT ON (owner_ref) revoked_at, starts_at, expires_at FROM billing.internal_grant WHERE owner_ref IS NOT NULL ORDER BY owner_ref, revision DESC) g WHERE g.revoked_at IS NULL AND g.starts_at <= clock_timestamp() AND g.expires_at > clock_timestamp()") || { echo "FUNDCHECK_NOT_DONE: the database is unreadable: ask"; exit 1; }
+read -r FR FU <<<"$ROWS"
+case "$FR" in 0) RS=unfunded;; 3) RS=funded;; *) RS="mixed ($FR of 3 funded)";; esac
+if [ "$CH" = none ]; then CS='no choice'; elif [ -z "$CP" ]; then CS="names settings version $CH, which is no team funding version"; elif [ "$LINES" != unreadable ] && jq -e --argjson f "$LINES" '.policy == $f.policy and .sourceRef == $f.sourceRef' <<<"$CP" > /dev/null; then CS="names settings version $CH; its limits: SAME as the API file's lines"; else CS="names settings version $CH; its limits: DIFFERENT from the API file's lines"; fi
+echo "the current release: $CL; its API file: $AL team funding line(s) (0 = off, 8 = on); its settings version: $V"
+echo "settings version $V: team funding rows $RS$([ "$FU" = true ] && echo ', a funding version' || true)"
+echo "the database's funding choice: $CS"
+read -r TN TP <<<"$TL"
+echo "the team's month limit: $([ "$TN" = 0 ] && echo 'never set' || echo "set $TN time(s); the latest is $([ "$TP" = true ] && echo 'above zero' || echo zero)")"
+echo "active team members: $SA; quotas running now: $QA"
+API=debateai-preview-api@$CL
+J=$(journalctl -o cat --no-pager _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value "$API")" 2>/dev/null || true)
+for EV in api.funding.selection_differs api.staff.tools_locked; do echo "since the API's start, $EV: $(grep -F "\"event\":\"$EV\"" <<<"$J" | tail -n 1 | jq -r '.reason // "a line without a reason"' 2>/dev/null || true)"; done
+if [ "$AL" = 0 ] && [ "$RS" = unfunded ]; then W='off'
+elif [ "$AL" != 8 ] || [ "$RS" != funded ] || [ "$FU" != true ]; then W='on but not usable yet: the API file and its settings version disagree about team funding (at an upload: SB5e; otherwise ask)'
+elif [ "$CH" = none ]; then W='on but not usable yet: no funding choice (FUNDCHOICE)'
+elif [ "$CS" != "names settings version $CH; its limits: SAME as the API file's lines" ]; then W="on but not usable yet: the funding choice is not this release's limits (FUNDCHOICE)"
+elif [ "$TN" = 0 ] || [ "$TP" != true ]; then W="on but not usable yet: the team's month limit is not set above zero (Spending limits, on the Team page)"
+else W='on and usable'; fi
+echo "team funding: $W"
+echo FUNDCHECK_DONE
+exit 0
+```
+
+Read the last line before `FUNDCHECK_DONE`:
+- `team funding: off`: the API file has no team funding line and its version has the three rows unfunded. The other
+  lines say what is set already (a month limit and a choice may stay from an earlier time; they do nothing while it
+  is off).
+- `team funding: on but not usable yet: …`: the first thing missing, in the order of 5.7b's steps. Do that step, then
+  run FUNDCHECK again.
+- `team funding: on and usable`: quotas can be given. Giving one still needs the team tools unlocked (UNLOCK, 5.7 step
+  3), like every team action.
+
+`since the API's start` lines name the last journal line of each kind, with its reason code only:
+`api.funding.selection_differs` (the database's choice and this release's file differ: `NOT_CONFIGURED`, the file
+names no team funding but a choice exists; `ABSENT`, the file names team funding and there is no choice; `DIFFERENT`,
+both, with other limits; `UNREADABLE`) and `api.staff.tools_locked` (why the team tools started locked). Empty after
+the colon: no such line since the start. The API writes each once, at its start, so a FUNDCHOICE made after the start
+does not clear the first; the choice line above is what holds now.
+
+**FUNDCHOICE.** As root, after the switch of the upload that turned team funding on. It writes nothing unless all of
+these hold: exactly one current release; its API file holds the eight lines, each once; the settings version that file
+names (`REGISTER_VERSION`) has team funding's three rows sealed; and the limits sealed there are the file's eight
+lines, member by member, source reference included (compared inside the block, neither side printed). Then, in one
+transaction as the role that owns the choice (`debateai_staff_security_owner`), it makes the database's choice name
+that version and reads back that the database now names it; any failure rolls the whole transaction back. Nothing
+restarts: the API reads the choice at each team action.
+
+```sh
+set -euo pipefail
+# FUNDCHOICE: the database's team funding choice names the current release's own settings version, once the limits sealed there are its API file's eight lines (one transaction, as the role that owns the choice). Nothing restarts; no file changes.
+L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1
+lc() { /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node "$L/$1" "${@:2}"; }
+psqlq() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }
+psqltx() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -qXAt -c "$1"; }
+E=/etc/debateai-v3-preview/auth-dev-v1
+ST=$(lc release-check.mjs status 2>&1) || { echo "$ST"; echo "FUNDCHOICE_NOT_DONE: release-check.mjs status refused (above); nothing changed: ask"; exit 1; }
+CL=$(jq -r '[.releases[] | select(.state == "CURRENT") | .label] | if length == 1 then .[0] else "" end' <<<"$ST" || true)
+[ -n "$CL" ] || { echo "FUNDCHOICE_NOT_DONE: the release table does not name exactly one current release (an upload under way?); nothing changed: ask"; exit 1; }
+F=$E/api-$CL.env
+[ -f "$F" ] && [ "$(grep -c '^REGISTER_VERSION=' "$F" || true)" = 1 ] || { echo "FUNDCHOICE_NOT_DONE: $F is missing, or does not name one settings version; nothing changed: ask"; exit 1; }
+V=$(sed -n 's/^REGISTER_VERSION=//p' "$F")
+printf '%s\n' "$V" | grep -qxE '[1-9][0-9]{0,15}' || { echo "FUNDCHOICE_NOT_DONE: $F does not name one settings version; nothing changed: ask"; exit 1; }
+for K in POLICY_VERSION CURRENCY MAXIMUM_GRANT_MICROS MAXIMUM_DAY_MICROS MAXIMUM_WEEK_MICROS MAXIMUM_LIFETIME_MS FINISH_ALLOWANCE_BP POLICY_SOURCE_REF; do [ "$(grep -c "^INTERNAL_ALLOWANCE_$K=" "$F" || true)" = 1 ] || { echo "FUNDCHOICE_NOT_DONE: $F does not hold INTERNAL_ALLOWANCE_$K exactly once: team funding is not on in the running release (an upload with SB5e first); nothing changed"; exit 1; }; done
+[ "$(grep -c '^INTERNAL_ALLOWANCE_' "$F")" = 8 ] || { echo "FUNDCHOICE_NOT_DONE: $F holds more INTERNAL_ALLOWANCE_ lines than the eight; nothing changed: ask"; exit 1; }
+fv() { sed -n "s/^INTERNAL_ALLOWANCE_$1=//p" "$F"; }
+LINES=$(jq -cn --arg pv "$(fv POLICY_VERSION)" --arg cur "$(fv CURRENCY)" --arg g "$(fv MAXIMUM_GRANT_MICROS)" --arg d "$(fv MAXIMUM_DAY_MICROS)" --arg w "$(fv MAXIMUM_WEEK_MICROS)" --arg l "$(fv MAXIMUM_LIFETIME_MS)" --arg bp "$(fv FINISH_ALLOWANCE_BP)" --arg src "$(fv POLICY_SOURCE_REF)" '{policy: {enabled: true, funding_policy_version: ($pv | tonumber), currency: $cur, maximum_grant_micros: ($g | tonumber), maximum_day_micros: ($d | tonumber), maximum_week_micros: ($w | tonumber), maximum_lifetime_ms: ($l | tonumber), finish_allowance_bp: ($bp | tonumber)}, sourceRef: $src}' 2>/dev/null) || { echo "FUNDCHOICE_NOT_DONE: the file's team funding lines do not read as numbers; nothing changed: ask"; exit 1; }
+SEALED=$(psqlq "SELECT coalesce(staff.read_internal_funding_policy_at($V)::text, '')") || { echo "FUNDCHOICE_NOT_DONE: the database is unreadable; nothing changed: ask"; exit 1; }
+[ -n "$SEALED" ] || { echo "FUNDCHOICE_NOT_DONE: settings version $V has no team funding sealed (its three rows are not the funded ones): the upload that turns team funding on first; nothing changed"; exit 1; }
+jq -e --argjson f "$LINES" --argjson v "$V" '.registerVersion == $v and .policy == $f.policy and .sourceRef == $f.sourceRef' <<<"$SEALED" > /dev/null || { echo "FUNDCHOICE_NOT_DONE: the limits sealed in settings version $V are not the API file's eight lines (run FUNDCHECK, then ask); nothing changed"; exit 1; }
+CH=$(psqlq "SELECT coalesce((SELECT register_version::text FROM staff.funding_policy_selection WHERE singleton), 'none')") || { echo "FUNDCHOICE_NOT_DONE: the database is unreadable; nothing changed: ask"; exit 1; }
+printf '%s\n' "$CH" | grep -qxE 'none|[1-9][0-9]{0,15}' || { echo "FUNDCHOICE_NOT_DONE: the database's choice does not read; nothing changed: ask"; exit 1; }
+OUT=$(psqltx "BEGIN; SET LOCAL ROLE debateai_staff_security_owner; INSERT INTO staff.funding_policy_selection(singleton, register_version) VALUES (true, $V) ON CONFLICT (singleton) DO UPDATE SET register_version = EXCLUDED.register_version, selected_at = clock_timestamp(); DO \$fund\$ BEGIN IF (staff.read_internal_funding_policy()) ->> 'registerVersion' IS DISTINCT FROM '$V' THEN RAISE EXCEPTION 'FUNDCHOICE_READ_BACK_REFUSED'; END IF; END \$fund\$; SELECT (staff.read_internal_funding_policy()) ->> 'registerVersion'; COMMIT;") || { echo "FUNDCHOICE_NOT_DONE: the transaction was refused (the line above) and rolled back; nothing changed: ask"; exit 1; }
+[ "$OUT" = "$V" ] || { echo "FUNDCHOICE_NOT_DONE: the database's choice did not read back as settings version $V: ask"; exit 1; }
+echo "the database's funding choice names settings version $V (before: $CH); new quotas can be given (5.7b, on the site)"
+echo FUNDCHOICE_DONE
+exit 0
+```
+
+Expect the choice line, then `FUNDCHOICE_DONE`. **When it runs again.** Only after an upload that changed team
+funding's limits: the choice must name a version whose sealed limits are the current API file's lines, or every new
+quota is refused (the Team page says the action could not be completed; FUNDCHECK says `DIFFERENT`). After any other
+upload the choice stays as it is, and nothing needs doing. A quota already given keeps the version it was given under,
+whatever the choice names later.
+
+**On the site, in order** (you, the Owner, in your browser, with your staff key under the name the site answers as):
+1. UNLOCK (5.7, step 3). Giving a quota and setting the limit are team actions: they need the team tools unlocked.
+2. The team's month limit: Team page, tab **Spending limits**, **The team's limit** → **New limit, in dollars** →
+   **Set the limit**, then your key. Every quota debate counts in it.
+3. Invite each person who gets a quota. They first give you their account ID (Settings, their **Account details**:
+   "Your account ID: …"). On the Team page, **Invite team member**: type that **Account ID**, choose the permissions
+   ("Choose permissions for this account"), and confirm with your security key. The invitation goes to them by email.
+   They sign in, open the Team page and add their own security key there (**Register security key**: their password,
+   their authenticator code, then the key), open the invitation's link and confirm with **Confirm invitation
+   acceptance** (it needs that verified key), then verify their key on the Team page to get team access. If a step of
+   theirs stops, ask.
+4. A quota: tab **Spending limits**, **Quotas for team members** → **Give a quota**: choose the person, then **Total, in
+   dollars**, **Most in one day, in dollars**, **Most in one week, in dollars** and **For how many days**, confirm, and
+   touch your key. You and the person both get an email.
+
+**The first time:** give one small quota, let the person ask one short debate, then look before you give more:
+- the person's quota ring at the top of the site shows the line "In total: …% of your quota used", which only a quota
+  from the team has, and the panel **Quotas for team members** shows their line "Spent … of …" with the debate's
+  spend;
+- no plan was charged: their Settings show no new payment and no plan change.
+
+No automated test runs a funded debate through the real AI gates, so the first one is watched by hand.
+
+**FUNDOFF** (a quick stop, no upload). As root. One transaction, as the same role: it takes the database's choice away
+and reads back that the database names none. Then, read from the code (`packages/billing-core/src/internal-allowance-source.ts`,
+`apps/api/src/ask-room.ts`, `tests/integration/internal-funding-decoupled.test.ts`):
+- **A debate running on a quota** stops at its next AI call: the call is refused (`INTERNAL_FUNDING_UNAVAILABLE`), the
+  debate is not retried and ends as failed (the site counts it as a stop on its side). A debate on a quota that waits
+  in line does not start: it keeps waiting, and the API's journal shows `api.wait.start_failed` for it each time it
+  tries, until a choice is back or the person stops it.
+- **A new question from a person with a quota** is paid from their own plan, as if they had none.
+- **The quotas themselves stay recorded**, spent amounts included. While there is no choice the Owner can neither give
+  nor take back a quota (the Team page refuses both). FUNDCHOICE makes them count again: a quota still inside its days
+  pays the person's next debates again.
+
+The full way off is the numbers file without `teamFunding` (FUNDFILE with `OFF=yes`), named in `NEWNUM` at the next
+upload: SB5e then takes the lines out, and the new version has the three rows unfunded. Then run FUNDOFF too (or the
+choice stays, doing nothing).
+
+```sh
+set -euo pipefail
+# FUNDOFF: the database's team funding choice taken away (one transaction, as the role that owns it): no debate is paid from a quota until FUNDCHOICE runs again. Nothing restarts; no file changes.
+psqlq() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }
+psqltx() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -qXAt -c "$1"; }
+CH=$(psqlq "SELECT coalesce((SELECT register_version::text FROM staff.funding_policy_selection WHERE singleton), 'none')") || { echo "FUNDOFF_NOT_DONE: the database is unreadable; nothing changed: ask"; exit 1; }
+printf '%s\n' "$CH" | grep -qxE 'none|[1-9][0-9]{0,15}' || { echo "FUNDOFF_NOT_DONE: the database's choice does not read; nothing changed: ask"; exit 1; }
+if [ "$CH" = none ]; then echo "there is no funding choice: team funding is off in the database already; nothing changed"; echo FUNDOFF_DONE; exit 0; fi
+OUT=$(psqltx "BEGIN; SET LOCAL ROLE debateai_staff_security_owner; DELETE FROM staff.funding_policy_selection WHERE singleton; DO \$fund\$ BEGIN IF staff.read_internal_funding_policy() IS NOT NULL THEN RAISE EXCEPTION 'FUNDOFF_READ_BACK_REFUSED'; END IF; END \$fund\$; SELECT coalesce(staff.read_internal_funding_policy()::text, 'none'); COMMIT;") || { echo "FUNDOFF_NOT_DONE: the transaction was refused (the line above) and rolled back; nothing changed: ask"; exit 1; }
+[ "$OUT" = none ] || { echo "FUNDOFF_NOT_DONE: the database still names a funding choice: ask"; exit 1; }
+echo "the funding choice (settings version $CH) is taken away: no debate is paid from a quota until FUNDCHOICE runs again"
+echo FUNDOFF_DONE
+exit 0
+```
+
+Expect the line about the choice, then `FUNDOFF_DONE`.
+
+**Going back after the upload that turned it on.** After a switch back to the release before (the release guide's
+WB2), that release starts on its own file (no team funding lines) and its own version (unfunded), so it starts as
+before; the choice stays in the database. Run FUNDOFF if quotas should stop. On the drained path's own way back
+(rbD-B) the database comes back as it was before the upload, without the choice.
+
+**To confirm on the server.** FUNDCHOICE, FUNDCHECK and FUNDOFF were run against a test database and the guide's own
+lines, with the server's commands stood in for, not on this server; the first funded debate is watched for that reason.
 
 ### 5.8 The NETOPIA review window (the public pages without the password)
 
@@ -6490,6 +6756,8 @@ that service.
 | `PREVIEW_ORIGIN_NOT_LISTED` | launcher, API or website | `PUBLIC_APP_URL` is missing, or not exactly `https://v3-preview.dezbatere.ro` or `https://dezbatere.ro` (no slash, no www, no capitals) | NAME5; check the env file |
 | `PREVIEW_MAIN_ORIGIN_NOT_HOSTED` | launcher, API | the main name without `DEBATEAI_DEPLOYMENT_MODE=hosted` | NAME5; ask |
 | `PREVIEW_STAFF_ORIGIN_MISMATCH` | launcher, API | the API file holds `STAFF_ACCESS_POLICY_VERSION=2` (the staff screens on), but its two staff name lines name the other name: a staff key belongs to one name | NAME5 (it moves the name and the two lines back together). Never put the policy line back by hand: STAFFMAIN (5.7) on dezbatere.ro, STAFFON (5.5b) on the test name |
+| `PRODUCT_ROLE_POLICY_INVALID` | API start, stage `product-role-policy`; the next line is `PREVIEW_API_STARTUP_REFUSED` alone (this code is not printed) | the API file and the settings version it names disagree about team funding (5.7b): the version holds the funded rows and the file lacks the eight `INTERNAL_ALLOWANCE_` lines, or the file holds them and the version does not; the role row is read first, so either way it is this stage | at an upload: SB5e (it makes the new release's file say what its plan says), then the start again; otherwise FUNDCHECK (5.7b) says which side is off; ask |
+| `STAFF_ACCESS_POLICY_VARIANT_MISMATCH` | API start, stage `staff-activation`; the next line is `PREVIEW_API_STARTUP_REFUSED` alone (this code is not printed) | the staff row of the settings version is in the other variant than the API file names (funded or not), while the role row matched: a version whose three team funding rows are mixed, which no upload of this guide publishes | FUNDCHECK (5.7b); ask |
 | `PREVIEW_ORIGIN_SITE_KEY_MISMATCH` | launcher, website | the website file's Turnstile site key is not the listed one | NAME5; put the site key line back |
 | `PREVIEW_PROVIDER_ORIGIN_INVALID` | the API's own guard | the API was started without the launcher on a name it does not admit (through the launcher, `PREVIEW_ORIGIN_NOT_LISTED` or `PREVIEW_MAIN_ORIGIN_NOT_HOSTED` comes first, so you will not see this code there) | ask |
 | `PREVIEW_ASKS_OPEN_TO_INVALID` | launcher, API or runner | `PREVIEW_ASKS_OPEN_TO` is not exactly `everyone`, `everyone-with-test-payments` or `everyone-with-listed-buyers`; or a release older than the one that carries 6b met `everyone-with-listed-buyers` | ASKS_CLOSE (after PWON when the site is open) |
