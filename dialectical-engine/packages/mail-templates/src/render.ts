@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SELLER_COMPANY, type SellerCompany } from "@debateai/billing-core";
 import type { PriceCurrency } from "@debateai/billing-core";
+import { escapeMailHtml, renderMailFrame, type FrameBlock, type FrameWords } from "./frame.js";
 import { MAIL_LOCALES, mailDirectionOf, mailLocaleOf, type MailLocale } from "./locales.js";
 import {
   MAIL_TEMPLATES,
@@ -10,6 +11,7 @@ import {
   type MailParamCondition,
   type MailParamKind,
   type MailParamTest,
+  type MailSentence,
   type MailTemplateDefinition,
   type MailTemplateId
 } from "./templates.js";
@@ -31,21 +33,34 @@ export type RenderedMail = Readonly<{ subject: string; text: string; html: strin
  * ruling R3-4), which a package cannot import; the API and the mail read its one mirror, P6a's `SELLER_COMPANY`
  * (`@debateai/billing-core`), held equal to it by tests/unit/billing-seller-company.test.tsx.
  */
-export type CompanyFacts = Readonly<{ legalName: string; registeredOffice: string; emailGeneral: string }>;
+export type CompanyFacts = Readonly<{
+  legalName: string; registeredOffice: string; emailGeneral: string;
+  /** The name the product goes by, printed at the top of every mail. */
+  tradingName: string;
+  /** Where a question about a moderation decision goes; those mails are answered there too. */
+  emailAuthorities: string;
+}>;
 
 export function companyFactsOf(company: SellerCompany): CompanyFacts {
   return Object.freeze({
     legalName: company.legalName,
     registeredOffice: company.registeredOffice,
-    emailGeneral: company.emails.general
+    emailGeneral: company.emails.general,
+    tradingName: company.tradingNames[0] ?? company.legalName,
+    emailAuthorities: company.emails.authorities
   });
 }
 
 type Catalogue = Readonly<Record<string, string>>;
-type Segment = Readonly<{ kind: "text" | "link" | "block"; value: string }>;
+/** A piece of a sentence. A link's `label` is the words it is shown as; without one the address itself is shown. */
+type Segment = Readonly<{ kind: "text" | "link" | "block"; value: string; label?: string }>;
 
 const PLAN_IDS: ReadonlySet<string> = new Set(["FREE", "PLUS", "PRO", "MAX"]);
-const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
+/**
+ * What a catalogue sentence may hold besides words: `{name}`, a param's value, and `[words]({name})`, the same words
+ * as a link to a url param. The second form keeps a long address out of the sentence.
+ */
+const PLACEHOLDER = /\[([^\]\n]+)\]\(\{([A-Za-z][A-Za-z0-9_]*)\}\)|\{([A-Za-z][A-Za-z0-9_]*)\}/g;
 
 export function mailMessagesDirectory(): string {
   const url = new URL("../messages/", import.meta.url);
@@ -261,35 +276,40 @@ function paramHolds(test: MailParamTest, raw: string | undefined): boolean {
   }
 }
 
-/** The sentence a param condition picks, following a nested `otherwise` condition (P2-W4); null shows nothing. */
+/** The sentence a param condition picks, following a nested condition on either side; null shows nothing. */
 function conditionKey(condition: MailParamCondition, params: Readonly<Record<string, string>>): string | null {
-  if (paramHolds(condition.test, params[condition.ifParam])) return condition.then;
-  const otherwise = condition.otherwise;
-  return otherwise === null || typeof otherwise === "string" ? otherwise : conditionKey(otherwise, params);
+  const picked = paramHolds(condition.test, params[condition.ifParam]) ? condition.then : condition.otherwise;
+  return picked === null || typeof picked === "string" ? picked : conditionKey(picked, params);
 }
 
 function interpolate(template: string, values: ReadonlyMap<string, Segment>, where: string): Segment[] {
   const segments: Segment[] = [];
   let last = 0;
   for (const match of template.matchAll(PLACEHOLDER)) {
-    const segment = values.get(match[1]!);
-    if (segment === undefined) throw new MailTemplateError("MAIL_TEMPLATE_CATALOGUE_INVALID", `${where}:${match[1]}`);
-    segments.push({ kind: "text", value: template.slice(last, match.index) }, segment);
+    const name = (match[2] ?? match[3])!;
+    const segment = values.get(name);
+    if (segment === undefined) throw new MailTemplateError("MAIL_TEMPLATE_CATALOGUE_INVALID", `${where}:${name}`);
+    // Only a url param can stand behind words.
+    if (match[1] !== undefined && segment.kind !== "link") throw new MailTemplateError("MAIL_TEMPLATE_CATALOGUE_INVALID", `${where}:${name}`);
+    segments.push(
+      { kind: "text", value: template.slice(last, match.index) },
+      match[1] === undefined ? segment : { kind: "link", value: segment.value, label: match[1] }
+    );
     last = match.index + match[0].length;
   }
   segments.push({ kind: "text", value: template.slice(last) });
   return segments;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
+const escapeHtml = escapeMailHtml;
 
-const asText = (segments: readonly Segment[]): string => segments.map((segment) => segment.value).join("");
+/** The plain part writes a worded link as its words and then the address in brackets. */
+const asText = (segments: readonly Segment[]): string => segments.map((segment) =>
+  segment.kind === "link" && segment.label !== undefined ? `${segment.label} (${segment.value})` : segment.value
+).join("");
 const asHtml = (segments: readonly Segment[]): string => segments.map((segment) =>
   segment.kind === "link"
-    ? `<a href="${escapeHtml(segment.value)}">${escapeHtml(segment.value)}</a>`
+    ? `<a href="${escapeHtml(segment.value)}">${escapeHtml(segment.label ?? segment.value)}</a>`
     : escapeHtml(segment.value)
 ).join("");
 
@@ -297,7 +317,9 @@ function merchantValues(company: CompanyFacts): Array<[string, Segment]> {
   return [
     ["merchantName", { kind: "text", value: company.legalName }],
     ["merchantAddress", { kind: "text", value: company.registeredOffice }],
-    ["merchantEmail", { kind: "text", value: company.emailGeneral }]
+    ["merchantEmail", { kind: "text", value: company.emailGeneral }],
+    ["merchantOfficeEmail", { kind: "text", value: company.emailAuthorities }],
+    ["brandName", { kind: "text", value: company.tradingName }]
   ];
 }
 
@@ -347,48 +369,99 @@ export function renderMail(
     if (value === undefined) throw new MailTemplateError("MAIL_TEMPLATE_CATALOGUE_INVALID", key);
     return value;
   };
-  const subject = asText(interpolate(lookup(template.subject), values, template.subject));
+  const sentence = (key: string): Segment[] => interpolate(lookup(key), values, key);
+  const plain = (key: string): string => asText(sentence(key));
+  /** The key a sentence resolves to for this mail, or null when it shows nothing. */
+  const keyOf = (choice: MailSentence): string | null => {
+    if (typeof choice === "string") return choice;
+    if ("ifAttached" in choice) {
+      // A sentence may say "attached" only when the message carries the file. A missing file's sentence may itself
+      // depend on a param (why the file is not there).
+      if (attached.has(choice.ifAttached)) return choice.attached;
+      return choice.missing === null || typeof choice.missing === "string" ? choice.missing : conditionKey(choice.missing, params);
+    }
+    return conditionKey(choice, params);
+  };
+  const wordsOf = (choice: MailSentence): FrameWords | null => {
+    const key = keyOf(choice);
+    if (key === null) return null;
+    const segments = sentence(key);
+    return { html: asHtml(segments), text: asText(segments) };
+  };
+  /** The address of a url param, or null when an optional one was left out: its button is then not shown. */
+  const addressOf = (name: string): string | null => {
+    const segment = values.get(name);
+    if (segment === undefined) return null;
+    if (segment.kind !== "link") throw new MailTemplateError("MAIL_TEMPLATE_PARAM_INVALID", name);
+    return segment.value;
+  };
+  const headed = (choice: MailSentence | undefined, fallback: string | null): string | null => {
+    if (choice === undefined) return fallback;
+    const key = keyOf(choice);
+    return key === null ? fallback : plain(key);
+  };
+  const subjectKey = keyOf(template.subject);
+  if (subjectKey === null) throw new MailTemplateError("MAIL_TEMPLATE_CATALOGUE_INVALID", id);
+  const subject = plain(subjectKey);
   if (/[\r\n]/.test(subject)) throw new MailTemplateError("MAIL_TEMPLATE_SUBJECT_INVALID");
-  const paragraphs = template.paragraphs.flatMap((paragraph): Segment[][] => {
-    if (typeof paragraph === "string") return [interpolate(lookup(paragraph), values, paragraph)];
-    if ("ifAttached" in paragraph) {
-      // A26(b): a sentence may say "attached" only when the message carries the file.
-      // A missing file's sentence may itself depend on a param (why the file is not there).
-      const missing = paragraph.missing;
-      const key = attached.has(paragraph.ifAttached) ? paragraph.attached
-        : typeof missing === "string" ? missing : conditionKey(missing, params);
-      return key === null ? [] : [interpolate(lookup(key), values, key)];
+  const blocks = template.paragraphs.flatMap((paragraph): FrameBlock[] => {
+    if (typeof paragraph === "string" || "ifAttached" in paragraph || "ifParam" in paragraph) {
+      const words = wordsOf(paragraph);
+      return words === null ? [] : [{ kind: "paragraph", ...words }];
     }
-    if ("ifParam" in paragraph) {
-      const key = conditionKey(paragraph, params);
-      return key === null ? [] : [interpolate(lookup(key), values, key)];
+    if ("block" in paragraph) {
+      const block = values.get(paragraph.block);
+      if (block === undefined) throw new MailTemplateError("MAIL_TEMPLATE_PARAM_MISSING", paragraph.block);
+      return [{ kind: "pre", value: block.value }];
     }
-    const block = values.get(paragraph.block);
-    if (block === undefined) throw new MailTemplateError("MAIL_TEMPLATE_PARAM_MISSING", paragraph.block);
-    return [[block]];
+    if ("button" in paragraph) {
+      const url = addressOf(paragraph.button);
+      const label = keyOf(paragraph.label);
+      return url === null || label === null ? []
+        : [{ kind: "button", label: plain(label), url, fallback: paragraph.bare === true ? null : plain("mail.common.buttonFallback") }];
+    }
+    if ("link" in paragraph) {
+      const url = addressOf(paragraph.link);
+      return url === null ? [] : [{ kind: "link", label: plain(paragraph.label), url }];
+    }
+    if ("code" in paragraph) {
+      const code = values.get(paragraph.code);
+      if (code === undefined) throw new MailTemplateError("MAIL_TEMPLATE_PARAM_MISSING", paragraph.code);
+      return [{ kind: "code", value: code.value }];
+    }
+    if ("small" in paragraph) {
+      const words = wordsOf(paragraph.small);
+      return words === null ? [] : [{ kind: "small", ...words }];
+    }
+    if ("sign" in paragraph) {
+      const words = wordsOf(paragraph.sign);
+      return words === null ? [] : [{ kind: "sign", ...words }];
+    }
+    if ("aside" in paragraph) {
+      const words = wordsOf(paragraph.body);
+      return words === null ? [] : [{ kind: "aside", title: plain(paragraph.aside), ...words }];
+    }
+    const rows = paragraph.facts.flatMap((row) => {
+      const words = wordsOf(row.value);
+      return words === null ? [] : [{ label: plain(row.label), ...words }];
+    });
+    return rows.length === 0 ? [] : [{ kind: "facts", rows }];
   });
-  const greeting = lookup("mail.common.greeting");
-  const signoff = lookup("mail.common.signoff");
-  const footer = asText(interpolate(lookup("mail.common.footer"), values, "mail.common.footer"));
-  const text = [greeting, ...paragraphs.map(asText), signoff].join("\n\n") + `\n\n-- \n${footer}\n`;
-  const htmlParagraphs = paragraphs.map((segments) =>
-    segments.length === 1 && segments[0]!.kind === "block"
-      ? `<pre style="white-space:pre-wrap;font-family:monospace">${escapeHtml(segments[0]!.value)}</pre>`
-      : `<p>${asHtml(segments)}</p>`
-  );
-  const html = [
-    "<!doctype html>",
-    `<html lang="${mailLocale}" dir="${mailDirectionOf(mailLocale)}">`,
-    `<head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>`,
-    '<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5">',
-    `<p>${escapeHtml(greeting)}</p>`,
-    ...htmlParagraphs,
-    `<p>${escapeHtml(signoff)}</p>`,
-    '<hr style="border:none;border-top:1px solid #dddddd">',
-    `<p style="font-size:12px">${escapeHtml(footer)}</p>`,
-    "</body></html>",
-    ""
-  ].join("\n");
+  // A mail to the team needs no line on where to ask; a moderation mail is answered by the complaints address.
+  const footer = [
+    ...(template.catalogue === "owner" ? [] : [plain(template.replyTo === "authorities" ? "mail.common.footerDecision" : "mail.common.footerHelp")]),
+    plain("mail.common.footerCompany")
+  ];
+  const { html, text } = renderMailFrame({
+    language: mailLocale,
+    direction: mailDirectionOf(mailLocale),
+    subject,
+    preheader: headed(template.preheader, null),
+    brand: company.tradingName,
+    headline: headed(template.headline, subject)!,
+    blocks,
+    footer
+  });
   return Object.freeze({ subject, text, html });
 }
 
