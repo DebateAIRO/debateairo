@@ -301,6 +301,28 @@ describe("V4 mock API: the room and POST /v1/asks (Task 80)", () => {
     expect(mock.startAskRefusal({ ask, newQuestion: true, plan: "PLUS" })).toBeNull();
   });
 
+  it("personal details in text that will be public: #personal is refused as the API refuses it, only where the text will be public", () => {
+    const refused = { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false };
+    const ask = AskRequestSchema.parse({ ...BASE_ASK, plan_tier: "free", free_public_notice: true, question_line: `${QUESTION} #personal` });
+    expect(mock.startAskPersonalRefusal({ ask, newQuestion: true, plan: "FREE", publicDig: false })).toEqual(refused);
+    // A paid person's own question, and a dig of a private debate: as before.
+    expect(mock.startAskPersonalRefusal({ ask, newQuestion: true, plan: "PLUS", publicDig: false })).toBeNull();
+    expect(mock.startAskPersonalRefusal({ ask, newQuestion: false, plan: "FREE", publicDig: false })).toBeNull();
+    // A dig on a public debate, on any plan, with the marker in an own view.
+    const dig = AskRequestSchema.parse({ ...BASE_ASK, plan_tier: "premium", question_line: QUESTION, public_parent: { public_ref: "33333333-3333-4333-8333-333333333333",
+      places: ["path:p-fares"], mode: "quick", picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "path:p-fares", text: "Ask him #personal" }] } });
+    expect(mock.startAskPersonalRefusal({ ask: dig, newQuestion: false, plan: "PLUS", publicDig: true })).toEqual(refused);
+    expect(mock.startAskPersonalRefusal({ ask: { ...ask, question_line: QUESTION }, newQuestion: true, plan: "FREE", publicDig: false })).toBeNull();
+  });
+
+  it("the lists at Next play the check's refusal for a Free person's #personal line, and read a paid person's as before", async () => {
+    const free = await post(LISTS, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 5_000, "FREE");
+    expect(listEventsOf(free)).toEqual([{ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
+      kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false } } }, { event: "end", data: { reason: "REFUSED" } }]);
+    const paid = await post(LISTS, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 13_000, "PLUS");
+    expect(listEventsOf(paid)[0]!.event).toBe("check");
+  });
+
   it("an edited question line with references signed for the line read at Next goes on (choose-d2); another plan's are stale", () => {
     const script = mock.mockStartListsScript(QUESTION, "PLUS");
     const menu = mock.mockStartMenu(listsOf(script, "list"), null).menu;
@@ -476,5 +498,11 @@ describe("V4 mock API: server.ts serves the step (Task 80)", () => {
     const ask = between("async function postAsk(", "function sendProgress(");
     expect(ask).toContain("startAskRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode })");
     expect(ask.indexOf("startAskRefusal(")).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
+  });
+
+  it("POST /v1/asks plays the question check's refusal of personal details before anything starts", () => {
+    const ask = between("async function postAsk(", "function sendProgress(");
+    expect(ask).toContain("startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,");
+    expect(ask.indexOf("startAskPersonalRefusal(")).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
   });
 });

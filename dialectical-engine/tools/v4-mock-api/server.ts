@@ -49,7 +49,7 @@ import { windowsForPlan } from "./plan-windows.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
-  routeStartStep, setStartRoomScene, setStartStepLogging, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
+  routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
@@ -742,6 +742,11 @@ function digLevelOfRun(runRef: string): number {
  * level, and each pick with who wrote it — the person's own view, or a suggestion as written or edited (compared with the
  * text the parent's answer suggested).
  */
+/** The mock person's own debate is public: the first public page, published from RUN_PUBLIC_OWN, while it is shown. */
+function ownRunIsPublic(runId: string): boolean {
+  return runId === RUN_PUBLIC_OWN && publicState === "PUBLISHED" && publicPage === "FIRST" && isPublicNow(PUBLIC_REF);
+}
+
 function digPartOf(parent: DraftAskParent, level: number) {
   const parentAnswer = runs.get(parent.parent_run_id)?.answer;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1825,6 +1830,14 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   if (startRefusal !== null) {
     log(`REFUSED_${startRefusal.error}`, null);
     sendJson(req, res, startRefusal.status, { error: startRefusal.error, message: startRefusal.error });
+    return;
+  }
+  // The question check, for an ask whose text will be public (start-step.ts startAskPersonalRefusal): `#personal` plays its refusal.
+  const personalRefusal = startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,
+    publicDig: publicParent !== undefined || (parent !== null && ownRunIsPublic(parent.parent_run_id)) });
+  if (personalRefusal !== null) {
+    log("REFUSED_QUESTION_NOT_STARTED", null);
+    sendJson(req, res, 422, personalRefusal);
     return;
   }
   if (parsed.data.free_public_notice === true && parent === null && publicParent === undefined) freeNotices += 1;
