@@ -42,6 +42,7 @@ import {
   writtenReport, type PublicPage,
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
+import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
@@ -225,6 +226,11 @@ let publicMode: PublicMode = choice("MOCK_PUBLIC", process.env.MOCK_PUBLIC, PUBL
 let publicState: PublicState = choice("MOCK_PUBLIC_STATE", process.env.MOCK_PUBLIC_STATE, PUBLIC_STATES, "PRIVATE");
 /** Which seeded page a PUBLISHED question names (public-seed.ts PUBLIC_PAGES): `/__mock/set?publicpage=…`. */
 let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_PAGE, PUBLIC_PAGES, "FIRST");
+/** Migration 0206 (refusal-reasons.ts): why the check kept something private, what it kept off above a dig, a report's reservation, a report kept off. */
+let refusalMode: RefusalMode = "PERSONAL_DATA";
+let keptOffMode: KeptOffMode = "NONE";
+let reservationMode: OnOff = "OFF";
+let keptOffReportMode: OnOff = "OFF";
 /**
  * The wave-2 checks (W2L-9, public-d3 A / public-f11): `ON` makes a room read that names no dig parent carry a dig's share
  * (`dig_share_percent`, the quick dig's) instead of a new question's, so a public page's dig box shows its share and its
@@ -371,7 +377,8 @@ function addRun(run: MockRun): MockRun {
 /** A run's answer as it stands now: dig-f1, the first debate's main answer is rewritten a little after the mock starts. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function answerNow(run: MockRun, now = Date.now(), playedAt: number | null = climbPlayedAt): any {
-  const main = run.mainAnswerReadyAt === undefined ? run.answer : { ...run.answer, main_answer: mainAnswerAt(now, run.mainAnswerReadyAt) };
+  const told = run.answer?.contribution === undefined ? run.answer : { ...run.answer, contribution: withMockRefusals(run.answer.contribution, refusalMode, keptOffMode) };
+  const main = run.mainAnswerReadyAt === undefined ? told : { ...told, main_answer: mainAnswerAt(now, run.mainAnswerReadyAt) };
   // V4 start step, Task 81 (branches.ts): a carry-on debate's answer names the part it is running now (the digs, then the report).
   const answer = run.paths === undefined ? main : { ...main, ...mockAnswerCarryOn({ run: run.paths, sinceAnswerMs: now - (run.settleAt ?? now) }) };
   return playedAt === null ? answer : withClimb(answer, run.runRef, climbAt(now, playedAt));
@@ -1292,7 +1299,12 @@ function reportSharePart(investigation: Investigation, plan: PlanMode = planMode
  * PUBLISHED; "#private" in a Free question plays a question its check kept private. Every other question is private.
  */
 function runVisibility(run: MockRun, draft: boolean): Record<string, unknown> {
-  if (publicState !== "PRIVATE") return visibilityOf(publicState, draft, publicPage);
+  if (publicState !== "PRIVATE") {
+    const seen = visibilityOf(publicState, draft, publicPage);
+    // Migration 0206: why, beside KEPT_PRIVATE, from the click-test's `refusal`.
+    const reason = reasonOfMode(refusalMode);
+    return seen.public_stage === "KEPT_PRIVATE" && reason !== undefined ? { ...seen, public_stage_reason: reason } : seen;
+  }
   if (run.web !== "FREE" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") return { state: "PRIVATE", public_ref: null };
   return { state: "PUBLISHED", public_ref: `f3${run.runRef.slice(2)}` };
 }
@@ -2098,6 +2110,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         if (publicSetting !== null) publicMode = choice("public", publicSetting, PUBLIC_MODES, publicMode);
         if (publicStateSetting !== null) publicState = choice("publicstate", publicStateSetting, PUBLIC_STATES, publicState);
+        const refusalSetting = url.searchParams.get("refusal");
+        if (refusalSetting !== null) refusalMode = choice("refusal", refusalSetting, REFUSAL_MODES, refusalMode);
+        const keptOffSetting = url.searchParams.get("keptoff");
+        if (keptOffSetting !== null) keptOffMode = choice("keptoff", keptOffSetting, KEPT_OFF_MODES, keptOffMode);
+        const reservationSetting = url.searchParams.get("reservation");
+        if (reservationSetting !== null) reservationMode = choice("reservation", reservationSetting, ON_OFF, reservationMode);
+        const keptOffReportSetting = url.searchParams.get("keptoffreport");
+        if (keptOffReportSetting !== null) keptOffReportMode = choice("keptoffreport", keptOffReportSetting, ON_OFF, keptOffReportMode);
         const publicPageSetting = url.searchParams.get("publicpage");
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
@@ -2121,7 +2141,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, refusal, keptoff, reservation, keptoffreport, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2132,7 +2152,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&refusal=&keptoff=&reservation=&keptoffreport=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2193,7 +2213,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (parts[1] === "account" && parts[2] === "own-public-debates" && parts.length === 4 && isGet) {
     const ref = parts[3] ?? "";
     const own = publicState === "PUBLISHED" && publicPage === "FIRST" && ref === PUBLIC_REF && isPublicNow(ref) ? RUN_PUBLIC_OWN : null;
-    return sendJson(req, res, 200, { run_id: own }, C.OwnPublicDebateSchema);
+    // Migration 0206: with `keptoffreport=ON`, the person's own newest report on this page, numbered after those it shows, was kept off it.
+    const shown = publicDebates.get(ref)?.reports?.length ?? 0;
+    const reason = reasonOfMode(refusalMode);
+    const keptOff = keptOffReportMode === "ON" && publicDebates.has(ref)
+      ? { kept_off_reports: [reason === undefined ? { report_version: shown + 1 } : { report_version: shown + 1, refusal: reason }] } : {};
+    return sendJson(req, res, 200, { run_id: own, ...keptOff }, C.OwnPublicDebateSchema);
   }
   // Signing in on a second device, the emailed codes, adding a passkey there and a new passkey's wait
   // (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`. Sessions are told apart by their session cookie.
@@ -2273,7 +2298,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Decision 33: hidden under review, the plain line. The mock's own switch below hides, corrects and puts back.
     if (mockReview.get(parts[3]!)?.hidden === true) return sendJson(req, res, 410, { error: "DEBATE_UNDER_REVIEW" });
     // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
-    const page = { ...mockReviewed(debate), vote_count: voteCountOf(parts[3]!) };
+    const reviewed = mockReviewed(debate);
+    // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
+    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!),
+      ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
     if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
     return sendJson(req, res, 200, page, C.PublicDebateSchema);

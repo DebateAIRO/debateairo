@@ -7,8 +7,11 @@ import {
   InvestigationReportStorySchema,
   type InvestigationReports,
   type InvestigationReportVersion,
+  type PublicRefusalReason,
   type PublicReportVersion
 } from "@debateai/contract";
+import type { OwnReportRefusal } from "@debateai/db";
+import { reasonOfRecord } from "./refusal-reasons.js";
 import {
   decryptLeasedContentForRun,
   INVESTIGATION_REPORT_CARRIER,
@@ -161,14 +164,24 @@ function servedVersions(versions: readonly InvestigationReportVersion[]): Readon
  */
 export function withPublicReports(read: InvestigationReports, input: Readonly<{
   publicationRef: string; states: readonly PublicReportState[]; reports: readonly PublicReportVersion[];
+  /**
+   * Migration 0206: the asking account's own reports the page's check refused (0206's identity.read_own_public_report_refusals). Such a
+   * report reads FAILED, as before, and also says that the check kept it off the page, with why when its codes are known.
+   */
+  refusals?: readonly OwnReportRefusal[];
 }>): InvestigationReports {
   if (read.versions.at(-1)?.state === "WRITING") return InvestigationReportsSchema.parse({ ...read, public_debate: true });
   const pageReport = new Map(input.reports.map((report) => [report.report_version, report]));
   const ordered = [...input.states].sort((a, b) => a.report_version - b.report_version);
-  type Added = Readonly<{ askedAt: string } & ({ kind: "WRITING" } | { kind: "FAILED"; writtenAt: string } | { kind: "READY"; report: PublicReportVersion })>;
+  type Refused = Readonly<{ refusal?: PublicRefusalReason }>;
+  type Added = Readonly<{ askedAt: string } & ({ kind: "WRITING" } | { kind: "FAILED"; writtenAt: string; refused?: Refused } | { kind: "READY"; report: PublicReportVersion })>;
+  const refusedOf = new Map((input.refusals ?? []).map((row) => [row.report_version, row] as const));
   const added: Added[] = ordered.flatMap((entry, at): Added[] => {
     const askedAt = iso(entry.requested_at);
-    const failed: Added[] = entry.own ? [{ kind: "FAILED", askedAt, writtenAt: iso(entry.recorded_at ?? entry.requested_at) }] : [];
+    const refusal = entry.own && entry.state === "KEPT_OFF" ? refusedOf.get(entry.report_version) : undefined;
+    const reason = refusal === undefined ? undefined : reasonOfRecord(refusal);
+    const refused: Refused | undefined = refusal === undefined ? undefined : reason === undefined ? {} : { refusal: reason };
+    const failed: Added[] = entry.own ? [{ kind: "FAILED", askedAt, writtenAt: iso(entry.recorded_at ?? entry.requested_at), ...(refused === undefined ? {} : { refused }) }] : [];
     switch (entry.state) {
       case "NOT_STARTED": return [];
       // Only the newest may be in progress (0147 opens no report while one is); an older one in that state is no report the page will show.
@@ -191,7 +204,8 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
     const base = { report_version: after + at + 1, closed_at: entry.askedAt };
     switch (entry.kind) {
       case "WRITING": return { ...base, state: "WRITING", waiting_for_digs: 0 };
-      case "FAILED": return { ...base, state: "FAILED", written_at: entry.writtenAt };
+      case "FAILED": return { ...base, state: "FAILED", written_at: entry.writtenAt,
+        ...(entry.refused === undefined ? {} : { kept_off: true as const, ...entry.refused }) };
       case "READY": {
         const { report } = entry;
         // A report that says its last check left a reservation is served so, as the owner's own report is. The page's stored copy keeps

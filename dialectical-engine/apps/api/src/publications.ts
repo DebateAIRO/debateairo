@@ -37,6 +37,8 @@ import {
   type PublicPageUpdateRead,
   type PublicReportCopyRead
 } from "@debateai/db";
+import type { PublicRefusalReason } from "@debateai/contract";
+import { reasonOfRecord } from "./refusal-reasons.js";
 import { NO_MAP_VIEWS, answerNodeIds, type MapViewReader } from "./map-views.js";
 import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
@@ -520,7 +522,8 @@ export interface PublicationApplication {
   }>): Promise<boolean>;
   /**
    * Security review F2: `dig` (true) only for a dig, which is never published, so the page offers no Publish.
-   * `public_stage` KEPT_PRIVATE only for a private Free debate the publication check refused, which stays private for good.
+   * `public_stage` KEPT_PRIVATE only for a private Free debate the publication check refused, which stays private for good, with
+   * `public_stage_reason` beside it when the check's codes are known (migration 0206).
    */
   readOwnedVisibility(input: Readonly<{
     runId: string;
@@ -530,6 +533,7 @@ export interface PublicationApplication {
     public_ref: string | null;
     dig?: boolean;
     public_stage?: "KEPT_PRIVATE";
+    public_stage_reason?: PublicRefusalReason;
   }> | null>;
   /**
    * The session owner's own debate published at this reference (its run id), or null: no such page, a page not public now, or a page someone
@@ -821,12 +825,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
     public_ref: string | null;
     dig?: boolean;
     public_stage?: "KEPT_PRIVATE";
+    public_stage_reason?: PublicRefusalReason;
   }> | null> {
     const visibility = await this.repository.readOwnedVisibility(
       input.runId,
       input.authenticated.userId,
       input.authenticated.ownerRef
     );
+    const keptPrivate = visibility !== null && visibility.state === "PRIVATE" && visibility.keptPrivate === true;
+    // Migration 0206: why, from the codes of the check's record that kept it private, read with the same owner questions.
+    const reason = keptPrivate ? reasonOfRecord(visibility.keptPrivateRecord) : undefined;
     return visibility === null ? null : Object.freeze({
       state: visibility.state,
       public_ref: visibility.publicRef,
@@ -834,7 +842,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       ...(visibility.dig === true ? { dig: true } : {}),
       // Said only of a private Free debate the publication check refused (0189), so the owner's page can say it stays
       // private for good. Every other debate reads as before; the stages before the check are not sent.
-      ...(visibility.state === "PRIVATE" && visibility.keptPrivate === true ? { public_stage: "KEPT_PRIVATE" as const } : {})
+      ...(keptPrivate ? { public_stage: "KEPT_PRIVATE" as const } : {}),
+      ...(reason === undefined ? {} : { public_stage_reason: reason })
     });
   }
 

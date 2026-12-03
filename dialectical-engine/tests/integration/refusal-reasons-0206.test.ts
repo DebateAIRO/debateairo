@@ -101,7 +101,7 @@ async function visibilityFor(reader: Readonly<{ userId: string; ownerRef: string
   return read;
 }
 const ownersRead = (runId: string) => visibilityFor(owner, ownerToken, runId);
-const keptPrivate = (reason: PublicRefusalReason) => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: reason });
+const keptPrivate = (reason: Readonly<{ grounds: readonly PublicRefusalReason["grounds"][number][]; unsure: boolean }>) => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: reason });
 
 /** One of the new readers, asked on `pool` inside the request of `token`. */
 async function asked(pool: Pool, token: string | null, sql: string, params: readonly unknown[]): Promise<unknown> {

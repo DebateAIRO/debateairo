@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, type DigAttemptCandidate, PostgresPublicTreeRunnerRepository, decryptContentForRun,
-  encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
+  encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
   PublicContributionCheckReplySchema, classifyStructuredArtifact, framedPublicContributionCheck, parseStructuredArtifact, type PublicContributionCheckReply
@@ -109,7 +109,8 @@ function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): T
     ...(settings.now === undefined ? {} : { now: settings.now }) });
 }
 
-type CheckOutcome = Readonly<{ kind: "ALLOW" | "REFUSE" | "UNAVAILABLE" }>;
+/** REFUSE carries the check's reason, a code (never text), which is kept with the refusal for the digger's own page. */
+type CheckOutcome = Readonly<{ kind: "ALLOW" | "UNAVAILABLE" }> | Readonly<{ kind: "REFUSE"; reason: PublicContributionRefusalReason }>;
 
 /**
  * The check's call, then each other maker in turn while a call fails (the makers the rewrite's checker and its backups are): the first at the checker's site, every later
@@ -143,7 +144,8 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
       if (parsed.kind !== "PARSED") continue;
       const reply: PublicContributionCheckReply = parsed.value;
       settings.log("PUBLIC_CONTRIBUTION_CHECKED", { runId: digRunId, verdict: reply.verdict, reason: reply.reason, level: dig.level });
-      return Object.freeze({ kind: reply.verdict === "ALLOW" ? "ALLOW" : "REFUSE" });
+      // A refusal without a reason breaks the reply's own schema (PublicContributionCheckReplySchema), so a REFUSE always names one.
+      return reply.verdict === "ALLOW" || reply.reason === null ? Object.freeze({ kind: "ALLOW" as const }) : Object.freeze({ kind: "REFUSE" as const, reason: reply.reason });
     } catch (error) {
       settings.log("PUBLIC_CONTRIBUTION_CHECK_CALL_FAILED", { runId: digRunId, round: at + 1, code: codeOf(error) });
     }
@@ -243,8 +245,11 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     // Task 57p: the passed check notes the version it was charged under (the dig's). A refused or unavailable one settles 0137's row, which
     // notes none (its append-only guard lets only the outcome change; 0169's header).
     await new PostgresPublicTreeRunnerRepository(settings.pool).recordCheckPassed(digRunId, checkRef, settings.settingsVersionOf?.(digRunId) ?? null);
+  } else if (outcome.kind === "REFUSE") {
+    // The check's reason is kept with the refusal (0206), so the digger's own page can say why; the text it judged is never kept.
+    await contributions.settleRefused(digRunId, checkRef, outcome.reason);
   } else {
-    await contributions.settleCheck(digRunId, outcome.kind === "REFUSE" ? "REFUSED" : "UNAVAILABLE", checkRef);
+    await contributions.settleCheck(digRunId, "UNAVAILABLE", checkRef);
   }
 }
 

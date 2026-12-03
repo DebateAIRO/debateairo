@@ -36,7 +36,8 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
@@ -4517,7 +4518,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         console.error(JSON.stringify({ event: "api.own_public_debate.read_failed" }));
         return null;
       });
-    return reply.send(OwnPublicDebateSchema.parse({ run_id: runId }));
+    // Migration 0206: the person's own reports on this page that its check kept off it, with why; theirs alone, read on the request login inside
+    // their own request. A read that fails says none.
+    const keptOff = !publicationRef.success || options.publicTree === undefined ? []
+      : await Promise.resolve().then(() => options.publicTree!.tree.readOwnReportRefusals(authenticated.ownerRef, publicationRef.data)).catch((): readonly OwnReportRefusal[] => []);
+    return reply.send(OwnPublicDebateSchema.parse({ run_id: runId, ...(keptOff.length === 0 ? {} : { kept_off_reports: keptOff.map((row) => {
+      const reason = reasonOfRecord(row);
+      return reason === undefined ? { report_version: row.report_version } : { report_version: row.report_version, refusal: reason };
+    }) }) }));
   });
   // Decisions 13 and 16: a report on a public debate, by anyone with credit, while nothing is ongoing. The asks' budget: a stranger can press it. Their username is only a reference, and they pay.
   api.post<{ Params: { id: string } }>("/v1/public/debates/:id/report", credentialRoutePolicy("POST /v1/public/debates/{id}/report"), async (request, reply) => {
@@ -6083,8 +6091,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const rewrite = await ownDigRewriteOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
     // A late or unfinished rewrite or check says so (the runner keeps a failure on our side for a later try).
     const standing = contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
-    return reply.send({ ...answer, contribution: { public_ref: contribution.publication_ref, rewrite,
-      state: contributionStateOf(contribution, standing) } });
+    const told: import("@debateai/contract").AnswerContribution = { public_ref: contribution.publication_ref, rewrite, state: contributionStateOf(contribution, standing) };
+    // Migration 0206: why the check kept it private, or kept off the page what it changed above itself, to the digger alone (their own read
+    // on the request login). A read that fails says the state without a reason, as before.
+    const refusals = contribution.outcome === null || ownerRef === undefined ? []
+      : await Promise.resolve().then(() => options.publicTree!.contributions.readOwnRefusals(ownerRef, runId)).catch((): readonly OwnDigRefusal[] => []);
+    return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, refusals) });
   });
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
@@ -6357,8 +6369,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
     const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(target.ownerRef, publicTree.publicationRef);
     const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    // Migration 0206: the person's own reports the page's check kept off it, with why (theirs alone). A read that fails says none.
+    const refusals = publicTree === null || states === null || debate === null ? []
+      : await Promise.resolve().then(() => options.publicTree!.tree.readOwnReportRefusals(target.ownerRef, publicTree.publicationRef)).catch((): readonly OwnReportRefusal[] => []);
     const read = publicTree === null || states === null || debate === null ? privateRead
-      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [], refusals });
     // Task 56b: whether the person's next press would be the debate's first report (the owner's read only; absent without the counts).
     if (options.ownClosings === undefined) return reply.send(read);
     if (publicTree !== null) {

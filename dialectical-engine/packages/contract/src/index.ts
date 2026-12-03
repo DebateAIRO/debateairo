@@ -65,6 +65,9 @@ export * from "./dig-result.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";
+// Migration 0206: why an automated check kept something of a person's off a public page, said to that person alone.
+export * from "./refusal-reason.js";
+import { PublicRefusalReasonSchema } from "./refusal-reason.js";
 export * from "./crisis.js";
 export * from "./question-check.js";
 export * from "./harm-helpline.js";
@@ -1634,13 +1637,16 @@ export const RUN_VISIBILITY_PUBLIC_STAGES = ["WILL_BE_PUBLIC", "BEING_CHECKED", 
  * so the page offers no Publish for it. The publish's 201 keeps the two fields alone.
  * `public_stage`: sent only to the owner, and only as KEPT_PRIVATE, for a private Free debate the publication check refused (BLOCK or UNSURE,
  * migration 0189): it stays private for good. The API sends neither stage before the check; the page shows nothing more than private without one.
+ * `public_stage_reason`: beside KEPT_PRIVATE only, why, from the codes of the check's record (migration 0206); absent when they are not known.
  */
 export const RunVisibilitySchema = z.object({
   state: z.enum(["PRIVATE", "PUBLISHED"]),
   public_ref: z.uuid().nullable(),
   dig: z.boolean().optional(),
-  public_stage: z.enum(RUN_VISIBILITY_PUBLIC_STAGES).optional()
-}).strict();
+  public_stage: z.enum(RUN_VISIBILITY_PUBLIC_STAGES).optional(),
+  public_stage_reason: PublicRefusalReasonSchema.optional()
+}).strict().refine((read) => read.public_stage_reason === undefined || read.public_stage === "KEPT_PRIVATE",
+  { message: "a reason goes only with KEPT_PRIVATE" });
 export type RunVisibility = z.infer<typeof RunVisibilitySchema>;
 
 export const PublicDebateSummarySchema = z.object({

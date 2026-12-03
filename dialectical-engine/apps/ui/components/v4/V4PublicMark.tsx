@@ -6,6 +6,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { cx, I, Tile } from "@/components/ui/kit";
 import { publicPageHref, usePublicStage, type PublicStage } from "@/lib/v4/publicState";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
+import { refusalWhyKey } from "@/lib/v4/refusalWords";
+import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 
 /*
  * V4 screen review (owner picks 3 Nov 2026): one small grey line with a globe mark, in the same spot under the question
@@ -110,6 +112,27 @@ export function V4PublicMark({ stage, catalog, onPublicPage = false, copyLink = 
   // a pair tile, then the small grey line); the map and the report draw the same parts under their question. Not on paper
   // (`mp-sNoPrint`, 12-map.css). The parts are set apart by the row's gap: no middle dots between them (the design's rule).
   const className = cx("pd-by mp-sNoPrint v4PublicMark", glow && "v4Highlight");
+  if (stage.kind === "KEPT_PRIVATE") {
+    // Migration 0206: why it was kept private, from the check's codes, with what every refusal says beside its reason. Without a reason from
+    // the server the line says what it said before.
+    return (
+      <>
+        <div key={stage.kind} className={className} data-public-stage={stage.kind}>
+          <div className="pd-byW">
+            <Tile icon="globe" kind="pair" size="sm" />
+            <div className="stack g4">
+              <p className="sm t2" data-refusal-why={stage.reason === undefined ? "UNKNOWN" : refusalWhyKey(stage.reason)}>
+                {stage.reason === undefined ? t(catalog, "v4.publicMark.KEPT_PRIVATE")
+                  : t(catalog, "v4.publicMark.KEPT_PRIVATE_WHY", { why: t(catalog, refusalWhyKey(stage.reason)) })}
+              </p>
+              <V4RefusalFacts catalog={catalog} stillPrivate />
+            </div>
+          </div>
+        </div>
+        {live}
+      </>
+    );
+  }
   if (stage.kind !== "PUBLIC") {
     return (
       <>

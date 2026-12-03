@@ -201,6 +201,7 @@ apps/api/src/recovery-email.ts
 apps/api/src/recovery-permit-routes.ts
 apps/api/src/recovery-permit.ts
 apps/api/src/recovery.ts
+apps/api/src/refusal-reasons.ts
 apps/api/src/registration.ts
 apps/api/src/release-loops.ts
 apps/api/src/release-state.ts
@@ -847,6 +848,7 @@ apps/ui/components/v4/V4QuotaPill.tsx
 apps/ui/components/v4/V4Rail.tsx
 apps/ui/components/v4/V4ReadSentence.tsx
 apps/ui/components/v4/V4ReadyNote.tsx
+apps/ui/components/v4/V4RefusalFacts.tsx
 apps/ui/components/v4/V4ReportClient.tsx
 apps/ui/components/v4/V4ReportHeader.tsx
 apps/ui/components/v4/V4ReportStrip.tsx
@@ -1159,6 +1161,7 @@ apps/ui/lib/v4/questionBox.ts
 apps/ui/lib/v4/quotaPulse.ts
 apps/ui/lib/v4/readRestatement.ts
 apps/ui/lib/v4/readyMoment.ts
+apps/ui/lib/v4/refusalWords.ts
 apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
@@ -1322,6 +1325,7 @@ packages/contract/src/plan-tiers.ts
 packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
+packages/contract/src/refusal-reason.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts

@@ -131,4 +131,56 @@ describe("the digger's view of a dig on a public debate", () => {
     await mountMap(1600, RUN);
     expect(note()).toBeNull();
   });
+
+  // Migration 0206: why, to the digger alone, from the check's codes (never its text), with what every refusal says beside its reason.
+  const told = (contribution: object): Answer => {
+    const answer = dig("KEPT_PRIVATE", REWRITE, {});
+    return { ...answer, contribution: { ...answer.contribution!, ...contribution } } as Answer;
+  };
+  const facts = (): string[] => [...page().querySelectorAll(".mp-pContrib [data-refusal-facts] p")].map((line) => line.textContent ?? "");
+
+  it.each([
+    ["personal details", { grounds: ["PERSONAL_DATA"], unsure: false },
+      "This stayed private: the check found details that could identify a person, so the public page is unchanged. Only you can see it."],
+    ["off the debate's subject", { grounds: ["OFF_TOPIC"], unsure: false },
+      "This stayed private: the check found that it is not about the debate's subject, so the public page is unchanged. Only you can see it."],
+    ["the content rules", { grounds: ["CONTENT"], unsure: false },
+      "This stayed private: the check found content that breaks our content rules, so the public page is unchanged. Only you can see it."],
+    ["could not confirm", { grounds: [], unsure: true },
+      "This stayed private: the check could not confirm that it may be made public, so the public page is unchanged. Only you can see it."],
+    ["a mix", { grounds: ["PERSONAL_DATA", "CONTENT"], unsure: false },
+      "This stayed private: the check found details that could identify a person and content that breaks our content rules, so the public page is unchanged. Only you can see it."]
+  ] as const)("kept private for %s: the line says why, then that an automated check decided and how to ask a person to review it", async (_label, refusal, said) => {
+    harness.answer = told({ refusal });
+    await mountMap(1600, RUN);
+    expect(note()!.textContent).toBe(said);
+    expect(facts()).toEqual([CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.appeal"]]);
+  });
+
+  it("kept private with no reason from the server says what it said before, with the same facts", async () => {
+    harness.answer = told({});
+    await mountMap(1600, RUN);
+    expect(note()!.textContent).toBe(CATALOG["v4.contribution.KEPT_PRIVATE"]);
+    expect(facts()).toEqual([CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.appeal"]]);
+  });
+
+  it("on the page, with what it changed above itself kept off: one line per part, with why, and the facts", async () => {
+    const answer = dig("ON_THE_PAGE", REWRITE, {});
+    harness.answer = { ...answer, contribution: { ...answer.contribution!, kept_off: [
+      { part: "PATH", refusal: { grounds: ["PERSONAL_DATA"], unsure: true } }, { part: "MAIN_ANSWER" }] } } as Answer;
+    await mountMap(1600, RUN);
+    const lines = [...page().querySelectorAll("[data-contribution-kept-off]")].map((line) => line.textContent);
+    expect(lines).toEqual([
+      "What this dig changed in the paths above it stayed off the public page: the check could not confirm that it holds no details that could identify a person. The page keeps their earlier text.",
+      "What this dig changed in the main answer stayed off the public page: it did not pass the check. The page keeps the earlier answer."
+    ]);
+    expect(facts()).toEqual([CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.appeal"]]);
+  });
+
+  it("on the page with nothing kept off says no refusal at all", async () => {
+    harness.answer = dig("ON_THE_PAGE", REWRITE, {});
+    await mountMap(1600, RUN);
+    expect(page().querySelector("[data-contribution-kept-off]")).toBeNull();
+    expect(facts()).toEqual([]);
+  });
 });
