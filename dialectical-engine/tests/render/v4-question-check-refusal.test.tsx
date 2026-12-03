@@ -138,6 +138,40 @@ describe("the V4 ask page shows the question check's own answers", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  // Personal details of a private person in a question that will be public: the refusal screen says it in its own lines (what was
+  // found, then that the question and its debate are public and what to do); the question stays, and Start sends again after an edit.
+  it("personal details of a private person: its own lines, the question kept, and Start works again after an edit", async () => {
+    const page = await startRefusedWith(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false }));
+    const dialog = page.querySelector('[data-dialog="question-refusal"]')!;
+    expect(dialog.querySelector('[data-part="found"]')?.textContent).toBe(CATALOG["v4.ask.personalDetails.found"]);
+    expect(dialog.querySelector('[data-part="what-to-do"]')?.textContent).toBe(CATALOG["v4.ask.personalDetails.public"]);
+    expect(CATALOG["v4.ask.personalDetails.found"]).toBe("Your question seems to contain personal details of a private person.");
+    expect(dialog.querySelector('[data-part="help-numbers"]')).toBeNull();
+    expect(page.textContent).not.toContain(UNREACHABLE);
+    await click(page.querySelector<HTMLButtonElement>('[data-part="back"]')!);
+    expect(page.querySelector('[data-dialog="question-refusal"]')).toBeNull();
+    const box = page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
+    expect(box.value).toContain("Should the city fund the tram line?");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Should the city fund the tram line for everyone?");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    server.createDebate.mockReset();
+    server.createDebate.mockResolvedValue({ id: "11111111-1111-4111-8111-111111111111" });
+    await click(button(CATALOG["v4.start.start"]!));
+    await sent();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![0]).toBe("Should the city fund the tram line for everyone?");
+    // The started question's entry stays in this tab's history; the next case opens a fresh page.
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("every other subject's screen keeps its lines as before (no own lines)", async () => {
+    const page = await startRefusedWith(notStarted({ kind: "DRUGS", screen: "REFUSE", emergencyNumber: false }));
+    expect(page.querySelector('[data-part="found"]')).toBeNull();
+    expect(page.querySelector('[data-part="what-to-do"]')).toBeNull();
+  });
+
   it("Back closes the screen and keeps the person on the page with the question", async () => {
     const page = await startRefusedWith(unavailable());
     // Task 76 (ask-f7): only the screens of Next say "Edit my question"; Start's keeps today's way back.
@@ -198,6 +232,14 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up", ()
   it("not started: this part can't be followed up", async () => {
     expect(await dig(notStarted({ kind: "DRUGS", screen: "REFUSE", emergencyNumber: false })))
       .toEqual({ kind: "REFUSED", message: CATALOG["v4.digError.cannotFollow"] });
+  });
+
+  // A dig on a public debate whose words hold personal details of a private person: said where a dig's refusals are said, in the
+  // words of what a dig adds to a public page, with or without the person's own views.
+  it("personal details of a private person: the dig's own line, no pop-up", async () => {
+    expect(await dig(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false })))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.dig.personalDetails"] });
+    expect(CATALOG["v4.dig.personalDetails"]).toContain("This debate is public, so what you add to it is public too.");
   });
 
   it("the check cannot run now: nothing started, try again", async () => {

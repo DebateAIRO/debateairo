@@ -1142,6 +1142,7 @@ apps/ui/lib/v4/money.ts
 apps/ui/lib/v4/monthPause.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/pathPlan.ts
+apps/ui/lib/v4/personalDetailsRefusal.ts
 apps/ui/lib/v4/publicDig.ts
 apps/ui/lib/v4/publicMap.ts
 apps/ui/lib/v4/publicNotes.ts

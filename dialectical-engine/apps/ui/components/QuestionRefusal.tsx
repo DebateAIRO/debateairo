@@ -20,7 +20,7 @@ export function questionRefusalOf(failure: unknown): RefusalScreen | null {
   return failure.serverCode === "QUESTION_CHECK_UNAVAILABLE" ? "UNAVAILABLE" : null;
 }
 
-export function useQuestionRefusal({ catalog, locale, countryHint = null, backLabel, returnFocusRef }: Readonly<{
+export function useQuestionRefusal({ catalog, locale, countryHint = null, backLabel, returnFocusRef, linesFor }: Readonly<{
   catalog: MessageCatalog;
   locale: string;
   countryHint?: string | null;
@@ -35,6 +35,11 @@ export function useQuestionRefusal({ catalog, locale, countryHint = null, backLa
    * question field, as for `useCrisisSupport` (keyboard audit 2026-11-12).
    */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /**
+   * A refusal's own lines, said first (what was found, then what to do), for a subject whose reason is not the Terms rule alone
+   * (personal details of a private person in a question that will be public); null or absent: the screen is as before.
+   */
+  linesFor?: (refusal: QuestionNotStarted) => readonly string[] | null;
 }>): Readonly<{ offer(failure: unknown, about?: React.ReactNode): boolean; dialog: React.ReactNode }> {
   const [screen, setScreen] = React.useState<RefusalScreen | null>(null);
   const [about, setAbout] = React.useState<React.ReactNode>(null);
@@ -52,6 +57,7 @@ export function useQuestionRefusal({ catalog, locale, countryHint = null, backLa
   const dialog = helpOpen ? <CrisisSupportDialog catalog={catalog} locale={locale} countryHint={countryHint} onBack={() => setHelpOpen(false)} returnFocusRef={returnFocusRef} />
     : screen !== null ? <QuestionRefusalDialog
       catalog={catalog} locale={locale} countryHint={countryHint} screen={screen} about={about} backLabel={backLabel}
+      lines={screen === "UNAVAILABLE" ? null : linesFor?.(screen) ?? null}
       onBack={() => setScreen(null)} onHelpNumbers={() => { setScreen(null); setHelpOpen(true); }} returnFocusRef={returnFocusRef}
     /> : null;
   return { offer, dialog };
@@ -65,7 +71,7 @@ function browserLanguages(): readonly string[] {
   return navigator.languages?.length ? navigator.languages : [navigator.language].filter(Boolean);
 }
 
-function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = null, backLabel, onBack, onHelpNumbers, returnFocusRef }: Readonly<{
+function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = null, backLabel, onBack, onHelpNumbers, returnFocusRef, lines = null }: Readonly<{
   catalog: MessageCatalog;
   locale: string;
   countryHint: string | null;
@@ -78,6 +84,8 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
   onHelpNumbers: () => void;
   /** Where focus goes on close when the opener can no longer hold it (see the hook above). */
   returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
+  /** The refusal's own lines, said first: what was found (a fact we tell), then what the person can do. Null: none. */
+  lines?: readonly string[] | null;
 }>): React.ReactElement {
   const dialogRef = React.useRef<HTMLElement | null>(null);
   const titleRef = React.useRef<HTMLElement | null>(null);
@@ -109,6 +117,8 @@ function QuestionRefusalDialog({ catalog, locale, countryHint, screen, about = n
       </div>
       <p className="t2" data-part="not-started">{t(catalog, "home.questionRefusal.notStarted")}</p>
       <ul className="facts">
+        {(lines ?? []).map((line, at, all) => fact(at === all.length - 1 && all.length > 1 ? "what-to-do" : "found",
+          at === all.length - 1 && all.length > 1 ? "user" : "eye", line, at === all.length - 1 && all.length > 1 ? "ask" : "tell"))}
         {unavailable ? fact("try-again", "clock", t(catalog, "home.questionRefusal.unavailable"))
           : fact("automatic", "gear", t(catalog, "home.questionRefusal.automatic"))}
         {refusal !== null ? fact("rule", "doc", t(catalog, "home.questionRefusal.rule")) : null}

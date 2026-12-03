@@ -54,6 +54,7 @@ import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
 } from "@/lib/v4/questionBox";
 import { assumedAnswersOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
+import { personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { reloadPage, useSiteVersion } from "@/lib/v4/siteVersion";
 import { handOffStart } from "@/lib/v4/startHandOff";
@@ -1580,7 +1581,9 @@ function V4AskForm({
 
   // Task 76 (ask-f7): the check's refusal from the lists stream opens the check's own screen once, with "Edit my question";
   // closing it (or the help numbers it may lead to) returns to step 1 with the words untouched.
-  const refusalAtNext = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, backLabel: t(catalog, "v4.ask.editMyQuestion") });
+  const refusalAtNext = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, backLabel: t(catalog, "v4.ask.editMyQuestion"),
+    // The check at Next refused personal details in a Free question (which goes public): the screen says so in its own lines.
+    linesFor: personalDetailsLinesFor(catalog) });
   const streamRefusal = step === "read" && start.phase === "REFUSED" ? start.refusal : null;
   const refusalShown = useRef<unknown>(null);
   const refusalFromStream = useRef(false);

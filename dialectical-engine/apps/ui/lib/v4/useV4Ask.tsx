@@ -23,6 +23,7 @@ import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
+import { isPersonalDetailsRefusal, personalDetailsDigLine, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
 
@@ -200,7 +201,9 @@ export function useV4Ask(input: Readonly<{
   const submitFlight = React.useRef(false);
   const consent = useSensitiveDataConsent({ catalog: homeCatalog, locale });
   const crisis = useCrisisSupport({ catalog: homeCatalog, locale, countryHint: crisisCountryHint });
-  const questionRefusal = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint });
+  // The question check's refusal of personal details in a question that will be public says so in its own lines (the V4 catalogue).
+  const linesFor = React.useMemo(() => personalDetailsLinesFor(catalog), [catalog]);
+  const questionRefusal = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, linesFor });
   // Question language (spec 2026-10-13): the page's language goes with the question (PF-L56: `locale` is a string).
   const pageLocale: LocaleCode = isLocale(locale) ? locale : "en";
   const languageChoice = useQuestionLanguageChoice({ catalog: newDebateCatalog, locale: pageLocale });
@@ -492,6 +495,9 @@ export function useV4Ask(input: Readonly<{
       // "could not be reached". A dig's text is AI-written around a question that already passed: a plain sentence instead (ASK-4, as above),
       // unless it carries the person's own views, which are their words (the owner, 1 Nov): those get the screens, help numbers included.
       const checkAnswer = questionRefusalOf(exc);
+      // A dig on a public debate whose words hold personal details of a private person: said where a dig's refusals are said, in the
+      // words of what a dig adds to a public page. Nothing started and nothing was used; the person's words stay where they wrote them.
+      if (dig && isPersonalDetailsRefusal(checkAnswer)) return refused(personalDetailsDigLine(now.catalog));
       if (checkAnswer !== null) {
         if (dig && crisisWordsOf(origin, question, parent, startOwnWords).length === 0) {
           return refused(t(now.catalog, checkAnswer === "UNAVAILABLE" ? "v4.ask.failed" : "v4.digError.cannotFollow"));
