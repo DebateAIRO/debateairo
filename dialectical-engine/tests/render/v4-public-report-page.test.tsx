@@ -177,6 +177,50 @@ describe("what the report says of its own limits, for every reader", () => {
   });
 });
 
+describe("a report served from the page's stored copy, which keeps neither its state nor its web flag", () => {
+  /**
+   * The page as the API serves it after the sweep stored this sealed report's copy (`publicReportCopyOf`), read back by `mergedPublicDebate`,
+   * over a debate whose counts show no web call.
+   */
+  async function served(sealed: Readonly<Record<string, unknown>>): Promise<PublicDebate> {
+    const { mergedPublicDebate, publicReportCopyOf } = await import("../../apps/api/src/public-tree.js");
+    const { reports: _reports, ...snapshot } = seeded();
+    const copy = publicReportCopyOf(sealed);
+    expect(Object.keys(copy!)).not.toContain("state");
+    expect(Object.keys(copy!)).not.toContain("web_checked");
+    return mergedPublicDebate({ ...snapshot, calls: { paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 3, retries: 0 }] }], totals: { ...TOTALS, searches: 0, pages: 0 } },
+      answer: { ...snapshot.answer, nodes: (snapshot.answer.nodes ?? []).map((node) => ({ ...node, sources: [] })) } } as PublicDebate, {
+      updates: [], reports: [{ report_version: 1, recorded_at: "2026-11-30T10:00:00.000Z", requested_at: "2026-11-30T09:50:00.000Z", writer: null, content: copy as never }],
+      open: (content) => content });
+  }
+  const sealedOf = (report: PublicReportVersion, sources: PublicReportVersion["sources"]) => ({ v: 1, answer: report.answer, story: report.story, sources,
+    paths: report.paths ?? [], shortened: false, state: "READY_WITH_RESERVATION", web_checked: sources.length > 0 });
+
+  it("a report that lists the pages it rests on reads as checked on the web; one that lists none says it was not", async () => {
+    const report = seeded().reports![0]!;
+    const checked = await served(sealedOf(report, report.sources));
+    expect(checked.reports![0]!.web_checked).toBe(true);
+    let node = await page(checked);
+    expect(node.querySelector("[data-report-web]")).toBeNull();
+    expect(flat(node.querySelector("#rp-checked"))).toContain(V4["v4.report.checkedWordsIntro"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    const unchecked = await served(sealedOf(report, []));
+    expect(unchecked.reports![0]!.web_checked).toBe(false);
+    node = await page(unchecked);
+    expect(node.querySelector("[data-report-web]")).not.toBeNull();
+    expect(flat(node.querySelector("#rp-checked"))).toContain(V4["v4.report.checkedWordsIntroFree"]);
+  });
+
+  it("the reservation the runner sealed is not in the copy, so the page says nothing of it", async () => {
+    const report = seeded().reports![0]!;
+    const debate = await served(sealedOf(report, report.sources));
+    expect(debate.reports![0]).not.toHaveProperty("state");
+    const node = await page(debate);
+    expect(flat(node.querySelector("[data-report-answer-text]"))).not.toContain(V4["v4.story.reservation"]);
+  });
+});
+
 describe("earlier reports: on this page only, by date, each opening here", () => {
   it("lists every report newest first, the one shown marked; the newest has the plain address", async () => {
     const node = await page(twoReports());

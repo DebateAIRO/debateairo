@@ -253,12 +253,14 @@ export const PublicReportVersionSchema = z.object({
   shortened: z.boolean(),
   /**
    * Whether the last check left a reservation, as the report was written (READY_WITH_RESERVATION: the page and the PDF say so). Optional and
-   * last: a copy written before it carries none, and its reader says nothing of a reservation.
+   * last: the page's stored copy of a report never carries it, since the release before parses that copy strictly, so a report served from
+   * it carries none and its reader says nothing of a reservation.
    */
   state: z.enum(["READY", "READY_WITH_RESERVATION"]).optional(),
   /**
    * Whether the debate the report was written over rests on any page looked up on the web (false: "Not checked on the web."). Optional and
-   * last: a copy written before it carries none, and its reader works it out from the page's own counts.
+   * last: the page's stored copy never carries it, and the API works it out from the report's sources when it reads the copy; a reader
+   * given a report without it works it out from the page's own counts.
    */
   web_checked: z.boolean().optional()
 }).strict();

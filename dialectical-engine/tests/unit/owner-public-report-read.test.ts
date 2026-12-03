@@ -355,14 +355,12 @@ describe("withPublicReports", () => {
     expect(InvestigationReportsSchema.safeParse(read).success).toBe(true);
   });
 
-  it("the page's copy keeps the report's state and web flag when the runner sealed them, and neither when it did not", () => {
+  it("the page's copy keeps neither the report's state nor its web flag, whatever the runner sealed: the release before parses it strictly", () => {
     const sealed = { v: 1, answer: { segments: ["A made-up answer."] }, story: STORY, sources: [], paths: [], shortened: false };
-    expect(publicReportCopyOf({ ...sealed, state: "READY_WITH_RESERVATION", web_checked: false })).toMatchObject({ state: "READY_WITH_RESERVATION", web_checked: false });
-    const older = publicReportCopyOf(sealed)!;
-    expect("state" in older || "web_checked" in older).toBe(false);
-    // A value that is neither is left out, never guessed; a copy without a readable answer is no copy.
-    const odd = publicReportCopyOf({ ...sealed, state: "FAILED", web_checked: "no" })!;
-    expect("state" in odd || "web_checked" in odd).toBe(false);
+    for (const extra of [{ state: "READY_WITH_RESERVATION", web_checked: false }, { state: "READY", web_checked: true }, {}, { state: "FAILED", web_checked: "no" }]) {
+      expect(Object.keys(publicReportCopyOf({ ...sealed, ...extra })!).sort()).toEqual(["answer", "paths", "shortened", "sources", "story"]);
+    }
+    // A copy without a readable answer is no copy.
     expect(publicReportCopyOf({ ...sealed, answer: null })).toBeNull();
     // The copy reads back through the public read's own schema, with its writer and date.
     expect(PublicReportVersionSchema.safeParse({ ...publicReportCopyOf({ ...sealed, state: "READY", web_checked: true }), report_version: 1, written_at: at(1),
