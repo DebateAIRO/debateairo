@@ -206,7 +206,7 @@ const ACCOUNT_LINKS=Object.freeze({
  */
 function selectAccountMail(message,text,end,headers,lines,options){
  const template=headers.get('x-account-template'),boundary=/^multipart\/alternative; boundary="([A-Za-z0-9-]{1,70})"$/.exec(headers.get('content-type')??'')?.[1];
- if(lines[0]!==`From: dezbatere.ro <${options.from}>`||!lines[1]?.startsWith('To: ')||!/^[a-z0-9-]{1,64}$/.test(template)||!boundary)refuse();
+ if(lines[0]!==`From: Dialectical Engine <${options.from}>`||!lines[1]?.startsWith('To: ')||!/^[a-z0-9-]{1,64}$/.test(template)||!boundary)refuse();
  // Only the plain part is read here, for the one link; the re-render below covers every byte of both parts.
  const head=`--${boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`,body=text.slice(end+4),stop=body.indexOf(`\r\n--${boundary}\r\n`);
  if(!body.startsWith(head)||stop<head.length)refuse();
