@@ -2,11 +2,13 @@
 // version's hosted inputs chosen from the two (release guide SB3; release-artifacts.mjs `site-inputs`).
 //
 // Plain words: the owner keeps the site's numbers (plan prices and limits, the two ceilings, the room-read budget, the
-// abuse limits) in one root-only file on the server. An upload publishes a new settings version, and its numbers are
-// the live version's unless the owner names an input to take from the file. Nothing is taken from the file by
-// accident, and nothing in the file is ignored without a word: the inputs the owner names must be exactly the inputs
-// that differ. Example: the file has a new price for one plan and the owner names `billingPlans`: the new version gets
-// the file's plans and the live version's everything else. The same file with nothing named refuses.
+// abuse limits, and the team funding limits when team funding is on) in one root-only file on the server. An upload
+// publishes a new settings version, and its numbers are the live version's unless the owner names an input to take from
+// the file. Nothing is taken from the file by accident, and nothing in the file is ignored without a word: the inputs
+// the owner names must be exactly the inputs that differ. Example: the file has a new price for one plan and the owner
+// names `billingPlans`: the new version gets the file's plans and the live version's everything else. The same file with
+// nothing named refuses. `teamFunding` may be missing on either side: named while only the file has it, team funding
+// goes on; named while only the live version has it, it goes off.
 //
 // A second list is for the people who already have a plan. A plan's prices reach only what is bought or changed from
 // then on (a subscriber's renewals charge the price recorded for that subscriber). A plan's limits reach the people
@@ -20,8 +22,10 @@
 // file. Every line says only which input, plan and member differs, and whether a number went up or down.
 
 /** The inputs an upload may take from the file. `billing` (on or off) is never one of them. */
-export const SITE_INPUT_NAMES = Object.freeze(['perRunCeilingMicros', 'dailyCeilingMicros', 'askRoomReads', 'billingPlans', 'abuseLimits']);
+export const SITE_INPUT_NAMES = Object.freeze(['perRunCeilingMicros', 'dailyCeilingMicros', 'askRoomReads', 'billingPlans', 'abuseLimits', 'teamFunding']);
 const HOSTED_KEYS = Object.freeze(['billing', ...SITE_INPUT_NAMES]);
+/** The one input either side may leave out: without `teamFunding`, team funding is off (publish-register-v3.ts). */
+const OPTIONAL_KEYS = Object.freeze(['teamFunding']);
 /** The plan every other plan's size is shown against, and the one plan that is not paid (packages/billing-core/src/windows.ts allowanceVsPlus; packages/register/src/billing-plans.ts closingReservesOf). */
 const PLUS = 'PLUS', FREE = 'FREE';
 /** The plan members the lines below account for one by one; any other member that differs is reported as "other members". */
@@ -83,7 +87,9 @@ function membersMoved(before, after) {
 function assertShape(value, flag) {
   const plans = plain(value) ? value.billingPlans : null;
   const ids = plain(plans) && Array.isArray(plans.plans) ? plans.plans.map(plan => (plain(plan) ? plan.plan_id : null)) : null;
-  if (!plain(value) || Object.keys(value).sort().join(',') !== [...HOSTED_KEYS].sort().join(',') || !['on', 'off'].includes(value.billing)
+  const keys = plain(value) ? HOSTED_KEYS.filter(key => !OPTIONAL_KEYS.includes(key) || Object.hasOwn(value, key)) : [];
+  if (!plain(value) || Object.keys(value).sort().join(',') !== [...keys].sort().join(',') || !['on', 'off'].includes(value.billing)
+    || (Object.hasOwn(value, 'teamFunding') && !plain(value.teamFunding))
     || !plain(value.askRoomReads) || !plain(value.abuseLimits) || ids === null || ids.length < 1 || ids.length > 16
     || ids.some(id => typeof id !== 'string' || !/^[A-Z]{1,16}$/.test(id)) || new Set(ids).size !== ids.length) refuse('SITE_INPUTS_REFUSED', [flag]);
 }
@@ -154,6 +160,13 @@ export function compareSiteInputs(active, site) {
     const parts = membersMoved(active[name], site[name]);
     if (parts.length > 0) differing.push(name);
     lines.push(parts.length === 0 ? `SAME ${name}` : `DIFFERENT ${name}: ${parts.join(', ')}`);
+  }
+  // Team funding has a line only when either side has it: switched on, switched off, or each limit that moved.
+  const fundedBefore = Object.hasOwn(active, 'teamFunding'), fundedAfter = Object.hasOwn(site, 'teamFunding');
+  if (fundedBefore || fundedAfter) {
+    const parts = !fundedBefore ? ['switched on'] : !fundedAfter ? ['switched off'] : membersMoved(active.teamFunding, site.teamFunding);
+    if (parts.length > 0) differing.push('teamFunding');
+    lines.push(parts.length === 0 ? 'SAME teamFunding' : `DIFFERENT teamFunding: ${parts.join(', ')}`);
   }
   const before = active.billingPlans, after = site.billingPlans;
   if (!same(before.plans.map(plan => plan.plan_id), after.plans.map(plan => plan.plan_id))) refuse('SITE_PLAN_LIST_DIFFERS');
@@ -226,7 +239,9 @@ export function composeSiteInputs(active, site, { change, limits } = {}) {
   const quiet = missingFrom(report.limitPlans, plans), loud = missingFrom(plans, report.limitPlans);
   if (quiet.length > 0) refuse('SITE_LIMITS_NOT_NAMED', quiet);
   if (loud.length > 0) refuse('SITE_LIMITS_NAMED_BUT_SAME', loud);
-  const hostedBilling = Object.fromEntries(HOSTED_KEYS.map(key => [key, named.includes(key) ? site[key] : active[key]]));
+  // An optional input the chosen side does not have stays out (teamFunding named while the file has none: funding off).
+  const hostedBilling = Object.fromEntries(HOSTED_KEYS.map(key => [key, named.includes(key) ? site : active])
+    .filter(([key, side]) => !OPTIONAL_KEYS.includes(key) || Object.hasOwn(side, key)).map(([key, side]) => [key, side[key]]));
   const smallWindow = (hosted, plan) => { const window = capOf(plan, 'day_bp') ?? plan.monthly_credit_micros; return whole(window) && window < hosted.perRunCeilingMicros; };
   const notes = hostedBilling.billingPlans.plans.filter((plan, index) => smallWindow(hostedBilling, plan) && !smallWindow(active, active.billingPlans.plans[index]))
     .map(plan => `NOTE ${plan.plan_id}: its smallest window is now below the per-debate ceiling [one debate may use more than a day of it]`);

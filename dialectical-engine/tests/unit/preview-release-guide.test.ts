@@ -73,7 +73,7 @@ const code = (line: string) => !line.trimStart().startsWith('#');
 /** The steps, in the order the guide runs them. */
 const STEPS = Object.freeze([
   'TA0', 'TA1', 'TA8', 'TA_UNITS', 'TA_CADDY', 'TA_ENV', 'TA_OP', 'TB0', 'TB1', 'TB2', 'TB3', 'TB4', 'TB5', 'TB6', 'TB7', 'TB8', 'TB9', 'RBA_T', 'RBB_T',
-  'SB1', 'SB1B', 'SB3', 'SB3B', 'SB3C', 'SB4', 'SB5', 'SB5B', 'SB5C', 'SB5D', 'SB7', 'SB8', 'SB9', 'SB10', 'SB11', 'SB12', 'SB13', 'SB13B', 'LOGOCHECK', 'SB14', 'SB14B', 'SB15', 'CLEARLOOK', 'CLEAR1',
+  'SB1', 'SB1B', 'SB3', 'SB3B', 'SB3C', 'SB4', 'SB5', 'SB5B', 'SB5C', 'SB5D', 'SB5E', 'SB7', 'SB8', 'SB9', 'SB10', 'SB11', 'SB12', 'SB13', 'SB13B', 'LOGOCHECK', 'SB14', 'SB14B', 'SB15', 'CLEARLOOK', 'CLEAR1',
   'WB1', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
   'AFTERDR6', 'LATELINES', 'DR6AGAIN', 'RBD_A', 'RBD_B', 'AGAINSAME', 'MT1', 'MT2', 'PM1', 'PM2'
 ]);
@@ -1373,7 +1373,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
   it('SV1 keeps the active version\'s hosted inputs and choices; SV2 keeps the publish plan; the line-up draft never blocks a re-run', () => {
     const sv1 = steps.find(block => stepOf(block) === 'SV1')!.lines;
     expect(sv1).toContain('HB=$(jq -c .hostedBilling "$FROM")                         # the active version\'s hosted inputs; only perRunCeilingMicros may change');
-    expect(sv1.join('\n')).toContain('.hostedBilling | {billing,dailyCeilingMicros,askRoomReads}');
+    expect(sv1.join('\n')).toContain('.hostedBilling | {billing,dailyCeilingMicros,askRoomReads,teamFunding}');
     expect(sv1.find(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '))).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"}');
     // Final fix wave S7: each install line of SV2 carries its own SV2_NOT_DONE marker.
     const sv2 = steps.find(block => stepOf(block) === 'SV2')!.lines;
@@ -1529,7 +1529,7 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
   });
 
   it('the two lists are empty unless the owner fills them in, and both reach the tool', () => {
-    expect(sb3.find(line => line.startsWith('NEWNUM='))).toMatch(/^NEWNUM=''\s+# the numbers this upload takes from hosted-billing-v1\.json, on purpose: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits, one space between; empty = the live numbers stay$/);
+    expect(sb3.find(line => line.startsWith('NEWNUM='))).toMatch(/^NEWNUM=''\s+# the numbers this upload takes from hosted-billing-v1\.json, on purpose: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits teamFunding, one space between; empty = the live numbers stay$/);
     expect(sb3.find(line => line.startsWith('LIMITS='))).toMatch(/^LIMITS=''\s+# only with billingPlans in NEWNUM: /);
     const tool = sb3.indexOf('TOOL=$CAPI/dialectical-engine/deploy/preview-release/v1/release-artifacts.mjs');
     const detect = sb3.indexOf('if grep -qF "\'site-inputs\':" "$TOOL"; then');
@@ -1783,7 +1783,7 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
     const free = sb3c.findIndex(line => line.startsWith('[ ! -e "$B" ] && [ ! -e "$N" ] || { echo "SB3C_NOT_DONE: '));
     const copyLine = sb3c.findIndex(line => line.startsWith('cp -p "$F" "$B" && cmp -s "$F" "$B" || { echo "SB3C_NOT_DONE: '));
     const write = sb3c.findIndex(line => line.startsWith('jq -s --arg keep "$KEEP" '));
-    const keys = sb3c.findIndex(line => line.startsWith('[ "$(jq -r \'keys | join(",")\' "$N")" = '));
+    const keys = sb3c.findIndex(line => line.startsWith('[ "$(jq -r \'keys - ["teamFunding"] | join(",")\' "$N")" = '));
     const place = sb3c.findIndex(line => line.startsWith('install -o root -g root -m 0600 "$N" "$F.new" && mv "$F.new" "$F" && cmp -s "$N" "$F" || { echo "SB3C_NOT_DONE: '));
     const loop = sb3c.indexOf('for K in perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits; do');
     expect(names).toBeGreaterThan(-1);
@@ -1895,6 +1895,79 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
       const { abuseLimits: _dropped, ...five } = numbers();
       expect(reads(JSON.stringify(five))).toBe('');
       expect(reads(JSON.stringify({ ...numbers(), extra: 11 }))).toBe('');
+      // Team funding's limits are the one optional input, as an object.
+      expect(reads(JSON.stringify({ ...numbers(), teamFunding: FUNDING }))).toBe('COPY_READS');
+      expect(reads(JSON.stringify({ ...numbers(), teamFunding: 7 }))).toBe('');
+      expect(reads(JSON.stringify({ ...numbers(), teamFunding: null }))).toBe('');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  /** Made-up team funding limits: a quota of at most 7 dollars, 2 a day, 5 a week, for at most 7 days. */
+  const FUNDING = { maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000, maximumLifetimeMs: 604_800_000 };
+  it('team funding: NEWNUM may name teamFunding, which stands for the three rows the proposal changes as the owner\'s team funding input', () => {
+    if (!jq) return;
+    const dir = mkdtempSync(join(tmpdir(), 'guide-sb3-funding-'));
+    try {
+      const entry = (rowKey: string, reason: string) => ({ rowKey, change: 'changed', reason, oldValueJsonText: '{"a":1}', newValueJsonText: '{"a":2}' });
+      const verdict = (named: string[], delta: unknown[]) => {
+        writeFileSync(join(dir, 'register-proposal.json'), JSON.stringify({ delta }));
+        return bash(['set -euo pipefail', `ART='${dir}'; NAMED='${JSON.stringify(named)}'`, sb3[check]!, 'echo NUMBERS_OK']);
+      };
+      const on = ['productRolePolicy', 'staffAccessPolicy', 'internalAllowancePolicy'].map(key => entry(key, 'owner-team-funding-input'));
+      // On or off: the three rows; other limits: the allowance row alone. Named, each passes; not named, each stops.
+      for (const delta of [on, [on[2]!]]) {
+        expect(verdict(['teamFunding'], delta)).toBe('NUMBERS_OK');
+        expect(verdict([], delta)).toMatch(/^SB3_NOT_DONE: /);
+        expect(verdict(['abuseLimits'], delta)).toMatch(/^SB3_NOT_DONE: /);
+      }
+      // Named and nothing changed for that reason: the change did not take.
+      expect(verdict(['teamFunding'], [])).toMatch(/^SB3_NOT_DONE: /);
+      // The release's own code moving one of the three (another reason) is no number change.
+      expect(verdict([], [entry('productRolePolicy', 'reviewed-current-source-facet')])).toBe('NUMBERS_OK');
+      // The site's number lines and team funding together.
+      expect(verdict(['abuseLimits', 'teamFunding'], [...on, { rowKey: 'abuseLimits', change: 'changed', reason: 'owner-hosted-billing-input',
+        oldValueJsonText: JSON.stringify(numbers().abuseLimits), newValueJsonText: JSON.stringify({ kind: 'ABUSE_LIMITS', clarify_per_hour: 22 }) }])).toBe('NUMBERS_OK');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+    // The delta line the owner reads with NEWNUM not empty names the allowance row's members, never its limits.
+    const block = blocksOf(section).find(candidate => candidate.lines.some(line => line.includes('members that differ (values not printed)')))!;
+    expect(block.lines[0]).toContain('["abuseLimits","admissionPolicy","billingPlans","costEnvelopePolicy","internalAllowancePolicy"] as $own');
+  });
+
+  it('team funding: SB3c writes the live limits into the file, or takes them out when the live version has none, and says SAME', () => {
+    const names = sb3c.findIndex(line => line.startsWith('printf \'%s\\n\' "$KEEP" | grep -qxE '));
+    const write = sb3c.findIndex(line => line.startsWith('jq -s --arg keep "$KEEP" '));
+    const keys = sb3c.findIndex(line => line.startsWith('[ "$(jq -r \'keys - ["teamFunding"] | join(",")\' "$N")" = '));
+    const source = sb3c.findIndex(line => line.startsWith('[ "$(jq -r \'.operation + " " + (.hostedBilling | keys - ["teamFunding"] | join(","))\' "$SRC")" = '));
+    const loop = sb3c.indexOf('for K in perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits; do');
+    const funding = sb3c.findIndex(line => line.startsWith('if [ "$(jq -r \'.hostedBilling | has("teamFunding")\' "$SRC")/$(jq -r \'has("teamFunding")\' "$F")" != false/false ]; then '));
+    expect(funding).toBe(loop + 3);
+    if (!jq) return;
+    const dir = mkdtempSync(join(tmpdir(), 'guide-sb3c-funding-'));
+    try {
+      const run = (keep: string, file: unknown, live: unknown) => {
+        writeFileSync(join(dir, 'file.json'), JSON.stringify(file));
+        writeFileSync(join(dir, 'plan.json'), JSON.stringify({ operation: 'verify', hostedBilling: live }));
+        const out = bash(['set -euo pipefail', `F='${dir}/file.json'; N='${dir}/new.json'; SRC='${dir}/plan.json'; KEEP='${keep}'`, sb3c[names]!, sb3c[source]!, sb3c[write]!, sb3c[keys]!,
+          'mv "$N" "$F"', ...sb3c.slice(loop, loop + 4), 'echo WRITTEN']);
+        return { out: out.split('\n'), now: JSON.parse(readFileSync(join(dir, 'file.json'), 'utf8')) };
+      };
+      const funded = numbers({ teamFunding: FUNDING });
+      // The live version has team funding, the file not: KEEP writes it in.
+      const into = run('teamFunding', numbers(), funded);
+      expect(into.now).toEqual(funded);
+      expect(into.out.slice(-2)).toEqual(['SAME teamFunding', 'WRITTEN']);
+      // The file has team funding, the live version not: KEEP takes it out, and no line is printed for it.
+      const out = run('teamFunding', funded, numbers());
+      expect(out.now).toEqual(numbers());
+      expect(out.out.filter(line => line.includes('teamFunding'))).toEqual([]);
+      // Other limits in the file, not kept: the line says DIFFERENT, and the file keeps its own.
+      const other = numbers({ teamFunding: { ...FUNDING, maximumDayMicros: 1_000_000 } });
+      const kept = run('abuseLimits', other, funded);
+      expect(kept.now).toEqual(other);
+      expect(kept.out).toContain('DIFFERENT teamFunding');
+      // Neither side has it: no line; and every line prints names only.
+      expect(run('abuseLimits', numbers(), numbers()).out.filter(line => line.includes('teamFunding'))).toEqual([]);
+      for (const line of [...into.out, ...out.out, ...kept.out]) expect(line).not.toMatch(/\d{3,}/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
@@ -3387,5 +3460,106 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     expect(main).toContain('SB1b reads the name from the old release\'s own ui file and gives it to `build-env` as `--origin` by itself.');
     expect(guide.replace(/\s+/g, ' ')).toContain('**On an open site** (no site password: MAIN-SITE.md 6b or 8.1b, after PWOFF2) the watcher needs no password and no netrc file');
     expect(guide.replace(/\s+/g, ' ')).toContain('From the release that makes Luna a reader of web pages, it also receives');
+  });
+});
+
+// SB5e: team funding's eight lines in the new release's own api file, from the plan SB3 made for that release, so the API
+// reads the role and staff rows in the variant the version it starts on holds. Run by bash on throwaway files, with the
+// release tool, the release-env check, stat, chown and chmod stood in for. Limits are made up.
+describe('SB5e: team funding\'s lines in the new release\'s api file follow SB3\'s plan', async () => {
+  const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+  const sb5e = scriptOf('SB5E').lines;
+  const FUNDING = { maximumGrantMicros: 7_000_000, maximumDayMicros: 2_000_000, maximumWeekMicros: 5_000_000, maximumLifetimeMs: 604_800_000 };
+  const OTHER = { ...FUNDING, maximumDayMicros: 1_000_000 };
+  const BASE = ['PUBLIC_APP_URL=https://dezbatere.ro', 'DEBATEAI_DEPLOYMENT_MODE=hosted', 'REGISTER_VERSION=19', 'STAFF_ACCESS_POLICY_VERSION=2'];
+  const bash = (script: string[]) => { const out = spawnSync('bash', ['-c', script.join('\n')], { encoding: 'utf8' }); return `${out.stdout}`.trim().split('\n'); };
+
+  it('comes after SB5d and before SB6, in the order table too, and on the drained path right after DR1', () => {
+    expect(sideBySide.indexOf('\n### SB5e. ')).toBeGreaterThan(sideBySide.indexOf('\n### SB5d. '));
+    expect(sideBySide.indexOf('\n### SB5e. ')).toBeLessThan(sideBySide.indexOf('\n### SB6. '));
+    const table = sideBySide.split('\n');
+    expect(table.findIndex(line => line.startsWith('| SB5e |'))).toBe(table.findIndex(line => line.startsWith('| SB5d |')) + 1);
+    expect(drained.replace(/\s+/g, ' ')).toContain('To turn team funding on or off, or change its limits, on this path, run SB5e right after DR1.');
+    // Its guards all come before the copy of the file, and the release-env check after the file is in place.
+    const at = (needle: string) => { const found = sb5e.findIndex(line => line.includes(needle) && line.includes('SB5E_NOT_DONE')); expect(found, needle).toBeGreaterThan(-1); return found; };
+    const copy = sb5e.findIndex(line => line.startsWith('cp -p "$A" "$K"'));
+    for (const guard of [at('[ ! -e "$ART/api-launch.json" ]'), at('sha256sum -c --quiet "$S/plan-proposal.sha256"'), at("grep -qx 'STAFF_ACCESS_POLICY_VERSION=2' \"$A\""),
+      at('W=$(rel team-funding-env --site "$HB")')]) expect(guard).toBeLessThan(copy);
+    expect(copy).toBeLessThan(sb5e.findIndex(line => line.startsWith('mv "$A.new" "$A"')));
+    expect(sb5e.findIndex(line => line.startsWith('lc release-env.mjs same --labels "$OLABEL,$LABEL" --slots "$OSLOT,$SLOT" ||'))).toBeGreaterThan(sb5e.indexOf('mv "$A.new" "$A"'));
+    // Only the new release's own api file: never the live one an older release reads, never the numbers file.
+    for (const line of sb5e.filter(code)) { expect(line, line).not.toMatch(/\$E\/api\.env\b/); expect(line, line).not.toContain('hosted-billing-v1.json'); }
+    // The text says why: the API's start-up reads, the codes, and that the old release is not touched.
+    const text = sectionOf(guide, sideBySide.split('\n').find(line => line.startsWith('### SB5e. '))!).replace(/\s+/g, ' ');
+    for (const words of ['`PRODUCT_ROLE_POLICY_INVALID`', '`STAFF_ACCESS_POLICY_VARIANT_MISMATCH`', '"stage":"product-role-policy"',
+      'The old release keeps its own file and its own version and is not touched, so the way back to it (WB2) still starts.']) expect(text, words).toContain(words);
+  });
+
+  /** One run of SB5e on a throwaway server: the api file's lines, the plan's hosted inputs, and what the stood-in tools answer. */
+  function run(state: Readonly<{ lines?: readonly string[]; plan?: Record<string, unknown> | null; planChanged?: boolean; launched?: boolean }>) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'guide-sb5e-')));
+    try {
+      for (const folder of ['art', 's', 'e']) mkdirSync(join(dir, folder));
+      const api = join(dir, 'e', 'api-new-v1.env');
+      writeFileSync(api, `${(state.lines ?? BASE).join('\n')}\n`);
+      if (state.plan !== null) writeFileSync(join(dir, 'art', 'native-plan-plan.json'), JSON.stringify({ operation: 'plan', hostedBilling: { billing: 'on', ...(state.plan ?? {}) } }));
+      if (state.launched) writeFileSync(join(dir, 'art', 'api-launch.json'), '{}');
+      const teamFunding = (state.plan ?? {}).teamFunding;
+      writeFileSync(join(dir, 'tf.json'), JSON.stringify({ event: 'PREVIEW_TEAM_FUNDING_ENV', lines: teamFunding === undefined ? [] : operator.teamFundingEnvironmentLines(teamFunding) }));
+      const out = bash(['set -euo pipefail', `D='${dir}'; E='${dir}/e'; ART='${dir}/art'; S='${dir}/s'; LABEL=new-v1; OLABEL=old-v1; SLOT=B; OSLOT=A`,
+        `sha256sum() { [ "$1 $2 $3" = "-c --quiet $S/plan-proposal.sha256" ] && ${state.planChanged ? 'false' : 'true'}; }`,
+        'rel() { [ "$1 $2" = "team-funding-env --site" ] && jq -e --argjson p "$(jq -c .hostedBilling "$ART/native-plan-plan.json")" \'$p == $p\' <<<"$3" > /dev/null && cat "$D/tf.json"; }',
+        'lc() { echo "lc $*" >> "$D/lc"; }', 'chown() { :; }', 'chmod() { :; }',
+        "stat() { case \"$2\" in '%a %U') echo '640 root';; '%a %U:%G') echo '640 root:root';; esac; }",
+        ...sb5e.slice(2)]);
+      const backups = readdirSync(join(dir, 's')).filter(name => name.startsWith('api-new-v1.env.before-funding-'));
+      return { out, file: readFileSync(api, 'utf8').trimEnd().split('\n'), backups: backups.map(name => readFileSync(join(dir, 's', name), 'utf8').trimEnd().split('\n')),
+        same: existsSync(join(dir, 'lc')) ? readFileSync(join(dir, 'lc'), 'utf8').trim() : '' };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  const lines = (funding: typeof FUNDING) => operator.teamFundingEnvironmentLines(funding) as string[];
+  const amount = /=\d{4,}/;
+
+  it('on: the eight lines appended once, the file before kept, every other line and the release-env check as before; names only printed', () => {
+    const on = run({ plan: { teamFunding: FUNDING } });
+    expect(on.out.at(-1)).toBe('SB5E_DONE');
+    expect(on.file).toEqual([...BASE, ...lines(FUNDING)]);
+    expect(on.backups).toEqual([BASE]);
+    expect(on.same).toBe('lc release-env.mjs same --labels old-v1,new-v1 --slots A,B');
+    expect(on.out.at(-2)).toMatch(/^api-new-v1\.env: 8 team funding line\(s\): INTERNAL_ALLOWANCE_POLICY_VERSION INTERNAL_ALLOWANCE_CURRENCY /);
+    for (const line of on.out) expect(line).not.toMatch(amount);
+  });
+
+  it('already right: nothing is copied or rewritten; other limits: the old lines replaced; off: every line taken out', () => {
+    const right = run({ lines: [...BASE, ...lines(FUNDING).reverse()], plan: { teamFunding: FUNDING } });
+    expect(right.out).toEqual(['api-new-v1.env: team funding\'s lines are as the plan says already (8 lines); nothing changed', 'SB5E_DONE']);
+    expect(right.backups).toEqual([]);
+    const other = run({ lines: [...BASE.slice(0, 2), ...lines(OTHER), ...BASE.slice(2)], plan: { teamFunding: FUNDING } });
+    expect(other.out.at(-1)).toBe('SB5E_DONE');
+    expect(other.file).toEqual([...BASE, ...lines(FUNDING)]);
+    const off = run({ lines: [...BASE, ...lines(FUNDING)] });
+    expect(off.out.at(-1)).toBe('SB5E_DONE');
+    expect(off.file).toEqual(BASE);
+    expect(off.out.at(-2)).toMatch(/^api-new-v1\.env: 0 team funding line\(s\): \(the file before is /);
+    // Off, with no line in the file: right already, the staff screens not even read.
+    expect(run({ lines: BASE.filter(line => !line.startsWith('STAFF_')) }).out.at(-1)).toBe('SB5E_DONE');
+    // A doubled line is no right file: it is written once.
+    expect(run({ lines: [...BASE, ...lines(FUNDING), lines(FUNDING)[2]!], plan: { teamFunding: FUNDING } }).file).toEqual([...BASE, ...lines(FUNDING)]);
+  });
+
+  it('refuses, changing nothing: team funding without the staff screens, a plan changed since SB3, launch plans made already', () => {
+    const cases: [Parameters<typeof run>[0], RegExp][] = [
+      [{ lines: BASE.filter(line => !line.startsWith('STAFF_')), plan: { teamFunding: FUNDING } }, /^SB5E_NOT_DONE: .* does not hold STAFF_ACCESS_POLICY_VERSION=2 exactly once: team funding needs the staff screens on/],
+      [{ lines: [...BASE, 'STAFF_ACCESS_POLICY_VERSION=1'], plan: { teamFunding: FUNDING } }, /^SB5E_NOT_DONE: .* exactly once/],
+      [{ plan: { teamFunding: FUNDING }, planChanged: true }, /^SB5E_NOT_DONE: SB3's plan is missing, or it or its proposal changed since SB3/],
+      [{ plan: null }, /^SB5E_NOT_DONE: SB3's plan is missing/],
+      [{ plan: { teamFunding: FUNDING }, launched: true }, /^SB5E_NOT_DONE: .*api-launch\.json exists/]
+    ];
+    for (const [state, refusal] of cases) {
+      const result = run(state);
+      expect(result.out.at(-1), JSON.stringify(state)).toMatch(refusal);
+      expect(result.backups, JSON.stringify(state)).toEqual([]);
+      expect(result.same, JSON.stringify(state)).toBe('');
+    }
   });
 });

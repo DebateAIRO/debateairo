@@ -694,7 +694,8 @@ What the repository adds for it (each in `deploy/preview-auth-dev/v1/README.md`)
 - Every debate, the owner's included, counts against the owner's two site ceilings below, and, once
   billing is on, against the person's plan: an account without a paid plan runs on Free's month. Team
   debates are paid with sandbox plans bought with NETOPIA's test cards; team funding (the internal
-  allowance) is not built.
+  allowance) stays off at this step. It is off unless the owner's numbers file carries `teamFunding`, and
+  MAIN-SITE.md 5.7b switches it on, later, at an upload.
 - The country gate is on (register 12 already carries `countryPolicy`): sign-up and payment follow the
   visitor's address, and Tor and unknown addresses are refused.
 - Every existing account sees the Terms and Privacy accept screen once, the next time it opens a
@@ -825,7 +826,8 @@ systemctl show -p IPAddressAllow -p IPAddressDeny -p RestrictAddressFamilies -p 
 postconf -h message_size_limit   # 0 (no limit) or at least 12582912
 ```
 
-The first must be 0: team funding is not built on the preview. (Since side-by-side §9 an API whose
+The first must be 0: team funding stays off through this switch to hosted mode (it goes on only later, at an
+upload, MAIN-SITE.md 5.7b, and never before the staff screens are on). (Since side-by-side §9 an API whose
 staff settings differ from the database's funding selection still starts, with one
 `api.funding.selection_differs` line in its journal.) The last line must show the API's Internet denial with loopback allowed (`IPAddressDeny`
 `0.0.0.0/0 ::/0`, `IPAddressAllow` loopback), `AF_INET` among the families, and no
@@ -2723,8 +2725,8 @@ Fill in the owner's choices at the top; an empty choice keeps the base's row as 
 the base by the kit, so the script reads them from the active version's plans (SV0's `FROM` and `CP`): the hosted inputs
 (`HB`, billing on), the checker or the answer seats (`DS` for the live DeepSeek checker, or `SEATS`), and role rotation
 off (`ROT`). Left as read, a plan never switches the checker back to GLM, billing off, or rotation on by accident. `HB`
-may change `perRunCeilingMicros` only; its `dailyCeilingMicros` and `askRoomReads` are site rules (the script and the
-check refuse a change). A per-debate ceiling changed here leaves the owner's file
+may change `perRunCeilingMicros` only; its `dailyCeilingMicros`, `askRoomReads` and `teamFunding` are site rules (the
+script and the check refuse a change: team funding goes on, changes or goes off only at an upload, MAIN-SITE.md 5.7b). A per-debate ceiling changed here leaves the owner's file
 (`/etc/debateai-v3-preview/hosted-billing-v1.json`) behind the live value: the next upload's SB3 says so, and its SB3c
 writes the live value into the file. The JSON options have the shape the kit's section above gives (`--call-concurrency`,
 `--length-guidance`, `--debate-shape`, `--answer-seats`); `--question-language` is added the same way. `SEATS` replaces
@@ -2746,7 +2748,7 @@ LG=''                                                      # length-guidance JSO
 SHAPE=''                                                   # debate-shape JSON on one line (as LG), or off, or empty
 PANEL=''                                                   # per-path or per-argument (grouped panel scoring; the way back), or empty
 cmp -s "$S/native-plan.before.json" "$NP" || { echo "SV1_NOT_DONE: the live verify plan moved since SV0"; exit 1; }
-[ "$(jq -cS '{billing,dailyCeilingMicros,askRoomReads}' <<<"$HB")" = "$(jq -cS '.hostedBilling | {billing,dailyCeilingMicros,askRoomReads}' "$FROM")" ] || { echo "SV1_NOT_DONE: HB changes a site rule (billing, the day's ceiling or the room-read budget): only perRunCeilingMicros may change"; exit 1; }
+[ "$(jq -cS '{billing,dailyCeilingMicros,askRoomReads,teamFunding}' <<<"$HB")" = "$(jq -cS '.hostedBilling | {billing,dailyCeilingMicros,askRoomReads,teamFunding}' "$FROM")" ] || { echo "SV1_NOT_DONE: HB changes a site rule (billing, the day's ceiling, the room-read budget or team funding): only perRunCeilingMicros may change"; exit 1; }
 [ ! -e "$SART/native-plan-plan.json" ] && [ ! -e "$SART/register-proposal.json" ] || { echo "SV1_NOT_DONE: an earlier plan or proposal exists in $SART (look first)"; exit 1; }
 rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
 put "$SART/native-plan-plan.json" || { put "$S/native-plan.before.json"; echo "SV1_NOT_DONE: put of the plan failed (the verify plan is back)"; exit 1; }
@@ -5686,6 +5688,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB5b | only when the payment marks list changes: the list in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
 | SB5c | only the first upload with NV-03 (or after going back to a release without it): the UI-to-API proof in the new release's api and ui files | up | nothing to undo (unused files; the ones before are in `$S`) |
 | SB5d | only when NETOPIA's logo id is first set or changes (or after going back to a release without it): the line in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
+| SB5e | only at an upload that names `teamFunding` in SB3's `NEWNUM` (team funding on, other limits, off): team funding's eight lines in the new release's api file, or none | up | nothing to undo (an unused file; the one before is in `$S`) |
 | SB6 | the owner's fresh yes | up | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself |
 | SB7 | the online backup | up | nothing to undo |
@@ -5992,7 +5995,7 @@ set -euo pipefail
 . /root/preview-archive/rNN-names.sh
 # SB3: the plan (billing-on inputs, the live checker) and the native operator's proposal, in the new release's own native-plan file.
 LINEUP=''                                                 # "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build), or on the first upload with the line-up row (T+1); else empty
-NEWNUM=''                                                 # the numbers this upload takes from hosted-billing-v1.json, on purpose: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits, one space between; empty = the live numbers stay
+NEWNUM=''                                                 # the numbers this upload takes from hosted-billing-v1.json, on purpose: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits teamFunding, one space between; empty = the live numbers stay
 LIMITS=''                                                 # only with billingPlans in NEWNUM: the plans whose limits change, up or down (read "What a change does to the people who already have a plan" below first), e.g. 'PLUS PRO'; else empty
 STARTSTEP=''                                              # yes: this upload switches the step before Start on (SHAPEON ran first); else empty
 PANEL=''                                                  # per-path: this upload switches grouped panel scoring on (see "Grouped panel scoring"); per-argument: back to one call per argument; empty: the base's row kept, or none
@@ -6016,7 +6019,7 @@ fi
 TOOL=$CAPI/dialectical-engine/deploy/preview-release/v1/release-artifacts.mjs
 [ -f "$TOOL" ] || { echo "SB3_NOT_DONE: $TOOL is missing: the new release is not staged (A2 to A7 first)"; exit 1; }
 if grep -qF "'site-inputs':" "$TOOL"; then
-  SI=$(rel site-inputs --operation report --from "$FROM" --site "$HB_ON") || { echo "SB3_NOT_DONE: the numbers could not be compared (the reason line above; nothing was written). SITE_INPUTS_REFUSED with --site: hosted-billing-v1.json does not have the six inputs. SITE_PLAN_LIST_DIFFERS: it lists other plans than the live version. INPUT_REFUSED, FROM_PLAN_INVALID or NATIVE_APPROVAL_REQUIRED: the live version's plan $FROM is not readable as a published hosted verify plan. Ask"; exit 1; }
+  SI=$(rel site-inputs --operation report --from "$FROM" --site "$HB_ON") || { echo "SB3_NOT_DONE: the numbers could not be compared (the reason line above; nothing was written). SITE_INPUTS_REFUSED with --site: hosted-billing-v1.json does not have the six inputs (and, if it has teamFunding, that is no object). SITE_PLAN_LIST_DIFFERS: it lists other plans than the live version. INPUT_REFUSED, FROM_PLAN_INVALID or NATIVE_APPROVAL_REQUIRED: the live version's plan $FROM is not readable as a published hosted verify plan. Ask"; exit 1; }
   jq -r '.lines[]' <<<"$SI"
   rel site-inputs --operation compose --from "$FROM" --site "$HB_ON" ${NEWNUM:+--change "$NEWNUM"} ${LIMITS:+--limits "$LIMITS"} --out "$ART/site-inputs.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers are not as NEWNUM and LIMITS name them (the reason line above names the inputs or plans; nothing was written). ARGUMENTS_REFUSED with --change or --limits: that list is misspelled (exact names, one space between, none twice). SITE_CHANGE_NOT_NAMED: the file differs from the live numbers there: name the input in NEWNUM to publish the file's value, or keep the live value with SB3c. SITE_CHANGE_NAMED_BUT_SAME: take it out of NEWNUM. SITE_LIMITS_NOT_NAMED: that plan's limits change, up or down, for the people already on it: read what that does to them under this step first, then name the plan in LIMITS. SITE_LIMITS_NAMED_BUT_SAME: take it out of LIMITS. SITE_INPUTS_REFUSED: the mix is not allowed (a per-debate ceiling above the day's). SITE_BILLING_SWITCH_DIFFERS, FROM_PLAN_INVALID or anything else: ask"; exit 1; }
   HB=$(jq -c .hostedBilling "$ART/site-inputs.json") && NAMED=$(jq -c .change "$ART/site-inputs.json") && jq -r --argjson seen "$(jq -c .lines <<<"$SI")" '(.lines - $seen)[]' "$ART/site-inputs.json" || { echo "SB3_NOT_DONE: $ART/site-inputs.json is unreadable (SB3b sets it aside): ask"; exit 1; }
@@ -6035,7 +6038,7 @@ OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
 [ "$(jq -r .baseRegisterVersion "$ART/register-proposal.json")" = "$AV" ] && cmp -s "$S/native-plan.before.json" "$ONP" || { echo "SB3_NOT_DONE: the proposal is not based on the active settings version $AV, or the old plan moved"; exit 1; }
 # The proposal is made from the database's own rows. Member by member, the numbers it changes there must be exactly
 # the inputs NEWNUM names: no more (the plan's numbers were not the database's) and no fewer (a change did not take).
-jq -e --argjson n "$NAMED" 'def pair(k): ([.delta[] | select(.rowKey == k)][0]) as $d | if $d == null then null else [($d.oldValueJsonText // "null" | fromjson), ($d.newValueJsonText | fromjson)] end; def moved(k; f): pair(k) as $v | ($v != null and (($v[0] | f) != ($v[1] | f))); {perRunCeilingMicros: moved("costEnvelopePolicy"; .per_run_ceiling_micros?), dailyCeilingMicros: moved("costEnvelopePolicy"; .daily_ceiling_micros?), askRoomReads: moved("admissionPolicy"; .ask_room_reads?), billingPlans: moved("billingPlans"; .), abuseLimits: moved("abuseLimits"; .)} | [to_entries[] | select(.value) | .key] | sort == ($n | sort)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers the proposal changes are not exactly the inputs NEWNUM names ($NAMED): the live plan's numbers are not the database's, or a named change did not take: ask (SB3b sets this plan aside)"; exit 1; }
+jq -e --argjson n "$NAMED" 'def pair(k): ([.delta[] | select(.rowKey == k)][0]) as $d | if $d == null then null else [($d.oldValueJsonText // "null" | fromjson), ($d.newValueJsonText | fromjson)] end; def moved(k; f): pair(k) as $v | ($v != null and (($v[0] | f) != ($v[1] | f))); {perRunCeilingMicros: moved("costEnvelopePolicy"; .per_run_ceiling_micros?), dailyCeilingMicros: moved("costEnvelopePolicy"; .daily_ceiling_micros?), askRoomReads: moved("admissionPolicy"; .ask_room_reads?), billingPlans: moved("billingPlans"; .), abuseLimits: moved("abuseLimits"; .), teamFunding: ([.delta[] | select(.reason == "owner-team-funding-input" and (.rowKey | IN("productRolePolicy", "staffAccessPolicy", "internalAllowancePolicy")))] | length > 0)} | [to_entries[] | select(.value) | .key] | sort == ($n | sort)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers the proposal changes are not exactly the inputs NEWNUM names ($NAMED): the live plan's numbers are not the database's, or a named change did not take: ask (SB3b sets this plan aside)"; exit 1; }
 if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
 # Every changed row of A9's watch list, in words: member names and counts only, never a value.
 jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | .delta[] | select(.rowKey as $k | $w | index($k)) | (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText // "null" | fromjson) as $n | "watched row \(.rowKey) (\(.change)): " + (if ($o | type) == "object" and ($n | type) == "object" then "members added [" + ((($n | keys) - ($o | keys)) | join(",")) + "], removed [" + ((($o | keys) - ($n | keys)) | join(",")) + "], changed [" + ([$o | keys[] | select(. as $k | ($n | has($k)) and $n[$k] != $o[$k])] | map(. as $k | if ($o[$k] | type) == "array" and ($n[$k] | type) == "array" then "\($k): +\(($n[$k] - $o[$k]) | length) -\(($o[$k] - $n[$k]) | length)" else $k end) | join(", ")) + "]" else "the whole value" end)' "$ART/register-proposal.json" || { echo "SB3_NOT_DONE: the watched rows could not be read from the proposal: ask (SB3b sets this plan aside)"; exit 1; }
@@ -6108,6 +6111,14 @@ compares the two, input by input, and prints one line each: `SAME`, or `DIFFEREN
   old value again). Run SB3c with `KEEP='perRunCeilingMicros'`: it writes the live value into the file. Best before
   SB2, for the same reason as above.
 - **Billing on or off never changes here.** Both sides must say on.
+- **Team funding (`teamFunding`).** The file may hold a seventh input, `teamFunding`: the limits of the quotas the
+  Owner may give team members (MAIN-SITE.md 5.7b). Its presence is what switches team funding on. With it missing on
+  both sides, SB3 prints no line for it. Named in `NEWNUM` it stands for the proposal's three rows
+  `productRolePolicy`, `staffAccessPolicy` and `internalAllowancePolicy`, each shown with the reason
+  `owner-team-funding-input`: the file has it and the live version not (on), both have it with other limits (changed),
+  or the live version has it and the file not (off). The proposal must then change at least one of the three for that
+  reason, and none of them otherwise. Every upload that names it runs SB5e too, so that the new release's api file
+  says the same as the version it starts on.
 
 **What a change does to the people who already have a plan.** The lines say it per plan. Read this before naming a
 plan's prices or limits; the tool cannot know who holds which plan.
@@ -6198,18 +6209,19 @@ it).
 
 **Editing the owner's file.** A file that no longer reads as JSON makes every step print jq's error instead of its
 numbers, so never edit it in place. Copy it, edit the copy, check the copy, and only then put it in place (root, one
-line at a time; the first line prints `COPY_READS` when the copy is JSON with the six inputs):
+line at a time; the first line prints `COPY_READS` when the copy is JSON with the six inputs, and `teamFunding` as an
+object or not at all):
 
 ```sh
 cp -p /etc/debateai-v3-preview/hosted-billing-v1.json /root/hosted-billing-v1.edit.json    # then edit /root/hosted-billing-v1.edit.json
-jq -e 'type == "object" and (keys | join(",")) == "abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros"' /root/hosted-billing-v1.edit.json > /dev/null && echo COPY_READS
+jq -e 'type == "object" and (keys - ["teamFunding"] | join(",")) == "abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros" and ((has("teamFunding") | not) or (.teamFunding | type) == "object")' /root/hosted-billing-v1.edit.json > /dev/null && echo COPY_READS
 cp -p /etc/debateai-v3-preview/hosted-billing-v1.json "/root/preview-archive/hosted-billing-v1.before-edit-$(date -u +%Y%m%dT%H%M%SZ).json"
 install -o root -g root -m 0600 /root/hosted-billing-v1.edit.json /etc/debateai-v3-preview/hosted-billing-v1.json.new && mv /etc/debateai-v3-preview/hosted-billing-v1.json.new /etc/debateai-v3-preview/hosted-billing-v1.json
 ```
 
 SB3 keeps a record of what was compared and named in `$ART/site-inputs.json`. After the proposal is made it checks the
 proposal itself, which comes from the database's own rows: the numbers that change there (each ceiling, the room-read
-budget, the plans, the abuse limits) must be exactly the inputs `NEWNUM` names. So the delta the owner approves
+budget, the plans, the abuse limits, team funding's three rows) must be exactly the inputs `NEWNUM` names. So the delta the owner approves
 carries no number change nobody named, and no named change is missing from it.
 
 **A release older than this step.** When the new release's own tool has no `site-inputs` command, SB3 cannot publish
@@ -6217,13 +6229,13 @@ changed numbers. It then needs `NEWNUM` and `LIMITS` empty and the file equal to
 the file equal.
 
 The owner reads the delta as A9 says; the yes in SB6 names its `deltaSha256`. With `NEWNUM` not empty, use this line
-instead of A9's first one: it prints every row as A9 does, but for the four number rows only the names of the members
-that differ, never a value (SB3's lines above say which way each moved). It may be used for every upload: A9's own
+instead of A9's first one: it prints every row as A9 does, but for the four number rows and team funding's allowance
+row only the names of the members that differ, never a value (SB3's lines above say which way each moved). It may be used for every upload: A9's own
 line prints the ceilings row whole whenever the new code moves another member of it. A9's watch list then names `costEnvelopePolicy`
 (a ceiling) or `admissionPolicy` (the room-read budget) when `NEWNUM` names them: that is the owner decision A9 asks for.
 
 ```sh
-jq -r '["abuseLimits","admissionPolicy","billingPlans","costEnvelopePolicy"] as $own | .delta[] | "\(.change) \(.rowKey) (\(.reason))" + (if (.rowKey as $k | $own | index($k)) then "\n  members that differ (values not printed): " + ((.oldValueJsonText // "{}" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | [$o + $n | keys[] | select($o[.] != $n[.])] | join(" ")) else "\n  old: \(.oldValueJsonText)\n  new: \(.newValueJsonText)" end)' "$ART/register-proposal.json"
+jq -r '["abuseLimits","admissionPolicy","billingPlans","costEnvelopePolicy","internalAllowancePolicy"] as $own | .delta[] | "\(.change) \(.rowKey) (\(.reason))" + (if (.rowKey as $k | $own | index($k)) then "\n  members that differ (values not printed): " + ((.oldValueJsonText // "{}" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | [$o + $n | keys[] | select($o[.] != $n[.])] | join(" ")) else "\n  old: \(.oldValueJsonText)\n  new: \(.newValueJsonText)" end)' "$ART/register-proposal.json"
 ```
 
 Gate files: A10's check. A changed
@@ -6262,38 +6274,42 @@ The file as it was goes into `$S` first. Use it:
 - to undo an edit of the file (best before SB2: the practice runs with the file's numbers). It needs a file that still
   reads as JSON; one that does not is put back from its copy by hand ("Editing the owner's file" under SB3);
 - as the first half of the way back from published numbers, once the old release is gone ("The way back, side by
-  side": the numbers).
+  side": the numbers);
+- with `KEEP='teamFunding'`: the live version's team funding limits go into the file, or, when the live version has
+  none, `teamFunding` is taken out of the file.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
 # SB3c: the inputs KEEP names, written into hosted-billing-v1.json from the live version's plan (or from SRC). The file before goes into S.
-KEEP=''                                                   # the inputs to write: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits, one space between
+KEEP=''                                                   # the inputs to write: any of perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits teamFunding, one space between
 SRC=''                                                    # empty = the live settings version; else the kept verify plan of the version whose numbers come back: the path that upload's own record names, jq -r .from.path <its artifacts folder>/site-inputs.json
 F=/etc/debateai-v3-preview/hosted-billing-v1.json
-printf '%s\n' "$KEEP" | grep -qxE '(perRunCeilingMicros|dailyCeilingMicros|askRoomReads|billingPlans|abuseLimits)( (perRunCeilingMicros|dailyCeilingMicros|askRoomReads|billingPlans|abuseLimits))*' || { echo "SB3C_NOT_DONE: KEEP is not input names with one space between"; exit 1; }
+printf '%s\n' "$KEEP" | grep -qxE '(perRunCeilingMicros|dailyCeilingMicros|askRoomReads|billingPlans|abuseLimits|teamFunding)( (perRunCeilingMicros|dailyCeilingMicros|askRoomReads|billingPlans|abuseLimits|teamFunding))*' || { echo "SB3C_NOT_DONE: KEEP is not input names with one space between"; exit 1; }
 [ ! -L "$F" ] && [ "$(stat -c '%a %U %h' "$F")" = "600 root 1" ] || { echo "SB3C_NOT_DONE: $F is not root's own 0600 file: ask"; exit 1; }
 if [ -z "$SRC" ]; then AV=$(cat "$S/active-before"); OSITE=${OKEY%%-*}; OSITE=${OSITE#r}; if [ "$AV" = "$OSITE" ]; then SRC=$S/native-plan.before.json; else SRC=/opt/debateai-v3-preview/artifacts/settings-v$AV/native-plan-verify.json; fi
   [ "$(jq -r .approval.publication.registerVersion "$SRC")" = "$AV" ] && [ "$(activev)" = "$AV" ] || { echo "SB3C_NOT_DONE: $SRC is not the plan of the live settings version (settings were activated since SB1?): ask"; exit 1; }
 fi
-[ "$(jq -r '.operation + " " + (.hostedBilling | keys | join(","))' "$SRC")" = "verify abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros" ] || { echo "SB3C_NOT_DONE: $SRC is not a verify plan with the six hosted inputs"; exit 1; }
+[ "$(jq -r '.operation + " " + (.hostedBilling | keys - ["teamFunding"] | join(","))' "$SRC")" = "verify abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros" ] || { echo "SB3C_NOT_DONE: $SRC is not a verify plan with the six hosted inputs (and teamFunding, or not)"; exit 1; }
 umask 077
 TS=$(date -u +%Y%m%dT%H%M%SZ); B=$S/hosted-billing.before-sb3c-$TS.json; N=$S/hosted-billing.new-sb3c-$TS.json
 [ ! -e "$B" ] && [ ! -e "$N" ] || { echo "SB3C_NOT_DONE: $B or $N exists (this step ran a second ago: look first; nothing changed)"; exit 1; }
 cp -p "$F" "$B" && cmp -s "$F" "$B" || { echo "SB3C_NOT_DONE: the copy of the file failed (nothing changed)"; exit 1; }
-jq -s --arg keep "$KEEP" '.[0] as $file | .[1].hostedBilling as $n | reduce ($keep | split(" ")[]) as $k ($file; .[$k] = $n[$k])' "$F" "$SRC" > "$N" || { echo "SB3C_NOT_DONE: the new file could not be made (nothing changed; its draft is $N)"; exit 1; }
-[ "$(jq -r 'keys | join(",")' "$N")" = "abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros" ] || { echo "SB3C_NOT_DONE: the file does not have exactly the six inputs (nothing changed; its draft is $N): ask"; exit 1; }
+jq -s --arg keep "$KEEP" '.[0] as $file | .[1].hostedBilling as $n | reduce ($keep | split(" ")[]) as $k ($file; if ($n | has($k)) then .[$k] = $n[$k] else del(.[$k]) end)' "$F" "$SRC" > "$N" || { echo "SB3C_NOT_DONE: the new file could not be made (nothing changed; its draft is $N)"; exit 1; }
+[ "$(jq -r 'keys - ["teamFunding"] | join(",")' "$N")" = "abuseLimits,askRoomReads,billing,billingPlans,dailyCeilingMicros,perRunCeilingMicros" ] || { echo "SB3C_NOT_DONE: the file does not have exactly the six inputs, and teamFunding or not (nothing changed; its draft is $N): ask"; exit 1; }
 install -o root -g root -m 0600 "$N" "$F.new" && mv "$F.new" "$F" && cmp -s "$N" "$F" || { echo "SB3C_NOT_DONE: the new file is not in place: compare $F with $B"; exit 1; }
 umask 022
 for K in perRunCeilingMicros dailyCeilingMicros askRoomReads billingPlans abuseLimits; do
   if [ "$(jq -cS --arg k "$K" 'def norm: if type == "number" then . + 0 elif type == "array" then map(norm) elif type == "object" then map_values(norm) else . end; .hostedBilling[$k] | norm' "$SRC")" = "$(jq -cS --arg k "$K" 'def norm: if type == "number" then . + 0 elif type == "array" then map(norm) elif type == "object" then map_values(norm) else . end; .[$k] | norm' "$F")" ]; then echo "SAME $K"; else echo "DIFFERENT $K"; fi
 done
+if [ "$(jq -r '.hostedBilling | has("teamFunding")' "$SRC")/$(jq -r 'has("teamFunding")' "$F")" != false/false ]; then if [ "$(jq -cS 'def norm: if type == "number" then . + 0 elif type == "array" then map(norm) elif type == "object" then map_values(norm) else . end; .hostedBilling.teamFunding | norm' "$SRC")" = "$(jq -cS 'def norm: if type == "number" then . + 0 elif type == "array" then map(norm) elif type == "object" then map_values(norm) else . end; .teamFunding | norm' "$F")" ]; then echo "SAME teamFunding"; else echo "DIFFERENT teamFunding"; fi; fi
 echo "written from settings version $(jq -r .approval.publication.registerVersion "$SRC") ($SRC). The file before: $B; the file now: $N (both hold numbers: root only). The names file reads the file each time a step starts."
 echo SB3C_DONE
 ```
 
 Each input in `KEEP` must now say `SAME`. An input that still says `DIFFERENT` is one the file keeps as its own: name
-it in SB3's `NEWNUM` to publish it, or write it back here too.
+it in SB3's `NEWNUM` to publish it, or write it back here too. `teamFunding` has a line only when the file or the
+version has it: with `KEEP='teamFunding'` and no team funding in the version, no line means it is out of the file.
 
 ### SB4. The release check (read-only)
 
@@ -6622,6 +6638,66 @@ lc release-env.mjs same --labels "$OLABEL,$LABEL" --slots "$OSLOT,$SLOT" || { ec
 echo "ui-$LABEL.env: NETOPIA_LOGO_ID=$ID"
 echo SB5D_DONE
 ```
+
+### SB5e. Team funding's lines, in the new release's api file (only at an upload that turns team funding on, changes its limits, or turns it off)
+
+Team funding is three rows of a settings version (MAIN-SITE.md 5.7b): the product roles, the staff policy and the
+allowance policy. The API reads the first two in the variant its own api file names: funded when the file holds the
+eight `INTERNAL_ALLOWANCE_` lines, unfunded when it holds none. So a version with team funding on, started without the
+lines, refuses to start, and so do the lines with a version without team funding. The journal then shows the stage,
+`{"event":"api.boot.failed","stage":"product-role-policy"}` (or `"staff-activation"`), and on the next line
+`PREVIEW_API_STARTUP_REFUSED` alone: the code behind it, `PRODUCT_ROLE_POLICY_INVALID` (or
+`STAFF_ACCESS_POLICY_VARIANT_MISMATCH`), is not printed. SB5e makes the new release's own `api-$LABEL.env` say what
+the plan SB3 made for this release says: when the plan's `hostedBilling` has `teamFunding`, the eight lines
+`rel team-funding-env` prints for it, each once, in place of any older `INTERNAL_ALLOWANCE_` line; when it has none, no
+such line at all. The plan is the source, not the owner's numbers file, so the lines always equal what SB9 publishes.
+Team funding needs the staff screens: with `teamFunding` the step refuses unless the file holds
+`STAFF_ACCESS_POLICY_VERSION=2` exactly once. A file that is already right is left as it is.
+
+Each release derives its api file from the old release's (SB5, or DR1 on the drained path), so once a release's file
+holds the lines every later release carries them. SB5e is needed at an upload that names `teamFunding` in SB3's
+`NEWNUM` (on, other limits, off); on any other upload it says the file is right already. The old release keeps its
+own file and its own version and is not touched, so the way back to it (WB2) still starts. SB5e runs after SB5 (or
+DR1) and before SB10 (or DR5), whose launch plans start the API from this file; it stops once `api-launch.json`
+exists. A copy of the file before goes into `$S`. It prints the lines' names and their count, never a value.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# SB5e: team funding's eight lines in the new release's own api file, as SB3's plan for this release says: the lines when the plan has teamFunding, none when it has not. A file already right is left as it is.
+A=$E/api-$LABEL.env
+P=$ART/native-plan-plan.json
+[ -f "$A" ] && [ "$(stat -c '%a %U' "$A")" = "640 root" ] || { echo "SB5E_NOT_DONE: $A is not root's 0640 file (SB5 or DR1 first)"; exit 1; }
+[ ! -e "$ART/api-launch.json" ] || { echo "SB5E_NOT_DONE: $ART/api-launch.json exists: the launch plans are made already (nothing changed): ask"; exit 1; }
+[ -f "$P" ] && sha256sum -c --quiet "$S/plan-proposal.sha256" || { echo "SB5E_NOT_DONE: SB3's plan is missing, or it or its proposal changed since SB3 (nothing changed): ask"; exit 1; }
+HB=$(jq -c .hostedBilling "$P") && TF=$(jq -r '.hostedBilling | has("teamFunding")' "$P") || { echo "SB5E_NOT_DONE: SB3's plan does not read (nothing changed): ask"; exit 1; }
+WANT=''
+if [ "$TF" = true ]; then
+  [ "$(grep -c '^STAFF_ACCESS_POLICY_VERSION=' "$A" || true)" = 1 ] && grep -qx 'STAFF_ACCESS_POLICY_VERSION=2' "$A" || { echo "SB5E_NOT_DONE: $A does not hold STAFF_ACCESS_POLICY_VERSION=2 exactly once: team funding needs the staff screens on (nothing changed): ask"; exit 1; }
+  W=$(rel team-funding-env --site "$HB") || { echo "SB5E_NOT_DONE: the release tool refused the plan's teamFunding (the reason line above; nothing changed): ask"; exit 1; }
+  WANT=$(jq -r '.lines[]' <<<"$W") || { echo "SB5E_NOT_DONE: the release tool's answer does not read (nothing changed): ask"; exit 1; }
+  [ "$(grep -c '^INTERNAL_ALLOWANCE_[A-Z_]*=' <<<"$WANT" || true)" = 8 ] && [ "$(grep -c '' <<<"$WANT")" = 8 ] && [ -z "$(cut -d= -f1 <<<"$WANT" | LC_ALL=C sort | uniq -d)" ] || { echo "SB5E_NOT_DONE: the release tool did not give eight different INTERNAL_ALLOWANCE_ lines (nothing changed): ask"; exit 1; }
+fi
+if [ "$(LC_ALL=C sort <<<"$(grep '^INTERNAL_ALLOWANCE_' "$A" || true)")" = "$(LC_ALL=C sort <<<"$WANT")" ]; then echo "api-$LABEL.env: team funding's lines are as the plan says already ($(grep -c '^INTERNAL_ALLOWANCE_' "$A" || true) lines); nothing changed"; echo SB5E_DONE; exit 0; fi
+[ -z "$(tail -c1 "$A")" ] || { echo "SB5E_NOT_DONE: $A does not end in a newline (nothing changed): ask"; exit 1; }
+K=$S/api-$LABEL.env.before-funding-$(date -u +%Y%m%dT%H%M%SZ)
+[ ! -e "$K" ] || { echo "SB5E_NOT_DONE: $K exists (this step ran a second ago: look first; nothing changed)"; exit 1; }
+cp -p "$A" "$K"
+( umask 077; awk '!/^INTERNAL_ALLOWANCE_/' "$A" > "$A.new"; [ -z "$WANT" ] || printf '%s\n' "$WANT" >> "$A.new" )
+chown --reference="$A" "$A.new"
+chmod --reference="$A" "$A.new"
+mv "$A.new" "$A"
+N=$(grep -c '^INTERNAL_ALLOWANCE_' "$A" || true)
+[ "$N" = "$(grep -c . <<<"$WANT" || true)" ] && [ "$(LC_ALL=C sort <<<"$(grep '^INTERNAL_ALLOWANCE_' "$A" || true)")" = "$(LC_ALL=C sort <<<"$WANT")" ] || { echo "SB5E_NOT_DONE: the team funding lines in $A are not the plan's, each once (the file before is $K): ask"; exit 1; }
+diff <(awk '!/^INTERNAL_ALLOWANCE_/' "$K") <(awk '!/^INTERNAL_ALLOWANCE_/' "$A") >/dev/null && [ "$(stat -c '%a %U:%G' "$A")" = "$(stat -c '%a %U:%G' "$K")" ] || { echo "SB5E_NOT_DONE: another line, the mode or the owner of $A changed (the file before is $K): ask"; exit 1; }
+lc release-env.mjs same --labels "$OLABEL,$LABEL" --slots "$OSLOT,$SLOT" || { echo "SB5E_NOT_DONE: a SAME check is BAD (above; the file before is $K)"; exit 1; }
+echo "api-$LABEL.env: $N team funding line(s): $(grep -o '^INTERNAL_ALLOWANCE_[A-Z_]*' "$A" | tr '\n' ' ' || true)(the file before is $K)"
+echo SB5E_DONE
+```
+
+Expect the line naming the file and its team funding lines (eight names with team funding on, none with it off), then
+`SB5E_DONE`. With team funding on, the database's funding choice comes after the switch, by hand: MAIN-SITE.md 5.7b,
+FUNDCHOICE.
 
 ### SB6. The owner's fresh yes
 
@@ -7674,7 +7750,7 @@ template layout: a quiet moment, the old release stopped with nothing open, a co
 with the old pair already stopped. SB1 to SB4 stand as they are (the names, the staging, the practice, the plan); SB5's
 database-ahead file is not made. To change the payment marks on this path, run SB5b right after DR1. To add the
 UI-to-API proof on this path, run SB5c right after DR1. To set or change NETOPIA's logo id on this path, run SB5d
-right after DR1. The first time the marks are listed, MT1, PM2 and MT2 ("Payment marks: the files and Caddy's rule")
+right after DR1. To turn team funding on or off, or change its limits, on this path, run SB5e right after DR1. The first time the marks are listed, MT1, PM2 and MT2 ("Payment marks: the files and Caddy's rule")
 go after DR1 and SB5b, before DR2. On the upload that brings the Amazon gate, run BEDROCK_ENV (piece 3) right after DR1
 too, and GATEREADY right before the yes before DR2 ("The Amazon Bedrock gate: the upload that brings it", which also
 says what runs between SB2 and SB3, and at SB4).
@@ -7683,7 +7759,8 @@ says what runs between SB2 and SB3, and at SB4).
 `api-<LABEL>.env`, and the new website without `DIALECTICAL_UI_API_PROOF_PATH` in `ui-<LABEL>.env`. So on the first
 upload that carries them, right after DR1 and in this order: FENCEDIR (H11 step 1: the fence folder and its drop-in),
 SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV (on the upload that brings the Amazon
-gate), SB5d (when NETOPIA's logo id is first set or changes) and MAIN-SITE.md's UNFINISHED. BEDROCK_ENV compares its
+gate), SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
+MAIN-SITE.md's UNFINISHED. BEDROCK_ENV compares its
 file with the copy it takes when it runs, so it comes after the three that add lines. Last, in this order and right
 before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY and GATELIVE ("The Amazon Bedrock gate:
 the upload that brings it"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads

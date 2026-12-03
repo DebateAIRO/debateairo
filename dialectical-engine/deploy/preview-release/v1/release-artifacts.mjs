@@ -62,6 +62,11 @@
 //        version's hosted inputs there: the live version's, with exactly the inputs --change names taken from the file. It
 //        refuses unless --change names every input that differs and no other, and --limits names every plan whose limits
 //        change, up or down, for the people already on it, and no other)
+//   release-artifacts.mjs team-funding-env --site '<JSON object>'
+//       (the eight INTERNAL_ALLOWANCE_* lines of the API file that switch team funding on with the limits of --site's
+//        `teamFunding`, native-operator.mjs teamFundingEnvironmentLines; --site is the owner's server file as one JSON
+//        object. Unlike every other command, it prints the owner's four limits: they are the API file's own values.
+//        Refuses TEAM_FUNDING_ABSENT when the file has no `teamFunding`, SITE_INPUTS_REFUSED when its limits break the rules)
 //
 // It reads only root-owned 0644 JSON files (so never an env file or a secret: those are 0640/0600)
 // and writes only new root-owned 0644 compact JSON files below the fixed artifacts folder.
@@ -172,7 +177,8 @@ const COMMANDS = Object.freeze({
   'launch-plan': { required: ['--service', '--slot', '--from', '--root', '--source-manifest', '--native-attestation', '--out'], optional: ['--ui-build', '--publication'] },
   'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing', '--panel-scoring'] },
   'database-ahead': { required: ['--older-source-manifest', '--newer-source-manifest', '--out'], optional: [] },
-  'site-inputs': { required: ['--operation', '--from', '--site'], optional: ['--change', '--limits', '--out'] }
+  'site-inputs': { required: ['--operation', '--from', '--site'], optional: ['--change', '--limits', '--out'] },
+  'team-funding-env': { required: ['--site'], optional: [] }
 });
 
 export class Refusal extends Error {
@@ -842,6 +848,20 @@ async function siteInputsCommand(options, { layout, deps }) {
   return { ...written, change, limits };
 }
 
+/**
+ * The API file's eight team funding lines for the limits in the owner's server file (`--site`, one JSON object, the
+ * same text site-inputs takes). Only its `teamFunding` is read, checked by the native operator's own rule; the lines are
+ * what the API needs for the policy kit v3 seals from the same limits.
+ */
+async function teamFundingEnvironmentCommand(options, { deps }) {
+  let site;
+  try { site = strictJson(Buffer.from(options['--site'], 'utf8')); } catch { refuse('ARGUMENTS_REFUSED', ['--site']); }
+  if (!plainObject(site) || !Object.hasOwn(site, 'teamFunding')) refuse('TEAM_FUNDING_ABSENT', ['--site']);
+  // Lazy, as in native-plan: native-operator.mjs loads tsx and pg, which exist only in an installed release root.
+  const lines = deps.teamFundingEnvironmentLines ?? (await import('../../preview-auth-dev/v1/native-operator.mjs')).teamFundingEnvironmentLines;
+  try { return { event: 'PREVIEW_TEAM_FUNDING_ENV', lines: lines(site.teamFunding) }; } catch { return refuse('SITE_INPUTS_REFUSED', ['--site']); }
+}
+
 /** Parse, then run one subcommand. `layout`/`deps` exist for the unit tests' throwaway roots. */
 export async function runCommand(argv, { layout = LAYOUT, deps = {} } = {}) {
   const { command, options } = parseArguments(argv);
@@ -855,6 +875,7 @@ export async function runCommand(argv, { layout = LAYOUT, deps = {} } = {}) {
     case 'launch-plan': return launchPlanCommand(options, context);
     case 'database-ahead': return databaseAheadCommand(options, context);
     case 'site-inputs': return siteInputsCommand(options, context);
+    case 'team-funding-env': return teamFundingEnvironmentCommand(options, context);
     default: return nativePlanCommand(options, context);
   }
 }

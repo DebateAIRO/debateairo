@@ -11,6 +11,13 @@ import type { CanonicalJsonAst, RegisterPublicationRow } from "./register-public
 export const STAFF_ACCESS_POLICY_ROW_KEY = "staffAccessPolicy" as const;
 export const INTERNAL_ALLOWANCE_POLICY_ROW_KEY = "internalAllowancePolicy" as const;
 export const STAFF_POLICY_SOURCE_REF = "v3-owner-access-runbook.md#step6c1-one-key-owner-amendment";
+/**
+ * The source_ref of the allowance row the preview's publish kit seals from the owner's `hostedBilling.teamFunding`
+ * input. The API compares its own settings' policy with the sealed one source_ref included, so the API file's
+ * INTERNAL_ALLOWANCE_POLICY_SOURCE_REF line carries this same text (the native operator's copy is pinned equal by a test).
+ * Plain characters only: it is written unquoted into an environment file.
+ */
+export const PREVIEW_TEAM_FUNDING_SOURCE_REF = "deploy/preview-auth-dev/v1/publish-register-v3.ts#hostedBilling.teamFunding";
 
 const staffAccessPolicyValueSchema = z.object({
   kind: z.literal("STAFF_ACCESS_POLICY"), policy_version: z.literal(2),
@@ -179,6 +186,30 @@ export async function readInternalAllowancePolicy(pool: Pool, registerVersion: n
   return internalAllowancePolicyFromValue(row.value_json, row.source_ref);
 }
 
+const publication = (row: Readonly<{ rowKey: string; valueAst: CanonicalJsonAst; sourceRef: string }>): RegisterPublicationRow => Object.freeze({
+  rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef
+});
+
+/**
+ * The three rows a settings version holds with team funding on, in this order: the product roles with the Owner's
+ * ALLOWANCE_WRITE (funding_policy_version 1), the staff policy that grants it, and the allowance policy itself, under
+ * the policy's own source_ref. The database's funding reader compares the first two with its own copy exactly, so they
+ * are only ever built here.
+ */
+export function teamFundingRegisterPublicationRows(
+  internalAllowance: Extract<InternalAllowancePolicy, { enabled: true }>
+): readonly [RegisterPublicationRow, RegisterPublicationRow, RegisterPublicationRow] {
+  const allowance = internalAllowancePolicyValue(internalAllowance);
+  const staff = publicationRow(STAFF_ACCESS_POLICY_ROW_KEY, {
+    ...(STAFF_ACCESS_POLICY_REGISTER_ROW.value as Record<string, unknown>), funding_policy_version: 1,
+    active_capabilities: [...(STAFF_ACCESS_POLICY_REGISTER_ROW.value as { active_capabilities: string[] }).active_capabilities, "ALLOWANCE_WRITE"]
+  });
+  return Object.freeze([
+    publication(PRODUCT_ROLE_POLICY_FUNDED_V2_REGISTER_ROW), publication(staff),
+    publication({ ...publicationRow(INTERNAL_ALLOWANCE_POLICY_ROW_KEY, allowance), sourceRef: internalAllowance.sourceRef })
+  ] as const);
+}
+
 /** Produces proposal rows only. Historical bootstrap and default deployment composers keep v1. */
 export function composeStaffPolicyRegisterPublicationRows(
   rows: readonly RegisterPublicationRow[], selection: Readonly<{ policyVersion: 1 | 2; internalAllowance?: Extract<InternalAllowancePolicy, { enabled: true }> }>
@@ -195,20 +226,10 @@ export function composeStaffPolicyRegisterPublicationRows(
     || rows.some((row) => row.rowKey === STAFF_ACCESS_POLICY_ROW_KEY || row.rowKey === INTERNAL_ALLOWANCE_POLICY_ROW_KEY)) {
     throw new TypeError("STAFF_POLICY_PUBLICATION_BASE_INVALID");
   }
-  const publication = (row: Readonly<{ rowKey: string; valueAst: CanonicalJsonAst; sourceRef: string }>): RegisterPublicationRow => Object.freeze({
-    rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef
-  });
   if (selection.internalAllowance === undefined) return Object.freeze([
     ...rows.map((row) => row.rowKey === PRODUCT_ROLE_POLICY_ROW_KEY ? publication(PRODUCT_ROLE_POLICY_V2_REGISTER_ROW) : row),
     publication(STAFF_ACCESS_POLICY_REGISTER_ROW), publication(INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW)
   ]);
-  const allowance = internalAllowancePolicyValue(selection.internalAllowance);
-  const staff = publicationRow(STAFF_ACCESS_POLICY_ROW_KEY, {
-    ...(STAFF_ACCESS_POLICY_REGISTER_ROW.value as Record<string, unknown>), funding_policy_version: 1,
-    active_capabilities: [...(STAFF_ACCESS_POLICY_REGISTER_ROW.value as { active_capabilities: string[] }).active_capabilities, "ALLOWANCE_WRITE"]
-  });
-  return Object.freeze([
-    ...rows.map(row => row.rowKey === PRODUCT_ROLE_POLICY_ROW_KEY ? publication(PRODUCT_ROLE_POLICY_FUNDED_V2_REGISTER_ROW) : row),
-    publication(staff), publication({ ...publicationRow(INTERNAL_ALLOWANCE_POLICY_ROW_KEY, allowance), sourceRef: selection.internalAllowance.sourceRef })
-  ]);
+  const [role, staff, allowance] = teamFundingRegisterPublicationRows(selection.internalAllowance);
+  return Object.freeze([...rows.map(row => row.rowKey === PRODUCT_ROLE_POLICY_ROW_KEY ? role : row), staff, allowance]);
 }
