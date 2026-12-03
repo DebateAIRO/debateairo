@@ -3146,9 +3146,11 @@ whatever the choice names later.
    **Set the limit**, then your key. Every quota debate counts in it.
 3. Invite each person who gets a quota. They first give you their account ID (Settings, their **Account details**:
    "Your account ID: …"). On the Team page, **Invite team member**: type that **Account ID**, choose the permissions
-   ("Choose permissions for this account"), and confirm with your security key. The invitation goes to them by email;
-   they open its link, signed in, and confirm with **Confirm invitation acceptance**, which needs their own verified
-   security key; then they verify their key on the Team page to get team access. If a step of theirs stops, ask.
+   ("Choose permissions for this account"), and confirm with your security key. The invitation goes to them by email.
+   They sign in, open the Team page and add their own security key there (**Register security key**: their password,
+   their authenticator code, then the key), open the invitation's link and confirm with **Confirm invitation
+   acceptance** (it needs that verified key), then verify their key on the Team page to get team access. If a step of
+   theirs stops, ask.
 4. A quota: tab **Spending limits**, **Quotas for team members** → **Give a quota**: choose the person, then **Total, in
    dollars**, **Most in one day, in dollars**, **Most in one week, in dollars** and **For how many days**, confirm, and
    touch your key. You and the person both get an email.
