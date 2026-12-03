@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type JSX, type ReactNode } from "react";
 import { contractClient } from "@/lib/api";
 import { ContractHttpError } from "@debateai/contract";
-import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState } from "@debateai/contract";
+import type { ContractClient, PublicationPartKind, PublicationPersonalDetailKind, PublicationRefusalStatement, PublicationReviewState } from "@debateai/contract";
 import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components/auth/SecurityConfirmation';
 import {useSelectedAuthCatalog} from '@/components/AuthShell';
 import {useChromeI18n} from '@/lib/i18n/I18nProvider';
@@ -429,19 +429,36 @@ export function PublicationStatement({statement,catalog}:{statement:PublicationR
     REVIEWS: t(catalog, "public.publication.contentCheck.part.reviews"),
     STORY: t(catalog, "public.publication.contentCheck.part.story")
   };
+  // A refusal for personal details names the kind it found, never the detail.
+  const detailLabels: Record<PublicationPersonalDetailKind, string> = {
+    EMAIL: t(catalog, "public.publication.contentCheck.detail.EMAIL"),
+    PHONE: t(catalog, "public.publication.contentCheck.detail.PHONE"),
+    IBAN: t(catalog, "public.publication.contentCheck.detail.IBAN"),
+    CARD: t(catalog, "public.publication.contentCheck.detail.CARD"),
+    NATIONAL_ID: t(catalog, "public.publication.contentCheck.detail.NATIONAL_ID"),
+    ID_NUMBER: t(catalog, "public.publication.contentCheck.detail.ID_NUMBER"),
+    IDENTIFIES_PRIVATE_PERSON: t(catalog, "public.publication.contentCheck.detail.IDENTIFIES_PRIVATE_PERSON")
+  };
+  const personal = statement.ground === "PERSONAL_DATA";
 
   return (
         <div className="stack g16" role="status">
           <div className="stack g12">
             <h3 className="b">{t(catalog, "public.publication.contentCheck.refusedHeading")}</h3>
-            <Facts items={[{ icon: "search", text: statement.outcome === "BLOCK"
+            <Facts items={[{ icon: "search", text: personal
+              ? t(catalog, "public.publication.contentCheck.refusedWhatPersonal")
+              : statement.outcome === "BLOCK"
               ? t(catalog, "public.publication.contentCheck.refusedWhatBlock")
               : t(catalog, "public.publication.contentCheck.refusedWhatUnsure") }]} />
           </div>
           <div className="cl-rec stack g8">
             <p className="t2">{t(catalog, "public.publication.contentCheck.partsIntro")}</p>
             <ul className="cl-parts">{statement.parts.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
-            <p>{t(catalog, "public.publication.contentCheck.groundTerms")}</p>
+            {personal ? <>
+              <p className="t2">{t(catalog, "public.publication.contentCheck.detailsIntro")}</p>
+              <ul className="cl-parts">{(statement.personal_details ?? []).map((kind) => <li key={kind}>{detailLabels[kind]}</li>)}</ul>
+            </> : null}
+            <p>{t(catalog, personal ? "public.publication.contentCheck.groundPersonal" : "public.publication.contentCheck.groundTerms")}</p>
             {statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL"
               ? <p>{t(catalog, "public.publication.contentCheck.groundIllegal")}</p> : null}
           </div>

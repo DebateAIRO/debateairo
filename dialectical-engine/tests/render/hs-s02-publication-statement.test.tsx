@@ -251,6 +251,50 @@ describe("publication statement", () => {
   });
 });
 
+// Independent oracle for a refusal for personal details: the paid Publish refusal of the design (it was not made public,
+// personal details were found, where and of what kind, never the detail itself; it stays private; who decided; how to appeal).
+const personalCopy = {
+  en: {
+    what: "An automated check found personal details in this debate, so the debate was not published.",
+    detailsIntro: "What the check found:",
+    PHONE: "A phone number", EMAIL: "An email address", IDENTIFIES_PRIVATE_PERSON: "Details that could identify a private person",
+    ground: "Ground: our Terms of Service, section 7 (no personal data about other people)."
+  },
+  ro: {
+    what: "O verificare automată a găsit date cu caracter personal în această dezbatere, așa că dezbaterea nu a fost publicată.",
+    detailsIntro: "Ce a găsit verificarea:",
+    PHONE: "Un număr de telefon", EMAIL: "O adresă de e-mail", IDENTIFIES_PRIVATE_PERSON: "Detalii care ar putea identifica o persoană privată",
+    ground: "Temei: Termenii serviciului, secțiunea 7 (nu se transmit date cu caracter personal despre alte persoane)."
+  }
+} as const;
+
+describe("a refusal for personal details", () => {
+  // Property: the statement names the part and each kind found, its own ground line, and keeps the private, automated and appeal
+  // lines; the content rule's lines (breaks our rules, section 7 on hatred, possibly illegal) are not shown.
+  it.each([["en", english], ["ro", romanian]] as const)("renders the personal-data statement in %s", async (locale, catalog) => {
+    respond = async () => Response.json({ ...refusal, statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
+      personal_details: ["EMAIL", "PHONE", "IDENTIFIES_PRIVATE_PERSON"], automated: true, visibility: "PRIVATE" } }, { status: 409 });
+    await mount(catalog); await openAndSubmit(catalog);
+    const words = personalCopy[locale];
+    const line = (key: string) => (catalog as Record<string, string>)[prefix + key]!;
+    expect(statementChildren()).toEqual([
+      line("refusedHeading"), words.what, line("partsIntro"), [line("part.question")],
+      words.detailsIntro, [words.EMAIL, words.PHONE, words.IDENTIFIES_PRIVATE_PERSON], words.ground,
+      line("automated"), line("stillPrivate"), line("appeal")
+    ]);
+    expect(line("stillPrivate")).toBe(locale === "en" ? copy.stillPrivate : "Dezbaterea dumneavoastră rămâne privată și neschimbată. Doar dumneavoastră o puteți vedea.");
+    expect(line("appeal")).toContain("office@dezbatere.ro");
+  });
+  // Property: every detail kind the contract names has a line in English and Romanian, and the content rule's ground line is unchanged.
+  it("has a line for every kind in English and Romanian", async () => {
+    const { PUBLICATION_PERSONAL_DETAIL_KINDS } = await import("@debateai/contract");
+    for (const catalog of [english, romanian] as Record<string, string>[]) {
+      expect(PUBLICATION_PERSONAL_DETAIL_KINDS.filter((kind) => !catalog[`${prefix}detail.${kind}`]?.trim())).toEqual([]);
+    }
+    expect((english as Record<string, string>)[prefix + "groundTerms"]).toBe(copy.groundTerms);
+  });
+});
+
 describe("locales", () => {
   // Property: every locale has all 15 readable messages and preserves the literal appeal address.
   it.each(locales)("provides the full statement in %s", (locale) => {
