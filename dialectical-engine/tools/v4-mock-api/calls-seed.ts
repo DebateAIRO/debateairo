@@ -31,7 +31,7 @@ export function mockRunCalls(runRef: string, pathIds: readonly string[], dig: bo
  * retry, five makers on a debate that looked things up and three on one that did not, three searches per path that read
  * the web and one page read per web call, and the first run's own searches counted apart.
  */
-export function mockRunTotals(runs: readonly RunCalls[]): RunTotals {
+export function mockRunTotals(runs: readonly RunCalls[], firstIsDig = false): RunTotals {
   const all = runs.flatMap((run) => [...run.paths.flatMap((path) => path.counts), ...run.whole]);
   const web = runs.flatMap((run) => run.paths.flatMap((path) => path.counts.filter((one) => one.kind === "WEB")));
   const webPathsOf = (run: RunCalls): number => run.paths.filter((path) => path.counts.some((one) => one.kind === "WEB")).length;
@@ -42,8 +42,8 @@ export function mockRunTotals(runs: readonly RunCalls[]): RunTotals {
     searches: webPaths * 3,
     pages: web.reduce((sum, one) => sum + one.calls, 0),
     digs: Math.max(runs.length - 1, 0),
-    // The first run's own searches, apart from its digs'.
-    first_searches: runs[0] === undefined ? 0 : webPathsOf(runs[0]) * 3
+    // The first run's own searches, apart from its digs', as the API counts them: not for a run that is itself a dig.
+    ...(firstIsDig ? {} : { first_searches: runs[0] === undefined ? 0 : webPathsOf(runs[0]) * 3 })
   };
 }
 

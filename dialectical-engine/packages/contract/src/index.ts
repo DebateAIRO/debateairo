@@ -1761,22 +1761,26 @@ export const AbstentionSchema = z.object({
   ledger_unknown_ref: z.string().trim().min(1)
 }).strict();
 
+/** The answer list row's limits: the longest public path reference a dig's row names (`dig_public_place`). */
+export const ANSWER_ROW_LIMITS = Object.freeze({ publicPlaceMaxChars: 160 });
+
 /**
  * V4 start step, Task 79c (owner answer Q33 A, 5 Nov 2026): "Your maps" shows a dig made on someone else's public page as a card of
  * its own, "Dig: {its pick}" (dig-f30's words), the one case of a dig card of its own. A row of GET /v1/answers (served or still open)
  * says whether it is one (`dug_on_public`) and, for one, its first pick's words (`dig_pick`, the person's own as they sent it; absent
  * when the dig had no pick or the words cannot be read), and the public page it shows on (`dig_public_ref`) with the path it was made on
- * (`dig_public_place`), so its card opens that page at the dig. All optional and last: a row without them is today's, and a dig of the
- * person's own debate, public or not, says false (it sits under its own question).
+ * (`dig_public_place`) while the dig is on that page, so its card opens that page at the dig. All optional and last: a row without them
+ * is today's, and a dig of the person's own debate, public or not, says false (it sits under its own question).
  */
 function publicDigRowMembers() {
   return {
     dug_on_public: z.boolean().optional(),
     dig_pick: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.pickTextMaxChars).optional(),
     // Where such a dig shows: the public page it was made on (its `public_ref`), and the path of that page it was made on (the page's
-    // own position reference, as its address names a path), so the row opens the public page at the dig. Absent when not known.
+    // own position reference, as its address names a path), so the row opens the public page at the dig. Absent while the dig is not on
+    // that page, and when not known.
     dig_public_ref: z.uuid().optional(),
-    dig_public_place: z.string().trim().min(1).max(160).optional()
+    dig_public_place: z.string().trim().min(1).max(ANSWER_ROW_LIMITS.publicPlaceMaxChars).optional()
   };
 }
 function publicDigRowCheck(row: Readonly<{ dug_on_public?: boolean | undefined; dig_pick?: string | undefined; dig_public_ref?: string | undefined;

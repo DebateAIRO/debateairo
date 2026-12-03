@@ -67,6 +67,7 @@ import {
   EmailChangeLinkRequestSchema,
   EmailChangePendingSchema,
   EmailChangeRequestSchema,
+  ANSWER_ROW_LIMITS,
   AnswerIndexSchema,
   ArgumentLanguageSchema,
   AskAcceptedSchema,
@@ -1814,8 +1815,6 @@ const SESSION_IDLE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60;
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const RETIRED_DEV_HEADER=["x","user","dev","token"].join("-");
 const ResourceIdSchema = z.uuid();
-/** The longest public position reference a row of the answer list names (the contract's `dig_public_place`). */
-const PUBLIC_PLACE_MAX = 160;
 const SessionIdSchema = ResourceIdSchema;
 /**
  * L1-F7: `{gapRef}` was unvalidated free text bounded only by the router's
@@ -5556,8 +5555,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // reads it) whose debate, the tree's root, the owner-gated run read does not find: a dig of the person's own debate, public or not,
   // sits under its own question. Each root is asked once per list. A read that fails leaves its run out (its row says false); a pick
   // that cannot be read leaves the run in without one. Null without the public tree or a signed-in person: the rows are today's.
-  // Each such dig also says the public page it shows on and the path of that page it was made on, from the same contribution read.
-  type PublicDigOfRow = Readonly<{ pick: string | null; publicRef: string; place: string | null }>;
+  // Such a dig also names the public page and the path of it it was made on, from the same contribution read, but only while it is on
+  // that page (contributionStateOf: its check let it through and no review keeps it off). In every other state, checking, delayed, kept
+  // private, not finished, removed or held off for a review, the page has no trace of it: the row names no page, and its card opens the
+  // dig's own map, where what became of it is said. A page that stopped being public is not known from this read: no route makes a page
+  // private again, and a review that hides it holds its digs off the page, which this read does say.
+  type PublicDigOfRow = Readonly<{ pick: string | null; publicRef: string | null; place: string | null }>;
   const publicDigsOfRows = async (request: AskerOfRequest, runIds: readonly string[]): Promise<ReadonlyMap<string, PublicDigOfRow> | null> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const tree = options.publicTree;
@@ -5577,7 +5580,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const own = await tree.contributions.readOwn(ownerRef, runId);
         const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
         if (contribution === undefined || await rootIsTheirs(contribution.root_run_id)) return;
-        found.set(runId, { pick: await pickOf(runId).catch(() => null), publicRef: contribution.publication_ref, place: contribution.position_ref });
+        const onPage = contributionStateOf(contribution) === "ON_THE_PAGE";
+        found.set(runId, { pick: await pickOf(runId).catch(() => null), publicRef: onPage ? contribution.publication_ref : null,
+          place: onPage ? contribution.position_ref : null });
       } catch {
         // Not known: the row stays as it was, not marked.
       }
@@ -5615,11 +5620,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (dig === undefined) return { ...row, dug_on_public: false };
       const pick = dig.pick?.trim() ?? "";
       const place = dig.place?.trim() ?? "";
-      const page = ResourceIdSchema.safeParse(dig.publicRef);
+      const page = ResourceIdSchema.safeParse(dig.publicRef ?? "");
       return { ...row, dug_on_public: true,
         ...(pick.length === 0 || pick.length > WEB_CONTRACT_LIMITS.pickTextMaxChars ? {} : { dig_pick: pick }),
         ...(page.success ? { dig_public_ref: page.data.toLowerCase(),
-          ...(place.length === 0 || place.length > PUBLIC_PLACE_MAX ? {} : { dig_public_place: place }) } : {}) };
+          ...(place.length === 0 || place.length > ANSWER_ROW_LIMITS.publicPlaceMaxChars ? {} : { dig_public_place: place }) } : {}) };
     };
     return reply.send(AnswerIndexSchema.parse({ ...index, items: items.map(marked), open_runs: index.open_runs.map(marked) }));
   });

@@ -48,16 +48,18 @@ const INDEX: AnswerIndex = AnswerIndexSchema.parse({
   limit: 20, offset: 0, total: 6
 });
 
-const contribution = (digRunId: string, rootRunId: string, parentRunId: string): PublicContributionRead => ({
+const contribution = (digRunId: string, rootRunId: string, parentRunId: string, state: Partial<PublicContributionRead> = {}): PublicContributionRead => ({
   dig_run_id: digRunId, publication_ref: PUBLICATION, root_run_id: rootRunId, parent_run_id: parentRunId, position_ref: "b1",
-  contributed_at: "2026-11-05T09:00:00.000Z", outcome: null, checked_at: null, contributor: "quiet-heron"
+  contributed_at: "2026-11-05T09:00:00.000Z", outcome: null, checked_at: null, contributor: "quiet-heron", ...state
 });
-/** The person's contributions, as 0137 keeps them. */
+/** Let through by the check, on the page: the one state in which a dig's row names the page. */
+const ON_PAGE: Partial<PublicContributionRead> = { outcome: "ALLOWED", checked_at: "2026-11-05T09:10:00.000Z", off_for_review: false };
+/** The person's contributions, as 0137 keeps them: two on the page, one still being checked. */
 const CONTRIBUTIONS: readonly PublicContributionRead[] = [
-  contribution(OWN_DIG, OWN_PUBLIC, OWN_PUBLIC),
-  contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT),
+  contribution(OWN_DIG, OWN_PUBLIC, OWN_PUBLIC, ON_PAGE),
+  contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE),
   contribution(PUBLIC_DIG_RUNNING, STRANGER_ROOT, PUBLIC_DIG),
-  contribution(NO_PICK_DIG, STRANGER_ROOT, STRANGER_ROOT)
+  contribution(NO_PICK_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)
 ];
 /** The person's own runs: the owner-gated run read finds these, and nothing of the stranger's. */
 const OWN_RUNS = new Set([QUESTION, OWN_PUBLIC, OWN_DIG, PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG]);
@@ -65,7 +67,9 @@ const OWN_RUNS = new Set([QUESTION, OWN_PUBLIC, OWN_DIG, PUBLIC_DIG, PUBLIC_DIG_
 type Faults = Partial<Readonly<{ readOwn: string; readRun: string; pick: string }>>;
 type Seen = { readOwn: string[]; readRun: string[]; picks: string[] };
 
-function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>> }> = {}) {
+function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>>;
+  contributions?: readonly PublicContributionRead[] }> = {}) {
+  const contributions = input.contributions ?? CONTRIBUTIONS;
   const seen: Seen = { readOwn: [], readRun: [], picks: [] };
   const faults = input.faults ?? {};
   const picks = input.picks ?? { [PUBLIC_DIG]: PICK, [PUBLIC_DIG_RUNNING]: RUNNING_PICK, [NO_PICK_DIG]: null };
@@ -89,7 +93,7 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
         contributions: { readOwn: async (ownerRef: string, runId: string) => {
           seen.readOwn.push(runId);
           if (faults.readOwn === runId) throw new Error("contributions read failed");
-          return ownerRef !== PERSON.authenticated.ownerRef ? [] : CONTRIBUTIONS.filter((entry) =>
+          return ownerRef !== PERSON.authenticated.ownerRef ? [] : contributions.filter((entry) =>
             entry.dig_run_id === runId || entry.parent_run_id === runId || entry.root_run_id === runId);
         } } as never,
         readPublicDebate: async () => null
@@ -129,23 +133,48 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     // A dig on a public page whose pick cannot be read (none kept, or its key gone) is marked without one.
     expect(rowOf(index, NO_PICK_DIG).dug_on_public).toBe(true);
     expect(Object.hasOwn(rowOf(index, NO_PICK_DIG), "dig_pick")).toBe(false);
-    // Each says the public page it shows on and the path of that page it was made on, so its card opens the page at the dig.
-    for (const runRef of [PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG]) {
+    // Each that is on the page says the page and the path of it it was made on, so its card opens the page at the dig. The one still
+    // being checked is on no page yet: its row names none, and its card opens its own map.
+    for (const runRef of [PUBLIC_DIG, NO_PICK_DIG]) {
       expect(rowOf(index, runRef), runRef).toMatchObject({ dig_public_ref: PUBLICATION, dig_public_place: "b1" });
     }
-    for (const runRef of [OWN_DIG, OWN_PUBLIC, QUESTION]) {
+    for (const runRef of [PUBLIC_DIG_RUNNING, OWN_DIG, OWN_PUBLIC, QUESTION]) {
       expect(Object.hasOwn(rowOf(index, runRef), "dig_public_ref"), runRef).toBe(false);
       expect(Object.hasOwn(rowOf(index, runRef), "dig_public_place"), runRef).toBe(false);
     }
     // The members come last, as the contract names them.
     expect(Object.keys(rowOf(index, PUBLIC_DIG)).slice(-4)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
-    expect(Object.keys(rowOf(index, PUBLIC_DIG_RUNNING)).slice(-4)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
+    expect(Object.keys(rowOf(index, PUBLIC_DIG_RUNNING)).slice(-2)).toEqual(["dug_on_public", "dig_pick"]);
     expect(Object.keys(rowOf(index, QUESTION)).at(-1)).toBe("dug_on_public");
     // Each debate behind a contribution is asked about once; a pick is read only for a dig on someone else's page.
     expect([...seen.readRun].sort()).toEqual([OWN_PUBLIC, STRANGER_ROOT]);
     expect([...seen.picks].sort()).toEqual([PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG].sort());
     expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
     await api.close();
+  });
+
+  it("names the page only while the dig is on it: never while it is checked, delayed, kept private, unfinished, removed or held off for a review", async () => {
+    const states: readonly (readonly [string, Partial<PublicContributionRead>])[] = [
+      ["being checked", {}],
+      ["kept private by the check", { outcome: "REFUSED", checked_at: "2026-11-05T09:10:00.000Z" }],
+      ["not finished", { outcome: "UNAVAILABLE", checked_at: "2026-11-05T09:10:00.000Z" }],
+      ["held off the page for a review", { ...ON_PAGE, off_for_review: true }],
+      ["removed after a review", { ...ON_PAGE, removed_after_review: true }],
+      ["kept private by a review", { ...ON_PAGE, kept_private_after_review: true }],
+      ["on the page", ON_PAGE]
+    ];
+    for (const [state, part] of states) {
+      const { api } = apiOver({ contributions: [contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, part)] });
+      const row = rowOf(await readIndex(api), PUBLIC_DIG);
+      expect(row.dug_on_public, state).toBe(true);
+      expect(row.dig_pick, state).toBe(PICK);
+      if (state === "on the page") expect(row, state).toMatchObject({ dig_public_ref: PUBLICATION, dig_public_place: "b1" });
+      else {
+        expect(Object.hasOwn(row, "dig_public_ref"), state).toBe(false);
+        expect(Object.hasOwn(row, "dig_public_place"), state).toBe(false);
+      }
+      await api.close();
+    }
   });
 
   it("without the public tree the rows are today's, byte for byte", async () => {
@@ -234,8 +263,10 @@ describe("the mock API serves both (Task 79c)", () => {
     expect(publicDigRowPart(undefined)).toEqual({ dug_on_public: false });
     expect(publicDigRowPart({ pick: RUNNING_PICK })).toEqual({ dug_on_public: true, dig_pick: RUNNING_PICK });
     expect(publicDigRowPart({ pick: null })).toEqual({ dug_on_public: true });
-    expect(publicDigRowPart({ pick: null, publicRef: PUBLICATION, place: "b1" })).toEqual({ dug_on_public: true, dig_public_ref: PUBLICATION, dig_public_place: "b1" });
-    expect(publicDigRowPart({ pick: PICK, publicRef: PUBLICATION, place: null })).toEqual({ dug_on_public: true, dig_pick: PICK, dig_public_ref: PUBLICATION });
+    expect(publicDigRowPart({ pick: null, publicRef: PUBLICATION, place: "b1" }, true)).toEqual({ dug_on_public: true, dig_public_ref: PUBLICATION, dig_public_place: "b1" });
+    expect(publicDigRowPart({ pick: PICK, publicRef: PUBLICATION, place: null }, true)).toEqual({ dug_on_public: true, dig_pick: PICK, dig_public_ref: PUBLICATION });
+    // Not on the page (checked, kept private, removed): no page.
+    expect(publicDigRowPart({ pick: PICK, publicRef: PUBLICATION, place: "b1" }, false)).toEqual({ dug_on_public: true, dig_pick: PICK });
     const item = answerRow(QUESTION, 5, "Should my town close the old centre to cars at weekends?");
     for (const part of [publicDigRowPart(undefined), publicDigRowPart({ pick: PICK }), publicDigRowPart({ pick: null })]) {
       expect(AnswerSummarySchema.safeParse({ ...item, ...part }).success).toBe(true);
@@ -245,10 +276,10 @@ describe("the mock API serves both (Task 79c)", () => {
   it("the answer list adds it to served and open rows; the seeded digs on a public page and a new public dig carry their pick", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     const shelf = server.slice(server.indexOf("function shelfPart("), server.indexOf("function answerIndex("));
-    expect(shelf.match(/publicDigRowPart\(run\.publicDig\)/gu)).toHaveLength(2);
+    expect(shelf.match(/publicDigRowPart\(run\.publicDig, onPage\)/gu)).toHaveLength(2);
     // The seeded digs on the public debate (each in one state of its check), with the pick their answer carries.
     expect(server).toContain('run.publicDig = Object.freeze({ pick: SEEDED_CONTRIBUTION_PICK, publicRef: PUBLIC_REF, place: "p-fares" });');
-    expect(server).toContain('picks: [{ kind: "OWN_VIEW", place: "path:n-mix", text: SEEDED_CONTRIBUTION_PICK, by: "PERSON_OWN_VIEW" }]');
+    expect(server).toContain('picks: [{ kind: "OWN_VIEW", place: "path:p-fares", text: SEEDED_CONTRIBUTION_PICK, by: "PERSON_OWN_VIEW" }]');
     // A dig the page sends with `public_parent`: its first pick, or none; waiting or running alike.
     expect(server).toContain("Object.freeze({ pick: publicParent.picks?.[0]?.text ?? null, publicRef: publicParent.public_ref, place: publicPlace });");
     expect(server).toContain("const run = addRun({ runRef, question, seq, waiting: true, ...(publicDig === undefined ? {} : { publicDig }) });");
