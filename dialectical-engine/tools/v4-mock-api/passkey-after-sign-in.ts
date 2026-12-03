@@ -153,8 +153,24 @@ function authenticationOptions() {
   return { challenge_handle: handle(), expires_at: new Date(Date.now() + GRANT_MS).toISOString(), options: { challenge: handle(), rpId: "localhost", timeout: 120_000, userVerification: "required" } };
 }
 
+/** Every grant the stand-in gave, by its token: what it was asked for and until when, so a route that needs one can check it. */
+const issuedGrants = new Map<string, Readonly<{ authorization: Record<string, unknown>; expiresAt: number }>>();
+
 function grantFor(authorization: Record<string, unknown>, now = Date.now()) {
-  return { status: "step_up_complete", csrf_token: handle(), step_up_grant: { ...authorization, token: handle(), expires_at: new Date(now + GRANT_MS).toISOString() } };
+  const token = handle();
+  issuedGrants.set(token, { authorization: { ...authorization }, expiresAt: now + GRANT_MS });
+  return { status: "step_up_complete", csrf_token: handle(), step_up_grant: { ...authorization, token, expires_at: new Date(now + GRANT_MS).toISOString() } };
+}
+
+/**
+ * As the API's grant check: true only for a grant this stand-in gave for exactly this action on exactly this debate, still in time. It is
+ * used up either way (a grant serves one press).
+ */
+export function takeGrant(token: unknown, action: string, targetRunId: string, now = Date.now()): boolean {
+  if (typeof token !== "string") return false;
+  const grant = issuedGrants.get(token);
+  issuedGrants.delete(token);
+  return grant !== undefined && grant.expiresAt > now && grant.authorization.action === action && grant.authorization.target_run_id === targetRunId;
 }
 
 function authMethods(session: string | null) {

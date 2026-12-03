@@ -633,8 +633,8 @@ describe("the report page's versions", () => {
     const status = node.querySelector("[data-report-status]")!;
     expect(status.querySelector("[data-report-kept-off]")!.textContent).toBe(word("v4.investigation.keptOff", { why: word("v4.refusal.why.MIXED") }));
     expect(status.textContent).not.toContain(word("v4.investigation.failed"));
-    expect(status.textContent).toContain(word("v4.refusal.automated"));
-    expect(status.textContent).toContain(word("v4.refusal.appeal"));
+    expect(status.textContent).toContain(word("v4.makePublic.refused.automated"));
+    expect(status.textContent).toContain(word("v4.makePublic.refused.appeal"));
     expect(buttonOf(node, "Write it again")).not.toBeNull();
   });
 

@@ -154,14 +154,14 @@ describe("the digger's view of a dig on a public debate", () => {
     harness.answer = told({ refusal });
     await mountMap(1600, RUN);
     expect(note()!.textContent).toBe(said);
-    expect(facts()).toEqual([CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.appeal"]]);
+    expect(facts()).toEqual([CATALOG["v4.makePublic.refused.automated"], CATALOG["v4.makePublic.refused.appeal"]]);
   });
 
   it("kept private with no reason from the server says what it said before, with the same facts", async () => {
     harness.answer = told({});
     await mountMap(1600, RUN);
     expect(note()!.textContent).toBe(CATALOG["v4.contribution.KEPT_PRIVATE"]);
-    expect(facts()).toEqual([CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.appeal"]]);
+    expect(facts()).toEqual([CATALOG["v4.makePublic.refused.automated"], CATALOG["v4.makePublic.refused.appeal"]]);
   });
 
   it("on the page, with what it changed above itself kept off: one line per part, with why, and the facts", async () => {
@@ -174,7 +174,7 @@ describe("the digger's view of a dig on a public debate", () => {
       "What this dig changed in the paths above it stayed off the public page: the check could not confirm that it holds no details that could identify a person. The page keeps their earlier text.",
       "What this dig changed in the main answer stayed off the public page: it did not pass the check. The page keeps the earlier answer."
     ]);
-    expect(facts()).toEqual([CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.appeal"]]);
+    expect(facts()).toEqual([CATALOG["v4.makePublic.refused.automated"], CATALOG["v4.makePublic.refused.appeal"]]);
   });
 
   it("on the page with nothing kept off says no refusal at all", async () => {

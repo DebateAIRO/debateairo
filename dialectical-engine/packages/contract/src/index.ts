@@ -1644,7 +1644,13 @@ export const RunVisibilitySchema = z.object({
   public_ref: z.uuid().nullable(),
   dig: z.boolean().optional(),
   public_stage: z.enum(RUN_VISIBILITY_PUBLIC_STAGES).optional(),
-  public_stage_reason: PublicRefusalReasonSchema.optional()
+  public_stage_reason: PublicRefusalReasonSchema.optional(),
+  /**
+   * Sent (true) only to the owner, only for their own finished debate that is private now, is not a dig and did not run on the Free plan
+   * (a Free debate goes public by itself): the one debate the owner's page offers "Make public" on. Absent for every other debate and from
+   * an API built before it, and then the page offers nothing. The publish route itself does not read it.
+   */
+  may_publish: z.boolean().optional()
 }).strict().refine((read) => read.public_stage_reason === undefined || read.public_stage === "KEPT_PRIVATE",
   { message: "a reason goes only with KEPT_PRIVATE" });
 export type RunVisibility = z.infer<typeof RunVisibilitySchema>;

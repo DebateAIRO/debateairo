@@ -50,7 +50,7 @@ const line = (): HTMLElement | null => host!.querySelector(".v4PublicMark");
 /** Migration 0206: the kept-private line itself, and the three facts every refusal says under it. */
 const why = (): HTMLElement | null => host!.querySelector(".v4PublicMark [data-refusal-why]");
 const factsOf = (element: Element): string[] => [...element.querySelectorAll("[data-refusal-facts] p")].map((fact) => fact.textContent ?? "");
-const FACTS = [CATALOG["v4.refusal.automated"], CATALOG["v4.refusal.stillPrivate"], CATALOG["v4.refusal.appeal"]];
+const FACTS = [CATALOG["v4.makePublic.refused.automated"], CATALOG["v4.makePublic.stillPrivate"], CATALOG["v4.makePublic.refused.appeal"]];
 const clipboard = { writeText: vi.fn() };
 /** What the API answers its owner for a Free debate the publication check refused (migration 0189). */
 const KEPT_PRIVATE_ANSWER = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" });
@@ -309,10 +309,15 @@ describe("on the map", () => {
     expect(page().textContent).not.toContain(CATALOG["v4.publicMark.addsToPublic"]);
   });
 
-  it("a private debate, or a read that fails: no line, nothing said about going public", async () => {
+  it("a private debate: no mark unless the read offers Make public, then only its quiet Private mark; a read that fails: no line", async () => {
     await mountMap();
     await settle();
     expect(page().querySelector(".v4PublicMark")).toBeNull();
+    await unmountMap();
+    visibility.read = vi.fn(async () => ({ state: "PRIVATE", public_ref: null, may_publish: true }));
+    await mountMap();
+    await settle();
+    expect([...page().querySelectorAll(".v4PublicMark")].map((mark) => mark.getAttribute("data-public-stage"))).toEqual(["PRIVATE"]);
     await unmountMap();
     visibility.read = vi.fn(async () => { throw new Error("offline"); });
     await mountMap();

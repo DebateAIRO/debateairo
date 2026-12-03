@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { RUN_VISIBILITY_PUBLIC_STAGES, RunVisibilitySchema } from "../../packages/contract/src/index.js";
 import { createContractClient, ContractHttpError } from "../../packages/contract/src/client.js";
 import { publicStageOf } from "../../apps/ui/lib/v4/publicState.js";
+import type { PostgresPublicationRepository } from "@debateai/db";
+import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
+import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
 
 /*
  * GET /v1/runs/{id}/visibility's optional `public_stage` (migration 0189): the API sends KEPT_PRIVATE to the owner of a
@@ -50,5 +54,33 @@ describe("the visibility read's public stage in the contract", () => {
     const unknown = clientAnswering({ state: "PRIVATE", public_ref: null, public_stage: "SOMETHING_NEWER" }).readRunVisibility(RUN_ID);
     await expect(unknown).rejects.toBeInstanceOf(ContractHttpError);
     await expect(unknown).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+});
+
+/*
+ * `may_publish`: the read says where the owner's page offers "Make public" (packages/db readOwnedVisibility: finished, private, not a dig,
+ * not run on Free). The API sends it only as true and only for a private debate, so every other answer reads exactly as before.
+ */
+describe("the visibility read's may_publish", () => {
+  const session = { userId: "u", ownerRef: "o" } as unknown as AuthenticatedSession;
+  const applicationOver = (row: Record<string, unknown>) => new PostgresPublicationApplication(
+    { readOwnedVisibility: async () => row } as unknown as PostgresPublicationRepository,
+    new PublicationCipher(new MemoryPublicationKeyStore(loadKek(Buffer.alloc(32, 0xb8)))));
+  const read = (row: Record<string, unknown>) => applicationOver(row).readOwnedVisibility({ runId: RUN_ID, authenticated: session });
+
+  it("is sent, as true, only for a private debate the database says may be published", async () => {
+    expect(await read({ state: "PRIVATE", publicRef: null, dig: false, keptPrivate: false, mayPublish: true }))
+      .toStrictEqual({ state: "PRIVATE", public_ref: null, may_publish: true });
+    expect(await read({ state: "PRIVATE", publicRef: null, dig: false, keptPrivate: false, mayPublish: false }))
+      .toStrictEqual({ state: "PRIVATE", public_ref: null });
+    expect(await read({ state: "PUBLISHED", publicRef: PUBLIC_REF, dig: false, keptPrivate: false, mayPublish: true }))
+      .toStrictEqual({ state: "PUBLISHED", public_ref: PUBLIC_REF });
+  });
+
+  it("is in the contract as optional, so an API without it reads as before, and the website's client reads it", async () => {
+    const offered = { state: "PRIVATE", public_ref: null, may_publish: true } as const;
+    expect(RunVisibilitySchema.parse(offered)).toStrictEqual(offered);
+    expect(await clientAnswering(offered).readRunVisibility(RUN_ID)).toStrictEqual(offered);
+    expect(RunVisibilitySchema.safeParse({ state: "PRIVATE", public_ref: null, may_publish: "yes" }).success).toBe(false);
   });
 });

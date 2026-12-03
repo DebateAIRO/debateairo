@@ -566,6 +566,12 @@ export class PostgresPublicationRepository {
      * questions): its outcome, rules and ground. Null for every other debate, and when the record is not there.
      */
     keptPrivateRecord: RefusalRecord | null;
+    /**
+     * The owner may press Publish on it: private now, not a dig (read_run_is_dig says false, so never on a connection that is not the
+     * owner's), not run on the Free plan (core.run.plan_tier; a Free debate goes public by itself) and finished (its work settled, by
+     * the run read's own rule: work exists and none is waiting, running or failed). The dig reader is asked once, for both.
+     */
+    mayPublish: boolean;
   }> | null> {
     const result = await this.pool.query<{
       state: "PRIVATE" | "PUBLISHED";
@@ -573,17 +579,25 @@ export class PostgresPublicationRepository {
       dig: boolean;
       kept_private: boolean;
       kept_private_record: RefusalRecord | null;
+      may_publish: boolean;
     }>(`
       SELECT shown.*, CASE WHEN shown.kept_private THEN identity.read_free_debate_refusal($3,shown.run_id) END AS kept_private_record
       FROM (SELECT run.run_id, COALESCE(latest.state,'PRIVATE') AS state,
         CASE WHEN latest.state='PUBLISHED' THEN latest.publication_ref ELSE NULL END AS publication_ref,
-        identity.read_run_is_dig($3,run.run_id) IS TRUE AS dig,
+        dig_read.is_dig IS TRUE AS dig,
         COALESCE(latest.state,'PRIVATE')='PRIVATE'
-          AND identity.read_free_debate_refused_by_check($3,run.run_id) IS TRUE AS kept_private
+          AND identity.read_free_debate_refused_by_check($3,run.run_id) IS TRUE AS kept_private,
+        COALESCE(latest.state,'PRIVATE')='PRIVATE'
+          AND dig_read.is_dig IS FALSE
+          AND run.plan_tier IS DISTINCT FROM 'free'
+          AND EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id=run.run_id)
+          AND NOT EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id=run.run_id
+            AND work.state IN ('READY','CLAIMED','FAILED')) AS may_publish
       FROM core.run AS run
       JOIN identity."user" AS identity_user
         ON identity_user.user_id=$2 AND identity_user.owner_ref=$3
           AND identity_user.state='active'
+      CROSS JOIN LATERAL (SELECT identity.read_run_is_dig($3,run.run_id) AS is_dig) AS dig_read
       LEFT JOIN LATERAL (
         SELECT event.state,event.publication_ref
         FROM core.run_visibility_event AS event
@@ -598,7 +612,8 @@ export class PostgresPublicationRepository {
       publicRef: row.publication_ref,
       dig: row.dig,
       keptPrivate: row.kept_private,
-      keptPrivateRecord: row.kept_private ? row.kept_private_record : null
+      keptPrivateRecord: row.kept_private ? row.kept_private_record : null,
+      mayPublish: row.may_publish
     });
   }
 

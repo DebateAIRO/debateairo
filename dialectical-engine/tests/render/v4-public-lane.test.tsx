@@ -1467,7 +1467,7 @@ describe("Write a report", () => {
     expect(note.getAttribute("role")).toBe("alert");
     expect(note.querySelector("[data-refusal-why]")!.textContent)
       .toBe("Your report, number 2, was not put on this page: the check found details that could identify a person. The page is unchanged.");
-    expect([...note.querySelectorAll("[data-refusal-facts] p")].map((line) => line.textContent)).toEqual([V4["v4.refusal.automated"], V4["v4.refusal.appeal"]]);
+    expect([...note.querySelectorAll("[data-refusal-facts] p")].map((line) => line.textContent)).toEqual([V4["v4.makePublic.refused.automated"], V4["v4.makePublic.refused.appeal"]]);
     expect(host!.querySelector("[data-public-report-failed]")).toBeNull();
     expect(document.activeElement).toBe(buttons(V4["v4.investigation.writeAgain"]!)[0]);
     expect(lane.refresh).not.toHaveBeenCalled();
