@@ -46,7 +46,7 @@ import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
-import { openNowSelection } from "@/lib/v4/openNow";
+import { digLinkOnMap, openNowSelection } from "@/lib/v4/openNow";
 import { answerPathName, V4AnswerCard } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
@@ -958,7 +958,7 @@ function V4Debate({
       const view = statuses.get(link.childRunId)?.view ?? STAND_IN;
       // W4-6: once done, this map's record of the dig's rewrite (read with the answer) wins over the dig's own copy.
       const onMap = map === null || view.state !== "DONE" ? null : rewriteByDig(map, link.childRunId)?.rewrite ?? null;
-      return { link, ...view, ...(onMap === null ? {} : { rewrite: onMap }) };
+      return { link: digLinkOnMap(link, map, view.state), ...view, ...(onMap === null ? {} : { rewrite: onMap }) };
     }),
     [links, statuses, map]
   );

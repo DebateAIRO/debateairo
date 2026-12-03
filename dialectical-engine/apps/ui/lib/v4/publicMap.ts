@@ -193,7 +193,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   const root = [...withoutDugCards({ open: rootOpenOf(debate, turn), more: undefined }, dug).open,
     ...stillArguedUnder(allPoints, null).filter((question) => !covered.has(question.id))];
   // What the digs left open, under the page's own paths they name (a point under a dig's own path is that path's: its panel says it).
-  const placed = withStillOpen(paths, stillOpenItems(debate.open_now).filter((item) => publicStillOpenPlace(debate, item)?.kind === "path"));
+  const placed = withStillOpen(paths, stillOpenItems(debate.open_now).filter((item) => publicStillOpenPlace(debate, item)?.kind === "path"), debate.open_now);
   const composed = debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n");
   const unstarred: V4Map = {
     runId: debate.public_ref,

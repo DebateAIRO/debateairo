@@ -20,6 +20,7 @@ import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { addDig, DIG_UNDO_MS, digTargetKey, dismissDig, readDigUndo, undoDig, useDigUndo, type DigUndoResult } from "@/lib/v4/digUndo";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
+import { usePublicDigRooms } from "@/lib/v4/useDigQuota";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
@@ -125,7 +126,12 @@ type LaneActions = Readonly<{
    * How wide in the brief: one path for each candidate beside one path, with the usual share of that many paths. `picks`: the box holds the
    * person's own view or a chosen suggestion, so the dig argues one path. Absent: one path only.
    */
-  digBriefWide?(picks: boolean): DigBriefWide;
+  digBriefWide?(picks: boolean, mode: DigMode): DigBriefWide;
+  /**
+   * A one-path dig's share in this mode and its line (the typical line, else "up to N%" with its period), from the room read for a dig
+   * on this page; absent or null: the page's own `share` and lines above.
+   */
+  shareFor?(mode: DigMode): Readonly<{ percent: number; line: string }> | null;
   /**
    * Runs the click checks (crisis help, consent), then puts the dig in its Undo window (the site's one list): its id there, why nothing could be sent,
    * or null when a screen took over (the help screen, a "No" to the consent) and nothing waits.
@@ -206,12 +212,26 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     const line = share === null ? null : typicalShareLine(digTypicalShare(room), false, locale);
     return line === null ? null : t(catalog, line.key, line.values);
   }, [share, room, locale, catalog]);
+  // The room read for a dig on this page, one per mode: what a dig of one path, or of one path for each candidate, takes, as the owner's
+  // own map reads it for a dig of their own debate.
+  const digRooms = usePublicDigRooms(room, debate.public_ref, level);
+  const shareFor = useCallback((mode: DigMode): Readonly<{ percent: number; line: string }> | null => {
+    const digRoom = digRooms[effectiveDigMode(mode, planTier)];
+    const percent = publicDigShare(digRoom);
+    if (percent === null) return null;
+    const typical = typicalShareLine(digTypicalShare(digRoom), false, locale);
+    return { percent, line: typical !== null ? t(catalog, typical.key, typical.values)
+      : `${t(catalog, "v4.undo.barShare", { percent })} ${publicDigPeriodLine(digRoom, catalog)}` };
+  }, [digRooms, planTier, locale, catalog]);
   // How wide's second option, its share in this page's own words (the typical line, else "up to N%" with its period).
-  const digBriefWide = useCallback((picks: boolean): DigBriefWide => digBriefWideOf({ room, picks, locale, line: (one) => {
-    const typical = typicalShareLine(one.typical, false, locale);
-    if (typical !== null) return t(catalog, typical.key, typical.values);
-    return one.percent === null ? null : `${t(catalog, "v4.undo.barShare", { percent: one.percent })} ${publicDigPeriodLine(room, catalog)}`;
-  } }), [room, locale, catalog]);
+  const digBriefWide = useCallback((picks: boolean, mode: DigMode): DigBriefWide => {
+    const digRoom = digRooms[effectiveDigMode(mode, planTier)];
+    return digBriefWideOf({ room: digRoom, picks, locale, line: (one) => {
+      const typical = typicalShareLine(one.typical, false, locale);
+      if (typical !== null) return t(catalog, typical.key, typical.values);
+      return one.percent === null ? null : `${t(catalog, "v4.undo.barShare", { percent: one.percent })} ${publicDigPeriodLine(digRoom, catalog)}`;
+    } });
+  }, [digRooms, planTier, locale, catalog]);
   const publicRef = debate.public_ref;
   const question = debate.question;
   // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
@@ -275,7 +295,9 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
       // dig-f8 / public-f14: the site's one note repeats the share, of its own window (Free's month, lib/v4/money.ts
       // sharePeriodOf), as the map's digs do.
       // One path for each candidate: the share of that many paths.
-      sharePercent: (sent.startPaths === undefined ? null : digPathsPercentOf(room, sent.startPaths.paths.length)) ?? share,
+      // One path for each candidate: the share of that many paths, never one path's; one path: the dig read's share, else the page's.
+      sharePercent: sent.startPaths === undefined ? shareFor(mode)?.percent ?? share
+        : digPathsPercentOf(digRooms[mode], sent.startPaths.paths.length),
       ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
       period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
       showMode: planTier !== "free",
@@ -286,7 +308,7 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
       alive: () => mounted.current
     });
-  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck]);
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms]);
   const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
   const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
   // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.
@@ -296,9 +318,9 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    startDig, writeReport, reportWait
-  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, startDig, writeReport,
-    reportWait]);
+    shareFor, startDig, writeReport, reportWait
+  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
+    writeReport, reportWait]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);
@@ -627,9 +649,10 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
         <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
-          {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked) })}
+          {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
-          shareLine={actions.share === null ? null : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`}
+          shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
+            : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
           onStart={(choice) => start(choice)} onCancel={close} />
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}

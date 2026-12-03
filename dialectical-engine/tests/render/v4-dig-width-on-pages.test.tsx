@@ -16,7 +16,8 @@ const lane = vi.hoisted(() => ({
   submit: vi.fn(),
   digBrief: vi.fn(async (_request: unknown): Promise<unknown> => ({ source: "NONE" })),
   planTier: "premium" as "free" | "premium",
-  room: null as Record<string, unknown> | null
+  room: null as Record<string, unknown> | null,
+  roomQueries: [] as Record<string, unknown>[]
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/api", async (original) => ({
@@ -24,6 +25,8 @@ vi.mock("@/lib/api", async (original) => ({
   validateSession: async () => undefined,
   contractClient: {
     digBrief: (request: unknown) => lane.digBrief(request),
+    // The room read for a dig on the public page (named by the page): the share of each number of paths.
+    getAskRoom: async (query: Record<string, unknown>) => { lane.roomQueries.push(query); return lane.room; },
     readRun: async () => ({ state: "RUNNING", hold_until: null }),
     readRunAnswer: async () => { throw new Error("not settled"); },
     readPublicDebate: async () => { throw new Error("not read here"); },
@@ -38,7 +41,9 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4Panel } from "../../apps/ui/components/v4/V4Panel.js";
-import { digHome } from "../../apps/ui/components/v4/V4MapTree.js";
+import { digFor, digHome, undugOpen } from "../../apps/ui/components/v4/V4MapTree.js";
+import { digLinkOnMap } from "../../apps/ui/lib/v4/openNow.js";
+import type { DigView } from "../../apps/ui/lib/v4/types.js";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { briefPlaceOf } from "../../apps/ui/lib/v4/digBrief.js";
@@ -97,6 +102,7 @@ beforeEach(() => {
   lane.digBrief = vi.fn(async (request: unknown) => ({ source: "AI", brief: BRIEF, candidate_paths: signed((request as DigBriefRequest).place) }));
   lane.planTier = "premium";
   lane.room = ROOM;
+  lane.roomQueries = [];
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: noop, removeEventListener: noop }));
 });
 afterEach(async () => {
@@ -150,6 +156,32 @@ describe("the owner's map", () => {
       questions: [], mode: "quick", startedAt: null }, state: "RUNNING", headline: null, counts: null }).path?.id).toBe("n-renew");
   });
 
+  it("a narrower point being dug, and dug, shows so as any other open point: the way to its dig, no fresh dig of its own", async () => {
+    const renew = map.paths.find((one) => one.id === "n-renew")!;
+    const point = renew.open.find((question) => question.stillOpen !== undefined)!;
+    const viewOf = (state: DigView["state"], questions: readonly string[]): DigView => {
+      const link = { parentRunId: DIG_RUNS.root, childRunId: "d9200000-0000-4000-8000-000000000002", openQuestionIds: ["open:n-renew"], questions,
+        mode: "quick" as const, startedAt: null };
+      return { link: digLinkOnMap(link, map, state), state, headline: null, counts: null };
+    };
+    for (const dig of [viewOf("RUNNING", [point.text]), viewOf("RUNNING", []), viewOf("DONE", [point.text])]) {
+      expect(digFor(point, [dig]), dig.state).toBe(dig);
+      expect(undugOpen(renew.open, [dig]).map((question) => question.id)).not.toContain(point.id);
+      await mountNode(<V4Panel map={map} digs={[dig]} selected="open:s:n-renew" readingLevel="plain" picked={new Set()} onTogglePick={noop} onSelect={noop}
+        digMode="quick" onDigMode={noop} onDig={noop} digBusy={false} headingRef={createRef<HTMLHeadingElement>()} catalog={catalog} locale="en" />);
+      expect(q("[data-still-open-dug]")!.textContent).toBe(catalog["v4.panel.dugAlready"]);
+      expect([...host!.querySelectorAll("button")].some((button) => button.textContent?.includes(catalog["v4.panel.seeDig"]!))).toBe(true);
+      // No fresh dig of its own while the panel offers no "Dig here too" (no choice handed): only the way to the dig.
+      expect(q(".m4PanelDigBtn")).toBeNull();
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
+    // A dig whose words are not known (read back after a reload) no longer covers it once done, when a newer point has the place.
+    expect(digFor(point, [viewOf("DONE", [])])).toBeNull();
+    // Another point's dig with the same place (an older one, by its words) does not cover this one.
+    expect(digFor(point, [viewOf("RUNNING", ["Whether an older point held."])])).toBeNull();
+  });
+
   it("a whole path: one path sends no paths; a reply with no signed candidates offers one path only", async () => {
     const started: { target: DigTarget; choice: DigBriefChoice | undefined }[] = [];
     await panelAt("path:n-smr", started);
@@ -191,9 +223,20 @@ describe("a public page", () => {
     expect(origin).toBe("dig");
     expect(parent).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, places: ["open:b1"], mode: "quick" });
     expect(handOver).toEqual({ questionLine: line, startPaths: pathsOf("open:b1"), ownWords: [] });
+    // The share came from a dig's room read named by the page, never a run of the person's.
+    expect(lane.roomQueries.some((query) => query.dig_public_ref === PUBLIC_REF_FOUR_DAY && query.dig_parent === undefined)).toBe(true);
     // Its debaters are told what each path argues, in the brief's own words; the note that weighs them together does not go.
     expect(line).toContain(BRIEF.note_per_candidate);
     expect(line).not.toContain(BRIEF.note_for_debaters);
+  });
+
+  it("a narrower point being dug shows its dig under the point, as any other point's dig box does", async () => {
+    await mountPage();
+    await openStillOpenBox();
+    await click(q("[data-dig-brief-start]"));
+    await undoRunsOut();
+    await flush();
+    expect(q("[data-public-panel] [data-public-dig-card]")).not.toBeNull();
   });
 
   it("one path: the ask goes as today, with no paths", async () => {

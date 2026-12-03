@@ -929,8 +929,13 @@ function roomRead(
   const reserve = mode === "BLOCKED" ? { reserve: "BLOCKED" as const } : reserveKept ? { reserve: "KEPT" as const } : {};
   // W2-7 (money rule): a read for a new question carries its estimate too, as a share of today. Beside each share, its typical
   // share (a dig's of one path; a new question's of the start step's default width).
+  // A dig's read gives its share for each number of paths, 1 to the widest the plan allows (Free 3), as the API does where the start step
+  // runs: the one-path share times the count, and the typical share of that many paths.
+  const digWidest = Math.min(Math.max(...startStepRoomPart(plan_id, depth, now).widths.options), plan_id === "FREE" ? 3 : 7);
   const share = digMode !== null
-    ? { dig_share_percent: DIG_SHARE_PERCENT[digMode], dig_typical_share: mockTypicalShare(plan_id, 1, digMode === "thorough" ? 2 : 1) }
+    ? { dig_share_percent: DIG_SHARE_PERCENT[digMode], dig_typical_share: mockTypicalShare(plan_id, 1, digMode === "thorough" ? 2 : 1),
+      dig_share_by_paths: Array.from({ length: digWidest }, (_, index) => Math.min(100, DIG_SHARE_PERCENT[digMode] * (index + 1))),
+      dig_typical_share_by_paths: Array.from({ length: digWidest }, (_, index) => mockTypicalShare(plan_id, index + 1, digMode === "thorough" ? 2 : 1)) }
     : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick, dig_typical_share: mockTypicalShare(plan_id, 1) }
       : { start_share_percent: START_SHARE_PERCENT,
         start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default, depth) };
@@ -2196,7 +2201,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     } catch {
       body = null;
     }
-    const answer = mockDigBriefAnswer(body, digBriefScene);
+    // A narrower point's place reads the debate the request names: the person's own run, or the public page.
+    const answer = mockDigBriefAnswer(body, digBriefScene, (request, under) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const openNow: readonly any[] = ("parent_run_id" in request ? runs.get(request.parent_run_id)?.answer?.open_now : publicDebates.get(request.public_ref)?.open_now) ?? [];
+      return openNow.some((item) => item.kind === "STILL_OPEN" && item.under === under);
+    });
     if (answer.delayMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, answer.delayMs));
     return sendJson(req, res, answer.status, answer.body, answer.status === 200 ? C.DigBriefResponseSchema : undefined);
   }
@@ -2215,7 +2225,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         issues: query.success ? dig.error?.issues : query.error.issues
       });
     }
-    const digMode = dig.data.dig_parent === undefined ? null : dig.data.dig_mode ?? "quick";
+    // A dig of the person's own debate, or of a public page (named by the page): a dig's read either way.
+    const digMode = dig.data.dig_parent === undefined && dig.data.dig_public_ref === undefined ? null : dig.data.dig_mode ?? "quick";
     // V4 start step, Task 80: the read's depth sets each path count's share in its start step.
     return sendDraftable(withShareScope(roomRead(roomMode, Date.now(), planMode, anyInvestigationOpen(), digMode, query.data.depth), draftView),
       C.AskRoomResponseSchema, stripRoom, issuesOf(DraftRoomPartSchema));

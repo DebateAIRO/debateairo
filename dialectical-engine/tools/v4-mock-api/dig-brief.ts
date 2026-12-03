@@ -6,7 +6,7 @@
  * the page's own 22 s wait, so the page gives up and offers the point's own words), TAKEN (409 PUBLIC_DIG_CARD_DIGGING, as a card
  * someone is digging answers). No AI, no charge.
  */
-import { DigBriefRequestSchema, DigBriefResponseSchema, type DigBrief, type DigBriefResponse } from "../../packages/contract/src/index.js";
+import { DigBriefRequestSchema, DigBriefResponseSchema, openPointPathOf, type DigBrief, type DigBriefRequest, type DigBriefResponse } from "../../packages/contract/src/index.js";
 
 export const DIG_BRIEF_SCENES = ["AI", "PLAIN", "NONE", "SLOW", "TAKEN"] as const;
 export type DigBriefScene = (typeof DIG_BRIEF_SCENES)[number];
@@ -64,11 +64,18 @@ export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBri
   });
 }
 
-/** The route's answer: a status and a body (checked against the contract before it is sent), or a wait. */
-export function mockDigBriefAnswer(body: unknown, scene: DigBriefScene): Readonly<{ status: number; body: unknown; delayMs: number }> {
+/**
+ * The route's answer: a status and a body (checked against the contract before it is sent), or a wait. `openPointUnder`: whether the
+ * debate the request names shows a narrower point left open under a path; a place "open:<path ref>" with none there has no point to
+ * read, so its brief is NONE, as the API answers it.
+ */
+export function mockDigBriefAnswer(body: unknown, scene: DigBriefScene,
+  openPointUnder: (request: DigBriefRequest, under: string) => boolean = () => true): Readonly<{ status: number; body: unknown; delayMs: number }> {
   const asked = DigBriefRequestSchema.safeParse(body);
   if (!asked.success) return { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }, delayMs: 0 };
   if (scene === "TAKEN") return { status: 409, body: { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }, delayMs: 0 };
+  const under = openPointPathOf(asked.data.place);
+  if (under !== null && !openPointUnder(asked.data, under)) return { status: 200, body: { source: "NONE" }, delayMs: 0 };
   const brief = scene === "NONE" ? null : mockDigBrief(asked.data.place, scene);
   const answer: DigBriefResponse = brief === null ? { source: "NONE" } : { source: "AI", brief, candidate_paths: mockCandidatePaths(asked.data.place, brief) };
   // A brief takes a few seconds, as the real call does; SLOW waits past the page.

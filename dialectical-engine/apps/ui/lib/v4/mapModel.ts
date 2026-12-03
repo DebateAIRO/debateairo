@@ -526,9 +526,17 @@ export function withoutDugCards<T extends Readonly<{ open: readonly V4OpenQuesti
 /**
  * The narrower points the digs left open (the read's `open_now`, STILL_OPEN), each as an open question under the path it names (by its
  * position reference), first among that path's open questions. A point whose path is not on this map is left out here.
+ * `whole`: the read's whole `open_now` when `openNow` is a part of it. The server reads "open:<ref>" as the first narrower point under that
+ * reference in the whole list, so a point carries its place only when it is that one; any other point is dug through its whole path.
  */
-export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null | undefined): V4Path[] {
+export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null | undefined, whole: OpenNow | null | undefined = openNow): V4Path[] {
   const items = stillOpenItems(openNow);
+  const firstUnder = new Map<string, Readonly<{ text: string; would_settle: string }>>();
+  for (const item of stillOpenItems(whole)) if (!firstUnder.has(item.under)) firstUnder.set(item.under, item);
+  const isFirst = (item: Readonly<{ under: string; text: string; would_settle: string }>): boolean => {
+    const first = firstUnder.get(item.under);
+    return first !== undefined && first.text === item.text && first.would_settle === item.would_settle;
+  };
   if (items.length === 0) return [...paths];
   // A repeated position ("#2") is drawn twice: its point hangs under the first copy only.
   const first = new Map<string, string>();
@@ -537,9 +545,8 @@ export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null 
     if (first.get(path.positionRef ?? path.id) !== path.id) return path;
     const under = items.filter((item) => item.under === (path.positionRef ?? path.id));
     if (under.length === 0) return path;
-    // The server's place names the newest point under the path (the first listed): only that one is dug at its own place.
     const added: V4OpenQuestion[] = under.map((item, at) => ({ id: stillOpenId(path.id, at), kind: "STILL_ARGUED", text: item.text, star: false,
-      pathId: path.id, stillOpen: { wouldSettle: item.would_settle, ...(at === 0 && item.place !== undefined ? { place: item.place } : {}) } }));
+      pathId: path.id, stillOpen: { wouldSettle: item.would_settle, ...(item.place !== undefined && isFirst(item) ? { place: item.place } : {}) } }));
     return { ...path, open: [...added, ...path.open] };
   });
 }

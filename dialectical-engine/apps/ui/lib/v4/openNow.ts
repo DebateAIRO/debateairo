@@ -1,7 +1,8 @@
 import { openPointPathOf, type OpenNowItem } from "@debateai/contract";
 import { cardResultOfDig, digRunOfPathRef } from "./digResult.js";
 import { findOpenQuestion } from "./mapModel.js";
-import type { DigView, V4Map, V4Selection } from "./types.js";
+import { sameItemText } from "./askText.js";
+import type { DigLink, DigState, DigView, V4Map, V4OpenQuestion, V4Selection } from "./types.js";
 
 /*
  * What would change the answer NOW, as both reads give it (`open_now`, packages/contract/src/dig-result.ts): the narrower points the digs
@@ -47,4 +48,20 @@ function cardDigSelection(map: V4Map, digs: readonly DigView[], under: string): 
   const dig = digs.find((candidate) => candidate.state !== "FAILED" && candidate.link.openQuestionIds.includes(under)
     && cardResultOfDig(candidate, map, digs)?.place === under);
   return dig === undefined ? null : `dig:${dig.link.childRunId}`;
+}
+
+/**
+ * A dig's link as the map reads it: a dig of a narrower point left open names the server's place for it ("open:<path ref>"), and the map
+ * knows the point by its own id ("s:…"); the point's id is added, so the point shows as being dug, and dug, as any other open point does.
+ * The place names whichever point is newest under that path, so a point is the dig's only when the dig asked its words; a dig whose words
+ * are not known (a record read back after a reload) covers the point while it works, and not once it is done, when the point it dug has
+ * given way to what it left open.
+ */
+export function digLinkOnMap(link: DigLink, map: V4Map | null, state: DigState): DigLink {
+  if (map === null || !link.openQuestionIds.some((place) => place.startsWith("open:"))) return link;
+  const points = map.paths.flatMap((path) => path.open).filter((question): question is V4OpenQuestion & { stillOpen: { place: string } } =>
+    question.stillOpen?.place !== undefined);
+  const covered = points.filter((question) => link.openQuestionIds.includes(question.stillOpen.place) && !link.openQuestionIds.includes(question.id)
+    && (link.questions.length > 0 ? link.questions.some((asked) => sameItemText(asked, question.text)) : state !== "DONE"));
+  return covered.length === 0 ? link : Object.freeze({ ...link, openQuestionIds: Object.freeze([...link.openQuestionIds, ...covered.map((question) => question.id)]) });
 }

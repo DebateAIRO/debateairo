@@ -109,8 +109,28 @@ describe("a narrower point a dig left open, dug at its own place", () => {
   it("an item of what would change it now opens the point the server's place names", () => {
     const item = answer.open_now!.find((one) => one.kind === "STILL_OPEN")!;
     expect(openNowSelection(map, [], item)).toBe("open:s:n-renew");
-    // The place decides: an `under` that disagrees with it is not read.
-    expect(openNowSelection(map, [], { ...item, under: "n-elsewhere" } as typeof item)).toBe("open:s:n-renew");
+  });
+
+  it("the owner's map: two points under one path, only the one the server reads first for the place carries it; the other is dug through its path", () => {
+    const newer = { kind: "STILL_OPEN" as const, text: "Whether weekly storage needs new land.", would_settle: "Siting records.", under: "n-renew", place: "open:n-renew" };
+    const both = buildV4Map({ runId: DIG_RUNS.root, answer: AnswerSchema.parse({ ...answer, open_now: [newer, ...answer.open_now!] }), story });
+    const points = both.paths.find((one) => one.id === "n-renew")!.open.filter((question) => question.stillOpen !== undefined);
+    expect(points.map((question) => [question.text, question.stillOpen!.place ?? null])).toEqual([[newer.text, "open:n-renew"], [stillOpen.text, null]]);
+    // A dig of the one without a place digs the whole path.
+    expect(briefPlaceOf({ kind: "open", questions: [points[1]!] })).toBe(points[1]!.id);
+  });
+
+  it("the public page: a point it draws under its own path is not the one the server reads first for that reference, so it carries no place", () => {
+    const seeded = PublicDebateSchema.parse(seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_FOUR_DAY));
+    // A newer point under the same reference, left by a dig's own path the page draws elsewhere (no contribution here says the page's path).
+    const elsewhere = { kind: "STILL_OPEN" as const, text: "Whether the dig's own path holds in winter.", would_settle: "Winter figures.", under: "b1", place: "open:b1" };
+    const shared = PublicDebateSchema.parse({ ...seeded, open_now: [elsewhere, ...seeded.open_now!] });
+    const drawn = publicMapOf(shared).map.paths.flatMap((path) => path.open).filter((question) => question.stillOpen !== undefined);
+    expect(drawn.map((question) => question.text)).not.toContain(elsewhere.text);
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.stillOpen!.place).toBeUndefined();
+    // Without the other point, the page's own point is the first under its reference and carries the place.
+    expect(publicMapOf(seeded).map.paths.flatMap((path) => path.open).find((question) => question.stillOpen !== undefined)!.stillOpen!.place).toBe("open:b1");
   });
 
   it("on the public page: the point under the page's own path is dug at its place, with the person's views there too", () => {

@@ -1279,11 +1279,12 @@ function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQues
   );
 }
 
-/** Why a narrower point a dig left open is open and what would settle it (AI text). */
-function StillOpenAbout(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion }>) {
+/** Why a narrower point a dig left open is open and what would settle it (AI text); `lead`: a line said first (whether it was dug). */
+function StillOpenAbout(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion; lead?: ReactNode }>) {
   const { panel, question } = props;
   return (
     <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
+      {props.lead ?? null}
       <p className="m4PanelText">{t(panel.catalog, "v4.digResult.whyOpen")}</p>
       {question.stillOpen === undefined ? null : (
         <p className="sm t2 m4PanelText" data-still-open-settle="">
@@ -1295,13 +1296,27 @@ function StillOpenAbout(props: Readonly<{ panel: PanelProps; question: V4OpenQue
   );
 }
 
-/** A narrower point the read names a place for: its own dig, at that place (its brief reads this point and what would settle it). */
+/**
+ * A narrower point the read names a place for: dug at that place (its brief reads this point and what would settle it), and, as any other
+ * open point, said to be dug once a dig of it works or is done, with the way to that dig and "Dig here too".
+ */
 function StillOpenPointBody(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion; canDig: boolean }>) {
   const { panel, question } = props;
+  const dig = digFor(question, panel.digs);
+  const target: DigTarget = { kind: "open", questions: [question] };
+  const lead = <p className="b m4PanelText" data-still-open-dug={dig === null ? undefined : ""}>{t(panel.catalog, dig === null ? "v4.panel.notYet" : "v4.panel.dugAlready")}</p>;
+  if (!props.canDig || panel.map.phase === "RUN") return <StillOpenAbout panel={panel} question={question} lead={lead} />;
   return (
     <>
-      <StillOpenAbout panel={panel} question={question} />
-      {!props.canDig || panel.map.phase === "RUN" ? null : <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} />}
+      <StillOpenAbout panel={panel} question={question} lead={lead} />
+      {dig === null ? <DigBlock target={target} panel={panel} /> : (
+        <>
+          <button type="button" className="btn out sm m4Btn" onClick={(event) => panel.onSelect(`dig:${dig.link.childRunId}`, viaKeyboard(event))}>
+            {t(panel.catalog, "v4.panel.seeDig")}<I.right />
+          </button>
+          {panel.choice !== undefined ? <DigBlock target={target} panel={panel} again /> : null}
+        </>
+      )}
     </>
   );
 }

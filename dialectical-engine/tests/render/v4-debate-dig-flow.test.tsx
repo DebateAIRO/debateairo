@@ -5,7 +5,7 @@ import { AskParentSchema, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX } from "../../packag
 import { DIG_UNDO_MS, readDigUndo, undoDig } from "../../apps/ui/lib/v4/digUndo.js";
 import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness,
-  seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap, HARNESS_BRIEF
+  seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap, HARNESS_BRIEF, HARNESS_PER_CANDIDATE_NOTE
 } from "./v4-debate-harness.js";
 import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
 
@@ -143,6 +143,67 @@ describe("V4DebateClient's dig flow", () => {
     // The brief's note for the debaters goes with the dig as a line of its question, after the person's answer.
     expect(question.split("\n").at(-1)).toBe(HARNESS_BRIEF.note_for_debaters);
     expect(question).not.toContain("Look deeper into this part of the answer");
+  });
+
+  it("with a brief, one path for each candidate: the page's own send carries the signed candidates and their note, and the note says that many paths' share", async () => {
+    harness.brief = "AI_WIDE";
+    // The room read for a dig of this debate, with its share for 1, 2 and 3 paths.
+    harness.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PRO", dig_share_percent: 3,
+      dig_share_by_paths: [3, 7, 10] } as unknown as NonNullable<typeof harness.room>;
+    const runId = await mountMap();
+    await openPath(PATHS.smr);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await settle();
+    const brief = panel().querySelector<HTMLElement>("[data-dig-brief]")!;
+    const choices = [...brief.querySelectorAll<HTMLElement>("[data-dig-brief-wide-choice]")].map((choice) => choice.textContent);
+    // Each option says its own share; Start says none.
+    expect(choices[0]).toContain("3%");
+    expect(choices[1]).toContain("10%");
+    expect(brief.querySelector(".m4DigBtnRow .m4DigPeriod")).toBeNull();
+    await click(brief.querySelector<HTMLInputElement>("[data-dig-brief-wide-each]")!);
+    await click(brief.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    // The Undo note says the share of three paths, never one path's.
+    expect(readDigUndo()[0]!.sharePercent).toBe(10);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const [question, , origin, parent, , , handOver] = harness.submit.mock.calls[0]! as unknown as [string, string, string, unknown, unknown, unknown, unknown];
+    expect(origin).toBe("dig");
+    expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
+    expect(handOver).toEqual({ questionLine: question, ownWords: [], startPaths: { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+      paths: HARNESS_BRIEF.candidates.map((text, at) => ({ title: text, question: text, members: [{ candidate_no: at + 1 }], combine_ref: `cand${String(at)}.sig${String(at)}` })) } });
+    // The note for such a dig goes with it; the note that weighs the candidates together does not.
+    expect(question.split("\n").at(-1)).toBe(HARNESS_PER_CANDIDATE_NOTE);
+    expect(question).not.toContain(HARNESS_BRIEF.note_for_debaters);
+  });
+
+  it("with a brief, a room read with no share for that many paths: one path only, never the wider dig at one path's share", async () => {
+    harness.brief = "AI_WIDE";
+    harness.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PRO", dig_share_percent: 3 } as unknown as NonNullable<typeof harness.room>;
+    await mountMap();
+    await openPath(PATHS.smr);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await settle();
+    const brief = panel().querySelector<HTMLElement>("[data-dig-brief]")!;
+    expect(brief.querySelector("[data-dig-brief-wide-each]")).toBeNull();
+    expect(brief.querySelector("[data-dig-brief-wide]")!.textContent).toBe(CATALOG["v4.digBrief.onePath"]);
+  });
+
+  it("a narrower point a dig left open: dug at the server's place, then said to be dug, with the way to its dig", async () => {
+    const runId = crypto.randomUUID();
+    const point = { kind: "STILL_OPEN" as const, text: "Whether small reactors can be licensed within five years.",
+      would_settle: "Licensing times of recent small reactors.", under: "n-smr", place: "open:n-smr" };
+    harness.answer = seededAnswer(runId, { open_now: [point] });
+    harness.search = "?open=s:n-smr";
+    await mountMap(1600, runId);
+    expect(panel().querySelector("[data-still-open-settle]")).not.toBeNull();
+    expect(panel().querySelector("[data-still-open-dug]")).toBeNull();
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(harness.submit.mock.calls[0]![3]).toEqual({ parent_run_id: runId, places: ["open:n-smr"], mode: "quick" });
+    await settle();
+    expect(panel().querySelector("[data-still-open-dug]")?.textContent).toBe(CATALOG["v4.panel.dugAlready"]);
+    expect([...panel().querySelectorAll("button")].some((button) => button.textContent?.includes(CATALOG["v4.panel.seeDig"]!))).toBe(true);
   });
 
   it("with a brief: an edited question is the person's own words, read for crisis words at Start", async () => {

@@ -174,11 +174,19 @@ export const DraftRoomPartSchema = z.looseObject({
  */
 export const DraftRoomQueryPartSchema = z.object({
   dig_parent: z.uuid().optional(),
+  dig_public_ref: z.uuid().optional(),
+  dig_public_under: z.uuid().optional(),
   dig_mode: DigLinkModeSchema.optional(),
   dig_picks: z.string().regex(/^[0-9]{1,2}$/u).optional()
 }).strict().superRefine((query, context) => {
-  if (query.dig_parent === undefined && (query.dig_mode !== undefined || query.dig_picks !== undefined)) {
-    context.addIssue({ code: "custom", message: "dig_mode and dig_picks go only beside dig_parent" });
+  if (query.dig_parent !== undefined && query.dig_public_ref !== undefined) {
+    context.addIssue({ code: "custom", message: "a dig names its own debate or a public page, never both" });
+  }
+  if (query.dig_parent === undefined && query.dig_public_ref === undefined && (query.dig_mode !== undefined || query.dig_picks !== undefined)) {
+    context.addIssue({ code: "custom", message: "dig_mode and dig_picks go only beside dig_parent or dig_public_ref" });
+  }
+  if (query.dig_public_under !== undefined && query.dig_public_ref === undefined) {
+    context.addIssue({ code: "custom", message: "dig_public_under goes only beside dig_public_ref" });
   }
 });
 
