@@ -16,7 +16,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 /**
  * The same identity as the SSR debate page: the session cookie, the browser's
- * user-agent (the session is bound to it) and the visitor address this UI edge
+ * user-agent (passed on as for every API request) and the visitor address this UI edge
  * vouches for. Both cookies are read from the request's own header, the /api
  * proxy's rule, rather than from next/headers. Sec-Fetch-Site is passed raw, so
  * a request another site started is refused before any read (NV-06).

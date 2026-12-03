@@ -435,13 +435,17 @@ export class SessionService implements SessionApplication {
     } catch {throw new Error("SESSION_REQUIRED");}
   }
 
-  async authenticate(sessionToken: string, source: AuthSourceContext): Promise<AuthenticatedSession | null> {
+  /**
+   * The signed-in person of a request, from the session cookie alone. `source` is not compared: the browser's User-Agent line
+   * changes on its own (a phone's "Desktop site", a browser update), and that must not sign anyone out. The two steps of a
+   * sign-in or a confirmation are still tied to one browser line by their own challenge rows.
+   */
+  async authenticate(sessionToken: string, _source: AuthSourceContext): Promise<AuthenticatedSession | null> {
     const tokenHash = safeTokenHash("session", sessionToken);
     if (tokenHash === null) return null;
     const now = this.now();
     const record = await this.dependencies.repository.authenticateSession({
       tokenHash,
-      bindingHash: this.bindingHash(source),
       occurredAt: now,
       idleExpiresAt: new Date(now.getTime() + Math.min(this.dependencies.sessionPolicy.idleTtlMs,1209600000))
     });
@@ -456,12 +460,12 @@ export class SessionService implements SessionApplication {
   }
 
   async authenticateErasureStatus(
-    sessionToken:string,source:AuthSourceContext
+    sessionToken:string,_source:AuthSourceContext
   ):Promise<AuthenticatedSession|null> {
     const tokenHash=safeTokenHash("session", sessionToken);
     if (tokenHash===null) return null;
     const record=await this.dependencies.repository.authenticateAccountErasureStatusSession({
-      tokenHash,bindingHash:this.bindingHash(source),occurredAt:this.now()
+      tokenHash,occurredAt:this.now()
     });
     return record===null ? null : Object.freeze({
       session:sessionFor(record.ownerRef,record.sessionId),userId:record.userId,

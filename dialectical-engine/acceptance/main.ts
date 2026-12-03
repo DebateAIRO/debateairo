@@ -366,12 +366,11 @@ export async function createAcceptanceServiceSession(
   const repository = new PostgresSessionRepository(sessionPool, unavailableAuditContext);
   const unsupported = (): never => { throw new Error("ACCEPTANCE_SERVICE_SESSION_OPERATION_UNSUPPORTED"); };
   const application: SessionApplication = Object.freeze({
-    async authenticate(presented: string, source: AuthSourceContext): Promise<AuthenticatedSession | null> {
+    async authenticate(presented: string, _source: AuthSourceContext): Promise<AuthenticatedSession | null> {
       if (!SERVICE_CREDENTIAL_PATTERN.test(presented)) return null;
       const tokenHash = hashToken("session", presented);
       const record = await repository.authenticateSession({
         tokenHash,
-        bindingHash: acceptanceBindingHash(bindingKey, source),
         occurredAt: new Date(),
         idleExpiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1_000)
       });

@@ -3860,6 +3860,14 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_public_card_state(uuid,text)"
       ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0203_session_survives_browser_line_change.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.authenticate_session_t9_v2(text,timestamptz,timestamptz)",
+        "EXECUTE ON FUNCTION identity.authenticate_account_erasure_status_session_v2(text,timestamptz)"
+      ]
     }
   ],
   "privilegeRevocations": [

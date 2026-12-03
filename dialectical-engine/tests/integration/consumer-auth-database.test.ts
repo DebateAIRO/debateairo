@@ -135,7 +135,8 @@ describe('restricted consumer passkey authority', () => {
         expect(await state(a)).toEqual({ state: 'active', credentials: 1, sessions: 1 });
         expect(risks).toBe(before + 1);
         expect(await sessions.authenticate(a.result.sessionToken, source)).toMatchObject({ userId: a.userId, ownerRef: a.ownerRef });
-        expect(await sessions.authenticate(a.result.sessionToken, { ...source, userAgent: 'other' })).toBeNull();
+        // A changed browser line keeps the session (0203): only the sign-in's own steps are tied to one line.
+        expect(await sessions.authenticate(a.result.sessionToken, { ...source, userAgent: 'other' })).toMatchObject({ userId: a.userId, ownerRef: a.ownerRef });
         expect((await database.pool.query('SELECT count(*)::int AS n FROM identity.mfa_factor WHERE user_id=$1', [a.userId])).rows[0].n).toBe(0);
         expect((await database.pool.query('SELECT count(*)::int AS n FROM identity.staff_webauthn_metadata WHERE user_id=$1', [a.userId])).rows[0].n).toBe(0);
         expect((await database.pool.query('SELECT verification_token_hash FROM identity.channel_binding WHERE user_id=$1', [a.userId])).rows[0].verification_token_hash).toBeNull();
