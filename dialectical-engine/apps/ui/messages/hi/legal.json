@@ -216,5 +216,9 @@
   "legal.contact.boxes": "सही पते पर लिखें",
   "legal.contact.authorities": "सार्वजनिक प्राधिकरण",
   "legal.contact.company": "कंपनी",
-  "legal.contact.legalNotice": "विधिक सूचना पढ़ें"
+  "legal.contact.legalNotice": "विधिक सूचना पढ़ें",
+  "legal.about.title": "हमारे बारे में",
+  "legal.about.letter": "इसे बनाने वाले लोगों का एक पत्र",
+  "legal.about.story": "हम यहाँ तक कैसे पहुँचे",
+  "legal.about.team": "टीम"
 }

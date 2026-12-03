@@ -538,8 +538,9 @@ export const SUPPORT_PAGE_ROUTES: readonly string[] = Object.freeze(
   // 0157 (D1): the statements of reasons page, with no support action.
   // Owner, 29 Nov 2026: /contact, the company's facts and mailboxes, known here with no support action. A capability for
   // it would change the reviewed catalogue digest (reviews/manifest.json), which only a new catalogue review may do.
+  // Owner, 3 Dec 2026: /about, who we are, known here the same way, with no support action.
   [...new Set([...SUPPORT_CAPABILITIES.map(({ route }) => route),
-    "/contact",
+    "/contact", "/about",
     "/admin/invitation", "/admin/reviews", "/admin/team", "/social/complete", "/recover", "/settings/security", "/verify-recovery-email", "/reset-password", "/recover-authenticator", "/recover/help", "/verify-backup-email", "/export", "/settings/notices",
     "/v4", "/v4/debate/[id]", "/v4/debate/[id]/report",
     // A public debate's full report, for every visitor: known here with no support action.

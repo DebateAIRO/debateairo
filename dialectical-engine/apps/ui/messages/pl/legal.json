@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Napisz na właściwy adres",
   "legal.contact.authorities": "Organy publiczne",
   "legal.contact.company": "Spółka",
-  "legal.contact.legalNotice": "Przeczytaj notę prawną"
+  "legal.contact.legalNotice": "Przeczytaj notę prawną",
+  "legal.about.title": "O nas",
+  "legal.about.letter": "List od ludzi, którzy to stworzyli",
+  "legal.about.story": "Jak tu dotarliśmy",
+  "legal.about.team": "Zespół"
 }

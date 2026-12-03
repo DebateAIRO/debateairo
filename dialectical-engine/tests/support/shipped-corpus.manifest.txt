@@ -525,6 +525,7 @@ apps/runner/src/web-reuse.ts
 apps/runner/src/web-step.ts
 apps/scheduler/src/cli.ts
 apps/scheduler/src/index.ts
+apps/ui/app/about/page.tsx
 apps/ui/app/admin/invitation/page.tsx
 apps/ui/app/admin/layout.tsx
 apps/ui/app/admin/reviews/page.tsx
@@ -872,6 +873,7 @@ apps/ui/components/v4/useV4Ready.tsx
 apps/ui/content-security-policy.d.mts
 apps/ui/content-security-policy.mjs
 apps/ui/edge-upgrade.mjs
+apps/ui/lib/about/placeholder.ts
 apps/ui/lib/ageConfirmation.ts
 apps/ui/lib/aiDisclosure.ts
 apps/ui/lib/api.ts

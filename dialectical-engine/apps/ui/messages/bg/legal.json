@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Пишете на правилния адрес",
   "legal.contact.authorities": "Публични органи",
   "legal.contact.company": "Дружеството",
-  "legal.contact.legalNotice": "Прочетете информацията за дружеството"
+  "legal.contact.legalNotice": "Прочетете информацията за дружеството",
+  "legal.about.title": "За нас",
+  "legal.about.letter": "Писмо от хората, които го създадоха",
+  "legal.about.story": "Как стигнахме дотук",
+  "legal.about.team": "Екипът"
 }

@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Pišite na pravi naslov",
   "legal.contact.authorities": "Javni organi",
   "legal.contact.company": "Družba",
-  "legal.contact.legalNotice": "Preberite impresum"
+  "legal.contact.legalNotice": "Preberite impresum",
+  "legal.about.title": "O nas",
+  "legal.about.letter": "Pismo ljudi, ki so ga ustvarili",
+  "legal.about.story": "Kako smo prišli do sem",
+  "legal.about.team": "Ekipa"
 }

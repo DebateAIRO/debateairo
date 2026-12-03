@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Write to the right address",
   "legal.contact.authorities": "Public authorities",
   "legal.contact.company": "The company",
-  "legal.contact.legalNotice": "Read the legal notice"
+  "legal.contact.legalNotice": "Read the legal notice",
+  "legal.about.title": "About us",
+  "legal.about.letter": "A letter from the people who built it",
+  "legal.about.story": "How we got here",
+  "legal.about.team": "The team"
 }

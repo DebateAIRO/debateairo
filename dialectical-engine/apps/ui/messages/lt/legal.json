@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Rašykite tinkamu adresu",
   "legal.contact.authorities": "Valdžios institucijos",
   "legal.contact.company": "Įmonė",
-  "legal.contact.legalNotice": "Skaityti rekvizitus"
+  "legal.contact.legalNotice": "Skaityti rekvizitus",
+  "legal.about.title": "Apie mus",
+  "legal.about.letter": "Laiškas nuo žmonių, kurie jį sukūrė",
+  "legal.about.story": "Kaip čia atėjome",
+  "legal.about.team": "Komanda"
 }
