@@ -526,8 +526,8 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .topMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:.875rem;line-height:1.45;color:var(--text-2)}
 .de .topLead .topMeta{margin-top:20px}
 .de .topMeta .tw{grid-area:auto;justify-self:auto}
-/* the page's totals line under a debate of the five, quiet beside its verdict and votes */
-.de .topTotals{margin:8px 0 0;font-size:.8125rem;line-height:1.45;color:var(--muted)}
+/* the page's totals line under a debate of the five, quiet beside its verdict and votes; it fills each line (the landing's paragraphs wrap "pretty") */
+.de .topTotals{margin:8px 0 0;font-size:.8125rem;line-height:1.45;color:var(--muted);text-wrap:wrap}
 .de .voteMark{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;color:var(--ink)}
 .de .voteMark svg{width:18px;height:18px;fill:currentColor;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 .de .voteMark b{font-weight:700}

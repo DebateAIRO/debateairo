@@ -9,6 +9,7 @@ import { Beam, CardGo, Mix, Says, State, Tile, cx } from "@/components/ui/kit";
 import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
+import { V4Totals } from "@/components/v4/V4Totals";
 import { contractClient } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -107,6 +108,8 @@ function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; 
       {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
         <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</p>
       )}
+      {/* A question's totals line, its digs counted in, as its page says it (a public dig's card has none). */}
+      {map.kind === "QUESTION" ? <V4Totals totals={map.totals} catalog={catalog} locale={locale} className="mq-totals" /> : null}
       {map.bar === null ? null : <><Mix sure={map.bar.SURE} cased={map.bar.SURE_FOR_CASE} argued={map.bar.STILL_ARGUED} fell={map.bar.DIDNT_HOLD} /><span className="sr">{barWords(map.bar, catalog)}</span></>}
       {working ? <p className="sm t2">{t(catalog, "v4.wait.leave")}</p> : null}
       <div className="mq-end">

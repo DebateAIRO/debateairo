@@ -98,13 +98,13 @@ describe("the public list's cards say their page's totals line", () => {
     expect(flat(card)).not.toMatch(/AI models?\b/u);
   });
 
-  it("shows no line on a row without totals, and keeps that row's count of AI models", () => {
+  it("shows no line on a row without totals, and no count of AI models on any card", () => {
     const row: PublicDebateSummary = { public_ref: WITHOUT, author_pseudonym: "Calm Otter", question: "Should schools start later?",
       published_at: "2026-10-24T08:00:00.000Z", models: ["one", "two", "three"], verdict: "SUPPORTED", confidence_band: "moderate" };
     const host = library([row]);
     expect(host.querySelector("[data-v4-totals]")).toBeNull();
-    expect(flat(host.querySelector(".lb-meta"))).toContain("3 AI models");
-    // With totals, the line says how many AIs, and the count of models goes.
+    expect(flat(host.querySelector(".lb-meta"))).not.toContain("AI models");
+    // With totals, the line says how many AIs.
     const totaled = library([{ ...row, totals: { ais: 3, calls: 25, searches: 0, pages: 0, digs: 0 } }]);
     expect(flat(totaled.querySelector("[data-v4-totals]"))).toBe("What went into this answer: 3 AIs, each from a different company · 25 AI calls · not checked on the web");
     expect(flat(totaled.querySelector(".lb-meta"))).not.toContain("AI models");
@@ -121,7 +121,7 @@ describe("the public list's cards say their page's totals line", () => {
     const sheet = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
     // A part is kept whole by being one inline box; the line is not balanced into a narrow column, and on a card it takes the card's width.
     expect(sheet("apps/ui/app/design/screens/12-map.css")).toMatch(/\.m4TotalsPart\{display:inline-block;max-width:100%\}/u);
-    expect(sheet("apps/ui/app/design/screens/12-map.css")).not.toMatch(/\.m4Totals\{[^}]*text-wrap:balance/u);
+    expect(sheet("apps/ui/app/design/screens/12-map.css")).toMatch(/\.m4Totals\{margin:0;text-wrap:wrap\}/u);
     expect(sheet("apps/ui/app/design/screens/20-lists-report.css")).toMatch(/\.lb-totals\{align-self:stretch;/u);
   });
 

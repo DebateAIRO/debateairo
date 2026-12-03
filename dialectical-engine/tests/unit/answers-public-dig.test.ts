@@ -11,6 +11,7 @@ import {
   AnswerIndexSchema, AnswerSummarySchema, OpenRunSummarySchema, WEB_CONTRACT_LIMITS, contractInventory, type AnswerIndex
 } from "@debateai/contract";
 import type { PublicContributionRead } from "@debateai/db";
+import type { OwnRunListFacts } from "@debateai/serve";
 import { publicDigRowPart } from "../../tools/v4-mock-api/public-seed.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -68,13 +69,20 @@ type Faults = Partial<Readonly<{ readOwn: string; readRun: string; pick: string 
 type Seen = { readOwn: string[]; readRun: string[]; picks: string[] };
 
 function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>>;
-  contributions?: readonly PublicContributionRead[] }> = {}) {
+  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS" | "NO_READ"; factReads?: (readonly string[])[] }> = {}) {
   const contributions = input.contributions ?? CONTRIBUTIONS;
   const seen: Seen = { readOwn: [], readRun: [], picks: [] };
   const faults = input.faults ?? {};
   const picks = input.picks ?? { [PUBLIC_DIG]: PICK, [PUBLIC_DIG_RUNNING]: RUNNING_PICK, [NO_PICK_DIG]: null };
   const application = {
     readAnswerIndex: async () => INDEX,
+    // By default the list's own read says every public page asked about is still its debate's current publication, and nothing else.
+    ...(input.facts === "NO_READ" ? {} : { readOwnRunListFacts: async (runIds: readonly string[]) => {
+      input.factReads?.push(runIds);
+      if (input.facts === "FAILS") throw new Error("list facts down");
+      return input.facts ?? new Map(runIds.map((runId): [string, OwnRunListFacts] =>
+        [runId, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: true }]));
+    } }),
     readRun: async (runId: string) => {
       seen.readRun.push(runId);
       if (faults.readRun === runId) throw new Error("run read failed");
@@ -177,6 +185,66 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     }
   });
 
+  it("reads what the list knows of its own runs once for the whole page, and puts each run's totals and parent on its row", async () => {
+    const totals = { ais: 4, calls: 58, searches: 3, pages: 7, digs: 1, first_searches: 0 };
+    const factReads: (readonly string[])[] = [];
+    const facts = new Map<string, OwnRunListFacts>([
+      [QUESTION, { totals, dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: null }],
+      [OWN_PUBLIC, { totals, dugFrom: null, pathFirst: null, digRoot: null, publicPageCurrent: null }],
+      [OWN_DIG, { dugFrom: OWN_PUBLIC, pathFirst: true, digRoot: OWN_PUBLIC, publicPageCurrent: null }],
+      [PUBLIC_DIG, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: true }],
+      // The public page this dig was on is no longer its debate's current publication: its card opens the dig's own map.
+      [NO_PICK_DIG, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: false }]
+    ]);
+    const { api } = apiOver({ contributions: [contribution(OWN_DIG, OWN_PUBLIC, OWN_PUBLIC, ON_PAGE), contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE),
+      contribution(NO_PICK_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)], facts, factReads });
+    const index = await readIndex(api);
+    // One read for the page, whatever its length, asking for every run on it.
+    expect(factReads).toHaveLength(1);
+    expect([...factReads[0]!].sort()).toEqual([QUESTION, OWN_PUBLIC, OWN_DIG, PUBLIC_DIG, NO_PICK_DIG, PUBLIC_DIG_RUNNING].sort());
+    expect(rowOf(index, QUESTION)).toMatchObject({ totals });
+    expect(Object.hasOwn(rowOf(index, QUESTION), "dug_from")).toBe(false);
+    expect(rowOf(index, OWN_PUBLIC)).toMatchObject({ totals, dug_from: null });
+    expect(rowOf(index, OWN_DIG)).toMatchObject({ dug_from: OWN_PUBLIC, dig_path_first: true, dig_root: OWN_PUBLIC });
+    expect(Object.hasOwn(rowOf(index, PUBLIC_DIG), "dig_root")).toBe(false);
+    expect(Object.hasOwn(rowOf(index, OWN_DIG), "totals")).toBe(false);
+    expect(rowOf(index, PUBLIC_DIG)).toMatchObject({ dig_public_ref: PUBLICATION });
+    expect(Object.hasOwn(rowOf(index, NO_PICK_DIG), "dig_public_ref")).toBe(false);
+    expect(Object.keys(rowOf(index, OWN_PUBLIC)).slice(-3)).toEqual(["dug_on_public", "dug_from", "totals"]);
+    expect(Object.keys(rowOf(index, OWN_DIG)).slice(-4)).toEqual(["dug_on_public", "dug_from", "dig_path_first", "dig_root"]);
+    expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
+    await api.close();
+  });
+
+  it("a list read that fails serves the list without the line, the parents or the page names it would have given", async () => {
+    const factReads: (readonly string[])[] = [];
+    const { api } = apiOver({ contributions: [contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)], facts: "FAILS", factReads });
+    const index = await readIndex(api);
+    expect(factReads).toHaveLength(1);
+    for (const row of [...index.items, ...index.open_runs]) {
+      for (const member of ["totals", "dug_from", "dig_path_first", "dig_root"]) expect(Object.hasOwn(row, member), `${String(row.run_ref)} ${member}`).toBe(false);
+    }
+    // The public dig is still marked with its pick, but its page is not known to be current, so the row names no page and its card
+    // opens the dig's own map.
+    expect(rowOf(index, PUBLIC_DIG)).toMatchObject({ dug_on_public: true, dig_pick: PICK });
+    expect(Object.hasOwn(rowOf(index, PUBLIC_DIG), "dig_public_ref")).toBe(false);
+    expect(Object.hasOwn(rowOf(index, PUBLIC_DIG), "dig_public_place")).toBe(false);
+    expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
+    await api.close();
+  });
+
+  it("names a public dig's page only when the list's read says it is still current: not when the read is missing or says nothing of it", async () => {
+    const only = [contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)];
+    for (const [label, facts] of [["no read", "NO_READ"], ["the run absent from the read", new Map<string, OwnRunListFacts>()],
+      ["the read saying not known", new Map<string, OwnRunListFacts>([[PUBLIC_DIG, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: null }]])]] as const) {
+      const { api } = apiOver({ contributions: only, facts });
+      const row = rowOf(await readIndex(api), PUBLIC_DIG);
+      expect(row, label).toMatchObject({ dug_on_public: true, dig_pick: PICK });
+      expect(Object.hasOwn(row, "dig_public_ref"), label).toBe(false);
+      await api.close();
+    }
+  });
+
   it("without the public tree the rows are today's, byte for byte", async () => {
     const { api } = apiOver({ publicTree: false });
     const response = await api.inject({ method: "GET", url: "/v1/answers?limit=20&offset=0", headers: testSessionHeaders(PERSON) });
@@ -209,8 +277,12 @@ describe("the contract's rows name the two members (Task 79c)", () => {
   const OPEN = { run_ref: PUBLIC_DIG_RUNNING, question_line: "Look deeper.", state: "RUNNING", terminal_reason: null, created_at_sequence: 10 };
 
   it("both row shapes end with them, optional: an old row parses unchanged", () => {
+    // The list's own members follow them: the run a row was dug from, and on a served row its totals line.
+    expect(Object.keys(AnswerSummarySchema.shape).slice(-8)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
+      "dig_path_first", "dig_root", "totals"]);
+    expect(Object.keys(OpenRunSummarySchema.shape).slice(-7)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place", "dug_from",
+      "dig_path_first", "dig_root"]);
     for (const schema of [AnswerSummarySchema, OpenRunSummarySchema]) {
-      expect(Object.keys(schema.shape).slice(-4)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
       const json = z.toJSONSchema(schema, { unrepresentable: "any" }) as { required: string[] };
       expect(json.required).not.toContain("dug_on_public");
       expect(json.required).not.toContain("dig_pick");
@@ -252,7 +324,8 @@ describe("the contract's rows name the two members (Task 79c)", () => {
     expect(resources.AnswerIndexSchema).toBe(AnswerIndexSchema);
     for (const name of ["AnswerSummarySchema", "OpenRunSummarySchema"]) {
       const schema = resources[name] as z.ZodObject;
-      expect(Object.keys(schema.shape).slice(-4), name).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
+      const keys = Object.keys(schema.shape);
+      expect(keys.slice(keys.indexOf("dug_on_public"), keys.indexOf("dug_on_public") + 4), name).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
     }
     expect(contractInventory.routes.filter((route) => route.startsWith("GET /v1/answers"))).toContain("GET /v1/answers");
   });

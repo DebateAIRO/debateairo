@@ -174,8 +174,8 @@ describe("CSS-7: the synthesis lean's source", () => {
   });
 });
 
-describe("CHR1-6: a library row says how many AI models argued, where a keyboard reaches it", () => {
-  it("the card shows the count as text, with no model's name and no dots' tooltips", () => {
+describe("CHR1-6: a library row names no AI model and hides nothing behind a tooltip", () => {
+  it("the card shows no model count, no model's name and no dots' tooltips", () => {
     const debate = {
       id: "run:k1b", topic: "A library question", status: "complete", created_at: "2026-11-12T10:00:00.000Z", completed_at: null,
       models: ["claude-sonnet-4", "gpt-5.6-sol"]
@@ -184,15 +184,13 @@ describe("CHR1-6: a library row says how many AI models argued, where a keyboard
     host.innerHTML = renderToStaticMarkup(
       <>{DebatesBuffer({ debates: [debate], catalog: homeEnglish, timeCatalog: timeEnglish, locale: "en", checkingLabel: "Checking" })}</>
     );
-    // The redesign (build/app/screens/20-lists-report.js, Library): the card's quiet line under the question says how many
-    // AI models argued, always on screen (no dots, no tooltip), so a keyboard and a screen reader meet it with the card. No
-    // model is named on a card.
+    // A card says how many AIs took part only in its totals line, the same line as the debate's page, so a card without
+    // totals says no count at all. No model is named on a card, and nothing is said only on hover (no dots, no tooltip).
     const card = host.querySelector<HTMLElement>("[data-library-row]")!;
-    const meta = card.querySelector<HTMLElement>(".lb-meta")!;
-    expect(meta).not.toBeNull();
-    expect(meta.textContent).toBe("2 AI models");
+    expect(card).not.toBeNull();
+    expect(card.textContent).not.toMatch(/\bAI models?\b/u);
     expect(card.textContent).not.toMatch(/Claude|GPT|sonnet|gpt-/iu);
-    expect(card.querySelector("a.cardLink")!.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.querySelector("a.cardLink")).not.toBeNull();
     expect(card.querySelector(".libDots, [title]")).toBeNull();
   });
 });

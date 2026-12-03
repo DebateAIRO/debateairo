@@ -1,10 +1,11 @@
-import { DIG_LEVEL_MAX, type AnswerIndex, type ContractClient } from "@debateai/contract";
+import { DIG_LEVEL_MAX, RunTotalsSchema, type AnswerIndex, type ContractClient, type RunTotals } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digPicksOf, ownWords, parseDigDetail } from "./askText.js";
 import { digParentOf, type IndexEntry } from "./digIndex.js";
 import { cardLabel } from "./mapLooks.js";
 import { QUESTION_PARAMS } from "./questionAddress.js";
+import { stateWordText, whenText } from "./stateWords.js";
 import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
 
 /*
@@ -24,11 +25,14 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
  *  - `started_at` (an open run): "Being looked into, started 14:00"; without it, "Being looked into";
  *  - `map_bar` ({ sure, sure_for_case, still_argued, didnt_hold }, whole numbers): the map's four-shade bar; without it, none;
  *  - `changed_since_visit` (true): the "New" dot (the map changed since the person last opened it); without it, none;
- *  - `dug_from` (a run id, or null for a first question): the dig link, so no per-row read is needed; without it, read;
+ *  - `dug_from` (a run id, or null for a first question in an investigation), `dig_path_first` (whether the dig's first
+ *    place is a path's) and `dig_root` (its investigation's first debate): the dig link, so no per-row read is needed; without
+ *    `dug_from`, the link is read;
  *  - `dug_on_public` (true) with `dig_pick` (its first pick's words as the person sent them): a dig the person made on
  *    someone else's public page, a card of its own (below), with `dig_public_ref` and `dig_public_place` while it is on
- *    that page: the page and the path of it the dig was made on.
- * The contract's answer-list rows are strict today, so these arrive only once the contract names them.
+ *    that page: the page and the path of it the dig was made on;
+ *  - `totals`: a served debate's totals line, as its own page counts it.
+ * The contract names each of them; an older server's rows leave them out, and a row without one is read as before.
  *
  * Every dig opens where it belongs, never a page of the dig alone: a dig of the person's own debate opens that debate's map
  * with the dig open (`?dig=<the dig's run>`, under the card of the question it belongs to; a dig of a dig opens the question's
@@ -67,6 +71,12 @@ export type ShelfRow = Readonly<{
   /** The public page such a dig shows on (`dig_public_ref`), and the path of that page it was made on (`dig_public_place`). */
   publicRef: string | null;
   publicPlace: string | null;
+  /** A served debate's totals line as its own page counts it (`totals`); null on a dig, an open run, or a row without it. */
+  totals: RunTotals | null;
+  /** Whether the dig's first place is a path's, as the server reads it for a dig (`dig_path_first`); null when not said. */
+  pathFirst: boolean | null;
+  /** The dig's investigation's first debate (`dig_root`), where it hangs when the run it was dug from is not among the rows; null when not said. */
+  digRoot: string | null;
 }>;
 
 /**
@@ -87,6 +97,8 @@ export type ShelfMap = Readonly<{
   publicPage: Readonly<{ ref: string; place: string | null }> | null;
   /** A public dig's mark: the question of the public debate it was made on, as the dig's own text names it; null otherwise or when not known. */
   mainQuestion: string | null;
+  /** A question's totals line, the debate and its digs counted together, as its page says it; null on a public dig and when not known. */
+  totals: RunTotals | null;
   state: ShelfState;
   /** Set when state is PAUSED. */
   pause: ShelfPause | null;
@@ -147,7 +159,8 @@ function barOf(value: unknown): TrustCounts | null {
 }
 
 /** The optional fields of one answer-list row (see the header). */
-export function shelfExtrasOf(row: object): Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace"> {
+export function shelfExtrasOf(row: object):
+  Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace" | "totals" | "pathFirst" | "digRoot"> {
   const loose = row as Readonly<Record<string, unknown>>;
   const started = loose.started_at;
   const dug = loose.dug_from;
@@ -163,8 +176,18 @@ export function shelfExtrasOf(row: object): Pick<ShelfRow, "startedAt" | "bar" |
     publicDig,
     publicPick: pick.length > 0 ? pick : null,
     publicRef,
-    publicPlace: place.length > 0 ? place : null
+    publicPlace: place.length > 0 ? place : null,
+    totals: totalsOf(loose.totals),
+    pathFirst: typeof loose.dig_path_first === "boolean" ? loose.dig_path_first : null,
+    digRoot: typeof loose.dig_root === "string" && loose.dig_root.length > 0 ? loose.dig_root : null
   };
+}
+
+/** A row's `totals`, or null when absent or not in the contract's shape. */
+function totalsOf(value: unknown): RunTotals | null {
+  if (value === undefined) return null;
+  const parsed = RunTotalsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** One row per run: a served answer wins over an open run of the same debate; what either says is kept. */
@@ -184,7 +207,10 @@ function joined(known: ShelfRow | undefined, row: ShelfRow): ShelfRow {
     publicDig: lead.publicDig || other.publicDig,
     publicPick: lead.publicPick ?? other.publicPick,
     publicRef: lead.publicRef ?? other.publicRef,
-    publicPlace: lead.publicRef !== null ? lead.publicPlace : other.publicPlace
+    publicPlace: lead.publicRef !== null ? lead.publicPlace : other.publicPlace,
+    totals: lead.totals ?? other.totals,
+    pathFirst: lead.pathFirst ?? other.pathFirst,
+    digRoot: lead.digRoot ?? other.digRoot
   });
 }
 
@@ -230,8 +256,8 @@ function isCard(place: ShelfPlace | undefined): boolean {
  * every language. Not known (no place recorded, a dig found by its text): every line is read as a pick, as before.
  * Two known limits, off English only: picks of a path that left the map before the dig was sent (lib/v4/suggestions.ts
  * draftTarget finds no path, but the picks' places still name it first) lose their first pick to the path's place, so the
- * shelf shows the next pick or the one pick's short label; and a row that names its link itself (`dug_from`, in no contract
- * yet) is never read, so its first line is not known until the server says that too.
+ * shelf shows the next pick or the one pick's short label. A row that names its link itself (`dug_from`) is not read again: its
+ * first place comes with it (`dig_path_first`).
  */
 export function shelfPicksOf(questionLine: string, catalog: MessageCatalog, pathFirst: boolean | null = null): readonly string[] {
   const detail = parseDigDetail(questionLine, catalog);
@@ -261,8 +287,11 @@ export function shelfPlaceOf(row: ShelfRow, links: ReadonlyMap<string, DigLinkRe
   const read = links.get(row.runId);
   const known = read === undefined || read === "FAILED" ? undefined : read;
   const linked = row.dugFrom !== undefined ? row.dugFrom : known?.parent;
-  const pathFirst = known?.pathFirst ?? null;
+  // The dig link's first place when it was read, else what the server said beside `dug_from`: a dig written off English is named by its pick.
+  const pathFirst = known?.pathFirst ?? row.pathFirst;
   if (typeof linked === "string") return Object.freeze({ kind: "DIG", parent: linked, pathFirst });
+  // A dig whose parent is not named (another account's run) still hangs under its investigation's first debate when that is the person's.
+  if (row.digRoot !== null) return Object.freeze({ kind: "DIG", parent: row.digRoot, pathFirst });
   if (parseDigDetail(row.questionLine, catalog) !== null) {
     return Object.freeze({ kind: "DIG", parent: digParentOf(row.runId, row.questionLine, entries, catalog)?.runId ?? null, pathFirst });
   }
@@ -336,17 +365,22 @@ export function buildShelf(
     const pause = row.state === "WORKING" ? pauses.get(row.runId) ?? null : null;
     return pause === null ? { state: row.state, pause: null } : { state: "PAUSED", pause };
   };
-  /** The card a dig hangs under, and the card's own dig on the way to it (the dig itself for a dig of the card's question). */
+  const byRun = new Map(rows.map((row) => [row.runId, row] as const));
+  /**
+   * The card a dig hangs under, and the card's own dig on the way to it (the dig itself for a dig of the card's question). A dig whose
+   * parent is not among the rows hangs under its investigation's first debate when the server named it and that debate is a card here.
+   */
   const rootOf = (runId: string): Readonly<{ root: string; top: string }> | null => {
     let at = runId;
     let top = runId;
     const seen = new Set<string>();
+    const rootCard = byRun.get(runId)?.digRoot ?? null;
     // A chain is at most DIG_LEVEL_MAX digs long; anything longer (or a loop) hangs nowhere.
     for (let step = 0; step <= DIG_LEVEL_MAX + 1; step += 1) {
       if (seen.has(at)) return null;
       seen.add(at);
       const place = places.get(at);
-      if (place === undefined) return null;
+      if (place === undefined) return rootCard !== null && isCard(places.get(rootCard)) ? { root: rootCard, top } : null;
       if (place.kind !== "DIG") return { root: at, top };
       if (place.parent === null) return null;
       top = at;
@@ -377,11 +411,53 @@ export function buildShelf(
       runId: row.runId, kind, question,
       publicPage: publicCard && row.publicRef !== null ? Object.freeze({ ref: row.publicRef, place: row.publicPlace }) : null,
       mainQuestion: publicCard ? publicDigMainQuestion(row.questionLine, catalog) : null,
+      totals: publicCard ? null : row.totals,
       ...stateOf(row), startedAt: row.startedAt, bar: row.bar, changed: row.changed,
       digs: Object.freeze(digsOf.get(row.runId) ?? [])
     }));
   }
   return Object.freeze(maps);
+}
+
+/**
+ * The one state word (wait-f13, map-f34, journey-f22): "Looking into it · Started 14:00", "Waiting", "Paused until
+ * 1 December" (the month wall; "Ready to continue" once the new month has started), "Ready", "Didn't finish". From the shared list
+ * itself (./stateWords.ts) and the waiting card's "Started 14:00", so a list keeps no words of its own.
+ */
+export function shelfStateText(
+  state: ShelfState, startedAt: string | null, catalog: MessageCatalog, locale: string, pause: ShelfPause | null = null
+): string {
+  switch (state) {
+    case "PAUSED":
+      return pause === null
+        ? t(catalog, "v4.state.PAUSED.noDate")
+        : stateWordText({ kind: "PAUSED", until: pause.until, canContinue: pause.canContinue }, catalog, locale);
+    case "WORKING": {
+      const word = stateWordText({ kind: "LOOKING" }, catalog, locale);
+      const since = startedAt === null ? "" : whenText(startedAt, locale) ?? "";
+      return since === "" ? word : `${word} · ${t(catalog, "v4.wait.started", { time: since })}`;
+    }
+    case "WAITING":
+      return stateWordText({ kind: "WAITING", startsAfter: null }, catalog, locale);
+    case "READY":
+      return stateWordText({ kind: "READY" }, catalog, locale);
+    case "FAILED":
+      return stateWordText({ kind: "DIDNT_FINISH" }, catalog, locale);
+  }
+}
+
+/**
+ * One page of the answer list laid out as "My questions" lays it out, with nothing more read: the cards, newest first, each
+ * question with its digs, a dig on someone else's public page a card of its own. The places come from what the rows say (the
+ * server's `dug_from`, the public mark), else from a dig's own text; the home page's "Your debates" uses it, so both lists place,
+ * name and link a dig by the one rule.
+ */
+export function shelfOfIndex(index: Pick<AnswerIndex, "items" | "open_runs">, catalog: MessageCatalog): readonly ShelfMap[] {
+  const rows = mergeShelfRows([], index);
+  const entries = rows.map(entryOf);
+  const noLinks: DigLinkCache = new Map();
+  const places = new Map(rows.map((row) => [row.runId, shelfPlaceOf(row, noLinks, entries, catalog)] as const));
+  return buildShelf(rows, places, catalog, rows.length);
 }
 
 /** The month pause of a run the list calls running, or null (not paused, or the read failed: the word stays). */
