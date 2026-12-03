@@ -732,7 +732,6 @@
   "v4.investigation.failed": "Laporan ini tidak dapat ditulis. Anda dapat menulisnya lagi.",
   "v4.investigation.keepDigging": "Lanjutkan menelusuri",
   "v4.investigation.pdfUnavailable": "PDF belum tersedia dalam bahasa ini. Gunakan Cetak untuk menyimpan laporan ini.",
-  "v4.investigation.fromReport": "Dari laporan Anda, versi {n}",
   "v4.investigation.firstAnswer": "Lihat jawaban debat pertama",
   "v4.contribution.CHECKING": "Sebuah AI sedang memeriksa ini sebelum dapat mengubah halaman publik.",
   "v4.contribution.ON_THE_PAGE": "Ini mengubah halaman publik.",

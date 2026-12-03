@@ -752,7 +752,6 @@
   "v4.investigation.failed": "לא ניתן היה לכתוב את הדוח הזה. אפשר לכתוב אותו שוב.",
   "v4.investigation.keepDigging": "להמשיך להעמיק",
   "v4.investigation.pdfUnavailable": "קובץ ה־PDF עדיין אינו זמין בשפה הזו. השתמשו ב״הדפסה״ כדי לשמור את הדוח הזה.",
-  "v4.investigation.fromReport": "מתוך הדוח שלכם, גרסה {n}",
   "v4.investigation.firstAnswer": "צפייה בתשובה של הדיון הראשון",
   "v4.contribution.CHECKING": "מודל בינה מלאכותית בודק את זה לפני שזה יוכל לשנות את הדף הציבורי.",
   "v4.contribution.ON_THE_PAGE": "זה שינה את הדף הציבורי.",

@@ -782,7 +782,6 @@
   "v4.investigation.failed": "تعذّرت كتابة هذا التقرير. يمكنك كتابته مجددًا.",
   "v4.investigation.keepDigging": "واصل التعمّق",
   "v4.investigation.pdfUnavailable": "ملف PDF غير متاح بهذه اللغة بعد. استخدم «طباعة» لحفظ هذا التقرير.",
-  "v4.investigation.fromReport": "من تقريرك، النسخة {n}",
   "v4.investigation.firstAnswer": "اعرض إجابة المناظرة الأولى",
   "v4.contribution.CHECKING": "يتحقق نموذج ذكاء اصطناعي من هذا قبل أن يتمكن من تغيير الصفحة العامة.",
   "v4.contribution.ON_THE_PAGE": "غيّر هذا الصفحة العامة.",

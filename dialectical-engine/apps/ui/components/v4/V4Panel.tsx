@@ -205,11 +205,6 @@ type PanelProps = Readonly<{
   /** W4-6: on a dig's own map, the line of the path it dug, on the map above (null: not known yet, or no path). */
   digPathLine?: string | null;
   /**
-   * R22 W5-1 (owner Q-D11): the answer of the investigation's current report version, shown in place of the first
-   * debate's answer, which stays one click away. Absent or null: no finished report yet.
-   */
-  reportAnswer?: Readonly<{ version: number; segments: readonly string[] }> | null;
-  /**
    * Owner review 3 Nov (wait-f18, dig-f12): what a dig that did not finish says and offers (its reason, "Try this dig
    * again", "This keeps failing…"). Absent: its panel says only that it did not finish, as before.
    */
@@ -961,21 +956,9 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
           catalog={catalog}
         />
       ) : null}
-      {/* R22 W5-1 (Q-D11): the current report version's answer first; the first debate's answer one click away.
-          map-d1: with the answer card above the map, this panel shows the evidence only. */}
-      {panel.answerOnTop === true ? null : panel.reportAnswer !== null && panel.reportAnswer !== undefined ? (
-        <Section title={t(catalog, "v4.investigation.fromReport", { n: panel.reportAnswer.version })} className="m4PanelReportAnswer m4PanelAnswer m4Hard">
-          <div className="stack g8" data-ai-generated="true">
-            {panel.reportAnswer.segments.map((segment, index) => <p key={index} className="m4PanelText">{segment}</p>)}
-          </div>
-          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} />
-          <PanelFold inline="" className="m4PanelFirstAnswer" head={t(catalog, "v4.investigation.firstAnswer")}>
-            <div className="stack g8 m4PanelFirstAnswerBody">
-              {firstAnswer}
-            </div>
-          </PanelFold>
-        </Section>
-      ) : (
+      {/* map-d1: with the answer card above the map, this panel shows the evidence only. The debate's own answer is the only
+          answer it ever shows: a report never takes its place. */}
+      {panel.answerOnTop === true ? null : (
         <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
           {firstAnswer}
           <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} />

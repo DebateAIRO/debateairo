@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Šios ataskaitos parašyti nepavyko. Galite ją parašyti dar kartą.",
   "v4.investigation.keepDigging": "Gilintis toliau",
   "v4.investigation.pdfUnavailable": "PDF šia kalba dar nepasiekiamas. Norėdami išsaugoti šią ataskaitą, naudokite „Spausdinti“.",
-  "v4.investigation.fromReport": "Iš jūsų ataskaitos, {n} versija",
   "v4.investigation.firstAnswer": "Žiūrėti pirmųjų debatų atsakymą",
   "v4.contribution.CHECKING": "DI modelis tai tikrina. Tik po patikros tai gali pakeisti viešą puslapį.",
   "v4.contribution.ON_THE_PAGE": "Tai pakeitė viešą puslapį.",

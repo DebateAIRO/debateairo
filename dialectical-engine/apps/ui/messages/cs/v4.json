@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Tuto zprávu nebylo možné napsat. Můžete ji napsat znovu.",
   "v4.investigation.keepDigging": "Pokračovat ve zkoumání",
   "v4.investigation.pdfUnavailable": "PDF zatím v tomto jazyce není k dispozici. Pro uložení této zprávy použijte Tisk.",
-  "v4.investigation.fromReport": "Z vaší zprávy, verze {n}",
   "v4.investigation.firstAnswer": "Zobrazit odpověď z první debaty",
   "v4.contribution.CHECKING": "Než může tento příspěvek změnit veřejnou stránku, kontroluje ho model AI.",
   "v4.contribution.ON_THE_PAGE": "Tento příspěvek změnil veřejnou stránku.",

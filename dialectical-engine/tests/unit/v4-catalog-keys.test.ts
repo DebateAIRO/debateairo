@@ -235,7 +235,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.investigation.waitingDigs.one",
   "v4.investigation.failed",
   "v4.investigation.keepDigging",
-  "v4.investigation.fromReport",
   "v4.investigation.firstAnswer",
   // The owner's screen review of 3 Nov (OWNER-PICKS-2026-11-03.md, "report"): the report page's states and presses, drafted
   // from the approved fix texts for the click-test. No time is promised that nobody measured (the old "5 to 10 minutes" went).
