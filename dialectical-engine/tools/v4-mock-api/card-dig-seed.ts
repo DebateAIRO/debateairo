@@ -7,7 +7,7 @@
  * nobody dug. A dig of a card writes no rewrite of its own, so the dig's own answer carries no rewrite.
  */
 import type { AnswerDig, AnswerMainAnswer, MainAnswerVersion } from "../../packages/contract/src/web.js";
-import type { DugCard, OpenNow } from "../../packages/contract/src/dig-result.js";
+import { openPointPlaceOf, type DugCard, type OpenNow } from "../../packages/contract/src/dig-result.js";
 
 export const CARD_DIG = Object.freeze({
   parentRunRef: "77777777-7777-4777-8777-777777777777",
@@ -57,7 +57,7 @@ export function cardDigParentPart(objections: readonly string[], change: string)
     main_answer: { current: VERSION_ONE, history: [VERSION_ONE] },
     dug_cards: [{ place: CARD_DIG.place, result: "NARROWED" }],
     open_now: [
-      { kind: "STILL_OPEN", ...STILL_OPEN, under: ADDED_PATH_REF },
+      { kind: "STILL_OPEN", ...STILL_OPEN, under: ADDED_PATH_REF, place: openPointPlaceOf(ADDED_PATH_REF)! },
       ...objections.flatMap((text, index) => (`o:${String(index)}` === CARD_DIG.place ? [] : [{ kind: "CARD" as const, place: `o:${String(index)}`, text }])),
       { kind: "CARD", place: "w", text: change }
     ]

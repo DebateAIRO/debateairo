@@ -470,12 +470,22 @@ export const AskRoomQuerySchema = z.object({
   // Plan 2026-10-30 W1-6 (Q14): a room read for a dig names its parent, its mode and how many picks it combines, so the
   // answer can say the dig's share of today. The mode and the picks only beside a parent.
   dig_parent: z.uuid().optional(),
+  // A dig on a public page names that page (`dig_public_ref`, and `dig_public_under` for a dig under one of its digs) in place of a run:
+  // the answer then gives that dig's share as for any dig, the person never needing to own the debate.
+  dig_public_ref: z.uuid().optional(),
+  dig_public_under: z.uuid().optional(),
   dig_mode: DigLinkModeSchema.optional(),
   dig_picks: z.string().regex(/^[0-9]{1,2}$/u).transform(Number)
     .pipe(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.digPicksMax)).optional()
 }).strict().superRefine((query, context) => {
-  if (query.dig_parent === undefined && (query.dig_mode !== undefined || query.dig_picks !== undefined)) {
-    context.addIssue({ code: "custom", message: "dig_mode and dig_picks go only beside dig_parent" });
+  if (query.dig_parent !== undefined && query.dig_public_ref !== undefined) {
+    context.addIssue({ code: "custom", message: "a dig names its own debate or a public page, never both" });
+  }
+  if (query.dig_parent === undefined && query.dig_public_ref === undefined && (query.dig_mode !== undefined || query.dig_picks !== undefined)) {
+    context.addIssue({ code: "custom", message: "dig_mode and dig_picks go only beside dig_parent or dig_public_ref" });
+  }
+  if (query.dig_public_under !== undefined && query.dig_public_ref === undefined) {
+    context.addIssue({ code: "custom", message: "dig_public_under goes only beside dig_public_ref" });
   }
 });
 

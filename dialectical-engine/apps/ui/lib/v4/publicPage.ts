@@ -94,6 +94,18 @@ export function publicPointView(question: V4OpenQuestion, path: Readonly<{ ref: 
     additions: [], digs: [], point: { place: question.id, path: path.ref, pathLine: path.line } };
 }
 
+/**
+ * A narrower point a dig left open under one of the page's own paths, as the dig box takes it: a point dug at the place the read names for
+ * it ("open:<path ref>"), so its brief and its dig are about this point and the dig lands on its path. `ref` is the point's id on the map, so
+ * the way back after signing in opens it again. Null when the read names no place for it.
+ */
+export function publicStillOpenView(question: V4OpenQuestion, path: Readonly<{ ref: string; line: string }>): PublicPathView | null {
+  const place = question.stillOpen?.place;
+  if (place === undefined || question.pathId === null) return null;
+  return { ref: question.id, digRef: null, canDig: true, line: question.text, fate: "SET_ASIDE", title: null, ownWords: [], summary: null, points: [], sources: [],
+    additions: [], digs: [], point: { place, path: path.ref, pathLine: path.line } };
+}
+
 /** The path a dig added from this card under the main question, when the page shows it (its reference names the card); null otherwise. */
 export function publicCardPathOf(debate: PublicDebate, place: string): string | null {
   const ref = publicAddedPathRefOf(place);

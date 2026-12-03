@@ -334,7 +334,8 @@ export function placesOf(target: DigTarget): readonly string[] {
   const all = target.kind === "path"
     ? [`path:${target.path.id}`]
     : target.kind === "open"
-      ? target.questions.map((question) => question.id)
+      // A narrower point a dig left open is named by the server's place for it, so its dig lands on its path.
+      ? target.questions.map((question) => question.stillOpen?.place ?? question.id)
       : [...(target.path === null ? [] : [`path:${target.path.id}`]), ...target.picks.map(placeOf)];
   return Object.freeze([...new Set(all)].filter((place) => DIG_PLACE_PATTERN.test(place)).slice(0, ACCOUNT_MEMORY_LIMITS.digPlacesMax));
 }

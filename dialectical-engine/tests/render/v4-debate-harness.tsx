@@ -123,7 +123,7 @@ export const harness = {
    * The dig brief (lib/v4/digBrief.ts, through `digBriefMock`): null, no brief is offered, so "Dig here" starts the dig at once as the
    * flow's own tests read it; "AI", the server's brief (HARNESS_BRIEF); "NONE", no brief could be made. Every request asked, newest last.
    */
-  brief: null as "AI" | "NONE" | null,
+  brief: null as "AI" | "AI_WIDE" | "NONE" | null,
   briefRequests: [] as unknown[]
 };
 
@@ -144,6 +144,9 @@ export const HARNESS_BRIEF = Object.freeze({
   note_for_debaters: "Already found: renewables are cheaper per unit of energy. Weigh batteries, pumped hydro and neither in time against each other."
 });
 
+/** The note a brief writes for a dig of one path for each candidate. */
+export const HARNESS_PER_CANDIDATE_NOTE = "Argue how likely your path's kind of storage is to cover a windless week in time, and what would follow from it.";
+
 /** lib/v4/digBrief.ts with the harness's server: no brief unless a test asks for one. */
 export function digBriefMock(original: Record<string, unknown>) {
   const real = original as unknown as typeof import("../../apps/ui/lib/v4/digBrief.js");
@@ -153,6 +156,11 @@ export function digBriefMock(original: Record<string, unknown>) {
     useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1]) => real.useDigBrief(request,
       read ?? (async (asked) => {
         harness.briefRequests.push(asked);
+        if (harness.brief === "AI_WIDE") {
+          // One path for each candidate offered: the note for such a dig, and each candidate signed as a path of its own.
+          return { source: "AI" as const, brief: { ...HARNESS_BRIEF, note_per_candidate: HARNESS_PER_CANDIDATE_NOTE },
+            candidate_paths: HARNESS_BRIEF.candidates.map((question, at) => ({ title: question, question, ref: `cand${String(at)}.sig${String(at)}` })) };
+        }
         return harness.brief === "AI" ? { source: "AI" as const, brief: HARNESS_BRIEF } : { source: "NONE" as const };
       }))
   };

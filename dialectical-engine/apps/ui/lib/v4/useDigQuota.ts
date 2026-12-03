@@ -48,6 +48,40 @@ export function digRoomQuery(room: AskRoom, parentRunId: string, mode: DigMode, 
   };
 }
 
+/**
+ * The room query of a dig on a public page: the main read's own settings, the page (no run of the person's), and the dig's mode. The
+ * answer gives that dig's share, for each number of paths where the server counts them, as a dig on the person's own debate.
+ */
+export function publicDigRoomQuery(room: AskRoom, publicRef: string, mode: DigMode, readingLevel: ReadingLevel): AskRoomQuery {
+  const { dig_parent: _parent, ...base } = digRoomQuery(room, publicRef, mode, readingLevel, 0);
+  return { ...base, dig_public_ref: publicRef };
+}
+
+/**
+ * A public page's dig reads, one per mode the person can choose (Free: Quick look only), asked once the page's main read answered
+ * and again after each quota moment. Null for a mode not read yet or not readable (the box then says no share).
+ */
+export function usePublicDigRooms(room: AskRoom | null, publicRef: string, readingLevel: ReadingLevel): Readonly<Record<DigMode, AskRoom | null>> {
+  const modes: readonly DigMode[] = room === null ? [] : planTierOf(room) === "free" ? ["quick"] : ["quick", "thorough"];
+  const key = room === null ? null : JSON.stringify(modes.map((mode) => publicDigRoomQuery(room, publicRef, mode, readingLevel)));
+  const [read, setRead] = useState<Readonly<{ key: string; rooms: Readonly<Record<DigMode, AskRoom | null>> }> | null>(null);
+  const refresh = useCallback(() => {
+    if (key === null) return;
+    const queries = JSON.parse(key) as AskRoomQuery[];
+    void Promise.all(queries.map((query) => readDigRoom(query))).then((answers) => {
+      const rooms = { quick: null, thorough: null } as Record<DigMode, AskRoom | null>;
+      answers.forEach((answer, at) => { rooms[(queries[at]!.dig_mode ?? "quick") as DigMode] = answer; });
+      setRead({ key, rooms: Object.freeze(rooms) });
+    });
+  }, [key]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  useQuotaRefresh(refresh, key !== null);
+  return read !== null && read.key === key ? read.rooms : NO_PUBLIC_DIG_ROOMS;
+}
+const NO_PUBLIC_DIG_ROOMS: Readonly<Record<DigMode, AskRoom | null>> = Object.freeze({ quick: null, thorough: null });
+
 function shareOf(room: AskRoom | null): number | null {
   return digUpToPercent(room);
 }

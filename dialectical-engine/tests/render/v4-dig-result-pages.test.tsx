@@ -73,6 +73,9 @@ const panel = (shown: V4Map, selected: V4Selection, shownDigs: readonly DigView[
   <V4Panel map={shown} digs={shownDigs} selected={selected} readingLevel="plain" picked={new Set()} onTogglePick={noop} onSelect={noop} digMode="quick"
     onDigMode={noop} onDig={noop} digBusy={false} headingRef={createRef<HTMLHeadingElement>()} catalog={catalog} locale="en" />
 ));
+/** The map as a read that names no place for a narrower point draws it. */
+const withoutPlaces = (shown: V4Map): V4Map => ({ ...shown, paths: shown.paths.map((one) => ({ ...one, open: one.open.map((question) =>
+  (question.stillOpen === undefined ? question : { ...question, stillOpen: { wouldSettle: question.stillOpen.wouldSettle } })) })) });
 const wordOf = (host: HTMLElement, row: string): string | null => host.querySelector(`[data-row="${row}"] [data-dig-result]`)?.textContent ?? null;
 const NEW_MARKS = "[data-dig-result], [data-dig-gave-back], [data-still-open], [data-answer-moved], [data-open-now], [data-public-path-result]";
 
@@ -106,14 +109,17 @@ describe("the narrower point a dig left open", () => {
     }
   });
 
-  it("opens a panel with what would settle it, then the path's own dig: no pick box for it in the path's list either", () => {
+  it("opens a panel with what would settle it, then its own dig (no sentence about the whole path): no pick box for it in the path's list either", () => {
     const shown = panel(map, "open:s:n-renew");
     expect(shown.querySelector("h2")!.textContent).toBe("Whether storage lasting whole weeks will become cheap within the next ten years.");
     expect(shown.textContent).toContain(catalog["v4.digResult.whyOpen"]);
     expect(shown.querySelector("[data-still-open-settle]")!.textContent)
       .toBe(`${catalog["v4.digResult.wouldSettle"]} Published prices of storage plants that already run a grid for a week or more.`);
-    expect(shown.querySelector("[data-still-open-digs-path]")!.textContent).toBe("A dig here digs the whole path it belongs to, “Only renewables and storage”.");
+    expect(shown.querySelector("[data-still-open-digs-path]")).toBeNull();
     expect(shown.querySelector(".mp-pFoot, [data-dig-brief], button")).not.toBeNull();
+    // A read that names no place for the point: the dig is the whole path's, and the panel says so.
+    const unplaced = panel(withoutPlaces(map), "open:s:n-renew");
+    expect(unplaced.querySelector("[data-still-open-digs-path]")!.textContent).toBe("A dig here digs the whole path it belongs to, “Only renewables and storage”.");
     const pathPanel = panel(map, "path:n-renew");
     const row = [...pathPanel.querySelectorAll(".m4PanelOpenRow")].find((one) => one.textContent!.includes("Whether storage lasting whole weeks"))!;
     expect(row.querySelector("input")).toBeNull();

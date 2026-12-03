@@ -226,6 +226,9 @@ export function startAskRefusal(input: Readonly<{ ask: AskRequest; newQuestion: 
   const { ask, plan } = input;
   const now = input.now ?? Date.now();
   if (input.newQuestion && plan === "FREE" && ask.free_public_notice !== true) return { status: 403, error: FREE_PUBLIC_NOTICE_REQUIRED };
+  // A dig of one path for each candidate never goes beside the person's own picks (the API's verifyStartPathsAtAsk): refused as a forged list.
+  const candidates = (ask.start_paths?.paths ?? []).some((path) => path.members.some((member) => "candidate_no" in member));
+  if (candidates && ((ask.parent?.picks?.length ?? 0) > 0 || (ask.public_parent?.picks?.length ?? 0) > 0)) return { status: 400, error: START_PATHS_INVALID };
   const ref = ask.start_check?.ref ?? ask.start_paths?.menu?.ref;
   if (ref === undefined) return null;
   const binding = mockStartRefOf(ref);

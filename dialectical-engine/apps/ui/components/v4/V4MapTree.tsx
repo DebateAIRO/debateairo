@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { CarryOnPart, RunPathPointState } from "@debateai/contract";
+import { openPointPathOf, type CarryOnPart, type RunPathPointState } from "@debateai/contract";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords, sameItemText } from "@/lib/v4/askText";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
@@ -98,7 +98,10 @@ export function digHome(map: V4Map, dig: DigView): DigHome {
       return { path: question.pathId === null ? null : map.paths.find((path) => path.id === question.pathId) ?? null };
     }
     const pathId = id.startsWith("path:") ? id.slice("path:".length) : id;
-    const path = map.paths.find((candidate) => candidate.id === pathId || candidate.added?.place === id);
+    // A dig of a narrower point a dig left open ("open:<path ref>") lands on that path.
+    const openUnder = openPointPathOf(id);
+    const path = map.paths.find((candidate) => candidate.id === pathId || candidate.added?.place === id
+      || (openUnder !== null && (candidate.positionRef ?? candidate.id) === openUnder));
     if (path !== undefined) return { path };
   }
   return { path: null };

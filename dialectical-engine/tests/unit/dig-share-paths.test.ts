@@ -233,6 +233,8 @@ type RouteRead = Readonly<{ status: number; body: string; questions: RoomQuestio
 /** The room stand-in: a dig's share of 10, and the counts 3, 4, 5, … for each path count the question asks. */
 async function readRoute(input: Readonly<{
   url: string; noEngine?: boolean;
+  /** The public tree's read of a page's dig parent (absent: no public tree). */
+  publicParent?: (publicationRef: string, under: string | null) => Promise<Readonly<{ root_run_id: string; parent_run_id: string; level: number; writing: boolean }> | null>;
   view?: Readonly<{ debateShapePolicy?: DebateShapePolicy; modelScorecardInForce?: boolean; previewProviderTestConfig?: PreviewProviderTestConfig }>;
 }>): Promise<RouteRead> {
   const identity = testHttpIdentity("dig-share-paths");
@@ -249,7 +251,8 @@ async function readRoute(input: Readonly<{
     ...(input.noEngine === true ? {} : { engineVersionPolicy: ENGINE }), modelScorecardInForce: false, ...input.view });
   const api = buildApi({
     application: fixtureApplication(), sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN,
-    askRoom, admissionView: async () => view
+    askRoom, admissionView: async () => view,
+    ...(input.publicParent === undefined ? {} : { publicTree: { tree: { readDigParent: input.publicParent } } as unknown as NonNullable<Parameters<typeof buildApi>[0]["publicTree"]> })
   });
   try {
     const response = await api.inject({ method: "GET", url: input.url, headers: testSessionHeaders(identity) });
@@ -293,6 +296,32 @@ describe("GET /v1/asks/room gives a path debate's dig its share for each number 
       expect(read.body, label).toBe(today);
       expect(read.questions[0]!.dig, label).toEqual({ parentRunId: PARENT, mode: "quick", picks: 3 });
     }
+  });
+
+  it("a dig on a public page, named by the page: the debate behind it and its level from the public tree, then a dig's shares as any other", async () => {
+    const PAGE = "5d1f0c1a-3b9d-4d5e-8f00-000000000457";
+    const UNDER = "6e2f0c1a-3b9d-4d5e-8f00-000000000457";
+    const asked: (string | null)[][] = [];
+    const publicParent = async (publicationRef: string, under: string | null) => {
+      asked.push([publicationRef, under]);
+      return publicationRef === PAGE ? { root_run_id: PARENT, parent_run_id: PARENT, level: under === null ? 1 : 2, writing: false } : null;
+    };
+    const url = (extra: string) => `/v1/asks/room?plan_tier=premium&composition_budget_tier=low&depth=1&dig_mode=quick${extra}`;
+    const read = await readRoute({ url: url(`&dig_public_ref=${PAGE}`), publicParent });
+    expect(read.status).toBe(200);
+    expect(read.questions[0]!.dig).toEqual({ parentRunId: PARENT, mode: "quick", picks: null, level: 1, paths: { maxPaths: 7, web: null } });
+    expect(JSON.parse(read.body).dig_share_by_paths).toEqual([3, 4, 5, 6, 7, 8, 9]);
+    // Under one of the page's digs: one level deeper.
+    expect((await readRoute({ url: url(`&dig_public_ref=${PAGE}&dig_public_under=${UNDER}`), publicParent })).questions[0]!.dig?.level).toBe(2);
+    expect(asked).toEqual([[PAGE, null], [PAGE, UNDER]]);
+    // A page that is not public, or a site with no public tree: not found.
+    expect((await readRoute({ url: url(`&dig_public_ref=${UNDER}`), publicParent })).status).toBe(404);
+    expect((await readRoute({ url: url(`&dig_public_ref=${PAGE}`) })).status).toBe(404);
+    // Past the deepest level: refused, as the ask is.
+    expect((await readRoute({ url: url(`&dig_public_ref=${PAGE}`), publicParent: async () => ({ root_run_id: PARENT, parent_run_id: PARENT, level: 11, writing: false }) })).status).toBe(409);
+    // Never beside a run of the person's own, and the dig under a page only beside the page.
+    expect((await readRoute({ url: url(`&dig_public_ref=${PAGE}&dig_parent=${PARENT}`), publicParent })).status).toBe(400);
+    expect((await readRoute({ url: url(`&dig_public_under=${UNDER}`), publicParent })).status).toBe(400);
   });
 
   it("a new question's read asks no dig's counts", async () => {

@@ -45,7 +45,10 @@ const BriefLine = (max: number) => z.string().trim().min(1).max(max);
  * `already_found`: lines from beside the point the dig must not redo. `questions`: to the person, only when the dig cannot be aimed
  * without them, each with its answers to choose from. `needs_facts`: settling it needs facts that reasoning alone cannot supply.
  * `note_for_debaters`: two or three sentences for the AIs who argue the dig (what is already found, the candidates, what counts as
- * settled); it travels with the dig as a line of its question (apps/ui/lib/v4/askText.ts digQuestion).
+ * settled); it travels with the dig as a line of its question (apps/ui/lib/v4/askText.ts digQuestion). `note_per_candidate`: the same
+ * for a dig of one path for each candidate, which tells each path's AIs to argue how likely its candidate is and what would follow from
+ * it; it travels in place of `note_for_debaters` only with such a dig. Absent from a brief written before it was asked for: such a brief
+ * offers one path only.
  */
 export const DigBriefSchema = z.object({
   goal_question: BriefLine(DIG_BRIEF_LIMITS.goalQuestionMaxChars),
@@ -54,7 +57,8 @@ export const DigBriefSchema = z.object({
   already_found: z.array(BriefLine(DIG_BRIEF_LIMITS.alreadyFoundMaxChars)).max(DIG_BRIEF_LIMITS.alreadyFoundMax),
   questions: z.array(ClarifyQuestionSchema).max(DIG_BRIEF_LIMITS.questionsMax),
   needs_facts: z.boolean(),
-  note_for_debaters: BriefLine(DIG_BRIEF_LIMITS.noteMaxChars)
+  note_for_debaters: BriefLine(DIG_BRIEF_LIMITS.noteMaxChars),
+  note_per_candidate: BriefLine(DIG_BRIEF_LIMITS.noteMaxChars).optional()
 }).strict();
 export type DigBrief = z.infer<typeof DigBriefSchema>;
 
