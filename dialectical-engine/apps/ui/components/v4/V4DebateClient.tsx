@@ -283,7 +283,7 @@ export function V4DebateClient(props: V4DebateClientProps) {
     >
       {() => (
         // Keyed by id: moving between two debates (a dig's back link) starts fresh, never with the last one's state.
-        <V4Debate key={props.id} {...props} handOff={handOff} />
+        <V4Debate key={props.id} {...props} publicCatalog={props.publicCatalog ?? publicEnglish} handOff={handOff} />
       )}
     </AuthGate>
   );
