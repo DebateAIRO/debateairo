@@ -216,5 +216,9 @@
   "legal.contact.boxes": "请写信至对应地址",
   "legal.contact.authorities": "公共机关",
   "legal.contact.company": "公司",
-  "legal.contact.legalNotice": "阅读法律声明"
+  "legal.contact.legalNotice": "阅读法律声明",
+  "legal.about.title": "关于我们",
+  "legal.about.letter": "来自创建者的一封信",
+  "legal.about.story": "我们的历程",
+  "legal.about.team": "团队"
 }

@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Γράψτε στη σωστή διεύθυνση",
   "legal.contact.authorities": "Δημόσιες αρχές",
   "legal.contact.company": "Η εταιρεία",
-  "legal.contact.legalNotice": "Διαβάστε τις νομικές πληροφορίες"
+  "legal.contact.legalNotice": "Διαβάστε τις νομικές πληροφορίες",
+  "legal.about.title": "Σχετικά με εμάς",
+  "legal.about.letter": "Ένα γράμμα από τους ανθρώπους που το έφτιαξαν",
+  "legal.about.story": "Πώς φτάσαμε ως εδώ",
+  "legal.about.team": "Η ομάδα"
 }

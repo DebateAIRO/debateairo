@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Rakstiet uz pareizo adresi",
   "legal.contact.authorities": "Publiskās iestādes",
   "legal.contact.company": "Uzņēmums",
-  "legal.contact.legalNotice": "Lasīt rekvizītus"
+  "legal.contact.legalNotice": "Lasīt rekvizītus",
+  "legal.about.title": "Par mums",
+  "legal.about.letter": "Vēstule no cilvēkiem, kas to izveidoja",
+  "legal.about.story": "Kā mēs līdz šejienei nonācām",
+  "legal.about.team": "Komanda"
 }

@@ -216,5 +216,9 @@
   "legal.contact.boxes": "용건에 맞는 주소로 보내 주십시오",
   "legal.contact.authorities": "공공기관",
   "legal.contact.company": "회사",
-  "legal.contact.legalNotice": "사업자 정보 읽기"
+  "legal.contact.legalNotice": "사업자 정보 읽기",
+  "legal.about.title": "회사 소개",
+  "legal.about.letter": "만든 사람들이 보내는 편지",
+  "legal.about.story": "지금까지 걸어온 길",
+  "legal.about.team": "팀"
 }

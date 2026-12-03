@@ -32,6 +32,7 @@ describe("Support catalog route coverage", () => {
     expect([...SUPPORT_PAGE_ROUTES].sort()).toEqual(discovered);
     expect(SUPPORT_PAGE_ROUTES).toEqual([
       "/",
+      "/about",
       "/admin/invitation",
       "/admin/reviews",
       "/admin/team",

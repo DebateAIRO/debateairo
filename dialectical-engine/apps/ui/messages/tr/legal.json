@@ -216,5 +216,9 @@
   "legal.contact.boxes": "Doğru adrese yazın",
   "legal.contact.authorities": "Kamu makamları",
   "legal.contact.company": "Şirket",
-  "legal.contact.legalNotice": "Yasal bilgileri okuyun"
+  "legal.contact.legalNotice": "Yasal bilgileri okuyun",
+  "legal.about.title": "Hakkımızda",
+  "legal.about.letter": "Onu yapan insanlardan bir mektup",
+  "legal.about.story": "Buraya nasıl geldik",
+  "legal.about.team": "Ekip"
 }
