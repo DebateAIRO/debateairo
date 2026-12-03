@@ -25,7 +25,7 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
  *  - `started_at` (an open run): "Being looked into, started 14:00"; without it, "Being looked into";
  *  - `map_bar` ({ sure, sure_for_case, still_argued, didnt_hold }, whole numbers): the map's four-shade bar; without it, none;
  *  - `changed_since_visit` (true): the "New" dot (the map changed since the person last opened it); without it, none;
- *  - `dug_from` (a run id, or null for a first question in an investigation), with `dig_path_first` (whether the dig's first
+ *  - `dug_from` (a run id, or null for a first question in an investigation), `dig_path_first` (whether the dig's first
  *    place is a path's) and `dig_root` (its investigation's first debate): the dig link, so no per-row read is needed; without
  *    `dug_from`, the link is read;
  *  - `dug_on_public` (true) with `dig_pick` (its first pick's words as the person sent them): a dig the person made on
@@ -73,7 +73,7 @@ export type ShelfRow = Readonly<{
   publicPlace: string | null;
   /** A served debate's totals line as its own page counts it (`totals`); null on a dig, an open run, or a row without it. */
   totals: RunTotals | null;
-  /** Whether the dig's first place is a path's, as the server reads it beside `dug_from` (`dig_path_first`); null when not said. */
+  /** Whether the dig's first place is a path's, as the server reads it for a dig (`dig_path_first`); null when not said. */
   pathFirst: boolean | null;
   /** The dig's investigation's first debate (`dig_root`), where it hangs when the run it was dug from is not among the rows; null when not said. */
   digRoot: string | null;

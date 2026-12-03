@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
@@ -10,7 +12,8 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
  * 0203, what the person's own lists need, on a real database and the API's own request login (debateai_runtime under its row rule):
  * identity.read_own_run_totals answers for a page of the owner's runs in one call, and readOwnRunListFacts builds each debate's totals
  * from it with the same rows and count the debate's own page uses, so the list's line and the page's line are the same line. Nothing of
- * another owner's, nothing for another connection. Integration suites are skipped by the CI gate: run this file by hand, alone.
+ * another owner's, nothing for another connection. The function reads the ledger past its row rule, so the cases where the rule would
+ * hide a row (a reply recorded under no run or another account's run, the evaluator's own calls) are seeded and compared with the page.
  */
 
 let database: TestDatabase;
@@ -63,6 +66,41 @@ async function tryOf(runId: string, callSiteKey: string, providerRef: string, ma
         input_hash, contract_hash, raw_artifact_ref, started_at, finished_at, model_role
       ) VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,'subject','UNASSIGNED','OK',$4,'input','contract',$5,
         clock_timestamp(),clock_timestamp(),NULL)`, [runId, attemptId, callSiteKey, providerRef, artifactId]]]);
+}
+
+/**
+ * One ledger row of a try, written as a recorder would write it: `attemptId` names the try (several rows may share it, the newest
+ * counting), and the reply, when `maker` is given, is recorded under `artifactRunId` (the try's own run unless said: null for none).
+ */
+async function ledgerRow(runId: string, input: Readonly<{ attemptId: string; providerRef: string; maker?: string;
+  artifactRunId?: string | null; callSiteKey?: string; subject?: string }>): Promise<void> {
+  const artifactId = input.maker === undefined ? null : randomUUID();
+  await seeded([
+    ...(artifactId === null ? [] : [[`INSERT INTO ledger.raw_artifact (
+        raw_artifact_id, attempt_id, run_id, provider_ref, provider, model_id, maker, model_version, raw_text, metadata_json,
+        parse_status, parse_error, input_hash, contract_hash, content_hash, at_seq, input_hash_version, content_hash_version
+      ) VALUES ($1,$2,$3,$4,'openai-compatible-http','model',$5,'v1','reply','{}'::jsonb,'PARSED',NULL,$6,$7,$8,
+        ledger.allocate_sequence(),1,1)`,
+      [artifactId, input.attemptId, input.artifactRunId === undefined ? runId : input.artifactRunId, input.providerRef, input.maker,
+        "1".repeat(64), "2".repeat(64), "3".repeat(64)]] as const]),
+    [`INSERT INTO ledger.ledger_entry (
+        sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+        input_hash, contract_hash, raw_artifact_ref, started_at, finished_at, model_role
+      ) VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,$4,'UNASSIGNED','OK',$5,'input','contract',$6,
+        clock_timestamp(),clock_timestamp(),NULL)`,
+      [runId, input.attemptId, input.callSiteKey ?? "JUDGE", input.subject ?? "subject", input.providerRef, artifactId]]]);
+}
+
+/** An attempt id that sorts in the first (`low`), middle (`mid`) or last (`high`) part of all ids, so a test can say which try came first. */
+const attemptAt = (part: "low" | "mid" | "high"): string => `${{ low: "00000000", mid: "88888888", high: "ffffffff" }[part]}${randomUUID().slice(8)}`;
+
+/** The body of a function as a migration file writes it (between its `AS $$` and `$$;`). */
+function bodyIn(file: string, name: string): string {
+  const text = readFileSync(resolve(import.meta.dirname, "../../migrations", file), "utf8");
+  const at = text.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  expect(at, `${name} in ${file}`).toBeGreaterThanOrEqual(0);
+  const open = text.indexOf("AS $$", at) + "AS $$".length;
+  return text.slice(open, text.indexOf("$$;", open));
 }
 
 /** A run's web rows: searches by outcome, and pages each read (or not) by readers of the given makers. */
@@ -211,14 +249,15 @@ describe("0203: what the person's own lists need", () => {
 
   it("names no other account's run as a row's parent: a dig of Ben's dig has no parent, and hangs under Ana's own first debate", async () => {
     const anas = await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [runs.anasUnderBens, runs.pathDig, runs.dig]));
-    expect(anas.get(runs.anasUnderBens)).toMatchObject({ dugFrom: undefined, pathFirst: null, digRoot: runs.mixedRoot });
+    // Its first place comes from its own member row, whoever made the dig it was dug from: a pick's here.
+    expect(anas.get(runs.anasUnderBens)).toMatchObject({ dugFrom: undefined, pathFirst: false, digRoot: runs.mixedRoot });
     expect(anas.get(runs.anasUnderBens)?.totals).toBeUndefined();
     // Ana's own digs: their parent, whether their first place is a path's, and their first debate.
     expect(anas.get(runs.pathDig)).toMatchObject({ dugFrom: runs.mixedRoot, pathFirst: true, digRoot: runs.mixedRoot });
     expect(anas.get(runs.dig)).toMatchObject({ dugFrom: runs.root, pathFirst: false, digRoot: runs.root });
     // Ben's list: his dig's parent and first debate are Ana's private runs, so neither reaches him.
     const bens = await inAccountRequest(ben.token, () => readOwnRunListFacts(runtime, ben.ownerRef, [runs.bensDig]));
-    expect(bens.get(runs.bensDig)).toMatchObject({ dugFrom: undefined, pathFirst: null, digRoot: null });
+    expect(bens.get(runs.bensDig)).toMatchObject({ dugFrom: undefined, pathFirst: true, digRoot: null });
     expect(JSON.stringify([...bens.values()])).not.toContain(runs.mixedRoot);
     // The function's own answer to Ben holds no id of Ana's anywhere.
     const raw = await inAccountRequest(ben.token, async () => (await runtime.query<{ facts: unknown }>(
@@ -261,6 +300,113 @@ describe("0203: what the person's own lists need", () => {
     expect((await read())?.totals).toBeUndefined();
     await visibility(second);
     expect((await read())?.publicPageCurrent).toBe(false);
+  });
+
+  it("reads a try's recorded reply only where the ledger's row rule would: a reply under no run or under another account's run is no reply, as on the page", async () => {
+    const run = await ownRun(ana);
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "provider:hosted-y", maker: "Maker Y", artifactRunId: null });
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "provider:hosted-z", maker: "Maker Y", artifactRunId: ben.runId });
+    const page = await asAna(() => readRunTotals(runtime, run));
+    // Neither reply is Ana's to read, so each ref stands for its own maker: two AIs.
+    expect(page).toMatchObject({ ais: 2, calls: 2 });
+    expect((await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [run]))).get(run)?.totals).toEqual(page);
+    const raw = await asAna(async () => (await runtime.query<{ facts: unknown }>(
+      "SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts", [ana.ownerRef, [run]])).rows[0]!.facts);
+    expect(JSON.stringify(raw)).not.toContain("Maker Y");
+    // A reply recorded under another run of Ana's own is hers to read, on the page and on the list.
+    const other = await ownRun(ana);
+    const mine = await ownRun(ana);
+    await ledgerRow(mine, { attemptId: randomUUID(), providerRef: "provider:hosted-y", maker: "Maker Y", artifactRunId: other });
+    await ledgerRow(mine, { attemptId: randomUUID(), providerRef: "provider:hosted-z", maker: "Maker Y" });
+    const minePage = await asAna(() => readRunTotals(runtime, mine));
+    expect(minePage).toMatchObject({ ais: 1, calls: 2 });
+    expect((await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [mine]))).get(mine)?.totals).toEqual(minePage);
+  });
+
+  it("leaves out the evaluator's own calls as the page does, and only those: one inside the evaluator's scope, one outside it", async () => {
+    // The shortcut asks 0040's scope only of the evaluator provider's rows; it holds while the live functions are 0040's own.
+    for (const [name, signature] of [["evaluator.provider_call_request_is_authorized", "(uuid,text,text,text)"],
+      ["evaluator.ledger_entry_is_authenticated_scope", "(uuid)"]] as const) {
+      const live = (await query(`SELECT p.prosrc, (SELECT count(*) FROM pg_proc AS q WHERE q.proname = p.proname AND q.pronamespace = p.pronamespace)::int AS overloads
+        FROM pg_proc AS p WHERE p.oid = $1::regprocedure`, [name + signature])).rows[0] as { prosrc: string; overloads: number };
+      expect(live.overloads, name).toBe(1);
+      expect(live.prosrc, name).toBe(bodyIn("0040_account_erasure.sql", name));
+    }
+    expect(bodyIn("0040_account_erasure.sql", "evaluator.provider_call_request_is_authorized")).toMatch(/^\s*SELECT p_run_id IS NOT NULL\s+AND p_provider_ref='provider:evaluator-vllm'\s+AND \(/u);
+    const run = await ownRun(ana);
+    const tagAttempt = randomUUID();
+    await seeded([[`INSERT INTO evaluator.pipeline_event (run_id,pipeline,pipeline_version,attempt_id,state,reason,input_hash,at_seq)
+      VALUES ($1,'TAG',1,$2,'STARTED','ASK_TIME_TAG_STARTED',$3,ledger.allocate_sequence())`, [run, tagAttempt, "4".repeat(64)]]]);
+    // Inside the scope: the evaluator's tag call, started by its own receipt.
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "provider:evaluator-vllm", callSiteKey: "evaluator.tag-question.v1",
+      subject: `evaluator:tag-attempt:${tagAttempt}` });
+    // Outside it: the same provider named by a call no receipt started, which counts as any call does.
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "provider:evaluator-vllm", callSiteKey: "JUDGE" });
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "preview:fixture-a", maker: "Z.AI" });
+    const page = await asAna(() => readRunTotals(runtime, run));
+    expect(page).toMatchObject({ ais: 2, calls: 2 });
+    expect((await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [run]))).get(run)?.totals).toEqual(page);
+  });
+
+  it("decides a provider's maker by its first try and counts a try of several rows once, by its newest row, as the page does", async () => {
+    const run = await ownRun(ana);
+    // One provider whose replies were recorded under two makers: its first try's ("Maker Q") counts, so with another provider of
+    // "Maker P" there are two makers; counted by a later try it would be one. "Maker Q" has a try after "Maker P"'s too, so the two
+    // makers' tries are ordered by each one's first, as the page orders them.
+    await ledgerRow(run, { attemptId: attemptAt("low"), providerRef: "provider:hosted-w", maker: "Maker Q" });
+    await ledgerRow(run, { attemptId: attemptAt("mid"), providerRef: "provider:hosted-w", maker: "Maker P" });
+    await ledgerRow(run, { attemptId: attemptAt("high"), providerRef: "provider:hosted-w", maker: "Maker Q" });
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "provider:hosted-v", maker: "Maker P" });
+    // A try written twice: its newest row names the fixture's provider, like another try of the run; its older row another provider.
+    const twice = randomUUID();
+    await ledgerRow(run, { attemptId: twice, providerRef: "provider:hosted-old", maker: "Maker Old" });
+    await ledgerRow(run, { attemptId: twice, providerRef: "preview:fixture-a" });
+    await ledgerRow(run, { attemptId: randomUUID(), providerRef: "preview:fixture-a", maker: "Z.AI" });
+    const page = await asAna(() => readRunTotals(runtime, run));
+    expect(page).toMatchObject({ ais: 3, calls: 6 });
+    expect((await asAna(() => readOwnRunListFacts(runtime, ana.ownerRef, [run]))).get(run)?.totals).toEqual(page);
+  });
+
+  it("refuses to apply where its owner could not read what it reads: no rights, or rights under row security it does not pass", async () => {
+    const step = readFileSync(resolve(import.meta.dirname, "../../migrations/0203_own_list_totals.sql"), "utf8");
+    const block = step.slice(step.indexOf("DO $own_run_totals_owner$"), step.indexOf("$own_run_totals_owner$;") + "$own_run_totals_owner$;".length);
+    expect(block).toContain("OWN_RUN_TOTALS_OWNER_UNABLE");
+    const asOwner = async (prepare: (role: string) => readonly string[]): Promise<unknown> => {
+      const client = await database.pool.connect();
+      const role = `own_totals_probe_${randomUUID().replaceAll("-", "")}`;
+      try {
+        await client.query("BEGIN");
+        await client.query(`CREATE ROLE ${role} NOLOGIN`);
+        for (const sql of prepare(role)) await client.query(sql);
+        await client.query(`ALTER FUNCTION identity.read_data_export_snapshot(uuid,uuid) OWNER TO ${role}`);
+        await client.query(block);
+        return null;
+      } catch (error) {
+        return error;
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    };
+    // The real owner: the block applies.
+    const current = await database.pool.connect();
+    try {
+      await current.query("BEGIN");
+      await current.query(block);
+    } finally { await current.query("ROLLBACK"); current.release(); }
+    // A role with no rights at all.
+    expect(await asOwner(() => [])).toMatchObject({ message: "OWN_RUN_TOTALS_OWNER_UNABLE" });
+    // A role that may read every table and run every function, but neither owns the ledger nor passes its row security.
+    const tables = ["identity.investigation_member", "identity.investigation", "identity.public_contribution", "identity.web_search",
+      "identity.web_reading", "ledger.ledger_entry", "ledger.raw_artifact", "core.run", "core.run_ownership_event", 'identity."user"',
+      "serve.private_run_erasure_tombstone"];
+    const functions = ["identity.request_owner_matches(uuid)", "identity.page_memory_run_owned(uuid,uuid)", "core.current_publication_of_run(uuid)",
+      "core.run_is_owned_by(uuid,uuid,text)", "evaluator.ledger_entry_is_authenticated_scope(uuid)"];
+    const granted = (role: string) => [`GRANT USAGE ON SCHEMA identity, ledger, core, serve, evaluator TO ${role}`,
+      ...tables.map((table) => `GRANT SELECT ON ${table} TO ${role}`), ...functions.map((fn) => `GRANT EXECUTE ON FUNCTION ${fn} TO ${role}`)];
+    expect(await asOwner(granted)).toMatchObject({ message: "OWN_RUN_TOTALS_OWNER_UNABLE" });
+    // The same role passing row security: the block applies.
+    expect(await asOwner((role) => [...granted(role), `ALTER ROLE ${role} BYPASSRLS`])).toBeNull();
   });
 
   it("is debateai_runtime's alone to call, and refused to the erasure login", async () => {

@@ -1821,8 +1821,9 @@ export const AnswerSummarySchema = z.object({
   // The run this one was dug from, as its investigation keeps it (null: a first debate in an investigation); absent when the run is in
   // no investigation, was dug from a run that is not the reader's own, or the list could not read it.
   dug_from: z.uuid().nullable().optional(),
-  // On a dig with `dug_from`: whether its first place is a path's, so a dig written off English is named by its pick, never by the path's
-  // line (the account's dig link says the same, read one run at a time). Absent when not known.
+  // On a dig: whether its first place is a path's, read from the dig's own record whoever's run it was dug from, so a dig written off
+  // English is named by its pick, never by the path's line (the account's dig link says the same, read one run at a time). Absent when
+  // not known.
   dig_path_first: z.boolean().optional(),
   // On a dig: its investigation's first debate, where a list hangs it when the debate it was dug from is not on the list's page; only when
   // that debate is the reader's own.

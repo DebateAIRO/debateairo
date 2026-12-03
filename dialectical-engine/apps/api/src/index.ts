@@ -5607,9 +5607,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const own = await tree.contributions.readOwn(ownerRef, runId);
         const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
         if (contribution === undefined || await rootIsTheirs(contribution.root_run_id)) return;
-        // The page must also still be its debate's current publication (0203's read, beside the list): a page that went with its
-        // author's account, or a debate a check took down, is gone, and the card opens the dig's own map.
-        const onPage = contributionStateOf(contribution) === "ON_THE_PAGE" && facts.get(runId.toLowerCase())?.publicPageCurrent !== false;
+        // The page must also still be its debate's current publication, as 0203's read says beside the list: a page that went with
+        // its author's account, or a debate a check took down, is gone, and when that read failed or said nothing the page is not
+        // known to be there; either way the card opens the dig's own map.
+        const onPage = contributionStateOf(contribution) === "ON_THE_PAGE" && facts.get(runId.toLowerCase())?.publicPageCurrent === true;
         found.set(runId, { pick: await pickOf(runId).catch(() => null), publicRef: onPage ? contribution.publication_ref : null,
           place: onPage ? contribution.position_ref : null });
       } catch {
@@ -5669,7 +5670,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const known = facts.get(runRef.toLowerCase());
       if (known === undefined) return {};
       return { ...(known.dugFrom === undefined ? {} : { dug_from: known.dugFrom }),
-        ...(typeof known.dugFrom === "string" && known.pathFirst !== null ? { dig_path_first: known.pathFirst } : {}),
+        ...(known.pathFirst === null ? {} : { dig_path_first: known.pathFirst }),
         ...(known.digRoot === null ? {} : { dig_root: known.digRoot }),
         ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
     };

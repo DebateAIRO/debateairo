@@ -69,17 +69,19 @@ type Faults = Partial<Readonly<{ readOwn: string; readRun: string; pick: string 
 type Seen = { readOwn: string[]; readRun: string[]; picks: string[] };
 
 function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>>;
-  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS"; factReads?: (readonly string[])[] }> = {}) {
+  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS" | "NO_READ"; factReads?: (readonly string[])[] }> = {}) {
   const contributions = input.contributions ?? CONTRIBUTIONS;
   const seen: Seen = { readOwn: [], readRun: [], picks: [] };
   const faults = input.faults ?? {};
   const picks = input.picks ?? { [PUBLIC_DIG]: PICK, [PUBLIC_DIG_RUNNING]: RUNNING_PICK, [NO_PICK_DIG]: null };
   const application = {
     readAnswerIndex: async () => INDEX,
-    ...(input.facts === undefined ? {} : { readOwnRunListFacts: async (runIds: readonly string[]) => {
+    // By default the list's own read says every public page asked about is still its debate's current publication, and nothing else.
+    ...(input.facts === "NO_READ" ? {} : { readOwnRunListFacts: async (runIds: readonly string[]) => {
       input.factReads?.push(runIds);
       if (input.facts === "FAILS") throw new Error("list facts down");
-      return input.facts!;
+      return input.facts ?? new Map(runIds.map((runId): [string, OwnRunListFacts] =>
+        [runId, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: true }]));
     } }),
     readRun: async (runId: string) => {
       seen.readRun.push(runId);
@@ -222,10 +224,25 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     for (const row of [...index.items, ...index.open_runs]) {
       for (const member of ["totals", "dug_from", "dig_path_first", "dig_root"]) expect(Object.hasOwn(row, member), `${String(row.run_ref)} ${member}`).toBe(false);
     }
-    // The public dig's card keeps its page, as before the list's own read (what the read would add is that the page is still current).
-    expect(rowOf(index, PUBLIC_DIG)).toMatchObject({ dug_on_public: true, dig_public_ref: PUBLICATION });
+    // The public dig is still marked with its pick, but its page is not known to be current, so the row names no page and its card
+    // opens the dig's own map.
+    expect(rowOf(index, PUBLIC_DIG)).toMatchObject({ dug_on_public: true, dig_pick: PICK });
+    expect(Object.hasOwn(rowOf(index, PUBLIC_DIG), "dig_public_ref")).toBe(false);
+    expect(Object.hasOwn(rowOf(index, PUBLIC_DIG), "dig_public_place")).toBe(false);
     expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
     await api.close();
+  });
+
+  it("names a public dig's page only when the list's read says it is still current: not when the read is missing or says nothing of it", async () => {
+    const only = [contribution(PUBLIC_DIG, STRANGER_ROOT, STRANGER_ROOT, ON_PAGE)];
+    for (const [label, facts] of [["no read", "NO_READ"], ["the run absent from the read", new Map<string, OwnRunListFacts>()],
+      ["the read saying not known", new Map<string, OwnRunListFacts>([[PUBLIC_DIG, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: null }]])]] as const) {
+      const { api } = apiOver({ contributions: only, facts });
+      const row = rowOf(await readIndex(api), PUBLIC_DIG);
+      expect(row, label).toMatchObject({ dug_on_public: true, dig_pick: PICK });
+      expect(Object.hasOwn(row, "dig_public_ref"), label).toBe(false);
+      await api.close();
+    }
   });
 
   it("without the public tree the rows are today's, byte for byte", async () => {

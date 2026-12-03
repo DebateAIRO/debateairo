@@ -2352,28 +2352,43 @@ manifest (the one-liner of 0184's section, with this step's manifest). When anot
 The ninety-third chain step, after one dig per card under a public debate's main question (0202). A card in the person's own
 lists ("Your debates" on the home page, "My questions") says the same totals line as its debate's page: how many AIs, AI calls,
 web searches and pages read, the debate and its digs counted together. The debate's page counts them one debate at a time from
-0133's `identity.read_investigation_of_run` and 0132's `identity.read_web_evidence`; a list asking those for every row would
-send hundreds of queries for one page. This step adds the one definer that answers the same for a page of debates in one call.
+0133's `identity.read_investigation_of_run`, 0132's `identity.read_web_evidence` and the ledger read on the request login under
+0130's row rule; a list asking those for every row would send hundreds of queries for one page. This step adds the one definer
+that answers the same for a page of debates in one call.
 
 - `0203_own_list_totals.sql`, `own-list-totals-forward0203.json`, `packages/db/src/migration-forward0203.ts`
   (`loadForward0203`, appended last to `STEPS`, `MIGRATION_FORWARD0203_` refusals): one definer owned by 0115's export owner
-  (the owner of 0133's and 0132's tables and of 0137's contributions; the step refuses to apply, `OWN_RUN_TOTALS_OWNER_UNABLE`,
-  where that owner could not read what the read reads or run what it runs).
+  (the owner of 0133's and 0132's tables and of 0137's contributions). The step refuses to apply, `OWN_RUN_TOTALS_OWNER_UNABLE`,
+  where that owner could not run a function the read calls, or could not read, with every row, a table the read reads itself or
+  through a helper that runs as its caller: `identity.investigation_member`, `identity.investigation`,
+  `identity.public_contribution`, `identity.web_search`, `identity.web_reading`, `ledger.ledger_entry`, `ledger.raw_artifact`,
+  `core.run`, `core.run_ownership_event`, `identity."user"` and `serve.private_run_erasure_tombstone`. "With every row": the
+  table has no row security, or the owner bypasses it (a superuser or `BYPASSRLS`), or owns the table and row security is not
+  forced on its owner.
   - `identity.read_own_run_totals(uuid,uuid[])`: for one owner and the first 256 runs named (an array of any shape is read flat,
     in order), each run that is that owner's (0131's `identity.page_memory_run_owned`: the run's newest ownership event names
     that owner, the account is live, the debate not erased). For each: whether it was dug from another; the run it was dug
-    from, whether its first place is a path's (what a dig's name needs off English) and its investigation's first debate,
-    each only while that run is that owner's too, so no other account's run id is handed back for a row. For a run that is no
+    from and its investigation's first debate, each only while that run is that owner's too, so no other account's run id is
+    handed back for a row; and, for a dig, whether its first place is a path's (what its name needs off English), read from the
+    dig's own member row whoever's run it was dug from. For a run that is no
     dig: every member of its investigation, read through the run's own member row of that owner, as 0133's
     `identity.read_investigation_of_run` gives them to the debate's page since 0171, so the list walks the same tree the page
     walks; and, for that run and those members, each web search's outcome and each reading's page, maker and outcome, while
-    each is that owner's (0132's reader's rule since 0171). For that owner's dig on a public debate: whether that page is still
+    each is that owner's (0132's reader's rule since 0171); and their AI calls, each try once by its newest ledger row, counted
+    by run, provider ref and recorded maker, the evaluator's own calls left out as on the page (0040's
+    `evaluator.ledger_entry_is_authenticated_scope`, asked only of the evaluator provider's rows, the only ones it holds for).
+    For that owner's dig on a public debate: whether that page is still
     the debate's current publication (0137's `core.current_publication_of_run`). A run that is not that owner's and one that
     does not exist are both simply absent. A connection whose request names another owner gets nothing (0171's
     `identity.request_owner_matches`). Nothing else leaves it: no text, no sealed content, no amount.
+- The ledger, past its row rule. The function reads `ledger.ledger_entry` and `ledger.raw_artifact` as their owner, so 0130's
+  row rule (`rls.owns_run` of each row's run, asked on the request login) is not applied for it. These checks stand in for it,
+  the rule's own question (`core.run_is_owned_by`) asked with the owner named, which `identity.request_owner_matches` makes
+  the request's owner: a ledger row only for a run found that owner's, asked once per run rather than once per row; a try's
+  recorded reply (its maker) only when recorded under that same run or another run found that owner's, so a reply recorded
+  under no run or another account's run reads as no reply, as on the page.
 - EXECUTE is `debateai_runtime`'s, as 0132's and 0133's run-keyed readers: the answer list (`GET /v1/answers`) reads it on the
-  request login, once per page of rows, beside one ledger query for the same page's AI calls
-  (`readOwnRunListFacts`, `packages/serve/src/run-totals.ts`). The census of what the request logins may call names it among
+  request login, in one query per page of rows (`readOwnRunListFacts`, `packages/serve/src/run-totals.ts`). The census of what the request logins may call names it among
   the owner's own readers (`tests/integration/security-review-hardening-database.test.ts`). Its behaviour on real rows is
   `tests/integration/own-list-totals-0203.test.ts`.
 

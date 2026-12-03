@@ -6,9 +6,11 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0203, what the person's own lists need (expand; migrations/lineage/README.md "What the person's own lists need (0203)"): one
  * definer granted to debateai_runtime, as 0132's and 0133's run-keyed readers: identity.read_own_run_totals (for one owner and a
- * page of runs, each run's investigation members of that owner, its web searches' outcomes and readings, and whether that owner's
- * dig on a public debate still has its page). No table, column or table right is added. It keeps 0130's verifier and amends no
- * earlier step.
+ * page of runs: each run's dig link, every member of its investigation as the debate's page walks them, the web searches' outcomes
+ * and readings and the AI calls of those runs, counted by run, provider ref and recorded maker, and whether that owner's dig on a
+ * public debate still has its page). It reads ledger.ledger_entry and ledger.raw_artifact past their row rule, asking the rule's
+ * own question itself; the step refuses to apply where the function's owner could not read every row the rule would give. No
+ * table, column or table right is added. It keeps 0130's verifier and amends no earlier step.
  */
 const NAME = "0203_own_list_totals.sql";
 const VERSION = "own-list-totals-forward0203-v1";

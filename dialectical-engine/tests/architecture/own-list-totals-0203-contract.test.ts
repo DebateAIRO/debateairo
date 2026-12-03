@@ -12,9 +12,10 @@ import {
 
 /**
  * 0203: what the person's own lists need. One definer of debateai_runtime: for one owner and a page of runs, each of that owner's runs
- * with its investigation's members of that owner, the web searches' outcomes and readings of those runs, and whether that owner's dig on a
- * public debate still has its page. No table, no earlier function replaced. No database here: the behaviour on real logins is
- * tests/integration/own-list-totals-0203.test.ts.
+ * with its dig link, every member of its investigation as the debate's page walks them, the web searches' outcomes and readings and the
+ * AI calls of those runs (read from the two ledger tables past their row rule, the rule's own question asked by the function), and
+ * whether that owner's dig on a public debate still has its page. No table, no earlier function replaced. These are the file's own
+ * pins; the behaviour on real logins, compared with the debate's page, is tests/integration/own-list-totals-0203.test.ts.
  */
 const NAME = "0203_own_list_totals.sql";
 const SQL_PATH = `migrations/${NAME}`;
@@ -84,24 +85,31 @@ describe("0203: what the person's own lists need", () => {
     expect(text).toContain("FROM counted WHERE identity.page_memory_run_owned(p_owner_ref, counted.run_id)");
   });
 
-  it("hands back no other account's run id for a row: a parent, its first place and the first debate only while that run is the owner's", () => {
+  it("hands back no other account's run id for a row: a parent and the first debate only while that run is the owner's; a dig's first place from its own row", () => {
     const text = body();
     expect(text).toContain("'parent_run_id', CASE WHEN identity.page_memory_run_owned(p_owner_ref, asked.parent_run_id) THEN asked.parent_run_id END");
     expect(text).toContain("'member', asked.in_investigation AND (asked.parent_run_id IS NULL OR identity.page_memory_run_owned(p_owner_ref, asked.parent_run_id))");
-    expect(text).toContain("'path_first', CASE WHEN asked.parent_run_id IS NOT NULL AND identity.page_memory_run_owned(p_owner_ref, asked.parent_run_id) AND pg_catalog.cardinality(asked.places) > 0 THEN asked.places[1] LIKE 'path:%' END");
+    expect(text).toContain("'path_first', CASE WHEN asked.parent_run_id IS NOT NULL AND pg_catalog.cardinality(asked.places) > 0 THEN asked.places[1] LIKE 'path:%' END");
     expect(text).toContain("'root_run_id', CASE WHEN asked.parent_run_id IS NOT NULL AND identity.page_memory_run_owned(p_owner_ref, asked.root_run_id) THEN asked.root_run_id END");
     expect(text).toContain("contribution.dig_run_id = asked.run_id AND contribution.owner_ref = p_owner_ref");
   });
 
   it("counts the AI calls the ledger's row rule gives the owner, asking the rule's own question once per run, and leaves the evaluator's out as the page does", () => {
     const text = body();
-    expect(text).toContain("WHERE entry.run_id IN (SELECT counted.run_id FROM counted WHERE core.run_is_owned_by(counted.run_id, p_owner_ref, 'owner:' || p_owner_ref::text))");
-    // 0130's row rule on the ledger is that same question of the request's owner.
-    expect(read("migrations/0130_row_level_security.sql")).toContain("CREATE POLICY rls_account ON ledger.ledger_entry AS PERMISSIVE FOR ALL TO debateai_runtime USING (rls.owns_run(run_id))");
+    expect(text).toContain("owned AS ( SELECT counted.run_id FROM counted WHERE COALESCE(core.run_is_owned_by(counted.run_id, p_owner_ref, 'owner:' || p_owner_ref::text), false) )");
+    expect(text).toContain("WHERE entry.run_id IN (SELECT owned.run_id FROM owned)");
+    // A try's recorded reply only where the rule would show it: under the try's own (owned) run, or another run of the owner's.
+    expect(text).toContain("LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref AND CASE WHEN artifact.run_id = entry.run_id THEN true ELSE COALESCE(core.run_is_owned_by(artifact.run_id, p_owner_ref, 'owner:' || p_owner_ref::text), false) END");
+    // 0130's row rule on both ledger tables is that same question of the request's owner.
+    const rls = read("migrations/0130_row_level_security.sql");
+    expect(rls).toContain("SELECT coalesce(core.run_is_owned_by(p_run_id, o.owner_ref, 'owner:' || o.owner_ref::text), false) FROM (SELECT rls.context_owner_ref() AS owner_ref) AS o");
+    for (const table of ["ledger.ledger_entry", "ledger.raw_artifact"]) {
+      expect(rls, table).toContain(`CREATE POLICY rls_account ON ${table} AS PERMISSIVE FOR ALL TO debateai_runtime USING (rls.owns_run(run_id))`);
+    }
     expect(text).toContain("SELECT DISTINCT ON (entry.attempt_id) entry.run_id, entry.attempt_id, entry.actor_ref, artifact.maker");
     expect(text).toContain("AND NOT (entry.actor_ref = 'provider:evaluator-vllm' AND evaluator.ledger_entry_is_authenticated_scope(entry.ledger_entry_id))");
-    // That shortcut holds while the scope's authorization asks for the evaluator's provider first: 0040's definition, which no later step
-    // replaces or patches.
+    // That shortcut holds while the scope's authorization asks for the evaluator's provider first: 0040's definition, which no later file
+    // replaces or patches here; the live definitions are compared with 0040's on a real database in the integration test.
     const steps = readdirSync(new URL("migrations/", ROOT)).filter((entry) => /^\d{4}_.*\.sql$/u.test(entry)).sort();
     const defining = steps.filter((name) => read(`migrations/${name}`).includes("CREATE OR REPLACE FUNCTION evaluator.provider_call_request_is_authorized("));
     expect(defining).toEqual(["0040_account_erasure.sql"]);
@@ -133,5 +141,10 @@ describe("0203: what the person's own lists need", () => {
     expect(sql).toContain(`GRANT EXECUTE ON FUNCTION ${SIGNATURE} TO debateai_runtime;`);
     expect([...sql.matchAll(/^GRANT [^\n]+;$/gmu)]).toHaveLength(1);
     expect(sql).toContain("MESSAGE='OWN_RUN_TOTALS_OWNER_UNABLE'");
+    // Row security forced on a table's owner is not passed by owning it; a role that bypasses it, or a superuser, passes it.
+    expect(sql).toContain("AND (pg_catalog.pg_get_userbyid(c.relowner) <> v_owner OR c.relforcerowsecurity)");
+    for (const table of ["'core.run'", "'core.run_ownership_event'", `'identity."user"'`, "'serve.private_run_erasure_tombstone'", "'ledger.raw_artifact'"]) {
+      expect(sql, table).toContain(table);
+    }
   });
 });

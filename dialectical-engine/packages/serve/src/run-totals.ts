@@ -23,9 +23,10 @@ import { previewModelRowForRef } from "@debateai/providers";
  *    twice: the address is sealed and not opened for a count. The searches the run asked sent itself, not its digs, are
  *    also counted apart (`first_searches`), so a line can say that only the digs looked things up. A run that is itself a
  *    dig is no first debate: its totals leave that count out.
- * Every read goes through what the API's request login may read for the owner's own runs: the ledger under its row rule
- * (0130), and 0133's and 0132's run-keyed readers (0171), which answer as for nothing stored for a run that is not the
- * connection's.
+ * The debate's page reads through what the API's request login may read for the owner's own runs: the ledger under its row
+ * rule (0130), and 0133's and 0132's run-keyed readers (0171), which answer as for nothing stored for a run that is not the
+ * connection's. The own lists read a page of runs at once through 0203's definer, which reads the same rows past the ledger's
+ * row rule and asks the rule's own question itself, once per run (readOwnRunListFacts).
  */
 
 type Executor = Pick<Pool, "query"> | PoolClient;
@@ -209,7 +210,7 @@ export type OwnRunListFacts = Readonly<{
    * run that is not the owner's (no other account's run id leaves for a browser).
    */
   dugFrom: string | null | undefined;
-  /** For a dig with a known parent: whether its first place is a path's (what its name needs off English); null when not known. */
+  /** For a dig: whether its first place is a path's (what its name needs off English), from its own member row; null when not known. */
   pathFirst: boolean | null;
   /** For a dig: its investigation's first debate, where it hangs on a list, when that debate is the owner's own; null otherwise. */
   digRoot: string | null;
@@ -241,7 +242,7 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
     return [id, Object.freeze({
       ...(tree === undefined ? {} : { totals: runTotalsOf(rowsOfRuns(tree, tries, web, false)) }),
       dugFrom: run.member ? run.parent_run_id?.toLowerCase() ?? null : undefined,
-      pathFirst: run.member ? run.path_first : null,
+      pathFirst: run.dig ? run.path_first : null,
       digRoot: run.root_run_id?.toLowerCase() ?? null,
       publicPageCurrent: run.public_page_current
     })];
