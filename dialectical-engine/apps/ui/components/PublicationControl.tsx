@@ -13,6 +13,7 @@ import publicEnglish from "@/messages/en/public.json";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { AgreeBox, PublicationReviewPanel, TwoStep, splitAtDash, splitFirstSentence, warningParts } from "@/components/PublicationReviewPanel";
 import { useDialogSurface } from "@/components/dialogSurface";
+import { publishDebate } from "@/lib/publication/publishDebate";
 import { Facts, Note, State, Tile, cx, type IconName, type TileKind } from "@/components/ui/kit";
 
 type Visibility = Readonly<{
@@ -147,32 +148,34 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
     if(action===null||!acknowledged)return;
     setBusy(true);setMessage(null);setStatement(null);
     try {
-      const grant=result.step_up_grant;
-      const changed = await client.publishRun(runId, grant.token);
-      setVisibility(changed);
-      setAction(null);
-      setConfirming(null);
-      setAcknowledged(false);
-      focusNext.current = () => toggle.current;
-      say(t(catalog, "public.publication.publishedSuccess"), "tell");
-    } catch (failure) {
+      // The press itself and what its answer means are shared with the owner's own debate page (lib/publication/publishDebate.ts).
+      const outcome = await publishDebate(client, runId, result.step_up_grant.token);
+      if (outcome.kind === "PUBLISHED") {
+        setVisibility(outcome.visibility);
+        setAction(null);
+        setConfirming(null);
+        setAcknowledged(false);
+        focusNext.current = () => toggle.current;
+        say(t(catalog, "public.publication.publishedSuccess"), "tell");
+        return;
+      }
       // Keyboard audit 2026-11-12: the refusal shows at the top of the card, while the check below has emptied itself:
       // focus goes to the card's heading, the answer just under it (the removed-by-check notice takes focus itself).
-      if (!(failure instanceof ContractHttpError && failure.serverCode === "DEBATE_REMOVED_BY_CHECK")) focusNext.current = () => null;
-      if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_REMOVED_BY_CHECK") {
+      if (outcome.kind !== "REMOVED") focusNext.current = () => null;
+      if (outcome.kind === "REMOVED") {
         onRemovedByCheck?.();
-      } else if (failure instanceof ContractHttpError && failure.serverCode === "PUBLICATION_APPROVAL_REQUIRED") {
+      } else if (outcome.kind === "APPROVAL_REQUIRED") {
         say(t(catalog, "public.publication.approvalRequired"), "ask");
-      } else if (failure instanceof ContractHttpError && failure.statement !== null) {
-        setStatement(failure.statement);
-      } else if (failure instanceof ContractHttpError && failure.serverCode === "PUBLICATION_CHECK_UNAVAILABLE") {
+      } else if (outcome.kind === "REFUSED") {
+        setStatement(outcome.statement);
+      } else if (outcome.kind === "CHECK_UNAVAILABLE") {
         say(t(catalog, "public.publication.contentCheck.unavailable"), "bad");
-      } else if (failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500) {
-        say(t(catalog, "public.publication.changeUnauthorized"), "bad");
-      } else {
+      } else if (outcome.kind === "UNKNOWN") {
         // A 5xx, no answer, an unreadable answer or a step-up without a grant: the server did not refuse the
         // credentials, and whether the change happened is unknown — never the wrong-password sentence (sd-N4).
         say(t(catalog, "public.publication.statusUnavailable"), "bad");
+      } else {
+        say(t(catalog, "public.publication.changeUnauthorized"), "bad");
       }
     } finally {
       setBusy(false);

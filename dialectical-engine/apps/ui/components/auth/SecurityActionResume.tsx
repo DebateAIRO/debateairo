@@ -15,6 +15,7 @@ import { I } from '../ui/kit';
 import { emailShape } from '@/lib/authFormValidation';
 import { refusalMessage } from '../DataExportCard';
 import { formatDate } from '@/lib/i18n/translate';
+import { publishFailureOf, publishReturnHref, publishReturnPath } from '@/lib/publication/publishDebate';
 export type SecurityResumeHandler = (authorization: StepUpAuthorizationRequest, initialProof: ConfirmedSecurityAction) => void | Promise<void>;
 /** Task12 consumes onResume for its profile/method/provider panels; proof remains one-use and exact. */
 export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, locale, client = contractClient, takeProof = takeSocialStepUp, onResume, onRemovedByCheck }: {
@@ -98,8 +99,8 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
     const action = grant.action;
     const isRun = 'target_run_id' in grant;
     const asksReview = action === 'PUBLISH' && publishReview?.flagged === true && publishReview.state !== 'APPROVED';
-    if (action === 'PUBLISH' && publishReview === undefined) return <section className="panel stack g12 st-resume authSecurityConfirmation"><a className="link" href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
-    if (action === 'PUBLISH' && publishReview === null) return <section className="panel stack g12 st-resume authSecurityConfirmation"><p className="t2" role="status">{t(publicCatalog, 'public.publication.statusUnavailable')}</p><a className="link" href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
+    if (action === 'PUBLISH' && publishReview === undefined) return <section className="panel stack g12 st-resume authSecurityConfirmation"><a className="link" href={publishReturnHref(grant.target_run_id)}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
+    if (action === 'PUBLISH' && publishReview === null) return <section className="panel stack g12 st-resume authSecurityConfirmation"><p className="t2" role="status">{t(publicCatalog, 'public.publication.statusUnavailable')}</p><a className="link" href={publishReturnHref(grant.target_run_id)}>{t(catalog, "auth.security.returnToDebate")}</a></section>;
     const warning = action === 'PUBLISH' ? t(publicCatalog, asksReview ? "public.publicationReview.askWarning" : "public.publication.publishWarning") : action === 'DELETE_PRIVATE_DEBATE' ? t(publicCatalog, "public.publication.deleteExplanation") : action === 'DELETE_ACCOUNT' ? t(settingsCatalog, "settings.erasure.dataWarning") : action === 'EXPORT_DATA' ? t(settingsCatalog, "settings.export.title") : t(catalog, "auth.security.providerProof");
     const destructive = action === 'PUBLISH' || action === 'DELETE_PRIVATE_DEBATE';
     const allowed = destructive ? acknowledged : action === 'DELETE_ACCOUNT' ? confirmationPhraseMatches(phrase, t(settingsCatalog, "settings.erasure.confirmationPhrase"), locale) : action === 'CHANGE_EMAIL' ? emailShape(email) : true;
@@ -116,6 +117,12 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                 } else {
                     await client.publishRun(grant.target_run_id, result.step_up_grant.token);
                     message = t(publicCatalog, "public.publication.publishedSuccess");
+                    // Started on the owner's own debate page: the person goes back to it, where the head shows the debate public.
+                    const back = publishReturnPath(grant.target_run_id);
+                    if (back !== null) {
+                        window.location.assign(back);
+                        return;
+                    }
                 }
             }
             else if (action === 'DELETE_PRIVATE_DEBATE' && 'target_run_id' in grant) {
@@ -163,24 +170,27 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                     setStatus(t(publicCatalog, key));
                     return;
                 }
-                if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_REMOVED_BY_CHECK' && 'target_run_id' in grant) {
+                // What a publish's answer means is the one shared reading (lib/publication/publishDebate.ts).
+                const published = action === 'PUBLISH' ? publishFailureOf(failure) : null;
+                if (published?.kind === 'REMOVED' && 'target_run_id' in grant) {
                     if (onRemovedByCheck) onRemovedByCheck(grant.target_run_id);
-                    else window.location.assign(`/debate/${grant.target_run_id}`);
+                    else window.location.assign(publishReturnHref(grant.target_run_id));
                     return;
                 }
-                if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.serverCode === 'PUBLICATION_APPROVAL_REQUIRED') {
+                if (published?.kind === 'APPROVAL_REQUIRED') {
                     setStatus(t(publicCatalog, 'public.publication.approvalRequired'));
                 }
                 // Security review F2 (0171): a dig is never published; a resumed publish of one is no failed proof.
-                else if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.serverCode === 'DIG_NOT_PUBLISHABLE') {
+                else if (published?.kind === 'DIG') {
                     setStatus(t(publicCatalog, 'public.publication.statusUnavailable'));
                 }
-                else if (action === 'PUBLISH' && failure instanceof ContractHttpError && failure.statement) {
-                    setStatement(failure.statement);
+                else if (published?.kind === 'REFUSED') {
+                    setStatement(published.statement);
                     setStatus(null);
                 }
-                else if (action === 'PUBLISH')
-                    setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'PUBLICATION_CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable' : failure instanceof ContractHttpError && failure.status < 500 ? 'public.publication.changeUnauthorized' : 'public.publication.statusUnavailable'));
+                else if (published !== null)
+                    setStatus(t(publicCatalog, published.kind === 'CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable'
+                        : published.kind === 'UNKNOWN' ? 'public.publication.statusUnavailable' : 'public.publication.changeUnauthorized'));
                 else if (action === 'DELETE_PRIVATE_DEBATE')
                     setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_MUST_BE_PRIVATE' ? 'public.publication.mustBePrivate' : failure instanceof ContractHttpError && failure.serverCode === 'LEGACY_CONTENT_RETAINED' ? 'public.publication.legacyRetained' : 'public.publication.deletionUnauthorized'));
                 else if (action === 'DELETE_ACCOUNT')
@@ -195,7 +205,7 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
         }
     }
     // The action that came back from the provider asks to be confirmed: a lit surface with an orange tile (it asks).
-    return <section className="panel lg stack crest lit st-resume authSecurityConfirmation"><div className="st-head top"><StTile icon="lock" kind="ask" /><p className="t2 read">{warning}</p></div>{isRun ? <a className="link" href={`/debate/${grant.target_run_id}`}>{t(catalog, "auth.security.returnToDebate")}</a> : null}
+    return <section className="panel lg stack crest lit st-resume authSecurityConfirmation"><div className="st-head top"><StTile icon="lock" kind="ask" /><p className="t2 read">{warning}</p></div>{isRun ? <a className="link" href={publishReturnHref(grant.target_run_id)}>{t(catalog, "auth.security.returnToDebate")}</a> : null}
  {destructive ? <div className="say st-agree"><label className={acknowledged ? 'chk on' : 'chk'}><input className="sr" type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)}/><span className="chkBox" aria-hidden="true"><I.tick /></span><span>{t(publicCatalog, action === 'PUBLISH' ? (asksReview ? 'public.publicationReview.askAcknowledge' : 'public.publication.acknowledgePublish') : 'public.publication.deleteAcknowledgement')}</span></label></div> : null}
  {action === 'DELETE_ACCOUNT' ? <div className="field st-phrase"><label className="label" htmlFor="resume-erasure-phrase">{t(settingsCatalog, "settings.erasure.typeConfirmation", { confirmation: t(settingsCatalog, "settings.erasure.confirmationPhrase") })}</label><input className="input" id="resume-erasure-phrase" value={phrase} onChange={e => setPhrase(e.target.value)} autoComplete="off"/></div> : null}
  {action === 'CHANGE_EMAIL' ? <div className="field"><label className="label" htmlFor="resume-new-email">{t(settingsCatalog, "settings.emailChange.newLabel")}</label><input className="input" id="resume-new-email" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email"/></div> : null}
