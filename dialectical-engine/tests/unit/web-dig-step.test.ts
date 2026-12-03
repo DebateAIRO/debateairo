@@ -12,7 +12,7 @@ import { WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_PREPICK_INSTRUCTION, WEB_PREPICK_SE
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
-import { WEB_DIG_QUICK_PAGES_READ_MAX, runRunnerWebStep, runWebStep, storedAskSiteLanguage, webStepRowId, type WebStepDig } from "../../apps/runner/src/web-step.js";
+import { WEB_DIG_QUICK_PAGES_READ_MAX, runRunnerWebStep, runWebStep, storedAskSiteLanguage, webModeOfReceipt, webStepRowId, type WebStepDig } from "../../apps/runner/src/web-step.js";
 import type { WebReuseSource, WebReusedPage } from "../../apps/runner/src/web-reuse.js";
 import {
   CANARY, RUN_ID, membersOf, memoryStore, openedValue, recorded, searchMoney, stepInput, team
@@ -424,6 +424,28 @@ describe("W4-2 the runner's facts: the site's language as the ask stored it, the
     expect(new Set([...store.readings.values()].filter((row) => row.reader === 1)
       .map((row) => (openedValue(row.line as WebSealed) as { language: string }).language))).toEqual(new Set(["ro"]));
     expect(result.paths[0]!.top).toHaveLength(10);
+  });
+
+  it("a dig on a public debate (in no investigation, so no mode of its own): the mode its receipt priced, else the given one", async () => {
+    const topOf = async (pricedMode: "thorough" | "quick" | undefined): Promise<number> => {
+      const ais = team({ haiku: { planner: PLAN_TWO } });
+      const search = digPerplexity();
+      const store = memoryStore();
+      const base = stepInput({ members: membersOf(ais.all), search: search.port, prepare: store.prepare });
+      const result = await runRunnerWebStep({
+        ...base, pool: {} as never, settings: settings(search), lane: null, ...(pricedMode === undefined ? {} : { pricedMode }),
+        readers: { siteLanguage: async () => null, dig: async () => ({ picks: PICKS, alreadyInvestigated: "[]", mode: null, reuse: null }) },
+        stepPorts: { prepare: store.prepare, recordPlanPathStatuses: base.recordPlanPathStatuses }
+      });
+      return result.paths[0]!.top.length;
+    };
+    // Thorough's top pages, as the private Thorough dig above reads them.
+    expect(await topOf("thorough")).toBe(10);
+    expect(await topOf("quick")).toBe(await topOf(undefined));
+    expect(await topOf("quick")).toBeLessThan(10);
+    expect(webModeOfReceipt({ depth: "THOROUGH" })).toBe("thorough");
+    expect(webModeOfReceipt({ depth: "QUICK" })).toBe("quick");
+    expect(webModeOfReceipt(undefined)).toBeNull();
   });
 
   it("a first debate on the runner keeps its own mode; no stored site language: the given one", async () => {

@@ -15,6 +15,8 @@ import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
+import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
+import { newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -217,6 +219,22 @@ describe("the material: the dug point and only what stands beside it", () => {
     expect(material.beside.under === "MAIN_QUESTION" && material.beside.paths[0]).toEqual({ finding: "The position now holds only in winter.",
       changed: ["It holds only in winter."] });
   });
+  it("a narrower point a dig left open (open:<path>): the point and what would settle it, under that path, beside its finding and its points", () => {
+    const { answer, body } = answerWithPath();
+    const pathId = briefSourceOfAnswer(answer, body).paths[0]!.id;
+    const read = { ...answer, open_now: [{ kind: "STILL_OPEN" as const, text: "Whether the storage is built in time.", would_settle: "The grid operator's plan for 2030.",
+      under: pathId, place: `open:${pathId}` }] } as Answer;
+    const material = digBriefMaterialOf(briefSourceOfAnswer(read, body), `open:${pathId}`, "English")!;
+    expect(material.point).toMatchObject({ kind: "STILL_ARGUED", text: "Whether the storage is built in time.", would_settle: "The grid operator's plan for 2030." });
+    expect(material.beside.under).toBe("PATH");
+    const framed = JSON.parse(readPromptFrame(framedDigBrief(material)).fields.find((field) => field.name === "point")!.content) as Record<string, unknown>;
+    expect(framed).toMatchObject({ kind: "a point still argued under a path", would_settle: "The grid operator's plan for 2030." });
+    // No point open there, or a path the debate does not show: no brief.
+    expect(digBriefMaterialOf(briefSourceOfAnswer(answer, body), `open:${pathId}`, "English")).toBeNull();
+    expect(digBriefMaterialOf(briefSourceOfAnswer(read, body), "open:no-such-path", "English")).toBeNull();
+    // Every other point's material is as before: no would_settle member.
+    expect(JSON.parse(readPromptFrame(framedDigBrief(MATERIAL)).fields.find((field) => field.name === "point")!.content)).not.toHaveProperty("would_settle");
+  });
   it("a place the debate does not show is no point", () => {
     expect(digBriefMaterialOf(source, "p:nowhere", "English")).toBeNull();
     expect(digBriefMaterialOf(source, "path:nowhere", "English")).toBeNull();
@@ -231,7 +249,7 @@ describe("the material: the dug point and only what stands beside it", () => {
     expect(material.beside.under === "MAIN_QUESTION" && material.beside.paths.length).toBeGreaterThan(0);
   });
   it("a path the person wrote is their own view wherever its words go: the line a point hangs under, and the path's finding", () => {
-    const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [],
+    const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [], openPoints: [],
       paths: [{ id: "b1", line: "My own path: the old pier is enough.", changed: [], ownView: true,
         points: [{ id: "n1", text: "The pier holds in storms.", stillArgued: true }, { id: "n2", text: "Repairs are cheap.", stillArgued: false }] }] };
     const material = digBriefMaterialOf(own, "p:n1", "English")!;
@@ -260,7 +278,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const headers = testSessionHeaders(IDENTITY, true);
   const PARENT = "33333333-3333-4333-8333-333333333333";
   function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
-    cardState?: "FREE" | "DIGGING" | "DUG" }> = {}) {
+    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string }> = {}) {
     const seen: DigBriefMaterial[] = [];
     const { answer } = answerWithPath();
     const application = {
@@ -276,11 +294,12 @@ describe("POST /v1/asks/dig-brief", () => {
         readPublicDebate: async () => debate,
         tree: {
           readTreeOfRun: async () => null,
-          readDigParent: async () => ({ root_run_id: PARENT, parent_run_id: PARENT, level: 1, writing: false }),
+          readDigParent: async () => ({ root_run_id: options.publicRun ?? PARENT, parent_run_id: options.publicRun ?? PARENT, level: 1, writing: false }),
           readCardState: async () => options.cardState ?? "FREE"
         }
       },
-      ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } })
+      ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
+      ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
     } as never);
     return { api, seen };
   }
@@ -296,6 +315,27 @@ describe("POST /v1/asks/dig-brief", () => {
     expect(seen.map((material) => material.point)).toEqual([{ kind: "WOULD_CHANGE", text: "A verified counter-example to the position claim.", under: null }]);
     // No run read: the language is told from the question's own words (a short line too short to tell says so in words).
     expect(seen[0]!.language).toBe("the same language as the question");
+    await api.close();
+  });
+  it("How wide: with the start step's key, each candidate comes signed as a path of its own, for this person, this debate and this point", async () => {
+    const key = newStartStepKey();
+    const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
+    // A public page's run behind it is its own: never a run id the page sends, and not the person's own debate.
+    const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
+    for (const [payload, place, digs] of [[{ parent_run_id: PARENT, place: "w" }, "w", PARENT], [{ public_ref: READS_REF, place: "w" }, "w", PUBLIC_RUN]] as const) {
+      const { api } = apiOver({ startStepKey: key, publicRun: PUBLIC_RUN });
+      const answer = DigBriefResponseSchema.parse((await post(api, payload)).json());
+      await api.close();
+      if (answer.source !== "AI") throw new Error("a brief was expected");
+      expect(answer.candidate_paths?.map((path) => path.question)).toEqual(BRIEF.candidates);
+      // The very signatures Start reads back: the debate a dig of this point digs (the public admission's run behind the page), and the point.
+      expect(answer.candidate_paths).toEqual(signBriefCandidatePaths(key, { ownerScope, parentRunId: digs, place }, BRIEF.candidates));
+      const other = digs === PARENT ? PUBLIC_RUN : PARENT;
+      expect(answer.candidate_paths).not.toEqual(signBriefCandidatePaths(key, { ownerScope, parentRunId: other, place }, BRIEF.candidates));
+    }
+    // Without the key the page offers one path only.
+    const { api } = apiOver();
+    expect((await post(api, { parent_run_id: PARENT, place: "w" })).json()).not.toHaveProperty("candidate_paths");
     await api.close();
   });
   it("a card on a public page: read from the page", async () => {

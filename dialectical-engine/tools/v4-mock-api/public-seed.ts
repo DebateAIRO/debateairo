@@ -253,7 +253,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       }],
       // What would change the answer now: the narrower point under b1, then the card nobody dug.
       open_now: [{ kind: "STILL_OPEN", text: "Whether the shared fifth day still works in teams of fewer than five people.",
-        would_settle: "Trial results from small teams that cover each other's days.", under: "b1" },
+        would_settle: "Trial results from small teams that cover each other's days.", under: "b1", place: "open:b1" },
       { kind: "CARD", place: "w", text: "Long trials in which output fell after the first year." }],
       calls: { paths: mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false).paths,
         totals: mockRunTotals([mockRunCalls(PUBLIC_REF_FOUR_DAY, ["b1"], false), mockRunCalls("f4100000-0000-4000-8000-000000000003", ["b1"], true)]) }

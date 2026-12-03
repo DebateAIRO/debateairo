@@ -392,7 +392,7 @@ import {
 import {
   sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
-  freeNoticeMissing, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
+  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
   type StartHandOverAtAsk
 } from "./start-paths-at-ask.js";
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
@@ -404,7 +404,7 @@ import { openStartStream, startClientGoneOf, type StartStream, type StartStreamS
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
 import type { SavedQuestionService } from "./saved-questions/service.js";
-import { engineForAsk, webSitesForAsk } from "./engine-ask.js";
+import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
 import type { MfaApplication, MfaVerificationLimiter } from "./mfa.js";
@@ -4847,6 +4847,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (Buffer.byteLength(ask.question_line, "utf8") > ASK_QUESTION_MAX_BYTES) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
+    // A dig names its debate one way: the person's own (`parent`) or a public page (`public_parent`), never both (no page sends both, and
+    // the admission, the price and the hand-over must all read the same one).
+    if (ask.parent !== undefined && ask.public_parent !== undefined) {
+      return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, savedQuestionId === undefined ? {} : { savedQuestionId });
@@ -4934,8 +4939,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
     // an AI's: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, as
     // joinPublicDigAtStart records it.
-    const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], own: true }
-      : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, own: false };
+    const digOfStart = digParent !== undefined ? { parentRunId: digParent.parent_run_id, picks: digParent.picks ?? [], places: digParent.places, own: true }
+      : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
     if (owner !== null && (ask.start_check !== undefined || ask.start_paths !== undefined || (digOfStart?.picks.length ?? 0) > 0)) {
       const view = await viewOnce();
@@ -4944,6 +4949,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : await startStepBindingOf({ ownerRef: owner.ownerRef, askBilling: options.askBilling, registerVersion: view.registerVersion });
       const digRuns = digOfStart !== null && binding !== null && startWidthsOfView(view, binding.planKey) !== null;
       const dig: StartDig | null = digOfStart === null || !digRuns ? null : Object.freeze({ parentRunId: digOfStart.parentRunId, picks: digOfStart.picks,
+        place: digOfStart.places.length === 1 ? digOfStart.places[0]! : null,
         pickAuthors: Object.freeze(await Promise.all(digOfStart.picks.map(async (pick) => digPickAuthorOf(pick,
           pick.suggestion_id === null || !digOfStart.own ? null : await digSuggestionText(owner.ownerRef, digOfStart.parentRunId, pick.suggestion_id))))) });
       try {
@@ -5106,6 +5112,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) });
     let source: DigBriefSource | null;
     let language: string | null;
+    // The debate a dig of this point digs, as POST /v1/asks reads it (a public page's run behind it), so the candidates are signed for it.
+    let digsRunId: string;
     if ("parent_run_id" in asked) {
       const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
       // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
@@ -5115,6 +5123,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           places: [place], mode: "quick" }, { ...settings, parent })
         : await digRefusal(request, parent, settings);
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
+      digsRunId = "admission" in refused ? refused.admission.parentRunId : asked.parent_run_id;
       const ownership = ownershipFor(request);
       const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
       if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
@@ -5129,6 +5138,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         places: [place], mode: "quick" });
       const refused = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent });
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
+      digsRunId = refused.admission.parentRunId;
       const debate = await options.publicTree!.readPublicDebate(asked.public_ref);
       if (debate === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       source = briefSourceOfPublic(debate, asked.dig_ref ?? null, new Date());
@@ -5153,7 +5163,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(DigBriefResponseSchema.parse(await options.digBrief!.read(asker.ownerRef, material, pool.funding)));
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    // "How wide": each candidate signed as a path of its own for this person, debate and point, where this site signs the start step's
+    // references; without the key the page offers one path only.
+    const signed = read.source !== "AI" || options.startStepKey === undefined ? {} : { candidate_paths: signBriefCandidatePaths(options.startStepKey,
+      { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }), parentRunId: digsRunId, place }, read.brief.candidates) };
+    return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed }));
   });
 
   // V4 start step
@@ -9190,13 +9205,16 @@ export class PostgresAskApplication implements AskApplication {
 /**
  * W2-2 (R22): the web part an ask's receipt carries (`webSitesForAsk`): the search gate is this site's own, the rest the ask's.
  * V4 start step, Task 34: a path debate's (`shapeV2`) is a pack per chosen path (PATHS, receipt v2).
+ * A dig on a public debate names its debate by `public_parent`, with the same mode and picks as a private dig's `parent`: it is
+ * priced in the person's own mode, with the origin the runner really searches its paths with (`pathsWebOriginOfAsk`).
  */
-function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent">,
-  shape: Readonly<{ plan: string; answers: number }> | null, shapeV2: Readonly<{ plan: string; paths: number }> | null,
+function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">,
+  shape: Readonly<{ plan: string; answers: number }> | null,
+  shapeV2: Readonly<{ plan: string; paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null,
   engine: unknown): WebSites | null {
   const config = settings.previewProviderTestConfig;
   return webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape, shapeV2,
-    engine, depth: Number(ask.depth_params.depth), parent: ask.parent });
+    engine, depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
 }
 
 /**

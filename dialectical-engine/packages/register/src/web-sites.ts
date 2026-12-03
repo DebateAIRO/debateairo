@@ -159,6 +159,17 @@ export function webSearchCapForPaths(paths: number, depth: WebDepth): number {
   return paths * WEB_SITES_START.searchesPerPath[depth];
 }
 
+/**
+ * THE ONE RULE for which web origin a path debate's paths search with, read by the price (apps/api engine-ask.ts webSitesForAsk) and by the
+ * runner alike: a dig's chosen paths ("DIG_PICKS": its picks, or its brief's candidates) search as a dig (five results a search, the
+ * investigation's read pages reused); every other set of paths (a debate's start, a menu, or a run that builds its own, a dig that names
+ * no pick included) searches as a start (ten results a search, nothing reused). Whether a dig that names no pick should search as a dig
+ * is not decided yet; this is the one line that decision changes.
+ */
+export function webOriginOfPaths(pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS"): WebOrigin {
+  return pathsSource === "DIG_PICKS" ? "DIG" : "START";
+}
+
 /** Task 91k: the most re-send calls per pack a receipt may name. */
 const READER_ONE_RESEND_MAX = 8;
 

@@ -4,9 +4,10 @@
 // Pure: no database, no vendor.
 import { describe, expect, it } from "vitest";
 import {
-  DIG_RESULTS, DIG_RESULT_LIMITS, MainAnswerVersionSchema, OwnerPublicChangesSchema, PathRewriteSchema, PublicContributionSchema, digResultOf,
-  openNowOf, type PublicContribution, type PublicDebate
+  DIG_PLACE_PATTERN, DIG_RESULTS, DIG_RESULT_LIMITS, MainAnswerVersionSchema, OpenNowItemSchema, OwnerPublicChangesSchema, PathRewriteSchema, PublicContributionSchema,
+  digResultOf, openNowOf, openPointPathOf, openPointPlaceOf, type PublicContribution, type PublicDebate
 } from "@debateai/contract";
+import { digAnchorOf, digPicksOnOnePath } from "../../apps/api/src/dig-admission.js";
 import { publicContributionCheckFields } from "@debateai/judgement";
 import {
   ANSWER_UPDATE_CHECK_CRITERION, ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT, ANSWER_UPDATE_MOVED_LINES, DIG_RESULT_FIRMNESS_SENTENCE, DUG_POINT_REPEAT_MIN_WORDS,
@@ -335,6 +336,39 @@ describe("the contribution check reads what the dig gave back", () => {
 
 /* ----------------------------------------------------------------- the reads */
 
+describe("a narrower point a dig left open is a place of its own", () => {
+  it("open:<path> names the newest still-open point of that path, and reads back to the path; anything else names none", () => {
+    expect(openPointPlaceOf("b2")).toBe("open:b2");
+    expect(openPointPlaceOf("added:w")).toBe("open:added:w");
+    expect(openPointPathOf("open:added:o:3")).toBe("added:o:3");
+    expect(openPointPathOf("path:b2")).toBeNull();
+    expect(openPointPathOf("open:")).toBeNull();
+    expect(openPointPlaceOf("has space")).toBeNull();
+    expect(openPointPlaceOf("x".repeat(151))).toBeNull();
+    // Every place it writes is a place a dig may name.
+    expect(DIG_PLACE_PATTERN.test(openPointPlaceOf("b".repeat(150))!)).toBe(true);
+  });
+  it("each still-open item of what is open now carries the place a dig of it sends", () => {
+    const items = openNowOf({ stillOpen: [{ under: "b1", still_open: { text: "Whether it lasts.", would_settle: "Two more winters of counts." } }],
+      cards: [{ place: "w", text: "What would change it." }], dugPlaces: new Set() });
+    expect(items).toEqual([{ kind: "STILL_OPEN", text: "Whether it lasts.", would_settle: "Two more winters of counts.", under: "b1", place: "open:b1" },
+      { kind: "CARD", place: "w", text: "What would change it." }]);
+    // An item a read wrote before the place was kept still reads.
+    expect(OpenNowItemSchema.safeParse({ kind: "STILL_OPEN", text: "Whether it lasts.", would_settle: "Counts.", under: "b1" }).success).toBe(true);
+    // Its place is a still-open point's place and nothing else.
+    for (const place of ["path:b1", "w", "open:", "open:has space", "anything"]) {
+      expect(OpenNowItemSchema.safeParse({ kind: "STILL_OPEN", text: "Whether it lasts.", would_settle: "Counts.", under: "b1", place }).success, place).toBe(false);
+    }
+  });
+  it("the dig admission reads open:<path> as that path: the dig lands on it, as a dig of the whole path does", () => {
+    const parent = { parent_run_id: "77777777-7777-4777-8777-777777777777", places: ["open:b2"], mode: "quick" as const };
+    const index = [{ pathId: "b1", nodeRefs: ["n1"] }, { pathId: "b2", nodeRefs: ["n2"] }];
+    expect(digAnchorOf(parent, index)).toBe("b2");
+    expect(digAnchorOf({ ...parent, places: ["open:b2", "p:n2"] }, index)).toBe("b2");
+    expect(digPicksOnOnePath({ ...parent, places: ["open:b2", "p:n1"] }, index)).toBe(false);
+  });
+});
+
 describe("what would change the answer now, in the reads", () => {
   const contribution = (over: Partial<PublicContribution>): PublicContribution => PublicContributionSchema.parse({ position_ref: "added:w", contributor: null,
     contributed_on: "2026-12-02", line: "A line.", summary: "A summary.", fate: "PARTLY_HELD", what_changed: [], own_rewrite: true, on_ref: null, ...over });
@@ -345,7 +379,7 @@ describe("what would change the answer now, in the reads", () => {
   it("the card a dig took is dug with its word; its narrower point stands under the new path; the cards nobody dug stay open", () => {
     const results = publicDigResultsOf(page, [contribution({ added_path: true, result: "NARROWED", basis: "REASONING", still_open: OPEN })]);
     expect(results.dug_cards).toEqual([{ place: "w", position_ref: "added:w", result: "NARROWED" }]);
-    expect(results.open_now).toEqual([{ kind: "STILL_OPEN", text: OPEN.text, would_settle: OPEN.would_settle, under: "added:w" },
+    expect(results.open_now).toEqual([{ kind: "STILL_OPEN", text: OPEN.text, would_settle: OPEN.would_settle, under: "added:w", place: "open:added:w" },
       { kind: "CARD", place: "o:0", text: "Sanctions may not hold." }]);
   });
   it("public: a newer result that left nothing open closes the point; a newer copy with no result (an older release's) leaves it standing", () => {
@@ -376,7 +410,7 @@ describe("what would change the answer now, in the reads", () => {
     const read = debateOpenNowOf({ pathRewrites: { paths: [{ position_ref: "b2", current: { line: "L", summary: "S", fate: "HELD_UP" }, history: [one] }],
       changed_since: { count: 1, since_report_version: null } }, mainAnswer: { current: added, history: [added] }, change: CARD, objections: ["Sanctions may not hold."] });
     expect(read.dug_cards).toEqual([{ place: "o:0", result: "SETTLED" }]);
-    expect(read.open_now).toEqual([{ kind: "STILL_OPEN", text: OPEN.text, would_settle: OPEN.would_settle, under: "b2" }, { kind: "CARD", place: "w", text: CARD }]);
+    expect(read.open_now).toEqual([{ kind: "STILL_OPEN", text: OPEN.text, would_settle: OPEN.would_settle, under: "b2", place: "open:b2" }, { kind: "CARD", place: "w", text: CARD }]);
     expect(debateOpenNowOf({ pathRewrites: undefined, mainAnswer: undefined, change: CARD, objections: [] })).toEqual({});
   });
   it("a person's own debate: the newest result on a path decides; an older point under it is gone once a newer dig left none", () => {
@@ -390,6 +424,6 @@ describe("what would change the answer now, in the reads", () => {
     const both = debateOpenNowOf({ pathRewrites: { paths: [{ position_ref: "b1@run", current: { line: "L", summary: "S", fate: "HELD_UP" },
       history: [rewrite("12", { result: "NARROWED", still_open: point2 })] }], changed_since: { count: 1, since_report_version: null } },
     mainAnswer: { current: older, history: [older] }, change: CARD, objections: [] });
-    expect(both.open_now).toEqual([{ kind: "STILL_OPEN", text: point2.text, would_settle: point2.would_settle, under: "b1@run" }]);
+    expect(both.open_now).toEqual([{ kind: "STILL_OPEN", text: point2.text, would_settle: point2.would_settle, under: "b1@run", place: "open:b1@run" }]);
   });
 });

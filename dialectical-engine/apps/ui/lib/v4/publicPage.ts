@@ -1,7 +1,7 @@
 import {
   type PublicDigCalls,
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf,
-  type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StoryFate
+  type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
@@ -194,7 +194,13 @@ export function publicDigAsk(input: Readonly<{
   brief?: DigBriefChoice;
   /** Started from the path's brief: with nothing picked, the whole path is dug (its place alone), as the owner's map digs a whole path. */
   whole?: boolean;
-}>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
+}>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget; startPaths?: StartPaths }> | null {
+  const sent = publicDigAskOf(input);
+  // How wide, one path for each candidate: the brief's signed candidates go as the dig's paths (DIG_PICKS), each the AI's.
+  return sent === null || input.brief?.paths === undefined ? sent : { ...sent, startPaths: input.brief.paths };
+}
+
+function publicDigAskOf(input: Parameters<typeof publicDigAsk>[0]): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget }> | null {
   const { path } = input;
   if (path.card !== undefined) return publicCardDigAsk({ ...input, card: { place: path.card.place, kind: path.card.kind, text: path.line } });
   if (path.point !== undefined) return publicPointDigAsk({ ...input, point: { place: path.point.place, path: path.point.path, text: path.line }, digRef: path.digRef });

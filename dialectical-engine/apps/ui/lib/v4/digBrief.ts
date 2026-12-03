@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ContractHttpError, type DigBrief, type DigBriefRequest, type DigBriefResponse } from "@debateai/contract";
+import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type StartPaths } from "@debateai/contract";
 import { contractClient } from "../api.js";
 
 /*
@@ -18,7 +18,8 @@ export { briefFallbackOf, briefPlaceOf } from "./digBriefPlace.js";
 
 export type DigBriefState =
   | Readonly<{ kind: "WAITING" }>
-  | Readonly<{ kind: "READY"; brief: DigBrief }>
+  /** `candidatePaths`: each candidate signed as a path of its own (How wide's second option); null where the server signs none. */
+  | Readonly<{ kind: "READY"; brief: DigBrief; candidatePaths: readonly DigBriefCandidatePath[] | null }>
   /** No brief: the page offers the point's own words. */
   | Readonly<{ kind: "NONE" }>
   /** The dig's own admission refused it: a public card someone is digging, or one already dug. Said at once; there is nothing to start. */
@@ -41,7 +42,7 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
     const answer = await Promise.race([read(request, controller.signal), new Promise<null>((resolve) => {
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
     })]);
-    return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief }) : NONE;
+    return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief, candidatePaths: answer.candidate_paths ?? null }) : NONE;
   } catch (failure) {
     if (failure instanceof ContractHttpError && failure.status === 409
       && (failure.serverCode === "PUBLIC_DIG_CARD_DIGGING" || failure.serverCode === "PUBLIC_DIG_CARD_DUG")) {
@@ -71,4 +72,14 @@ export function useDigBrief(request: DigBriefRequest | null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return key === null ? NONE : state.key === key ? state.state : WAITING;
+}
+
+/**
+ * How wide, one path for each candidate: the dig's paths as the brief's route signed them, each one candidate (`candidate_no`, in the
+ * brief's order) under its signed words and reference, so the server records each as the AI's suggestion. The width is the number of
+ * candidates; the person chose it.
+ */
+export function candidateStartPaths(candidates: readonly DigBriefCandidatePath[]): StartPaths {
+  return Object.freeze({ source: "DIG_PICKS" as const, width: candidates.length, chosen_by: "PERSON" as const,
+    paths: candidates.map((path, at) => Object.freeze({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) });
 }

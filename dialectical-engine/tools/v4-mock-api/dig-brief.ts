@@ -59,7 +59,17 @@ export function mockDigBriefAnswer(body: unknown, scene: DigBriefScene): Readonl
   const asked = DigBriefRequestSchema.safeParse(body);
   if (!asked.success) return { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }, delayMs: 0 };
   if (scene === "TAKEN") return { status: 409, body: { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }, delayMs: 0 };
-  const answer: DigBriefResponse = scene === "NONE" ? { source: "NONE" } : { source: "AI", brief: mockDigBrief(asked.data.place, scene) };
+  const brief = scene === "NONE" ? null : mockDigBrief(asked.data.place, scene);
+  const answer: DigBriefResponse = brief === null ? { source: "NONE" } : { source: "AI", brief, candidate_paths: mockCandidatePaths(asked.data.place, brief) };
   // A brief takes a few seconds, as the real call does; SLOW waits past the page.
   return { status: 200, body: DigBriefResponseSchema.parse(answer), delayMs: scene === "SLOW" ? MOCK_DIG_BRIEF_SLOW_MS : 1_500 };
+}
+
+/**
+ * How wide's second option: each candidate as a path of its own, with a reference the stand-in writes (never verified here, as its
+ * other references are not: apps/api/src/start-paths-at-ask.ts signBriefCandidatePaths signs the real ones).
+ */
+export function mockCandidatePaths(place: string, brief: DigBrief): NonNullable<Extract<DigBriefResponse, { source: "AI" }>["candidate_paths"]> {
+  return brief.candidates.map((question, at) => ({ title: question.length <= 120 ? question : `${question.slice(0, 119)}…`, question,
+    ref: `${Buffer.from(JSON.stringify({ k: "brief-candidate", place, no: at + 1 }), "utf8").toString("base64url")}.mock` }));
 }

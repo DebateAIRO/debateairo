@@ -117,3 +117,18 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(older.safeParse(copy).success).toBe(false);
   });
 });
+
+describe("a dig of a narrower point a dig left open on a public page (open:<path>)", () => {
+  const path = PAGE.story_short!.paths[0]!.position_ref;
+  const withOpen: PublicDebate = { ...PAGE, open_now: [{ kind: "STILL_OPEN", text: "Whether it lasts.", would_settle: "Two more winters.", under: path, place: `open:${path}` }] };
+  it("lands as a dig on that path while the page shows a point open there; no card is read or held", async () => {
+    const { ports, asked } = portsOf(withOpen);
+    expect(await admitPublicDig({ parent: parentAt([`open:${path}`]), free: true }, ports))
+      .toMatchObject({ kind: "ADMIT", positionRef: path, parentRunId: ROOT, places: [`open:${path}`] });
+    expect(asked).toEqual([]);
+  });
+  it("is a guess on a path the page shows no open point on, or a path the page does not show", async () => {
+    expect(await admitPublicDig({ parent: parentAt([`open:${path}`]), free: true }, portsOf(PAGE).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["open:no-such-path"]), free: true }, portsOf(withOpen).ports)).toEqual({ kind: "NEEDS_A_PATH" });
+  });
+});

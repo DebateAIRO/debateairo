@@ -21,7 +21,7 @@ import { questionWithPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import {
-  startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type AskStartHandOver
+  signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type AskStartHandOver
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
   newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck
@@ -565,6 +565,84 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     expect(menu.statusCode).toBe(400);
     expect(menu.json()).toEqual({ error: "START_PATHS_INVALID", message: "START_PATHS_INVALID" });
     expect(h.submitted).toHaveLength(1);
+    await h.api.close();
+  });
+});
+
+describe("How wide in the dig brief: one path per candidate, signed by the brief, handed over as the AI's", () => {
+  const LINE = "Which risk of the plants is the most likely, and what follows from it?";
+  const CANDIDATES = ["Building runs years late", "The grid cannot carry the power", "Costs fall on households"];
+  const candidatesOf = (parentRunId: string): StartPaths => ({ source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+    paths: signBriefCandidatePaths(KEY, { ownerScope: SCOPE, parentRunId, place: "path:pos-1" }, CANDIDATES)
+      .map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) });
+  const own = (startPaths: StartPaths): AskRequest =>
+    baseAsk({ question_line: LINE, parent: { parent_run_id: PARENT_RUN_ID, places: ["path:pos-1"], mode: "quick" }, start_paths: startPaths });
+  const stranger = (startPaths: StartPaths): AskRequest =>
+    baseAsk({ question_line: LINE, public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-1"], mode: "quick" }, start_paths: startPaths });
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("an own dig and a public one: each candidate a path, the AI's suggestion, no word of it checked as the person's", async () => {
+    for (const [ask, parentRunId] of [[own, PARENT_RUN_ID], [stranger, PUBLIC_PARENT_RUN_ID]] as const) {
+      const h = apiOver({ dig: true, publicTree: true });
+      expect((await h.post(ask(candidatesOf(parentRunId)))).statusCode).toBe(202);
+      const verified = handOverOf(h).verified!;
+      expect(verified).toMatchObject({ source: "DIG_PICKS", width: 3, chosenBy: "PERSON", ownWords: [] });
+      expect(verified.paths.map((path) => [path.author, path.question])).toEqual(CANDIDATES.map((text) => ["AI_SUGGESTION", text]));
+      // The dig's question is the brief's goal, the person's to edit, and checked as theirs; the candidates are not theirs.
+      expect(h.checked).toEqual([LINE]);
+      await h.api.close();
+    }
+  });
+
+  it("candidates signed for another debate, or altered: 400 START_PATHS_INVALID, nothing checked or submitted", async () => {
+    // A public page's dig is the run behind the page: candidates signed for the person's own debate do not pass there, nor the other way.
+    for (const ask of [stranger(candidatesOf(PARENT_RUN_ID)), own(candidatesOf(PUBLIC_PARENT_RUN_ID)),
+      own({ ...candidatesOf(PARENT_RUN_ID), paths: candidatesOf(PARENT_RUN_ID).paths.map((path, at) => at === 0 ? { ...path, question: "My own risk" } : path) })]) {
+      const h = apiOver({ dig: true, publicTree: true });
+      const response = await h.post(ask);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "START_PATHS_INVALID", message: "START_PATHS_INVALID" });
+      expect([h.checked.length, h.submitted.length]).toEqual([0, 0]);
+      await h.api.close();
+    }
+  });
+
+  it("candidates sent beside the person's own view, own or public dig: 400 START_PATHS_INVALID, nothing checked or submitted", async () => {
+    const view = { kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:pos-1", text: "I worry about earthquakes near the plants." };
+    const ownWithView = own(candidatesOf(PARENT_RUN_ID));
+    const strangerWithView = stranger(candidatesOf(PUBLIC_PARENT_RUN_ID));
+    for (const ask of [{ ...ownWithView, parent: { ...ownWithView.parent!, picks: [view] } },
+      { ...strangerWithView, public_parent: { ...strangerWithView.public_parent!, picks: [view] } }]) {
+      const h = apiOver({ dig: true, publicTree: true });
+      const response = await h.post(ask);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "START_PATHS_INVALID", message: "START_PATHS_INVALID" });
+      expect([h.checked.length, h.submitted.length]).toEqual([0, 0]);
+      await h.api.close();
+    }
+  });
+
+  it("an ask that names both its own debate and a public page: 400 MALFORMED_REQUEST, nothing checked or submitted", async () => {
+    const h = apiOver({ dig: true, publicTree: true });
+    const both = { ...own(candidatesOf(PARENT_RUN_ID)), public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-1"], mode: "quick" as const } };
+    const response = await h.post(both);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    expect([h.checked.length, h.submitted.length]).toEqual([0, 0]);
+    await h.api.close();
+  });
+
+  it("a plan whose widest is narrower than the candidates: 400 START_PATHS_TOO_MANY", async () => {
+    const narrow: DebateShapePolicy = { ...POLICY_ON, startStep: { widths: { ...POLICY_ON.startStep!.widths, premium: { options: [1, 2], default: 1 } } } };
+    const h = apiOver({ dig: true, publicTree: true, view: viewOf(narrow) });
+    const response = await h.post(own(candidatesOf(PARENT_RUN_ID)));
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "START_PATHS_TOO_MANY", message: "START_PATHS_TOO_MANY" });
     await h.api.close();
   });
 });

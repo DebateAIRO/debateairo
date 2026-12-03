@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, pathIdOf, purposeLinesUnsaid,
-  type AskRequest, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartPathMember,
+  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, pathIdOf, purposeLinesUnsaid,
+  type AskRequest, type DigBriefCandidatePath, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartPathMember,
   type StartPaths
 } from "@debateai/contract";
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
@@ -15,8 +15,8 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  startMembersHash, startRefQuestionOf, startRefVersionOf, verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu,
-  type StartCombineContext, type StartRefBinding, type StartRefCheck, type StartStepKey
+  signStartCombine, startBriefCandidateHash, startMembersHash, startRefQuestionOf, startRefVersionOf, verifyStartCheck, verifyStartCombine,
+  verifyStartList, verifyStartMenu, type StartCombineContext, type StartRefBinding, type StartRefCheck, type StartStepKey
 } from "./start-step/signing.js";
 import type { StartStepBinding } from "./start-step/step.js";
 
@@ -82,8 +82,11 @@ export function startPathsFit(widths: DebateShapeWidths, plan: DebateShapePlanKe
  * in a signature's ignored last bits verify alike, so a reference is only ever opened and checked.
  */
 
-/** The dig an ask digs, with its picks and who wrote each (`digPickAuthorOf`), as the route read them. */
-export type StartDig = Readonly<{ parentRunId: string; picks: readonly DigPick[]; pickAuthors: readonly DigPickAuthor[] }>;
+/**
+ * The dig an ask digs, with its picks and who wrote each (`digPickAuthorOf`), as the route read them. `place`: the one point a dig of
+ * one point names (its parent's only place), which a brief's candidates were signed for; absent or null for any other dig.
+ */
+export type StartDig = Readonly<{ parentRunId: string; picks: readonly DigPick[]; pickAuthors: readonly DigPickAuthor[]; place?: string | null }>;
 /** The reading the references belong to, and the line each is compared with (null: the line changed, not compared). */
 type Reading = Readonly<{ question: string; version: number; compareLine: string | null }>;
 
@@ -92,7 +95,8 @@ const tooMany = (): TypedDomainError => new TypedDomainError(START_PATHS_TOO_MAN
 /** The question hash a check, list or menu reference carries (its `q`): sha256 of the trimmed line, as signing.ts writes it. */
 const questionHashOf = (line: string): string => createHash("sha256").update(line.trim(), "utf8").digest("hex");
 const once = (words: readonly string[]): readonly string[] => Object.freeze([...new Set(words)]);
-const isOwn = (member: StoredPathViewpoint): boolean => member.viewpointId === null && member.pickNo === null;
+/** The person's own words: no viewpoint, no pick, and marked own (a brief's candidate has neither, and is the AI's). */
+const isOwn = (member: StoredPathViewpoint): boolean => member.viewpointId === null && member.pickNo === null && member.own;
 
 /**
  * The reading of `readRef` (a reference this key signed; anything else is INVALID). Under a swap the swap's original
@@ -195,6 +199,58 @@ function digMemberOf(member: StartPathMember, dig: StartDig): StoredPathViewpoin
   if ("own_text" in member) return ownMember(member.own_text);
   if (!("pick_no" in member)) throw invalid();
   return pickMemberOf(member.pick_no, dig);
+}
+
+/** A brief's candidates as paths of a dig, signed for one debate, one point and one list of candidates (`signBriefCandidatePaths`). */
+export type BriefCandidateBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string }>;
+
+const briefContextOf = (binding: BriefCandidateBinding): StartCombineContext =>
+  Object.freeze({ kind: "BRIEF", parentRunId: binding.parentRunId, place: binding.place });
+
+/**
+ * "How wide", one path per candidate: each of a brief's candidates as a path of its own, its words (the candidate as the AI wrote it, its
+ * title the candidate's first line cut to a path title) signed with the start step's combined-question reference under the BRIEF context:
+ * the person, the debate the dig digs, the point, and the brief's whole list of candidates with the candidate's number. Nothing is kept on
+ * the server: the page sends the words and the reference back at Start.
+ */
+export function signBriefCandidatePaths(key: StartStepKey, binding: BriefCandidateBinding, candidates: readonly string[]): readonly DigBriefCandidatePath[] {
+  const list = candidates.map((candidate) => candidate.trim());
+  return Object.freeze(list.map((question, at) => {
+    const title = digPathTitleOf(question);
+    return Object.freeze({ title, question, ref: signStartCombine(key, { ownerScope: binding.ownerScope, context: briefContextOf(binding),
+      membersHash: startBriefCandidateHash(list, at + 1), title, question }) });
+  }));
+}
+
+/**
+ * A dig sent with one path per candidate of its brief, verified: every path is exactly one candidate (`{ candidate_no }`, 1 to N in
+ * order, every candidate of the brief once), under the words and reference the brief's route signed for this person, this debate and
+ * this point; each is the AI's suggestion; and only on a dig that carries no pick. Null when the ask sends no candidate. Any other mix, a
+ * pick beside them, a reference of another debate, point or
+ * brief, or words changed since they were signed, is INVALID: a candidate is never passed off as the AI's unless it is the AI's word for
+ * word, and the person's own words go as their own view instead.
+ */
+function briefCandidatePathsOf(key: StartStepKey, ownerScope: string, chosen: StartPaths, dig: StartDig): readonly StoredStartPath[] | null {
+  if (!chosen.paths.some((path) => path.members.some((member) => "candidate_no" in member))) return null;
+  // A dig with the person's own views or chosen suggestions argues one path, theirs included: candidates never go beside picks, which
+  // would keep the picks as the person's words and argue none of them.
+  if (dig.picks.length > 0) throw invalid();
+  const place = dig.place ?? null;
+  if (place === null || chosen.paths.length < DIG_BRIEF_LIMITS.candidatesMin || chosen.paths.length > DIG_BRIEF_LIMITS.candidatesMax) throw invalid();
+  const numbers = chosen.paths.map((path) => {
+    const only = path.members.length === 1 ? path.members[0]! : null;
+    return only !== null && "candidate_no" in only && path.combine_ref !== undefined ? only.candidate_no : null;
+  });
+  if (numbers.some((no, at) => no !== at + 1)) throw invalid();
+  const list = chosen.paths.map((path) => path.question.trim());
+  const context = briefContextOf({ ownerScope, parentRunId: dig.parentRunId, place });
+  return Object.freeze(chosen.paths.map((path, at) => {
+    verifyStartCombine(key, { ownerScope, context, membersHash: startBriefCandidateHash(list, at + 1), title: path.title, question: path.question,
+      ref: path.combine_ref! });
+    // No title of its own: the path's title is the candidate's first line, so the debaters read the candidate once (path-plan.ts viewpointLine).
+    const candidate: StoredPathViewpoint = Object.freeze({ viewpointId: null, pickNo: null, title: null, question: path.question.trim(), own: false });
+    return storedPathOf(at, "AI_SUGGESTION", path.title, path.question, [candidate]);
+  }));
 }
 
 function pickMemberOf(pickNo: number, dig: StartDig): StoredPathViewpoint {
@@ -362,6 +418,12 @@ export function verifyStartPathsAtAsk(input: Readonly<{ key: StartStepKey; owner
     if (swap !== undefined) swapQuestion = swapQuestionOf(shown, swap.card_id);
   }
 
+  // "How wide", one path per candidate of the dig's brief: each the AI's suggestion, verified against the brief's own signature.
+  const candidatePaths = menu === null && dig !== null ? briefCandidatePathsOf(key, ownerScope, chosen, dig) : null;
+  if (candidatePaths !== null) {
+    return Object.freeze({ source: chosen.source, width: chosen.width, chosenBy: chosen.chosen_by, carryOnToReport: false, questionSwap: null,
+      paths: candidatePaths, menu: null, ownWords: setOwnWordsOf(candidatePaths, dig), questionEdited: false });
+  }
   const from = menu !== null ? { menu: menu.menu } : { dig: dig! };
   const resolved = chosen.paths.map((path) => path.members.map((member) =>
     "menu" in from ? menuMemberOf(member, from.menu) : digMemberOf(member, from.dig)));
