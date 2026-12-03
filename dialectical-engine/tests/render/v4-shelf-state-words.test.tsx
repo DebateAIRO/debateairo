@@ -55,7 +55,7 @@ describe("the shelf's state words are the waiting card's (WHOLE-12)", () => {
 describe("question 33 A: a dig made on someone else's public page is a card of its own", () => {
   it("draws its 'Dig: …' words as the card's own line, opening the dig's own map, beside the questions", () => {
     const card = (runId: string, kind: ShelfMap["kind"], question: string): ShelfMap => ({
-      runId, kind, question, state: "READY", pause: null, startedAt: null, bar: null, changed: false, digs: []
+      runId, kind, question, publicPage: null, mainQuestion: null, state: "READY", pause: null, startedAt: null, bar: null, changed: false, digs: []
     });
     const html = renderToStaticMarkup(
       <MapList maps={[card("run-dig", "PUBLIC_DIG", "Dig: Cars pollute city air"), card("run-q", "QUESTION", "Should my town close the centre to cars?")]}

@@ -24,6 +24,8 @@
 /* the quiet line under a question: a hairline between its parts, and none at the start of a line when it wraps */
 .lb-meta{display:flex;flex-wrap:wrap;gap:2px 0;max-width:100%;overflow:hidden;font-size:.875rem;line-height:1.45;color:var(--muted)}
 .lb-meta > span{margin:0 21px 0 -11px;padding-left:10px;border-left:1px solid var(--line-strong)}
+/* the page's totals line under the quiet line: what went into the answer, its digs counted in */
+.lb-totals{align-self:stretch;font-size:.875rem;line-height:1.45}
 /* the answer, two lines at most; under the hand it comes forward */
 .lb-ans{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;transition:color .25s var(--ease)}
 .card:is(:hover,:focus-within,.is-hot) > .lb-ans{color:var(--ink)}
@@ -65,6 +67,8 @@
 .mq-card .q,.mq-draft .q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .mq-head{display:flex;align-items:flex-start;gap:12px}
 .mq-head > .q{flex:1 1 0;min-width:0}
+/* a public dig's mark: the question of the public debate it was made on, two lines at most */
+.mq-on{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .mq-new{margin:5px 0 0}
 .mq-end{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
 .mq-when{display:inline-flex;align-items:center;gap:10px;margin-left:auto;white-space:nowrap}

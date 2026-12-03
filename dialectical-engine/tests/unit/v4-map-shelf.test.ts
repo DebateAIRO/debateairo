@@ -4,7 +4,7 @@ import type { AnswerIndex, DigLinks, DigSuggestion } from "@debateai/contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { digPicksOf, digQuestion, parseDigDetail } from "../../apps/ui/lib/v4/askText.js";
-import { mergeShelfRows, readMapShelf, shelfExtrasOf, shelfPicksOf, type ShelfClient } from "../../apps/ui/lib/v4/mapShelf.js";
+import { mergeShelfRows, readMapShelf, shelfCardHref, shelfDigHref, shelfExtrasOf, shelfPicksOf, type ShelfClient } from "../../apps/ui/lib/v4/mapShelf.js";
 import { placesOf } from "../../apps/ui/lib/v4/suggestions.js";
 import type { DigTarget, V4DigPick, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
 import { usedUpLine } from "../../apps/ui/lib/v4/money.js";
@@ -61,7 +61,7 @@ const client = (readAnswerIndex: ReturnType<typeof answerList>, readDigLinks: Re
 
 describe("what the server may add to a row", () => {
   it("reads the start time, the four-shade bar, the New dot and the dig link only when they are well formed", () => {
-    const none = { startedAt: null, bar: null, changed: false, dugFrom: undefined, publicDig: false, publicPick: null };
+    const none = { startedAt: null, bar: null, changed: false, dugFrom: undefined, publicDig: false, publicPick: null, publicRef: null, publicPlace: null };
     expect(shelfExtrasOf({})).toEqual(none);
     expect(shelfExtrasOf({
       started_at: "2026-11-04T14:00:00.000Z", map_bar: { sure: 2, sure_for_case: 3, still_argued: 1, didnt_hold: 0 },
@@ -102,9 +102,10 @@ describe("readMapShelf", () => {
     expect(readAnswerIndex).toHaveBeenCalledTimes(2);
     expect(readAnswerIndex.mock.calls[1]).toEqual([32, 32]);
     expect(shelf.maps.every((map) => map.state === "READY")).toBe(true);
-    // Every dig hangs under the question it came from, newest first, in the person's words.
+    // Every dig hangs under the question it came from, newest first, in the person's words, and opens that question's map at the dig.
     expect(shelf.maps[0]!.digs).toHaveLength(30);
-    expect(shelf.maps[0]!.digs[0]).toEqual({ runId: id(100), pick: "Could storage cover week 0?", more: false, state: "READY", pause: null });
+    expect(shelf.maps[0]!.digs[0]).toEqual({ runId: id(100), pick: "Could storage cover week 0?", more: false, state: "READY", pause: null, openAt: id(100) });
+    expect(shelfDigHref(shelf.maps[0]!.runId, id(100))).toBe(`/v4/debate/${id(1)}?dig=${id(100)}`);
     expect(shelf.maps.slice(1).every((map) => map.digs.length === 0)).toBe(true);
     expect(shelf.more).toBe(true);
     expect(shelf.anyRows).toBe(true);
@@ -120,9 +121,11 @@ describe("readMapShelf", () => {
     expect(shelf.maps).toHaveLength(1);
     expect(shelf.maps[0]!.question).toBe("Should Romania build new nuclear plants?");
     expect(shelf.maps[0]!.digs).toEqual([
-      { runId: id(3), pick: "Is storage cheap enough for a two-week lull?", more: true, state: "READY", pause: null },
-      { runId: id(2), pick: "Batteries can cover multi-day lulls.", more: false, state: "READY", pause: null }
+      // A dig of a dig opens the question's map at the question's own dig it was made under: the map draws only its own digs.
+      { runId: id(3), pick: "Is storage cheap enough for a two-week lull?", more: true, state: "READY", pause: null, openAt: id(2) },
+      { runId: id(2), pick: "Batteries can cover multi-day lulls.", more: false, state: "READY", pause: null, openAt: id(2) }
     ]);
+    expect(shelfDigHref(shelf.maps[0]!.runId, shelf.maps[0]!.digs[0]!.openAt)).toBe(`/v4/debate/${id(1)}?dig=${id(2)}`);
     expect(shelf.more).toBe(false);
   });
 
@@ -137,7 +140,7 @@ describe("readMapShelf", () => {
     ]);
     const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, digLinks({}, [id(3)])) });
     expect(shelf.maps.map((map) => map.runId)).toEqual([id(2), id(1)]);
-    expect(shelf.maps[1]!.digs).toEqual([{ runId: id(3), pick: "Shops lose trade.", more: false, state: "READY", pause: null }]);
+    expect(shelf.maps[1]!.digs).toEqual([{ runId: id(3), pick: "Shops lose trade.", more: false, state: "READY", pause: null, openAt: id(3) }]);
   });
 
   it("the open runs say their state; a failed dig-link read leaves the row a question", async () => {
@@ -302,6 +305,8 @@ describe("question 33 A: a dig made on someone else's public page is a card of i
   // Someone else's public debate: never among the person's own rows.
   const elsewhere = id(900);
   const onPublic = (pick?: string) => ({ dug_on_public: true, ...(pick === undefined ? {} : { dig_pick: pick }) });
+  const page = "f1000000-0000-4000-8000-000000000001";
+  const onPage = (pick: string, place?: string) => ({ ...onPublic(pick), dig_public_ref: page, ...(place === undefined ? {} : { dig_public_place: place }) });
 
   it("reads dug_on_public and dig_pick only when well formed; a pick on a row without the public mark is left out", () => {
     expect(shelfExtrasOf(onPublic("Cars pollute city air"))).toMatchObject({ publicDig: true, publicPick: "Cars pollute city air" });
@@ -310,6 +315,31 @@ describe("question 33 A: a dig made on someone else's public page is a card of i
     expect(shelfExtrasOf({ dug_on_public: true, dig_pick: "   " })).toMatchObject({ publicDig: true, publicPick: null });
     expect(shelfExtrasOf({ dug_on_public: false, dig_pick: "Cars pollute city air" })).toMatchObject({ publicDig: false, publicPick: null });
     expect(shelfExtrasOf({ dug_on_public: "yes", dig_pick: "Cars pollute city air" })).toMatchObject({ publicDig: false, publicPick: null });
+  });
+
+  it("reads the public page and the path the dig was made on only when well formed, and only on a row with the public mark", () => {
+    expect(shelfExtrasOf(onPage("Cars pollute city air", "n-free"))).toMatchObject({ publicRef: page, publicPlace: "n-free" });
+    expect(shelfExtrasOf(onPage("Cars pollute city air"))).toMatchObject({ publicRef: page, publicPlace: null });
+    expect(shelfExtrasOf({ ...onPublic(), dig_public_ref: "not-a-page", dig_public_place: "n-free" })).toMatchObject({ publicRef: null, publicPlace: null });
+    expect(shelfExtrasOf({ dug_on_public: false, dig_public_ref: page, dig_public_place: "n-free" })).toMatchObject({ publicRef: null, publicPlace: null });
+  });
+
+  it("is marked with the public debate's question and opens that public page at the dig; a row without the page opens the dig's own map", async () => {
+    const readAnswerIndex = answerList([
+      { run: id(3), seq: 30, line: onePick, extra: onPage("Cars pollute city air", "n-free") },
+      { run: id(2), seq: 20, line: wholePath, extra: { ...onPublic(), dig_public_ref: page } },
+      // An answer list from before the page was named: the card as before, opening the dig's own map.
+      { run: id(1), seq: 10, line: twoPicks, extra: onPublic("Cars pollute city air") }
+    ]);
+    const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, digLinks({})) });
+    expect(shelf.maps.map((map) => [map.runId, shelfCardHref(map), map.mainQuestion])).toEqual([
+      [id(3), `/public/debate/${page}?at=path%3An-free`, publicQuestion],
+      [id(2), `/public/debate/${page}`, publicQuestion],
+      [id(1), `/v4/debate/${id(1)}`, publicQuestion]
+    ]);
+    // A line that names no earlier question gives no mark.
+    const bare = await readMapShelf(5, CATALOG, { client: client(answerList([{ run: id(4), seq: 40, line: "Cars and cities", extra: onPage("Cars") }]), digLinks({})) });
+    expect(bare.maps.map((map) => [shelfCardHref(map), map.mainQuestion])).toEqual([[`/public/debate/${page}`, null]]);
   });
 
   it("shows as 'Dig: {its pick}' among the questions, newest first, with its own state, and needs no dig-link read", async () => {
