@@ -184,6 +184,7 @@ apps/api/src/question-check/check.ts
 apps/api/src/question-check/compose.ts
 apps/api/src/question-check/contract.ts
 apps/api/src/question-check/instruction.ts
+apps/api/src/question-check/public-text.ts
 apps/api/src/question-check/subjects.ts
 apps/api/src/question-check/transport.ts
 apps/api/src/question-check/verdict.ts
