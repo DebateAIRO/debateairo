@@ -41,8 +41,12 @@ export type StartRefBinding = Readonly<{ ownerScope: string; questionLine: strin
  * The owner, the kind, the content and the signature are always checked, and the plan is always compared.
  */
 export type StartRefCheck = Readonly<{ ownerScope: string; questionLine: string | null; planKey: DebateShapePlanKey; settingsVersion: number | null }>;
-/** Where a combined question was asked: on the menu before Start, or over a dig's picks. */
-export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }>;
+/**
+ * Where a combined question was asked: on the menu before Start, or over a dig's picks. BRIEF: a candidate of a dig's brief, signed by the
+ * brief's route for one path of its own (the debate the dig digs and the point dug; its members' hash is `startBriefCandidateHash`).
+ */
+export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }
+  | { kind: "BRIEF"; parentRunId: string; place: string }>;
 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
@@ -103,6 +107,14 @@ export function startMembersHash(members: readonly StartCombineMember[]): string
   return contentHash(sorted.map((member) => ({ viewpoint_id: member.viewpoint_id, pick_no: member.pick_no, title: member.title, question: member.question })));
 }
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+
+/**
+ * The members' hash a brief's candidate is signed with: its number and the brief's whole list of candidates, in order, so a candidate
+ * verifies only beside the very list it was written in (one brief), never with one of another brief's.
+ */
+export function startBriefCandidateHash(candidates: readonly string[], candidateNo: number): string {
+  return contentHash({ brief_candidates: candidates.map((candidate) => candidate.trim()), candidate_no: candidateNo });
+}
 
 function seal(key: StartStepKey, payload: Payload): string {
   const payloadPart = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");

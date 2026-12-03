@@ -469,7 +469,12 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
   /** The brief's note for the AIs who argue the dig (what is already found, the candidates, what counts as settled); absent: none. */
   note?: string;
   /** What of it the person wrote themselves (an edited question, an answer typed under "Other…"): read for crisis words at the press. */
-  ownWords: readonly string[] }>;
+  ownWords: readonly string[];
+  /**
+   * How wide, one path for each candidate: the brief's candidates as the server signed them, sent as the dig's paths (DIG_PICKS, each
+   * the AI's suggestion). Absent: one path, the candidates argued against each other (the brief's note names them).
+   */
+  paths?: StartPaths }>;
 
 /**
  * A dig waiting out its Undo window. Nothing is sent before `sendsAt`. V4 start step, Task 79 (dig-f35):

@@ -9,9 +9,9 @@
 // whichever points its story names, and also when the parent has no story. A Free dig makes no web call and no gap call.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { StoryBodySchema } from "@debateai/contract";
+import { AskRequestSchema, StoryBodySchema, type StartPaths } from "@debateai/contract";
 import {
-  PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresDigPicksRunnerRepository, PostgresInvestigationRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresTreeUpdateRunnerRepository, PostgresDigPicksRepository, PostgresDigPicksRunnerRepository, PostgresInvestigationRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, migrate, withRunContentLease, type CryptoEnvelope, type Pool,
   type StoredPathViewpoint, type StoredStartPathSet
 } from "@debateai/db";
@@ -22,6 +22,8 @@ import type { PerplexitySearchRequest } from "@debateai/providers";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
+import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../../apps/api/src/start-paths-at-ask.js";
+import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
 import { laterStepContent } from "../support/gate-later-steps.js";
 import { FIVE_MAKER_REFS, OWNER_CALL_CONCURRENCY, previewDebateHarness } from "../support/preview-debate-harness.js";
@@ -56,6 +58,8 @@ const fieldOf = (request: GateRecord, name: string): string | undefined =>
 const STORY_PATH_LINE = "This path came out where its answer so far says.";
 /** The stand-in's answer so far on every path: what a path b<n> nothing rewrote yet reads as (Task 55b). */
 const OUTCOME_LINE = "This path holds up so far.";
+/** A brief's three candidates for the parent's card, made up: one path each. */
+const CANDIDATES = Object.freeze(["Queues peak only on winter mornings", "Queues come from the night ferries running empty", "Queues follow the tourist season"]);
 /** The dig's three picks, made up: the first two combined into its path b1, the third its path b2. */
 const PICKS = Object.freeze(["Do winter crossings fall by half?", "Do the night ferries run empty?", "Would a second pier cut the queues?"]);
 
@@ -90,10 +94,13 @@ function digSet(runId: string): StoredStartPathSet {
  * mode kept.
  */
 async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free"; count: number; set: (runId: string) => StoredStartPathSet;
-  dig?: Readonly<{ parentRunId: string; positionRef: string }>; web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
+  dig?: Readonly<{ parentRunId: string; positionRef: string }>;
+  /** A dig of a card under the main question ("w"), joined as the asks route joins one: no picks, no path under it. */
+  card?: Readonly<{ parentRunId: string; place: string }>;
+  web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
   /** The run's question line as asked (absent: the harness's own). */
   question?: string }>) {
-  const source = options.dig === undefined ? "MENU" : "DIG_PICKS";
+  const source = options.dig === undefined && options.card === undefined ? "MENU" : "DIG_PICKS";
   const shape = pathsShapeOf(options.plan, options.count, source, FIVE_MAKER_REFS.length);
   const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: options.plan, answerLength: PATHS_SETTINGS.answerLength });
   const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: FIVE_MAKER_REFS.length, mapOpening: false });
@@ -108,6 +115,12 @@ async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free
       parentRunId: options.dig.parentRunId, positionRef: options.dig.positionRef,
       picks: PICKS.map((text, at) => ({ kind: "NEEDS_MORE_WEB" as const, suggestionId: `sg-${String(at + 1)}`, place, author: "AI_SUGGESTION" as const, text }))
     })).toBe("RECORDED");
+  }
+  if (options.card !== undefined) {
+    expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: own().ownerRef, parentRunId: options.card.parentRunId,
+      childRunId: debate.runId, places: [options.card.place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
+    expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: own().ownerRef, runId: debate.runId,
+      parentRunId: options.card.parentRunId, positionRef: null, picks: [] })).toBe("RECORDED");
   }
   const scripted = scriptedShapeAnswers(debate.question);
   const planSearch = options.web === "PLUS";
@@ -325,6 +338,53 @@ describe("a dig of a path debate argues its picks as paths (Task 55)", () => {
     const pathWriters = dig.gates.requests.filter((request) => request.kind === "PATH_REWRITE_WRITER" && request.answer === "OK");
     expect(pathWriters.length).toBeGreaterThan(0);
     for (const request of pathWriters) expect(fieldOf(request, "dig_question")).toBe(question);
+  }, 1_800_000);
+
+  /**
+   * How wide in the dig brief, one path per candidate: a dig of the parent's "what would change the answer" card, sent with the brief's three
+   * candidates signed by the brief's route and verified at Start exactly as POST /v1/asks verifies them (the set below is the verifier's own,
+   * sealed as Start seals it). The real runner argues exactly those three paths, each the AI's suggestion and none the person's words, and the
+   * dig writes its result: the main answer's version for the path it added (PATH_ADDED), with what the dig gave back.
+   */
+  it("a card dig of one path per candidate: exactly the candidates as paths, the AI's suggestions, and the dig's result written", async () => {
+    const parent = await parentDebate();
+    const parentId = parent.debate.runId;
+    const key = newStartStepKey();
+    const ownerScope = `owner:${own().ownerRef}`;
+    const goal = "Which kind of winter queue is the most likely, how likely is each, and what follows from each?";
+    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place: "w" }, CANDIDATES);
+    const startPaths: StartPaths = { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+      paths: signed.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) };
+    const ask = AskRequestSchema.parse({ question_line: goal, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:brief",
+      composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "brief", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [],
+      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: ["w"], mode: "quick" }, start_paths: startPaths });
+    const verified = verifyStartPathsAtAsk({ key, ownerScope, ask, planKey: "plus", settingsVersion: 1, widths: { options: [3, 5, 7], default: 5 },
+      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place: "w" }, now: new Date() });
+    const dig = await runOnFive("v2-dig-brief-candidates", { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified),
+      card: { parentRunId: parentId, place: "w" }, question: goal });
+    const digId = dig.debate.runId;
+    // Exactly the three candidates, each argued as its own path from its own root, each the AI's suggestion with no own words.
+    const roots = await q(database.pool, `SELECT path_id FROM core.path_root WHERE run_id=$1 ORDER BY root_index`, digId);
+    expect(roots.map((row) => row.path_id)).toEqual(["b1", "b2", "b3"]);
+    const kept = (await new PostgresStartPathsStore(database.pool).readStartPaths(digId))!;
+    expect(kept.paths.map((path) => [path.pathId, path.author, path.question, path.ownWords.length])).toEqual(
+      CANDIDATES.map((text, at) => [`b${String(at + 1)}`, "AI_SUGGESTION", text, 0]));
+    expect(kept.paths.flatMap((path) => path.viewpoints).every((viewpoint) => !viewpoint.own)).toBe(true);
+    // Every candidate reaches the debaters as the path they argue.
+    const debaters = dig.gates.requests.filter((request) => request.kind === "JUDGE" && request.answer === "OK");
+    for (const candidate of CANDIDATES) {
+      expect(debaters.some((request) => materialOf(request).fields.some((field) => field.content.includes(candidate)))).toBe(true);
+    }
+    // Each path has its answer so far, and the dig's result is written: the main answer's version for the path it added, with what it gave back.
+    const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(digId);
+    expect([...outcomes.keys()].sort()).toEqual(["b1", "b2", "b3"]);
+    const versions = ((await new PostgresTreeUpdateRunnerRepository(database.pool).readMainAnswers(parentId)) ?? [])
+      .filter((row) => row.trigger_kind === "PATH_ADDED" && row.trigger_run_id.toLowerCase() === digId.toLowerCase());
+    expect(versions.map((row) => row.outcome)).toEqual(["READY"]);
+    const content = await withRunContentLease(database.pool, [parentId], () => decryptContentForRun<unknown>(database.pool, parentId,
+      MAIN_ANSWER_UPDATE_CARRIER, versions[0]!.update_id, versions[0]!.content as CryptoEnvelope, null)) as { trigger?: string; dig_result?: { result?: string } };
+    expect(content.trigger).toBe("PATH_ADDED");
+    expect(content.dig_result?.result).toBeDefined();
   }, 1_800_000);
 
   it("a Free dig of the same debate makes no web call and no gap call, and still argues its picks as paths b1 and b2", async () => {

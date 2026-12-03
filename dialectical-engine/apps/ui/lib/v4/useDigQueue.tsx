@@ -229,7 +229,9 @@ export function useDigQueue(input: Readonly<{
   }, [map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, catalog, clickCheck, digsRest]);
 
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
-    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, ...(brief === undefined ? {} : { brief }) });
+    // How wide, one path for each candidate: the brief's signed candidates go as the dig's paths (DIG_PICKS), each the AI's.
+    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, ...(brief === undefined ? {} : { brief }),
+      ...(brief?.paths === undefined ? {} : { paths: brief.paths }) });
   }, [queueDig, sentDigMode]);
 
   const undoDig = useCallback((id: number): void => {

@@ -1,5 +1,5 @@
 import {
-  ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, type AnswerLength, type AskParent, type DepthParams, type DigPick,
+  ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, openPointPathOf, type AnswerLength, type AskParent, type DepthParams, type DigPick,
   type ReadingLevel
 } from "@debateai/contract";
 
@@ -14,7 +14,8 @@ import {
  *     the dig level, how many digs sit above a debate; it is not how far one debate's argument tree grows.
  *  4. Every pick, and every place the dig names, is on ONE path of the parent's map (owner Q-D1): a dig only combines
  *     picks from the same path. Where a place hangs is read from the parent's story the way the map reads it
- *     (apps/ui/lib/v4/mapModel.ts): "path:<id>" is that path; "p:<node>" is every story path whose points include the
+ *     (apps/ui/lib/v4/mapModel.ts): "path:<id>" is that path; "open:<id>", the narrower point a dig left open on it, is
+ *     that path too; "p:<node>" is every story path whose points include the
  *     node, or the question itself when none does (or there is no story yet); an objection ("o:<n>"), "w" and anything
  *     else hang under the question itself. The places must share one anchor.
  * At start the dig's own row is already written, by the statement that created its run (the security review's F2, a dig
@@ -64,6 +65,9 @@ export function digPathIndexOf(paths: ReadonlyArray<Readonly<{ position_ref: str
 
 function anchorsOf(place: string, index: DigPathIndex | null): ReadonlySet<string> {
   if (place.startsWith("path:")) return new Set([place.slice("path:".length)]);
+  // A narrower point a dig left open ("open:<path ref>") hangs under that path: its dig lands as a dig on the path.
+  const openUnder = openPointPathOf(place);
+  if (openUnder !== null) return new Set([openUnder]);
   if (place.startsWith("p:") && index !== null) {
     const node = place.slice("p:".length);
     const paths = index.filter((path) => path.nodeRefs.includes(node)).map((path) => path.pathId);

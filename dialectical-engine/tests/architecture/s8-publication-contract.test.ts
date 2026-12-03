@@ -190,7 +190,8 @@ describe("Accounts S8 publication architecture", () => {
     expect(stillOpen.match(/\.strict\(\)/gu)).toHaveLength(1);
     expect(dugCard.match(/\.strict\(\)/gu)).toHaveLength(1);
     expect([...openNow.matchAll(/(?:\{ |, |^\s+)([a-z_]+): /gmu)].map((match) => match[1]))
-      .toEqual(["kind", "text", "would_settle", "under", "kind", "place", "text"]);
+      // A still-open point carries the place a dig of it sends ("open:<path>"), a map reference as a card's place is.
+      .toEqual(["kind", "text", "would_settle", "under", "place", "kind", "place", "text"]);
     expect([...stillOpen.matchAll(/^\s+([a-z_]+):/gmu)].map((match) => match[1])).toEqual(["text", "would_settle"]);
     expect([...dugCard.matchAll(/^\s+([a-z_]+):/gmu)].map((match) => match[1])).toEqual(["place", "position_ref", "result"]);
     for (const part of [openNow, stillOpen, dugCard]) {

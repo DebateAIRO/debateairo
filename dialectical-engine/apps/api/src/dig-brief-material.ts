@@ -1,5 +1,5 @@
 import { publicMaterialOf } from "./public-tree.js";
-import { trustOfPoint, type Answer, type PublicDebate, type StoryBody } from "@debateai/contract";
+import { openPointPathOf, trustOfPoint, type Answer, type OpenNow, type PublicDebate, type StoryBody } from "@debateai/contract";
 import type { DigBriefBesideItem, DigBriefBesidePath, DigBriefMaterial } from "@debateai/judgement";
 
 /**
@@ -30,6 +30,8 @@ export type DigBriefSource = Readonly<{
   leftOut: readonly Readonly<{ id: string; question: string }>[];
   /** Still-argued points no path holds: they hang under the main question (the map's own rule). */
   loosePoints: readonly BriefPoint[];
+  /** The narrower point a dig left open on a path (the read's own `open_now`, the newest result of each path deciding), by the path's id. */
+  openPoints: readonly Readonly<{ under: string; text: string; wouldSettle: string }>[];
 }>;
 
 const oneLine = (text: string): string => text.replace(/\s+/gu, " ").trim();
@@ -129,6 +131,16 @@ function storyPathIds(paths: readonly Readonly<{ position_ref: string }>[]): rea
 
 const PERSON_AUTHORS: ReadonlySet<string> = new Set(["PERSON_OWN_VIEW", "PERSON_EDITED"]);
 
+/** The still-open points a read serves, by the path each hangs under (the first for a path: the read lists the newest first). */
+function openPointsOf(openNow: OpenNow | undefined): DigBriefSource["openPoints"] {
+  const seen = new Set<string>();
+  return (openNow ?? []).flatMap((item) => {
+    if (item.kind !== "STILL_OPEN" || seen.has(item.under)) return [];
+    seen.add(item.under);
+    return [{ under: item.under, text: oneLine(item.text), wouldSettle: oneLine(item.would_settle) }];
+  });
+}
+
 /** The still-argued points of the debate no path holds. */
 function looseOf(nodes: readonly NodeLike[], paths: readonly BriefPath[]): readonly BriefPoint[] {
   const held = new Set(paths.flatMap((path) => path.points.map((point) => point.id)));
@@ -173,7 +185,8 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null): Dig
     objections: answer.residual_objections.map(withoutNodeIds),
     paths,
     leftOut: (answer.branches?.more ?? []).map((item) => ({ id: item.more_id, question: oneLine(item.question) })),
-    loosePoints: looseOf(nodes, paths)
+    loosePoints: looseOf(nodes, paths),
+    openPoints: openPointsOf(answer.open_now)
   });
 }
 
@@ -191,7 +204,7 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
     const paths = dig.paths.map((path) => ({ id: path.ref, line: oneLine(path.line), changed: changedOf(path.ref), ownView: false,
       points: path.points.map((point) => ({ id: point.id, text: oneLine(point.text), stillArgued: point.disputed })) }));
     return Object.freeze({ question: oneLine(debate.question), mainAnswer: blankToNull(`${dig.line} ${dig.summary}`), change: null, objections: [],
-      paths, leftOut: [], loosePoints: [] });
+      paths, leftOut: [], loosePoints: [], openPoints: openPointsOf(debate.open_now) });
   }
   const storyPaths = debate.story_short?.paths ?? [];
   const nodeRefs = new Map(storyPathIds(storyPaths).map((id, at) => [id, storyPaths[at]!.node_refs] as const));
@@ -207,7 +220,8 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
     objections: debate.answer.residual_objections.map(withoutNodeIds),
     paths,
     leftOut: [],
-    loosePoints: looseOf(nodes, paths)
+    loosePoints: looseOf(nodes, paths),
+    openPoints: openPointsOf(debate.open_now)
   });
 }
 
@@ -251,6 +265,24 @@ export function digBriefMaterialOf(source: DigBriefSource, place: string, langua
     const path = source.paths.find((candidate) => candidate.id === place.slice("path:".length));
     return path === undefined ? null
       : underMain({ kind: "PATH", text: cut(path.line, CAP.lineChars), under: null, ...(path.ownView ? { own_view: true as const } : {}) }, path.id);
+  }
+  // A narrower point a dig left open on a path ("open:<path>"): the point and what would settle it are what is dug; beside it stand that
+  // path's finding, what the dig that left it open changed there, the points that held under it and its other still-argued points.
+  const openUnder = openPointPathOf(place);
+  if (openUnder !== null) {
+    const open = source.openPoints.find((candidate) => candidate.under === openUnder);
+    const path = source.paths.find((candidate) => candidate.id === openUnder);
+    if (open === undefined || path === undefined) return null;
+    return {
+      question: source.question, language,
+      point: { kind: "STILL_ARGUED", text: cut(open.text, CAP.lineChars), under: cut(path.line, CAP.lineChars), would_settle: cut(open.wouldSettle, CAP.lineChars),
+        ...(path.ownView ? { under_own_view: true as const } : {}) },
+      beside: { under: "PATH", path_finding: cut(path.line, CAP.lineChars), ...(path.ownView ? { path_own_view: true as const } : {}),
+        path_changed: path.changed.slice(0, CAP.changedLines).map((line) => cut(line, CAP.lineChars)),
+        points_held: path.points.filter((other) => !other.stillArgued).slice(0, CAP.pointsHeld).map((other) => cut(other.text, CAP.lineChars)),
+        other_points: path.points.filter((other) => other.stillArgued).slice(0, CAP.otherPoints)
+          .map((other) => ({ kind: "STILL_ARGUED" as const, text: cut(other.text, CAP.lineChars) })) }
+    };
   }
   if (place.startsWith("p:")) {
     const id = place.slice("p:".length);

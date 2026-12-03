@@ -2,7 +2,7 @@ import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
-  DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
+  DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
@@ -449,7 +449,11 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   const positionRef = digAnchorOf(shape, index);
   if (positionRef !== null) {
     // A place the page does not show is a guess: it has no path to land on.
-    return (index ?? []).some((path) => path.pathId === positionRef) ? admitted(positionRef) : Object.freeze({ kind: "NEEDS_A_PATH" });
+    if (!(index ?? []).some((path) => path.pathId === positionRef)) return Object.freeze({ kind: "NEEDS_A_PATH" });
+    // A narrower point a dig left open ("open:<path>") is dug only while the page shows one open on that path: it lands on the path.
+    const openPoint = parent.places.some((place) => openPointPathOf(place) !== null);
+    if (openPoint && !(debate.open_now ?? []).some((item) => item.kind === "STILL_OPEN" && item.under === positionRef)) return Object.freeze({ kind: "NEEDS_A_PATH" });
+    return admitted(positionRef);
   }
   // Under the main question: one card, named by every place and every pick, on the debate itself.
   const places = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);

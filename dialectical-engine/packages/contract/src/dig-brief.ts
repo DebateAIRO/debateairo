@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { START_STEP_LIMITS } from "@debateai/kernel";
 import { DigLinkPlaceSchema } from "./account-memory.js";
+import { StartRefSchema } from "./start-paths.js";
 import { ClarifyQuestionSchema } from "./web.js";
 
 /**
@@ -57,11 +59,34 @@ export const DigBriefSchema = z.object({
 export type DigBrief = z.infer<typeof DigBriefSchema>;
 
 /**
- * The answer. `AI`: the brief. `NONE`: no brief (the call failed or was too slow, the person's pool or limit is spent, the point could not
- * be read, or this deployment has no paid AI): the page offers the point's own words as the question, and the person can still dig.
+ * "How wide": a candidate as a path of the dig of its own, as the server signed it. `title` and `question` are the words the ask sends
+ * for that path (the question is the candidate as the AI wrote it, the title its first line cut to a path title's length), and `ref`
+ * is the server's signature over them, the debate, the point and the brief's whole list of candidates (the start step's signed
+ * reference for an AI's combined question, apps/api/src/start-step/signing.ts), so the ask can prove the path is the AI's words and not
+ * the person's. Sent back as a path whose one member is `{ candidate_no }` and whose `combine_ref` is `ref`.
+ */
+export const DigBriefCandidatePathSchema = z.object({
+  title: BriefLine(START_STEP_LIMITS.pathTitleMaxChars),
+  question: BriefLine(DIG_BRIEF_LIMITS.candidateMaxChars),
+  ref: StartRefSchema
+}).strict();
+export type DigBriefCandidatePath = z.infer<typeof DigBriefCandidatePathSchema>;
+
+/**
+ * The answer. `AI`: the brief, and (where this site signs them) `candidate_paths`, one per candidate in the brief's order, for a dig
+ * of one path per candidate; absent, the page offers one path only. `NONE`: no brief (the call failed or was too slow, the person's pool
+ * or limit is spent, the point could not be read, or this deployment has no paid AI): the page offers the point's own words as the
+ * question, and the person can still dig.
  */
 export const DigBriefResponseSchema = z.discriminatedUnion("source", [
-  z.object({ source: z.literal("AI"), brief: DigBriefSchema }).strict(),
+  z.object({ source: z.literal("AI"), brief: DigBriefSchema,
+    candidate_paths: z.array(DigBriefCandidatePathSchema).min(DIG_BRIEF_LIMITS.candidatesMin).max(DIG_BRIEF_LIMITS.candidatesMax).optional() })
+    .strict().superRefine((answer, context) => {
+      if (answer.candidate_paths !== undefined && (answer.candidate_paths.length !== answer.brief.candidates.length
+        || answer.candidate_paths.some((path, at) => path.question !== answer.brief.candidates[at]))) {
+        context.addIssue({ code: "custom", path: ["candidate_paths"], message: "one signed path per candidate, in the brief's order, with its words" });
+      }
+    }),
   z.object({ source: z.literal("NONE") }).strict()
 ]);
 export type DigBriefResponse = z.infer<typeof DigBriefResponseSchema>;

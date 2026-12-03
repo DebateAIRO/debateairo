@@ -312,7 +312,9 @@ export type StartCheck = z.infer<typeof StartCheckSchema>;
 export const StartPathMemberSchema = z.union([
   z.object({ viewpoint_id: ViewpointIdSchema }).strict(),
   z.object({ own_text: words(L.ownTextMaxChars) }).strict(),
-  z.object({ pick_no: z.number().int().min(1).max(16) }).strict()
+  z.object({ pick_no: z.number().int().min(1).max(16) }).strict(),
+  // A dig's brief's candidate (1 to 3, in the brief's order), as its own path: the path's words and combine_ref are the brief's signed ones.
+  z.object({ candidate_no: z.number().int().min(1).max(3) }).strict()
 ]);
 export type StartPathMember = z.infer<typeof StartPathMemberSchema>;
 /** A chosen path: a merged group taken whole (up to `pathMembersMax` members), at most 4 of them own words and picks (Task 92a). */
@@ -343,6 +345,7 @@ export const StartPathsSchema = z.object({
   const members = choice.paths.flatMap((path) => path.members);
   if (members.some((member) => "pick_no" in member) && menu) issue(["paths"], "a pick belongs to a dig's paths");
   if (members.some((member) => "viewpoint_id" in member) && !menu) issue(["paths"], "a viewpoint belongs to a menu's paths");
+  if (members.some((member) => "candidate_no" in member) && menu) issue(["paths"], "a brief's candidate belongs to a dig's paths");
   if (choice.menu !== undefined && choice.question_swap !== undefined
     && !choice.menu.menu.cards.some((card) => card.card_id === choice.question_swap!.card_id)) {
     issue(["question_swap", "card_id"], "the swapped question is one of the menu's cards");
