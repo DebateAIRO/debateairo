@@ -40,8 +40,9 @@ import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, Post
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
-import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
 import { askTextGoesPublic } from "./question-check/public-text.js";
+import { questionCheckFirstPart } from "./question-check/verdict.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -4883,6 +4884,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, savedQuestionId === undefined ? {} : { savedQuestionId });
+    // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
+    if (answered.kind === "REFUSED" && typeof answered.body.alternative === "string") markAiGenerated(reply);
     return reply.status(answered.status).send(answered.body);
   });
   /**
@@ -5004,19 +5007,29 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Task 36 (read-d2, read-d3): with a hand-over, the one text Start's check reads (`startQuestionCheckText`): on the line as
     // checked at Next only what is new (null: nothing, no call), on a line changed on step 2 the whole line, and every own word. Next's
     // check is relied on for text that will be public only when Next judged that line as public text (its signed check says so) and the
-    // ask is a new question; a dig on a public debate is always judged whole, its line and every view the person wrote.
+    // ask is a new question.
     const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
-    const startCheckText = start === null ? null : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines,
-      ownWords: start.verified?.ownWords ?? [], startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
-    // A public dig sent without paths still names the person's own views among its picks: they are read with its line when the line
-    // does not already say them.
-    const digViews = !textGoesPublic || newQuestion || start !== null ? []
-      : (publicAdmission?.picks ?? []).map((pick) => pick.text.trim()).filter((text) => text !== "" && !ask.question_line.includes(text));
     const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
-    const checkedText = start !== null ? startCheckText : digViews.length === 0 ? wholeLine : `${wholeLine}\n\n${digViews.join("\n")}`;
+    // A dig on a public debate is always judged whole: what the person wrote for it first (their own views, one per line, as the text's
+    // first part; then their other words and the picks its line does not already say), then its line.
+    const publicDig = textGoesPublic && !newQuestion;
+    const picks = publicAdmission?.picks ?? [];
+    const ownViews = !publicDig ? [] : [...new Set(picks.filter((pick) => pick.kind === "OWN_VIEW").map((pick) => pick.text.trim()))]
+      .filter((text) => text !== "");
+    const otherWords = !publicDig ? [] : [...new Set([...(start?.verified?.ownWords ?? []), ...(start === null ? picks.map((pick) => pick.text) : [])]
+      .map((text) => text.trim()))].filter((text) => text !== "" && !ownViews.includes(text) && !ask.question_line.includes(text));
+    const checkedText = publicDig ? [ownViews.join("\n"), otherWords.join("\n"), wholeLine].filter((part) => part !== "").join("\n\n")
+      : start === null ? wholeLine
+      : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
+        startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null
       : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
-    const answer = outcome === null ? null : answerForOutcome(outcome, asker.edgeCountry);
+    // The wording the judge may offer is for the text's first part, so it is passed on only where the page can put it back: the question
+    // box, for a new question judged from its first words, and a public dig's one own view. Anywhere else the refusal goes without it.
+    const alternativeFits = checkedText !== null && (newQuestion
+      ? questionCheckFirstPart(checkedText) === questionCheckFirstPart(ask.question_line)
+      : ownViews.length === 1 && questionCheckFirstPart(checkedText) === ownViews[0]);
+    const answer = outcome === null ? null : answerForOutcome(alternativeFits ? outcome : withoutAlternative(outcome), asker.edgeCountry);
     if (answer !== null) return refusedWith(answer);
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.

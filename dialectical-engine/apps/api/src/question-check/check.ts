@@ -3,7 +3,7 @@ import { languageCheckChargeMicros } from "@debateai/budget";
 import type { QuestionCheckFailureCode, QuestionCheckOutcome } from "./contract.js";
 import type { QuestionCheckAsk } from "./ask-gate.js";
 import { subjectsForAsk, type QuestionSubjects } from "./subjects.js";
-import { parseQuestionCheckAnswer } from "./verdict.js";
+import { parseQuestionCheckAnswer, questionCheckFirstPart } from "./verdict.js";
 import { buildQuestionCheckPacket, QuestionCheckFailure, type QuestionCheckPort } from "./transport.js";
 
 export type QuestionCheckSpendEntry = Readonly<{
@@ -34,11 +34,12 @@ export function createQuestionCheck(deps: {
   let spendRetryAt = 0;
 
   // V, 2026-10-28: the subject and whether the question is healthy decide; a help-numbers subject always shows help numbers.
-  function outcomeOf(subjectId: string, healthy: boolean): QuestionCheckOutcome {
+  function outcomeOf(subjectId: string, healthy: boolean, alternative: string | undefined): QuestionCheckOutcome {
     const subject = deps.subjects.find(candidate => candidate.id === subjectId);
     if (subject?.whenNotHealthy === "HELP_NUMBERS") return { outcome: "CRISIS" };
     if (subject === undefined || healthy) return { outcome: "PASS" };
-    return { outcome: "REFUSE", kind: subject.id, screen: subject.whenNotHealthy, emergencyNumber: subject.emergencyNumber };
+    return { outcome: "REFUSE", kind: subject.id, screen: subject.whenNotHealthy, emergencyNumber: subject.emergencyNumber,
+      ...(alternative === undefined ? {} : { alternative }) };
   }
 
   function unavailable(code: QuestionCheckFailureCode): QuestionCheckOutcome {
@@ -51,6 +52,10 @@ export function createQuestionCheck(deps: {
       // The subjects judged only for text that will be public are given to the judge for such an ask alone; it may name only those given.
       const subjects = subjectsForAsk(deps.subjects, ask.textGoesPublic === true);
       const subjectIds = subjects.map(subject => subject.id);
+      // Only such an ask's answer may offer a wording without what was refused, and only beside one of those subjects.
+      const publicOnlyIds = subjects.filter(subject => subject.publicOnly).map(subject => subject.id);
+      const alternativeRule = publicOnlyIds.length === 0 ? undefined
+        : Object.freeze({ subjectIds: publicOnlyIds, firstPart: questionCheckFirstPart(questionLine) });
       const port = deps.port();
       const price = deps.price;
       if (port === null || price === null) return unavailable("QUESTION_CHECK_NOT_CONFIGURED");
@@ -87,8 +92,8 @@ export function createQuestionCheck(deps: {
         try {
           completion = await port.complete({ packet, signal: abort.signal });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
-          const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds);
-          outcome = answer.ok ? outcomeOf(answer.subject, answer.healthy) : deferredUnavailable(answer.code);
+          const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule);
+          outcome = answer.ok ? outcomeOf(answer.subject, answer.healthy, answer.alternative) : deferredUnavailable(answer.code);
         } catch (error) {
           const code = error instanceof QuestionCheckFailure ? error.code
             : abort.signal.aborted ? "QUESTION_CHECK_DEADLINE"

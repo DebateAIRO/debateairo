@@ -1832,15 +1832,6 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     sendJson(req, res, startRefusal.status, { error: startRefusal.error, message: startRefusal.error });
     return;
   }
-  // The question check, for an ask whose text will be public (start-step.ts startAskPersonalRefusal): `#personal` plays its refusal.
-  const personalRefusal = startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,
-    publicDig: publicParent !== undefined || (parent !== null && ownRunIsPublic(parent.parent_run_id)) });
-  if (personalRefusal !== null) {
-    log("REFUSED_QUESTION_NOT_STARTED", null);
-    sendJson(req, res, 422, personalRefusal);
-    return;
-  }
-  if (parsed.data.free_public_notice === true && parent === null && publicParent === undefined) freeNotices += 1;
   if (parent !== null && !runs.has(parent.parent_run_id)) {
     log("PARENT_NOT_FOUND", null);
     sendJson(req, res, 404, { error: "RUN_NOT_FOUND", message: "RUN_NOT_FOUND" });
@@ -1855,6 +1846,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
       ...(C.DigTooDeepSchema === undefined ? [] : [C.DigTooDeepSchema]));
     return;
   }
+  // The question check, once the dig is admitted as the API admits it (start-step.ts startAskPersonalRefusal): `#personal` plays its
+  // refusal for an ask whose text will be public, with the wording in brackets after it when there is one.
+  const personalRefusal = startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,
+    publicDig: publicParent !== undefined || (parent !== null && ownRunIsPublic(parent.parent_run_id)) });
+  if (personalRefusal !== null) {
+    log("REFUSED_QUESTION_NOT_STARTED", null);
+    sendJson(req, res, 422, personalRefusal);
+    return;
+  }
+  if (parsed.data.free_public_notice === true && parent === null && publicParent === undefined) freeNotices += 1;
   const ask = parsed.data;
   const question: string = ask.question_line.trim();
   // Task 75d (owner, 5 Nov): the level the run is kept at, as POST /v1/asks keeps it: a dig on a public page the page's, a dig its

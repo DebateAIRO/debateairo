@@ -4,7 +4,7 @@ import * as React from "react";
 import {
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, FREE_DIG_PICKS_MAX, FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_EXPIRED,
   START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, type AskParent, type PublicDigParent, type PurposeLines,
-  type QuestionLanguageChoice
+  type QuestionLanguageChoice, type QuestionNotStarted
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
 import { COOKIE_SESSION_MARKER, contractClient, createDebate } from "@/lib/api";
@@ -18,12 +18,12 @@ import {
 } from "@/lib/v3/requestFailure";
 import { isSensitiveDataConsentRefusal, useSensitiveDataConsent } from "@/components/SensitiveDataConsent";
 import { isCrisisSupportRefusal, useCrisisSupport } from "@/components/CrisisSupport";
-import { questionRefusalOf, useQuestionRefusal } from "@/components/QuestionRefusal";
+import { questionRefusalOf, useQuestionRefusal, type RefusalAlternative } from "@/components/QuestionRefusal";
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
-import { isPersonalDetailsRefusal, personalDetailsDigLine, personalDetailsLinesFor } from "./personalDetailsRefusal";
+import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
 
@@ -146,6 +146,12 @@ export function useV4Ask(input: Readonly<{
    * after two refused reads.
    */
   roomReads?: boolean;
+  /**
+   * What the page does with a wording the question check offered instead of a refused text that would be public (details that could
+   * identify a person): puts it where the person typed it (`dig` false: the question box; true: the dig's one own view) and moves
+   * focus there. Absent: the wording is not offered.
+   */
+  onAlternative?: (text: string, dig: boolean) => void;
 }>): Readonly<{
   /**
    * W3-4: a dig sends its `parent` (the debate it digs, its places, mode and picks); a new question sends none.
@@ -201,9 +207,16 @@ export function useV4Ask(input: Readonly<{
   const submitFlight = React.useRef(false);
   const consent = useSensitiveDataConsent({ catalog: homeCatalog, locale });
   const crisis = useCrisisSupport({ catalog: homeCatalog, locale, countryHint: crisisCountryHint });
-  // The question check's refusal of personal details in a question that will be public says so in its own lines (the V4 catalogue).
+  // The question check's refusal of details that could identify a person, in a text that will be public, says so in its own lines (the
+  // V4 catalogue), with the wording the check offered instead when the page can put it back.
   const linesFor = React.useMemo(() => personalDetailsLinesFor(catalog), [catalog]);
-  const questionRefusal = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, linesFor });
+  const onAlternativeRef = React.useRef(input.onAlternative);
+  onAlternativeRef.current = input.onAlternative;
+  const offersAlternative = input.onAlternative !== undefined;
+  const alternativeFor = React.useCallback((refusal: QuestionNotStarted, dig: boolean): RefusalAlternative | null =>
+    !offersAlternative || !isPersonalDetailsRefusal(refusal) ? null
+      : { ...personalDetailsAlternativeWords(catalog, dig), use: (text) => onAlternativeRef.current?.(text, dig) }, [catalog, offersAlternative]);
+  const questionRefusal = useQuestionRefusal({ catalog: homeCatalog, locale, countryHint: crisisCountryHint, linesFor, alternativeFor });
   // Question language (spec 2026-10-13): the page's language goes with the question (PF-L56: `locale` is a string).
   const pageLocale: LocaleCode = isLocale(locale) ? locale : "en";
   const languageChoice = useQuestionLanguageChoice({ catalog: newDebateCatalog, locale: pageLocale });
@@ -493,17 +506,15 @@ export function useV4Ask(input: Readonly<{
       }
       // R22's first debate (2026-11-02): the question check's own answers, as /new shows them (its subject's screen, or the retry screen), never
       // "could not be reached". A dig's text is AI-written around a question that already passed: a plain sentence instead (ASK-4, as above),
-      // unless it carries the person's own views, which are their words (the owner, 1 Nov): those get the screens, help numbers included.
+      // unless it carries the person's own views, which are their words (the owner, 1 Nov): those get the screens, help numbers included,
+      // and details that could identify a person in a public dig's own view get the same screen, with its own lines.
       const checkAnswer = questionRefusalOf(exc);
-      // A dig on a public debate whose words hold personal details of a private person: said where a dig's refusals are said, in the
-      // words of what a dig adds to a public page. Nothing started and nothing was used; the person's words stay where they wrote them.
-      if (dig && isPersonalDetailsRefusal(checkAnswer)) return refused(personalDetailsDigLine(now.catalog));
       if (checkAnswer !== null) {
         if (dig && crisisWordsOf(origin, question, parent, startOwnWords).length === 0) {
           return refused(t(now.catalog, checkAnswer === "UNAVAILABLE" ? "v4.ask.failed" : "v4.digError.cannotFollow"));
         }
         // A dig's screen opens only once its Undo window after the click is over, so it names the dig it is about.
-        now.questionRefusal.offer(exc, dig ? about : undefined);
+        now.questionRefusal.offer(exc, dig ? about : undefined, dig);
         // ASK-5: a rewrite accepted before the screen opened sticks for the next Start, as after a refusal.
         return acceptedRewrite === undefined ? STOPPED : { kind: "STOPPED", acceptedQuestion: acceptedRewrite };
       }

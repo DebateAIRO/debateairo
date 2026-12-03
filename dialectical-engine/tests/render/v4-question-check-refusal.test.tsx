@@ -17,7 +17,9 @@ const server = vi.hoisted(() => ({
   createDebate: vi.fn(async (..._args: unknown[]): Promise<{ id: string }> => ({ id: "unused" })),
   room: null as null | Record<string, unknown>,
   languageAnswer: "KEEP" as "KEEP" | "USE",
-  offers: 0
+  offers: 0,
+  // The lists stream at Next: by default it never answers (no case here reads it but the one at Next).
+  lists: (_input: unknown, _onEvent: (event: unknown) => void): Promise<void> => new Promise<void>(() => undefined)
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -45,7 +47,9 @@ vi.mock("@/lib/api", () => ({
     getAskRoom: async () => server.room,
     clarifyAsk: async () => ({ source: "NONE" }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
-    saveReadingLevel: async () => ({ reading_level: "plain" })
+    saveReadingLevel: async () => ({ reading_level: "plain" }),
+    startPathLists: (input: unknown, onEvent: (event: unknown) => void) => server.lists(input, onEvent),
+    startPathMerge: () => new Promise(() => undefined)
   }
 }));
 
@@ -70,6 +74,9 @@ let host: HTMLDivElement | null = null;
 beforeEach(() => {
   server.createDebate.mockReset(); router.push.mockReset();
   server.room = null; server.languageAnswer = "KEEP"; server.offers = 0;
+  server.lists = () => new Promise<void>(() => undefined);
+  // A page here never starts from the words another case left in this tab's history.
+  window.history.replaceState(null, "", "/");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -138,14 +145,19 @@ describe("the V4 ask page shows the question check's own answers", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  // Personal details of a private person in a question that will be public: the refusal screen says it in its own lines (what was
-  // found, then that the question and its debate are public and what to do); the question stays, and Start sends again after an edit.
-  it("personal details of a private person: its own lines, the question kept, and Start works again after an edit", async () => {
+  // Details that could identify a person in a question that will be public: the refusal screen says it in its own lines (what was
+  // found, that the debate would be public for good, that nothing was used, then what to do), with the automatic check, the Terms
+  // rule and the complaint address as every refusal; the question stays, and Start sends again after an edit.
+  it("details that could identify a person: its own lines, the question kept, and Start works again after an edit", async () => {
     const page = await startRefusedWith(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false }));
     const dialog = page.querySelector('[data-dialog="question-refusal"]')!;
-    expect(dialog.querySelector('[data-part="found"]')?.textContent).toBe(CATALOG["v4.ask.personalDetails.found"]);
-    expect(dialog.querySelector('[data-part="what-to-do"]')?.textContent).toBe(CATALOG["v4.ask.personalDetails.public"]);
-    expect(CATALOG["v4.ask.personalDetails.found"]).toBe("Your question seems to contain personal details of a private person.");
+    expect([...dialog.querySelectorAll('[data-part="found"]')].map((line) => line.textContent)).toEqual([CATALOG["v4.ask.personalDetails.found"],
+      CATALOG["v4.ask.personalDetails.public"], CATALOG["v4.ask.personalDetails.nothingUsed"]]);
+    expect(dialog.querySelector('[data-part="what-to-do"]')?.textContent).toBe(CATALOG["v4.ask.personalDetails.takeOut"]);
+    expect(CATALOG["v4.ask.personalDetails.takeOut"]).toBe("Take those details out of what you wrote, then start again.");
+    for (const part of ["automatic", "rule", "complain"]) expect(dialog.querySelector(`[data-part="${part}"]`), part).not.toBeNull();
+    // No wording was offered: none is shown.
+    expect(dialog.querySelector('[data-part="alternative"]')).toBeNull();
     expect(dialog.querySelector('[data-part="help-numbers"]')).toBeNull();
     expect(page.textContent).not.toContain(UNREACHABLE);
     await click(page.querySelector<HTMLButtonElement>('[data-part="back"]')!);
@@ -166,6 +178,28 @@ describe("the V4 ask page shows the question check's own answers", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  // The check offered a wording without the details: shown after the reasons, marked as AI-written; its button puts it in the box in
+  // place of the person's own words and closes the screen; nothing is sent until Start is pressed again.
+  it("an offered wording: shown marked as AI-written, and its button puts it in the box without sending anything", async () => {
+    const OFFERED = "Should the city fund the tram line my neighbour asked about?";
+    const page = await startRefusedWith(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, alternative: OFFERED }));
+    const dialog = page.querySelector('[data-dialog="question-refusal"]')!;
+    const offered = dialog.querySelector('[data-part="alternative"]')!;
+    expect(offered.textContent).toContain(CATALOG["v4.ask.personalDetails.alternativeIntro"]);
+    expect(CATALOG["v4.ask.personalDetails.alternativeIntro"]).toBe("You could ask it like this:");
+    const text = offered.querySelector('[data-part="alternative-text"]')!;
+    expect(text.textContent).toBe(OFFERED);
+    expect(text.getAttribute("data-ai-generated")).toBe("true");
+    expect(offered.querySelector(".aiBadge")?.getAttribute("aria-label")).toBe(CATALOG["v4.ask.personalDetails.alternativeMark"]);
+    server.createDebate.mockReset();
+    await click(dialog.querySelector<HTMLButtonElement>('[data-part="use-alternative"]')!);
+    expect(page.querySelector('[data-dialog="question-refusal"]')).toBeNull();
+    expect(page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!.value).toBe(OFFERED);
+    await sent();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("every other subject's screen keeps its lines as before (no own lines)", async () => {
     const page = await startRefusedWith(notStarted({ kind: "DRUGS", screen: "REFUSE", emergencyNumber: false }));
     expect(page.querySelector('[data-part="found"]')).toBeNull();
@@ -179,6 +213,59 @@ describe("the V4 ask page shows the question check's own answers", () => {
     await click(page.querySelector<HTMLButtonElement>('[data-part="back"]')!);
     expect(page.querySelector('[data-dialog="question-refusal"]')).toBeNull();
     expect(page.textContent).toContain("Should the city fund the tram line?");
+  });
+});
+
+describe("the check at Next (the lists stream) refuses a Free question for details that could identify a person", () => {
+  const FREE_ROOM = Object.freeze({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "FREE",
+    start_step: { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [10, 15, 20] } });
+  const QUESTION = "Should I report my neighbour Ion Exemplu of Strada Inventată 4 for the noise?";
+  const OFFERED = "Should I report my neighbour for the noise?";
+
+  async function refusedAtNext(alternative?: string): Promise<HTMLDivElement> {
+    server.room = FREE_ROOM;
+    server.lists = async (_input, onEvent) => {
+      onEvent({ event: "refused", data: { status: 422, body: { error: QUESTION_NOT_STARTED, message: QUESTION_NOT_STARTED, kind: "PERSONAL_DETAILS",
+        screen: "REFUSE", emergency_number: false, ...(alternative === undefined ? {} : { alternative }) } } });
+      onEvent({ event: "end", data: { reason: "REFUSED" } });
+    };
+    const page = await render(<V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={messages("billing")}
+      locale="en" crisisCountryHint={null} initialQuestion={QUESTION} initialLevel="plain" />);
+    await click(button(CATALOG["v4.ask.continue"]!));
+    await flush();
+    return page;
+  }
+
+  it("its own lines, with the automatic check, the Terms rule and the complaint address; Edit my question keeps the words", async () => {
+    const page = await refusedAtNext();
+    const dialog = page.querySelector('[data-dialog="question-refusal"]')!;
+    expect(dialog).not.toBeNull();
+    expect([...dialog.querySelectorAll('[data-part="found"]')].map((line) => line.textContent)).toEqual([CATALOG["v4.ask.personalDetails.found"],
+      CATALOG["v4.ask.personalDetails.public"], CATALOG["v4.ask.personalDetails.nothingUsed"]]);
+    expect(dialog.querySelector('[data-part="what-to-do"]')?.textContent).toBe(CATALOG["v4.ask.personalDetails.takeOut"]);
+    for (const part of ["automatic", "rule", "complain"]) expect(dialog.querySelector(`[data-part="${part}"]`), part).not.toBeNull();
+    expect(dialog.querySelector('[data-part="alternative"]')).toBeNull();
+    expect(dialog.querySelector('[data-part="back"]')?.textContent).toBe(CATALOG["v4.ask.editMyQuestion"]);
+    await click(dialog.querySelector<HTMLButtonElement>('[data-part="back"]')!);
+    await flush();
+    expect(page.querySelector('[data-dialog="question-refusal"]')).toBeNull();
+    expect(page.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(QUESTION);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("an offered wording: its button puts it in step 1's question in place of the words, and nothing is read again by itself", async () => {
+    const page = await refusedAtNext(OFFERED);
+    const dialog = page.querySelector('[data-dialog="question-refusal"]')!;
+    expect(dialog.querySelector('[data-part="alternative-text"]')?.textContent).toBe(OFFERED);
+    let posts = 0;
+    server.lists = () => { posts += 1; return new Promise<void>(() => undefined); };
+    await click(dialog.querySelector<HTMLButtonElement>('[data-part="use-alternative"]')!);
+    await flush();
+    expect(page.querySelector('[data-dialog="question-refusal"]')).toBeNull();
+    expect(page.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(OFFERED);
+    expect(posts).toBe(0);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
   });
 });
 
@@ -209,7 +296,7 @@ describe("a rewrite the person accepted survives the check's screen (ASK-5)", ()
   });
 });
 
-describe("a dig the question check refuses gets a plain sentence, no pop-up", () => {
+describe("a dig the question check refuses gets a plain sentence, no pop-up, unless it carries the person's own view", () => {
   const PARENT: AskParent = { parent_run_id: "11111111-1111-4111-8111-111111111111", places: [], mode: "quick" };
 
   async function dig(error: unknown): Promise<V4AskOutcome> {
@@ -234,12 +321,11 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up", ()
       .toEqual({ kind: "REFUSED", message: CATALOG["v4.digError.cannotFollow"] });
   });
 
-  // A dig on a public debate whose words hold personal details of a private person: said where a dig's refusals are said, in the
-  // words of what a dig adds to a public page, with or without the person's own views.
-  it("personal details of a private person: the dig's own line, no pop-up", async () => {
+  // A dig on a public debate whose words hold details that could identify a person, with no view of the person's own: its words are
+  // the AIs' and the page's, so it is said plainly as every other subject's.
+  it("details that could identify a person, in a dig with no view of the person's own: the plain sentence", async () => {
     expect(await dig(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false })))
-      .toEqual({ kind: "REFUSED", message: CATALOG["v4.dig.personalDetails"] });
-    expect(CATALOG["v4.dig.personalDetails"]).toContain("This debate is public, so what you add to it is public too.");
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.digError.cannotFollow"] });
   });
 
   it("the check cannot run now: nothing started, try again", async () => {
@@ -263,6 +349,52 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up", ()
     expect(host!.querySelector('[data-dialog="question-refusal"]')).not.toBeNull();
     // Nothing names a dig that the page did not name.
     expect(host!.querySelector('[data-part="about"]')).toBeNull();
+  });
+
+  // Details that could identify a person in a public dig's own view: the same full screen as every refusing subject (the automatic
+  // check, the Terms rule, the complaint address), in the words of what a dig adds, with the offered wording for that view.
+  it("details that could identify a person in a dig's own view: the full screen, its dig lines, and the wording goes to that view", async () => {
+    const OFFERED = "My landlord kept my deposit.";
+    server.createDebate.mockRejectedValue(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, alternative: OFFERED }));
+    const used: Array<readonly [string, boolean]> = [];
+    let submit: ReturnType<typeof useV4Ask>["submit"] | null = null;
+    function MapPage(): ReactNode {
+      const ask = useV4Ask({ catalog: CATALOG, homeCatalog: HOME, newDebateCatalog: NEW_DEBATE, locale: "en", crisisCountryHint: null,
+        mode: "quick", readingLevel: "plain", dig: { parentRunId: PARENT.parent_run_id, picks: 1 }, onAlternative: (text, forDig) => { used.push([text, forDig]); } });
+      submit = ask.submit;
+      return <>{ask.dialogs}</>;
+    }
+    await render(<MapPage />);
+    const own: AskParent = { ...PARENT, picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "made-up-place", text: "My landlord Ion Exemplu kept my deposit." }] };
+    let outcome: V4AskOutcome | null = null;
+    await act(async () => { outcome = await submit!("What would the tram line cost each year to run?", "quick", "dig", own); });
+    expect(outcome).toEqual({ kind: "STOPPED" });
+    const dialog = host!.querySelector('[data-dialog="question-refusal"]')!;
+    expect([...dialog.querySelectorAll('[data-part="found"]')].map((line) => line.textContent)).toEqual([CATALOG["v4.dig.personalDetails.found"],
+      CATALOG["v4.dig.personalDetails.public"], CATALOG["v4.ask.personalDetails.nothingUsed"]]);
+    expect(dialog.querySelector('[data-part="what-to-do"]')?.textContent).toBe(CATALOG["v4.dig.personalDetails.takeOut"]);
+    for (const part of ["automatic", "rule", "complain"]) expect(dialog.querySelector(`[data-part="${part}"]`), part).not.toBeNull();
+    expect(dialog.querySelector('[data-part="alternative"]')?.textContent).toContain(CATALOG["v4.dig.personalDetails.alternativeIntro"]);
+    await click(dialog.querySelector<HTMLButtonElement>('[data-part="use-alternative"]')!);
+    expect(used).toEqual([[OFFERED, true]]);
+    expect(host!.querySelector('[data-dialog="question-refusal"]')).toBeNull();
+  });
+
+  it("a page that cannot put an offered wording back shows none", async () => {
+    server.createDebate.mockRejectedValue(notStarted({ kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, alternative: "A wording." }));
+    let submit: ReturnType<typeof useV4Ask>["submit"] | null = null;
+    function MapPage(): ReactNode {
+      const ask = useV4Ask({ catalog: CATALOG, homeCatalog: HOME, newDebateCatalog: NEW_DEBATE, locale: "en", crisisCountryHint: null,
+        mode: "quick", readingLevel: "plain", dig: { parentRunId: PARENT.parent_run_id, picks: 1 } });
+      submit = ask.submit;
+      return <>{ask.dialogs}</>;
+    }
+    await render(<MapPage />);
+    const own: AskParent = { ...PARENT, picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "made-up-place", text: "My own view, in my words" }] };
+    await act(async () => { await submit!("What would the tram line cost each year to run?", "quick", "dig", own); });
+    expect(host!.querySelector('[data-dialog="question-refusal"]')).not.toBeNull();
+    expect(host!.querySelector('[data-part="alternative"]')).toBeNull();
+    expect(host!.querySelector('[data-part="use-alternative"]')).toBeNull();
   });
 
   // That screen opens only once the dig's Undo window is over, well after the click, so it names the dig it is about, first,

@@ -15,7 +15,7 @@ import {
   type PreviewProviderTestConfig, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
-import { answerForOutcome, type AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import { QuestionLanguageChoiceNeeded, type QuestionLanguageLock, type QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
@@ -247,6 +247,19 @@ describe("the step port at Next: the lists stream", () => {
     expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(personal, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
     expect(free.count("START:list:")).toBe(0);
+  });
+
+  it("a wording the check offered rides the refusal when the line is one part (the question box), and only then", async () => {
+    const offered: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false,
+      alternative: "A wording without the details?" };
+    const one = harness({ outcome: () => offered });
+    expect((await readToEnd(one, inputOf({ planKey: "free", textGoesPublic: true })))[0]).toEqual({ event: "refused",
+      data: { status: 422, body: answerForOutcome(offered, "RO")!.body } });
+    expect(answerForOutcome(offered, "RO")!.body.alternative).toBe("A wording without the details?");
+    const two = harness({ outcome: () => offered });
+    const [first] = await readToEnd(two, inputOf({ planKey: "free", textGoesPublic: true, question_line: `${Q}\n\nA second part.` }));
+    expect(first).toEqual({ event: "refused", data: { status: 422, body: answerForOutcome(withoutAlternative(offered), "RO")!.body } });
+    expect((first!.data as { body: Record<string, unknown> }).body.alternative).toBeUndefined();
   });
 
   it("the signed check says how the line was judged: as public text for a question that will be public, else as every other line", async () => {

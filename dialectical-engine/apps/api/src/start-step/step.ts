@@ -12,7 +12,8 @@ import {
 import type { PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePlanKeyOf, debateShapeStartStepOf, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
 import { decideRoomSettingsAndPlan, type AskBilling } from "../ask-billing.js";
-import { answerForOutcome, type AskQuestionCheck } from "../question-check/ask-gate.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../question-check/ask-gate.js";
+import { questionCheckFirstPart } from "../question-check/verdict.js";
 import type { QuestionCheckOutcome } from "../question-check/contract.js";
 import {
   QuestionLanguageChoiceNeeded, ownerScopeOf, type QuestionLanguageAsk, type QuestionLanguageLock, type QuestionLanguagePort
@@ -451,7 +452,9 @@ export function createStartStep(deps: Readonly<{
         return none("CHECK_UNAVAILABLE");
       }
       if (outcome.outcome === "PASS") return null;
-      return [{ event: "refused", data: { status: 422, body: answerForOutcome(outcome, input.country)!.body } }, { event: "end", data: { reason: "REFUSED" } }];
+      // The judge's offered wording is for the text's first part: the question box holds the whole line only when it is one part.
+      const shown = questionCheckFirstPart(line) === line.trim() ? outcome : withoutAlternative(outcome);
+      return [{ event: "refused", data: { status: 422, body: answerForOutcome(shown, input.country)!.body } }, { event: "end", data: { reason: "REFUSED" } }];
     };
     void checkedOnce(words);
     const decided = input.question_language_choice === undefined ? entry.decided ?? (entry.decided = decide(run.language, input))

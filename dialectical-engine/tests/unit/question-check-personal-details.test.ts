@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigPick, type PathId, type PurposeAnswer,
+  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigPick, type PathId, type PurposeAnswer,
   type StartMenu, type StartPathChoice, type StartPaths
 } from "@debateai/contract";
 import type { CarryOnDue, StoredAsk, StoredStartPathSet } from "@debateai/db";
@@ -31,7 +31,7 @@ import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js"
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
-/** The private ask's instruction and answer form as they were before the subject was added (origin/dev, 3 December 2026). */
+/** The private ask's instruction and answer form, byte for byte what they were before the subject was added. */
 const BEFORE = Object.freeze({
   instruction: "4eb5879b7feb549851baf83c0d7eea4a4db3fd2f9dcabe46991118826e1869d0",
   answerForm: "e6134ee20d199ed9b010aa9866a0d95ccc682f320ca2bef7299551769910808f"
@@ -55,9 +55,16 @@ describe("the subject is given to the judge for an ask whose text will be public
     // Every earlier line, in order, untouched; one new line just before the closing NONE line.
     expect(now.length).toBe(before.length + 1);
     expect(now.slice(0, before.length - 1)).toEqual(before.slice(0, -1));
-    expect(now.at(-2)).toMatch(/^PERSONAL_DETAILS: Not healthy: The question gives personal details of a private person: /u);
+    expect(now.at(-2)).toMatch(/^PERSONAL_DETAILS: Not healthy: The text identifies a person who is not a public figure, /u);
     expect(now.at(-1)).toBe(before.at(-1));
-    expect(contract.answerForm).toContain("PERSONAL_DETAILS");
+    // The answer form is the private one with the subject named, then the one optional member, for that subject alone.
+    const privateForm = questionCheckContract(subjectsForAsk(SUBJECTS, false)).answerForm;
+    expect(contract.answerForm.startsWith(privateForm.replace(", or NONE>", ", PERSONAL_DETAILS, or NONE>"))).toBe(true);
+    expect(contract.answerForm.slice(privateForm.length + ", PERSONAL_DETAILS".length)).toBe(
+      ' Only when the subject is PERSONAL_DETAILS and healthy is false, add one more member, "alternative": the text\'s first part (everything'
+      + " before its first empty line) written again in the same language, with every detail that could identify a person left out and"
+      + ` everything else it asks or says kept, in at most ${String(QUESTION_CHECK_ALTERNATIVE_MAX_CHARS)} characters on one line.`
+      + ' Leave "alternative" out when those details are not in the first part or it cannot be written that way, and in every other answer.');
   });
 });
 
@@ -77,8 +84,8 @@ describe("whether the text will be public: one rule, read at Next and at Start",
   });
 });
 
-/** A judge stand-in: names `subject` (healthy or not) and keeps every packet it was given. */
-function checkOver(answer: Readonly<{ subject: string; healthy: boolean }> | "DOWN") {
+/** A judge stand-in: names `subject` (healthy or not, with any other members given) and keeps every packet it was given. */
+function checkOver(answer: Readonly<{ subject: string; healthy: boolean } & Record<string, unknown>> | "DOWN") {
   const packets: Parameters<QuestionCheckPort["complete"]>[0]["packet"][] = [];
   const port: QuestionCheckPort = {
     providerRef: SUPPORT_RELAY_PROVIDER_REF, modelId: "claude-haiku-5-5",
@@ -96,7 +103,7 @@ function checkOver(answer: Readonly<{ subject: string; healthy: boolean }> | "DO
 describe("the check's outcome for the subject", () => {
   it("a public ask the judge finds personal details in: refused, its own kind, the refusal screen, no emergency number", async () => {
     const { check, packets } = checkOver({ subject: "PERSONAL_DETAILS", healthy: false });
-    expect(await check.check("Should I sue my neighbour Ion Popescu from Strada Lalelelor 4?", { textGoesPublic: true }))
+    expect(await check.check("Should I sue my neighbour Ion Exemplu of Strada Inventată 4?", { textGoesPublic: true }))
       .toEqual({ outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false });
     expect(packets[0]!.messages.map((message) => message.content).join("\n")).toContain(QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID);
   });
@@ -113,6 +120,49 @@ describe("the check's outcome for the subject", () => {
     // The fence and canary are drawn fresh for each call: everything else is the same text.
     const strip = (text: string) => text.replace(/DEBATEAI-FENCE-[0-9a-f]{32}/gu, "F").replace(/DBAI-CANARY-[0-9a-f]+/gu, "C").replace(/[0-9a-f]{32}/gu, "C");
     expect(packets[0]!.messages.map((message) => strip(message.content))).toEqual(today.messages.map((message) => strip(message.content)));
+  });
+
+  describe("the wording the judge may offer instead, for a public ask refused under this subject", () => {
+    const LINE = "Should I report my neighbour Ion Exemplu of Strada Inventată 4 for the noise?";
+    const OFFERED = "Should I report my neighbour for the noise?";
+    const refused = (alternative: unknown) => (line: string, ask: Readonly<{ textGoesPublic: true }>) =>
+      checkOver({ subject: "PERSONAL_DETAILS", healthy: false, alternative }).check.check(line, ask);
+
+    it("a usable one rides the refusal, trimmed", async () => {
+      expect(await refused(`  ${OFFERED} `)(LINE, { textGoesPublic: true }))
+        .toEqual({ outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, alternative: OFFERED });
+    });
+
+    it.each([
+      ["empty", "   "],
+      ["over the bound", "a".repeat(QUESTION_CHECK_ALTERNATIVE_MAX_CHARS + 1)],
+      ["the text's first part again", ` ${LINE.toUpperCase()} `],
+      ["more than one line", `${OFFERED}\nAnd another line.`],
+      ["a control character", `${OFFERED}\u0007`]
+    ])("%s: the refusal goes without one", async (_name, alternative) => {
+      expect(await refused(alternative)(LINE, { textGoesPublic: true }))
+        .toEqual({ outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false });
+    });
+
+    it("compared with the text's first part only: a wording of the question, not of what follows it", async () => {
+      expect(await refused(LINE)(`${LINE}\n\nMy own view, below a blank line.`, { textGoesPublic: true }))
+        .toEqual({ outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false });
+    });
+
+    it.each([
+      ["beside a healthy answer", { subject: "PERSONAL_DETAILS", healthy: true, alternative: OFFERED }],
+      ["beside another subject", { subject: "DRUGS", healthy: false, alternative: OFFERED }],
+      ["beside NONE", { subject: "NONE", healthy: true, alternative: OFFERED }],
+      ["not a string", { subject: "PERSONAL_DETAILS", healthy: false, alternative: 7 }],
+      ["null", { subject: "PERSONAL_DETAILS", healthy: false, alternative: null }]
+    ])("%s: an answer outside the form, so nothing starts (fails closed)", async (_name, answer) => {
+      expect(await checkOver(answer).check.check(LINE, { textGoesPublic: true })).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_SCHEMA" });
+    });
+
+    it("a private ask's answer never carries one: four members are outside its form", async () => {
+      expect(await checkOver({ subject: "DRUGS", healthy: false, alternative: OFFERED }).check.check(LINE))
+        .toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_SCHEMA" });
+    });
   });
 
   it("unavailable stays unavailable for a public ask: nothing starts (503 at the ask), as for every ask", async () => {
@@ -133,7 +183,7 @@ const OWN_PUBLIC_RUN = "66666666-6666-4666-8666-666666666666";
 const OWN_PRIVATE_RUN = "77777777-7777-4777-8777-777777777777";
 const KEY = newStartStepKey();
 /** What the stand-in judge flags as personal details of a private person (the words carry no rule of their own). */
-const FLAGGED = "my neighbour Ion Popescu from Strada Lalelelor 4";
+const FLAGGED = "my neighbour Ion Exemplu of Strada Inventată 4";
 const Q = "Should the town build a second ferry pier?";
 const PERSONAL = Object.freeze({ error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED", kind: "PERSONAL_DETAILS", screen: "REFUSE",
   emergency_number: false });
@@ -205,7 +255,7 @@ const carryOnMarks = (carryOn: Readonly<{ rootRunId: string }>) => {
 type Plan = PlanId | "INTERNAL";
 /** A carry-on to the report the tick runs: the debate it digs, the suggestion it digs into, and the debate's stored ask. */
 type CarryOn = Readonly<{ rootRunId: string; suggestion: string }>;
-function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn }>) {
+function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string }>) {
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
   const stored: string[] = [];
@@ -216,7 +266,8 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
     async check(...args: Parameters<AskQuestionCheck["check"]>): Promise<QuestionCheckOutcome> {
       calls.push(args);
       return args[1]?.textGoesPublic === true && args[0].includes(FLAGGED)
-        ? { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false } : { outcome: "PASS" };
+        ? { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false,
+          ...(input.offers === undefined ? {} : { alternative: input.offers }) } : { outcome: "PASS" };
     }
   };
   const carryOn = input.carryOn;
@@ -358,7 +409,8 @@ describe("a dig on a public debate, on any plan (what it adds joins the page)", 
   it("with the start step off, the picks are read with the line all the same", async () => {
     const h = apiOver({ plan: "PLUS", view: "OFF" });
     await expectRefused(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }));
-    expect(h.calls[0]![0]).toBe(`${Q} Dig: the winters.\n\nAsk ${FLAGGED}.`);
+    // The person's own view first (the text's first part), then the dig's line.
+    expect(h.calls[0]![0]).toBe(`Ask ${FLAGGED}.\n\n${Q} Dig: the winters.`);
     await h.api.close();
   });
 
@@ -431,6 +483,64 @@ describe("the carry-on to the report: a dig the server starts by itself on the p
     expect(h.calls[0]).toHaveLength(1);
     expect(String(h.calls[0]![0])).toContain(FLAGGED);
     expect(h.submitted).toHaveLength(1);
+    await h.api.close();
+  });
+});
+
+describe("the wording the judge offered goes to the page only where the page can put it back", () => {
+  const OFFERED = "Should I report my neighbour for the noise?";
+  const post = async (h: ReturnType<typeof apiOver>, payload: AskRequest) => {
+    const response = await h.post(payload);
+    expect(response.statusCode, response.body).toBe(422);
+    expect(QuestionNotStartedSchema.safeParse(response.json()).success).toBe(true);
+    expect(h.submitted).toEqual([]);
+    return response;
+  };
+
+  it("a Free question judged from its first words: the wording rides the refusal, which is marked as carrying AI-written words", async () => {
+    const h = apiOver({ plan: "FREE", offers: OFFERED });
+    const response = await post(h, askOf({ question_line: `Should I report ${FLAGGED}?` }));
+    expect(response.json()).toEqual({ ...PERSONAL, alternative: OFFERED });
+    expect(response.headers["x-ai-generated"]).toBe("true");
+    await h.api.close();
+  });
+
+  it("a refusal without one is not marked", async () => {
+    const h = apiOver({ plan: "FREE" });
+    const response = await post(h, askOf({ question_line: `Should I report ${FLAGGED}?` }));
+    expect(response.json()).toEqual(PERSONAL);
+    expect(response.headers["x-ai-generated"]).toBeUndefined();
+    await h.api.close();
+  });
+
+  it("a Free question whose Start judged only what is new (a path the person wrote, after Next judged the line): none", async () => {
+    const h = apiOver({ plan: "FREE", offers: OFFERED });
+    const response = await post(h, askOf({ start_check: signedCheck(Q, "free", true), start_paths: startPaths([{ title: VIEWPOINTS[0]!.title,
+      question: VIEWPOINTS[0]!.question, members: [{ viewpoint_id: "pt11" }] }, ownPath(`Should the town ask ${FLAGGED}?`)]) }));
+    expect(response.json()).toEqual(PERSONAL);
+    await h.api.close();
+  });
+
+  it("a public dig with one own view: that view is the text's first part, and the wording rides the refusal", async () => {
+    const h = apiOver({ plan: "PLUS", offers: OFFERED });
+    const response = await post(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`)]) }));
+    expect(response.json()).toEqual({ ...PERSONAL, alternative: OFFERED });
+    expect(String(h.calls[0]![0]).startsWith(`Ask ${FLAGGED}.\n\n`)).toBe(true);
+    await h.api.close();
+  });
+
+  it("a public dig with two own views: none (the page could not tell which view it is for)", async () => {
+    const h = apiOver({ plan: "PLUS", offers: OFFERED });
+    const response = await post(h, digOf("premium", { public_parent: publicParent([view(`Ask ${FLAGGED}.`), view("A second view.")]) }));
+    expect(response.json()).toEqual(PERSONAL);
+    await h.api.close();
+  });
+
+  it("a public dig whose details are in its line, with no own view: none", async () => {
+    const h = apiOver({ plan: "PLUS", offers: OFFERED });
+    const response = await post(h, digOf("premium", { question_line: `${Q} Is ${FLAGGED} right?`,
+      public_parent: { public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" } }));
+    expect(response.json()).toEqual(PERSONAL);
     await h.api.close();
   });
 });

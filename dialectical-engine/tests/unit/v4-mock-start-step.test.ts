@@ -315,10 +315,28 @@ describe("V4 mock API: the room and POST /v1/asks (Task 80)", () => {
     expect(mock.startAskPersonalRefusal({ ask: { ...ask, question_line: QUESTION }, newQuestion: true, plan: "FREE", publicDig: false })).toBeNull();
   });
 
+  it("words in brackets after the marker play the wording offered instead: from a new question, and from a dig's one own view only", () => {
+    const refused = { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false };
+    const ask = AskRequestSchema.parse({ ...BASE_ASK, plan_tier: "free", free_public_notice: true,
+      question_line: `${QUESTION} #personal(Should the city fund the tram line?)` });
+    expect(mock.startAskPersonalRefusal({ ask, newQuestion: true, plan: "FREE", publicDig: false }))
+      .toEqual({ ...refused, alternative: "Should the city fund the tram line?" });
+    const view = (text: string) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:p-fares", text });
+    const digWith = (views: readonly ReturnType<typeof view>[]) => AskRequestSchema.parse({ ...BASE_ASK, plan_tier: "premium", question_line: QUESTION,
+      public_parent: { public_ref: "33333333-3333-4333-8333-333333333333", places: ["path:p-fares"], mode: "quick", picks: [...views] } });
+    expect(mock.startAskPersonalRefusal({ ask: digWith([view("Ask him #personal(Ask the landlord.)")]), newQuestion: false, plan: "PLUS", publicDig: true }))
+      .toEqual({ ...refused, alternative: "Ask the landlord." });
+    expect(mock.startAskPersonalRefusal({ ask: digWith([view("Ask him #personal(Ask the landlord.)"), view("A second view.")]), newQuestion: false,
+      plan: "PLUS", publicDig: true })).toEqual(refused);
+  });
+
   it("the lists at Next play the check's refusal for a Free person's #personal line, and read a paid person's as before", async () => {
     const free = await post(LISTS, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 5_000, "FREE");
     expect(listEventsOf(free)).toEqual([{ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
       kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false } } }, { event: "end", data: { reason: "REFUSED" } }]);
+    const offered = await post(LISTS, { question_line: `${QUESTION} #personal(A wording without the details?)`, reading_level: "plain" }, 5_000, "FREE");
+    expect(listEventsOf(offered)[0]).toEqual({ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
+      kind: "PERSONAL_DETAILS", screen: "REFUSE", emergency_number: false, alternative: "A wording without the details?" } } });
     const paid = await post(LISTS, { question_line: `${QUESTION} #personal`, reading_level: "plain" }, 13_000, "PLUS");
     expect(listEventsOf(paid)[0]!.event).toBe("check");
   });
@@ -500,9 +518,12 @@ describe("V4 mock API: server.ts serves the step (Task 80)", () => {
     expect(ask.indexOf("startAskRefusal(")).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
   });
 
-  it("POST /v1/asks plays the question check's refusal of personal details before anything starts", () => {
+  it("POST /v1/asks plays the question check's refusal of personal details before anything starts, after a dig's own refusals", () => {
     const ask = between("async function postAsk(", "function sendProgress(");
     expect(ask).toContain("startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,");
     expect(ask.indexOf("startAskPersonalRefusal(")).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
+    // The API admits the dig first: a parent it cannot find (404 RUN_NOT_FOUND) and one too deep (409 DIG_TOO_DEEP) answer before it.
+    expect(ask.indexOf("RUN_NOT_FOUND")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
+    expect(ask.indexOf("DIG_TOO_DEEP")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
   });
 });

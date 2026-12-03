@@ -503,8 +503,9 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
       ["b1", digPickAuthorOf(PICKS[0]!, null), PICKS[0]!.text], ["b2", digPickAuthorOf(PICKS[1]!, null), PICKS[1]!.text]]);
     expect(handOver.verified!.paths.map((path) => path.author)).toEqual(["PERSON_OWN_VIEW", "PERSON_EDITED"]);
     expect(h.suggestionReads).toEqual([]);
-    // The picks are the person's words, as on an own dig: checked with the line, once.
-    expect(h.checked).toEqual([`${LINE}\n\n${PICKS[0]!.text}\n${PICKS[1]!.text}`]);
+    // The picks are the person's words, as on an own dig: checked with the line, once. Their own view comes first (the text's first
+    // part, which a wording offered instead is for), then their other words, then the line.
+    expect(h.checked).toEqual([`${PICKS[0]!.text}\n\n${PICKS[1]!.text}\n\n${LINE}`]);
     await h.api.close();
   });
 
@@ -513,7 +514,7 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     expect((await h.post(publicAsk(PICKS))).statusCode).toBe(202);
     expect(h.submitted[0]).toHaveLength(3);
     // Its words join a public page, so its picks are read with its line here too, as where the step runs.
-    expect(h.checked).toEqual([`${LINE}\n\n${PICKS[0]!.text}\n${PICKS[1]!.text}`]);
+    expect(h.checked).toEqual([`${PICKS[0]!.text}\n\n${PICKS[1]!.text}\n\n${LINE}`]);
     await h.api.close();
   });
 
