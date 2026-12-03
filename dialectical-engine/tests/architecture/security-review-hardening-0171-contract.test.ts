@@ -624,7 +624,9 @@ const SNAPSHOT_WRITERS = ["core.transition_run_publication", "core.publish_free_
  */
 const NO_FUNCTION_PINS = ["0113_billing_price_currencies.sql", "0114_role_rotation.sql", "0122_engine_map_check.sql", "0129_support_answer_scope.sql", "0154_region_iceland_liechtenstein.sql", "0164_main_answer_path_added.sql",
   // The four index steps after the security fixes of audit run 3: each digests its one index row alone.
-  "0179_password_reset_notice_due.sql", "0180_backup_email_notice_due.sql", "0181_mfa_recovery_notice_due.sql", "0182_mfa_recovery_control_user_started.sql"] as const;
+  "0179_password_reset_notice_due.sql", "0180_backup_email_notice_due.sql", "0181_mfa_recovery_notice_due.sql", "0182_mfa_recovery_control_user_started.sql",
+  // The publication check's record widened for personal details: it digests the six CHECKs it replaces, no function.
+  "0205_publication_check_personal_data.sql"] as const;
 /**
  * The steps applied before the chain, each by its own module. The chain records no amendment of either (it refuses one, AMENDMENT_ORDER), so this step
  * may change none of the functions their digests pin; 0110's module says a change to one of its shared functions re-plans 110.
