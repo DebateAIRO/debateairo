@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { OpenNowItem, PublicDebate } from "@debateai/contract";
+import { openPointPathOf, type OpenNowItem, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
@@ -224,13 +224,17 @@ function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: Pu
 }
 
 /**
- * Where one item of "What would change it now" is on the public map: a card opens itself; a narrower point opens its card under one of the
- * page's own paths, or the panel of the dig's own path it was left under (the read names only a reference, which a dig's own paths can
- * share with the debate's, so the contribution that left it says which); a point the read does not place has no link and no path name.
+ * Where one item of "What would change it now" is on the public map: a card opens itself; a narrower point opens its card under the page's
+ * own path the server's place names ("open:<path ref>", the place a dig of it sends). A read that names no place, or a point the map holds
+ * elsewhere, is placed by the contribution that left it (a dig's own paths can share a reference with the debate's): under one of the page's
+ * own paths, or the panel of the dig's own path; a point neither places has no link and no path name.
  */
 function publicOpenNowPlace(map: V4Map, subById: ReadonlyMap<string, PublicSub>, debate: PublicDebate, item: OpenNowItem):
   Readonly<{ selection: V4Selection | null; pathName: string | null }> {
   if (item.kind === "CARD") return { selection: openNowSelection(map, [], item), pathName: null };
+  const named = item.place === undefined ? null : openPointPathOf(item.place);
+  const byPlace = named === null ? null : stillOpenSelection(map, named, item.text);
+  if (named !== null && byPlace?.startsWith("open:") === true) return { selection: byPlace, pathName: answerPathName(map, named) };
   const place = publicStillOpenPlace(debate, item);
   if (place === null) return { selection: null, pathName: null };
   if (place.kind === "path") return { selection: stillOpenSelection(map, place.ref, item.text), pathName: answerPathName(map, place.ref) };

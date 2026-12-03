@@ -8,7 +8,9 @@ import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS } 
 import { buildApi, type AskApplication } from "@debateai/api";
 import { AnswerSchema, DigBriefResponseSchema, type Answer, type StoryBody } from "@debateai/contract";
 import type { AskClarifyChargeEntry } from "@debateai/budget";
-import { DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PROMPT_CONTRACT, framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
+import {
+  DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, framedDigBrief, type DigBriefMaterial
+} from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.js";
@@ -30,7 +32,8 @@ const BRIEF = Object.freeze({
   already_found: ["A power struggle in the capital would not by itself mean the state collapses."],
   questions: [{ text: "What do you mean by defeat?", answers: ["Leaving the occupied land", "A change of leaders", "Both"] }],
   needs_facts: true,
-  note_for_debaters: "Already found: a power struggle in the capital would not by itself mean the state collapses. Weigh an orderly retreat, a regime crisis and a breakdown of central authority against each other. It is settled when each has a likelihood with a reason."
+  note_for_debaters: "Already found: a power struggle in the capital would not by itself mean the state collapses. Weigh an orderly retreat, a regime crisis and a breakdown of central authority against each other. It is settled when each has a likelihood with a reason.",
+  note_per_candidate: "Argue how likely your path's kind of defeat is, and what would follow from it. Already found: a power struggle in the capital would not by itself mean the state collapses. It is settled when each has a likelihood with a reason."
 });
 const reply = (body: unknown): string => JSON.stringify(body);
 const MATERIAL: DigBriefMaterial = Object.freeze({
@@ -63,13 +66,25 @@ function gateway(...replies: readonly (string | Error)[]) {
 }
 
 describe("the sealed contract", () => {
-  it("is sealed with the engine's, right before what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3)", () => {
+  it("version 1 is sealed right before what a dig gives back (the dig's own rewrite v4, the update's writers and check, the story v3); version 2, asked, last", () => {
     const sealed = engineSealedContracts();
-    const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS];
-    expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_PROMPT_CONTRACT);
+    const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS, DIG_BRIEF_PROMPT_CONTRACT];
+    expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);
     expect(DIG_BRIEF_PROMPT_CONTRACT.contractId).toBe(DIG_BRIEF_CONTRACT_ID);
+    expect([DIG_BRIEF_V1_PROMPT_CONTRACT.contractId, DIG_BRIEF_CONTRACT_ID]).toEqual(["dig.brief.v1", "dig.brief.v2"]);
+  });
+  it("version 2 is version 1's words with one more line of the reply: the note for a dig of one path for each candidate", () => {
+    const v1 = DIG_BRIEF_V1_PROMPT_CONTRACT;
+    const v2 = DIG_BRIEF_PROMPT_CONTRACT;
+    expect(v2.instruction.replace(DIG_BRIEF_PER_CANDIDATE_SENTENCE, "")).toBe(v1.instruction);
+    expect(DIG_BRIEF_PER_CANDIDATE_SENTENCE).toContain("to argue how likely their path's candidate answer is and what would follow from it");
+    // Written in the debate's language, as every other line of the brief: the instruction says so once, for all of them.
+    expect(v2.instruction).toContain("Write, in the debate's language:");
+    expect(v2.instruction.indexOf("Write, in the debate's language:")).toBeLessThan(v2.instruction.indexOf("note_per_candidate"));
+    expect(v2.answerForm).toContain('"note_per_candidate"');
+    expect(v2.answerForm.replace(/, "note_per_candidate": "<[^>]*>"/u, "")).toBe(v1.answerForm);
   });
   it("asks for a real question, never a yes-or-no about whether the point would change the answer, and names every field it reads back", () => {
     expect(DIG_BRIEF_PROMPT_CONTRACT.instruction).toContain("Never ask whether the point would change the answer");
@@ -85,7 +100,7 @@ describe("the sealed contract", () => {
       beside: { under: "MAIN_QUESTION", main_answer: null, paths: [{ finding: "My own path.", changed: [], own_view: true }], other_points: [] } });
     const system = packet.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
     const user = packet.messages.filter((message) => message.role === "user").map((message) => message.content).join("\n");
-    expect(readPromptFrame(packet).contractId).toBe("dig.brief.v1");
+    expect(readPromptFrame(packet).contractId).toBe("dig.brief.v2");
     expect(system).not.toContain(attack);
     expect(user).toContain(attack);
     expect(user.indexOf(MATERIAL.question)).toBeLessThan(user.indexOf(attack));
@@ -106,6 +121,9 @@ describe("the reply", () => {
     expect(readDigBriefReply(reply({ ...BRIEF, candidates: ["Same", "same"] }))).toBeNull();
     expect(readDigBriefReply(reply({ ...BRIEF, done_when: null }))).toBeNull();
     expect(readDigBriefReply(reply({ ...BRIEF, note_for_debaters: undefined }))).toBeNull();
+    // A brief without the note for a dig of one path per candidate is still a brief: it offers one path only.
+    const { note_per_candidate: _note, ...withoutNote } = BRIEF;
+    expect(readDigBriefReply(reply({ ...BRIEF, note_per_candidate: "<two or three sentences>" }))).toEqual(withoutNote);
     expect(readDigBriefReply("not json")).toBeNull();
   });
   it("keeps what it can of the rest: a bad question dropped, the lists cut, an unclear facts flag read as false", () => {
@@ -278,7 +296,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const headers = testSessionHeaders(IDENTITY, true);
   const PARENT = "33333333-3333-4333-8333-333333333333";
   function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
-    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string }> = {}) {
+    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate"> }> = {}) {
     const seen: DigBriefMaterial[] = [];
     const { answer } = answerWithPath();
     const application = {
@@ -289,7 +307,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
     const debate = publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: BRIEF }; } },
+      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
       publicTree: {
         readPublicDebate: async () => debate,
         tree: {
@@ -337,6 +355,11 @@ describe("POST /v1/asks/dig-brief", () => {
     const { api } = apiOver();
     expect((await post(api, { parent_run_id: PARENT, place: "w" })).json()).not.toHaveProperty("candidate_paths");
     await api.close();
+    // Nor without the note that tells such a dig's debaters what each path argues.
+    const { note_per_candidate: _note, ...withoutNote } = BRIEF;
+    const bare = apiOver({ startStepKey: key, brief: withoutNote });
+    expect((await post(bare.api, { parent_run_id: PARENT, place: "w" })).json()).not.toHaveProperty("candidate_paths");
+    await bare.api.close();
   });
   it("a card on a public page: read from the page", async () => {
     const { api, seen } = apiOver();

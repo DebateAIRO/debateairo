@@ -164,12 +164,27 @@ describe("a path a dig added, signed in", () => {
 });
 
 describe("the narrower point a dig left open", () => {
-  it("is dug through its path: its box asks the path's brief and digs the path by its place, its words above the box", async () => {
+  it("is dug at its own place: its box asks the point's brief and digs the point by the server's place, which lands on its path", async () => {
     vi.useFakeTimers();
     const fourDay = PublicDebateSchema.parse(seedPublicDebates().find((page) => page.public_ref === PUBLIC_REF_FOUR_DAY));
     await mount(fourDay);
     await click(mapCard("open:s:b1"));
     expect(panel().querySelector("h2")!.textContent).toBe("Whether the shared fifth day still works in teams of fewer than five people.");
+    // No sentence that the whole path is dug: the dig is this point's.
+    expect(panel().querySelector("[data-still-open-digs-path]")).toBeNull();
+    await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    expect(briefPlaces()).toEqual(["open:b1"]);
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await undoRunsOut();
+    expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, places: ["open:b1"], mode: "quick" });
+  });
+
+  it("a read that names no place for it: dug through its path, as the sentence above the box says", async () => {
+    vi.useFakeTimers();
+    const seeded = PublicDebateSchema.parse(seedPublicDebates().find((page) => page.public_ref === PUBLIC_REF_FOUR_DAY));
+    const fourDay = { ...seeded, open_now: seeded.open_now!.map((item) => (item.kind === "STILL_OPEN" ? (({ place: _place, ...rest }) => rest)(item) : item)) };
+    await mount(fourDay);
+    await click(mapCard("open:s:b1"));
     expect(panel().querySelector("[data-still-open-digs-path]")).not.toBeNull();
     await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     expect(briefPlaces()).toEqual(["path:b1"]);

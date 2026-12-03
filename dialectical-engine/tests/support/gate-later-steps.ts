@@ -72,8 +72,10 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "ask.clarify.v3": "ASK_CLARIFY",
   // Version 4 (a draft): version 3's form, with the form of address in its words, so the same default answers it.
   "ask.clarify.v4": "ASK_CLARIFY",
-  // The dig brief: the small call before a dig starts (apps/api/src/dig-brief.ts reads its reply).
-  "dig.brief.v1": "DIG_BRIEF"
+  // The dig brief: the small call before a dig starts (apps/api/src/dig-brief.ts reads its reply). Version 2's reply is version 1's with
+  // one optional line more, so the same default answers it.
+  "dig.brief.v1": "DIG_BRIEF",
+  "dig.brief.v2": "DIG_BRIEF"
 });
 
 const LATER_PROSE = Object.freeze({

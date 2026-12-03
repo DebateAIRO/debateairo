@@ -283,7 +283,7 @@ describe("V-BLIND-CONTEXT — the judgement prompt surface withholds authorship"
     const packet = framedDigBrief({ question: QUESTION_LINE, language: "English",
       point: { kind: "WOULD_CHANGE", text: STATEMENT, under: null },
       beside: { under: "MAIN_QUESTION", main_answer: "The answer in short.", paths: [{ finding: TARGET_STATEMENT, changed: [], own_view: true }], other_points: [] } });
-    expect(readPromptFrame(packet).contractId).toBe("dig.brief.v1");
+    expect(readPromptFrame(packet).contractId).toBe("dig.brief.v2");
     expect(packet.messages.filter((message) => message.role === "system")).toHaveLength(1);
     const contents = packet.messages.map((message) => message.content);
     for (const text of [QUESTION_LINE, STATEMENT, TARGET_STATEMENT, "a person's own view, to be checked"]) expect(contents.some((content) => content.includes(text))).toBe(true);

@@ -14,6 +14,7 @@ import type { V4DigQuota } from "./digQuota.js";
 import { firstByOf, questionsByOf } from "./mapLooks.js";
 import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
+import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, placesOf, removePick } from "./suggestions.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
@@ -214,7 +215,8 @@ export function useDigQueue(input: Readonly<{
         dig: { ...dig, sendsAt: Date.now() + delay },
         // dig-f5 / dig-f8: the note repeats the share of the button that was pressed, of its own window (public-f14:
         // Free's is of this month; the server may name another, map-f33).
-        sharePercent: quota.quota.share(dig.target),
+        // One path for each candidate: the share of that many paths, never one path's.
+        sharePercent: dig.brief?.paths === undefined ? quota.quota.share(dig.target) : digPathsPercentOf(quota.room, dig.brief.paths.paths.length),
         ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
         showMode: planTier !== "free",
         // journey-f8: Free's share is of this month.

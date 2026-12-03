@@ -67,7 +67,8 @@ describe("a parked #page-content shows the ring (A1)", () => {
       const types = (selector.replace(/\([^)]*\)|\[[^\]]+\]|[.#:][\w-]+/g, " ").match(/[a-z][\w-]*/gi) ?? []).length;
       return ids * 10000 + classes * 100 + types;
     };
-    const rules = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)].map((match) => ({ selectors: match[1]!.split(",").map((part) => part.trim()), body: match[2]! }));
+    // The brace before a rule is looked behind, not taken, so a rule right after another is read too.
+    const rules = [...css.matchAll(/(?<=^|[{}])\s*([^{}@]+)\{([^{}]*)\}/g)].map((match) => ({ selectors: match[1]!.split(",").map((part) => part.trim()), body: match[2]! }));
     const ring = rules.find((rule) => rule.selectors.includes("[data-focus-parked]:not(.appMain):focus-visible") && /outline:2px solid/.test(rule.body))!;
     expect(ring).toBeDefined();
     const ringWeight = specificity("[data-focus-parked]:not(.appMain):focus-visible");

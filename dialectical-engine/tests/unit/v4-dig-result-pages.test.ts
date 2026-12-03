@@ -85,11 +85,11 @@ describe("a person's own map", () => {
     expect(path("n-nuclear").result).toBeUndefined();
   });
 
-  it("draws the narrower point a dig left open first under its path, dug through the path: never a pick place, never the star", () => {
+  it("draws the narrower point a dig left open first under its path, dug at the server's place for it: never a pick place, never the star", () => {
     const renew = path("n-renew");
     expect(renew.open[0]).toEqual({ id: "s:n-renew", kind: "STILL_ARGUED", pathId: "n-renew", star: false,
       text: "Whether storage lasting whole weeks will become cheap within the next ten years.",
-      stillOpen: { wouldSettle: "Published prices of storage plants that already run a grid for a week or more." } });
+      stillOpen: { wouldSettle: "Published prices of storage plants that already run a grid for a week or more.", place: "open:n-renew" } });
     // With every other open question dug, the star stays off it.
     const others = new Set(openQuestionsOf(map).filter((question) => question.stillOpen === undefined).map((question) => question.id));
     expect(openQuestionsOf(restarMap(map, others)).find((question) => question.star)).toBeUndefined();
@@ -131,7 +131,8 @@ describe("a person's own map", () => {
     expect(openNowSelection(dugMap, [dig], change!)).toBe("open:w");
     expect(openNowSelection(dugMap, [dig], { kind: "CARD", place: "o:1", text: "Gone." })).toBeNull();
     // A point under a path the map does not draw and no dig of it is here: nothing to open.
-    expect(openNowSelection(dugMap, [dig], { ...still!, under: "b2@d9000000-0000-4000-8000-000000000009" } as NonNullable<typeof still>)).toBeNull();
+    expect(openNowSelection(dugMap, [dig], { ...still!, under: "b2@d9000000-0000-4000-8000-000000000009",
+      place: "open:b2@d9000000-0000-4000-8000-000000000009" } as NonNullable<typeof still>)).toBeNull();
     // A dig whose rewrite kept its result gives that, whatever the map keeps.
     const rewrite = PATH_REWRITES[DIG_RUNS.root]!.paths[0]!.history[0]!;
     expect(digViewResult(doneDig(DIG_RUNS.ownView, ["path:n-mix"], rewrite), null)!.result).toBe("SETTLED");

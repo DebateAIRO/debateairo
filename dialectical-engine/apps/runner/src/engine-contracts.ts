@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  ASK_CLARIFY_SEALED_CONTRACTS, DIG_BRIEF_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
+  ASK_CLARIFY_SEALED_CONTRACTS, DIG_BRIEF_SEALED_CONTRACTS, DIG_BRIEF_V2_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
   judgeSourcesSealedContracts, PANEL_PATH_SEALED_CONTRACTS, PATH_ROOT_V2_SEALED_CONTRACTS
 } from "@debateai/judgement";
@@ -133,7 +133,10 @@ export function engineSealedContracts(): readonly PromptContract[] {
     // update's own four writers (what moved in the answer, and the result of a dig that added a path) and its own check, and the report's
     // story v3 and its check ("what would change it" from what is open now). The versions they replace stay sealed; a climb still asks the rewrite's v3.
     ...PATH_REWRITE_V4_SEALED_CONTRACTS,
-    ...DIG_RESULT_REPORT_SEALED_CONTRACTS
+    ...DIG_RESULT_REPORT_SEALED_CONTRACTS,
+    // The dig brief v2: version 1's words and one more line of its reply, the note for the debaters of a dig of one path for each candidate
+    // (argue how likely their path's candidate is, and what would follow from it), written in the debate's language. Version 1 stays sealed, unused.
+    ...DIG_BRIEF_V2_SEALED_CONTRACTS
   ]);
 }
 

@@ -11,6 +11,9 @@
 /* a page that is not a full layout of its own puts its column in .main (see app.css); the auth shell fills the screen */
 .appMain > .auth{flex:1}
 
+/* an element the page hides is hidden, whatever display its class gives it (a class's display rule beats the browser's own [hidden]) */
+[hidden]{display:none !important}
+
 /* the one polite live region, and text for screen readers only (the design's .sr) */
 .srOnly{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
