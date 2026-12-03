@@ -30,20 +30,38 @@ const DIGEST = /^[0-9a-f]{32}$/u;
 const count = z.number().int().min(0).max(RUN_TOTALS_LIMITS.countMax);
 const makerRefs = z.array(z.string().regex(DIGEST)).max(RUN_TOTALS_LIMITS.aisMax);
 
-/** What a copy keeps under `counts_ref` (a name the review's text walker leaves out, apps/api public-tree.ts NOT_TEXT). */
-export const PageCountsSchema = z.object({
+/**
+ * What a copy keeps under `counts_ref` (a name the review's text walker leaves out, apps/api public-tree.ts NOT_TEXT). The release
+ * before reads it with this very strict shape and drops the page's totals line when it does not parse, so it gains no member: what
+ * the counts gained since is kept beside it in the copy (`pageCountsCopyOf`), where that release never looks.
+ */
+export const StoredPageCountsSchema = z.object({
   dig_ref: z.string().regex(DIGEST),
   calls: count,
   searches: count,
   pages: count,
   maker_refs: makerRefs,
-  // `first_searches`: how many of the base's searches the first debate itself sent. Absent on a copy written before copies kept it.
-  base: z.object({ calls: count, searches: count, pages: count, digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax), maker_refs: makerRefs,
-    first_searches: count.optional() }).strict(),
+  base: z.object({ calls: count, searches: count, pages: count, digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax), maker_refs: makerRefs }).strict(),
   // The dig's calls by kind, its paths' and its own together (the owner's dig picture). Absent on a copy written before copies kept them.
   kinds: PublicDigCallsSchema.shape.counts
 }).strict();
+export type StoredPageCounts = z.infer<typeof StoredPageCountsSchema>;
+
+/**
+ * A copy's counts as the page adds them up: the stored counts, with `base.first_searches`, how many of the base's searches the first
+ * debate itself sent (absent on a copy written before copies kept it).
+ */
+export const PageCountsSchema = StoredPageCountsSchema.extend({
+  base: StoredPageCountsSchema.shape.base.extend({ first_searches: count.optional() }).strict()
+}).strict();
 export type PageCounts = z.infer<typeof PageCountsSchema>;
+
+/** The members a copy carries for its counts: `counts_ref` in the stored shape, and the first debate's own searches beside it. */
+export type PageCountsCopy = Readonly<{ counts_ref: StoredPageCounts; first_searches?: number }>;
+export function pageCountsCopyOf(counts: PageCounts): PageCountsCopy {
+  const { first_searches: firstSearches, ...base } = counts.base;
+  return Object.freeze({ counts_ref: { ...counts, base }, ...(firstSearches === undefined ? {} : { first_searches: firstSearches }) });
+}
 
 /** A digest of a value, salted with the publication and what it names, so it says nothing outside this page's copies. */
 function digestOf(publicationRef: string, what: "maker" | "dig", value: string): string {
@@ -121,9 +139,14 @@ export function pageTotalsOf(published: RunTotals | undefined, shown: readonly (
   });
 }
 
-/** A copy's counts, or null when it carries none (or none that read). */
+/**
+ * A copy's counts, or null when it carries none (or none that read): its `counts_ref`, with the first debate's own searches the copy
+ * keeps beside it when they read as a part of the base's searches.
+ */
 export function pageCountsIn(copy: unknown): PageCounts | null {
   if (typeof copy !== "object" || copy === null || !("counts_ref" in copy)) return null;
-  const parsed = PageCountsSchema.safeParse((copy as { counts_ref: unknown }).counts_ref);
-  return parsed.success ? parsed.data : null;
+  const parsed = StoredPageCountsSchema.safeParse((copy as { counts_ref: unknown }).counts_ref);
+  if (!parsed.success) return null;
+  const first = count.safeParse((copy as { first_searches?: unknown }).first_searches);
+  return first.success && first.data <= parsed.data.base.searches ? { ...parsed.data, base: { ...parsed.data.base, first_searches: first.data } } : parsed.data;
 }
