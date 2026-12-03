@@ -96,6 +96,7 @@ import { loadForward0201 } from './migration-forward0201.js';
 import { loadForward0202 } from './migration-forward0202.js';
 import { loadForward0203 } from './migration-forward0203.js';
 import { loadForward0204 } from './migration-forward0204.js';
+import { loadForward0205 } from './migration-forward0205.js';
 
 /**
  * The forward steps after dev's sealed lineage, its 0108 and its 0110 (PR-54, PR-58, migrations/lineage/README.md): an
@@ -231,10 +232,12 @@ export type ChainStep=ForwardStepPlan&Readonly<{n1:N1Declaration}>;
  * browser line (0203, expand: two functions of the API's authorization login, the session lookups without the comparison of
  * the request's User-Agent hash; the two older ones stay for the release before), then what the person's own lists need (0204,
  * expand: one function of debateai_runtime, for a page of the owner's debates their investigation members, web outcomes and AI
- * calls).
+ * calls), then the publication check's record holds a refusal for personal details (0205, expand: six CHECKs of 0081's record
+ * widened by name, NOT VALID, for the personal-details rule, its ground on a BLOCK or an UNSURE, and the detector's refusal that
+ * names no judge and counts no call).
  * A new step appends its loader here (README).
  */
-const STEPS:readonly StepLoader[]=Object.freeze([loadForward111,loadForwardAuthDbBatch,loadForward0113,loadForward0114,loadForward115,loadForward0116,loadForward0117,loadForward0118,loadForward0119,loadForward0120,loadForward0121,loadForward0122,loadForward0123,loadForward0124,loadForward0125,loadForward0126,loadForward0127,loadForward0128,loadForward0129,loadForward0130,loadForward0131,loadForward0132,loadForward0133,loadForward0134,loadForward0135,loadForward0136,loadForward0137,loadForward0138,loadForward0139,loadForward0140,loadForward0141,loadForward0142,loadForward0143,loadForward0144,loadForward0145,loadForward0146,loadForward0147,loadForward0148,loadForward0149,loadForward0150,loadForward0151,loadForward0152,loadForward0153,loadForward0154,loadForward0155,loadForward0156,loadForward0157,loadForward0158,loadForward0159,loadForward0160,loadForward0161,loadForward0162,loadForward0163,loadForward0164,loadForward0165,loadForward0166,loadForward0167,loadForward0168,loadForward0169,loadForward0170,loadForward0171,loadForward0172,loadForward0173,loadForward0174,loadForward0175,loadForward0176,loadForward0177,loadForward0178,loadForward0179,loadForward0180,loadForward0181,loadForward0182,loadForward0183,loadForward0184,loadForward0185,loadForward0186,loadForward0187,loadForward0188,loadForward0189,loadForward0190,loadForward0191,loadForward0192,loadForward0193,loadForward0194,loadForward0195,loadForward0196,loadForward0197,loadForward0198,loadForward0199,loadForward0200,loadForward0201,loadForward0202,loadForward0203,loadForward0204]);
+const STEPS:readonly StepLoader[]=Object.freeze([loadForward111,loadForwardAuthDbBatch,loadForward0113,loadForward0114,loadForward115,loadForward0116,loadForward0117,loadForward0118,loadForward0119,loadForward0120,loadForward0121,loadForward0122,loadForward0123,loadForward0124,loadForward0125,loadForward0126,loadForward0127,loadForward0128,loadForward0129,loadForward0130,loadForward0131,loadForward0132,loadForward0133,loadForward0134,loadForward0135,loadForward0136,loadForward0137,loadForward0138,loadForward0139,loadForward0140,loadForward0141,loadForward0142,loadForward0143,loadForward0144,loadForward0145,loadForward0146,loadForward0147,loadForward0148,loadForward0149,loadForward0150,loadForward0151,loadForward0152,loadForward0153,loadForward0154,loadForward0155,loadForward0156,loadForward0157,loadForward0158,loadForward0159,loadForward0160,loadForward0161,loadForward0162,loadForward0163,loadForward0164,loadForward0165,loadForward0166,loadForward0167,loadForward0168,loadForward0169,loadForward0170,loadForward0171,loadForward0172,loadForward0173,loadForward0174,loadForward0175,loadForward0176,loadForward0177,loadForward0178,loadForward0179,loadForward0180,loadForward0181,loadForward0182,loadForward0183,loadForward0184,loadForward0185,loadForward0186,loadForward0187,loadForward0188,loadForward0189,loadForward0190,loadForward0191,loadForward0192,loadForward0193,loadForward0194,loadForward0195,loadForward0196,loadForward0197,loadForward0198,loadForward0199,loadForward0200,loadForward0201,loadForward0202,loadForward0203,loadForward0204,loadForward0205]);
 
 /** A forward step's file name; the receipt and declaration tables CHECK the same shape. */
 export const FORWARD_STEP_NAME=/^\d{4}_[a-z0-9_]+\.sql$/;

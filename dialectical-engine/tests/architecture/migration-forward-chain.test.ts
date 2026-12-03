@@ -1815,9 +1815,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains what the person's own lists need 0204 after 0203 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: one function of debateai_runtime, its owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0203_session_survives_browser_line_change.sql", "0204_own_list_totals.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // One function of debateai_runtime, its owner set by one reviewed DO block. Found by name: the publication check's record holding a
+    // refusal for personal details (0205) follows it.
+    const at = names.indexOf("0204_own_list_totals.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0203_session_survives_browser_line_change.sql", "0204_own_list_totals.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/own-list-totals-forward0204.json")).toString("utf8"))).toEqual({
       version: "own-list-totals-forward0204-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -1862,11 +1864,63 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.page_memory_run_owned", "identity.request_owner_matches", "debateai_runtime", "OWN_RUN_TOTALS_OWNER_UNABLE",
       "tests/integration/own-list-totals-0204.test.ts"
     ]) expect(section, needle).toContain(needle);
+    // The step after it (0205) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    expect(readme.replace(/\s+/gu, " ")).toContain(
+      "and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth");
+  });
+
+  it("chains the publication check's record holding a refusal for personal details 0205 after 0204 as an expand step that widens six CHECKs by name, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: six CHECKs of 0081's record, each dropped and added again wider under its own name, NOT VALID.
+    expect(names.slice(-2)).toEqual(["0204_own_list_totals.sql", "0205_publication_check_personal_data.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/publication-check-personal-data-forward0205.json")).toString("utf8"))).toEqual({
+      version: "publication-check-personal-data-forward0205-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0204_own_list_totals.sql", manifestSha256: sha256(await bytesOf("lineage/own-list-totals-forward0204.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0205_publication_check_personal_data.sql", sha256: sha256(await bytesOf("0205_publication_check_personal_data.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/publication-check-personal-data-forward0205.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only the six pairs: each DROP CONSTRAINT IF EXISTS followed by the ADD of the same name on the same table, NOT VALID, each under one
+    // reviewed line; nothing else, nothing of billing, no grant.
+    const CONSTRAINTS = ["rules", "ground", "provider", "model", "count_outcome", "distinct"].map((name) => `publication_check_record_${name}_check`);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements.match(/^(?:CREATE|ALTER|REVOKE|GRANT|DROP|INSERT|UPDATE|DELETE|DO)\b.*$/gmu)).toEqual(CONSTRAINTS.flatMap((name) => [
+      `ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS ${name};`,
+      `ALTER TABLE serve.publication_check_record ADD CONSTRAINT ${name} CHECK (`
+    ]));
+    expect(statements.match(/\) NOT VALID;$/gmu)).toHaveLength(CONSTRAINTS.length);
+    expect(statements).not.toMatch(/\bbilling\.|\bGRANT\b|\bVALIDATE\b/u);
+    const lines = step.sql.split("\n");
+    const reviewed = lines.flatMap((line, index) => line.startsWith("-- n1: reviewed ") ? [lines[index + 1]] : []);
+    expect(reviewed).toEqual(CONSTRAINTS.map((name) => `ALTER TABLE serve.publication_check_record DROP CONSTRAINT IF EXISTS ${name};`));
+    const loader = await readFile(new URL("migration-forward0205.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0204_own_list_totals.sql";');
+    for (const name of CONSTRAINTS) expect(loader, name).toContain(`"${name}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The publication check's record holds a refusal for personal details (0205)"));
+    expect(section.startsWith("## The publication check's record holds a refusal for personal details (0205)")).toBe(true);
+    for (const needle of ["0204", "0205_publication_check_personal_data.sql", "publication-check-personal-data-forward0205.json",
+      "packages/db/src/migration-forward0205.ts", "MIGRATION_FORWARD0205_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "serve.publication_check_record", "identity.public_report_check", "identity.read_free_debate_refused_by_check", "PERSONAL_DATA",
+      ...CONSTRAINTS, "tests/integration/hs-s02-check-record-database.test.ts"
+    ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth. A step is added");
+      "and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0204: 0204, `own-list-totals-forward0204.json`, and", "0131 to 0204 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0205: 0205, `publication-check-personal-data-forward0205.json`, and", "0131 to 0205 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
