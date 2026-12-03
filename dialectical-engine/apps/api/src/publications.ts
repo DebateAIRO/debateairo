@@ -35,7 +35,8 @@ import {
   PostgresPublicationRepository,
   type AuthSourceContext,
   type PublicPageUpdateRead,
-  type PublicReportCopyRead
+  type PublicReportCopyRead,
+  type PublicReportOutcomeRead
 } from "@debateai/db";
 import type { PublicRefusalReason } from "@debateai/contract";
 import { reasonOfRecord } from "./refusal-reasons.js";
@@ -476,6 +477,8 @@ export type PublicationPublishResult =
 export type PublicPageReader = Readonly<{
   readUpdates(publicationRef: string): Promise<readonly PublicPageUpdateRead[]>;
   readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]>;
+  /** Migration 0206: the outcome of each report the page shows (its reservation). Absent, or a read that fails: the reports read as their copies say. */
+  readReportOutcomes?(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]>;
   /** Decision 33: what the review changed. Null: not public now. */
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
   isHeld?(publicationRef: string): Promise<boolean>;
@@ -761,10 +764,12 @@ export class PostgresPublicationApplication implements PublicationApplication {
     const reviewed = overlay.changed || overlay.corrections.length > 0;
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
     try {
-      const [updates, reports] = await Promise.all([this.publicPage.readUpdates(publicationRef), this.publicPage.readReports(publicationRef)]);
+      const page = this.publicPage;
+      const [updates, reports, reportOutcomes] = await Promise.all([page.readUpdates(publicationRef), page.readReports(publicationRef),
+        Promise.resolve().then(() => page.readReportOutcomes?.(publicationRef) ?? []).catch((): readonly PublicReportOutcomeRead[] => [])]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
-      return mergedPublicDebate(snapshot, { updates, reports, overlay, open: (envelope) => opener.decrypt(envelope) });
+      return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       if (reviewed) return null;

@@ -289,6 +289,22 @@ describe("what the document says of its own limits", () => {
     expect(model.pointsTo.reservation).toBe(made!.catalogs.publicCatalog["public.story.reservation"]);
   });
 
+  // Migration 0206: the API reads a report's state from its row (its copy keeps none), so the same version can read first without it (an API
+  // from before) and then with it. The kept document is the one that matches what the read says.
+  it("the API's read gives a copy its state from the report's row: the same version gets the reservation line, never the document kept without it", async () => {
+    const cache = new PublicReportPdfCache();
+    const drawn: Made[] = [];
+    const render = async (given: Made) => { drawn.push(given); return Buffer.from(`%PDF-${String(drawn.length)}`); };
+    const page = seeded();
+    await handlePublicReportRequest(input({ cache, render }, page));
+    const reserved = { ...page, reports: [{ ...page.reports![0]!, state: "READY_WITH_RESERVATION" as const }] };
+    await handlePublicReportRequest(input({ cache, render }, reserved));
+    expect(drawn.map((made) => made.version.state)).toEqual(["READY", "READY_WITH_RESERVATION"]);
+    const [plain, withLine] = drawn.map((made) => buildInvestigationReportPdfModel({ question: made.question, version: made.version, catalogs: made.catalogs, free: made.free }));
+    expect(plain!.pointsTo.reservation).toBeNull();
+    expect(withLine!.pointsTo.reservation).toBe(drawn[1]!.catalogs.publicCatalog["public.story.reservation"]);
+  });
+
   it("an earlier copy without them: no reservation line, and the web line from the page's own counts", async () => {
     for (const [page, expected] of [[free(), true], [twoReports(), false]] as const) {
       let made: Made | null = null;

@@ -1455,6 +1455,7 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
       {
         readUpdates: (publicationRef) => new PostgresPublicDebateRunnerRepository(pool).readPageUpdates(publicationRef),
         readReports: (publicationRef) => new PostgresPublicPageRepository(pool).readReports(publicationRef),
+        readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
         isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef)
       },
