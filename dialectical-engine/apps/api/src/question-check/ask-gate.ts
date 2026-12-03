@@ -2,9 +2,12 @@ import type { QuestionCheckOutcome } from "./contract.js";
 import { CRISIS_SUPPORT_OFFERED } from "@debateai/contract";
 import { exhaustive } from "@debateai/kernel";
 
+/** How one ask is judged: whether its typed text will be public (the subjects judged only then are given to the judge too). */
+export type QuestionCheckAsk = Readonly<{ textGoesPublic?: boolean }>;
+
 /** V, 2026-10-28: the check answers and keeps nothing; there is no keep step. */
 export interface AskQuestionCheck {
-  check(questionLine: string): Promise<QuestionCheckOutcome>;
+  check(questionLine: string, ask?: QuestionCheckAsk): Promise<QuestionCheckOutcome>;
 }
 
 export function answerForOutcome(outcome: QuestionCheckOutcome, country: string | null):

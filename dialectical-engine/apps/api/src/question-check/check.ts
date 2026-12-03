@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { languageCheckChargeMicros } from "@debateai/budget";
 import type { QuestionCheckFailureCode, QuestionCheckOutcome } from "./contract.js";
-import type { QuestionSubjects } from "./subjects.js";
+import type { QuestionCheckAsk } from "./ask-gate.js";
+import { subjectsForAsk, type QuestionSubjects } from "./subjects.js";
 import { parseQuestionCheckAnswer } from "./verdict.js";
 import { buildQuestionCheckPacket, QuestionCheckFailure, type QuestionCheckPort } from "./transport.js";
 
@@ -28,10 +29,9 @@ export function createQuestionCheck(deps: {
   dayPot: Readonly<{ ceilingMicros: number; spentMicros(day: string): Promise<number> }> | null;
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
-}): { check(questionLine: string): Promise<QuestionCheckOutcome> } {
+}): { check(questionLine: string, ask?: QuestionCheckAsk): Promise<QuestionCheckOutcome> } {
   let spendFailures = 0;
   let spendRetryAt = 0;
-  const subjectIds = deps.subjects.map(subject => subject.id);
 
   // V, 2026-10-28: the subject and whether the question is healthy decide; a help-numbers subject always shows help numbers.
   function outcomeOf(subjectId: string, healthy: boolean): QuestionCheckOutcome {
@@ -47,7 +47,10 @@ export function createQuestionCheck(deps: {
   }
 
   return {
-    async check(questionLine) {
+    async check(questionLine, ask = {}) {
+      // The subjects judged only for text that will be public are given to the judge for such an ask alone; it may name only those given.
+      const subjects = subjectsForAsk(deps.subjects, ask.textGoesPublic === true);
+      const subjectIds = subjects.map(subject => subject.id);
       const port = deps.port();
       const price = deps.price;
       if (port === null || price === null) return unavailable("QUESTION_CHECK_NOT_CONFIGURED");
@@ -78,7 +81,7 @@ export function createQuestionCheck(deps: {
           }
         }
         if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
-        const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, deps.subjects);
+        const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, subjects);
         let completion: Awaited<ReturnType<QuestionCheckPort["complete"]>> | undefined;
         let outcome: QuestionCheckOutcome;
         try {

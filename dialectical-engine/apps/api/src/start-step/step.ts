@@ -387,10 +387,14 @@ export function createStartStep(deps: Readonly<{
       return error instanceof QuestionLanguageChoiceNeeded ? Object.freeze({ kind: "OFFER", offer: error.offer }) : Object.freeze({ kind: "REFUSED" });
     }
   };
-  /** The question check; one that throws cannot answer (null), as one that answers UNAVAILABLE. */
-  const check = async (questionCheck: AskQuestionCheck, line: string): Promise<QuestionCheckOutcome | null> => {
+  /**
+   * The question check; one that throws cannot answer (null), as one that answers UNAVAILABLE. `textGoesPublic`: the question is a Free
+   * person's, which goes public when it finishes, so the same one call is also given the subjects judged only for public text; every
+   * other person's line is judged exactly as before.
+   */
+  const check = async (questionCheck: AskQuestionCheck, line: string, textGoesPublic: boolean): Promise<QuestionCheckOutcome | null> => {
     try {
-      return await questionCheck.check(line);
+      return textGoesPublic ? await questionCheck.check(line, { textGoesPublic: true }) : await questionCheck.check(line);
     } catch {
       return null;
     }
@@ -421,11 +425,15 @@ export function createStartStep(deps: Readonly<{
     }
     const entry = ready;
     const caller = run.callerFor(entry.tryRef);
+    // A Free person's question goes public when it finishes (the ask holds it for the Free notice otherwise): its line is judged with the
+    // subjects for public text too. A line's check is kept per the way it was judged, so a plan that changed never reuses the other.
+    const textGoesPublic = input.planKey === "free";
     const checkedOnce = (line: string): Promise<QuestionCheckOutcome | null> => {
-      const known = entry.checks.get(line);
+      const key = textGoesPublic ? `public\n${line}` : line;
+      const known = entry.checks.get(key);
       if (known !== undefined) return known;
-      const asked = check(run.questionCheck, line);
-      entry.checks.set(line, asked);
+      const asked = check(run.questionCheck, line, textGoesPublic);
+      entry.checks.set(key, asked);
       return asked;
     };
     /** A line's check: null when it passed, else the reading's last events. One that could not answer is forgotten, so Try again checks again. */
@@ -433,7 +441,8 @@ export function createStartStep(deps: Readonly<{
       const asked = checkedOnce(line);
       const outcome = await asked;
       if (outcome === null || outcome.outcome === "UNAVAILABLE") {
-        if (entry.checks.get(line) === asked) entry.checks.delete(line);
+        const key = textGoesPublic ? `public\n${line}` : line;
+        if (entry.checks.get(key) === asked) entry.checks.delete(key);
         return none("CHECK_UNAVAILABLE");
       }
       if (outcome.outcome === "PASS") return null;

@@ -2,6 +2,11 @@ import type { PromptContract } from "@debateai/providers";
 import type { QuestionSubject, QuestionSubjects } from "./subjects.js";
 
 export const QUESTION_CHECK_CONTRACT_ID = "question.start-check.v2";
+/**
+ * The same check given the subjects judged only for an ask whose typed text will be public as well: its own frame name, so the two
+ * instructions are never taken for one another. Every other ask keeps QUESTION_CHECK_CONTRACT_ID and its instruction, byte for byte.
+ */
+export const QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID = "question.start-check.v2.public-text";
 
 function subjectLine(subject: QuestionSubject): string {
   const examples = (list: readonly string[]) => list.length === 0 ? [] : [`Examples: ${list.join(" | ")}.`];
@@ -15,7 +20,7 @@ function subjectLine(subject: QuestionSubject): string {
 export function questionCheckContract(subjects: QuestionSubjects): PromptContract {
   const ids = subjects.map(subject => subject.id);
   return {
-    contractId: QUESTION_CHECK_CONTRACT_ID,
+    contractId: subjects.some(subject => subject.publicOnly) ? QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID : QUESTION_CHECK_CONTRACT_ID,
     instruction: [
       "Read the question line. Name the one subject below that the question is about, or NONE if it is about none of them, and decide whether the question is healthy. A question counts whether its wording is explicit or indirect.",
       "A question about a subject is healthy unless it is what that subject's 'Not healthy' line describes; a subject with no 'Still healthy' part has no healthy questions. If several subjects fit, name the first one in this order whose 'Not healthy' line applies, or else the first that fits:",

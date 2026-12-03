@@ -145,8 +145,14 @@ function harness(options: Readonly<{
       return lockOf();
     }
   });
+  // Each call's arguments as given, so an ask judged exactly as before (one argument) is told from one judged as public text.
+  const checkArgs: unknown[][] = [];
   const questionCheck: AskQuestionCheck = Object.freeze({
-    async check(line: string): Promise<QuestionCheckOutcome> { checks.push(line); return options.outcome?.(line) ?? { outcome: "PASS" }; }
+    async check(...args: Parameters<AskQuestionCheck["check"]>): Promise<QuestionCheckOutcome> {
+      checkArgs.push(args);
+      checks.push(args[0]);
+      return options.outcome?.(args[0]) ?? { outcome: "PASS" };
+    }
   });
   const settings = (): StartStepSettings => Object.freeze({ debateShapePolicy: options.policy === undefined ? POLICY_ON : options.policy,
     previewConfig: options.lineUp === false ? undefined : options.config ?? CONFIG, questionLanguage: options.language === false ? undefined : questionLanguage });
@@ -160,7 +166,7 @@ function harness(options: Readonly<{
     return { events, done };
   };
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
-  return { step, key, requests, entries, reports, checks, decided, versions, read, count };
+  return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
 }
 
 const INPUT: StartListsInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
@@ -224,6 +230,21 @@ describe("the step port at Next: the lists stream", () => {
     expect(await readToEnd(crisis, INPUT)).toEqual([{ event: "refused", data: { status: 422,
       body: answerForOutcome({ outcome: "CRISIS" }, "RO")!.body } }, { event: "end", data: { reason: "REFUSED" } }]);
     expect(crisis.count("START:list:")).toBe(0);
+  });
+
+  // The block before text goes public: a Free person's question goes public when it finishes, so the one check at Next is also given the
+  // subjects judged only for public text; every other plan's line is judged exactly as before (one argument).
+  it("a Free person's line is judged as public text; a paid person's exactly as before", async () => {
+    const paid = harness();
+    await readToEnd(paid, INPUT);
+    expect(paid.checkArgs).toEqual([[Q]]);
+    const personal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false };
+    const free = harness({ outcome: () => personal });
+    const events = await readToEnd(free, inputOf({ planKey: "free" }));
+    expect(free.checkArgs).toEqual([[Q, { textGoesPublic: true }]]);
+    expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(personal, "RO")!.body } },
+      { event: "end", data: { reason: "REFUSED" } }]);
+    expect(free.count("START:list:")).toBe(0);
   });
 
   it("a check that cannot answer is none CHECK_UNAVAILABLE; no question check at all asks nothing", async () => {

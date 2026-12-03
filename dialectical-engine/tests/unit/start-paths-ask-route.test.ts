@@ -512,7 +512,8 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     const h = apiOver({ dig: true, publicTree: true, view: viewOf(POLICY_OFF) });
     expect((await h.post(publicAsk(PICKS))).statusCode).toBe(202);
     expect(h.submitted[0]).toHaveLength(3);
-    expect(h.checked).toEqual([LINE]);
+    // Its words join a public page, so its picks are read with its line here too, as where the step runs.
+    expect(h.checked).toEqual([`${LINE}\n\n${PICKS[0]!.text}\n${PICKS[1]!.text}`]);
     await h.api.close();
   });
 

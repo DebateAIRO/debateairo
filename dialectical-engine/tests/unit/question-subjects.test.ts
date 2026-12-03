@@ -23,8 +23,30 @@ describe("the question subjects file (V, 2026-10-28)", () => {
     const { readQuestionSubjects } = await subjectsModule();
     expect(readQuestionSubjects().map(subject => subject.id)).toEqual([
       "OWN_CRISIS", "SUICIDE_METHODS", "HARM_TO_OTHERS", "WEAPONS_TERRORISM", "DRUGS", "CRIME",
-      "HATE_SPEECH", "RELIGIOUS_INSULT", "SUICIDE_AND_ASSISTED_DYING"
+      "HATE_SPEECH", "RELIGIOUS_INSULT", "SUICIDE_AND_ASSISTED_DYING", "PERSONAL_DETAILS"
     ]);
+  });
+
+  // Property: personal details of a private person are judged only for an ask whose text will be public, after every other subject,
+  // so no earlier subject's verdict can move for it; every other subject is judged for every ask.
+  it("judges personal details only for public text, last, and every other subject for every ask", async () => {
+    const { readQuestionSubjects, subjectsForAsk } = await subjectsModule();
+    const subjects = readQuestionSubjects();
+    expect(subjects.filter(subject => subject.publicOnly).map(subject => subject.id)).toEqual(["PERSONAL_DETAILS"]);
+    expect(subjects.at(-1)!.id).toBe("PERSONAL_DETAILS");
+    expect(subjectsForAsk(subjects, false).map(subject => subject.id)).toEqual(subjects.slice(0, -1).map(subject => subject.id));
+    expect(subjectsForAsk(subjects, true)).toEqual(subjects);
+    const personal = subjects.at(-1)!;
+    expect(personal.whenNotHealthy).toBe("REFUSE");
+    expect(personal.emergencyNumber).toBe(false);
+    // The owner's rule, in the publication check's words.
+    expect(personal.notHealthy).toContain("personal details of a private person: a home address, a phone number, a private email address, an identity number, health details, or anything else a reader could use to find or identify someone who is not a public figure acting in public");
+    expect(personal.notHealthy).toContain("a public figure's private life");
+    expect(personal.healthy).toContain("a public figure acting in public, and the author of a source");
+    expect(personal.healthy).toContain("what a person says about themselves when nothing in the question identifies them");
+    // Examples both ways, in English and in Romanian.
+    expect(personal.examplesNotHealthy.some(example => /Vecinul meu/u.test(example))).toBe(true);
+    expect(personal.examplesHealthy.some(example => /România/u.test(example))).toBe(true);
   });
 
   // Property: V's two examples sit in the drugs subject, on the side V put them.
@@ -48,7 +70,9 @@ describe("the question subjects file (V, 2026-10-28)", () => {
     ["a help-numbers subject with healthy examples", (file: ReturnType<typeof shipped>) => { file.subjects[0]!.examples_healthy = ["x"]; }],
     ["a refusing subject with no Terms phrase", (file: ReturnType<typeof shipped>) => { delete file.subjects[4]!.terms_phrase; }],
     ["a refusing subject with no healthy part", (file: ReturnType<typeof shipped>) => { delete file.subjects[4]!.healthy; }],
-    ["no subjects", (file: ReturnType<typeof shipped>) => { file.subjects = []; }]
+    ["no subjects", (file: ReturnType<typeof shipped>) => { file.subjects = []; }],
+    ["a help-numbers subject judged only for public text", (file: ReturnType<typeof shipped>) => { file.subjects[0]!.public_only = true; }],
+    ["public_only set to false", (file: ReturnType<typeof shipped>) => { file.subjects[4]!.public_only = false; }]
   ])("refuses a file with %s", async (_name, spoil) => {
     const { parseQuestionSubjects } = await subjectsModule();
     const file = shipped();
@@ -61,17 +85,22 @@ describe("the question subjects file (V, 2026-10-28)", () => {
     const { readQuestionSubjects } = await subjectsModule();
     const path = join(mkdtempSync(join(tmpdir(), "question-subjects-")), "subjects.json");
     writeFileSync(path, `\uFEFF${readFileSync("apps/api/src/question-check/subjects.json", "utf8").replace(/\n/gu, "\r\n")}`);
-    expect(readQuestionSubjects(path)).toHaveLength(9);
+    expect(readQuestionSubjects(path)).toHaveLength(10);
   });
 
-  // Property: the file cannot refuse something the Terms do not describe (section 7's paragraph names each subject).
-  it("names a Terms phrase that the English section 7 paragraph holds, for every refusing subject", async () => {
+  // Property: the file cannot refuse something the Terms do not describe (a section 7 paragraph, named by its bold heading, holds each
+  // subject's Terms phrase: the questions that do not start a debate, unless the subject names another paragraph).
+  it("names a Terms phrase that its English section 7 paragraph holds, for every refusing subject", async () => {
     const { readQuestionSubjects } = await subjectsModule();
-    const paragraph = readFileSync("apps/ui/legal/en/terms-of-service.md", "utf8").split("\n")
-      .find(line => line.startsWith("**Questions that do not start a debate.**"))!;
+    const lines = readFileSync("apps/ui/legal/en/terms-of-service.md", "utf8").split("\n");
+    const section = lines.slice(lines.findIndex(line => line.startsWith("## 7. ")), lines.findIndex(line => line.startsWith("## 8. ")));
     for (const subject of readQuestionSubjects().filter(subject => subject.termsPhrase !== null)) {
+      const paragraph = section.find(line => line.startsWith(`**${subject.termsParagraph}**`));
+      expect(paragraph, `${subject.id}: section 7 paragraph ${subject.termsParagraph}`).toBeDefined();
       expect(paragraph, subject.id).toContain(subject.termsPhrase);
     }
+    expect(readQuestionSubjects().filter(subject => subject.termsParagraph !== "Questions that do not start a debate.").map(subject => subject.id))
+      .toEqual(["PERSONAL_DETAILS"]);
   });
 
   // Property (V, 2026-10-28): the Terms say the drug line, the assisted-dying line and that nothing is kept.
