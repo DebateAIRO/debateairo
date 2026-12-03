@@ -64,6 +64,13 @@ const ACCENT = "#FF8A2A";
 const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const SERIF = "Georgia,'Times New Roman',serif";
 const TABLE = 'role="presentation" cellpadding="0" cellspacing="0" border="0"';
+/** A fact longer than this is a sentence: its rows then read label above value, not side by side. */
+const LONG_FACT = 64;
+
+/** Every kind of block is drawn; a kind added to the type and forgotten here stops the build. */
+function exhaustive(block: never): never {
+  throw new TypeError(`MAIL_FRAME_BLOCK_UNKNOWN:${JSON.stringify(block)}`);
+}
 
 /** A six-digit code is shown as two groups of three; copying it still gives the digits alone. */
 function codeHtml(value: string): string {
@@ -99,16 +106,25 @@ function blockHtml(block: FrameBlock, side: "left" | "right"): string {
     case "aside":
       return `<table ${TABLE} width="100%" style="margin:4px 0 16px"><tr><td style="padding:14px 16px;background:${GROUND};border-radius:10px;`
         + `font-size:14.5px;line-height:1.55;color:${SOFT};text-align:${side}"><strong style="color:${INK}">${escapeMailHtml(block.title)}</strong><br>${block.html}</td></tr></table>`;
-    case "facts":
+    case "facts": {
+      // Short facts (a receipt) sit side by side, the value in bold at the far edge. Facts that are sentences (the
+      // reasons of a decision) would wrap badly that way, so each is a small label with its sentence below.
+      const stacked = block.rows.some((row) => row.text.length > LONG_FACT);
       return `<table ${TABLE} width="100%" style="margin:0 0 16px;border:1px solid ${LINE};border-radius:10px;font-size:15px">`
         + block.rows.map((row, index) => {
           const edge = index === 0 ? "" : `border-top:1px solid ${LINE};`;
+          if (stacked) {
+            return `<tr><td style="${edge}padding:10px 14px;text-align:${side}"><span style="font-size:13px;color:${SOFT}">${escapeMailHtml(row.label)}</span><br>${row.html}</td></tr>`;
+          }
           return `<tr><td valign="top" style="${edge}padding:10px 14px;color:${SOFT};text-align:${side}">${escapeMailHtml(row.label)}</td>`
             + `<td valign="top" style="${edge}padding:10px 14px;font-weight:bold;text-align:${side === "left" ? "right" : "left"}">${row.html}</td></tr>`;
         }).join("")
         + "</table>";
+    }
     case "pre":
       return `<pre style="white-space:pre-wrap;font-family:monospace">${escapeMailHtml(block.value)}</pre>`;
+    default:
+      return exhaustive(block);
   }
 }
 
@@ -135,6 +151,8 @@ function blockText(block: FrameBlock): string | null {
       return block.rows.map((row) => `${row.label}${/[:：]$/u.test(row.label) ? "" : ":"} ${row.text}`).join("\n");
     case "pre":
       return block.value;
+    default:
+      return exhaustive(block);
   }
 }
 

@@ -9,7 +9,7 @@ export type MailAttachment = Readonly<{
   content: Uint8Array;
 }>;
 
-/** The name an inbox shows as the sender: the product's, the same on every mail, so a person sees one sender. */
+/** The name an inbox shows as the sender: the product's own, before the no-reply address. */
 export const MAIL_SENDER_NAME = "Dialectical Engine";
 
 const FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;

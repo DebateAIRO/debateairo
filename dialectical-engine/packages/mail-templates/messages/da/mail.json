@@ -14,7 +14,7 @@
   "mail.M1.factRenews": "{renewDate}, then every month until you cancel",
   "mail.M1.start": "Start a debate",
   "mail.M1.withdrawalCost": "You pay only for the share of the plan's credit you have used; if you have used none, you get the full price back.",
-  "mail.M1.formAttached": "The standard EU withdrawal form is attached too, in case you prefer to send it on paper.",
+  "mail.M1.formAttached": "The standard withdrawal form is attached too, in case you prefer to send it on paper.",
   "mail.M2.subject": "Your receipt for {totalAmount}",
   "mail.M2.invoiceAttached": "{invoiceNumber}, attached",
   "mail.M2.invoiceInSettings": "{invoiceNumber}, in Settings under Subscription",
