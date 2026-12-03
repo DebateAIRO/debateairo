@@ -217,14 +217,14 @@ export function V4DigBrief(props: Readonly<{
             ) : (
               <fieldset className="stack g4" data-dig-brief-wide="" aria-labelledby={`${ids}-wide`}>
                 {/* Each choice beside the first line of its words (never wrapped onto a line of its own above them). */}
-                <label className="row g8 sm nowrap top" data-dig-brief-wide-choice="">
+                <label className="row g8 sm top" data-dig-brief-wide-choice="">
                   <input type="radio" name={`${ids}-wide-choice`} checked={!wide} onChange={() => setPerCandidate(false)} data-dig-brief-wide-one="" />
-                  <span>{t(catalog, "v4.digBrief.onePath")}{props.shareLine === null ? null : <span className="t2"> {props.shareLine}</span>}</span>
+                  <span className="grow">{t(catalog, "v4.digBrief.onePath")}{props.shareLine === null ? null : <span className="t2"> {props.shareLine}</span>}</span>
                 </label>
-                <label className="row g8 sm nowrap top" data-dig-brief-wide-choice="">
+                <label className="row g8 sm top" data-dig-brief-wide-choice="">
                   <input type="radio" name={`${ids}-wide-choice`} checked={wide} disabled={wideRefusal !== null}
                     aria-describedby={wideRefusal === null ? undefined : `${ids}-wide-why`} onChange={() => setPerCandidate(true)} data-dig-brief-wide-each="" />
-                  <span>
+                  <span className="grow">
                     {tPlural(catalog, "v4.digBrief.perCandidate", count, props.wide.locale)}
                     {wideRefusal !== null ? null : <span className="t2"> {wideShare}</span>}
                   </span>

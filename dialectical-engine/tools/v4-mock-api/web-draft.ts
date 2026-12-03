@@ -213,7 +213,9 @@ export function stripAnswer<T extends Json>(answer: T): T {
  * "new starts wait" room is today's FULL (a question waits for that reset).
  */
 export function stripRoom<T extends Json>(room: T): T {
-  const { reserve: _reserve, dig_share_percent: _share, start_share_percent: _start, new_starts: _starts, share_scope: _scope, ...rest } = room;
+  // The share per path count goes with the dig's own share (the contract allows it only beside it).
+  const { reserve: _reserve, dig_share_percent: _share, dig_share_by_paths: _byPaths, start_share_percent: _start, new_starts: _starts, share_scope: _scope,
+    ...rest } = room;
   return rest as unknown as T;
 }
 
