@@ -5,7 +5,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateSchema, publicTrustCounts, type Answer, type Node } from "@debateai/contract";
+import { PublicDebateListSchema, PublicDebateSchema, publicTrustCounts, type Answer, type Node } from "@debateai/contract";
 import type { Pool } from "pg";
 import {
   FilePublicationKeyStore,
@@ -1221,6 +1221,23 @@ describe("S8 publication crypto and projection", () => {
     const row = (await harness.application.list(10, 0)).items[0]!;
     expect(row.public_ref).toBeDefined();
     expect("trust_counts" in row).toBe(false);
+    // Nor a totals line: the page carries none.
+    expect("totals" in row).toBe(false);
+  });
+
+  it("lists each debate's totals, the very totals its page shows under its question, read with the page and nothing more", async () => {
+    const harness = publicationHarness();
+    const totals = { ais: 4, calls: 58, searches: 3, pages: 7, digs: 1, first_searches: 0 };
+    const ref = await harness.storeLegacy((publicationRef) => ({
+      ...publicDebate(publicationRef), calls: { paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 5, retries: 0 }] }], totals }
+    }));
+    const page = await harness.application.readPublicDebate(ref);
+    expect(page?.calls?.totals).toEqual(totals);
+    const row = (await harness.application.list(10, 0)).items[0]!;
+    expect(row.totals).toEqual(page!.calls!.totals);
+    expect(Object.keys(row).at(-1)).toBe("totals");
+    // The route's own shape takes it as it is.
+    expect(PublicDebateListSchema.parse({ items: [row], total: 1 }).items[0]!.totals).toEqual(totals);
   });
 
   it("reads the public page's count apart from the page: the repository's number, null when not public, null and one plain line when it fails", async () => {

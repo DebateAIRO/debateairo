@@ -79,6 +79,20 @@ describe("the page's totals from the copies it shows", () => {
   it("have no line while the page shows a copy that carries no counts, rather than one that leaves its dig out", () => {
     expect(pageTotalsOf(PUBLISHED, [COUNTS_A, null])).toBeUndefined();
   });
+
+  it("know how many searches the first debate sent itself, so the line can say that only the digs searched", () => {
+    // A copy counted now keeps the first debate's own searches: the debate as published sent none, only its dig did.
+    const own = pageCountsOf({ publicationRef: PAGE, digRunId: DIG_A, base: { ...rows({ runs: 2 }), searches: [{ outcome: "FOUND", first: false }] },
+      dig: rows({ searches: ["FOUND"] }) });
+    expect(own.base).toMatchObject({ searches: 1, digs: 1, first_searches: 0 });
+    expect(pageTotalsOf(PUBLISHED, [own])).toMatchObject({ searches: 2, digs: 2, first_searches: 0 });
+    // A copy written before copies kept it: known when the debate as published sent no search, or had no dig.
+    const { first_searches: _kept, ...older } = own.base;
+    expect(pageTotalsOf(PUBLISHED, [{ ...own, base: { ...older, searches: 0 } }])).toMatchObject({ searches: 1, first_searches: 0 });
+    expect(pageTotalsOf(PUBLISHED, [{ ...own, base: { ...older, searches: 2, digs: 0 } }])).toMatchObject({ searches: 3, first_searches: 2 });
+    // Not known otherwise: the totals leave it out, and the line says the searches as before.
+    expect(pageTotalsOf(PUBLISHED, [COUNTS_A])).not.toHaveProperty("first_searches");
+  });
 });
 
 describe("the public read", () => {

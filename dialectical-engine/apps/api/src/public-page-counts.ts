@@ -37,7 +37,9 @@ export const PageCountsSchema = z.object({
   searches: count,
   pages: count,
   maker_refs: makerRefs,
-  base: z.object({ calls: count, searches: count, pages: count, digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax), maker_refs: makerRefs }).strict(),
+  // `first_searches`: how many of the base's searches the first debate itself sent. Absent on a copy written before copies kept it.
+  base: z.object({ calls: count, searches: count, pages: count, digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax), maker_refs: makerRefs,
+    first_searches: count.optional() }).strict(),
   // The dig's calls by kind, its paths' and its own together (the owner's dig picture). Absent on a copy written before copies kept them.
   kinds: PublicDigCallsSchema.shape.counts
 }).strict();
@@ -56,7 +58,8 @@ export function pageCountsOf(input: Readonly<{ publicationRef: string; digRunId:
   return PageCountsSchema.parse({
     dig_ref: digestOf(input.publicationRef, "dig", input.digRunId.toLowerCase()),
     calls: dig.calls, searches: dig.searches, pages: dig.pages, maker_refs: refs(input.dig).slice(0, RUN_TOTALS_LIMITS.aisMax),
-    base: { calls: base.calls, searches: base.searches, pages: base.pages, digs: base.digs, maker_refs: refs(input.base).slice(0, RUN_TOTALS_LIMITS.aisMax) },
+    base: { calls: base.calls, searches: base.searches, pages: base.pages, digs: base.digs, maker_refs: refs(input.base).slice(0, RUN_TOTALS_LIMITS.aisMax),
+      ...(base.first_searches === undefined ? {} : { first_searches: base.first_searches }) },
     ...(input.kinds === undefined || input.kinds.length === 0 ? {} : { kinds: [...input.kinds] })
   });
 }
@@ -106,12 +109,15 @@ export function pageTotalsOf(published: RunTotals | undefined, shown: readonly (
   const makers = new Set([...base.maker_refs, ...[...digs.values()].flatMap((one) => one.maker_refs)]);
   const sum = (pick: (one: Pick<PageCounts, "calls" | "searches" | "pages">) => number): number =>
     Math.min(pick(base) + [...digs.values()].reduce((total, one) => total + pick(one), 0), RUN_TOTALS_LIMITS.countMax);
+  // The first debate's own searches: as the newest copy counted them, else known only when the debate as published sent none or had no dig.
+  const first = base.first_searches ?? (base.searches === 0 ? 0 : base.digs === 0 ? base.searches : undefined);
   return RunTotalsSchema.parse({
     ais: Math.min(makers.size, RUN_TOTALS_LIMITS.aisMax),
     calls: sum((one) => one.calls),
     searches: sum((one) => one.searches),
     pages: sum((one) => one.pages),
-    digs: Math.min(base.digs + digs.size, RUN_TOTALS_LIMITS.digsMax)
+    digs: Math.min(base.digs + digs.size, RUN_TOTALS_LIMITS.digsMax),
+    ...(first === undefined ? {} : { first_searches: first })
   });
 }
 

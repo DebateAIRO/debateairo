@@ -399,13 +399,13 @@ describe("Your maps (ask-d5 B, ask-f10, wait-f13, map-f34, dig-f30)", () => {
     expect(cards[2]!.querySelector(".a4ShelfNew")?.textContent).toBe("New");
     expect(cards[0]!.querySelector(".a4ShelfBar")).toBeNull();
     expect(cards[0]!.querySelector(".a4ShelfNew")).toBeNull();
-    // The dig is not a card; it hangs under its question, in the person's words, and opens its own map.
+    // The dig is not a card; it hangs under its question, in the person's words, and opens its question's map with the dig open.
     const dig = shelf.querySelector<HTMLAnchorElement>(".a4ShelfDig")!;
     expect(dig.closest(".a4ShelfItem")?.querySelector(".a4ShelfQuestion")?.textContent).toBe("Should countries build new nuclear power?");
     expect(dig.querySelector(".a4ShelfDigText")?.textContent).toBe("Dig: Batteries can cover multi-day lulls.");
     // The reading-level ruling (5 Nov): links carry no level; the map still uses the account's level until the run read
     // names the debate's own level (the server field), as it did when these links carried the account's level.
-    expect(dig.getAttribute("href")).toBe(`/v4/debate/${DIG}`);
+    expect(dig.getAttribute("href")).toBe(`/v4/debate/${PARENT}?dig=${DIG}`);
     expect(cards[2]!.querySelector(".a4ShelfCard")!.getAttribute("href")).toBe(`/v4/debate/${PARENT}`);
     expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.getAttribute("href")).toBe("/v4?maps=all");
     expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.textContent).toBe("All my questions");

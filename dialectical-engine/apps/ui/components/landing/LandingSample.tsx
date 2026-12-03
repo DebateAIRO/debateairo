@@ -3,6 +3,7 @@ import type { PublicDebateSummary } from "@debateai/contract";
 import { VoteArrow } from "@/components/ui/kit";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { V4Totals } from "@/components/v4/V4Totals";
 import { LandingCta } from "./LandingCta";
 import { VERDICT_CHIP } from "./cards";
 
@@ -10,8 +11,8 @@ import { VERDICT_CHIP } from "./cards";
  * The closing section (build/landing/gen.js): why this and not one model; the five public debates readers upvoted
  * most; and the two colours meeting once more at "Ask a question" (motion.mjs startClosing). The five are real: the
  * public list the library shows, ranked by their upvotes (cards.ts topDebates), each linking to its public page with the
- * list's own verdict word and its count. The list carries no answer, so no card quotes one. With fewer than five public
- * debates there is no list, as before.
+ * list's own verdict word and its count, and, when the list gives it, its page's own totals line (V4Totals). The list carries
+ * no answer, so no card quotes one. With fewer than five public debates there is no list, as before.
  */
 export function LandingSample({ catalog, locale = "en", top = [], priceLineId }: {
   catalog: MessageCatalog; locale?: string;
@@ -51,6 +52,7 @@ export function LandingSample({ catalog, locale = "en", top = [], priceLineId }:
                           <span className="sr">{t(catalog, "home.landing.topVotes", { count: debate.vote_count })}</span>
                         </span>
                       </p>
+                      <V4Totals totals={debate.totals} catalog={catalog} locale={locale} className="topTotals" />
                     </div>
                   </li>
                 );

@@ -113,7 +113,9 @@ describe("V4 mock API: upvotes on public debates (public-votes.ts)", () => {
       ["Brisk Wren", "Should cities build more bike lanes?", "2026-10-24T08:00:00.000Z"]]);
     expect(list.items.at(-1)).toEqual({ public_ref: PUBLIC_REF, author_pseudonym: "Calm Otter", question: "Should cities make public transport free?",
       published_at: "2026-10-20T08:00:00.000Z", verdict: "SUPPORTED", confidence_band: "moderate", vote_count: 7,
-      trust_counts: { sure: 1, sure_for_case: 5, still_argued: 1, didnt_hold: 0, unchecked: 0 } });
+      trust_counts: { sure: 1, sure_for_case: 5, still_argued: 1, didnt_hold: 0, unchecked: 0 },
+      // The page's own totals line, as the API's list carries it: only the page's dig searched the web.
+      totals: { ais: 4, calls: 58, searches: 3, pages: 7, digs: 1, first_searches: 0 } });
     hidden.add(PUBLIC_REF_BIKES);
     const page = votes.publicList(PAGES, isPublic, 2, 1);
     expect(page.total).toBe(4);

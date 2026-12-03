@@ -173,7 +173,7 @@ describe("a debate's totals", () => {
       // A reading reused from an earlier debate made no try here; its maker still took part. "openai" is OpenAI above.
       readings: [{ pageId: "p1", maker: "xiaomi", outcome: "READ" }, { pageId: "p1", maker: "openai", outcome: "READ" }]
     }));
-    expect(totals).toEqual({ ais: 5, calls: 7, searches: 0, pages: 1, digs: 0 });
+    expect(totals).toEqual({ ais: 5, calls: 7, searches: 0, pages: 1, digs: 0, first_searches: 0 });
   });
 
   it("counts the searches that were sent and each page read once", () => {
@@ -185,7 +185,27 @@ describe("a debate's totals", () => {
         { pageId: "p2", maker: "z.ai", outcome: "FAILED" }, { pageId: "p3", maker: "alibaba", outcome: "READ" }
       ]
     }));
+    // The searches carry no mark of whose they were, so the first debate's own are not known.
     expect(totals).toEqual({ ais: 3, calls: 0, searches: 3, pages: 2, digs: 1 });
+  });
+
+  it("counts the first debate's own searches apart from its digs', when each search says whose it was", () => {
+    const sent = (first: boolean, outcome = "FOUND") => ({ outcome, first });
+    // Only the digs searched: the first debate's own are none.
+    expect(runTotalsOf(rows({ runIds: [ROOT, DIG], searches: [sent(false), sent(false, "EMPTY")] })))
+      .toEqual({ ais: 0, calls: 0, searches: 2, pages: 0, digs: 1, first_searches: 0 });
+    // The first debate searched too; a held-back search is not counted for either.
+    expect(runTotalsOf(rows({ runIds: [ROOT, DIG], searches: [sent(true), sent(true, "REFUSED"), sent(false)] })))
+      .toEqual({ ais: 0, calls: 0, searches: 2, pages: 0, digs: 1, first_searches: 1 });
+    // A debate with no dig: every search is its own, marked or not.
+    expect(runTotalsOf(rows({ searches: [{ outcome: "FOUND" }] }))).toEqual({ ais: 0, calls: 0, searches: 1, pages: 0, digs: 0, first_searches: 1 });
+  });
+
+  it("does not count them apart for a run that is itself a dig: a dig is no first debate", () => {
+    const sent = (first: boolean) => ({ outcome: "FOUND", first });
+    expect(runTotalsOf(rows({ runIds: [DIG, DEEPER], searches: [sent(false)], firstIsDig: true })))
+      .toEqual({ ais: 0, calls: 0, searches: 1, pages: 0, digs: 1 });
+    expect(runTotalsOf(rows({ runIds: [DIG], searches: [sent(true)], firstIsDig: true }))).toEqual({ ais: 0, calls: 0, searches: 1, pages: 0, digs: 0 });
   });
 
   it("counts every try of the practice debate as its calls, as its paths' and its own counts add up", () => {
@@ -198,7 +218,7 @@ describe("a debate's totals", () => {
   });
 
   it("is all zero for a debate with nothing yet, and holds a count past the contract's limit at the limit", () => {
-    expect(runTotalsOf(rows({}))).toEqual({ ais: 0, calls: 0, searches: 0, pages: 0, digs: 0 });
+    expect(runTotalsOf(rows({}))).toEqual({ ais: 0, calls: 0, searches: 0, pages: 0, digs: 0, first_searches: 0 });
     const many = runTotalsOf(rows({
       runIds: Array.from({ length: RUN_TOTALS_LIMITS.digsMax + 3 }, (_, at) => `run-${String(at)}`),
       tries: Array.from({ length: RUN_TOTALS_LIMITS.aisMax + 5 }, (_, at) => ({ actorRef: `provider:${String(at)}`, maker: null }))
@@ -226,5 +246,13 @@ describe("the totals' shapes", () => {
     expect(RunTotalsSchema.safeParse({ ...totals, makers: ["openai"] }).success).toBe(false);
     const { digs: _digs, ...noDigs } = totals;
     expect(RunTotalsSchema.safeParse(noDigs).success).toBe(false);
+  });
+
+  it("takes the first debate's own searches when given, never more than all the searches", () => {
+    expect(RunTotalsSchema.safeParse(totals).success).toBe(true);
+    expect(RunTotalsSchema.parse({ ...totals, first_searches: 0 }).first_searches).toBe(0);
+    expect(RunTotalsSchema.safeParse({ ...totals, first_searches: totals.searches }).success).toBe(true);
+    expect(RunTotalsSchema.safeParse({ ...totals, first_searches: totals.searches + 1 }).success).toBe(false);
+    expect(RunTotalsSchema.safeParse({ ...totals, first_searches: -1 }).success).toBe(false);
   });
 });
