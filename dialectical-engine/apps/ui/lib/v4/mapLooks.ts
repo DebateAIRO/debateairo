@@ -1,4 +1,4 @@
-import type { PathRewrite } from "@debateai/contract";
+import { openPointPathOf, type PathRewrite } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { isFinishedRewrite, uniqueOpenQuestions } from "./mapModel.js";
 import {
@@ -113,7 +113,8 @@ export function rewriteOutcome(rewrite: PathRewrite, held: boolean | null): DigO
 export function digOutcome(dig: DigView): DigOutcome | null {
   if (dig.state !== "DONE" || dig.rewrite === undefined) return null;
   if (dig.rewrite === null) {
-    if (dig.link.openQuestionIds.some((place) => place.startsWith("path:"))) return null;
+    // A dig of a path, or of a narrower point left open on one, is told by its path's rewrite.
+    if (dig.link.openQuestionIds.some((place) => place.startsWith("path:") || openPointPathOf(place) !== null)) return null;
     const held = digPointsHeld(dig);
     return held === null ? null : held ? "CONFIRMED" : "NOTHING_NEW";
   }

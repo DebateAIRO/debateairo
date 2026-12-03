@@ -20,7 +20,7 @@ import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
 import { RoomNotice } from "@/components/billing/RoomNotice";
 import { V4BottomStack, type V4BarJob } from "@/components/v4/V4BottomStack";
 import { V4ChangesBar } from "@/components/v4/V4ChangesBar";
-import type { V4DigChoice } from "@/components/v4/V4DigSuggest";
+import { digShareLine as digButtonShareLine, type V4DigChoice } from "@/components/v4/V4DigSuggest";
 import { V4DigTray, V4PicksList } from "@/components/v4/V4DigTray";
 import { useDigPaths } from "@/components/v4/V4DigPaths";
 import { V4DigNotes, V4DigStartingLine } from "@/components/v4/V4DigUndo";
@@ -87,7 +87,8 @@ import {
 import { researchedWaiting } from "@/lib/v4/web";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
-import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, type MoneyLine } from "@/lib/v4/money";
+import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, typicalShareLine, type MoneyLine } from "@/lib/v4/money";
+import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { quotaByPaths, withPlaceWords, type V4DigQuota } from "@/lib/v4/digQuota";
 import { usePointAngles, type V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { useBorrowed } from "@/lib/v4/useBorrowed";
@@ -347,7 +348,8 @@ function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, 
   }
   if (selection.startsWith("open:")) {
     const question = uniqueOpenQuestions(map).find((candidate) => `open:${candidate.id}` === selection);
-    // A point a dig left open is dug through its path, the only place the server admits for it.
+    // A point a dig left open is dug at the place the read names for it; without one, through its whole path.
+    if (question?.stillOpen?.place !== undefined) return { target: { kind: "open", questions: [question] }, again: false };
     if (question?.stillOpen !== undefined) {
       const path = map.paths.find((candidate) => candidate.id === question.pathId);
       return path === undefined ? null : { target: { kind: "path", path }, again: choice.digHereToo(path.id) };
@@ -1410,6 +1412,20 @@ function V4Debate({
     const place = briefPlaceOf(target);
     return place === null ? null : { parent_run_id: servedRunId, place };
   }), [servedRunId, canDig]);
+  // How wide in the brief: one path for each candidate, beside one path, each with its usual share as the room read for the dig gives it,
+  // in the panel's own words. Only for a dig that names exactly the place the brief was asked for: the candidates are signed for that
+  // place alone, so a dig naming more places could not send them.
+  const digRoom = digQuota.room;
+  const digPeriod = digQuota.quota.periodLine;
+  const digBriefWide = useMemo(() => (digBriefOf === undefined ? undefined : (target: DigTarget): DigBriefWide | undefined => {
+    if (!digNamesItsBriefPlace(target)) return undefined;
+    return digBriefWideOf({ room: digRoom, locale, picks: digHoldsPicks(target),
+      line: (share) => {
+        if (digPeriod === null) return null;
+        const typical = typicalShareLine(share.typical, true, locale);
+        return typical !== null ? t(catalog, typical.key, typical.values) : digButtonShareLine(share.percent, digPeriod, catalog);
+      } });
+  }), [digBriefOf, digRoom, digPeriod, locale, catalog]);
   // Task 62 (journey-f13, r2-22): a chosen path's one dig button digs deeper into it, and a "+ N more" item is dug as a MORE
   // pick of the main question; both through the shared Undo note (nothing is sent during its window), once the answer is served.
   const digDeeper = useMemo(() => (map === null || !canDig ? undefined : (pathId: string, brief?: DigBriefChoice): void => {
@@ -2328,6 +2344,7 @@ function V4Debate({
                 onDig={startDig}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
+                {...(digBriefWide === undefined ? {} : { digBriefWide })}
                 searchesWeb={planTier !== "free"}
                 openBrief={openBrief}
                 onBriefOpened={clearOpenBrief}

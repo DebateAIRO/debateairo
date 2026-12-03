@@ -101,10 +101,11 @@ export type V4OpenQuestion = Readonly<{
   pathId: string | null;
   /**
    * The narrower point a dig left open under its path (lib/v4/digResult.ts; its kind is STILL_ARGUED, its id "s:…"): what evidence or
-   * argument would settle it (AI text). It is dug through its path, never as a place of its own, so it has no pick box and never carries
-   * the star. Absent on every other open question.
+   * argument would settle it (AI text), and `place`, the server's place a dig of it sends ("open:<path ref>"): its brief and its dig are
+   * about this point, and the dig lands on its path. Without `place` (a read that does not name it, or an older point under the same
+   * path) it is dug through its whole path. It has no pick box and never carries the star. Absent on every other open question.
    */
-  stillOpen?: Readonly<{ wouldSettle: string }>;
+  stillOpen?: Readonly<{ wouldSettle: string; place?: string }>;
 }>;
 
 /**

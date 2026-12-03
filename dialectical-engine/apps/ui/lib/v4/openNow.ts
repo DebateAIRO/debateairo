@@ -1,4 +1,4 @@
-import type { OpenNowItem } from "@debateai/contract";
+import { openPointPathOf, type OpenNowItem } from "@debateai/contract";
 import { cardResultOfDig, digRunOfPathRef } from "./digResult.js";
 import { findOpenQuestion } from "./mapModel.js";
 import type { DigView, V4Map, V4Selection } from "./types.js";
@@ -20,7 +20,13 @@ export function openNowSelection(map: V4Map, digs: readonly DigView[], item: Ope
     if (findOpenQuestion(map, item.place) !== null) return `open:${item.place}`;
     return (map.more ?? []).some((more) => more.id === item.place) ? "more" : null;
   }
-  return stillOpenSelection(map, item.under, item.text) ?? cardDigSelection(map, digs, item.under);
+  const under = stillOpenUnder(item);
+  return stillOpenSelection(map, under, item.text) ?? cardDigSelection(map, digs, under);
+}
+
+/** The path a narrower point hangs under: the one the server's place names, else (a read that names no place) its `under`. */
+export function stillOpenUnder(item: Readonly<{ under: string; place?: string | undefined }>): string {
+  return (item.place === undefined ? null : openPointPathOf(item.place)) ?? item.under;
 }
 
 /** A narrower point under a path this map draws (the first copy of a repeated one): its own card, else the path. */

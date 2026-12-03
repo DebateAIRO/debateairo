@@ -41,7 +41,8 @@ import {
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
-import type { DigBriefRequest } from "@debateai/contract";
+import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
   digFor,
@@ -157,6 +158,8 @@ type PanelProps = Readonly<{
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
    */
   digBrief?: (target: DigTarget) => DigBriefRequest | null;
+  /** How wide in the brief of a dig of `target`: one path for each candidate beside one path (undefined: one path only). */
+  digBriefWide?: (target: DigTarget) => DigBriefWide | undefined;
   /** This person's plan searches the web (Free never does): the brief then says nothing about facts. */
   searchesWeb?: boolean;
   /**
@@ -671,7 +674,8 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   // A point dug with its angles ticked is still that one point here.
   const place = props.target.kind === "open" && props.target.questions.length === 1 ? props.target.questions[0]!
     : isPointDigTarget(props.target) && props.target.kind === "picks" && props.target.picks[0]?.kind === "OPEN" ? props.target.picks[0].question : null;
-  const keep = (waiting || resting) && place !== null && !panel.picked.has(place.id) ? place : null;
+  // A point a dig left open is never a pick, so it is never kept in the tray.
+  const keep = (waiting || resting) && place !== null && place.stillOpen === undefined && !panel.picked.has(place.id) ? place : null;
   // dig-f7: a place whose dig waits keeps its button focusable (aria-disabled), so focus can come back to it after Undo.
   const starting = panel.digStarting?.(props.target) ?? null;
   // public-d3 A: the period by the switch, only where this button names a share.
@@ -740,6 +744,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           fallback={briefFallbackOf(props.target)}
           searchesWeb={panel.searchesWeb === true}
           shareLine={shareLine}
+          {...((wide) => (wide === undefined ? {} : { wide }))(panel.digBriefWide?.(props.target))}
           refusalWords="MAP"
           onStart={(choice) => {
             // Focus goes back to the dig button, as after a press of it: the dig's note returns focus there after an Undo.
@@ -1244,12 +1249,13 @@ function pathTarget(path: V4Map["paths"][number], panel: PanelProps): DigTarget 
 const NAME_MARK = "\u0000name\u0000";
 
 /**
- * The narrower point a dig left open under a path: why it is open and what would settle it, then the path's own dig. The server admits a
- * dig of it only as a dig of its path, and a dig's brief takes a place, never free words: so the dig here is the path's, said plainly,
- * with this point's words above it so the person sees what they are digging.
+ * The narrower point a dig left open under a path: why it is open and what would settle it, then its dig. Where the read names the point's
+ * own place ("open:<path ref>"), the dig and its brief are about this point, and the dig lands on its path. Without it (an older read, or
+ * an older point under the same path) the dig is the whole path's, said plainly, with this point's words above it.
  */
 function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion; path: V4Path | null }>) {
   const { panel, question, path } = props;
+  if (question.stillOpen?.place !== undefined) return <StillOpenPointBody panel={panel} question={question} canDig={path !== null} />;
   const name = path === null ? null : pathTitle(path, panel.catalog, 60);
   const [before = "", after = ""] = t(panel.catalog, "v4.digResult.digsThePath", { path: NAME_MARK }).split(NAME_MARK);
   // A chosen path's dig is its "dig deeper", as on its own panel.
@@ -1259,15 +1265,7 @@ function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQues
     : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
   return (
     <>
-      <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
-        <p className="m4PanelText">{t(panel.catalog, "v4.digResult.whyOpen")}</p>
-        {question.stillOpen === undefined ? null : (
-          <p className="sm t2 m4PanelText" data-still-open-settle="">
-            <span className="b">{t(panel.catalog, "v4.digResult.wouldSettle")}</span>{" "}
-            <span data-ai-generated="true">{question.stillOpen.wouldSettle}</span>
-          </p>
-        )}
-      </Section>
+      <StillOpenAbout panel={panel} question={question} />
       {path === null || name === null || panel.map.phase === "RUN" ? null : (
         <>
           <p className="sm t2 m4PanelHint" data-still-open-digs-path="">
@@ -1277,6 +1275,33 @@ function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQues
           <DigBlock target={{ kind: "path", path }} panel={digPanel} again={panel.choice?.digHereToo(path.id) === true} />
         </>
       )}
+    </>
+  );
+}
+
+/** Why a narrower point a dig left open is open and what would settle it (AI text). */
+function StillOpenAbout(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion }>) {
+  const { panel, question } = props;
+  return (
+    <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
+      <p className="m4PanelText">{t(panel.catalog, "v4.digResult.whyOpen")}</p>
+      {question.stillOpen === undefined ? null : (
+        <p className="sm t2 m4PanelText" data-still-open-settle="">
+          <span className="b">{t(panel.catalog, "v4.digResult.wouldSettle")}</span>{" "}
+          <span data-ai-generated="true">{question.stillOpen.wouldSettle}</span>
+        </p>
+      )}
+    </Section>
+  );
+}
+
+/** A narrower point the read names a place for: its own dig, at that place (its brief reads this point and what would settle it). */
+function StillOpenPointBody(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion; canDig: boolean }>) {
+  const { panel, question } = props;
+  return (
+    <>
+      <StillOpenAbout panel={panel} question={question} />
+      {!props.canDig || panel.map.phase === "RUN" ? null : <DigBlock target={{ kind: "open", questions: [question] }} panel={panel} />}
     </>
   );
 }
@@ -1357,7 +1382,8 @@ function DigAgain(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const { dig, home } = props.resolved;
   if (panel.choice === undefined || dig.state === "FAILED" || digWorking(dig)) return null;
   if (!panel.choice.canDig) return <DeepestLine catalog={panel.catalog} />;
-  const pathPlace = dig.link.openQuestionIds.find((id) => id.startsWith("path:"));
+  // A dig of a path, or of a narrower point left open on one, is dug again from that path.
+  const pathPlace = dig.link.openQuestionIds.find((id) => id.startsWith("path:") || openPointPathOf(id) !== null);
   if (pathPlace !== undefined && home.path !== null) {
     const pathId = home.path.id;
     const title = pathTitle(home.path, panel.catalog, 40);

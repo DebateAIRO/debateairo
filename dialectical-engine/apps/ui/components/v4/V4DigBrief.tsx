@@ -5,6 +5,7 @@ import type { ClarifyQuestion, DigBriefRequest, DigBriefResponse, PurposeAnswer 
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { candidateStartPaths, useDigBrief } from "@/lib/v4/digBrief";
+import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
 /** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
@@ -56,20 +57,7 @@ function BriefQuestion({ question, given, onGiven, catalog }: Readonly<{ questio
  * preselected; and, where the server signed the candidates and the host prices a dig by its number of paths (`wide`), one path for each
  * candidate with its own usual share, shown but off when the plan does not allow that many paths or the quota left does not hold it.
  */
-export type DigBriefWide = Readonly<{
-  /** The usual share line of a dig of `paths` paths (the room read's share for that count); null: none known. */
-  shareLine: (paths: number) => string | null;
-  /** The most paths this person's plan lets one dig look into; null: not known. */
-  widest: number | null;
-  /** A dig of `paths` paths needs more than is left of the quota now (the room read's share for that count is all of it). */
-  over: (paths: number) => boolean;
-  /** The plan is Free (its own sentence for its widest). */
-  free: boolean;
-  /** The person wrote a view or chose a suggestion in the box: such a dig argues one path, theirs included, never the candidates apart. */
-  picks: boolean;
-  /** The page's language, for the plural forms. */
-  locale: string;
-}>;
+export type { DigBriefWide };
 export function V4DigBrief(props: Readonly<{
   request: DigBriefRequest;
   /** The point's own words: the question when no brief could be made. */

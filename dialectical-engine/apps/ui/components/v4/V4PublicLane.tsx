@@ -40,6 +40,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, PendingDig, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 import { V4PublicDigCalls } from "./V4Calls";
@@ -121,6 +122,11 @@ type LaneActions = Readonly<{
   /** public-d2: the path's own suggestions, when the public read carries them. */
   suggestionsFor(path: PublicPathView): readonly PublicDigSuggestion[];
   /**
+   * How wide in the brief: one path for each candidate beside one path, with the usual share of that many paths. `picks`: the box holds the
+   * person's own view or a chosen suggestion, so the dig argues one path. Absent: one path only.
+   */
+  digBriefWide?(picks: boolean): DigBriefWide;
+  /**
    * Runs the click checks (crisis help, consent), then puts the dig in its Undo window (the site's one list): its id there, why nothing could be sent,
    * or null when a screen took over (the help screen, a "No" to the consent) and nothing waits.
    */
@@ -200,6 +206,12 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     const line = share === null ? null : typicalShareLine(digTypicalShare(room), false, locale);
     return line === null ? null : t(catalog, line.key, line.values);
   }, [share, room, locale, catalog]);
+  // How wide's second option, its share in this page's own words (the typical line, else "up to N%" with its period).
+  const digBriefWide = useCallback((picks: boolean): DigBriefWide => digBriefWideOf({ room, picks, locale, line: (one) => {
+    const typical = typicalShareLine(one.typical, false, locale);
+    if (typical !== null) return t(catalog, typical.key, typical.values);
+    return one.percent === null ? null : `${t(catalog, "v4.undo.barShare", { percent: one.percent })} ${publicDigPeriodLine(room, catalog)}`;
+  } }), [room, locale, catalog]);
   const publicRef = debate.public_ref;
   const question = debate.question;
   // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
@@ -234,7 +246,11 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
       let outcome: V4AskOutcome;
       try {
         // ASK-4: a dig carries AI-written text around the person's views; the hook reads the views for crisis words itself.
-        outcome = await submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about);
+        // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
+        outcome = await (sent.startPaths === undefined
+          ? submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about)
+          : submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about,
+            { questionLine: sent.questionLine, startPaths: sent.startPaths, ownWords: [] }));
       } catch {
         return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
       }
@@ -258,7 +274,8 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
       dig: { target: sent.target, mode, sendsAt: Date.now() + DIG_UNDO_MS },
       // dig-f8 / public-f14: the site's one note repeats the share, of its own window (Free's month, lib/v4/money.ts
       // sharePeriodOf), as the map's digs do.
-      sharePercent: share,
+      // One path for each candidate: the share of that many paths.
+      sharePercent: (sent.startPaths === undefined ? null : digPathsPercentOf(room, sent.startPaths.paths.length)) ?? share,
       ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
       period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
       showMode: planTier !== "free",
@@ -278,9 +295,10 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     return line === null ? null : t(catalog, line.key, line.values);
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
-    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig,
-    writeReport, reportWait
-  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, startDig, writeReport, reportWait]);
+    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
+    startDig, writeReport, reportWait
+  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, startDig, writeReport,
+    reportWait]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);
@@ -490,6 +508,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const showViews = chips.length === 0 || writing;
   const max = picksMax(actions.planTier);
   const full = chosen.length + (showViews ? views.length : 0) >= max;
+  // A chosen suggestion or a view written: the dig argues one path, theirs included (the brief's wider dig is not offered).
+  const picked = chosen.length > 0 || (showViews && views.some((view) => view.text.trim().length > 0));
   // Every place the box digs is one point the server can read: a card under the main question, a still-argued point, or a whole path (the
   // debate's own, or a dig's). The box shows its brief, as the owner's map does, and the dig starts from the brief's Start; the person's own
   // views (and a path's suggestions) are welcome, never required.
@@ -607,6 +627,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
         <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+          {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
           shareLine={actions.share === null ? null : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`}
           onStart={(choice) => start(choice)} onCancel={close} />

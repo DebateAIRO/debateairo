@@ -537,8 +537,9 @@ export function withStillOpen(paths: readonly V4Path[], openNow: OpenNow | null 
     if (first.get(path.positionRef ?? path.id) !== path.id) return path;
     const under = items.filter((item) => item.under === (path.positionRef ?? path.id));
     if (under.length === 0) return path;
+    // The server's place names the newest point under the path (the first listed): only that one is dug at its own place.
     const added: V4OpenQuestion[] = under.map((item, at) => ({ id: stillOpenId(path.id, at), kind: "STILL_ARGUED", text: item.text, star: false,
-      pathId: path.id, stillOpen: { wouldSettle: item.would_settle } }));
+      pathId: path.id, stillOpen: { wouldSettle: item.would_settle, ...(at === 0 && item.place !== undefined ? { place: item.place } : {}) } }));
     return { ...path, open: [...added, ...path.open] };
   });
 }
@@ -609,8 +610,9 @@ export function buildV4Map(input: Readonly<{
   const added = withoutDugCards(withAdded, dugCardPlaces(answer.dug_cards));
   // What the digs left open, under the paths they name: the debate's own; on the owner's map of a public debate also what its page's digs
   // left under the paths the page added (the debate's own paths show the owner's own text, so the page's points under them stay there).
-  const pageOpen = (input.publicChanges?.open_now ?? []).filter((item) => item.kind === "STILL_OPEN"
-    && added.paths.some((path) => path.added !== undefined && path.positionRef === item.under));
+  // The page's places name points of the public debate, not of this one: the owner digs those through their path.
+  const pageOpen = stillOpenItems(input.publicChanges?.open_now).filter((item) => added.paths.some((path) => path.added !== undefined
+    && path.positionRef === item.under)).map(({ place: _place, ...item }) => item);
   let paths = withStillOpen(withStillOpen(added.paths, answer.open_now), pageOpen);
   let open = added.open;
   // DATA-6: a still-argued point no path cites still counts as open; it hangs under the question itself (all of them, with no path).

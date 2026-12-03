@@ -9,7 +9,7 @@ import { publicDebateLevel } from "@/lib/v4/debateLevel";
 import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
 import { findOpenQuestion } from "@/lib/v4/mapModel";
 import { pathSureOf, pointPointer, type PublicSub } from "@/lib/v4/publicMap";
-import { publicCardPathOf, publicCardView, publicPointView, type PublicPathView } from "@/lib/v4/publicPage";
+import { publicCardPathOf, publicCardView, publicPointView, publicStillOpenView, type PublicPathView } from "@/lib/v4/publicPage";
 import { storyFateWords } from "@/lib/v3/storyWords";
 import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion,
@@ -358,9 +358,10 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
 const NAME_MARK = "\u0000name\u0000";
 
 /**
- * The narrower point a dig left open under a path: why it is open and what would settle it, then the path's dig (the only place the server
- * admits for it; a brief takes a place, never free words), this point's words above it. On a path a dig added, which is dug through what
- * that dig found, the ways to those paths, each with its own dig, as the added path's own panel offers them.
+ * The narrower point a dig left open under a path: why it is open and what would settle it, then its dig. Where the read names the point's
+ * own place ("open:<path ref>"), the dig and its brief are about this point and the dig lands on its path; without it, the dig is the
+ * path's, said plainly, with this point's words above it. On a path a dig added, which is dug through what that dig found, the ways to
+ * those paths, each with its own dig, as the added path's own panel offers them.
  */
 function StillOpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion; path: V4Path | null }>) {
   const { question, path, catalog, locale, debate } = props;
@@ -368,6 +369,7 @@ function StillOpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQues
   const subs = path === null ? [] : props.subs.get(path.id) ?? [];
   const label = path === null ? null : shortText(publicPathLabel(path, view, debate), 60);
   const [before = "", after = ""] = t(catalog, "v4.digResult.digsThePath", { path: NAME_MARK }).split(NAME_MARK);
+  const own = path === null || view === undefined ? null : publicStillOpenView(question, { ref: path.positionRef ?? path.id, line: path.line });
   return (
     <>
       <Section title={t(catalog, "v4.panel.answerHere")}>
@@ -393,12 +395,16 @@ function StillOpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQues
             </ul>
           </Section>
         )
-      ) : view.canDig ? (
+      ) : !view.canDig ? null : own !== null ? (
+        <section className="mp-sec m4PanelSection m4PanelDig" data-public-still-open-dig>
+          <V4PublicDigBox path={own} catalog={catalog} locale={locale} />
+        </section>
+      ) : (
         <section className="mp-sec m4PanelSection m4PanelDig" data-public-still-open-dig>
           <p className="sm t2 m4PanelText" data-still-open-digs-path="">{before}<span {...aiText(props.storyLocale)}>{label}</span>{after}</p>
           <V4PublicDigBox path={view} catalog={catalog} locale={locale} />
         </section>
-      ) : null}
+      )}
       {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(question.text, 120)} placement="foot" /> : null}
     </>
   );

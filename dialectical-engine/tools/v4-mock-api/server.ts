@@ -733,9 +733,11 @@ function digPartOf(parent: DraftAskParent, level: number) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     path.suggestions.map((item: any) => [item.suggestion_id, item.text] as [string, string])));
   const pathPlace = parent.places.find((place) => place.startsWith("path:"));
+  // A narrower point a dig left open ("open:<path ref>") is dug as a dig on its path, as the API admits it.
+  const openUnder = parent.places.map((place) => C.openPointPathOf(place)).find((under) => under !== null) ?? null;
   return {
     parent_run_id: parent.parent_run_id,
-    position_ref: pathPlace === undefined ? null : pathPlace.slice("path:".length).replace(/#\d+$/u, ""),
+    position_ref: openUnder ?? (pathPlace === undefined ? null : pathPlace.slice("path:".length).replace(/#\d+$/u, "")),
     places: [...parent.places],
     level,
     picks: (parent.picks ?? []).map((pick) => ({
@@ -1655,12 +1657,14 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       return;
     }
     const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
+    // A narrower point a dig left open ("open:<path ref>") lands on its path.
+    const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
     // A dig on a card under the main question names no path: the stand-in adds no path for it, and says the dig is on the page.
-    if (pathPlace === undefined) {
+    if (pathPlace === undefined && openUnder === null) {
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };
       return;
     }
-    const place = pathPlace.slice("path:".length);
+    const place = openUnder ?? pathPlace!.slice("path:".length);
     const debate = publicDebates.get(parent.public_ref);
     if (/#confirm/iu.test(question)) {
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: contributionRewriteOf(null, currentPublicLine(debate, place, parent.dig_ref ?? null)) };

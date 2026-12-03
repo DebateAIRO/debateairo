@@ -16,7 +16,10 @@ const MOCK_DIG_BRIEF_SLOW_MS = 25_000;
 
 const DEFINITION = Object.freeze({ text: "What do you mean by the change it depends on?", answers: ["A change in costs", "A change in rules", "Both"] });
 
-/** The brief for a point by its place: what would change the answer, an objection, a still-argued point, a path, or a left-out path. */
+/**
+ * The brief for a point by its place: what would change the answer, an objection, a narrower point a dig left open ("open:<path ref>"), a
+ * still-argued point, a path, or a left-out path.
+ */
 export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBrief {
   const plain = scene === "PLAIN";
   const base = place === "w"
@@ -31,6 +34,12 @@ export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBri
         candidates: ["It weakens the answer only at the margins", "It overturns the answer in some places", "It does not hold once costs are counted"],
         done_when: "The objection's weight is stated with the conditions under which it decides the answer."
       }
+      : place.startsWith("open:")
+        ? {
+          goal_question: "What would show whether this narrower point holds, and how much of the path's finding rests on it?",
+          candidates: ["It holds, and the path's finding stands", "It holds only in part, and the finding narrows", "It does not hold, and the finding falls"],
+          done_when: "The evidence that would settle the narrower point is named, with what follows for the path's finding."
+        }
       : place.startsWith("path:")
         ? {
           goal_question: "What decides whether this path holds: which of its assumptions is weakest, and what happens to the path if it fails?",
