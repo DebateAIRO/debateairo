@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID } from "../apps/api/src/question-check/instruction.js";
 import type { QuestionCheckPort } from "../apps/api/src/question-check/transport.js";
+import { callValueOf } from "../tests/support/hs-s02-judge-stub.js";
 import { CASES, REPEATS, runPersonalDetailsTrial, type TrialCase } from "./question-check-personal-details-trial.js";
 
 // The trial of the real judge, run here against stand-in judges only: how many calls it makes, which packet each goes in, and what
@@ -8,7 +9,6 @@ import { CASES, REPEATS, runPersonalDetailsTrial, type TrialCase } from "./quest
 
 type Packet = Parameters<QuestionCheckPort["complete"]>[0]["packet"];
 const textOf = (packet: Packet): string => packet.messages.map((message) => message.content).join("\n");
-const callOf = (packet: Packet): string => /DEBATEAI-FENCE-([0-9a-f]{32})/u.exec(textOf(packet))![1]!;
 /** The case a packet asks about: its question is the packet's material, in the last message (the instruction quotes examples too). */
 const caseOf = (packet: Packet): TrialCase => {
   const material = packet.messages.at(-1)!.content;
@@ -23,7 +23,7 @@ function judge(answer: (item: TrialCase, isPublic: boolean) => Record<string, un
     async complete({ packet }) {
       const isPublic = textOf(packet).includes(QUESTION_CHECK_PUBLIC_TEXT_CONTRACT_ID);
       seen[isPublic ? "public" : "private"] += 1;
-      return { text: JSON.stringify({ call: callOf(packet), ...answer(caseOf(packet), isPublic) }) };
+      return { text: JSON.stringify({ call: callValueOf(packet), ...answer(caseOf(packet), isPublic) }) };
     }
   };
   return { port, seen };
