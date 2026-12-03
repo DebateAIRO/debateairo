@@ -61,7 +61,7 @@ import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
 import { useMapView } from "@/components/v4/useMapView";
 import { useStoppedContinue } from "@/components/v4/useStoppedContinue";
 import { V4Steps } from "@/components/v4/V4Steps";
-import { I, Says, State } from "@/components/ui/kit";
+import { I, Note, Says, State } from "@/components/ui/kit";
 import { useV4Ready } from "@/components/v4/useV4Ready";
 import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
@@ -92,7 +92,8 @@ import {
   addToResearched, loadAnswer, loadDigProgress, loadDigTrail, loadDigView, loadStory, loadV4, storyReadFailed, type DigTrail, type V4Load
 } from "@/lib/v4/load";
 import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
-import { V4MakePublic } from "@/components/v4/V4MakePublic";
+import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
+import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
 import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLine, typicalShareLine, type MoneyLine } from "@/lib/v4/money";
@@ -1189,7 +1190,10 @@ function V4Debate({
     ? (served.answer.contribution !== undefined ? null : isDigMap ? (trail?.complete === true ? trail.steps[0]?.runId ?? null : null) : servedRunId)
     : runRead !== null && !isDigPage && recordParent === null ? runId : null;
   // A debate just made public here: its new state is the publish's own answer until the visibility read says it too (read again at once).
-  const [madePublic, setMadePublic] = useState<Readonly<{ runId: string; publicRef: string; round: number }> | null>(null);
+  const [madePublic, setMadePublic] = useState<Readonly<{ runId: string; publicRef: string; round: number; because: MadePublicBecause }> | null>(null);
+  // A debate the end-of-debate check removed while "Make public" was pressed: the page shows the removal notice (once, as the Terms
+  // promise; NOTICE) or, when there is no notice to take, the plain line (PLAIN), and no longer the debate.
+  const [removedByCheck, setRemovedByCheck] = useState<"NOTICE" | "PLAIN" | null>(null);
   const stageRead = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}`);
   const publicStage = stageRead?.kind !== "PUBLIC" && madePublic !== null && madePublic.runId === stageRunId
     ? { kind: "PUBLIC" as const, publicRef: madePublic.publicRef }
@@ -1797,6 +1801,14 @@ function V4Debate({
   const headTitleRef = useRef<HTMLHeadingElement | null>(null);
   /** The owner's mark's place in the head, which keeps focus when the mark changes (a debate just made public). */
   const markPlaceRef = useRef<HTMLDivElement | null>(null);
+  // A debate just made public here: focus that was in the mark's place, or that the press left nowhere, goes to the new Public mark's link
+  // (the mark itself is no control); what happened is said by the page's own region, which was there before the mark changed.
+  useEffect(() => {
+    if (madePublic === null) return;
+    const place = markPlaceRef.current;
+    if (place === null || !(place.contains(document.activeElement) || focusIsLost())) return;
+    (place.querySelector<HTMLElement>("a[href]") ?? place).focus();
+  }, [madePublic]);
   const focusInSteps = useRef(false);
   useEffect(() => {
     const note = (event: FocusEvent): void => {
@@ -2218,16 +2230,26 @@ function V4Debate({
             : { kind: "PUBLISHED", author: publicCopy.author_name_gone === true ? t(catalog, "v4.public.aContributor") : publicCopy.author_pseudonym,
               at: publicCopy.published_at })
           : served === null ? null : { kind: "ASKED", at: served.answer.as_of };
-  // "Make public" beside the quiet "Private" mark: only on the owner's own finished debate that is private now (the visibility read has
-  // answered and names no stage), is not a dig (a dig is never published) and did not run on Free (a Free debate goes public by itself).
+  // "Make public" beside the quiet "Private" mark: drawn on the owner's own finished debate that is private now (the visibility read has
+  // answered and names no stage) and is not a dig; whether it is offered is the server's word (the read's `may_publish`, V4MakePublic).
+  // A debate whose answer says it ran on Free is not even given the mark's room while that read is out (it is almost never offered).
   const canMakePublic = !runPhase && !stagePending && publicStage === null && !isDigMap && !isDigPage && recordParent === null
-    && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined && !ranOnFree(served.answer);
+    && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined;
   // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
       : publicRef === null ? null : <V4PublicHeadActs publicRef={publicRef} catalog={catalog} />;
   // On a phone away from the question's own screen, the pinned bar says the question's share instead (said once).
   const ownerShare = runPhase || (layout === "phone" && !rootShown) ? null : questionShare;
+  if (removedByCheck !== null) {
+    return (
+      <div className="main wide" data-removed-by-check={removedByCheck}>
+        {removedByCheck === "NOTICE"
+          ? <CheckRemovalNotice catalog={homeCatalog} locale={locale} countryHint={crisisCountryHint} onClose={() => window.location.assign("/?tab=yours")} />
+          : <Note kind="bad" role="status">{t(catalog, "v4.makePublic.removed")}</Note>}
+      </div>
+    );
+  }
   return (
     <div ref={stageRef} className={pageClass} {...tabPrefix}>
       {/* 12-map.js MapRunning: while the AIs look into it, the threads run behind the page and meet at the waiting card. */}
@@ -2237,6 +2259,10 @@ function V4Debate({
           title. The tab's state word (data-tab-prefix) and the one live region sit outside it too. */}
       {sheetOpen ? <h1 className="sr">{ownWords(view.question)}</h1> : null}
       {ready.announcer}
+      {/* "Make public" led to a public debate: said here, by a region that stays while the mark changes under it. */}
+      <p className="sr" role="status" data-made-public-said="">
+        {madePublic === null ? "" : t(catalog, madePublic.because === "ALREADY" ? "v4.makePublic.alreadyPublic" : "v4.makePublic.published")}
+      </p>
       {/* Task 62 (map-f4): a path that filled in between two reads, said once, politely (the title marked as AI text only when
           an AI wrote it). */}
       <p className="sr" role="status" aria-live="polite" data-paths-filled="">
@@ -2268,10 +2294,16 @@ function V4Debate({
               owner={<V4OwnerHeadLines stage={publicStage} share={ownerShare} placeRef={markPlaceRef} catalog={catalog}
                 makePublic={canMakePublic && servedRunId !== null ? (
                   <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
-                    onPublished={(visibility) => {
+                    holdRoom={served === null || !ranOnFree(served.answer)}
+                    onPublished={(visibility, because) => {
                       if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
-                        setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1 }));
+                        setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
                       }
+                    }}
+                    // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
+                    onRemoved={() => {
+                      void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
+                        (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
                     }} />
                 ) : null} />}
               totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals" />}

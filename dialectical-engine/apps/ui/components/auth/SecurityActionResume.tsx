@@ -184,7 +184,7 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                 }
                 else if (published !== null)
                     setStatus(t(publicCatalog, published.kind === 'CHECK_UNAVAILABLE' ? 'public.publication.contentCheck.unavailable'
-                        : published.kind === 'UNKNOWN' ? 'public.publication.statusUnavailable' : 'public.publication.changeUnauthorized'));
+                        : published.kind === 'UNKNOWN' || published.kind === 'PUBLISHING_UNAVAILABLE' ? 'public.publication.statusUnavailable' : 'public.publication.changeUnauthorized'));
                 else if (action === 'DELETE_PRIVATE_DEBATE')
                     setStatus(t(publicCatalog, failure instanceof ContractHttpError && failure.serverCode === 'DEBATE_MUST_BE_PRIVATE' ? 'public.publication.mustBePrivate' : failure instanceof ContractHttpError && failure.serverCode === 'LEGACY_CONTENT_RETAINED' ? 'public.publication.legacyRetained' : 'public.publication.deletionUnauthorized'));
                 else if (action === 'DELETE_ACCOUNT')

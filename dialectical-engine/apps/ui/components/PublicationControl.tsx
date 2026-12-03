@@ -170,7 +170,7 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
         setStatement(outcome.statement);
       } else if (outcome.kind === "CHECK_UNAVAILABLE") {
         say(t(catalog, "public.publication.contentCheck.unavailable"), "bad");
-      } else if (outcome.kind === "UNKNOWN") {
+      } else if (outcome.kind === "UNKNOWN" || outcome.kind === "PUBLISHING_UNAVAILABLE") {
         // A 5xx, no answer, an unreadable answer or a step-up without a grant: the server did not refuse the
         // credentials, and whether the change happened is unknown — never the wrong-password sentence (sd-N4).
         say(t(catalog, "public.publication.statusUnavailable"), "bad");

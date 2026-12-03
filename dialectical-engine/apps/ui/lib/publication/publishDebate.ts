@@ -19,11 +19,16 @@ export type PublishOutcome =
   | Readonly<{ kind: "REMOVED" }>
   /** A check could not run (503): nothing was published. */
   | Readonly<{ kind: "CHECK_UNAVAILABLE" }>
+  /** Publishing itself is not set up on this server (503 PUBLICATION_UNAVAILABLE): nothing was published. */
+  | Readonly<{ kind: "PUBLISHING_UNAVAILABLE" }>
   /** The person's publish attempts are used up for now (429): nothing was checked. */
   | Readonly<{ kind: "LIMIT" }>
   /** A dig, which is never published (409). */
   | Readonly<{ kind: "DIG" }>
-  /** Any other refusal of the request (a 4xx: the grant was not accepted, the debate is not theirs). */
+  /**
+   * Any other refusal of the request (a 4xx). The route answers 404 alike for a grant it did not accept, a debate that is not the
+   * person's, and a debate that is ALREADY public (it never publishes twice), so this alone does not say the debate is private.
+   */
   | Readonly<{ kind: "UNAUTHORIZED" }>
   /** No answer, an unreadable one, or a server fault: whether anything changed is not known. */
   | Readonly<{ kind: "UNKNOWN" }>;
@@ -37,6 +42,7 @@ export function publishFailureOf(failure: unknown): PublishFailure {
   if (failure.serverCode === "PUBLICATION_APPROVAL_REQUIRED") return { kind: "APPROVAL_REQUIRED" };
   if (failure.statement !== null) return { kind: "REFUSED", statement: failure.statement };
   if (failure.serverCode === "PUBLICATION_CHECK_UNAVAILABLE") return { kind: "CHECK_UNAVAILABLE" };
+  if (failure.serverCode === "PUBLICATION_UNAVAILABLE") return { kind: "PUBLISHING_UNAVAILABLE" };
   if (failure.serverCode === "DIG_NOT_PUBLISHABLE") return { kind: "DIG" };
   if (failure.status === 429 || failure.serverCode === "ADMISSION_RATE_LIMITED") return { kind: "LIMIT" };
   if (failure.status >= 400 && failure.status < 500) return { kind: "UNAUTHORIZED" };

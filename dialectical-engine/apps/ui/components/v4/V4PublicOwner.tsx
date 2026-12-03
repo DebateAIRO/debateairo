@@ -27,18 +27,19 @@ import { V4DigProgress } from "./V4Rail";
 /** The owner's lines under the byline: the public mark and what the question used; nothing when there is neither. */
 export function V4OwnerHeadLines({ stage, share, onPublicPage = false, makePublic = null, placeRef, catalog }: Readonly<{
   stage: PublicStage | null; share: QuestionShare | null; onPublicPage?: boolean;
-  /** On the owner's own private debate that can be published: the "Private" mark with "Make public" (V4MakePublic), in the mark's place. */
+  /** On the owner's own private debate: the "Private" mark with "Make public" (V4MakePublic), which draws the mark's place itself. */
   makePublic?: ReactNode;
   /** The mark's place, which keeps focus when the mark changes (a debate just made public). */
   placeRef?: RefObject<HTMLDivElement | null>;
   catalog: MessageCatalog;
 }>) {
-  const mark = stage === null ? makePublic : <V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} />;
-  if (mark === null && share === null) return null;
+  if (stage === null && makePublic === null && share === null) return null;
   return (
     <>
-      {/* The head has the one "Copy link", at its end side; the mark says the state and leads to the public page. */}
-      {mark === null ? null : <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place="">{mark}</div>}
+      {/* The head has the one "Copy link", at its end side; the mark says the state and leads to the public page. "Make public" draws
+          its own place (V4MakePublic): it holds the mark's room while its read is out, and draws nothing where it is not offered. */}
+      {stage === null ? makePublic
+        : <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place=""><V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} /></div>}
       {share === null ? null : <p className="sm mut m4QuestionShare" data-question-share="">{questionShareText(share, catalog)}</p>}
     </>
   );
