@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Dieser Bericht konnte nicht geschrieben werden. Sie können ihn erneut schreiben.",
   "v4.investigation.keepDigging": "Weiter vertiefen",
   "v4.investigation.pdfUnavailable": "Das PDF ist in dieser Sprache noch nicht verfügbar. Verwenden Sie Drucken, um diesen Bericht zu speichern.",
-  "v4.investigation.fromReport": "Aus Ihrem Bericht, Fassung {n}",
   "v4.investigation.firstAnswer": "Die Antwort der ersten Debatte ansehen",
   "v4.contribution.CHECKING": "Ein KI-Modell prüft das, bevor die öffentliche Seite dadurch geändert werden kann.",
   "v4.contribution.ON_THE_PAGE": "Das hat die öffentliche Seite verändert.",

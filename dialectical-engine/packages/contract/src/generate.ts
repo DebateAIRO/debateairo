@@ -14,7 +14,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
-  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema } from "./index.js";
+  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema } from "./index.js";
 
 const endpointSchemas = {
   ...passwordResetContractSchemas,
@@ -38,7 +38,9 @@ const endpointSchemas = {
   // V4 start step, Task 39e: the five saved-question routes.
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   // Upvotes on public debates: the three vote routes.
-  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema
+  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
+  // Whether a public debate is the signed-in person's own.
+  OwnPublicDebateSchema
 };
 type EndpointSchemaName = keyof typeof endpointSchemas;
 const reference = (name: EndpointSchemaName) => ({ $ref: `#/components/schemas/${name}` });
@@ -57,6 +59,9 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
   "GET /v1/account/public-debate-votes": { ...response(reference("OwnPublicVotesSchema")),
     parameters: [{ name: "refs", in: "query", required: true, schema: { type: "string" }, description: "1 to 100 debate references, comma-separated" }] },
+  // A page that does not exist, one not public now and one someone else owns all answer 200 with a null run_id.
+  "GET /v1/account/own-public-debates/{id}": { ...response(reference("OwnPublicDebateSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
   "POST /v1/auth/social/login/status": {...request(reference("SocialLoginStatusRequestSchema")),...response(reference("SocialLoginStatusResponseSchema"))},
   "POST /v1/auth/recovery/prove": {...request(reference("ConsumerRecoveryProveRequestSchema")),...response(reference("ConsumerRecoveryProofResponseSchema"))},
   "POST /v1/auth/recovery/enrollment/options": {...request(reference("RecoveryEnrollmentBeginRequestSchema")),...response(reference("RecoveryEnrollmentOptionsResponseSchema"))},

@@ -294,6 +294,7 @@ Quaderno adds a country's tax only where the account has a tax registration ther
 | `GET /v1/public/debates?limit=&offset=` | One row per seeded public page that is public now (not hidden under review), newest first, each with `vote_count` and, for a page that published its tree, `trust_counts`: its "how sure" mix, counted by the contract's one public rule (`publicTrustCounts`), the rule the page itself counts with. |
 | `PUT`/`DELETE /v1/public/debates/:id/vote` | 200 `{voted, vote_count}`, safe to repeat. 404 `DEBATE_NOT_FOUND` for an unknown or hidden page (a vote can still be taken back from a hidden page), 400 for a PUT body other than nothing or `{}`. 401 with `session=OUT`. |
 | `GET /v1/account/public-debate-votes?refs=` | `{voted: [...]}`: which of 1 to 100 comma-separated references the mock's person upvotes; 400 otherwise. 401 with `session=OUT`. |
+| `GET /v1/account/own-public-debates/:id` | `{run_id}`: with `publicstate=PUBLISHED` (and `publicpage=FIRST`, the default), the first public page names `f3100000-…-0001`, the person's own debate with that page's question and main answer, published from it; every other page, and every page with any other setting, answers `{run_id: null}`, the same for a page that does not exist. 401 with `session=OUT`. |
 | `GET /v1/geo/availability`, `/v1/public/ai-providers`, `/v1/deployment` | Simple valid replies. |
 | `POST /v1/auth/logout` | 204. The mock still says "signed in" afterwards. |
 | `GET /readyz` | Ready (for the website's own `/readyz` check). |

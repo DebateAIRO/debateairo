@@ -799,6 +799,7 @@ apps/ui/components/v4/V4ChoiceChips.tsx
 apps/ui/components/v4/V4CitedText.tsx
 apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
+apps/ui/components/v4/V4DebateHead.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigFailed.tsx
 apps/ui/components/v4/V4DigGaveBack.tsx
@@ -832,6 +833,7 @@ apps/ui/components/v4/V4PublicDig.tsx
 apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
 apps/ui/components/v4/V4PublicMark.tsx
+apps/ui/components/v4/V4PublicOwner.tsx
 apps/ui/components/v4/V4PublicPage.tsx
 apps/ui/components/v4/V4PublicPanel.tsx
 apps/ui/components/v4/V4PublicReportPage.tsx
@@ -1143,6 +1145,7 @@ apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/publicDig.ts
 apps/ui/lib/v4/publicMap.ts
 apps/ui/lib/v4/publicNotes.ts
+apps/ui/lib/v4/publicOwner.ts
 apps/ui/lib/v4/publicPage.ts
 apps/ui/lib/v4/publicReport.ts
 apps/ui/lib/v4/publicState.ts

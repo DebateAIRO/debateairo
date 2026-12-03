@@ -732,7 +732,6 @@
   "v4.investigation.failed": "このレポートは作成できませんでした。もう一度作成できます。",
   "v4.investigation.keepDigging": "さらに掘り下げる",
   "v4.investigation.pdfUnavailable": "この言語のPDFはまだご利用いただけません。このレポートを保存するには「印刷」を使ってください。",
-  "v4.investigation.fromReport": "あなたのレポート（バージョン {n}）より",
   "v4.investigation.firstAnswer": "最初のディベートの回答を見る",
   "v4.contribution.CHECKING": "公開ページに反映される前に、AIがこれを確認しています。",
   "v4.contribution.ON_THE_PAGE": "これは公開ページに反映されました。",

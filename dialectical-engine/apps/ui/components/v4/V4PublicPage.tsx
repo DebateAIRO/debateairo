@@ -23,7 +23,7 @@ import { digFromWords, useDigMakers } from "./V4PublicLane";
 
 /*
  * A public debate's page body, the same for every reader (the owner's design of 2 December: one debate page for everyone). Under the page's
- * head (the question, the byline, the totals line, the report button, Copy link and Report a problem, PublicDebatePageClient):
+ * head (V4DebateHead: the question, the byline, the totals line, the report button and Report a problem):
  *   - the answer now, in the owner's own answer card (V4AnswerCard): the short answer in large type, "Read the whole answer", how sure, what
  *     would change it now and the earlier versions; this page's reads fill it (its changed main answer, the floor answer, the debate's own
  *     word and the storyteller's sentence for how sure);
@@ -86,6 +86,8 @@ type V4PublicPageProps = Readonly<{
   reviewDoors?: Readonly<{ onDetails: () => void; onRead: (nodeId: string) => void }>;
   /** The plans page's address while paid plans are sold: a debate that looked nothing up on the web then says what a paid plan adds. */
   plansHref?: string;
+  /** The owner's own notes, between the answer and the map (what their digs did, a dig at work): drawn only when the page's owner reads it. */
+  beforeMap?: ReactNode;
 }>;
 
 /** The AI-text marks for a piece of text in the debate's language. */
@@ -447,6 +449,8 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
           <Sides forSide={forSide} againstSide={againstSide} catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale} onRead={props.reviewDoors.onRead} />
         </div>
       ) : null}
+
+      {props.beforeMap ?? null}
 
       <section ref={mapRef} className="stack g16 pd-mapSec" aria-labelledby="public-map-title" data-public-map data-drawing={layout} id="public-map" tabIndex={-1}>
         <div className="pd-secH"><h2 className="h-sec" id="public-map-title">{t(catalog, "v4.debate.mapTitle")}</h2></div>

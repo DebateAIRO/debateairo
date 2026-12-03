@@ -1465,3 +1465,11 @@ export type PublicVoteAnswer = z.infer<typeof PublicVoteAnswerSchema>;
 /** GET /v1/account/public-debate-votes?refs=<uuid,uuid,...>: which of the asked public debates the signed-in account upvotes now. */
 export const OwnPublicVotesSchema = z.object({ voted: z.array(z.uuid()).max(100) }).strict();
 export type OwnPublicVotes = z.infer<typeof OwnPublicVotesSchema>;
+/**
+ * GET /v1/account/own-public-debates/{id}: whether the public debate at this reference is the signed-in person's own, and then which of
+ * their debates it is (`run_id`), so its public page can show them their owner's controls. Null for a page that does not exist, is not
+ * public now, or is anyone else's: the answer is the same for all three, so it tells nobody who owns a page. The public read's own
+ * body never carries it (that body is the same for every reader).
+ */
+export const OwnPublicDebateSchema = z.object({ run_id: z.uuid().nullable() }).strict();
+export type OwnPublicDebate = z.infer<typeof OwnPublicDebateSchema>;

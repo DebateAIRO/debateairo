@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Den här rapporten kunde inte skrivas. Du kan skriva den igen.",
   "v4.investigation.keepDigging": "Fortsätt fördjupa dig",
   "v4.investigation.pdfUnavailable": "PDF-filen finns ännu inte på det här språket. Använd Skriv ut för att spara den här rapporten.",
-  "v4.investigation.fromReport": "Från din rapport, version {n}",
   "v4.investigation.firstAnswer": "Se den första debattens svar",
   "v4.contribution.CHECKING": "En AI-modell granskar det här innan det kan ändra den offentliga sidan.",
   "v4.contribution.ON_THE_PAGE": "Det här ändrade den offentliga sidan.",

@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Dit rapport kon niet worden geschreven. U kunt het opnieuw laten schrijven.",
   "v4.investigation.keepDigging": "Blijf verdiepen",
   "v4.investigation.pdfUnavailable": "De pdf is in deze taal nog niet beschikbaar. Gebruik Afdrukken om dit rapport op te slaan.",
-  "v4.investigation.fromReport": "Uit uw rapport, versie {n}",
   "v4.investigation.firstAnswer": "Bekijk het antwoord van het eerste debat",
   "v4.contribution.CHECKING": "Een AI controleert dit voordat het de openbare pagina kan veranderen.",
   "v4.contribution.ON_THE_PAGE": "Dit heeft de openbare pagina veranderd.",

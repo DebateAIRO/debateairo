@@ -5,7 +5,6 @@ import type { ReportMoment } from "@/lib/v4/mapLooks";
 import type { MoneyLine } from "@/lib/v4/money";
 import { levelHref } from "@/lib/v4/storage";
 import type { ReadingLevel } from "@/lib/v4/types";
-import { NewDot } from "./V4MapTree";
 import { Beam, I, State, Tile, cx } from "@/components/ui/kit";
 import { V4Steps } from "./V4Steps";
 
@@ -70,11 +69,6 @@ type RailProps = Readonly<{
   /** dig-f29: the report moment as the page works it out; absent: decision 8's first version (goodTimeForReport). */
   moment?: ReportMoment;
   /**
-   * V4 screen review (3 Nov 2026), journey-f17: the report this page saw being written is ready and not opened yet; its
-   * step carries the "New" dot until it is.
-   */
-  reportReady?: boolean;
-  /**
    * V4 screen review (3 Nov 2026), report-d2: the report waits for digs, is being written ("Being written · Started 14:02",
    * with the working dot) or could not be written; its step says so. Absent: nothing waits.
    */
@@ -103,7 +97,6 @@ function Steps(props: Readonly<{ rail: RailProps; reportHref: string }>) {
       current="map"
       shape="line"
       hrefs={{ report: props.reportHref }}
-      reportMark={props.rail.reportReady === true ? <NewDot catalog={catalog} /> : null}
       catalog={catalog}
     />
   );
@@ -149,6 +142,24 @@ function Rounds(props: Readonly<{ rail: RailProps }>) {
         </span>
       )}
     </p>
+  );
+}
+
+/**
+ * The rail's line alone while digs are at work (a page that has no rail of its own, such as a public debate's page opened by its owner): the
+ * rounds and their states, with the thread on its edge; nothing once every dig has finished.
+ */
+export function V4DigProgress(props: Readonly<{ running: number; paused: number; catalog: MessageCatalog; locale: string }>) {
+  if (props.running + props.paused === 0) return null;
+  const rail: RailProps = {
+    runId: "", level: null, openLeft: 0, variant: "column", catalog: props.catalog, locale: props.locale,
+    digs: { running: props.running, paused: props.paused, done: 0, failed: 0 }
+  };
+  return (
+    <div className="mp-rail m4DebRail m4DebRail-column" role="group" aria-label={t(props.catalog, "v4.rail.roundsTitle")} data-dig-progress="">
+      {props.running > 0 ? <Beam /> : null}
+      <div className="mp-tHead"><Tile icon="map" kind="pair" size="sm" /><Rounds rail={rail} /></div>
+    </div>
   );
 }
 

@@ -98,21 +98,21 @@ afterEach(async () => {
 });
 
 describe("the layout-change rule acts only for the parts the other layout has too (A6)", () => {
-  it("mid width, focus on the steps' report link; to the laptop's width focus is not sent to the map's card", async () => {
-    // The redesign (12-map.js) has no strip that only one layout draws: the steps sit at the top of the page at every width,
-    // so the rule is pinned on their link, a part both layouts have that is not a row of the map.
+  it("mid width, focus on the head's title; to the laptop's width focus is not sent to the map's card", async () => {
+    // The page has no strip that only one layout draws: the debate's head sits at the top at every width, so the rule is pinned on its
+    // title, a part both layouts have that is not a row of the map.
     const stopGuard = startFocusGuard();
     try {
       const page = await mountAt(800);
-      const link = page.querySelector<HTMLElement>(".m4DebBehind .mp-head .a4Steps a[href]")!;
-      expect(link, "the steps draw the report's link").not.toBeNull();
+      const link = page.querySelector<HTMLElement>(".m4DebBehind [data-debate-head] h1")!;
+      expect(link, "the head draws its title").not.toBeNull();
       focusByKeyboard(link);
       await resize(1280);
       expect(page.querySelector(".m4DebLayout-laptop"), "the laptop's layout").not.toBeNull();
       await advance(FOCUS_GUARD_SETTLE_MS + 20);
       await settle();
-      // The person was on the steps, not on a card: the map rule does not jump.
-      expect(document.activeElement, "focus stays on the steps' link").toBe(page.querySelector(".m4DebBehind .mp-head .a4Steps a[href]"));
+      // The person was on the head, not on a card: the map rule does not jump.
+      expect(document.activeElement, "focus stays on the head's title").toBe(page.querySelector(".m4DebBehind [data-debate-head] h1"));
       expect(document.activeElement?.closest(".m4DebMapCol"), "focus was not sent into the map").toBeNull();
       expect(document.activeElement).not.toBe(page.querySelector(".m4DebMapCol [aria-current='true']"));
     } finally {

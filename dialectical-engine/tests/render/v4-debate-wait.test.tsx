@@ -148,10 +148,10 @@ describe("the map from Start (wait-d1, map-d2, journey-f1, r2-8)", () => {
     await mountMap(1600, runId);
     // r2-8 / answer Q17: the question as it was sent, its answers sentences in it, never chips or pins. 12-map.js MapRunning:
     // while the AIs look into it that is the page's large title; the map draws no question card.
-    expect(flat(page().querySelector(".mp-runQ"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
+    expect(flat(page().querySelector("[data-debate-title] [aria-hidden='true']"))).toBe(`${Q} Looking at Romania. Up to 2050.`);
     expect(page().querySelector(".m4MapRoot")).toBeNull();
     // Art. 50(2), the owner's "Never mark the question": the question as sent and the page's heading are the person's.
-    expect(page().querySelector(".mp-runQ")!.closest("[data-ai-generated]")).toBeNull();
+    expect(page().querySelector("[data-debate-title]")!.closest("[data-ai-generated]")).toBeNull();
     for (const heading of page().querySelectorAll("h1")) expect(heading.closest("[data-ai-generated]"), heading.textContent ?? "").toBeNull();
     expect(page().querySelector(".m4ChoiceChips")).toBeNull();
     // journey-d2: the waiting card is the first column's one card, under "Your question", with its one state line.

@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Seda aruannet ei saanud kirjutada. Võite selle uuesti kirjutada.",
   "v4.investigation.keepDigging": "Süvenege edasi",
   "v4.investigation.pdfUnavailable": "PDF pole selles keeles veel saadaval. Selle aruande salvestamiseks kasutage printimist.",
-  "v4.investigation.fromReport": "Teie aruandest, versioon {n}",
   "v4.investigation.firstAnswer": "Vaadake esimese väitluse vastust",
   "v4.contribution.CHECKING": "Tehisintellekt kontrollib seda, enne kui see saab avalikku lehte muuta.",
   "v4.contribution.ON_THE_PAGE": "See muutis avalikku lehte.",

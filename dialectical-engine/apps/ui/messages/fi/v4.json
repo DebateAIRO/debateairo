@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Tätä raporttia ei voitu kirjoittaa. Voit kirjoittaa sen uudelleen.",
   "v4.investigation.keepDigging": "Jatka syventämistä",
   "v4.investigation.pdfUnavailable": "PDF ei ole vielä saatavilla tällä kielellä. Tallenna tämä raportti valitsemalla Tulosta.",
-  "v4.investigation.fromReport": "Raportistasi, versio {n}",
   "v4.investigation.firstAnswer": "Katso ensimmäisen väittelyn vastaus",
   "v4.contribution.CHECKING": "Tekoälymalli tarkistaa tämän, ennen kuin se voi muuttaa julkista sivua.",
   "v4.contribution.ON_THE_PAGE": "Tämä muutti julkista sivua.",
