@@ -138,7 +138,7 @@ describe("age gate on real PostgreSQL", () => {
     )).rows[0].n);
     expect(auditAfter).toBeGreaterThan(auditBefore);
     expect(await repository.authenticateSession({
-      tokenHash: hash("refuse:token"), bindingHash: hash("refuse:binding"),
+      tokenHash: hash("refuse:token"),
       occurredAt: new Date(), idleExpiresAt: new Date(Date.now() + 86_400_000)
     })).toBeNull();
   });

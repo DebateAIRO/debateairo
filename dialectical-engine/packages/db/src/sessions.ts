@@ -394,20 +394,23 @@ export class PostgresSessionRepository {
     });
   }
 
+  /**
+   * The session of a signed-in request (0203): its token's hash, not revoked, its idle and absolute ends ahead, the account
+   * active; the idle end slides forward. The browser's User-Agent line is not compared: it changes on its own (a phone's
+   * "Desktop site", a browser update), and a session must not end for that.
+   */
   async authenticateSession(input: Readonly<{
     tokenHash: string;
-    bindingHash: string;
     occurredAt: Date;
     idleExpiresAt: Date;
   }>): Promise<SessionAuthenticationRecord | null> {
     assertCredentialHash(input.tokenHash);
-    assertCredentialHash(input.bindingHash);
     const result = await this.pool.query<{
       session_id: string; user_id: string; owner_ref: string; csrf_token_hash: string;
       created_at: Date; last_seen_at: Date; idle_expires_at: Date;
       absolute_expires_at: Date; last_mfa_at: Date;
-    }>("SELECT * FROM identity.authenticate_session_t9($1,$2,$3,$4)", [
-      input.tokenHash,input.bindingHash,input.occurredAt,input.idleExpiresAt
+    }>("SELECT * FROM identity.authenticate_session_t9_v2($1,$2,$3)", [
+      input.tokenHash,input.occurredAt,input.idleExpiresAt
     ]);
     const row = result.rows[0];
     return row === undefined ? null : Object.freeze({
@@ -423,20 +426,19 @@ export class PostgresSessionRepository {
     });
   }
 
+  /** The status page's session while the account waits to be deleted (0203): as authenticateSession, no User-Agent comparison. */
   async authenticateAccountErasureStatusSession(input: Readonly<{
     tokenHash: string;
-    bindingHash: string;
     occurredAt: Date;
   }>): Promise<SessionAuthenticationRecord | null> {
     assertCredentialHash(input.tokenHash);
-    assertCredentialHash(input.bindingHash);
     const result=await this.pool.query<{
       session_id:string;user_id:string;owner_ref:string;csrf_token_hash:string;
       created_at:Date;last_seen_at:Date;idle_expires_at:Date;
       absolute_expires_at:Date;last_mfa_at:Date;
     }>(
-      "SELECT * FROM identity.authenticate_account_erasure_status_session($1,$2,$3)",
-      [input.tokenHash,input.bindingHash,input.occurredAt]
+      "SELECT * FROM identity.authenticate_account_erasure_status_session_v2($1,$2)",
+      [input.tokenHash,input.occurredAt]
     );
     const row=result.rows[0];
     return row===undefined ? null : Object.freeze({
