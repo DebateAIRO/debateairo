@@ -21,7 +21,7 @@ const CHECK_TIMEOUT_MS = 5000;
  * "Don't get locked out": shown once, right after the sign-up's security set-up, while the account could still be
  * locked out by losing one sign-in step (see `lockoutNeed`). Every action reuses the Settings flows (fresh proof, then
  * new recovery codes or a new sign-in step). Nothing is stored: the card belongs to the set-up moment, and
- * Settings → Security keeps a reminder line under the same rule.
+ * Settings → Security keeps a reminder line for as long as the account has no recovery code.
  *
  * Two forms:
  * - authenticator app only: save recovery codes, add a passkey, or Later;

@@ -195,6 +195,7 @@
   "settings.security.regenerate": "Loo uued taastekoodid",
   "settings.security.lockoutReminder": "Teil pole veel taastekoode ega pääsuvõtit. Kui kaotate telefoni, pääsete nendega kohe tagasi sisse.",
   "settings.security.lockoutReminderPasskey": "Teil pole veel taastekoode. Kui kaotate oma pääsuvõtme, on salvestatud taastekood ainus viis oma kontole tagasi pääseda.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Teil pole veel taastekoode. Kui kaotate oma pääsuvõtme, pääsete endiselt sisse parooli ja koodiga, mille saadame teile e-postiga; salvestatud taastekoodid on tee tagasi ka ilma teie e-postita.",
   "settings.security.refreshFailed": "Turbeandmeid ei saanud värskendada. Laadi leht uuesti.",
   "settings.security.pendingRecovery.title": "Keegi on alustanud teie autentimisrakenduse asendamist",

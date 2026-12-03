@@ -194,6 +194,7 @@
   "settings.security.regenerate": "新しい復旧コードを生成",
   "settings.security.lockoutReminder": "復旧コードもパスキーもまだありません。スマートフォンをなくしても、これらがあればすぐにログインし直せます。",
   "settings.security.lockoutReminderPasskey": "復旧コードがまだありません。パスキーを失った場合、アカウントに戻る唯一の方法は、保存しておいた復旧コードです。",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "復旧コードはまだありません。パスキーを失っても、パスワードとメールでお送りするコードでログインできます。保存した復旧コードがあれば、メールが使えなくてもアカウントに戻れます。",
   "settings.security.refreshFailed": "セキュリティ情報を更新できませんでした。ページを再読み込みしてください。",
   "settings.security.pendingRecovery.title": "誰かがあなたの認証アプリの置き換えを開始しました",

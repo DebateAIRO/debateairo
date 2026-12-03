@@ -196,6 +196,7 @@
   "settings.security.regenerate": "Gerar novos códigos de recuperação",
   "settings.security.lockoutReminder": "Ainda não tem códigos de recuperação nem chave de acesso. Se perder o telefone, estes permitem-lhe voltar a entrar de imediato.",
   "settings.security.lockoutReminderPasskey": "Ainda não tem códigos de recuperação. Se perder a sua chave de acesso, um código de recuperação guardado é a única forma de voltar a entrar na sua conta.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Ainda não tem códigos de recuperação. Se perder a sua chave de acesso, a sua palavra-passe e um código que lhe enviamos por e-mail continuam a deixá-lo entrar; os códigos de recuperação guardados são uma forma de voltar a entrar mesmo sem o seu e-mail.",
   "settings.security.refreshFailed": "Não foi possível atualizar os detalhes de segurança. Recarregue a página.",
   "settings.security.pendingRecovery.title": "Alguém começou a substituir a sua aplicação de autenticação",
