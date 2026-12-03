@@ -114,6 +114,9 @@ export async function readRunTotalsRows(executor: Executor, runId: string): Prom
   return isDig ? Object.freeze({ ...rows, firstIsDig: true }) : rows;
 }
 
+/** The most runs one list read asks about (0203's function answers for 256 at most). */
+const OWN_RUN_LIST_MAX = 256;
+
 /** One try of a model call in the ledger: its run, its provider ref and the maker its reply was recorded with. */
 type LedgerTry = Readonly<{ runId: string; actorRef: string; maker: string | null }>;
 /** What a run's web step kept that the totals count: each search's outcome, and each reading's page, maker and outcome. */
@@ -223,9 +226,6 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
     })];
   }));
 }
-
-/** The most runs one list read asks about (0203's function answers for 256 at most). */
-export const OWN_RUN_LIST_MAX = 256;
 
 /** The totals of the run asked and the digs below it, read from the ledger and the web rows. */
 export async function readRunTotals(executor: Executor, runId: string): Promise<RunTotals> {

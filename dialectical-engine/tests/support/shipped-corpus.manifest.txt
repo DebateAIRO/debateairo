@@ -1131,6 +1131,7 @@ apps/ui/lib/v4/digsBelow.ts
 apps/ui/lib/v4/failedRun.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
+apps/ui/lib/v4/homeList.ts
 apps/ui/lib/v4/load.ts
 apps/ui/lib/v4/mapLooks.ts
 apps/ui/lib/v4/mapModel.ts
