@@ -23,13 +23,15 @@ import { legalEffectiveDay, legalText, type LegalKind as ResetKind } from "../su
  * renewals and stores no full card details. The Privacy Policy 1.5 and the Terms 1.3 say that the model made by OpenAI
  * is served through NanoGPT, which passes the text to another company, and no longer that Amazon serves it. The Privacy
  * Policy 1.6 and the Terms 1.4 add the emailed 6-digit sign-in code, the change of AI providers without notice in advance,
- * page reading by the model served through NanoGPT, and no longer name X as a way to sign in. Every
+ * page reading by the model served through NanoGPT, and no longer name X as a way to sign in. The Privacy Policy 1.7
+ * says that the keyed hash of the browser's user-agent string checks that the steps of one sign-in or one confirmation
+ * come from the same browser, and that a later change of that string does not sign anyone out. Every
  * language's text says its current number and day in the eyebrow, end marker and version line, and every translation is
  * recorded as made from the current English text. Each document's number and day change for all
  * its languages together, the day with legal-redate.mjs; a released version keeps its own day. Each document carries its
  * change summaries, newest first, in each language's own words (the launch languages word for word); the floors stay 1.0,
  * so nobody who accepted an earlier version is asked again; the archive holds 1.0 (English, French, Romanian), 1.1 (all
- * 35), the Privacy Policy's 1.2, 1.3, 1.4 and 1.5 and the Terms' 1.2 and 1.3 (all 35 each), and one copy of each current
+ * 35), the Privacy Policy's 1.2, 1.3, 1.4, 1.5 and 1.6 and the Terms' 1.2 and 1.3 (all 35 each), and one copy of each current
  * text (35 each), which the release step made from the final texts; /terms/versions lists 1.4, in force, and 1.3, 1.2,
  * 1.1 and 1.0, each linked to its archived English text.
  */
@@ -40,7 +42,7 @@ const CODES = LOCALES.map(({ code }) => code).sort();
 const OFFERED: readonly string[] = RELEASE_LEGAL_LOCALES;
 const TRANSLATED = CODES.filter((code) => code !== "en");
 /** Each document's current version. */
-const CURRENT: Readonly<Record<ResetKind, string>> = { PRIVACY: "1.6", TERMS: "1.4" };
+const CURRENT: Readonly<Record<ResetKind, string>> = { PRIVACY: "1.7", TERMS: "1.4" };
 const draft = (kind: ResetKind, code: string): string => legalText(kind, code);
 const sha = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 const section14 = (text: string): string[] =>
@@ -54,13 +56,13 @@ const translations = (): Record<string, Record<string, { version: string; sha256
   JSON.parse(readFileSync(resolve(root, "apps/ui/legal/translated-from.json"), "utf8"));
 /**
  * The launch languages' earlier texts the archive keeps, by kind, language and version: their hashes, which an archived
- * text keeps for good. The other 32 languages hold the Terms at 1.1, 1.2 and 1.3 and the Privacy Policy at 1.1 to 1.5.
+ * text keeps for good. The other 32 languages hold the Terms at 1.1, 1.2 and 1.3 and the Privacy Policy at 1.1 to 1.6.
  */
 const RELEASED: Readonly<Record<ResetKind, Readonly<Record<string, Readonly<Record<string, string>>>>>> = {
   PRIVACY: {
-    en: { "1.0": "d02ca4bac99f4a3a84a0f6e00726717e67f9290f61739d15f4ebd2ef27137bcf", "1.1": "df5db9a4008f978be02b4245fad90e779178c8c2daf32136eb57ef5ccf287515", "1.2": "ff1a970f8705e03f43aeb4aeaa3e36a835fb5005a43f4911b2ca7d7ccfcc9f77", "1.3": "eca5495cf627889e9438682470431477b5901c36dde10bd2e2203cceefe03490", "1.4": "7ade03c4c8643702ab9f36c502fd12a4d517daea556278a272fcc5e92dacc513", "1.5": "418599bffb3e9de8eed7149a409b615a33941c1a54bb627fcf0c5c518b7c1375" },
-    fr: { "1.0": "404cce26d246f87be9a1f567e6065771f636afe671e1b85a2da75ca6ff4ea9fd", "1.1": "2c639718616db98b874948e323503ddb1f5ff23e2cd1edf12f22fe42b9f741a0", "1.2": "3e45f14e7720e57bc1e656eb4cefe95eabf9238f41142fd922183df7e1d26cca", "1.3": "b9ae94aa278374c415019e44928c2cde58dd1592c7955928fe9e5b9c351ae551", "1.4": "e4f25e3a33e2ef0e1a8d8bdaa799036b7db92b8c3b40611bf07d97ca4aac823e", "1.5": "b679efd7d84e56cee56aa1ff8bcc210a0d01b0b7f9082e5c04ba1b3a196244c4" },
-    ro: { "1.0": "4eb06805885d1e22aee7e26537c682d15eb3448c0c7a3781389a5aee44988497", "1.1": "e23b9600b4afff3ed81bba87c655cdcefd4f61f3f28bbbdd2a86d605e3ff6fe5", "1.2": "4ff71c09879dbc8591ecdf92f4f985e99749f9229ad1c6c24efbf758e5246b3a", "1.3": "9e2ea549315b6a2b071d5cdeec68b41d7a4197e64a7bc205b731a236dcb4f51d", "1.4": "9bb8c7f6a9a0d3933f2f2bb71ba7db1abc8827051fc01f027ffe64ae4f56b6c7", "1.5": "fdb4bd8a08a5785bcf654d2b7b7f8d34d2768c883bf8f76b1e722f05ce259b17" }
+    en: { "1.0": "d02ca4bac99f4a3a84a0f6e00726717e67f9290f61739d15f4ebd2ef27137bcf", "1.1": "df5db9a4008f978be02b4245fad90e779178c8c2daf32136eb57ef5ccf287515", "1.2": "ff1a970f8705e03f43aeb4aeaa3e36a835fb5005a43f4911b2ca7d7ccfcc9f77", "1.3": "eca5495cf627889e9438682470431477b5901c36dde10bd2e2203cceefe03490", "1.4": "7ade03c4c8643702ab9f36c502fd12a4d517daea556278a272fcc5e92dacc513", "1.5": "418599bffb3e9de8eed7149a409b615a33941c1a54bb627fcf0c5c518b7c1375", "1.6": "ac8b95102d47e9d8f5ad1ab38979a845e50d6b0fc7c70036356ff6d73e1d8254" },
+    fr: { "1.0": "404cce26d246f87be9a1f567e6065771f636afe671e1b85a2da75ca6ff4ea9fd", "1.1": "2c639718616db98b874948e323503ddb1f5ff23e2cd1edf12f22fe42b9f741a0", "1.2": "3e45f14e7720e57bc1e656eb4cefe95eabf9238f41142fd922183df7e1d26cca", "1.3": "b9ae94aa278374c415019e44928c2cde58dd1592c7955928fe9e5b9c351ae551", "1.4": "e4f25e3a33e2ef0e1a8d8bdaa799036b7db92b8c3b40611bf07d97ca4aac823e", "1.5": "b679efd7d84e56cee56aa1ff8bcc210a0d01b0b7f9082e5c04ba1b3a196244c4", "1.6": "6b7fd80d4236b278ea8a0822edb13332fbae5892dba450d9f7b9d3e9bef9e29f" },
+    ro: { "1.0": "4eb06805885d1e22aee7e26537c682d15eb3448c0c7a3781389a5aee44988497", "1.1": "e23b9600b4afff3ed81bba87c655cdcefd4f61f3f28bbbdd2a86d605e3ff6fe5", "1.2": "4ff71c09879dbc8591ecdf92f4f985e99749f9229ad1c6c24efbf758e5246b3a", "1.3": "9e2ea549315b6a2b071d5cdeec68b41d7a4197e64a7bc205b731a236dcb4f51d", "1.4": "9bb8c7f6a9a0d3933f2f2bb71ba7db1abc8827051fc01f027ffe64ae4f56b6c7", "1.5": "fdb4bd8a08a5785bcf654d2b7b7f8d34d2768c883bf8f76b1e722f05ce259b17", "1.6": "3b4bb164bbee74e8b5508ed7b2d2f6ee56903194547b5c777356807e7ec2eadd" }
   },
   TERMS: {
     en: { "1.0": "737971b09f371ef4c0266610b58c563df067caf3a4ddf52ae55204aa689610d2", "1.1": "49412a20009903fb70679a9fe0451fa27dd92aa2643af4566cee6064575ee8c8", "1.2": "d63614a6fd2fd15bbd86a41054a452139b64459413a89f7f52f0b4787f0ea99a", "1.3": "aeb4e326ca8209167726c67407d50a3fe2e68e3851aa41062bd298dda5ed1aa2" },
@@ -85,13 +87,14 @@ const REPLACED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "1.3": { en: "Version 1.3 replaced version 1.2: ", fr: "La version 1.3 a remplacé la version 1.2 : ", ro: "Versiunea 1.3 a înlocuit versiunea 1.2: " },
   "1.4": { en: "Version 1.4 replaced version 1.3: ", fr: "La version 1.4 a remplacé la version 1.3 : ", ro: "Versiunea 1.4 a înlocuit versiunea 1.3: " },
   "1.5": { en: "Version 1.5 replaced version 1.4: ", fr: "La version 1.5 a remplacé la version 1.4 : ", ro: "Versiunea 1.5 a înlocuit versiunea 1.4: " },
-  "1.6": { en: "Version 1.6 replaced version 1.5: ", fr: "La version 1.6 a remplacé la version 1.5 : ", ro: "Versiunea 1.6 a înlocuit versiunea 1.5: " }
+  "1.6": { en: "Version 1.6 replaced version 1.5: ", fr: "La version 1.6 a remplacé la version 1.5 : ", ro: "Versiunea 1.6 a înlocuit versiunea 1.5: " },
+  "1.7": { en: "Version 1.7 replaced version 1.6: ", fr: "La version 1.7 a remplacé la version 1.6 : ", ro: "Versiunea 1.7 a înlocuit versiunea 1.6: " }
 };
 /** How many times `text` names version `version`, never as part of a longer number. */
 const named = (text: string, version: string): number =>
   text.match(new RegExp(`(?<![\\d.])${version.replace(".", "\\.")}(?!\\d)`, "gu"))?.length ?? 0;
 
-describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 and Privacy Policy 1.6 now", () => {
+describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 and Privacy Policy 1.7 now", () => {
   it.each(KINDS.flatMap((kind) => CODES.map((code) => [kind, code] as const)))("%s %s: the draft says its current version, and the manifest holds it", (kind, code) => {
     const text = draft(kind, code);
     const lines = text.split("\n");
@@ -145,14 +148,15 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 
     // The Privacy Policy's summaries, newest first. 1.2's names the model that now checks a debate's public text, so the
     // model's own number is left out when the versions are counted.
     const summaries = privacy[2]!.replaceAll("Claude Haiku 5.5", "");
-    expect(named(summaries, "1.6"), "1.6 is named in its own summary only").toBe(1);
+    expect(named(summaries, "1.7"), "1.7 is named in its own summary only").toBe(1);
+    expect(named(summaries, "1.6"), "1.6 is named by 1.7's summary and its own").toBe(2);
     expect(named(summaries, "1.5"), "1.5 is named by 1.6's summary and its own").toBe(2);
     expect(named(summaries, "1.4"), "1.4 is named by 1.5's summary and its own").toBe(2);
     expect(named(summaries, "1.3"), "1.3 is named by 1.4's summary and its own").toBe(2);
     expect(named(summaries, "1.2"), "1.2 is named by 1.3's summary and its own").toBe(2);
     expect(named(summaries, "1.1"), "1.1 is named by 1.2's summary and its own").toBe(2);
     expect(named(summaries, "1.0"), "1.0 is named once").toBe(1);
-    expect(summaries, "and no other version").not.toMatch(/(?<![\d.])(?!1\.[0123456](?!\d))\d\.\d+(?!\d)/u);
+    expect(summaries, "and no other version").not.toMatch(/(?<![\d.])(?!1\.[01234567](?!\d))\d\.\d+(?!\d)/u);
     // 1.6's summary (providers, NanoGPT reading pages, the emailed code, X) and 1.5's (NanoGPT) come before 1.4's (NETOPIA).
     expect(privacy[2]!.match(/NanoGPT/gu)?.length, "1.6's and 1.5's each name NanoGPT").toBeGreaterThanOrEqual(2);
     expect(privacy[2]!.indexOf("NanoGPT"), "1.5's names the company its change is about").toBeGreaterThanOrEqual(0);
@@ -192,7 +196,13 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 
       expect(fifteen, "1.5's comes before 1.4's").toBeLessThan(fourteen);
       expect(last.split(REPLACED["1.6"]![code]!), "the Privacy Policy's 1.6 summary, once").toHaveLength(2);
       const sixteen = last.indexOf(REPLACED["1.6"]![code]!);
-      expect(sixteen, "1.6's comes first").toBeLessThan(fifteen);
+      expect(sixteen, "1.6's comes before 1.5's").toBeLessThan(fifteen);
+      expect(last.split(REPLACED["1.7"]![code]!), "the Privacy Policy's 1.7 summary, once").toHaveLength(2);
+      const seventeen = last.indexOf(REPLACED["1.7"]![code]!);
+      expect(seventeen, "1.7's comes first").toBeLessThan(sixteen);
+      // The browser line's hash, in section 2.
+      expect(last.slice(seventeen, sixteen), "1.7's names the section it changed").toMatch(/ 2 /u);
+      expect(last.slice(seventeen, sixteen).replace(/\d+\.\d+/gu, "").match(/\d+/gu), "and no other").toEqual(["2"]);
       // Sections 5 and 14 (providers), the emailed code in sections 2, 4, 5, 7, 9 and 10, X out of sections 2 and 9.
       expect(last.slice(sixteen, fifteen), "1.6's names the parts it changed").toMatch(/ 5 \S+ 14 .*NanoGPT.* 2, 4, 5, 7, 9 \S+ 10 .* 2 \S+ 9 /u);
       // NanoGPT, in section 5.
@@ -210,9 +220,9 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 
   it("the English pages say their current versions, each in force from its own effective day", () => {
     expect([TERMS_OF_SERVICE.version, PRIVACY_POLICY.version]).toEqual([CURRENT.TERMS, CURRENT.PRIVACY]);
     expect(TERMS_OF_SERVICE.eyebrow).toBe(`TERMS OF SERVICE · v1.4 · EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`);
-    expect(PRIVACY_POLICY.eyebrow).toBe(`PRIVACY POLICY · v1.6 · EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`);
+    expect(PRIVACY_POLICY.eyebrow).toBe(`PRIVACY POLICY · v1.7 · EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`);
     expect(TERMS_OF_SERVICE.endMarker).toBe("END OF TERMS · v1.4");
-    expect(PRIVACY_POLICY.endMarker).toBe("END OF POLICY · GDPR (EU) 2016/679 · v1.6");
+    expect(PRIVACY_POLICY.endMarker).toBe("END OF POLICY · GDPR (EU) 2016/679 · v1.7");
   });
 
   it.each(KINDS.map((kind) => [kind]))("%s: every draft takes effect on the same day, in its own words, after each earlier version's day", (kind) => {
@@ -238,12 +248,12 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 
   it("keeps both re-acceptance floors at 1.0: an acceptance of 1.0, 1.1, or of any pre-launch draft, owes nothing", () => {
     expect(manifest().reacceptance).toEqual({ PRIVACY: "1.0", TERMS: "1.0" });
     expect([reacceptanceFloor("TERMS"), reacceptanceFloor("PRIVACY")]).toEqual(["1.0", "1.0"]);
-    for (const accepted of ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "2.0", "2.19", "3.2", "3.16"]) {
+    for (const accepted of ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "2.0", "2.19", "3.2", "3.16"]) {
       expect(documentVersionAtLeast(accepted, "1.0"), accepted).toBe(true);
     }
   });
 
-  it("the archive holds exactly the earlier texts (1.0 in English, French and Romanian, 1.1 in all 35, the Privacy Policy's 1.2 to 1.5 and the Terms' 1.2 and 1.3 in all 35) and one copy of each current text in all 35", () => {
+  it("the archive holds exactly the earlier texts (1.0 in English, French and Romanian, 1.1 in all 35, the Privacy Policy's 1.2 to 1.6 and the Terms' 1.2 and 1.3 in all 35) and one copy of each current text in all 35", () => {
     const { archive } = manifest();
     const files = readdirSync(resolve(root, "apps/ui/legal/archive"), { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
@@ -256,15 +266,15 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 
       expect(Object.keys(RELEASED[kind]).sort(), kind).toEqual(["en", "fr", "ro"]);
       for (const code of CODES) {
         const entries = Object.entries(archive[kind]![code]!);
-        // The earlier texts: the launch languages' pinned ones, the others' 1.1, the Privacy Policy's 1.2 to 1.5 and the
-        // Terms' 1.2 and 1.3. The current versions are not released yet; the release step archived them from the final texts.
+        // The earlier texts: the launch languages' pinned ones, the others' 1.1, the Privacy Policy's 1.2 to 1.6 and the
+        // Terms' 1.2 and 1.3. The release step archived the current versions from the final texts.
         const released = entries.filter(([, entry]) => entry.version !== CURRENT[kind]);
         const pinned = RELEASED[kind][code];
         if (pinned !== undefined) {
           expect(Object.fromEntries(released), `${kind} ${code}`).toEqual(Object.fromEntries(Object.entries(pinned)
             .map(([version, hash]) => [hash, { version, path: `apps/ui/legal/archive/${code}/${hash}.md` }])));
         } else {
-          expect(released.map(([, entry]) => entry.version).sort(), `${kind} ${code}`).toEqual(kind === "PRIVACY" ? ["1.1", "1.2", "1.3", "1.4", "1.5"] : ["1.1", "1.2", "1.3"]);
+          expect(released.map(([, entry]) => entry.version).sort(), `${kind} ${code}`).toEqual(kind === "PRIVACY" ? ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] : ["1.1", "1.2", "1.3"]);
         }
         for (const [hash, { version, path }] of entries) {
           expect(path, `${kind} ${code}`).toBe(`apps/ui/legal/archive/${code}/${hash}.md`);
@@ -279,9 +289,9 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.4 
         current += atCurrent.length;
       }
     }
-    // The release step archives every language the release offers at once: the Privacy Policy's 1.6 and the Terms' 1.4 in all 35.
-    expect(current, "the current copies: the Privacy Policy's 1.6 and the Terms' 1.4").toBe(2 * CODES.length);
-    expect(listed).toHaveLength(8 * CODES.length + 2 * 3 + current);
+    // The release step archives every language the release offers at once: the Privacy Policy's 1.7 and the Terms' 1.4 in all 35.
+    expect(current, "the current copies: the Privacy Policy's 1.7 and the Terms' 1.4").toBe(2 * CODES.length);
+    expect(listed).toHaveLength(9 * CODES.length + 2 * 3 + current);
     expect(files).toEqual(listed.sort());
   });
 
