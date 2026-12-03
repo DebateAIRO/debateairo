@@ -272,12 +272,12 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
       record: { outcome: "UNSURE", failure_cause: null, rules: [], part_kinds: ["QUESTION"], ground: "TERMS" }
     },
     {
-      // Rule 3: the judge finds personal details of a private person in the question.
-      outcome: "BLOCK under rule 3",
-      step: { question: JSON.stringify({ verdict: "BLOCK", rules: [3], parts: ["question"], possibly_illegal: false }) },
+      // The personal-details rule: the judge finds personal details of a private person in the question.
+      outcome: "BLOCK under the personal-details rule",
+      step: { question: JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }) },
       result: {
         state: "REFUSED",
-        statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: ["IDENTIFIES_PRIVATE_PERSON"], automated: true, visibility: "PRIVATE" }
+        statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["IDENTIFIES_PRIVATE_PERSON"] }, automated: true, visibility: "PRIVATE" }
       },
       record: { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }
     },
@@ -315,7 +315,7 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
     }, 120_000);
   }
 
-  it("a phone number in the question: the detector refuses before any judge call, the statement names the part and the kind, one record under rule 3 naming no judge", async () => {
+  it("a phone number in the question: the detector refuses before any judge call, the statement names the part and the kind, one record under the personal-details rule naming no judge", async () => {
     const canary = `HSCANARY-${randomUUID()}`;
     const { runId, answer } = await settledRun("detector", canary);
     const judge = createPartJudgeStub({});
@@ -324,7 +324,7 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
     const countsBefore = await tableCounts();
     const { result, lines } = await capturingLogs(() => application.publish({ runId, answer: { ...answer, question_line: `${answer.question_line} Call me on 0722 123 456.` },
       authenticated: ownerSession(), grantToken, source, contentCheck }));
-    expect(result).toEqual({ state: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: ["PHONE"], automated: true, visibility: "PRIVATE" } });
+    expect(result).toEqual({ state: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"], kinds: ["PHONE"] }, automated: true, visibility: "PRIVATE" } });
     expect(judge.calls).toEqual([]);
     await expect(application.readOwnedVisibility({ runId, authenticated: ownerSession() })).resolves.toEqual({ state: "PRIVATE", public_ref: null });
     expect(await tableCounts()).toEqual(countsBefore);

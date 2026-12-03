@@ -14,7 +14,7 @@ import {
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
-import type { PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
+import type { PublicationCheckRecorder, PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
 /**
@@ -833,6 +833,16 @@ export function publicAnswerCopyOf(value: unknown, writtenAt: string): PublicAns
   if (!isRecord(value) || !Array.isArray(value.segments) || !value.segments.every((segment) => typeof segment === "string")) return null;
   const moved = movedOf(value);
   return Object.freeze({ v: 1 as const, segments: value.segments as readonly string[], written_at: writtenAt, ...(moved === undefined ? {} : { moved }) });
+}
+
+/**
+ * The publication check's recorder for a report on a public debate: its record names the report (0149's identity.public_report_check),
+ * never a run, since 0081's record would name a debate whose owner wrote nothing.
+ */
+export function publicReportCheckRecorder(page: Pick<PostgresPublicPageRepository, "recordReportCheck">): PublicationCheckRecorder {
+  return { record: (row) => page.recordReportCheck({ reportId: row.run_id, attemptedAt: row.attempted_at, outcome: row.outcome, failureCause: row.failure_cause,
+    rules: row.rules, partKinds: row.part_kinds, ground: row.ground, judgeProviderRef: row.judge_provider_ref, judgeModelId: row.judge_model_id,
+    policyVersion: row.policy_version, judgeCallCount: row.judge_call_count }) };
 }
 
 /** A page update's turn key (checksInTurn): the update's own id, apart from the run ids the other checks are keyed by. */

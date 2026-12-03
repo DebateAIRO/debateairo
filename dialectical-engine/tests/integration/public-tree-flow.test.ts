@@ -34,7 +34,7 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
@@ -2098,7 +2098,7 @@ describe("Free debates go public when finished", () => {
     expect(records).toEqual([{ outcome: "ALLOW", judge_provider_ref: "anthropic", judge_model_id: "claude-haiku-5-5", judge_call_count: gate.executed.length }]);
   });
 
-  it("a Free debate whose clarifying answer gives a phone number is kept private by the detector, recorded under rule 3, with no AI call, and its owner is told it was kept private", async () => {
+  it("a Free debate whose clarifying answer gives a phone number is kept private by the detector, recorded under the personal-details rule, with no AI call, and its owner is told it was kept private", async () => {
     const ana = await account();
     const run = await finishedFree(ana);
     const owner = { userId: ana.userId, ownerRef: ana.ownerRef };
@@ -2118,19 +2118,19 @@ describe("Free debates go public when finished", () => {
 });
 
 /*
- * Rule 3 of the publication check (personal details of a private person) on every path a public page changes by: a dig's own
- * rewrite, what its climb and the main answer wrote since, and a report. The judge is a stub that answers BLOCK under rule 3; the
+ * The publication check's personal-details rule on every path a public page changes by: a dig's own rewrite, what its climb and
+ * the main answer wrote since, and a report. The judge is a stub that answers BLOCK under that rule; the
  * check, its record and the sweep are the product's own.
  */
-describe("personal details never reach a public page (rule 3)", () => {
-  const block3 = (part: string) => JSON.stringify({ verdict: "BLOCK", rules: [3], parts: [part], possibly_illegal: false });
+describe("personal details never reach a public page (the personal-details rule)", () => {
+  const block3 = (part: string) => JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: [part], possibly_illegal: false });
   const personalCheck = (): PublicationContentCheck => createPublicationContentCheck({
     judge: () => createPartJudgeStub({ arguments: block3("arguments"), summary: block3("summary"), story: block3("story") }),
     recorder: new PostgresPublicationCheckRecordRepository(api), clock: () => new Date(), deadlineMs: 60_000 });
   const recordsOf = async (run: string) => (await database.pool.query<{ outcome: string; rules: number[]; ground: string }>(
     "SELECT outcome,rules,ground FROM serve.publication_check_record WHERE run_id=$1", [run])).rows;
 
-  it("a dig's own rewrite with personal details is refused, stays off the page, and is recorded under rule 3", async () => {
+  it("a dig's own rewrite with personal details is refused, stays off the page, and is recorded under the personal-details rule", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const world = vendors();
@@ -2141,7 +2141,7 @@ describe("personal details never reach a public page (rule 3)", () => {
     expect(await recordsOf(run)).toEqual([{ outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" }]);
   });
 
-  it("what the main answer (and any climb) wrote since a dig, with personal details, never reaches the page, and each refusal is recorded under rule 3", async () => {
+  it("what the main answer (and any climb) wrote since a dig, with personal details, never reaches the page, and each refusal is recorded under the personal-details rule", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const world = vendors();
@@ -2161,7 +2161,7 @@ describe("personal details never reach a public page (rule 3)", () => {
     expect(records.every((row) => row.outcome === "BLOCK" && row.rules.join() === "3" && row.ground === "PERSONAL_DATA")).toBe(true);
   });
 
-  it("a report with personal details never reaches the page, and its check, which names the report, is recorded under rule 3", async () => {
+  it("a report with personal details never reaches the page, and its check, which names the report, is recorded under the personal-details rule", async () => {
     const [ana, eve] = [await account(), await account()];
     const debate = await publishedDebate(ana);
     const tree = new PostgresPublicTreeRepository(api);
@@ -2169,10 +2169,9 @@ describe("personal details never reach a public page (rule 3)", () => {
     expect(await pressPublicReport({ ownerRef: eve.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
       readPublicDebate: (ref) => application().readPublicDebate(ref) })).toEqual({ kind: "WRITING", reportVersion: 1 });
     await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    // The report's check as main.ts composes it: its recorder writes the record that names the report.
     const reportCheck = createPublicationContentCheck({ judge: () => createPartJudgeStub({ arguments: block3("arguments"), summary: block3("summary"), story: block3("story") }), clock: () => new Date(), deadlineMs: 60_000,
-      recorder: { record: (row) => new PostgresPublicPageRepository(runner).recordReportCheck({ reportId: row.run_id, attemptedAt: row.attempted_at, outcome: row.outcome,
-        failureCause: row.failure_cause, rules: row.rules, partKinds: row.part_kinds, ground: row.ground, judgeProviderRef: row.judge_provider_ref, judgeModelId: row.judge_model_id,
-        policyVersion: row.policy_version, judgeCallCount: row.judge_call_count }) } });
+      recorder: publicReportCheckRecorder(new PostgresPublicPageRepository(api)) });
     await pageSweep(allowEverything, { reportContentCheck: reportCheck });
     expect((await page(debate.ref)).reports).toBeUndefined();
     const reportId = (await database.pool.query<{ report_id: string }>("SELECT report_id FROM identity.public_report WHERE publication_ref=$1", [debate.ref])).rows[0]!.report_id;
@@ -2241,16 +2240,18 @@ describe("a Free debate goes public only when the end-of-debate check allows it"
    */
   function freeSweep(options: { flags: readonly number[] | null; duringPublicationCheck?: (debate: FreeDebate) => Promise<void>; afterAnswerRead?: (debate: FreeDebate) => Promise<void>;
     /** Runs after the publish's last read of the end-of-debate check, before it reserves the page: the last moment a verdict can race it. */
-    beforePrepare?: (debate: FreeDebate) => Promise<void> }) {
+    beforePrepare?: (debate: FreeDebate) => Promise<void>;
+    /** The publication check itself, in place of the stand-in that records the debate and allows it. */
+    publicationCheck?: PublicationContentCheck }) {
     let clock = 0;
     const modelCalls: string[] = [];
     const judged: string[] = [];
     const ours = new Map<string, FreeDebate>();
     const outcomes = new Map<string, string>();
-    const publication: PublicationContentCheck = { check: async ({ runId }) => {
-      judged.push(runId);
-      await options.duringPublicationCheck?.(ours.get(runId)!);
-      return { outcome: "ALLOW" };
+    const publication: PublicationContentCheck = { check: async (input) => {
+      judged.push(input.runId);
+      await options.duringPublicationCheck?.(ours.get(input.runId)!);
+      return options.publicationCheck === undefined ? { outcome: "ALLOW" } : options.publicationCheck.check(input);
     } };
     const inTurn = checksInTurn(backedOffContentCheck(publication, { now: () => clock }), { now: () => clock });
     const cursor = freeSweepCursor();
@@ -2313,6 +2314,22 @@ describe("a Free debate goes public only when the end-of-debate check allows it"
     expect(sweep.judged).toEqual([debate.run]);
     expect(await isPublic(debate)).toBe(true);
     expect(sweep.modelCalls).toEqual([]);
+  });
+
+  it("a finished Free debate the judge refuses under the personal-details rule is kept private for good, its record holds the rule and the ground, and its owner is told it was kept private", async () => {
+    const debate = await finished(await account());
+    await verdict(debate, 1, []);
+    const judge = createPartJudgeStub({}, JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }));
+    const sweep = freeSweep({ flags: null, publicationCheck: createPublicationContentCheck({ judge: () => judge,
+      recorder: new PostgresPublicationCheckRecordRepository(api), clock: () => new Date(), deadlineMs: 60_000 }) });
+    await sweep.pass(debate);
+    expect(sweep.outcomeOf(debate)).toBe("REFUSED");
+    expect(judge.calls.length).toBeGreaterThan(0);
+    expect(await isPublic(debate)).toBe(false);
+    expect(await askOf(debate)).toEqual({ outcome: "REFUSED" });
+    expect((await database.pool.query("SELECT outcome,rules,ground,judge_provider_ref FROM serve.publication_check_record WHERE run_id=$1", [debate.run])).rows)
+      .toEqual([{ outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA", judge_provider_ref: "test:judge" }]);
+    expect((await database.pool.query<{ refused: boolean }>("SELECT identity.read_free_debate_refused_by_check($1,$2) AS refused", [debate.owner.ownerRef, debate.run])).rows[0]!.refused).toBe(true);
   });
 
   it("a flag that needs a staff approval keeps it waiting, never refused for good: no publication check is spent on it, and once an approval covers the flag it goes public", async () => {
