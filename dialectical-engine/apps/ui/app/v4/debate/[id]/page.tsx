@@ -32,11 +32,13 @@ export default async function V4DebatePage({ params, searchParams }: {
   const initialPath = parsePath(query.path);
   const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
-  const [catalog, homeCatalog, newDebateCatalog, billingCatalog] = await Promise.all([
+  // public: the head's byline, in the words the debate's public page uses.
+  const [catalog, homeCatalog, newDebateCatalog, billingCatalog, publicCatalog] = await Promise.all([
     loadNamespace(locale, "v4"),
     loadNamespace(locale, "home"),
     loadNamespace(locale, "newDebate"),
-    loadNamespace(locale, "billing")
+    loadNamespace(locale, "billing"),
+    loadNamespace(locale, "public")
   ]);
   // The help widget (95-help-widget.js) floats in the corner of the map.
   return (
@@ -49,6 +51,7 @@ export default async function V4DebatePage({ params, searchParams }: {
         homeCatalog={homeCatalog}
         newDebateCatalog={newDebateCatalog}
         billingCatalog={billingCatalog}
+        publicCatalog={publicCatalog}
         locale={locale}
         crisisCountryHint={readCrisisCountryHint(await headers())}
       />

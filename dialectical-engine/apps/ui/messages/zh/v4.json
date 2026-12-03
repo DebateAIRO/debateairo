@@ -732,7 +732,6 @@
   "v4.investigation.failed": "这份报告未能写成。您可以重新撰写。",
   "v4.investigation.keepDigging": "继续深挖",
   "v4.investigation.pdfUnavailable": "目前还不提供这种语言的 PDF。请使用“打印”来保存这份报告。",
-  "v4.investigation.fromReport": "来自您的报告，第 {n} 版",
   "v4.investigation.firstAnswer": "查看第一场辩论的答案",
   "v4.contribution.CHECKING": "一个 AI 正在核查它，通过后才能改变公开页面。",
   "v4.contribution.ON_THE_PAGE": "它已改变了公开页面。",

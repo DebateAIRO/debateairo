@@ -752,7 +752,6 @@
   "v4.investigation.failed": "Non è stato possibile scrivere questo rapporto. Puoi scriverlo di nuovo.",
   "v4.investigation.keepDigging": "Continua ad approfondire",
   "v4.investigation.pdfUnavailable": "Il PDF non è ancora disponibile in questa lingua. Usa Stampa per salvare questo rapporto.",
-  "v4.investigation.fromReport": "Dal tuo rapporto, versione {n}",
   "v4.investigation.firstAnswer": "Vedi la risposta del primo dibattito",
   "v4.contribution.CHECKING": "Un modello di IA lo sta verificando prima che possa cambiare la pagina pubblica.",
   "v4.contribution.ON_THE_PAGE": "Questo ha cambiato la pagina pubblica.",

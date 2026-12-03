@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Цей звіт не вдалося написати. Можете написати його знову.",
   "v4.investigation.keepDigging": "Поглиблювати далі",
   "v4.investigation.pdfUnavailable": "PDF поки що недоступний цією мовою. Щоб зберегти цей звіт, натисніть «Надрукувати».",
-  "v4.investigation.fromReport": "З вашого звіту, версія {n}",
   "v4.investigation.firstAnswer": "Переглянути відповідь із перших дебатів",
   "v4.contribution.CHECKING": "Перш ніж змінити публічну сторінку, це перевіряє модель ШІ.",
   "v4.contribution.ON_THE_PAGE": "Це змінило публічну сторінку.",

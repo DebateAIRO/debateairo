@@ -14,7 +14,7 @@ import {
  * No blank page between Start and the map, even when the map takes long: after Start's Undo window the ask page hands its
  * question and paths to the map page in this tab's memory (lib/v4/startHandOff.ts). The map page draws them, each being looked
  * into, with one quiet "Starting…", while the session is checked (in the held header bar's place) and while its first run read
- * is on its way (under the real header); then the run map takes over with the same path ids and the same header element. A
+ * is on its way (under the real header); then the run map takes over with the same path ids, under the debate's own head. A
  * reload, another run, or a hand-off older than a minute: today's grey outline. Only the reads, the session check and the
  * server are stood in; the pages, the map pieces and the hand-off are the real ones. All words are made up.
  */
@@ -222,7 +222,7 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     expect(flat(page().querySelector('.m4MapRootExtra [role="status"]'))).toBe(STARTING);
   });
 
-  it("the first run read: the run map takes over with the same path ids, under the same header element, and the hand-off is used up", async () => {
+  it("the first run read: the run map takes over with the same path ids, under the debate's own head, and the hand-off is used up", async () => {
     vi.useFakeTimers();
     const runId = crypto.randomUUID();
     used.push(runId);
@@ -235,9 +235,9 @@ describe("the map page while it signs in and reads, after Start (wait-f14)", () 
     await answerRead({ kind: "RUN", runId, run: runRead(runId) });
     expect(page().querySelector("[data-wait-block]")).not.toBeNull();
     expect(cardIds()).toEqual(["b1", "b2"]);
-    expect(header()).toBe(held);
-    expect(held!.isConnected).toBe(true);
-    expect(page().querySelectorAll(".v4StandInHeader")).toHaveLength(1);
+    // The debate's head, the one the finished debate keeps; before an answer it has no report button, so no page extras either.
+    expect(page().querySelector("[data-debate-head] [data-debate-title]")).not.toBeNull();
+    expect(page().querySelectorAll(".v4StandInHeader")).toHaveLength(0);
     // 12-map.js MapRunning (2026-11-30): while the AIs look into it the question is the page's title, so the run map
     // draws no question card; the waiting card takes the column the hand-off's question card held.
     expect(page().querySelector(".m4MapRoot")).toBeNull();

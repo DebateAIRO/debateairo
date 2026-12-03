@@ -63,10 +63,11 @@ export async function readPublicStage(runId: string, client: Pick<ContractClient
 }
 
 /**
- * The stage of `runId` (null: none to show), read when the debate on screen changes and when `readAgain` changes (the
- * answer settled), then every PUBLIC_STAGE_REREAD_MS while it may still change and the page is visible.
+ * The stage of `runId` (null: none to show; undefined: its first read has not answered yet), read when the debate on screen changes
+ * and when `readAgain` changes (the answer settled), then every PUBLIC_STAGE_REREAD_MS while it may still change and the page is visible.
  */
-export function usePublicStage(runId: string | null, readAgain: unknown = null, client?: Pick<ContractClient, "readRunVisibility">): PublicStage | null {
+export function usePublicStage(runId: string | null, readAgain: unknown = null,
+  client?: Pick<ContractClient, "readRunVisibility">): PublicStage | null | undefined {
   const [state, setState] = useState<Readonly<{ runId: string; stage: PublicStage | null }> | null>(null);
   useEffect(() => {
     if (runId === null) return;
@@ -92,7 +93,8 @@ export function usePublicStage(runId: string | null, readAgain: unknown = null, 
       if (timer !== undefined) clearTimeout(timer);
     };
   }, [runId, readAgain, client]);
-  return state !== null && runId !== null && state.runId === runId ? state.stage : null;
+  if (runId === null) return null;
+  return state !== null && state.runId === runId ? state.stage : undefined;
 }
 
 function sameStage(a: PublicStage | null, b: PublicStage | null): boolean {

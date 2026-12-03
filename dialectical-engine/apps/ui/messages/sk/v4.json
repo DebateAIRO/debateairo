@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Túto správu sa nepodarilo napísať. Môžete ju napísať znova.",
   "v4.investigation.keepDigging": "Pokračovať v prehlbovaní",
   "v4.investigation.pdfUnavailable": "PDF v tomto jazyku ešte nie je k dispozícii. Ak chcete túto správu uložiť, použite tlačidlo Tlačiť.",
-  "v4.investigation.fromReport": "Z vašej správy, verzia {n}",
   "v4.investigation.firstAnswer": "Pozrieť odpoveď prvej debaty",
   "v4.contribution.CHECKING": "Model AI to kontroluje skôr, ako to bude môcť zmeniť verejnú stránku.",
   "v4.contribution.ON_THE_PAGE": "Toto zmenilo verejnú stránku.",

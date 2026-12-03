@@ -752,7 +752,6 @@
   "v4.investigation.failed": "Ovo izvješće nije moglo biti napisano. Možete ga napisati ponovno.",
   "v4.investigation.keepDigging": "Nastavite produbljivati",
   "v4.investigation.pdfUnavailable": "PDF na ovom jeziku još nije dostupan. Za spremanje ovog izvješća upotrijebite Ispis.",
-  "v4.investigation.fromReport": "Iz vašeg izvješća, verzija {n}",
   "v4.investigation.firstAnswer": "Pogledajte odgovor prve rasprave",
   "v4.contribution.CHECKING": "Model umjetne inteligencije ovo provjerava prije nego što to može promijeniti javnu stranicu.",
   "v4.contribution.ON_THE_PAGE": "Ovo je promijenilo javnu stranicu.",

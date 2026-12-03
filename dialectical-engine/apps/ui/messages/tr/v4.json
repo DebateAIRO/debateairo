@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Bu rapor yazılamadı. Yeniden yazabilirsiniz.",
   "v4.investigation.keepDigging": "Derinlemesine incelemeye devam edin",
   "v4.investigation.pdfUnavailable": "PDF bu dilde henüz kullanılamıyor. Bu raporu kaydetmek için Yazdır’ı kullanın.",
-  "v4.investigation.fromReport": "Raporunuzdan, sürüm {n}",
   "v4.investigation.firstAnswer": "İlk tartışmanın yanıtına bakın",
   "v4.contribution.CHECKING": "Bu, herkese açık sayfayı değiştirmeden önce bir yapay zekâ modeli tarafından kontrol ediliyor.",
   "v4.contribution.ON_THE_PAGE": "Bu, herkese açık sayfayı değiştirdi.",

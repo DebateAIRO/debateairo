@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Ezt a jelentést nem lehetett megírni. Újra megírhatja.",
   "v4.investigation.keepDigging": "További vizsgálat",
   "v4.investigation.pdfUnavailable": "A PDF még nem érhető el ezen a nyelven. A jelentés mentéséhez használja a Nyomtatás funkciót.",
-  "v4.investigation.fromReport": "A jelentése {n}. változatából",
   "v4.investigation.firstAnswer": "Az első vita válaszának megtekintése",
   "v4.contribution.CHECKING": "Egy MI-modell ellenőrzi ezt, mielőtt megváltoztathatná a nyilvános oldalt.",
   "v4.contribution.ON_THE_PAGE": "Ez megváltoztatta a nyilvános oldalt.",

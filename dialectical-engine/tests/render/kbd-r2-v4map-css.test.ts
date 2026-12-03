@@ -167,7 +167,7 @@ describe("CSS-1 / CSS-5 / CSS-8", () => {
   });
 });
 
-describe("the strip \"Write my report\" opens in the map's head row", () => {
+describe("the strip \"Write a report\" opens under the head's report button", () => {
   /** The body of the first `@media (<query>)` block that holds `selector`. */
   function mediaBlock(css: string, query: string, selector: string): string {
     let from = 0;
@@ -185,19 +185,21 @@ describe("the strip \"Write my report\" opens in the map's head row", () => {
     }
   }
 
-  it("on a computer it hangs under the row's end, out of the row, so the row keeps its height and nothing under it moves", () => {
-    const desk = mediaBlock(map, "min-width:760px", ".m4RepStrip-top");
-    expect(declarations(desk, ".mp-headEnd .m4RepStrip-top")).toMatch(/position:absolute;top:8px;right:0;z-index:6/u);
-    expect(declarations(desk, ".mp-headEnd")).toContain("position:relative");
-    // The row stays aligned at its end, as it is with the button.
-    expect(declarations(desk, ".mp-head.mp-headStrip")).toContain("align-items:end");
-    expect(declarations(map, ".mp-head")).toContain("align-items:end");
+  // The head (V4DebateHead) is the same at both addresses of a debate; its rules are the public page's sheet.
+  const head = read("design/screens/18-public-help.css");
+
+  it("on a computer it hangs under the button, out of the head, so the head keeps its height and nothing under it moves", () => {
+    const desk = mediaBlock(head, "min-width:760px", ".m4RepStrip-top");
+    expect(declarations(desk, ".v4HeadReport .m4RepStrip-top")).toMatch(/position:absolute;top:calc\(100% \+ 8px\);left:0;z-index:6/u);
+    expect(declarations(head, ".v4HeadReport")).toContain("position:relative");
+    // No rule of the old head row places it any more.
+    expect(map).not.toMatch(/m4RepStrip-top\s*\{[^}]*position:absolute/u);
   });
 
-  it("on a phone it stays in the row, never wider than the row", () => {
-    // The rule that takes it out of the row is for a computer only; the head's end never grows past the row on a phone.
-    expect(map.replace(mediaBlock(map, "min-width:760px", ".m4RepStrip-top"), "")).not.toMatch(/m4RepStrip-top\s*\{[^}]*position:absolute/u);
-    expect(declarations(map, ".mp-headEnd > *")).toContain("max-width:100%");
+  it("on a phone it stays in the head's flow, never wider than the head", () => {
+    // The rule that takes it out of the flow is for a computer only.
+    expect(head.replace(mediaBlock(head, "min-width:760px", ".m4RepStrip-top"), "")).not.toMatch(/m4RepStrip-top\s*\{[^}]*position:absolute/u);
+    expect(declarations(head, ".v4HeadReport")).toContain("min-width:0");
     expect(declarations(map, ".mp-strip")).toContain("max-width:100%");
   });
 });

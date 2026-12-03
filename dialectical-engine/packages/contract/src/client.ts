@@ -4,7 +4,7 @@ import { AskClarifyResponseSchema, RunContinueRefusedSchema, RunContinueRequestS
 // V4 start step, Task 57f: Continue on a failed debate: its two refusals, answered as data.
 import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
-import { OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
+import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
 import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
@@ -673,6 +673,8 @@ export interface ContractClient {
   withdrawPublicVote(publicationRef: string): Promise<PublicVoteAnswer>;
   /** Which of these public debates (1 to 100) the signed-in account upvotes now. A GET, so the server-drawn home page can ask it. */
   readOwnPublicVotes(publicationRefs: readonly string[]): Promise<OwnPublicVotes>;
+  /** Whether the public debate at this reference is the signed-in person's own, and which of their debates it is (null: not theirs, or no such page). */
+  readOwnPublicDebate(publicationRef: string): Promise<OwnPublicDebate>;
   /** 0157 (D1): the signed-in person's own statements of reasons, newest first. */
   readModerationStatements(): Promise<ModerationStatements>;
   readRun(runId: string): Promise<RunProjection>;
@@ -1253,6 +1255,7 @@ export function createContractClient(
     readOwnPublicVotes: (publicationRefs: readonly string[]) => request(
       `/v1/account/public-debate-votes?${new URLSearchParams({ refs: publicationRefs.join(",") }).toString()}`, OwnPublicVotesSchema
     ),
+    readOwnPublicDebate: (publicationRef: string) => request(`/v1/account/own-public-debates/${encodeURIComponent(publicationRef)}`, OwnPublicDebateSchema),
     readModerationStatements: () => request("/v1/account/moderation-statements", ModerationStatementsSchema),
     writePublicReport: (publicationRef: string) => requestJson<PublicReportAccepted | PublicDebateRefused>(
       root.href, fetchImplementation, `/v1/public/debates/${encodeURIComponent(publicationRef)}/report`, PublicReportAcceptedSchema,

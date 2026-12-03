@@ -1,0 +1,122 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { PublicDebate } from "@debateai/contract";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { focusIsLost } from "@/lib/focusGuard";
+import { selectionForChange } from "@/lib/v4/changes";
+import { cardLabel } from "@/lib/v4/mapLooks";
+import { useQuestionShare, questionShareText } from "@/components/v4/V4QuestionShare";
+import { newsHeadlineOf, stopsOfChanges } from "@/lib/v4/readyMoment";
+import { usePublicStage, type PublicStage } from "@/lib/v4/publicState";
+import { useOwnerPublicNotes, type OwnerDigStanding } from "@/lib/v4/publicOwner";
+import type { QuestionShare } from "@/lib/v4/money";
+import type { V4Selection } from "@/lib/v4/types";
+import { V4ChangesBar } from "./V4ChangesBar";
+import { shortText } from "./V4MapTree";
+import { V4PublicMark } from "./V4PublicMark";
+import { V4DigProgress } from "./V4Rail";
+
+/*
+ * The owner's own controls, in the same places on both addresses of their debate: under the byline, the Public / Private mark with
+ * "Copy link" and what this question used; above the map, what their digs did since their last visit and the line while a dig is at work.
+ * The public page draws these only once the owner's own read says the page is theirs. The digs waiting to start, with Undo, are not here:
+ * they are the site's one note (V4DigUndoHost), which lists the digs pressed in this browser tab, on any page, whoever's page it is.
+ */
+
+/** The owner's lines under the byline: the public mark (with "Copy link") and what the question used; nothing when there is neither. */
+export function V4OwnerHeadLines({ stage, share, onPublicPage = false, catalog }: Readonly<{
+  stage: PublicStage | null; share: QuestionShare | null; onPublicPage?: boolean; catalog: MessageCatalog;
+}>) {
+  if (stage === null && share === null) return null;
+  return (
+    <>
+      <V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} />
+      {share === null ? null : <p className="sm mut m4QuestionShare" data-question-share="">{questionShareText(share, catalog)}</p>}
+    </>
+  );
+}
+
+/** The owner's lines under the byline of their public page: read with their own run id. */
+export function V4PublicOwnerHead({ runId, catalog }: Readonly<{ runId: string; catalog: MessageCatalog }>) {
+  const stage = usePublicStage(runId) ?? null;
+  const share = useQuestionShare(runId);
+  return <V4OwnerHeadLines stage={stage} share={share} onPublicPage catalog={catalog} />;
+}
+
+/** Opens a place on the public page (the page reads its open place from the address on every history move) and moves focus to it. */
+function openOnPublicPage(selection: V4Selection): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("path");
+  if (selection === "root") url.searchParams.delete("at");
+  else url.searchParams.set("at", selection);
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  // The panel shows the place once the page has drawn it: focus goes to its heading, as a keyboard press on the map does.
+  window.setTimeout(() => {
+    const heading = document.querySelector<HTMLElement>("#public-panel h2[tabindex]");
+    (heading ?? document.getElementById("public-map"))?.focus();
+    document.getElementById("public-map")?.scrollIntoView?.({ block: "start" });
+  }, 0);
+}
+
+function standingKey(standing: OwnerDigStanding): string {
+  return standing === "NOT_ON_PAGE" ? "v4.owner.notOnPage" : `v4.contribution.${standing}`;
+}
+
+/** Above the map of their public page, for the owner: what their digs did since their last visit, and the line while a dig is at work. */
+export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<{
+  runId: string; debate: PublicDebate; catalog: MessageCatalog; locale: string;
+}>) {
+  const notes = useOwnerPublicNotes(runId, debate);
+  const [hidden, setHidden] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+  /** "Hide this" was pressed with focus in the notes: focus goes on once the news has gone. */
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    if (!focusIsLost()) return;
+    const heading = root.current?.querySelector<HTMLElement>("h2");
+    if (heading !== null && heading !== undefined) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus();
+      return;
+    }
+    document.getElementById("public-map")?.focus();
+  });
+  if (notes === null) return null;
+  const shown = hidden ? [] : notes.shown;
+  const elsewhere = hidden ? [] : notes.elsewhere;
+  const stops = stopsOfChanges(notes.map, shown).filter((stop) => stop !== "root");
+  // One place opens with "See it"; several have their tour on the owner's own page, so here they are only named.
+  const only = stops.length === 1 && shown.length > 0 ? selectionForChange(notes.map, shown[0]!) : null;
+  const busy = notes.counts.running + notes.counts.paused > 0;
+  if (shown.length === 0 && elsewhere.length === 0 && notes.results.length === 0 && !busy) return null;
+  return (
+    <div ref={root} className="stack g16" data-owner-notes="">
+      <V4ChangesBar
+        headline={shown.length === 0 ? null : newsHeadlineOf(notes.map, shown)}
+        sinceLastVisit
+        stops={only === null ? 0 : 1}
+        onSee={() => { if (only !== null) openOnPublicPage(only); }}
+        onDismiss={() => {
+          refocus.current = root.current?.contains(document.activeElement) === true;
+          setHidden(true);
+        }}
+        results={notes.results}
+        catalog={catalog}
+      />
+      {elsewhere.length === 0 ? null : (
+        <ul className="stack g4 note quiet" data-owner-elsewhere="">
+          {elsewhere.map((entry) => (
+            <li key={entry.digRunId} className="sm t2" data-standing={entry.standing}>
+              {t(catalog, "v4.owner.digStanding", { line: shortText(cardLabel(entry.line), 80), standing: t(catalog, standingKey(entry.standing)) })}
+            </li>
+          ))}
+        </ul>
+      )}
+      <V4DigProgress running={notes.counts.running} paused={notes.counts.paused} catalog={catalog} locale={locale} />
+    </div>
+  );
+}

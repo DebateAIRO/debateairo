@@ -772,7 +772,6 @@
   "v4.investigation.failed": "Dan ir-rapport ma setax jinkiteb. Tista’ terġa’ tiktbu.",
   "v4.investigation.keepDigging": "Kompli ħaffer",
   "v4.investigation.pdfUnavailable": "Il-PDF għadu mhux disponibbli b’din il-lingwa. Uża Ipprintja biex tissejvja dan ir-rapport.",
-  "v4.investigation.fromReport": "Mir-rapport tiegħek, verżjoni {n}",
   "v4.investigation.firstAnswer": "Ara t-tweġiba tal-ewwel dibattitu",
   "v4.contribution.CHECKING": "Mudell tal-IA qed jiċċekkja dan qabel ma jkun jista’ jibdel il-paġna pubblika.",
   "v4.contribution.ON_THE_PAGE": "Dan biddel il-paġna pubblika.",

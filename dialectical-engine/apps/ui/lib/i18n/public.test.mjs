@@ -45,6 +45,8 @@ const sourcePaths = [
   // own panels with the same two words.
   "components/v4/V4PublicPage.tsx",
   "components/PublicationReviewsPanel.tsx",
+  // A debate's head, the same at both its addresses: the public byline, `public.header.byline`.
+  "components/v4/V4DebateHead.tsx",
   // 0157 (D1): the statements of reasons page.
   "components/ModerationNotices.tsx"
 ];

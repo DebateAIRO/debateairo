@@ -762,7 +762,6 @@
   "v4.investigation.failed": "Этот отчёт не удалось написать. Вы можете написать его снова.",
   "v4.investigation.keepDigging": "Продолжить разбор",
   "v4.investigation.pdfUnavailable": "PDF на этом языке пока недоступен. Чтобы сохранить этот отчёт, используйте «Печать».",
-  "v4.investigation.fromReport": "Из вашего отчёта, версия {n}",
   "v4.investigation.firstAnswer": "Посмотреть ответ первых дебатов",
   "v4.contribution.CHECKING": "Модель ИИ проверяет это, прежде чем это изменит публичную страницу.",
   "v4.contribution.ON_THE_PAGE": "Это изменило публичную страницу.",

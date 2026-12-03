@@ -742,7 +742,6 @@
   "v4.investigation.failed": "Denne rapport kunne ikke skrives. Du kan skrive den igen.",
   "v4.investigation.keepDigging": "Fortsæt med at fordybe dig",
   "v4.investigation.pdfUnavailable": "PDF'en findes ikke på dette sprog endnu. Brug Udskriv for at gemme denne rapport.",
-  "v4.investigation.fromReport": "Fra din rapport, version {n}",
   "v4.investigation.firstAnswer": "Se svaret fra den første debat",
   "v4.contribution.CHECKING": "En AI tjekker dette, før det kan ændre den offentlige side.",
   "v4.contribution.ON_THE_PAGE": "Dette ændrede den offentlige side.",

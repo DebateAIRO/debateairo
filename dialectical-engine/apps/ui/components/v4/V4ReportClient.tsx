@@ -562,7 +562,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   }, [elsewhere, rootRunId]);
   // journey-f20: the debate's public stage, for the mark under its question. V4 start step, Task 56c (public-f25): read once here, so
   // the write button also knows the debate is public (a further report on a public debate waits for the reset).
-  const publicStage = usePublicStage(elsewhere ? null : runId);
+  const publicStage = usePublicStage(elsewhere ? null : runId) ?? null;
 
   // Decision A: digs are found again from the account's question list (lib/v4/digIndex.ts); read once — the report is a
   // snapshot. Digs are newer than their parent, so the list is paged only until this run has been seen (FIXES2,

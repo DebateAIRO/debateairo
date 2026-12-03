@@ -153,6 +153,6 @@ describe("the card always shows the debate's own main answer", () => {
       <V4AnswerCard map={map} mainAnswer={null} answeredAt="2026-10-28T10:00:00.000Z" folded={false} onUnfold={() => {}} catalog={CATALOG} locale="en" />
     );
     expect(root.querySelector(".m4Eyebrow > .mut")!.textContent).toBe(CATALOG["v4.panel.answerRoot"]);
-    expect(root.textContent).not.toContain(CATALOG["v4.investigation.fromReport"]!.replace(" {n}", ""));
+    expect(root.textContent).not.toContain("From your report");
   });
 });

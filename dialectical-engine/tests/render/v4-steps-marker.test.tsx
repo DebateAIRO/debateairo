@@ -102,31 +102,25 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
     }
   });
 
-  it("on a dig's own page the wide rail lists the four steps, the map marked", async () => {
+  it("a finished dig's own page draws no steps line: its report is the head's button", async () => {
     const runId = crypto.randomUUID();
     harness.answer = seededAnswer(runId, { dig: digPart(crypto.randomUUID(), 2) });
     await mountMap(1600, runId);
-    // The steps sit at the top of the page (12-map.js), on a dig's page too.
-    const top = page().querySelector(".mp-head nav.a4Steps-line")!;
-    expect([...top.querySelectorAll(".a4StepsStep")]).toHaveLength(4);
-    expect(top.querySelector("[aria-current=step]")!.textContent).toContain("The map");
+    expect(page().querySelector("nav.a4Steps")).toBeNull();
+    expect(page().querySelector("[data-debate-head] [data-debate-report]")).not.toBeNull();
   });
 
-  it("the laptop keeps the four steps and the report's link, at the top of the page as every width", async () => {
+  it("a finished debate on a laptop draws no steps line either", async () => {
     await mountMap(1280);
-    const top = page().querySelector(".mp-head nav.a4Steps-line")!;
-    expect(top.querySelectorAll(".a4StepsStep")).toHaveLength(4);
-    expect(top.querySelector("a.a4StepsLink")!.textContent).toBe("Your report");
+    expect(page().querySelector("nav.a4Steps")).toBeNull();
   });
 });
 
 describe("journey-f18: on a phone, the steps are at the top of the page (12-map.js MapPhone)", () => {
-  it("the design's steps, the map marked, the report a link; the breadcrumb's bar draws no second marker", async () => {
-    const runId = await mountMap(375);
-    const top = page().querySelector(".mp-head nav.a4Steps-line")!;
-    expect(top.querySelector("[aria-current=step]")!.textContent).toBe("The map");
-    expect(top.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`^/v4/debate/${runId}/report(?:\\?|$)`, "u"));
-    expect(page().querySelectorAll("nav.a4Steps")).toHaveLength(1);
+  it("a finished debate on a phone draws no steps line: its report is the head's button", async () => {
+    await mountMap(375);
+    expect(page().querySelector("nav.a4Steps")).toBeNull();
+    expect(page().querySelector("[data-debate-head]")).not.toBeNull();
   });
 });
 

@@ -6,7 +6,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { V4NotStarted } from "../../apps/ui/components/v4/V4NotStarted.js";
-import { V4TopLine } from "../../apps/ui/components/v4/V4QuestionShare.js";
 
 /*
  * Keyboard audit round 2, wave 3 (2026-11-12), CSS-7 (V4A-19), the V4 parts: text cut short whose whole words lived only in
@@ -14,9 +13,6 @@ import { V4TopLine } from "../../apps/ui/components/v4/V4QuestionShare.js";
  *  - "Not started yet" (V4NotStarted): the saved question is cut to two lines; while its line holds the keyboard's ring
  *    (Pick up or Delete), the whole question shows. A screen reader already has it: the question is the line's text and
  *    describes both buttons.
- *  - The map's top line (V4TopLine): one line, cut with "…"; while the question's own card on the map or the outline holds
- *    the keyboard's ring, the whole question shows there. A screen reader has it in the page's heading (the line is hidden
- *    from it on purpose).
  * jsdom computes no style, so the rules are read as text.
  */
 
@@ -67,24 +63,5 @@ describe("CSS-7: cut-off V4 text shows whole without a pointer", () => {
     expect(line.textContent).toBe(LONG);
     expect(line.getAttribute("aria-hidden")).toBeNull();
     for (const button of host!.querySelectorAll("button")) expect(button.getAttribute("aria-describedby")).toBe(line.id);
-  });
-
-  // Wave-3 fix round (A4 i): the ring on ANY part of the map or the outline, not only the question's card, so the top line
-  // changes once as focus enters the map and not on every arrow press.
-  // The redesign (12-map.js .mp-qline): the top line wraps and never cuts the question, so it shows whole with or without a
-  // pointer and wherever the keyboard's ring is; nothing in the design's map css cuts it.
-  it("the map's top line: the whole question always shows (the design's line wraps, nothing cuts it)", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
-    expect(/\.mp-qline\{([^}]*)\}/u.exec(css)?.[1]).toMatch(/flex-wrap:\s*wrap/u);
-    for (const rule of css.match(/[^{}]*(?:\.mp-qline|\.mp-runQ|\.m4TopLineQuestion)[^{}]*\{[^}]*\}/gu) ?? []) {
-      expect(rule).not.toMatch(/line-clamp|text-overflow|white-space:\s*nowrap|overflow:\s*hidden/u);
-    }
-  });
-
-  it("the map's top line keeps the whole question as its text (hidden from screen readers: the page's heading says it)", async () => {
-    await mount(<V4TopLine question={LONG} share={null} catalog={{}} />);
-    const line = host!.querySelector<HTMLElement>(".m4TopLineQuestion")!;
-    expect(line.textContent).toBe(LONG);
-    expect(line.getAttribute("aria-hidden")).toBe("true");
   });
 });

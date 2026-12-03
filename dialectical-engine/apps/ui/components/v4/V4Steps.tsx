@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
@@ -32,11 +31,6 @@ export type V4StepsProps = Readonly<{
   current: V4StepId;
   /** Where a step leads, for the steps the person can go to from here (the report from the map, the map from the report). */
   hrefs?: Readonly<Partial<Record<V4StepId, string>>>;
-  /**
-   * journey-f17: a mark after the report's name, e.g. the map's "New" dot while a report it saw being written is ready and
-   * not opened ("line"; the dots have no room for it).
-   */
-  reportMark?: ReactNode;
   shape: V4StepsShape;
   catalog: MessageCatalog;
 }>;
@@ -65,7 +59,6 @@ function SmallStep(props: Readonly<{ step: V4StepId; place: Place; href: string 
     <li className={`a4StepsStep ${SMALL_PLACE_CLASS[place]}${STEPS_CLASS[place] === "" ? "" : ` ${STEPS_CLASS[place]}`}`} {...(place === "here" ? { "aria-current": "step" as const } : {})}>
       <span className="knot a4StepsDot" aria-hidden="true" />
       {href === undefined || place === "here" ? <span className={nameClass}>{words}</span> : <Link className={`${nameClass} a4StepsLink`} href={href}>{words}</Link>}
-      {step === "report" && rail.shape === "line" ? rail.reportMark : null}
     </li>
   );
 }
