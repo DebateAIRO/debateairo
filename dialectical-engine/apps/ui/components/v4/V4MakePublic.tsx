@@ -100,9 +100,9 @@ function MakePublicDialog({ runId, confirming, client, catalog, onPress, onCance
   return (
     <div className="scrim pd-scrim" data-make-public-scrim="">
       <div ref={dialog} tabIndex={-1} className="dlg stack g16" role="dialog" aria-modal="true" aria-labelledby={titleId} data-make-public-dialog="">
-        <div className="row g12 nowrap">
+        <div className="row g12 v4MakePublicHead">
           <Tile icon="globe" kind="ask" />
-          <h2 className="h-sec grow" id={titleId}>{t(catalog, "v4.makePublic.title")}</h2>
+          <h2 className="h-sec grow v4MakePublicTitle" id={titleId}>{t(catalog, "v4.makePublic.title")}</h2>
         </div>
         <Facts items={[
           { key: "anyone", icon: "globe", text: t(catalog, "v4.makePublic.anyone") },
@@ -159,7 +159,8 @@ function ApprovalRequired({ runId, client, catalog, publicCatalog }: Readonly<{
   }, [client, runId]);
   return (
     <div className="stack g12" data-publish-approval="">
-      <Note kind="ask" role="status">{t(catalog, "v4.makePublic.approval")}</Note>
+      {/* The panel opens with the same news in its own heading; this line says it while the panel is read, or when it cannot be. */}
+      {review !== null && review !== undefined && review.flagged ? null : <Note kind="ask" role="status">{t(catalog, "v4.makePublic.approval")}</Note>}
       {review !== null && review !== undefined && review.flagged ? (
         <PublicationReviewPanel runId={runId} state={review} client={client} catalog={publicCatalog}
           onAsked={() => setReview((current) => current === null || current === undefined ? current

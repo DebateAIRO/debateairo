@@ -301,7 +301,9 @@ describe("what the press led to", () => {
     await mountMap(1600);
     await pressThrough();
     const control = page().querySelector<HTMLElement>("[data-make-public]")!;
-    expect(flat(control)).toContain(CATALOG["v4.makePublic.approval"]);
+    // The panel says it needs approval in its own heading, and offers to ask for it.
+    expect(flat(control)).toContain(publicEnglish["public.publication.approvalRequired"]);
+    expect(control.querySelector("[data-publish-approval]")).not.toBeNull();
     expect(named(publicEnglish["public.publicationReview.askButton"], control)).toBeDefined();
     expect(opener()).toBeNull();
   });
