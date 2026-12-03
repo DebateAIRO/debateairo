@@ -43,7 +43,7 @@ type Stage = "PUBLIC" | "PRIVATE" | "PENDING" | "WILL_BE_PUBLIC";
 const scene = vi.hoisted(() => ({
   session: "OWNER" as "OWNER" | "OTHER" | "OUT", ownReads: [] as string[], stage: "PUBLIC" as string,
   debate: null as unknown, publicRead: "OK" as "OK" | "FAIL" | "PENDING", publicReads: 0,
-  answer: null as unknown, digAnswers: {} as Record<string, unknown>, running: [] as string[]
+  answer: null as unknown, digAnswers: {} as Record<string, unknown>, running: [] as string[], answerReads: 0
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -67,7 +67,10 @@ vi.mock("@/lib/api", async (original) => {
         return scene.debate;
       },
       readRunAnswer: async (runId: string) => {
-        if (runId === RUN) return scene.answer;
+        if (runId === RUN) {
+          scene.answerReads += 1;
+          return scene.answer;
+        }
         if (scene.digAnswers[runId] === undefined) throw new Error("not readable");
         return scene.digAnswers[runId];
       },
@@ -142,6 +145,7 @@ beforeEach(() => {
   scene.answer = { ...seededAnswer(RUN), path_rewrites: PATH_REWRITES[RUN] } as Answer;
   scene.digAnswers = {};
   scene.running = [];
+  scene.answerReads = 0;
 });
 
 afterEach(async () => {
@@ -246,6 +250,9 @@ describe("one head for both addresses", () => {
     expect(parts).toEqual(["data-debate-title", "data-public-byline", "data-public-votes", "data-public-stage", "data-v4-totals", "data-debate-report", "data-public-acts"]);
     expect(head.querySelector("h1")!.textContent).toBe(QUESTION);
     expect(flat(head.querySelector("[data-public-acts] [data-public-copy-link]"))).toBe(CATALOG["v4.publicMark.copyLink"]);
+    // The owner's mark says the state and leads to the public page; the head's one "Copy link" is at its end side.
+    expect(head.querySelectorAll("[data-public-copy-link]")).toHaveLength(1);
+    expect(head.querySelector(`[data-public-stage='PUBLIC'] a[href="/public/debate/${REF}"]`)).not.toBeNull();
     expect(head.querySelector("[data-public-acts] [data-public-report]")).not.toBeNull();
     // A finished debate has no steps line at either address: its report is the head's button.
     expect(page().querySelector(".a4Steps")).toBeNull();
@@ -371,7 +378,7 @@ describe("the owner's controls on the public address", () => {
     harness.lastVisit = { at: "2026-10-28T00:00:00.000Z", items };
   }
 
-  it("the owner sees the mark with Copy link, and a dig at work", async () => {
+  it("the owner sees the mark, one Copy link (the head's), and a dig at work", async () => {
     visitWithout([]);
     const running = "d8000000-0000-4000-8000-000000000008";
     harness.records = { parent: null, children: [{ parent_run_id: RUN, child_run_id: running, places: ["path:n-smr"], mode: "quick", created_at: "2026-12-03T08:00:00.000Z" }] };
@@ -379,7 +386,9 @@ describe("the owner's controls on the public address", () => {
     const main = await mountPublic();
     expect(scene.ownReads).toEqual([REF]);
     const owner = main.querySelector<HTMLElement>("[data-debate-head] [data-debate-owner]")!;
-    expect(owner.querySelector("[data-public-stage='PUBLIC'] [data-public-copy-link]")).not.toBeNull();
+    expect(owner.querySelector("[data-public-stage='PUBLIC']")).not.toBeNull();
+    expect(main.querySelectorAll("[data-debate-head] [data-public-copy-link]")).toHaveLength(1);
+    expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
     // "See its page" would lead to this very page.
     expect(owner.querySelector(`a[href="/public/debate/${REF}"]`)).toBeNull();
     const notes = main.querySelector<HTMLElement>("[data-owner-notes]")!;
@@ -441,6 +450,56 @@ describe("the owner's controls on the public address", () => {
     const main = await mountPublic();
     expect(main.querySelector("[data-owner-notes]")).toBeNull();
     expect(main.querySelector("[data-debate-head] [data-debate-owner]")).not.toBeNull();
+  });
+
+  it("reads the owner's digs again every 20 s only while one of them waits or runs", async () => {
+    visitWithout([]);
+    const running = "d8000000-0000-4000-8000-000000000008";
+    harness.records = { parent: null, children: [{ parent_run_id: RUN, child_run_id: running, places: ["path:n-smr"], mode: "quick", created_at: "2026-12-03T08:00:00.000Z" }] };
+    scene.running = [running];
+    await mountPublic();
+    const first = scene.answerReads;
+    expect(first).toBeGreaterThan(0);
+    await advance(20_100);
+    await settle();
+    expect(scene.answerReads).toBe(first + 1);
+    // The dig finishes: one more read sees it, and then the rhythm stops.
+    scene.running = [];
+    await advance(20_100);
+    await settle();
+    const settled = scene.answerReads;
+    await advance(120_000);
+    await settle();
+    expect(scene.answerReads).toBe(settled);
+  });
+
+  it("with nothing at work, reads again only after a quota moment or when the tab comes back to the front", async () => {
+    visitWithout([]);
+    await mountPublic();
+    const first = scene.answerReads;
+    expect(first).toBeGreaterThan(0);
+    await advance(120_000);
+    await settle();
+    expect(scene.answerReads).toBe(first);
+    const { quotaChanged } = await import("../../apps/ui/lib/v4/quotaPulse.js");
+    await act(async () => quotaChanged());
+    await settle();
+    expect(scene.answerReads).toBe(first + 1);
+    // Behind other tabs nothing is read; coming back to the front reads once.
+    const shown = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
+    try {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await settle();
+      expect(scene.answerReads).toBe(first + 1);
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await settle();
+      expect(scene.answerReads).toBe(first + 2);
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+      if (shown !== undefined) Object.defineProperty(Document.prototype, "visibilityState", shown);
+    }
   });
 
   for (const who of ["OUT", "OTHER"] as const) {

@@ -18,20 +18,21 @@ import { V4PublicMark } from "./V4PublicMark";
 import { V4DigProgress } from "./V4Rail";
 
 /*
- * The owner's own controls, in the same places on both addresses of their debate: under the byline, the Public / Private mark with
- * "Copy link" and what this question used; above the map, what their digs did since their last visit and the line while a dig is at work.
+ * The owner's own controls, in the same places on both addresses of their debate: under the byline, the Public / Private mark (with "See
+ * its page" on the owner's address) and what this question used; above the map, what their digs did since their last visit and the line while a dig is at work.
  * The public page draws these only once the owner's own read says the page is theirs. The digs waiting to start, with Undo, are not here:
  * they are the site's one note (V4DigUndoHost), which lists the digs pressed in this browser tab, on any page, whoever's page it is.
  */
 
-/** The owner's lines under the byline: the public mark (with "Copy link") and what the question used; nothing when there is neither. */
+/** The owner's lines under the byline: the public mark and what the question used; nothing when there is neither. */
 export function V4OwnerHeadLines({ stage, share, onPublicPage = false, catalog }: Readonly<{
   stage: PublicStage | null; share: QuestionShare | null; onPublicPage?: boolean; catalog: MessageCatalog;
 }>) {
   if (stage === null && share === null) return null;
   return (
     <>
-      <V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} />
+      {/* The head has the one "Copy link", at its end side; the mark says the state and leads to the public page. */}
+      <V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} />
       {share === null ? null : <p className="sm mut m4QuestionShare" data-question-share="">{questionShareText(share, catalog)}</p>}
     </>
   );

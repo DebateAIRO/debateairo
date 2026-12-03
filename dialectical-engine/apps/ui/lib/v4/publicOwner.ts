@@ -156,28 +156,35 @@ export async function readOwnerPublicNotes(runId: string, debate: PublicDebate, 
 }
 
 /**
- * The owner's notes for their public page, read when it opens, then again every OWNER_DIGS_REREAD_MS while the page is in view and after
- * each quota moment (a dig sent or finished), as the owner's own page follows its digs. Null for no owner, and while the first read has not
- * answered; a later read that fails keeps what was shown.
+ * The owner's notes for their public page, read when it opens; again every OWNER_DIGS_REREAD_MS only while a dig of theirs waits or runs
+ * (and the page is in view); otherwise only after a quota moment (a dig sent or finished) and when the tab comes back to the front. Null for
+ * no owner, and while the first read has not answered; a later read that fails keeps what was shown.
  */
 export function useOwnerPublicNotes(runId: string | null, debate: PublicDebate, client?: NotesClient): OwnerPublicNotes | null {
   const [notes, setNotes] = useState<Readonly<{ runId: string; notes: OwnerPublicNotes }> | null>(null);
   const [round, setRound] = useState(0);
   useQuotaRefresh(() => setRound((at) => at + 1), runId !== null);
+  // The tab coming back to the front reads again (a dig may have started or finished elsewhere meanwhile).
+  useEffect(() => {
+    if (runId === null || typeof document === "undefined") return undefined;
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") setRound((at) => at + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [runId]);
   useEffect(() => {
     if (runId === null) return undefined;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = (): void => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
-        return;
-      }
+      // A tab behind others reads nothing; coming back to the front reads again (the listener above).
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void readOwnerPublicNotes(runId, debate, client).then((next) => {
-        if (active) setNotes({ runId, notes: next });
-      }, () => undefined).finally(() => {
-        if (active) timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
-      });
+        if (!active) return;
+        setNotes({ runId, notes: next });
+        if (next.counts.running + next.counts.paused > 0) timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
+      }, () => undefined);
     };
     read();
     return () => {
