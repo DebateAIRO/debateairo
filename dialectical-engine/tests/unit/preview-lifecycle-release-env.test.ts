@@ -203,6 +203,19 @@ describe('sameChecks', () => {
     for (const value of ['12a', '1234567890123', ' 1', '']) expect(bad(sameChecks([older, logo(value)])), JSON.stringify(value)).toEqual(['UI_NETOPIA_LOGO_ID:new-v1']);
   });
 
+  it('team funding\'s eight lines are a release\'s own: a new release may hold them while the old one does not, and the reverse', () => {
+    const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
+    // Made-up limits, as the release tool's team-funding-env prints them (deploy/preview-release/v1/README.md SB5e).
+    const FUNDING = { INTERNAL_ALLOWANCE_POLICY_VERSION: '1', INTERNAL_ALLOWANCE_CURRENCY: 'USD', INTERNAL_ALLOWANCE_MAXIMUM_GRANT_MICROS: '7000000',
+      INTERNAL_ALLOWANCE_MAXIMUM_DAY_MICROS: '2000000', INTERNAL_ALLOWANCE_MAXIMUM_WEEK_MICROS: '5000000', INTERNAL_ALLOWANCE_MAXIMUM_LIFETIME_MS: '604800000',
+      INTERNAL_ALLOWANCE_FINISH_ALLOWANCE_BP: '10000', INTERNAL_ALLOWANCE_POLICY_SOURCE_REF: 'deploy/preview-auth-dev/v1/publish-register-v3.ts#hostedBilling.teamFunding' };
+    const funded = (base: typeof older) => ({ ...base, api: { ...base.api, STAFF_ACCESS_POLICY_VERSION: '2', ...FUNDING } });
+    expect(bad(sameChecks([older, funded(newer)]))).toEqual([]);
+    expect(bad(sameChecks([funded(older), newer]))).toEqual([]);
+    expect(bad(sameChecks([funded(older), funded(newer)]))).toEqual([]);
+    expect(sameChecks([older, funded(newer)]).map(result => result.check).filter(check => check.includes('INTERNAL_ALLOWANCE'))).toEqual([]);
+  });
+
   it('NV-07: two releases on one host name one restore fence file, or the newer names one the older does not know', () => {
     const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
     const fence = (base: typeof older, path: string) => ({ ...base, api: { ...base.api, RESTORE_FENCE_PATH: path } });
