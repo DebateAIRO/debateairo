@@ -13,7 +13,7 @@ import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
 import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
-import { readPublicDigSources } from "./public-dig-sources.js";
+import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
@@ -337,6 +337,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(paths.map(atNew)) });
     },
     digSourcesOf: (runId: string, digPaths: readonly PathRewriteDigPath[]) => readPublicDigSources(pool, runId, digPaths),
+    digCheckedOf: (runId: string, free: boolean, digPaths: readonly PathRewriteDigPath[]) => readPublicDigChecked(pool, runId, free, digPaths),
     sealUpdate: (runId: string, updateId: string, content: PathRewriteContent) => sealUnder(runId, PATH_UPDATE_CARRIER, updateId, content, "PATH_CLIMB_ENCRYPTION_REQUIRED"),
     sealMainAnswer: async (rootRunId: string, updateId: string, content: MainAnswerContent) => (await rootLives(liveTree, rootRunId))
       ? sealUnder(rootRunId, MAIN_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED")

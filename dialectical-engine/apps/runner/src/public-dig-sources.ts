@@ -1,15 +1,17 @@
-import { WEB_CONTRACT_LIMITS, type PublicDigSource, type WebSource } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, type PublicDigSource, type TrustWord, type WebSource } from "@debateai/contract";
 import {
   PostgresPassageRetentionRepository, PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun,
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type Pool
 } from "@debateai/db";
 import { serveWebEvidence } from "@debateai/serve";
+import { trustWordsOf } from "./trust-words.js";
 
 /**
  * THE SOURCES UNDER A PUBLIC DIG'S PATHS. While a dig argues, the web step labels each checked extract it keeps "S<path>-<n>" ("S1-22"), and the
  * arguing AIs cite those codes: in a point's locator, and often in the point's own words too. When the dig goes on a public page its points go
  * there as plain text, so every code they cite is looked up here among the dig's own kept extracts and listed beside the path, as a first
- * debate's point lists its sources (the same shape, the same 120-character quote, the same page fields).
+ * debate's point lists its sources (the same shape, the same 120-character quote, the same page fields). Each point the contract's one rule
+ * calls "Sure" (checked against a page of the dig's, a second AI agreeing) is named by its place, so the page marks it as a first debate's is.
  * Rules this file keeps:
  *  - a code is looked up only in its own dig: every dig starts again at S1-1, so one dig's "S1-3" says nothing about another's;
  *  - a code that names no kept extract of the dig (a code the AI got wrong, or an extract whose page or quote could not be read) is left out,
@@ -92,6 +94,28 @@ export async function readCheckedSourcesOfRun(pool: Pool, runId: string): Promis
   } finally {
     await cipher.close();
   }
+}
+
+/**
+ * Each path's checked points, by its position ref: the places (from 1, as `cited_by` counts them) of the points the contract's one rule
+ * (`trustOfPoint`, through `trustWordsOf`) calls "Sure", which only a point whose locator names one of this dig's checked extracts, that a
+ * second AI agreed with and that is fresh can be. A Free dig never has one. A path with none is absent.
+ */
+export async function readPublicDigChecked(pool: Pool, digRunId: string, free: boolean,
+  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[]): Promise<ReadonlyMap<string, readonly number[]>> {
+  const words = await trustWordsOf(pool, digRunId, free, paths.flatMap((path) => path.points.map((point) => point.id)));
+  return publicDigCheckedOf(paths, words);
+}
+
+/** The places of each path's points whose word is "Sure", within the page's number of points; a path with none is left out. */
+export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[],
+  words: ReadonlyMap<string, TrustWord>): ReadonlyMap<string, readonly number[]> {
+  const result = new Map<string, readonly number[]>();
+  for (const path of paths) {
+    const places = path.points.flatMap((point, at) => at + 1 <= WEB_CONTRACT_LIMITS.publicPointsMax && words.get(point.id.toLowerCase()) === "SURE" ? [at + 1] : []);
+    if (places.length > 0) result.set(path.positionRef, Object.freeze(places));
+  }
+  return result;
 }
 
 /** The dig's sources for its paths as the page shows them: its points' locators read, its checked extracts opened, every cited code looked up. */

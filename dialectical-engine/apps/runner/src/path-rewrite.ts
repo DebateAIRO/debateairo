@@ -192,9 +192,11 @@ export type PathRewriteContent = Readonly<{
   dig_suggestions?: readonly DigPathSuggestions[];
   /**
    * Decision 13: on a public dig's own rewrite, its paths' points, as the page will show them, and the sources they cite (public-dig-sources.ts;
-   * absent when they cite none, and on a row sealed before the list was kept).
+   * absent when they cite none, and on a row sealed before the list was kept), and the places of the points checked against a page they
+   * cite (absent when none, and on a row sealed before the marks were kept).
    */
-  public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][]; sources?: readonly PublicDigSource[] }>[];
+  public_points?: readonly Readonly<{ position_ref: string; points: readonly PathRewriteDigPath["points"][number][]; sources?: readonly PublicDigSource[];
+    checked?: readonly number[] }>[];
   /**
    * What the dig gave back, on a dig's own rewrite written by the v4 writer: its result word (code's, `resultOfRewrite`), what it settled
    * (absent when nothing) and the narrower point it left open (absent when none). A row sealed before them, and a climb's row, has none;

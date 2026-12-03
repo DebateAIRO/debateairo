@@ -1245,7 +1245,11 @@ export const PublicContributionSchema = z.object({
     points: z.array(z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.publicPointMaxChars)).max(WEB_CONTRACT_LIMITS.publicPointsMax),
     // The checked extracts these points cite, by the code the points' text uses ("S1-22"). Codes start again at S1-1 in every dig, so this
     // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
-    sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional()
+    sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional(),
+    // The places (from 1) of the points checked against a page they cite: by the contract's one rule (`trustOfPoint`) each is "Sure",
+    // a second AI agreed, it is fresh and its locator names one of the dig's checked extracts. Places only, never a word or a score; the
+    // page marks only those a listed source cites (`publicDigCheckedPlaces`). Absent: none, or a dig stored before marks were kept.
+    checked: z.array(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
@@ -1259,6 +1263,20 @@ export const PublicContributionSchema = z.object({
   ...DigResultFields
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
+
+/**
+ * The places of a public dig path's points that carry the "checked on the web" mark, in order, each once: a place the path marks
+ * `checked` that names one of its points and that one of its listed sources cites, so every marked point shows its page. None on a
+ * contribution whose result rests on reasoning alone (`basis` REASONING): its result word says nothing was checked, and the marks
+ * never say otherwise. The API copies only these, and the page draws only these.
+ */
+export function publicDigCheckedPlaces(path: Readonly<{ points: readonly string[]; sources?: readonly Pick<PublicDigSource, "cited_by">[] | undefined;
+  checked?: readonly number[] | undefined }>, basis: PublicContribution["basis"]): readonly number[] {
+  if (basis === "REASONING") return [];
+  const cited = new Set((path.sources ?? []).flatMap((source) => source.cited_by));
+  return [...new Set(path.checked ?? [])].filter((place) => Number.isInteger(place) && place >= 1 && place <= path.points.length && cited.has(place))
+    .sort((a, b) => a - b);
+}
 
 /**
  * GET /v1/runs/{id}/public-changes: for the owner of a public debate, what its public page shows that the debate's own answer does not.

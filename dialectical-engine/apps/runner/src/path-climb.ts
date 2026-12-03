@@ -183,6 +183,11 @@ export type TreeUpdatePorts = Readonly<{
    * points so the page lists them. Absent (the private tree's ports): none listed.
    */
   digSourcesOf?: (digRunId: string, digPaths: readonly PathRewriteDigPath[]) => Promise<ReadonlyMap<string, readonly PublicDigSource[]>>;
+  /**
+   * A public dig's own paths' checked points, by position ref: the places of the points checked against a page they cite
+   * (public-dig-sources.ts `readPublicDigChecked`), sealed beside them so the page marks them. Absent (the private tree's ports): none.
+   */
+  digCheckedOf?: (digRunId: string, free: boolean, digPaths: readonly PathRewriteDigPath[]) => Promise<ReadonlyMap<string, readonly number[]>>;
 }>;
 
 export type TreeUpdateSettings = Readonly<{
@@ -630,7 +635,8 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
         basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, child.digPaths)) }),
         public_points: publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
-          (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
+          (event, detail) => log(event, { runId, step: level.step, ...detail })),
+        await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))) });
     const sealed = await ports.sealUpdate(runId, updateId, content);
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
@@ -665,12 +671,33 @@ export async function publicSourcesOf(ports: Pick<TreeUpdatePorts, "digSourcesOf
   }
 }
 
-/** A public dig's paths as its row seals them for the page: each path's points, and the sources they cite when there are any. */
-export function publicPointsOf(digPaths: readonly PathRewriteDigPath[], sources: ReadonlyMap<string, readonly PublicDigSource[]> | null):
-  NonNullable<PathRewriteContent["public_points"]> {
+/**
+ * The checked points of a public dig's own paths. A read that fails costs the row only its marks: the points and their sources still go on
+ * the page, unmarked, and the failure is logged.
+ */
+export async function publicCheckedOf(ports: Pick<TreeUpdatePorts, "digCheckedOf">, lease: StepLease, digRunId: string, free: boolean,
+  digPaths: readonly PathRewriteDigPath[], log: Log): Promise<ReadonlyMap<string, readonly number[]> | null> {
+  if (ports.digCheckedOf === undefined) return null;
+  try {
+    return await lease(() => ports.digCheckedOf!(digRunId, free, digPaths));
+  } catch (error) {
+    log("PATH_CLIMB_DIG_CHECKED_UNREAD", { code: codeOf(error) });
+    return null;
+  }
+}
+
+/**
+ * A public dig's paths as its row seals them for the page: each path's points, the sources they cite when there are any, and the places
+ * of its points checked against a page they cite when there are any (only those a listed source cites: a mark always shows its page).
+ */
+export function publicPointsOf(digPaths: readonly PathRewriteDigPath[], sources: ReadonlyMap<string, readonly PublicDigSource[]> | null,
+  checked: ReadonlyMap<string, readonly number[]> | null = null): NonNullable<PathRewriteContent["public_points"]> {
   return Object.freeze(digPaths.map((path) => {
     const listed = sources?.get(path.positionRef) ?? [];
-    return Object.freeze({ position_ref: path.positionRef, points: Object.freeze(path.points), ...(listed.length === 0 ? {} : { sources: listed }) });
+    const cited = new Set(listed.flatMap((source) => source.cited_by));
+    const marked = (checked?.get(path.positionRef) ?? []).filter((place) => cited.has(place));
+    return Object.freeze({ position_ref: path.positionRef, points: Object.freeze(path.points), ...(listed.length === 0 ? {} : { sources: listed }),
+      ...(marked.length === 0 ? {} : { checked: Object.freeze(marked) }) });
   }));
 }
 
