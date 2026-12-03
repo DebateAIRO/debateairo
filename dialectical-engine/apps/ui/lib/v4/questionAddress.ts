@@ -136,7 +136,8 @@ export function draftFromAddress(map: V4Map, picks: readonly AddressPick[]): V4D
         }
       }
     } else {
-      const question = open.find((candidate) => candidate.id === pick.id);
+      // A point a dig left open is never a pick (it is dug through its path): an address that names one is left out.
+      const question = open.find((candidate) => candidate.id === pick.id && candidate.stillOpen === undefined);
       if (question !== undefined) made = openPick(question);
     }
     if (made !== null) draft = addPick(draft, made, "premium").draft;

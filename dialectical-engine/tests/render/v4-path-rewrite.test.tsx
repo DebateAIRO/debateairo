@@ -185,9 +185,10 @@ describe("a rewritten path (desktop)", () => {
     recordDig(runId, DIG_RUNS.ownView, ["path:n-mix", "p:n-mix-land"]);
     harness.digView = (link) => doneDig(link, OWN_VIEW);
     await mountMap(1600, runId);
-    // The dig's card says what it did to this path (journey-f11: "Corrected" when its outcome moved, else "Added to").
-    const result = OWN_VIEW.fate_before === OWN_VIEW.text.fate ? "v4.result.card.ADDED_TO" : "v4.result.card.CORRECTED";
-    expect(branch(PATHS.mix).querySelector(".m4MapDig")!.textContent).toContain(CATALOG[result]);
+    // The dig's card says what it did to this path: the result word its rewrite kept (settled, on reasoning alone), in place of the
+    // older "Corrected" / "Added to"; a rewrite with no result word still says those (journey-f11).
+    expect(branch(PATHS.mix).querySelector(".m4MapDig [data-dig-result]")!.textContent).toBe(CATALOG["v4.digResult.word.SETTLED_BY_REASONING"]);
+    expect(branch(PATHS.mix).querySelector(".m4MapDig")!.textContent).not.toContain(CATALOG["v4.result.card.ADDED_TO"]);
     await openPath(PATHS.mix);
     expect(panel().querySelector(".m4RewriteDigPoints")).toBeNull();
     await click(buttonNamed(CATALOG["v4.rewrite.seeDigPoints"]!, panel()));

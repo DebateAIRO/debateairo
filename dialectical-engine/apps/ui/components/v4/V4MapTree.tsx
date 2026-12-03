@@ -26,6 +26,8 @@ import {
 } from "./V4DigSuggest";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
+import { DigResultWord } from "./V4DigGaveBack";
+import { digViewResult } from "@/lib/v4/digResult";
 import { V4TrustBar } from "./V4TrustBar";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
 
@@ -404,6 +406,8 @@ export function HoldsSeal(props: Readonly<{ catalog: MessageCatalog }>) {
  * "New" dot), and the seal while a confirmed path holds.
  */
 export function pathMarks(path: V4Path, digs: readonly DigView[], news: boolean): Readonly<{ tag: DigResult | null; seal: boolean }> {
+  // A path whose dig gave back its result word carries that word instead (DigResultWord), never the older tags beside it.
+  if (path.result !== undefined) return { tag: null, seal: false };
   const found = pathOutcome(path, digs);
   const outcome = found?.outcome ?? null;
   const tag = news && outcome !== null && outcome !== "NOTHING_NEW" ? outcome : null;
@@ -444,10 +448,15 @@ export function PickBox(props: Readonly<{
   );
 }
 
+/** What kind of open question it is, in words; a point a dig left open says it came from a dig. */
+export function openKindWords(question: V4OpenQuestion, catalog: MessageCatalog): string {
+  return question.stillOpen !== undefined ? t(catalog, "v4.digResult.openKind") : t(catalog, `v4.map.openKind.${question.kind}`);
+}
+
 /** The one-line note under an open question: picked, else what kind of open question it is. */
 export function openNote(question: V4OpenQuestion, picked: boolean, catalog: MessageCatalog): string {
   if (picked) return t(catalog, "v4.map.picked");
-  return t(catalog, `v4.map.openKind.${question.kind}`);
+  return openKindWords(question, catalog);
 }
 
 /**
@@ -714,6 +723,7 @@ export function V4PathCard(props: Readonly<{
             <span className="mp-cFoot">
               <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
                 {compact && marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
+                {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                 <TrustWordTag path={path} catalog={catalog} />
                 {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                 {digs === null ? null : <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale} digs={digs} />}
@@ -832,10 +842,13 @@ function OpenCard(props: Readonly<{
   const id: V4Selection = `open:${question.id}`;
   const picked = pieces.picked.has(question.id);
   const selected = props.selectedId === id;
+  // A point a dig left open is dug through its path (its panel offers that dig), so it has no pick box of its own.
+  const pickable = pieces.readOnly !== true && question.stillOpen === undefined;
   // The design's open question (12-map.js openCard): open ground (a dashed card) that fills under the hand and is solid once
   // picked or open; its kind line, the star's line, the question, then "Open" with the pick box laid over that line.
   return (
-    <div className={cx("card tight dash mp-open mp-cb m4MapOpen", m4Ground("OPEN"), (selected || picked) && "on", selected && "m4MapSelected", picked && "m4MapPicked")}>
+    <div className={cx("card tight dash mp-open mp-cb m4MapOpen", m4Ground("OPEN"), (selected || picked) && "on", selected && "m4MapSelected", picked && "m4MapPicked")}
+      {...(question.stillOpen === undefined ? {} : { "data-still-open": "" })}>
       <button
         type="button"
         className="mp-cbMain m4MapOpenMain"
@@ -857,11 +870,11 @@ function OpenCard(props: Readonly<{
             <span className="sm b"><OpenWord catalog={pieces.catalog} /></span>
             {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
           </span>
-          {pieces.readOnly === true ? null : <PickRoom catalog={pieces.catalog} />}
+          {pickable ? <PickRoom catalog={pieces.catalog} /> : null}
         </span>
         <LevelWords level={props.level} catalog={pieces.catalog} />
       </button>
-      {pieces.readOnly === true ? null : (
+      {!pickable ? null : (
         <PickBox
           question={question}
           picked={picked}
@@ -899,7 +912,7 @@ function DigCard(props: Readonly<{ dig: DigView; pieces: MapPiecesProps; selecte
       aria-current={selected ? "true" : undefined}
       onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
     >
-      <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} />
+      <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} digs={pieces.digs} />
       {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
       <LevelWords level={props.level} catalog={pieces.catalog} />
     </button>
@@ -911,7 +924,9 @@ function DigCard(props: Readonly<{ dig: DigView; pieces: MapPiecesProps; selecte
  * paused or failed is a state mark), what it found, its bar. The catalogue's "Dig · …" lines are drawn in the design's parts: the
  * card's label already says it is a dig, so the state says only the rest.
  */
-export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCatalog; locale?: string | undefined; readOnly: boolean; map?: V4Map }>) {
+export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCatalog; locale?: string | undefined; readOnly: boolean; map?: V4Map;
+  /** The map's digs, so a card dug twice gives each dig its own result (lib/v4/digResult.ts cardResultOfDig). */
+  digs?: readonly DigView[] }>) {
   const { dig, catalog } = props;
   const note = digNote(dig, catalog, props.locale);
   const parts = lineParts(note);
@@ -920,6 +935,8 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
   const rewrite = dig.rewrite ?? null;
   const rewriting = rewrite !== null && (rewrite.state === "WRITING" || rewrite.state === "FAILED");
   const outcome = dig.state === "DONE" && !rewriting ? digOutcome(dig) : null;
+  // What the dig gave back, when it kept its result: its word stands where the older outcome line would.
+  const result = rewriting ? null : digViewResult(dig, props.map, props.digs ?? [dig]);
   const ground = digGround(dig);
   const paused = pauseOfDig(dig) !== null;
   const kind = dig.state === "FAILED" ? "bad" : paused || dig.state === "WAITING" ? "wait" : ground === "LOOKING" ? "run" : "done";
@@ -929,7 +946,7 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
     <>
       <span className="sm mut">{label}</span>
       <TitleText className="mp-digT m4MapDigTitle" title={digTitle(dig, catalog, 70, props.map)} catalog={catalog} />
-      {outcome !== null && outcome !== "NOTHING_NEW"
+      {result !== null ? <span className="row g8 m4MapNote"><DigResultWord view={result} catalog={catalog} /></span> : outcome !== null && outcome !== "NOTHING_NEW"
         ? <span className="row g8 m4MapNote"><span className="tag">{said}</span></span>
         : <span className="m4MapNote"><State kind={kind} className={cx("state", kind, pulse && "m4MapPulse", paused && "m4PauseDot")}>{said}</State></span>}
       {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
@@ -1429,6 +1446,7 @@ export function V4MapTree(props: MapPiecesProps) {
                           <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
+                              {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                               <TrustWordTag path={path} catalog={catalog} />
                               {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                               <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />

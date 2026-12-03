@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n/translate";
 import { digGround } from "@/lib/v4/mapLooks";
 import { CardGo, I, cx } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
+import { DigResultWord } from "./V4DigGaveBack";
 import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, V4OpenQuestion, V4Selection } from "@/lib/v4/types";
 import {
@@ -67,9 +68,12 @@ function OpenRow(props: Readonly<{ question: V4OpenQuestion; pieces: MapPiecesPr
   const id: V4Selection = `open:${question.id}`;
   const picked = pieces.picked.has(question.id);
   const selected = props.selectedId === id;
+  // A point a dig left open is dug through its path (its panel offers that dig), so it has no pick box of its own.
+  const pickable = pieces.readOnly !== true && question.stillOpen === undefined;
   // The tree's open-question card (12-map.js openCard), on the indented list.
   return (
-    <li className={cx("m4OutRow m4OutOpen", m4Ground("OPEN"), selected && "m4OutSelected")}>
+    <li className={cx("m4OutRow m4OutOpen", m4Ground("OPEN"), selected && "m4OutSelected")}
+      {...(question.stillOpen === undefined ? {} : { "data-still-open": "" })}>
       <div className={cx("card tight dash mp-open mp-cb", (selected || picked) && "on")}>
         <button
           type="button"
@@ -93,12 +97,12 @@ function OpenRow(props: Readonly<{ question: V4OpenQuestion; pieces: MapPiecesPr
               {selected ? <span className="sm b m4OutHere">{t(pieces.catalog, "v4.outline.here")}</span> : null}
               {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
             </span>
-            {pieces.readOnly === true ? null : <PickRoom catalog={pieces.catalog} />}
+            {pickable ? <PickRoom catalog={pieces.catalog} /> : null}
           </span>
           <LevelWords level={props.level} catalog={pieces.catalog} />
         </button>
         {/* public-d1 A: the read-only map of a public debate has no pick boxes (MapPiecesProps.readOnly). */}
-        {pieces.readOnly === true ? null : (
+        {!pickable ? null : (
           <PickBox
             question={question}
             picked={picked}
@@ -133,7 +137,7 @@ function DigRow(props: Readonly<{ dig: DigView; pieces: MapPiecesProps; selected
         aria-current={selected ? "true" : undefined}
         onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
       >
-        <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} />
+        <DigCardWords dig={dig} catalog={pieces.catalog} locale={pieces.locale} readOnly={pieces.readOnly === true} map={pieces.map} digs={pieces.digs} />
         {selected ? <span className="sm b m4OutHere">{t(pieces.catalog, "v4.outline.here")}</span> : null}
         {pieces.changed.has(id) ? <NewDot catalog={pieces.catalog} /> : null}
         <LevelWords level={props.level} catalog={pieces.catalog} />
@@ -343,6 +347,7 @@ export function V4Outline(props: MapPiecesProps) {
                         <span className="mp-cFoot">
                           <span className="mp-cWords m4OutMeta">
                             {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
+                            {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
                             <TrustWordTag path={path} catalog={catalog} />
                             {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                             {selected ? <span className="sm b m4OutHere">{t(catalog, "v4.outline.here")}</span> : null}

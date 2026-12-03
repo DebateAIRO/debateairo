@@ -71,7 +71,9 @@ import {
 import { V4MonthPause } from "./V4MonthPause";
 import { V4PointAngles } from "./V4PointAngles";
 import { V4ShareChange } from "./V4ShareChange";
-import { digResultOf, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
+import { digResultOf, pathRewriteState, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
+import { V4DigGaveBack } from "./V4DigGaveBack";
+import { cardResultOfDig, digViewResult } from "@/lib/v4/digResult";
 import { V4DigRunning } from "./V4DigRunning";
 import { dotParts, PanelFold, V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
 import { V4TrustBar } from "./V4TrustBar";
@@ -513,14 +515,15 @@ function WhereToDig(props: Readonly<{
               return [
                 ...(reason === undefined ? [] : reasonRows(reason.reason, question.id)),
                 <li key={`${question.pathId ?? "root"}/${question.id}`} className="mp-pOpen m4PanelOpenRow m4Ground m4GroundOPEN">
-                  {/* The design's drawn box beside the question's words (k.chk); the words open the question in the panel. */}
-                  <PanelPickBox
+                  {/* The design's drawn box beside the question's words (k.chk); the words open the question in the panel. A point a
+                      dig left open has none: it is dug through its path. */}
+                  {question.stillOpen !== undefined ? <span className="m4PanelPick" aria-hidden="true" /> : <PanelPickBox
                     question={question}
                     picked={picked}
                     onTogglePick={panel.onTogglePick}
                     catalog={panel.catalog}
                     {...(panel.choice === undefined ? {} : { choice: panel.choice })}
-                  />
+                  />}
                   <button
                     type="button"
                     className="mp-pOpenB mp-pOpenBtn m4PanelRowBtn"
@@ -1152,6 +1155,9 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
           asked={askedTitle(path, panel)}
         />
       )}
+      {/* A path no dig of this debate rewrote but whose dig gave back a result (one its public page added): what that dig gave back. */}
+      {run || path.result === undefined || pathRewriteState(path) !== null || path.rewrites?.changedBelow === true ? null
+        : <V4DigGaveBack view={path.result} catalog={panel.catalog} />}
       {skip && !run ? <SkipToDig targetId={digId} catalog={panel.catalog} /> : null}
       {run ? null : path.web !== undefined
         ? <V4SearchNote search={path.web.search} catalog={panel.catalog} />
@@ -1234,7 +1240,55 @@ function pathTarget(path: V4Map["paths"][number], panel: PanelProps): DigTarget 
   return { kind: "path", path };
 }
 
+/** Stands in for the path's name while the sentence around it is read from the catalogue (the name is AI text). */
+const NAME_MARK = "\u0000name\u0000";
+
+/**
+ * The narrower point a dig left open under a path: why it is open and what would settle it, then the path's own dig. The server admits a
+ * dig of it only as a dig of its path, and a dig's brief takes a place, never free words: so the dig here is the path's, said plainly,
+ * with this point's words above it so the person sees what they are digging.
+ */
+function StillOpenBody(props: Readonly<{ panel: PanelProps; question: V4OpenQuestion; path: V4Path | null }>) {
+  const { panel, question, path } = props;
+  const name = path === null ? null : pathTitle(path, panel.catalog, 60);
+  const [before = "", after = ""] = t(panel.catalog, "v4.digResult.digsThePath", { path: NAME_MARK }).split(NAME_MARK);
+  // A chosen path's dig is its "dig deeper", as on its own panel.
+  const deeper = path?.branch === undefined ? undefined : panel.onDigDeeper;
+  const digPanel: PanelProps = deeper === undefined
+    ? panel
+    : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
+  return (
+    <>
+      <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
+        <p className="m4PanelText">{t(panel.catalog, "v4.digResult.whyOpen")}</p>
+        {question.stillOpen === undefined ? null : (
+          <p className="sm t2 m4PanelText" data-still-open-settle="">
+            <span className="b">{t(panel.catalog, "v4.digResult.wouldSettle")}</span>{" "}
+            <span data-ai-generated="true">{question.stillOpen.wouldSettle}</span>
+          </p>
+        )}
+      </Section>
+      {path === null || name === null || panel.map.phase === "RUN" ? null : (
+        <>
+          <p className="sm t2 m4PanelHint" data-still-open-digs-path="">
+            {before}<span data-ai-generated={name.ai ? "true" : undefined}>{name.text}</span>{after}
+          </p>
+          {/* The whole path, as the sentence above says (never the picks waiting on it), as the phone's pinned bar digs it. */}
+          <DigBlock target={{ kind: "path", path }} panel={digPanel} again={panel.choice?.digHereToo(path.id) === true} />
+        </>
+      )}
+    </>
+  );
+}
+
 function OpenBody(props: Readonly<{ panel: PanelProps; resolved: Extract<ResolvedSelection, { kind: "open" }> }>) {
+  const { panel } = props;
+  const { question } = props.resolved;
+  if (question.stillOpen !== undefined) return <StillOpenBody panel={panel} question={question} path={props.resolved.path} />;
+  return <OpenPointBody panel={panel} resolved={props.resolved} />;
+}
+
+function OpenPointBody(props: Readonly<{ panel: PanelProps; resolved: Extract<ResolvedSelection, { kind: "open" }> }>) {
   const { panel } = props;
   const { question } = props.resolved;
   const dig = digFor(question, panel.digs);
@@ -1371,8 +1425,12 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   // dig-d1 B / dig-f32: a dig at work (running, or rewriting its path) shows the running dig's own panel; a dig still
   // waiting keeps its line (dig-f28), and one held at the month wall its pause block.
   const running = pause === null && dig.state !== "WAITING" && digWorking(dig);
+  // What the dig gave back, when it kept its result: its word, what it settled and what is still open, first.
+  const gave = running ? null : digViewResult(dig, panel.map, panel.digs);
+  // A dig of a card writes no rewrite (so no "what the dig changed"): what moved in the answer because of it says why, from its version.
+  const moved = gave === null || (dig.rewrite ?? null) !== null ? null : cardResultOfDig(dig, panel.map, panel.digs)?.moved ?? null;
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
-  const boxed = digResultOf(dig, props.resolved.home.path) !== null;
+  const boxed = gave !== null || digResultOf(dig, props.resolved.home.path) !== null;
   // A finished dig's AI calls, all of them (its paths' and its own), one folded line.
   const digCalls = useRunCalls(dig.link.childRunId, dig.state === "DONE" && !running);
   const modeTag = dig.link.mode !== null && panel.showDigModes !== false
@@ -1382,7 +1440,12 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
     <>
       {boxed ? (
         <>
-          <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} />
+          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
+          {moved === null ? null : (
+            <p className="m4PanelText" data-dig-result-moved="">
+              <span className="b">{t(panel.catalog, "v4.digResult.moved")}</span>{" "}<span data-ai-generated="true">{moved}</span>
+            </p>
+          )}
           {modeTag === null ? null : <p className="mp-pTagLine m4PanelText">{modeTag}</p>}
         </>
       ) : null}

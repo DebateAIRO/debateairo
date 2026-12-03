@@ -38,7 +38,8 @@ import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
 import {
-  contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf, writtenReport,
+  contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf,
+  writtenReport, type PublicPage,
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
@@ -46,6 +47,7 @@ import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-se
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
+import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
   routeStartStep, setStartRoomScene, setStartStepLogging, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
@@ -61,6 +63,7 @@ import {
   sessionOf, setEmailCodes, setNewPasskeyScene
 } from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
+import { ownerPublicChangesOf } from "../../apps/api/src/public-tree.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
   mockReportRefusal, mockRunPathsPart, type MockPathRun
@@ -220,6 +223,8 @@ function mockReviewPage(ref: string, debate: any, row: MockReview) {
 let publicMode: PublicMode = choice("MOCK_PUBLIC", process.env.MOCK_PUBLIC, PUBLIC_MODES, "OPEN");
 /** Owner screen review (public-f26): where the asker's debates are on their way to a public page (the click-test's switch). */
 let publicState: PublicState = choice("MOCK_PUBLIC_STATE", process.env.MOCK_PUBLIC_STATE, PUBLIC_STATES, "PRIVATE");
+/** Which seeded page a PUBLISHED question names (public-seed.ts PUBLIC_PAGES): `/__mock/set?publicpage=…`. */
+let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_PAGE, PUBLIC_PAGES, "FIRST");
 /**
  * The wave-2 checks (W2L-9, public-d3 A / public-f11): `ON` makes a room read that names no dig parent carry a dig's share
  * (`dig_share_percent`, the quick dig's) instead of a new question's, so a public page's dig box shows its share and its
@@ -460,10 +465,17 @@ settledRun({
   question: "Should Europe bet on new nuclear power or on renewables? (asked on the Free plan)",
   askedAt: Date.parse("2026-10-26T09:00:00.000Z"), settleAt: Date.parse("2026-10-26T09:20:00.000Z"), storyReadyAt: 0
 });
-settledRun({
+const searchFailedRun = settledRun({
   runRef: RUN_SEARCH_FAILED, answerId: ANSWER_SEARCH_FAILED, seq: 7, web: "FAILED",
   question: "Should my country keep its old nuclear reactors running for another twenty years?",
   askedAt: Date.parse("2026-10-28T11:00:00.000Z"), settleAt: Date.parse("2026-10-28T11:25:00.000Z"), storyReadyAt: 0
+});
+// A dig of its second objection gave back its result (card-dig-seed.ts): the card is gone, the main answer took it in, and what is open
+// now names the narrower point the dig left.
+Object.assign(searchFailedRun.answer as object, cardDigParentPart(searchFailedRun.answer?.residual_objections ?? [], STORY_CHANGE_TEXT));
+settledRun({
+  runRef: CARD_DIG.runRef, answerId: CARD_DIG.answerId, seq: CARD_DIG.seq, web: "FAILED", question: CARD_DIG.question,
+  askedAt: Date.parse(CARD_DIG.askedAt), settleAt: Date.parse(CARD_DIG.settledAt), storyReadyAt: 0, dig: CARD_DIG_ANSWER
 });
 settledRun({
   runRef: RUN_DIG, answerId: ANSWER_DIG, seq: 8, web: "PAID",
@@ -688,6 +700,7 @@ linkDig(RUN_SETTLED, { child_run_id: RUN_DIG, places: ["p:n-renew-storage"], mod
 openInvestigation(RUN_STORY_WRITING);
 openInvestigation(RUN_FREE, [{ report_version: 1, closed_at: "2026-10-26T10:00:00.000Z", report: "READY", answer_id: ANSWER_FREE }], "CLOSED");
 openInvestigation(RUN_SEARCH_FAILED);
+linkDig(RUN_SEARCH_FAILED, { child_run_id: CARD_DIG.runRef, places: [CARD_DIG.place], mode: CARD_DIG.mode }, Date.parse(CARD_DIG.askedAt));
 openInvestigation(RUN_RUNNING);
 openInvestigation(RUN_WAITING);
 openInvestigation(RUN_PAUSED);
@@ -1197,7 +1210,7 @@ function reportSharePart(investigation: Investigation, plan: PlanMode = planMode
  * PUBLISHED; "#private" in a Free question plays a question its check kept private. Every other question is private.
  */
 function runVisibility(run: MockRun, draft: boolean): Record<string, unknown> {
-  if (publicState !== "PRIVATE") return visibilityOf(publicState, draft);
+  if (publicState !== "PRIVATE") return visibilityOf(publicState, draft, publicPage);
   if (run.web !== "FREE" || /#private/iu.test(run.question) || stateOf(run) !== "SETTLED") return { state: "PRIVATE", public_ref: null };
   return { state: "PUBLISHED", public_ref: `f3${run.runRef.slice(2)}` };
 }
@@ -1972,6 +1985,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         if (publicSetting !== null) publicMode = choice("public", publicSetting, PUBLIC_MODES, publicMode);
         if (publicStateSetting !== null) publicState = choice("publicstate", publicStateSetting, PUBLIC_STATES, publicState);
+        const publicPageSetting = url.searchParams.get("publicpage");
+        if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
         if (publicDigShareSetting !== null) {
           publicDigShareMode = choice("publicdigshare", publicDigShareSetting, PUBLIC_DIG_SHARE_MODES, publicDigShareMode);
@@ -1991,7 +2006,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, roomscene, saved, failed, session, newpasskey or emailcodes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2002,7 +2017,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2443,6 +2458,17 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // report-f15 / public-f26: PUBLISHED or PRIVATE as the contract says it; the draft view adds the stage before or after the check.
     if (sub === "visibility") {
       return draftView ? sendJson(req, res, 200, runVisibility(run, true)) : sendJson(req, res, 200, runVisibility(run, false), C.PublicationTransitionSchema);
+    }
+    // The owner's own map of a public debate: what its page shows that the answer does not, read from the page its visibility names, by
+    // the API's own rule (apps/api/src/public-tree.ts ownerPublicChangesOf). A question that is not public, or a page the mock does not
+    // seed, has none (404, as the API answers a debate that is not public).
+    if (sub === "public-changes") {
+      const visibility = runVisibility(run, false);
+      const seeded = visibility.state === "PUBLISHED" ? publicDebates.get(String(visibility.public_ref)) : undefined;
+      if (seeded === undefined || mockReview.get(String(visibility.public_ref))?.hidden === true) {
+        return notFound(req, res, "DEBATE_NOT_PUBLIC", "This debate is not public.");
+      }
+      return sendJson(req, res, 200, ownerPublicChangesOf(C.PublicDebateSchema.parse(mockReviewed(seeded))), C.OwnerPublicChangesSchema);
     }
   }
 
