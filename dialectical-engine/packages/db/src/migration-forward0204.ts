@@ -16,7 +16,7 @@ const NAME = "0204_own_list_totals.sql";
 const VERSION = "own-list-totals-forward0204-v1";
 const MANIFEST_PATH = "lineage/own-list-totals-forward0204.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0202_public_card_dig.sql";
+const PREVIOUS = "0203_session_survives_browser_line_change.sql";
 const FUNCTIONS: readonly string[] = ["identity.read_own_run_totals(uuid,uuid[])"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0204_${detail}`); };

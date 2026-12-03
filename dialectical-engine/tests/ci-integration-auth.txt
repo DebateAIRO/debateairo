@@ -181,5 +181,7 @@ tests/integration/private-dig-rewrite-attempts-0197.test.ts
 tests/integration/report-mail-wish-0198.test.ts
 # One dig per card under a public debate's main question (0202): a card's state free, being dug or dug (its path on the page, or about to be), what frees it (a review hiding its path, a page skip), only the contract's card references, two digs on one card in the same instant both joining, and who may call it.
 tests/integration/public-card-dig-0202.test.ts
+# A session survives a change of its browser line (0203): a session made with one User-Agent line accepted with another and its idle end still sliding, every other end still refusing with either line, the status page's lookup alike, the older lookups unchanged, each new body its older twin's without the comparison, and a sign-in still tied to one line.
+tests/integration/session-browser-line-0203.test.ts
 # What the person's own lists need (0204): a page of the owner's debates in one call, their investigation members and web outcomes, nothing of another owner's or another connection's, and the list's totals equal to each debate page's.
 tests/integration/own-list-totals-0204.test.ts

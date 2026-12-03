@@ -175,7 +175,7 @@ describe("S5 sessions on real PostgreSQL", () => {
       absoluteExpiresAt: new Date(Date.now() + 60 * 86400000)
     });
     await database.pool.query(`UPDATE identity.session SET created_at=clock_timestamp()-interval '31 days' WHERE session_id=$1`, [sessionId]);
-    await expect(repository.authenticateSession({ tokenHash, bindingHash: hash("b"), occurredAt: new Date(), idleExpiresAt: new Date(Date.now()+1209600000) })).resolves.toBeNull();
+    await expect(repository.authenticateSession({ tokenHash, occurredAt: new Date(), idleExpiresAt: new Date(Date.now()+1209600000) })).resolves.toBeNull();
     await expect(repository.assertSessionCurrent({ userId: identity.userId, sessionId, tokenHash })).resolves.toBe(false);
     expect(await repository.listActiveSessions(identity.userId, new Date())).toEqual([]);
     const stored = (await database.pool.query(`SELECT revoked_at,absolute_expires_at>clock_timestamp()+interval '59 days' AS original_expiry FROM identity.session WHERE session_id=$1`, [sessionId])).rows[0];
@@ -196,7 +196,7 @@ describe("S5 sessions on real PostgreSQL", () => {
       const sessionId=await fixtureSession(identity.userId,token,fixtureHash(randomUUID()),{absoluteExpiresAt:new Date(Date.now()+(earlier?86400000:60*86400000))});
       await database.pool.query("UPDATE identity.session SET created_at=clock_timestamp()-interval '29 days' WHERE session_id=$1",[sessionId]);
       const before=(await database.pool.query("SELECT created_at,absolute_expires_at,LEAST(absolute_expires_at,created_at+interval '720 hours') AS effective FROM identity.session WHERE session_id=$1",[sessionId])).rows[0];
-      const auth=await repository.authenticateSession({tokenHash:token,bindingHash:hash("b"),occurredAt:new Date(),idleExpiresAt:new Date(Date.now()+1209600000)});
+      const auth=await repository.authenticateSession({tokenHash:token,occurredAt:new Date(),idleExpiresAt:new Date(Date.now()+1209600000)});
       expect(auth!.absoluteExpiresAt).toEqual(before.effective);expect(auth!.idleExpiresAt.getTime()).toBeLessThanOrEqual(before.effective.getTime());
       expect(await repository.rotateAfterStepUp({identity:{...identity,secretCiphertext:{} as never,lastAcceptedStep:10},currentSessionId:sessionId,currentTokenHash:token,acceptedStep:11,replacementTokenHash:fixtureHash(randomUUID()),replacementCsrfHash:fixtureHash(randomUUID()),bindingContext:{user_agent_hash:hash("b")},occurredAt:new Date(),idleExpiresAt:new Date(Date.now()+1209600000),source})).toBe(true);
       const after=(await database.pool.query('SELECT created_at,absolute_expires_at,idle_expires_at FROM identity.session WHERE session_id=$1',[sessionId])).rows[0];
@@ -232,7 +232,7 @@ describe("S5 sessions on real PostgreSQL", () => {
       absoluteExpiresAt: absolute
     });
     const refreshed = await repository.authenticateSession({
-      tokenHash: hash("a"), bindingHash: hash("b"), occurredAt: refreshAt,
+      tokenHash: hash("a"), occurredAt: refreshAt,
       idleExpiresAt: new Date(now.getTime() + 14 * 86_400_000)
     });
     expect(refreshed).toMatchObject({
@@ -251,7 +251,7 @@ describe("S5 sessions on real PostgreSQL", () => {
     ]);
     expect(boundaryId).toBeTruthy();
     await expect(repository.authenticateSession({
-      tokenHash: hash("d"), bindingHash: hash("b"), occurredAt: boundary,
+      tokenHash: hash("d"), occurredAt: boundary,
       idleExpiresAt: new Date(boundary.getTime() + 1_000)
     })).resolves.toBeNull();
   });
@@ -265,13 +265,13 @@ describe("S5 sessions on real PostgreSQL", () => {
     const occurredAt = new Date();
     await Promise.all([
       repository.authenticateSession({
-        tokenHash, bindingHash: hash("b"), occurredAt,
+        tokenHash, occurredAt,
         idleExpiresAt: new Date(occurredAt.getTime() + 86_400_000)
       }),
       repository.revokeSession({ userId: owner.userId, sessionId, occurredAt, source })
     ]);
     await expect(repository.authenticateSession({
-      tokenHash, bindingHash: hash("b"), occurredAt: new Date(occurredAt.getTime() + 1),
+      tokenHash, occurredAt: new Date(occurredAt.getTime() + 1),
       idleExpiresAt: new Date(occurredAt.getTime() + 86_400_001)
     })).resolves.toBeNull();
     await expect(repository.revokeSession({ userId: owner.userId, sessionId, occurredAt, source })).resolves.toBe(false);

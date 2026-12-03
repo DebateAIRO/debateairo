@@ -1455,6 +1455,7 @@ packages/db/src/migration-forward0199.ts
 packages/db/src/migration-forward0200.ts
 packages/db/src/migration-forward0201.ts
 packages/db/src/migration-forward0202.ts
+packages/db/src/migration-forward0203.ts
 packages/db/src/migration-forward0204.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts

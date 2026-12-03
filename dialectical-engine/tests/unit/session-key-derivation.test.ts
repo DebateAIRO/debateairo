@@ -30,23 +30,16 @@ const source = Object.freeze({
 });
 
 /**
- * `authenticate` is the shortest path that hands a freshly derived binding hash
- * to a collaborator we control. The repository answering `null` is enough: the
- * hash has already been computed and recorded by then.
+ * The binding hash the sign-in and confirmation ceremonies tie their two steps
+ * with, as the service derives it for a browser line (the consumer producer
+ * hands it to those ceremonies).
  */
 async function bindingHashFor(keys: Readonly<{
   blindIndexKey: Uint8Array;
   bindingKey?: Uint8Array;
 }>): Promise<string> {
-  const seen: string[] = [];
-  const repository = {
-    authenticateSession: async (input: Readonly<{ bindingHash: string }>) => {
-      seen.push(input.bindingHash);
-      return null;
-    }
-  };
   const service = await SessionService.create({
-    repository: repository as never,
+    repository: {} as never,
     riskSignals: { recordForSession: async () => undefined } as never,
     onRiskSignalFailure: () => undefined,
     dekStore: { load: async () => Buffer.alloc(32) } as never,
@@ -58,9 +51,7 @@ async function bindingHashFor(keys: Readonly<{
     ...(keys.bindingKey === undefined ? {} : { bindingKey: keys.bindingKey }),
     dummyPasswordHash: `$argon2id$v=19$m=65536,t=3,p=1$${"A".repeat(22)}$${"A".repeat(43)}`
   });
-  await expect(service.authenticate(SESSION_TOKEN, source)).resolves.toBeNull();
-  expect(seen).toHaveLength(1);
-  return seen[0]!;
+  return service.consumerProducer().bindingHash(source);
 }
 
 describe("S5 session key derivation (L2-F5)", () => {
@@ -122,5 +113,43 @@ describe("S5 session key derivation (L2-F5)", () => {
     expect(sessions).toContain("debateai:session-user-agent:v1\\0");
     expect(sessions).toContain("debateai:login-rate-key:v1\\0");
     expect(sessions).not.toMatch(/createHmac\("sha256", this\.dependencies\.bindingKey\)/);
+  });
+});
+
+describe("A session survives a change of its browser line (0203)", () => {
+  it("looks a signed-in request's session up by its token alone, whatever the browser line says", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const record = Object.freeze({
+      sessionId: "00000000-0000-4000-8000-000000000203", userId: "00000000-0000-4000-8000-000000000001",
+      ownerRef: "00000000-0000-4000-8000-000000000002", csrfTokenHash: `sha256:${"c".repeat(64)}`
+    });
+    const repository = {
+      authenticateSession: async (input: Record<string, unknown>) => { seen.push(input); return record; },
+      authenticateAccountErasureStatusSession: async (input: Record<string, unknown>) => { seen.push(input); return record; }
+    };
+    const service = await SessionService.create({
+      repository: repository as never,
+      riskSignals: { recordForSession: async () => undefined } as never,
+      onRiskSignalFailure: () => undefined,
+      dekStore: { load: async () => Buffer.alloc(32) } as never,
+      argon2: {} as never,
+      authPolicy,
+      mfaPolicy,
+      sessionPolicy,
+      blindIndexKey: Buffer.alloc(32, 0x51),
+      dummyPasswordHash: `$argon2id$v=19$m=65536,t=3,p=1$${"A".repeat(22)}$${"A".repeat(43)}`
+    });
+    const desktop = { ...source, userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0 Safari/537.36" };
+    for (const line of [source, desktop, { ...source, userAgent: "" }]) {
+      await expect(service.authenticate(SESSION_TOKEN, line)).resolves.toMatchObject({ userId: record.userId, ownerRef: record.ownerRef });
+      await expect(service.authenticateErasureStatus(SESSION_TOKEN, line)).resolves.toMatchObject({ userId: record.userId });
+    }
+    // The repository is asked by the token's hash and the times only; no browser line reaches it.
+    expect(seen.map((input) => Object.keys(input).sort())).toEqual([
+      ["idleExpiresAt", "occurredAt", "tokenHash"], ["occurredAt", "tokenHash"],
+      ["idleExpiresAt", "occurredAt", "tokenHash"], ["occurredAt", "tokenHash"],
+      ["idleExpiresAt", "occurredAt", "tokenHash"], ["occurredAt", "tokenHash"]
+    ]);
+    expect(new Set(seen.map((input) => input.tokenHash)).size).toBe(1);
   });
 });

@@ -2240,6 +2240,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.assert_session_current(uuid,uuid,text)", "identity.audit_publication_preflight_denial(uuid,uuid,uuid,timestamp with time zone,uuid)",
     "identity.authenticate_account_erasure_status_session(text,text,timestamp with time zone)",
     "identity.authenticate_session_t9(text,text,timestamp with time zone,timestamp with time zone)",
+    // 0203's two beside them, gated as they are by the session token's hash they are handed, without the browser line.
+    "identity.authenticate_account_erasure_status_session_v2(text,timestamp with time zone)",
+    "identity.authenticate_session_t9_v2(text,timestamp with time zone,timestamp with time zone)",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",

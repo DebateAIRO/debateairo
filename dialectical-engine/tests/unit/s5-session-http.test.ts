@@ -392,7 +392,8 @@ describe("S5 HTTP session boundary", () => {
     const boundFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       seen.push(headers);
-      return headers.get("user-agent") === "Bound Browser A"
+      // The API keeps a session whatever the browser line (0203); the line is still forwarded for the audit's hash.
+      return headers.get("cookie") === `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}`
         ? Response.json(authenticated().session)
         : Response.json({ error: "SESSION_REQUIRED" }, { status: 401 });
     }) as typeof fetch;
@@ -401,11 +402,12 @@ describe("S5 HTTP session boundary", () => {
         await expect(createServerClient(boundFetch, SESSION_TOKEN, "Bound Browser A")
           .readSession()).resolves.toMatchObject({ ownership_provenance: "server_session" });
         await expect(createServerClient(boundFetch, SESSION_TOKEN, "Different Browser B")
-          .readSession()).rejects.toMatchObject({ code: "SESSION_REQUIRED" });
+          .readSession()).resolves.toMatchObject({ ownership_provenance: "server_session" });
       }
       expect(seen).toHaveLength(2);
       expect(seen[0]!.get("cookie")).toBe(`${SESSION_COOKIE_NAME}=${SESSION_TOKEN}`);
       expect(seen[0]!.get("user-agent")).toBe("Bound Browser A");
+      expect(seen[1]!.get("user-agent")).toBe("Different Browser B");
       expect([...seen[0]!.keys()].sort()).toEqual(["cookie", "user-agent"]);
     } finally {
       if (originalBase === undefined) delete process.env.DIALECTICAL_API_BASE;
