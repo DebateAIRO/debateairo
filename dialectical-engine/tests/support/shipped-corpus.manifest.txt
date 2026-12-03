@@ -225,6 +225,7 @@ apps/api/src/social-providers/provider.ts
 apps/api/src/social-step-up.ts
 apps/api/src/staff/access.ts
 apps/api/src/staff/account-email.ts
+apps/api/src/staff/ai-cost.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
 apps/api/src/staff/internal-allowances.ts
@@ -1248,6 +1249,7 @@ packages/billing-core/src/subscription.ts
 packages/billing-core/src/upgrade-credit.ts
 packages/billing-core/src/windows.ts
 packages/billing-core/src/withdrawal-deadline.ts
+packages/budget/src/ai-cost.ts
 packages/budget/src/cost-envelope.ts
 packages/budget/src/cost-readout.ts
 packages/budget/src/estimate.ts
@@ -1342,6 +1344,7 @@ packages/crypto/src/records.ts
 packages/db/src/account-context.ts
 packages/db/src/account-erasure.ts
 packages/db/src/account-profile.ts
+packages/db/src/ai-cost.ts
 packages/db/src/auth-risk.ts
 packages/db/src/billing-entitlement.ts
 packages/db/src/billing-jobs.ts

@@ -127,6 +127,7 @@ export {
   type LanguageCheckSpendEntry,
   type QuestionCheckSpendEntry,
   type ListFallbackNote,
+  type SpendBasisFailureNote,
   type ModelSpendEntry,
   type ModelSpendSource,
   type ModelSpendStore,
@@ -176,6 +177,7 @@ export {
   costReadoutLastDays,
   costReadoutSpan,
   costStepCode,
+  costStepWords,
   renderCostReadout,
   type CostReadout,
   type CostReadoutGroup,
@@ -185,6 +187,24 @@ export {
   type CostReadoutScope,
   type CostReadoutTotals
 } from "./cost-readout.js";
+/** The Owner's AI cost page on the Team page: the database's sums arranged by part, step, model and vendor. */
+export {
+  AI_COST_GATE_VENDORS,
+  AI_COST_SEARCH_VENDOR,
+  aiCostVendorOf,
+  buildAiCostDebate,
+  buildAiCostPage,
+  type AiCostDebateAnswer,
+  type AiCostDebateLineAnswer,
+  type AiCostDebateView,
+  type AiCostGroupAnswer,
+  type AiCostModelLine,
+  type AiCostPageView,
+  type AiCostPart,
+  type AiCostSpanAnswer,
+  type AiCostStepLine,
+  type AiCostSums
+} from "./ai-cost.js";
 
 /**
  * Budget spec 2026-09-28 §2.3 with the paid-plans spec §2.4.1 (B1): the room for
