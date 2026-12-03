@@ -298,12 +298,13 @@ every sealed fingerprint. A register version for this code carries `judgeContrac
 `composerContractHash` `eb2d7499e4c679864ca7e7ca36281aed7dad134e97e13484db94b600443480b2` (was `6fb174d4d75ad1d39bf8246f741a7ab0ee60fc2b6d117aa228de83cfca29324d`),
 `conformanceContractHash` `785861cf6da2b33f160664767f4a202399f0162f7bcaba3f2e6fa39a543ba105` (was `02e01cbfebf1eeb96e61eb9a56cdbccb7ca1f8fae32186ef7a8c72ab9834c2bd`),
 `mapContractHash` `97017d87ae2d3187185362a8fb095c95761d9dff6e9650811c4f73802c809c0b` (was `d46c0c12d8164c9b01db78ff64ab58515e8a2f98887d5a433c090b40dcd39b71`)
-and `engineContractHash` `2d20aa5ad44d66091c745a2ea90cfcfa903dff97439221391452c5f8c0892d21` (was
+and `engineContractHash` `37e0b364cbd5d18b9d54a03dba66fe943bc262b512a9527943683ec4660a39f1` (was
 `c22db360c077865f4acc938055053434442898f1d5151e0490f09faa19f55528`; the same step also seals `ask.clarify.v4`, V4's path steps and the writers
 that speak about the question, grouped panel scoring's three `judge.panel.path` contracts, `dig.brief.v1`, the dig brief's call
 (`26b31e4e3c3def487ee8ecc3f5341fa1b70dcaeb1125acfdc3d1713f977fede0` before it), and last what a dig gives back: `path-rewrite.writer.v4`
 and `path-rewrite.checker.v4`, the main-answer update's four `answer-update.*.v1` writers and its check `answer-update-check.v1`, `report.story.v3` and `report.story-check.v3`
-(`ffbc4ae204f15c86f419fca1dc9539e2334dc3af55c3c0dff0e637356f251587` before them). The older release refuses a version with these seals and this one refuses a version without them
+(`ffbc4ae204f15c86f419fca1dc9539e2334dc3af55c3c0dff0e637356f251587` before them), then `dig.brief.v2`, the dig brief's call with the note
+for a dig of one path for each candidate (`2d20aa5ad44d66091c745a2ea90cfcfa903dff97439221391452c5f8c0892d21` before it). The older release refuses a version with these seals and this one refuses a version without them
 (`REGISTER_PROMPT_CONTRACT_HASH_MISMATCH`, `MAP_CONTRACT_HASH_MISMATCH`, `ENGINE_CONTRACT_HASH_MISMATCH`), so the release publishes its own
 register version as any release that moves a seal does; a debate started on the older version finishes on the older release.
 

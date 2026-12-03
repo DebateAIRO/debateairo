@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { costEnvelopeDay, languageCheckChargeMicros, type AskClarifyChargeEntry } from "@debateai/budget";
 import { ClarifyQuestionSchema, DIG_BRIEF_LIMITS, DigBriefSchema, WEB_CONTRACT_LIMITS, type ClarifyQuestion, type DigBrief, type DigBriefResponse } from "@debateai/contract";
-import { DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
+import { DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_V2_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
 import {
   ANTHROPIC_MESSAGES_BASE_URL, ANTHROPIC_MESSAGES_PATH, PREVIEW_ANTHROPIC_MESSAGES_URL, appendFramedRejection, decodeModelJson, type PromptPacket
 } from "@debateai/providers";
@@ -112,7 +112,8 @@ function questionOf(value: unknown): ClarifyQuestion | null {
 /**
  * The reply as code can read it: prose or fences around the JSON, a bad question or line dropped, a long list cut. Null when it has no
  * usable goal question, fewer than two candidates, no "done when" or no note for the debaters: the brief is nothing without them. A missing `needs_facts` reads as
- * false (the page then says nothing about facts).
+ * false (the page then says nothing about facts). A missing or unusable note for a dig of one path per candidate is left out: the brief
+ * then offers one path only.
  */
 export function readDigBriefReply(text: string): DigBrief | null {
   const decoded = decodeModelJson(text);
@@ -132,7 +133,8 @@ export function readDigBriefReply(text: string): DigBrief | null {
     already_found: linesOf(reply.already_found, DIG_BRIEF_LIMITS.alreadyFoundMaxChars, DIG_BRIEF_LIMITS.alreadyFoundMax),
     questions,
     needs_facts: reply.needs_facts === true,
-    note_for_debaters: lineOf(reply.note_for_debaters, DIG_BRIEF_LIMITS.noteMaxChars)
+    note_for_debaters: lineOf(reply.note_for_debaters, DIG_BRIEF_LIMITS.noteMaxChars),
+    ...((note) => (note === null ? {} : { note_per_candidate: note }))(lineOf(reply.note_per_candidate, DIG_BRIEF_LIMITS.noteMaxChars))
   });
   return brief.success ? Object.freeze(brief.data) : null;
 }
@@ -160,8 +162,8 @@ export function createDigBrief(deps: Readonly<{
   newId?: () => string;
 }>): DigBriefPort {
   const deadlineMs = deps.deadlineMs ?? DIG_BRIEF_DEADLINE_MS;
-  // The call asks with the newest sealed version; one is sealed today.
-  if (DIG_BRIEF_SEALED_CONTRACTS.at(-1)?.contractId !== DIG_BRIEF_CONTRACT_ID) throw new TypeError("DIG_BRIEF_CONTRACT_NOT_SEALED");
+  // The call asks with the newest sealed version.
+  if (DIG_BRIEF_V2_SEALED_CONTRACTS.at(-1)?.contractId !== DIG_BRIEF_CONTRACT_ID) throw new TypeError("DIG_BRIEF_CONTRACT_NOT_SEALED");
   const cacheKey = randomBytes(32);
   const cache = new Map<string, Readonly<{ at: number; answer: DigBriefResponse }>>();
   const running = new Map<string, Promise<DigBriefResponse>>();

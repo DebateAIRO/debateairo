@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { AnswerSchema, PublicDebateSchema, type Answer, type AnswerStory } from "@debateai/contract";
-import { digHome } from "../../apps/ui/components/v4/V4MapTree.js";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
-import { briefPlaceOf } from "../../apps/ui/lib/v4/digBrief.js";
+import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
+import { briefPlaceOf, candidateStartPaths } from "../../apps/ui/lib/v4/digBrief.js";
 import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, digPathsPercentOf, digPathsShareOf, digWidestOf } from "../../apps/ui/lib/v4/digBriefWide.js";
 import { digOutcome } from "../../apps/ui/lib/v4/mapLooks.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
@@ -84,7 +84,7 @@ describe("How wide on a host page", () => {
 });
 
 describe("a narrower point a dig left open, dug at its own place", () => {
-  it("carries the server's place on the map; its brief and its dig name it, and the dig hangs under its path", () => {
+  it("carries the server's place on the map; its brief and its dig name it, and the dig is told by its path's rewrite", () => {
     expect(stillOpen.stillOpen).toEqual({ wouldSettle: "Published prices of storage plants that already run a grid for a week or more.", place: "open:n-renew" });
     const target: DigTarget = { kind: "open", questions: [stillOpen] };
     expect(briefPlaceOf(target)).toBe("open:n-renew");
@@ -92,7 +92,6 @@ describe("a narrower point a dig left open, dug at its own place", () => {
     expect(askParentOf(DIG_RUNS.root, target, "quick")).toEqual({ parent_run_id: DIG_RUNS.root, places: ["open:n-renew"], mode: "quick" });
     const dig: DigView = { link: { parentRunId: DIG_RUNS.root, childRunId: "d9100000-0000-4000-8000-000000000001", openQuestionIds: ["open:n-renew"],
       questions: [stillOpen.text], mode: "quick", startedAt: null }, state: "DONE", headline: null, counts: null, rewrite: null };
-    expect(digHome(map, dig).path?.id).toBe("n-renew");
     // A dig on a path is told by its path's rewrite, not by its own points.
     expect(digOutcome(dig)).toBeNull();
   });
@@ -127,5 +126,33 @@ describe("a narrower point a dig left open, dug at its own place", () => {
       picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: "open:b1", text: "Small teams cover each other." }] });
     // Without a place the read names, the box is the path's own, as before.
     expect(publicStillOpenView({ ...point, stillOpen: { wouldSettle: point.stillOpen!.wouldSettle } }, { ref: "b1", line: path.line })).toBeNull();
+  });
+});
+
+describe("the per-candidate instruction reaches the debaters only with a dig of one path for each candidate", () => {
+  // A Romanian debate: the brief's lines are the AI's, in the debate's language; nothing English is written around them.
+  const parent = "Ce se va întâmpla dacă Rusia va pierde războiul?";
+  const goal = "Care forme de înfrângere sunt realiste, cât de probabilă este fiecare și ce ar urma din fiecare?";
+  const together = "Cântăriți cele trei forme una față de alta. S-a lămurit când fiecare are o probabilitate cu un motiv.";
+  const each = "Argumentați cât de probabilă este forma de înfrângere a căii dumneavoastră și ce ar urma din ea.";
+  const candidates = ["O retragere ordonată", "O criză a regimului", "Destrămarea autorității"];
+  const target: DigTarget = { kind: "open", questions: [{ id: "w", kind: "WOULD_CHANGE", text: "Concluzia s-ar schimba.", star: false, pathId: null }] };
+  const signedPaths = candidateStartPaths(candidates.map((question, at) => ({ title: question, question, ref: `p${String(at)}.s${String(at)}` })));
+
+  it("one path for each candidate: the question line carries the brief's note for that dig, in the debate's language, and not the other", () => {
+    const line = digQuestion(target, parent, catalog, "ro", { question: goal, answers: [], note: each, ownWords: [], paths: signedPaths });
+    expect(line.split("\n\n")[0]).toBe(goal);
+    expect(line).toContain(each);
+    expect(line).not.toContain(together);
+    // No English catalogue sentence is written around the Romanian lines.
+    for (const key of ["v4.digText.context", "v4.digText.together"]) expect(line).not.toContain(catalog[key]!.split("{")[0]!.trim());
+  });
+
+  it("one path, and every other debate: as today, the note that weighs the candidates together", () => {
+    const line = digQuestion(target, parent, catalog, "ro", { question: goal, answers: [], note: together, ownWords: [] });
+    expect(line).toContain(together);
+    expect(line).not.toContain(each);
+    // A dig without a brief carries no note at all.
+    expect(digQuestion(target, parent, catalog, "ro")).not.toContain(each);
   });
 });

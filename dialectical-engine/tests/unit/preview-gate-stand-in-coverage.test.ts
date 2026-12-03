@@ -190,6 +190,7 @@ const ROWS: readonly Row[] = [
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "ASK_CLARIFY", id: "ask.clarify.v1", material: [], accept: (content) => readAskClarifyReply(content)?.purpose === null ? ["NO_PURPOSE"] : [] },
   { kind: "DIG_BRIEF", id: "dig.brief.v1", material: [], accept: (content) => readDigBriefReply(content) === null ? ["UNREADABLE"] : [] },
+  { kind: "DIG_BRIEF", id: "dig.brief.v2", material: [], accept: (content) => readDigBriefReply(content) === null ? ["UNREADABLE"] : [] },
   // 2026-11-02: on the preview the question check goes through the gate (it was on the leave-alone list as "the API's own check on
   // its own configured judge", which hid that the test site's check could never run). Read by the check's own strict parser.
   { kind: "QUESTION_CHECK", id: "question.start-check.v2", material: [], accept: (content) => {

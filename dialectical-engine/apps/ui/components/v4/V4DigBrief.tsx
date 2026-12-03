@@ -99,7 +99,8 @@ export function V4DigBrief(props: Readonly<{
   const [perCandidateAt, setPerCandidateAt] = useState<string | null>(null);
   const perCandidate = perCandidateAt === place;
   const setPerCandidate = (on: boolean): void => setPerCandidateAt(on ? place : null);
-  const candidatePaths = state.kind === "READY" && props.wide !== undefined ? state.candidatePaths : null;
+  // The wider dig goes only with the note that tells its debaters what each path argues.
+  const candidatePaths = state.kind === "READY" && props.wide !== undefined && state.brief.note_per_candidate !== undefined ? state.candidatePaths : null;
   const count = candidatePaths?.length ?? 0;
   // Why the wider dig cannot start now, in the existing words where there are some: the plan's widest, or the quota left.
   const wideRefusal = candidatePaths === null || props.wide === undefined ? null
@@ -136,7 +137,10 @@ export function V4DigBrief(props: Readonly<{
       return one === undefined || one.answer.trim().length === 0 ? [] : [{ question: asked.text, answer: one.answer.trim() }];
     });
     const typed = [...answers.values()].filter((one) => one.other && one.answer.trim().length > 0).map((one) => one.answer.trim());
-    props.onStart({ question: written.trim(), answers: given, ...(brief === null ? {} : { note: brief.note_for_debaters }),
+    // The note for the debaters: one path for each candidate goes with the note that tells each path to argue how likely its candidate is
+    // and what would follow from it (the brief wrote it in the debate's language); one path, with the note that weighs them together.
+    const note = brief === null ? null : wide ? brief.note_per_candidate ?? null : brief.note_for_debaters;
+    props.onStart({ question: written.trim(), answers: given, ...(note === null ? {} : { note }),
       ownWords: [...(question !== null && written.trim() !== offered.trim() ? [written.trim()] : []), ...typed],
       // One path for each candidate: the candidates go as the server signed them, whatever the person made of the question.
       ...(wide ? { paths: candidateStartPaths(candidatePaths!) } : {}) });

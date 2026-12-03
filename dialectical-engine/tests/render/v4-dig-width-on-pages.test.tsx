@@ -38,6 +38,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4Panel } from "../../apps/ui/components/v4/V4Panel.js";
+import { digHome } from "../../apps/ui/components/v4/V4MapTree.js";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { briefPlaceOf } from "../../apps/ui/lib/v4/digBrief.js";
@@ -60,7 +61,8 @@ const noop = (): void => undefined;
 
 const CANDIDATES = ["Small teams keep the fifth day", "Small teams lose it within a year", "It depends on who covers the phones"];
 const BRIEF = { goal_question: "Does a shared fifth day last in teams of fewer than five people, and what follows if it does not?", candidates: CANDIDATES,
-  done_when: "One outcome is shown the most likely.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the three outcomes." };
+  done_when: "One outcome is shown the most likely.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the three outcomes.",
+  note_per_candidate: "Argue how likely your path's outcome is, and what would follow from it." };
 const signed = (place: string) => CANDIDATES.map((question, at) => ({ title: question, question, ref: `${place.replace(/[^a-z0-9]/gu, "")}${String(at)}.sig${String(at)}` }));
 const pathsOf = (place: string) => ({ source: "DIG_PICKS", width: 3, chosen_by: "PERSON", paths: signed(place).map((path, at) =>
   ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) });
@@ -143,6 +145,11 @@ describe("the owner's map", () => {
     expect(started[0]!.choice!.paths).toEqual(pathsOf("open:n-renew"));
   });
 
+  it("a dig of the narrower point hangs under its path on the map", () => {
+    expect(digHome(map, { link: { parentRunId: DIG_RUNS.root, childRunId: "d9100000-0000-4000-8000-000000000001", openQuestionIds: ["open:n-renew"],
+      questions: [], mode: "quick", startedAt: null }, state: "RUNNING", headline: null, counts: null }).path?.id).toBe("n-renew");
+  });
+
   it("a whole path: one path sends no paths; a reply with no signed candidates offers one path only", async () => {
     const started: { target: DigTarget; choice: DigBriefChoice | undefined }[] = [];
     await panelAt("path:n-smr", started);
@@ -184,6 +191,9 @@ describe("a public page", () => {
     expect(origin).toBe("dig");
     expect(parent).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, places: ["open:b1"], mode: "quick" });
     expect(handOver).toEqual({ questionLine: line, startPaths: pathsOf("open:b1"), ownWords: [] });
+    // Its debaters are told what each path argues, in the brief's own words; the note that weighs them together does not go.
+    expect(line).toContain(BRIEF.note_per_candidate);
+    expect(line).not.toContain(BRIEF.note_for_debaters);
   });
 
   it("one path: the ask goes as today, with no paths", async () => {
@@ -192,6 +202,8 @@ describe("a public page", () => {
     await click(q("[data-dig-brief-start]"));
     await undoRunsOut();
     expect(lane.submit.mock.calls[0]).toHaveLength(6);
+    expect(lane.submit.mock.calls[0]![0]).toContain(BRIEF.note_for_debaters);
+    expect(lane.submit.mock.calls[0]![0]).not.toContain(BRIEF.note_per_candidate);
   });
 
   it("a reply with no signed candidates offers one path only; a view written in the box takes the wider dig away", async () => {

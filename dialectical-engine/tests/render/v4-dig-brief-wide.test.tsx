@@ -19,7 +19,8 @@ import type { DigBriefChoice } from "../../apps/ui/lib/v4/types.js";
 const CATALOG = JSON.parse(readFileSync(resolve(__dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const CANDIDATES = ["A second pier", "More night ferries", "Dearer peak tickets"];
 const BRIEF = { goal_question: "Which fix would halve the winter morning queue, and what follows from each?", candidates: CANDIDATES,
-  done_when: "One fix is shown to halve it.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the three fixes." };
+  done_when: "One fix is shown to halve it.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the three fixes.",
+  note_per_candidate: "Argue how likely your path's fix is to halve the queue, and what would follow from it." };
 const SIGNED = CANDIDATES.map((question, at) => ({ title: question, question, ref: `payload${String(at)}.signature${String(at)}` }));
 
 let root: Root | null = null;
@@ -58,9 +59,13 @@ describe("How wide: one path, or one path for each candidate", () => {
     expect(q("[data-dig-brief-wide]")!.textContent).toContain("Usually about 9% of today.");
     await click("[data-dig-brief-start]");
     expect(started[0]).not.toHaveProperty("paths");
+    // One path goes with the note that weighs the candidates together; one path for each candidate with the note that tells each path to
+    // argue how likely its candidate is and what would follow from it.
+    expect(started[0]?.note).toBe(BRIEF.note_for_debaters);
     await click("[data-dig-brief-wide-each]");
     await click("[data-dig-brief-start]");
     expect(started[1]?.question).toBe(BRIEF.goal_question);
+    expect(started[1]?.note).toBe(BRIEF.note_per_candidate);
     expect(started[1]?.paths).toEqual({ source: "DIG_PICKS", width: 3, chosen_by: "PERSON", paths: SIGNED.map((path, at) =>
       ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) });
   });
@@ -105,6 +110,15 @@ describe("How wide: one path, or one path for each candidate", () => {
     expect(q<HTMLInputElement>("[data-dig-brief-wide-one]")!.checked).toBe(true);
     await click("[data-dig-brief-start]");
     expect(started.at(-1)).not.toHaveProperty("paths");
+  });
+
+  it("a brief without the note for one path per candidate offers one path only, even with signed candidates", async () => {
+    const { note_per_candidate: _note, ...older } = BRIEF;
+    const { started } = await render({ source: "AI", brief: older, candidate_paths: SIGNED }, wideOf());
+    expect(q("[data-dig-brief-wide-each]")).toBeNull();
+    await click("[data-dig-brief-start]");
+    expect(started[0]).not.toHaveProperty("paths");
+    expect(started[0]?.note).toBe(BRIEF.note_for_debaters);
   });
 
   it("without signed candidates, or without the host's pricing, the box says one path, as before", async () => {

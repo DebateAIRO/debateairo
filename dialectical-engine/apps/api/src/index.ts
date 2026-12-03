@@ -5165,8 +5165,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (pool.empty) return reply.send(none);
     const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
     // "How wide": each candidate signed as a path of its own for this person, debate and point, where this site signs the start step's
-    // references; without the key the page offers one path only.
-    const signed = read.source !== "AI" || options.startStepKey === undefined ? {} : { candidate_paths: signBriefCandidatePaths(options.startStepKey,
+    // references and the brief wrote the note that tells such a dig's debaters what to argue; else the page offers one path only.
+    const signed = read.source !== "AI" || options.startStepKey === undefined || read.brief.note_per_candidate === undefined ? {}
+      : { candidate_paths: signBriefCandidatePaths(options.startStepKey,
       { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }), parentRunId: digsRunId, place }, read.brief.candidates) };
     return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed }));
   });

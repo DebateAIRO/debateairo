@@ -59,7 +59,8 @@ export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBri
     ],
     questions: plain ? [] : [DEFINITION],
     needs_facts: !plain,
-    note_for_debaters: `Already found: renewables are cheaper per unit of energy in most places studied, and firm power is still needed for long windless spells. Weigh these against each other: ${base.candidates.join("; ")}. Settled when: ${base.done_when}`
+    note_for_debaters: `Already found: renewables are cheaper per unit of energy in most places studied, and firm power is still needed for long windless spells. Weigh these against each other: ${base.candidates.join("; ")}. Settled when: ${base.done_when}`,
+    note_per_candidate: `Argue how likely your path's candidate answer is, and what would follow from it. Already found: renewables are cheaper per unit of energy in most places studied, and firm power is still needed for long windless spells. Settled when: ${base.done_when}`
   });
 }
 
