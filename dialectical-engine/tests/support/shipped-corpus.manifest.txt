@@ -818,6 +818,7 @@ apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
+apps/ui/components/v4/V4MakePublic.tsx
 apps/ui/components/v4/V4MapPlace.tsx
 apps/ui/components/v4/V4MapSeed.tsx
 apps/ui/components/v4/V4MapShelf.tsx
@@ -1033,6 +1034,7 @@ apps/ui/lib/privacyPolicy.ts
 apps/ui/lib/publicDebatePresentation.test.mjs
 apps/ui/lib/publicDebatePresentation.ts
 apps/ui/lib/publicReviewApi.ts
+apps/ui/lib/publication/publishDebate.ts
 apps/ui/lib/recommendation.test.mjs
 apps/ui/lib/recommendation.ts
 apps/ui/lib/recoveryPermitsApi.ts

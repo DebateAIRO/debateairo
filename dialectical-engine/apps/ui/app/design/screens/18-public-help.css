@@ -21,6 +21,9 @@
 /* a place kept for a part whose read has not answered: its room, drawn empty */
 .v4HeadHeld{visibility:hidden}
 .v4DebateHead [data-debate-owner]:empty{display:none}
+/* "Make public" (V4MakePublic): the dialog's title wraps beside its tile on a phone */
+.v4MakePublicHead{flex-wrap:nowrap}
+.v4MakePublicTitle{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .pd-ans{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px 64px;padding:36px 40px}
 .pd-ansL{display:flex;flex-direction:column;gap:16px;min-width:0}
 .pd-ansH{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.14;font-weight:600;letter-spacing:-.01em;color:var(--slab-ink);text-wrap:balance}

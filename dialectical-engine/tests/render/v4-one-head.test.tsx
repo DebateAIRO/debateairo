@@ -270,7 +270,7 @@ describe("the owner's address before and after its reads", () => {
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
     expect(flat(head.querySelector("[data-public-byline]"))).toBe(
       CATALOG["v4.head.askedByYou"]!.replace("{date}", formatDate("en", "2026-10-27T15:40:00.000Z", { dateStyle: "long" })));
-    expect(head.querySelector("[data-public-votes], [data-public-acts], [data-public-stage], [data-debate-byline-held]")).toBeNull();
+    expect(head.querySelector("[data-public-votes], [data-public-acts], [data-public-stage]:not([data-public-stage='PRIVATE']), [data-debate-byline-held]")).toBeNull();
     expect(scene.publicReads).toBe(0);
     // One page heading: the head's title.
     expect([...page().querySelectorAll("h1")].map((heading) => heading.textContent)).toEqual([QUESTION]);

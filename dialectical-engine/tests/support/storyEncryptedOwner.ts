@@ -99,14 +99,15 @@ function storyRunInput(input: {
 
 /**
  * `language` is the run's question language (core.run.argument_language_*); dev's default "und" when absent. `mark.digRun`: the run is a dig's,
- * marked so by the statement that creates it (0171), as the API creates every dig's run.
+ * marked so by the statement that creates it (0171), as the API creates every dig's run. `mark.planTier`: the plan the ask ran on
+ * (core.run.plan_tier), as the API stores it; none when absent.
  */
 export function createEncryptedStoryRun(
   pool: Pool,
   owner: StoryEncryptedOwner,
   questionLine: string,
   language?: Readonly<{ tag: string; name: string }>,
-  mark: Readonly<{ digRun?: true }> = {}
+  mark: Readonly<{ digRun?: true; planTier?: "free" | "premium" }> = {}
 ): Promise<string> {
   return new RunRepository(pool).startRun({
     ...storyRunInput({
@@ -116,7 +117,8 @@ export function createEncryptedStoryRun(
       maxModelAttempts: 10,
       ...(language === undefined ? {} : { language })
     }),
-    ...(mark.digRun === true ? { digRun: true as const } : {})
+    ...(mark.digRun === true ? { digRun: true as const } : {}),
+    ...(mark.planTier === undefined ? {} : { planTier: mark.planTier })
   });
 }
 
