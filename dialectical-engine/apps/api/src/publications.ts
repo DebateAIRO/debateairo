@@ -520,6 +520,14 @@ export interface PublicationApplication {
     public_stage?: "KEPT_PRIVATE";
   }> | null>;
   /**
+   * The session owner's own debate published at this reference (its run id), or null: no such page, a page not public now, or a page someone
+   * else owns, alike. Absent: the route answers null for every page.
+   */
+  readOwnedPublication?(input: Readonly<{
+    publicationRef: string;
+    authenticated: AuthenticatedSession;
+  }>): Promise<string | null>;
+  /**
    * Security review F2 (migration 0171): is this debate of the session's owner a dig? The owner decided that a dig is never published; the route
    * asks right after the grant's check, before it reads the answer or runs a check. Absent: the route does not ask (publish still refuses a dig).
    */
@@ -773,6 +781,21 @@ export class PostgresPublicationApplication implements PublicationApplication {
       occurredAt: this.clock(),
       requestId: input.requestId
     });
+  }
+
+  /**
+   * The page's debate is read by the public read's own statement (the published snapshot's run), then kept only when the owner's own
+   * visibility read of that run says it is published at this very reference: no other person's ownership is read or told.
+   */
+  async readOwnedPublication(input: Readonly<{
+    publicationRef: string;
+    authenticated: AuthenticatedSession;
+  }>): Promise<string | null> {
+    if (this.publicReadsHeld()) return null;
+    const snapshot = await this.repository.readPublic(input.publicationRef);
+    if (snapshot === null) return null;
+    const visibility = await this.repository.readOwnedVisibility(snapshot.runId, input.authenticated.userId, input.authenticated.ownerRef);
+    return visibility !== null && visibility.state === "PUBLISHED" && visibility.publicRef === input.publicationRef ? snapshot.runId : null;
   }
 
   async readOwnedVisibility(input: Readonly<{

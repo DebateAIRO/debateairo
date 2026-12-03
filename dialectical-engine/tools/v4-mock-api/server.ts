@@ -38,7 +38,7 @@ import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
 import {
-  contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf,
+  contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf,
   writtenReport, type PublicPage,
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
@@ -1297,6 +1297,8 @@ function startupCheck(): number {
   check("PUT /v1/public/debates/{id}/vote", C.PublicVoteAnswerSchema, votes.cast);
   check("DELETE /v1/public/debates/{id}/vote", C.PublicVoteAnswerSchema, votes.withdrawn);
   check("GET /v1/account/public-debate-votes", C.OwnPublicVotesSchema, votes.own);
+  check("GET /v1/account/own-public-debates/{id} (own)", C.OwnPublicDebateSchema, { run_id: RUN_SETTLED });
+  check("GET /v1/account/own-public-debates/{id} (not own)", C.OwnPublicDebateSchema, { run_id: null });
   for (const debate of publicDebates.values()) check(`GET /v1/public/debates/${String(debate.public_ref)}`, C.PublicDebateSchema, debate);
   // public-d2 A (draft): every chip of the public read's draft field is a contract suggestion, with or without its "dug near" day.
   for (const entry of PUBLIC_DIG_SUGGESTIONS) {
@@ -2080,6 +2082,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Upvotes (public-votes.ts): which of the asked public debates the mock's person upvotes. A stranger's 401 is the account guard's, above.
   if (path === "/v1/account/public-debate-votes" && isGet) {
     if (await routePublicVotes(req, res, path, "GET", { isPublic: isPublicNow, refs: url.searchParams.getAll("refs") })) return;
+  }
+  // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` their debates are published at the page
+  // `publicpage` names, and that page is their first debate's; every other page (another person's, one that does not exist, a malformed
+  // reference) is not theirs, and says so the same way. A stranger's 401 is the account guard's, above.
+  if (parts[1] === "account" && parts[2] === "own-public-debates" && parts.length === 4 && isGet) {
+    const ref = parts[3] ?? "";
+    const own = publicState === "PUBLISHED" && ref === PUBLIC_PAGE_REFS[publicPage] && isPublicNow(ref) ? RUN_SETTLED : null;
+    return sendJson(req, res, 200, { run_id: own }, C.OwnPublicDebateSchema);
   }
   // Signing in on a second device, the emailed codes, adding a passkey there and a new passkey's wait
   // (passkey-after-sign-in.ts). A completed sign-in ends `session=OUT`. Sessions are told apart by their session cookie.

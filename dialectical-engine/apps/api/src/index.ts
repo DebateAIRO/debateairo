@@ -103,6 +103,7 @@ import {
   PublicVoteAnswerSchema,
   PublicVoteRequestSchema,
   OwnPublicVotesSchema,
+  OwnPublicDebateSchema,
   PublicReportRequestSchema,
   type PublicDebate,
   type PublicDigParent,
@@ -1642,6 +1643,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "PUT /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "vote" },
   { route: "DELETE /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "withdraw-vote" },
   { route: "GET /v1/account/public-debate-votes", auth: "user", resource: "public-debate", action: "read-own-votes" },
+  { route: "GET /v1/account/own-public-debates/{id}", auth: "user", resource: "public-debate", action: "read-own-debate" },
   { route: "GET /v1/geo/availability", auth: "public", resource: "geo", action: "read-availability" },
   // Anonymous support writes require the exact first-party Origin.
   { route: "POST /v1/support/messages", auth: "public", origin: "trusted", session: "optional", resource: "support-message", action: "create" },
@@ -4489,6 +4491,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (refs === null) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     if (options.publicVotes === undefined) return reply.send(OwnPublicVotesSchema.parse({ voted: [] }));
     return reply.send(OwnPublicVotesSchema.parse({ voted: await options.publicVotes.repository.readOwn(authenticated.ownerRef, refs) }));
+  });
+  // Whether a public debate is the signed-in person's own, and which of their debates it is, so its public page can show them their owner's
+  // controls. A malformed reference, a page that does not exist, one not public now and one someone else owns all answer the same null.
+  api.get<{ Params: { id: string } }>("/v1/account/own-public-debates/:id", routePolicy("GET /v1/account/own-public-debates/{id}"), async (request, reply) => {
+    const authenticated = request.authenticatedSession;
+    if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    reply.header("Cache-Control", "no-store");
+    const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+    const read = options.publications?.readOwnedPublication;
+    const runId = !publicationRef.success || read === undefined ? null
+      : await read.call(options.publications, { publicationRef: publicationRef.data, authenticated }).catch(() => null);
+    return reply.send(OwnPublicDebateSchema.parse({ run_id: runId }));
   });
   // Decisions 13 and 16: a report on a public debate, by anyone with credit, while nothing is ongoing. The asks' budget: a stranger can press it. Their username is only a reference, and they pay.
   api.post<{ Params: { id: string } }>("/v1/public/debates/:id/report", credentialRoutePolicy("POST /v1/public/debates/{id}/report"), async (request, reply) => {
