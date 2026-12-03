@@ -694,7 +694,7 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
   // A code in the points whose source is listed under this path links to that source.
   const cited = digSourceTargets(path);
   // The points checked against a page they cite carry the mark a first debate's checked point carries; the rest stay plain text.
-  const marked = new Set(path.checked ?? []);
+  const marked = new Map((path.checked ?? []).map((mark) => [mark.place, mark.extract_id] as const));
   if (path.summary === null && changed.length === 0 && path.additions.length === 0 && path.points.length === 0 && digs.length === 0 && !digBox) {
     // Nothing to say yet: the place stays, so a dig's result can still be shown and glowed here.
     return <span className="pd-anchor" {...anchor} />;
@@ -710,7 +710,7 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
         <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.digPoints")} defaultOpen={marked.size > 0}>
           <div className="stack g4" data-public-dig-points>
             {path.points.map((point, at) => (marked.has(at + 1)
-              ? <PublicDigCheckedPoint key={`p${at}`} text={point} place={at + 1} path={path} targets={cited} level={level} catalog={catalog} locale={locale} />
+              ? <PublicDigCheckedPoint key={`p${at}`} text={point} extractId={marked.get(at + 1)!} path={path} targets={cited} level={level} catalog={catalog} locale={locale} />
               : <p key={`p${at}`} className="sm t2" dir="auto" data-ai-generated="true"><CitedText text={point} targets={cited} /></p>))}
           </div>
         </Fold>
@@ -745,14 +745,15 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
 }
 
 /**
- * A dig path's point checked against a page it cites, drawn as a first debate's checked point is (V4PublicPanel's PublicPoint): the trust
- * word "Sure", its words, the line saying why (left out at Plain words) and its pages folded into one "From …" line, each a link with its
- * short quote. Only the sources the path lists for this point are shown: nothing more is published than the path's own list.
+ * A dig path's point checked against the page its locator names, drawn as a first debate's checked point is (V4PublicPanel's PublicPoint):
+ * the trust word "Sure", its words, the line saying why (left out at Plain words) and that page folded into one "From …" line, a link with
+ * its short quote. Only the page it was checked against is shown here, as many as a first debate's point shows at most; another page its
+ * words name stays in the path's own list.
  */
-function PublicDigCheckedPoint({ text, place, path, targets, level, catalog, locale }: Readonly<{
-  text: string; place: number; path: PublicPathView; targets: ReadonlyMap<string, string>; level: ReadingLevel | undefined; catalog: MessageCatalog; locale: string;
+function PublicDigCheckedPoint({ text, extractId, path, targets, level, catalog, locale }: Readonly<{
+  text: string; extractId: string; path: PublicPathView; targets: ReadonlyMap<string, string>; level: ReadingLevel | undefined; catalog: MessageCatalog; locale: string;
 }>) {
-  const sources = path.sources.filter((source) => source.cited_by.includes(place));
+  const sources = path.sources.filter((source) => source.extract_id === extractId).slice(0, WEB_CONTRACT_LIMITS.sourcesPerPointMax);
   return (
     <div className="pd-pt" data-public-dig-point-checked="">
       <p className="sm"><TrustWord kind="sure">{t(catalog, "v4.trust.SURE")}</TrustWord></p>

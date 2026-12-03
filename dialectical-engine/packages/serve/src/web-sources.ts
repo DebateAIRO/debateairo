@@ -305,8 +305,12 @@ export function webPathRefOfPosition(positionRef: string, roots: WebPathRoots): 
 
 /* ----------------------------------------------------------------- the points */
 
-/** Whether a point is "checked looked up": a looked-up point whose locator is one of THIS debate's extracts, agreed with. */
-export function lookedUpChecked(node: Pick<Node, "way_of_knowing" | "locator" | "review">,
+/**
+ * Whether a point is "checked looked up": a looked-up point whose locator is one of THIS debate's served extracts, agreed with. The
+ * answer's points read it here, and so does the runner for a public dig's points (apps/runner/src/public-dig-sources.ts), from the same
+ * served sources, so both pages call a point checked by one rule.
+ */
+export function lookedUpChecked(node: Pick<Node, "way_of_knowing" | "locator"> & Readonly<{ review: Readonly<{ outcome: string }> | null }>,
   sources: ReadonlyMap<string, WebSource>): boolean {
   return node.way_of_knowing === "LOOKED_UP" && node.locator !== null && sources.has(node.locator)
     && node.review?.outcome === "agree";

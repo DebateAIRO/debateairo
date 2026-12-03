@@ -167,7 +167,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
         sources: [{ extract_id: "S1-1", quote: "Painted lanes on arterial roads added fewer than ten cyclists a day in most of the cities counted.",
           title: "A made-up count of riders on painted lanes", site: "streets.example.org", link: "https://streets.example.org/painted-lanes", read_depth: "WHOLE",
           explanation: { text: "A made-up count of cyclists before and after lanes were painted.", language: "en" }, published_on: "2025-05-14", cited_by: [1] }],
-        checked: [1] }],
+        checked: [{ place: 1, extract_id: "S1-1" }] }],
       // What the dig gave back: it settled the path's fate (it fell), resting on checked pages.
       result: "SETTLED",
       basis: "SOURCES",
@@ -211,7 +211,7 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
               site: "schools.example.org", link: "https://schools.example.org/early-years", read_depth: "PREVIEW_ONLY", explanation: null, published_on: null,
               cited_by: [2], fewer_readers: true }
           ],
-          checked: [1] },
+          checked: [{ place: 1, extract_id: "S1-1" }] },
         { position_ref: "f4100000-0000-4000-8000-0000000000c2", line: "Reading for fun at home helps young children more than set tasks: still argued.", fate: "SET_ASIDE",
           points: ["Reading for fun builds the habit that later homework relies on."] }],
         added_path: true,

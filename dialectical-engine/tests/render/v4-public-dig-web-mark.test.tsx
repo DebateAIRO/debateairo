@@ -117,6 +117,19 @@ describe("a path a dig rewrote", () => {
     expect(checked.querySelector(".foldH")!.textContent).toContain(V4["v4.web.sourcesFrom"]!.replace("{sites}", "streets.example.org"));
     expect(checked.querySelector("q")!.textContent).toBe("Painted lanes on arterial roads added fewer than ten cyclists a day in most of the cities counted.");
   });
+
+  it("a checked point whose words also cite a second listed page shows only the page it was checked against; the path's list keeps both", async () => {
+    const bikes = seeded(PUBLIC_REF_BIKES);
+    const [contribution] = bikes.contributions!;
+    const path = contribution!.dig_paths![0]!;
+    const second = { ...path.sources![0]!, extract_id: "S1-2", site: "city.example.org", link: "https://city.example.org/counts", cited_by: [1] };
+    const page = { ...bikes, contributions: [{ ...contribution!, dig_paths: [{ ...path, points: [`${path.points[0]!} The city's counts agree [S1-2].`, path.points[1]!],
+      sources: [...path.sources!, second] }] }] };
+    await mount(PublicDebateSchema.parse(page));
+    await click(subsUnder("p-paint")[0]!);
+    expect(pointsShown()[0]!.links).toEqual(["https://streets.example.org/painted-lanes"]);
+    expect([...panel().querySelectorAll("[data-public-dig-sources] [data-source-code]")].map((card) => card.getAttribute("data-source-code"))).toEqual(["S1-1", "S1-2"]);
+  });
 });
 
 describe("a path a dig added", () => {

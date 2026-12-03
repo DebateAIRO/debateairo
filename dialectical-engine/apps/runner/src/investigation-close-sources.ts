@@ -24,11 +24,11 @@ import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
-
-// Decision 27's trust words live in ./trust-words.ts, which the public dig's marks read too without this file's imports.
-export { trustWordsOf };
 import { readReplayBook } from "./run-replay.js";
 import { addedPagesOf } from "./web-researched-read.js";
+
+// The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
+export { trustWordsOf };
 
 /**
  * THE CLOSING'S SOURCES IN POSTGRESQL, AND THE CLOSING COMPOSED (plan 2026-10-30 task W5-1), on the runner's pool

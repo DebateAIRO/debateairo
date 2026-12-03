@@ -1221,6 +1221,13 @@ export const PublicDigSourceSchema = z.object({
 }).strict();
 export type PublicDigSource = z.infer<typeof PublicDigSourceSchema>;
 
+/** One checked point of a public dig's path: its place on the path (from 1) and the code of the page its locator names ("S1-22"). */
+export const PublicDigCheckedPointSchema = z.object({
+  place: z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax),
+  extract_id: z.string().regex(WEB_EXTRACT_ID_PATTERN)
+}).strict();
+export type PublicDigCheckedPoint = z.infer<typeof PublicDigCheckedPointSchema>;
+
 /**
  * A contribution as the public page shows it, on its path, with the date. `contributor` is a pseudonym, or null once the name went (the page
  * says "a contributor"). Every string the public sees is in the HS-S02 lists (apps/api/src/publication-check/material.ts).
@@ -1246,10 +1253,11 @@ export const PublicContributionSchema = z.object({
     // The checked extracts these points cite, by the code the points' text uses ("S1-22"). Codes start again at S1-1 in every dig, so this
     // list belongs to this path of this dig only. Absent on a dig stored before the list was kept.
     sources: z.array(PublicDigSourceSchema).max(WEB_CONTRACT_LIMITS.publicDigPathSourcesMax).optional(),
-    // The places (from 1) of the points checked against a page they cite: by the contract's one rule (`trustOfPoint`) each is "Sure",
-    // a second AI agreed, it is fresh and its locator names one of the dig's checked extracts. Places only, never a word or a score; the
-    // page marks only those a listed source cites (`publicDigCheckedPlaces`). Absent: none, or a dig stored before marks were kept.
-    checked: z.array(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax).optional()
+    // The points checked against the page their own locator names: each by its place (from 1) and that page's code. By the contract's
+    // one rule (`trustOfPoint`) each is "Sure": the code is one of the dig's served extracts, a second AI agreed and it is fresh. A place
+    // and a code only, never a word or a score; the page marks only those whose code is listed here and cites the point
+    // (`publicDigCheckedPoints`). Absent: none, or a dig stored before marks were kept.
+    checked: z.array(PublicDigCheckedPointSchema).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
@@ -1265,17 +1273,24 @@ export const PublicContributionSchema = z.object({
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
 
 /**
- * The places of a public dig path's points that carry the "checked on the web" mark, in order, each once: a place the path marks
- * `checked` that names one of its points and that one of its listed sources cites, so every marked point shows its page. None on a
- * contribution whose result rests on reasoning alone (`basis` REASONING): its result word says nothing was checked, and the marks
- * never say otherwise. The API copies only these, and the page draws only these.
+ * The checked points of a public dig's path the page marks, in the order of their places, one per place: a mark whose place names one of
+ * the path's points and whose code names a listed source that cites that point, so every marked point shows the page it was checked
+ * against, and only that one. None on a contribution whose result rests on reasoning alone (`basis` REASONING): its result word says
+ * nothing was checked, and the marks never say otherwise. The runner seals only these, the API copies only these and the page draws
+ * only these.
  */
-export function publicDigCheckedPlaces(path: Readonly<{ points: readonly string[]; sources?: readonly Pick<PublicDigSource, "cited_by">[] | undefined;
-  checked?: readonly number[] | undefined }>, basis: PublicContribution["basis"]): readonly number[] {
+export function publicDigCheckedPoints(path: Readonly<{ points: readonly unknown[]; sources?: readonly Pick<PublicDigSource, "extract_id" | "cited_by">[] | undefined;
+  checked?: readonly unknown[] | undefined }>, basis: PublicContribution["basis"]): readonly PublicDigCheckedPoint[] {
   if (basis === "REASONING") return [];
-  const cited = new Set((path.sources ?? []).flatMap((source) => source.cited_by));
-  return [...new Set(path.checked ?? [])].filter((place) => Number.isInteger(place) && place >= 1 && place <= path.points.length && cited.has(place))
-    .sort((a, b) => a - b);
+  const sources = path.sources ?? [];
+  const kept = new Map<number, PublicDigCheckedPoint>();
+  for (const mark of path.checked ?? []) {
+    const parsed = PublicDigCheckedPointSchema.safeParse(mark);
+    if (!parsed.success || kept.has(parsed.data.place) || parsed.data.place > path.points.length) continue;
+    const { place, extract_id } = parsed.data;
+    if (sources.some((source) => source.extract_id === extract_id && source.cited_by.includes(place))) kept.set(place, { place, extract_id });
+  }
+  return [...kept.values()].sort((a, b) => a.place - b.place);
 }
 
 /**

@@ -1,7 +1,7 @@
 import {
   type PublicDigCalls,
-  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPlaces,
-  type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
+  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPoints,
+  type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigCheckedPoint, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
@@ -56,10 +56,11 @@ export type PublicPathView = {
   /** On a dig's own path, the checked extracts its points cite, each under the code the points write ("S1-22"); this dig's alone. Empty elsewhere. */
   sources: readonly PublicDigSource[];
   /**
-   * On a dig's own path, the places (from 1) of its points checked against a page they cite, each cited by one of `sources`
-   * (`publicDigCheckedPlaces`): the page marks them as a first debate's checked point is marked. Absent or empty: none is marked.
+   * On a dig's own path, its points checked against the page their locator names, each by its place (from 1) and that page's code, a
+   * page of `sources` that cites it (`publicDigCheckedPoints`): the page marks them as a first debate's checked point is marked, with that
+   * page alone. Absent or empty: none is marked.
    */
-  checked?: readonly number[];
+  checked?: readonly PublicDigCheckedPoint[];
   /** Newest first. */
   additions: PublicAddition[];
   digs: PublicDigView[];
@@ -134,7 +135,7 @@ export type PublicDigView = { ref: string | null; paths: PublicPathView[]; calls
 
 function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null, basis: PublicContribution["basis"]): PublicPathView {
   // A contribution whose result rests on reasoning alone marks none of its points, whatever its paths say.
-  const checked = publicDigCheckedPlaces(path, basis);
+  const checked = publicDigCheckedPoints(path, basis);
   return { ref: path.position_ref, digRef, canDig: digRef !== null, line: path.line, fate: path.fate, title: null, ownWords: [], summary: null, points: path.points,
     sources: path.sources ?? [], ...(checked.length === 0 ? {} : { checked }), additions: [], digs: [] };
 }

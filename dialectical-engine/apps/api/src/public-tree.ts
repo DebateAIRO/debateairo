@@ -1,6 +1,6 @@
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
-  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPlaces, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
+  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow
@@ -32,11 +32,11 @@ export type PublicPathCopy = Readonly<{
   v: 1; line: string; summary: string; fate: StoryFate; what_changed: readonly string[]; own_rewrite: boolean; written_at: string; on_ref: string | null;
   dig_paths: readonly Readonly<{ position_ref: string; line: string; fate: StoryFate; points: readonly string[]; sources?: readonly PublicDigSource[] }>[];
   /**
-   * The places of each dig path's points checked against a page they cite (`publicDigCheckedPlaces`), by the path's reference; a path with
-   * none is left out. Kept apart from `dig_paths`, whose entries the page parses strictly, so a release that does not know the marks reads
-   * the copy as before. Absent: none, or a copy written before the marks were kept.
+   * Each dig path's checked points the page may draw (`publicDigCheckedPoints`: a place and the code of the listed page its locator names),
+   * by the path's reference; a path with none is left out. Kept apart from `dig_paths`, whose entries the page parses strictly, so a release
+   * that does not know the marks reads the copy as before. Absent: none, or a copy written before the marks were kept.
    */
-  dig_checked?: readonly Readonly<{ position_ref: string; places: readonly number[] }>[];
+  dig_checked?: readonly Readonly<{ position_ref: string; points: readonly PublicDigCheckedPoint[] }>[];
   /** Its dig's counts for the page's totals line (./public-page-counts.ts); absent on a copy written before copies carried them. */
   counts_ref?: PageCounts;
   /**
@@ -69,8 +69,8 @@ export function digResultOfValue(value: Readonly<Record<string, unknown>>): Read
     ...(stillOpen.success && stillOpen.data !== undefined ? { still_open: stillOpen.data } : {}) });
 }
 /**
- * A copy's dig paths as the page serves them: each with the places of its checked points (`dig_checked`) the page may draw, by the same rule
- * the copy was made with (`publicDigCheckedPlaces`). A copy written before the marks were kept, or a path with none, serves no `checked`.
+ * A copy's dig paths as the page serves them: each with its checked points (`dig_checked`) the page may draw, by the same rule the copy was
+ * made with (`publicDigCheckedPoints`). A copy written before the marks were kept, or a path with none, serves no `checked`.
  */
 function digPathsWithMarks(copy: Readonly<Record<string, unknown>>): unknown {
   if (!Array.isArray(copy.dig_paths)) return copy.dig_paths ?? [];
@@ -79,11 +79,12 @@ function digPathsWithMarks(copy: Readonly<Record<string, unknown>>): unknown {
   return copy.dig_paths.map((path: unknown) => {
     if (!isRecord(path) || !Array.isArray(path.points)) return path;
     const mark: unknown = marks.find((entry: unknown) => isRecord(entry) && entry.position_ref === path.position_ref);
-    const raw = isRecord(mark) && Array.isArray(mark.places) ? mark.places.filter((place: unknown): place is number => typeof place === "number") : [];
-    const sources = Array.isArray(path.sources) ? path.sources.flatMap((source: unknown) => isRecord(source) && Array.isArray(source.cited_by)
-      ? [{ cited_by: source.cited_by.filter((place: unknown): place is number => typeof place === "number") }] : []) : [];
-    const places = publicDigCheckedPlaces({ points: path.points.filter((point: unknown): point is string => typeof point === "string"), sources, checked: raw }, basis);
-    return places.length === 0 ? path : { ...path, checked: places };
+    const sources = Array.isArray(path.sources) ? path.sources.flatMap((source: unknown) => {
+      const parsed = PublicDigSourceSchema.safeParse(source);
+      return parsed.success ? [parsed.data] : [];
+    }) : [];
+    const checked = publicDigCheckedPoints({ points: path.points, sources, checked: isRecord(mark) && Array.isArray(mark.points) ? mark.points : [] }, basis);
+    return checked.length === 0 ? path : { ...path, checked };
   });
 }
 
@@ -786,22 +787,23 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
       return parsed.success && parsed.data.cited_by.every((place) => place <= count) ? [parsed.data] : [];
     }).slice(0, WEB_CONTRACT_LIMITS.publicDigPathSourcesMax);
   };
-  // The places of a path's points the runner found checked against a page they cite (a row sealed before it kept them has none).
-  const checkedOf = (ref: unknown): readonly number[] => {
+  // The points the runner found checked against the page their locator names (a row sealed before it kept them has none).
+  const checkedOf = (ref: unknown): readonly unknown[] => {
     const found = Array.isArray(value.public_points) ? value.public_points.find((entry: unknown) => isRecord(entry) && entry.position_ref === ref) as unknown : undefined;
-    return isRecord(found) && Array.isArray(found.checked) ? found.checked.filter((place: unknown): place is number => typeof place === "number") : [];
+    return isRecord(found) && Array.isArray(found.checked) ? found.checked : [];
   };
   const result = input.ownRewrite ? digResultOfValue(value) : {};
-  const digChecked: Array<Readonly<{ position_ref: string; places: readonly number[] }>> = [];
+  const digChecked: Array<Readonly<{ position_ref: string; points: readonly PublicDigCheckedPoint[] }>> = [];
   const digPaths = !input.ownRewrite || !Array.isArray(value.dig_paths) ? [] : value.dig_paths.flatMap((path: unknown) => {
     if (!isRecord(path) || typeof path.position_ref !== "string" || typeof path.line !== "string") return [];
     const pathFate = StoryFateSchema.safeParse(path.fate);
     if (!pathFate.success) return [];
     const said = points(path.position_ref);
     const listed = sources(path.position_ref, said.length);
-    // Only the marks the page may draw: each names a point a listed source cites, and none where the result rests on reasoning alone.
-    const places = publicDigCheckedPlaces({ points: said, sources: listed, checked: checkedOf(path.position_ref) }, result.basis);
-    if (places.length > 0) digChecked.push({ position_ref: path.position_ref, places });
+    // Only the marks the page may draw: each names a point and the listed page its locator names, which cites it; none where the result
+    // rests on reasoning alone.
+    const marks = publicDigCheckedPoints({ points: said, sources: listed, checked: checkedOf(path.position_ref) }, result.basis);
+    if (marks.length > 0) digChecked.push({ position_ref: path.position_ref, points: marks });
     return [{ position_ref: path.position_ref, line: path.line, fate: pathFate.data, points: said, ...(listed.length === 0 ? {} : { sources: listed }) }];
   });
   return Object.freeze({ v: 1 as const, line: value.text.line, summary: value.text.summary, fate: fate.data, what_changed: value.what_changed.filter((sentence): sentence is string => typeof sentence === "string"),

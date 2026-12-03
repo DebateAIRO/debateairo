@@ -175,9 +175,10 @@ describe("a public dig's sources, from its kept extracts to the page", () => {
     const digPaths = [{ positionRef: "b1", statement: "Winter boats run empty.", extracts: [],
       points: ids.map((id, at) => ({ id, text: texts[at]!, onId: null, side: "for" as const, trust: null, disputed: at === 2 })) }];
 
-    // The runner's read, through its own login: only the looked-up point a second AI agreed with is checked. A Free dig never is.
+    // The runner's read, through its own login: only the looked-up point a second AI agreed with is checked, against the served page its
+    // locator names. A Free dig never is.
     const checked = await readPublicDigChecked(runner, dig, false, digPaths);
-    expect([...checked]).toEqual([["b1", [1]]]);
+    expect([...checked]).toEqual([["b1", [{ place: 1, extract_id: "S1-1" }]]]);
     expect([...await readPublicDigChecked(runner, dig, true, digPaths)]).toEqual([]);
 
     // Sealed with the row, copied by the page's sweep, served on the page, drawn by the page's model.
@@ -186,12 +187,12 @@ describe("a public dig's sources, from its kept extracts to the page", () => {
       view_reason: null, rests_on: [], dig_paths: [{ position_ref: "b1", line: "Winter boats run empty.", fate: "HELD_UP" }],
       public_points: publicPointsOf(digPaths, listed, checked), result: "SETTLED", basis: "SOURCES" };
     const copy = pathCopyOf(JSON.parse(JSON.stringify(row)), { ownRewrite: true, writtenAt: "2026-11-20T10:00:00.000Z", onRef: null })!;
-    expect(copy.dig_checked).toEqual([{ position_ref: "b1", places: [1] }]);
+    expect(copy.dig_checked).toEqual([{ position_ref: "b1", points: [{ place: 1, extract_id: "S1-1" }] }]);
     const { contributions: seeded, ...snapshot } = PublicDebateSchema.parse(seedPublicDebates()[0]);
     const update: PublicPageUpdateRead = { update_seq: 1, update_id: randomUUID(), kind: "PATH", position_ref: seeded![0]!.position_ref, recorded_at: "2026-11-20T10:00:00.000Z",
       contributed_at: "2026-11-20T10:00:00.000Z", contributor: "Quiet Heron", content: copy as never };
     const page: PublicDebate = PublicDebateSchema.parse(mergedPublicDebate(snapshot as PublicDebate, { updates: [update], reports: [], open: (content) => content }));
-    expect(page.contributions![0]!.dig_paths![0]!.checked).toEqual([1]);
-    expect(publicPathViews(page).flatMap((view) => view.digs.flatMap((one) => one.paths)).map((path) => path.checked)).toEqual([[1]]);
+    expect(page.contributions![0]!.dig_paths![0]!.checked).toEqual([{ place: 1, extract_id: "S1-1" }]);
+    expect(publicPathViews(page).flatMap((view) => view.digs.flatMap((one) => one.paths)).map((path) => path.checked)).toEqual([[{ place: 1, extract_id: "S1-1" }]]);
   });
 });

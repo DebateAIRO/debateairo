@@ -358,20 +358,27 @@ describe("Accounts S8 publication architecture", () => {
     }
   });
 
-  it("a public dig's path carries its points, their sources and the places of its checked points: strict, optional, no word or score", async () => {
+  it("a public dig's path carries its points, their sources and its checked points: strict, optional, no word or score", async () => {
     const web = await read("packages/contract/src/web.ts");
     const contribution = web.slice(web.indexOf("export const PublicContributionSchema"), web.indexOf("export type PublicContribution ="));
     const digPath = contribution.slice(contribution.indexOf("dig_paths: z.array(z.object({"), contribution.indexOf("}).strict()).max(WEB_CONTRACT_LIMITS.pathsMax).optional()"));
     expect([...digPath.matchAll(/^\s+([a-z_]+): /gmu)].map((match) => match[1])).toEqual(["position_ref", "line", "fate", "points", "sources", "checked"]);
-    // The "checked on the web" mark: places of the path's points only, optional so every contribution stored before it parses and marks
-    // nothing, never empty, never a trust word, a review or a score.
-    expect(digPath).toContain("checked: z.array(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax)).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax).optional()");
-    for (const forbidden of ["trust", "review", "score", "outcome", "agree", "model"]) expect(digPath.replace(/\/\/.*$/gmu, ""), forbidden).not.toContain(forbidden);
-    // The page draws only the marks one rule allows (each names a point a listed source cites; none on a result resting on reasoning
-    // alone), and the API copies only those: the rule lives in the contract, beside the shape.
-    expect(web).toContain("export function publicDigCheckedPlaces(");
-    const [copy, page] = await Promise.all([read("apps/api/src/public-tree.ts"), read("apps/ui/lib/v4/publicPage.ts")]);
-    expect(copy.match(/publicDigCheckedPlaces\(/gu)).toHaveLength(2);
-    expect(page).toContain("publicDigCheckedPlaces(path, basis)");
+    // The "checked on the web" mark: a point's place and the code of the page its locator names, its own strict schema, optional so every
+    // contribution stored before it parses and marks nothing, never empty, never a trust word, a review or a score.
+    expect(digPath).toContain("checked: z.array(PublicDigCheckedPointSchema).min(1).max(WEB_CONTRACT_LIMITS.publicPointsMax).optional()");
+    const mark = web.slice(web.indexOf("export const PublicDigCheckedPointSchema"), web.indexOf("export type PublicDigCheckedPoint ="));
+    expect(mark.match(/\.strict\(\)/gu)).toHaveLength(1);
+    expect([...mark.matchAll(/^\s+([a-z_]+): /gmu)].map((match) => match[1])).toEqual(["place", "extract_id"]);
+    for (const forbidden of ["trust", "review", "score", "outcome", "agree", "model"]) {
+      expect(digPath.replace(/\/\/.*$/gmu, ""), forbidden).not.toContain(forbidden);
+      expect(mark, forbidden).not.toContain(forbidden);
+    }
+    // One rule decides which marks are drawn (each names a listed page that cites the point; none on a result resting on reasoning
+    // alone): the runner seals, the API copies and serves, and the page draws only those.
+    expect(web).toContain("export function publicDigCheckedPoints(");
+    const [copy, page, climb] = await Promise.all([read("apps/api/src/public-tree.ts"), read("apps/ui/lib/v4/publicPage.ts"), read("apps/runner/src/path-climb.ts")]);
+    expect(copy.match(/publicDigCheckedPoints\(/gu)).toHaveLength(2);
+    expect(page).toContain("publicDigCheckedPoints(path, basis)");
+    expect(climb).toContain("publicDigCheckedPoints(");
   });
 });

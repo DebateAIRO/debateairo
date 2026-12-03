@@ -1,17 +1,18 @@
-import { WEB_CONTRACT_LIMITS, type PublicDigSource, type TrustWord, type WebSource } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, trustOfPoint, type Node, type PublicDigCheckedPoint, type PublicDigSource, type WebSource } from "@debateai/contract";
 import {
   PostgresPassageRetentionRepository, PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun,
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type Pool
 } from "@debateai/db";
-import { serveWebEvidence } from "@debateai/serve";
-import { trustWordsOf } from "./trust-words.js";
+import { lookedUpChecked, serveWebEvidence } from "@debateai/serve";
+import { readPointTrustFacts, type PointTrustFacts } from "./trust-words.js";
 
 /**
  * THE SOURCES UNDER A PUBLIC DIG'S PATHS. While a dig argues, the web step labels each checked extract it keeps "S<path>-<n>" ("S1-22"), and the
  * arguing AIs cite those codes: in a point's locator, and often in the point's own words too. When the dig goes on a public page its points go
  * there as plain text, so every code they cite is looked up here among the dig's own kept extracts and listed beside the path, as a first
  * debate's point lists its sources (the same shape, the same 120-character quote, the same page fields). Each point the contract's one rule
- * calls "Sure" (checked against a page of the dig's, a second AI agreeing) is named by its place, so the page marks it as a first debate's is.
+ * calls "Sure" (checked against the served page its locator names, a second AI agreeing) is named by its place and that page's code, so
+ * the page marks it as a first debate's is, with that page.
  * Rules this file keeps:
  *  - a code is looked up only in its own dig: every dig starts again at S1-1, so one dig's "S1-3" says nothing about another's;
  *  - a code that names no kept extract of the dig (a code the AI got wrong, or an extract whose page or quote could not be read) is left out,
@@ -97,23 +98,35 @@ export async function readCheckedSourcesOfRun(pool: Pool, runId: string): Promis
 }
 
 /**
- * Each path's checked points, by its position ref: the places (from 1, as `cited_by` counts them) of the points the contract's one rule
- * (`trustOfPoint`, through `trustWordsOf`) calls "Sure", which only a point whose locator names one of this dig's checked extracts, that a
- * second AI agreed with and that is fresh can be. A Free dig never has one. A path with none is absent.
+ * Each path's checked points, by its position ref: each point the contract's one rule (`trustOfPoint`) calls "Sure", by its place (from 1,
+ * as `cited_by` counts them) and the code its locator names. The rule is fed as the answer's own points are (`lookedUpChecked`): the
+ * locator is one of the dig's SERVED sources (`readCheckedSourcesOfRun`, the map `serveWebEvidence` builds), a second AI agreed, and the
+ * point is fresh. A Free dig never has one. A path with none is absent.
  */
 export async function readPublicDigChecked(pool: Pool, digRunId: string, free: boolean,
-  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[]): Promise<ReadonlyMap<string, readonly number[]>> {
-  const words = await trustWordsOf(pool, digRunId, free, paths.flatMap((path) => path.points.map((point) => point.id)));
-  return publicDigCheckedOf(paths, words);
+  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[]): Promise<ReadonlyMap<string, readonly PublicDigCheckedPoint[]>> {
+  const ids = paths.flatMap((path) => path.points.map((point) => point.id));
+  if (ids.length === 0) return new Map();
+  const facts = await readPointTrustFacts(pool, digRunId, ids);
+  const served = await readCheckedSourcesOfRun(pool, digRunId);
+  return publicDigCheckedOf(paths, facts, served, free);
 }
 
-/** The places of each path's points whose word is "Sure", within the page's number of points; a path with none is left out. */
+/** The checked points of each path, from the points' facts and the dig's served sources, within the page's number of points. */
 export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[],
-  words: ReadonlyMap<string, TrustWord>): ReadonlyMap<string, readonly number[]> {
-  const result = new Map<string, readonly number[]>();
+  facts: readonly PointTrustFacts[], served: ReadonlyMap<string, WebSource>, free: boolean): ReadonlyMap<string, readonly PublicDigCheckedPoint[]> {
+  const byId = new Map(facts.map((point) => [point.nodeId.toLowerCase(), point] as const));
+  const result = new Map<string, readonly PublicDigCheckedPoint[]>();
   for (const path of paths) {
-    const places = path.points.flatMap((point, at) => at + 1 <= WEB_CONTRACT_LIMITS.publicPointsMax && words.get(point.id.toLowerCase()) === "SURE" ? [at + 1] : []);
-    if (places.length > 0) result.set(path.positionRef, Object.freeze(places));
+    const marks = path.points.flatMap((point, at): PublicDigCheckedPoint[] => {
+      const fact = byId.get(point.id.toLowerCase());
+      if (fact === undefined || fact.locator === null || at + 1 > WEB_CONTRACT_LIMITS.publicPointsMax) return [];
+      const review = fact.outcome === null ? null : { outcome: fact.outcome };
+      const checked = lookedUpChecked({ way_of_knowing: fact.wayOfKnowing as Node["way_of_knowing"], locator: fact.locator, review }, served);
+      const placed = trustOfPoint({ review, staleness_state: fact.staleness, way_of_knowing: fact.wayOfKnowing, looked_up_checked: checked }, { free, fell: false });
+      return placed.basis === "WEB_CHECKED_AND_AGREED" ? [Object.freeze({ place: at + 1, extract_id: fact.locator })] : [];
+    });
+    if (marks.length > 0) result.set(path.positionRef, Object.freeze(marks));
   }
   return result;
 }
