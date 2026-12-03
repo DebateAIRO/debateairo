@@ -3811,7 +3811,9 @@ async function delegate(): Promise<Actor> {
     expect(sent.find(({ mail }) => mail.to === `${pseudonymOf(sam)}@example.test`)!.mail.locale).toBe("ro");
     for (const { mail, raw } of sent) {
       expect(mail.params.itemUrl).toMatch(/^https:\/\/debate\.example\.test\/public\/debate\/[0-9a-f-]{36}$/u);
-      if (mail.templateId === "PUBLIC_FLAG_ANSWER_RECEIPT") expect(raw).not.toMatch(/^Reply-To:/mu);
+      // The receipt names no decision, so a reply to it goes to support like any other mail to a person; each answer
+      // that is a decision goes to the complaints address the Terms name.
+      if (mail.templateId === "PUBLIC_FLAG_ANSWER_RECEIPT") expect(raw.match(/^Reply-To: .*$/gmu)).toEqual(["Reply-To: support@dezbatere.ro"]);
       else expect(raw).toMatch(/^Reply-To: office@dezbatere\.ro\r?$/mu);
       for (const locale of new Set([mail.locale, "en", "ro"])) {
         const { subject, text } = renderMail(mail.templateId, locale, mail.params);
