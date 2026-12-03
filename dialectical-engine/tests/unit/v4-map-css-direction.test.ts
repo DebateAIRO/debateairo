@@ -110,9 +110,13 @@ describe("the wave-2 review's layout rules (4 Nov), in the design's sheets", () 
     expect(rule(map, ".mp-sStackPhone:has(.m4RepStrip-bottom)")).toBe("max-height:85vh;max-height:85dvh");
   });
 
-  it("the browser check: the report strip in the map's head moves none of the head's other items, and nothing reorders them", () => {
-    expect(rule(map, ".mp-head.mp-headStrip")).toBe("align-items:start");
+  it("the browser check: the report strip in the debate's head moves none of the head's other items, and nothing reorders them", () => {
+    // The strip hangs under its button out of the head's flow on a computer (18-public-help.css .v4HeadReport), so no rule of the head
+    // row has to realign it any more.
+    expect(map).not.toMatch(/\.mp-head\.mp-headStrip/u);
     // The wave-2 checks (WCAG 2.4.3): the keyboard meets the strip where it is seen, never moved by `order`.
     expect(map).not.toMatch(/(?:mp-head|mp-strip|m4RepStrip)[^{]*\{[^}]*\border\s*:/u);
+    const head = read("screens/18-public-help.css");
+    expect(head).not.toMatch(/(?:v4HeadReport|m4RepStrip)[^{]*\{[^}]*\border\s*:/u);
   });
 });
