@@ -24,7 +24,10 @@ describe("statement schema", () => {
   it.each([
     { ...refusal.statement, parts: ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] },
     { ...refusal.statement, outcome: "UNSURE", ground: "TERMS", parts: ["STORY"] },
-    { ...refusal.statement, ground: "TERMS" }
+    { ...refusal.statement, ground: "TERMS" },
+    // A refusal for personal details names the kinds it found, in order.
+    { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: ["PHONE"], automated: true, visibility: "PRIVATE" },
+    { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA", personal_details: ["EMAIL", "PHONE", "IBAN", "CARD", "NATIONAL_ID", "ID_NUMBER", "IDENTIFIES_PRIVATE_PERSON"], automated: true, visibility: "PRIVATE" }
   ])("accepts the valid statement %j", (statement) => {
     expect(contract.PublicationRefusalStatementSchema?.safeParse(statement)).toEqual({ success: true, data: statement });
   });
@@ -40,7 +43,16 @@ describe("statement schema", () => {
     ["unknown ground", { ground: "LAW" }],
     ["human decision", { automated: false }],
     ["public visibility", { visibility: "PUBLISHED" }],
-    ["free text", { reason: "untrusted text" }]
+    ["free text", { reason: "untrusted text" }],
+    // Personal details are named exactly with the personal-data ground, only on a BLOCK, by kind only.
+    ["personal data without its kinds", { ground: "PERSONAL_DATA" }],
+    ["personal data with no kind", { ground: "PERSONAL_DATA", personal_details: [] }],
+    ["kinds without the personal-data ground", { ground: "TERMS", personal_details: ["PHONE"] }],
+    ["uncertain personal data", { outcome: "UNSURE", ground: "PERSONAL_DATA", personal_details: ["PHONE"] }],
+    ["an unknown kind", { ground: "PERSONAL_DATA", personal_details: ["URL_QUERY"] }],
+    ["the detail itself", { ground: "PERSONAL_DATA", personal_details: ["0722 123 456"] }],
+    ["unordered kinds", { ground: "PERSONAL_DATA", personal_details: ["PHONE", "EMAIL"] }],
+    ["duplicate kinds", { ground: "PERSONAL_DATA", personal_details: ["PHONE", "PHONE"] }]
   ])("rejects %s", (_name, patch) => {
     expect(contract.PublicationRefusalStatementSchema?.safeParse({ ...refusal.statement, ...patch }).success).toBe(false);
   });

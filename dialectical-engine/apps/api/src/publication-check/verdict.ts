@@ -1,9 +1,11 @@
 import { TypedDomainError } from "../../../../packages/kernel/src/index.js";
 import type { JudgeFailureCause } from "./check.js";
 
+/** Rules 1 and 2 of the content rule, and rule 3, the publication check's own (personal details of a private person). */
+export type PublicationCheckRule = 1 | 2 | 3;
 export type JudgeAnswer = Readonly<{
   verdict: "ALLOW" | "BLOCK" | "UNSURE";
-  rules: readonly (1 | 2)[];
+  rules: readonly PublicationCheckRule[];
   parts: readonly string[];
   possibly_illegal: boolean;
 }>;
@@ -81,11 +83,13 @@ export function parseJudgeAnswer(text: string, sentFieldNames: readonly string[]
   if (!CALL_VALUE.test(expectedCall) || row.call !== expectedCall) return schemaFailure;
   const { verdict, rules, parts, possibly_illegal } = row;
   if (typeof verdict !== "string" || !(VERDICTS as readonly string[]).includes(verdict)
-    || !Array.isArray(rules) || !rules.every(rule => rule === 1 || rule === 2) || new Set(rules).size !== rules.length
+    || !Array.isArray(rules) || !rules.every(rule => rule === 1 || rule === 2 || rule === 3) || new Set(rules).size !== rules.length
     || !Array.isArray(parts) || !parts.every(part => typeof part === "string") || new Set(parts).size !== parts.length
     || typeof possibly_illegal !== "boolean") return schemaFailure;
   if (verdict === "ALLOW" && (rules.length !== 0 || parts.length !== 0 || possibly_illegal)) return schemaFailure;
   if (verdict === "BLOCK" && (rules.length === 0 || parts.length === 0)) return schemaFailure;
+  // Possibly illegal belongs to the content rule's two rules; a personal detail alone is never it.
+  if (verdict === "BLOCK" && possibly_illegal && !rules.some(rule => rule === 1 || rule === 2)) return schemaFailure;
   if (verdict === "UNSURE" && rules.length !== 0) return schemaFailure;
   if (parts.some(part => !sentFieldNames.includes(part))) return { ok: false, cause: "JUDGE_ANSWER_UNKNOWN_PART" };
   return { ok: true, answer: { verdict: verdict as JudgeAnswer["verdict"], rules, parts, possibly_illegal } };
@@ -93,7 +97,7 @@ export function parseJudgeAnswer(text: string, sentFieldNames: readonly string[]
 
 export type CombinedJudgeCalls = Readonly<{
   outcome: JudgeAnswer["verdict"] | "UNAVAILABLE";
-  rules: readonly (1 | 2)[];
+  rules: readonly PublicationCheckRule[];
   parts: readonly string[];
   possibly_illegal: boolean;
   cause?: JudgeFailureCause;

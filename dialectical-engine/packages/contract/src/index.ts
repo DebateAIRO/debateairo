@@ -1480,11 +1480,22 @@ export const consumerSecurityContractSchemas=Object.freeze({NewPasskeysResponseS
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
 export type PublicationPartKind = z.infer<typeof PublicationPartKindSchema>;
-export const PublicationRefusalGroundSchema = z.enum(["TERMS", "TERMS_AND_POSSIBLY_ILLEGAL"]);
+/** PERSONAL_DATA: the publication check's rule 3, personal details of a private person (found by the detector or by the judge). */
+export const PublicationRefusalGroundSchema = z.enum(["TERMS", "TERMS_AND_POSSIBLY_ILLEGAL", "PERSONAL_DATA"]);
+/**
+ * What kind of personal detail a PERSONAL_DATA refusal found, never the detail itself: the detector's hard identifiers on what
+ * the person typed (an email address, a phone number, a bank account number, a card number, a personal numeric code, another
+ * identity number), or the judge's IDENTIFIES_PRIVATE_PERSON (details that could identify a private person).
+ */
+export const PUBLICATION_PERSONAL_DETAIL_KINDS = ["EMAIL", "PHONE", "IBAN", "CARD", "NATIONAL_ID", "ID_NUMBER", "IDENTIFIES_PRIVATE_PERSON"] as const;
+export const PublicationPersonalDetailKindSchema = z.enum(PUBLICATION_PERSONAL_DETAIL_KINDS);
+export type PublicationPersonalDetailKind = z.infer<typeof PublicationPersonalDetailKindSchema>;
 export const PublicationRefusalStatementSchema = z.object({
   outcome: z.enum(["BLOCK", "UNSURE"]),
   parts: z.array(PublicationPartKindSchema).min(1),
   ground: PublicationRefusalGroundSchema,
+  /** Present exactly when the ground is PERSONAL_DATA. */
+  personal_details: z.array(PublicationPersonalDetailKindSchema).min(1).optional(),
   automated: z.literal(true),
   visibility: z.literal("PRIVATE")
 }).strict().superRefine((statement, context) => {
@@ -1494,6 +1505,14 @@ export const PublicationRefusalStatementSchema = z.object({
   }
   if (statement.outcome === "UNSURE" && statement.ground !== "TERMS") {
     context.addIssue({ code: "custom", path: ["ground"], message: "An uncertain refusal must use the Terms ground" });
+  }
+  if ((statement.ground === "PERSONAL_DATA") !== (statement.personal_details !== undefined)) {
+    context.addIssue({ code: "custom", path: ["personal_details"], message: "Personal details are named exactly when the ground is personal data" });
+  }
+  const details = statement.personal_details ?? [];
+  if (!details.every((kind, index) => index === 0
+    || PUBLICATION_PERSONAL_DETAIL_KINDS.indexOf(details[index - 1]!) < PUBLICATION_PERSONAL_DETAIL_KINDS.indexOf(kind))) {
+    context.addIssue({ code: "custom", path: ["personal_details"], message: "Personal detail kinds must be unique and in order" });
   }
 });
 export type PublicationRefusalStatement = z.infer<typeof PublicationRefusalStatementSchema>;

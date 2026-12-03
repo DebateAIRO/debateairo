@@ -4,7 +4,8 @@ import type { PromptPacket } from "../../../../packages/providers/src/index.js";
 import { buildFramedPrompt } from "../../../../packages/providers/src/prompt-frame.js";
 import { extractCheckedText, packJudgeCalls, type CheckedText } from "./material.js";
 import { publicationCheckContract, PUBLICATION_CHECK_POLICY_VERSION } from "./policy.js";
-import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, type JudgeCallResult } from "./verdict.js";
+import { personTypedDetails } from "./personal-details.js";
+import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, type JudgeCallResult, type PublicationCheckRule } from "./verdict.js";
 
 export type JudgeFailureCause = "JUDGE_NOT_CONFIGURED" | "JUDGE_DOOR_REFUSED" | "JUDGE_TRANSPORT_FAILED"
   | "JUDGE_HTTP_STATUS" | "JUDGE_DEADLINE" | "JUDGE_ANSWER_NOT_JSON" | "JUDGE_ANSWER_SCHEMA" | "JUDGE_ANSWER_UNKNOWN_PART";
@@ -25,7 +26,7 @@ export interface PublicationCheckRecord {
   readonly attempted_at: Date;
   readonly outcome: PublicationCheckResult["outcome"];
   readonly failure_cause: JudgeFailureCause | null;
-  readonly rules: readonly (1 | 2)[];
+  readonly rules: readonly PublicationCheckRule[];
   readonly part_kinds: readonly PublicationPartKind[];
   readonly ground: PublicationRefusalGround | null;
   readonly judge_provider_ref: string | null;
@@ -78,7 +79,7 @@ export type JudgedParts = {
   result: PublicationCheckResult;
   /** What the judge reported across this check's calls; empty when it reported nothing. */
   usage?: Readonly<{ input_tokens?: number; output_tokens?: number; cost_usd?: number }>;
-  rules: readonly (1 | 2)[];
+  rules: readonly PublicationCheckRule[];
   partKinds: readonly PublicationPartKind[];
   ground: PublicationRefusalGround | null;
   judgeCallCount: number;
@@ -138,10 +139,27 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const names = combined.outcome === "UNSURE" && combined.parts.length === 0
     ? [...sentFieldNames] : combined.parts;
   const partKinds = PUBLICATION_PART_KINDS.filter(kind => names.includes(kind.toLowerCase()));
-  const ground = combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
+  // A BLOCK under rule 3 alone is a refusal for personal details; one that names rule 1 or 2 keeps the content rule's ground.
+  const personal = combined.outcome === "BLOCK" && !combined.rules.some(rule => rule === 1 || rule === 2);
+  const ground: PublicationRefusalGround = personal ? "PERSONAL_DATA"
+    : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
   return {
-    result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground, automated: true, visibility: "PRIVATE" } },
+    result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
+      ...(personal ? { personal_details: ["IDENTIFIES_PRIVATE_PERSON" as const] } : {}), automated: true, visibility: "PRIVATE" } },
     rules: combined.outcome === "BLOCK" ? combined.rules : [], partKinds, ground, judgeCallCount, usage
+  };
+}
+
+/**
+ * The detector's refusal (personal-details.ts): what the person typed carries a personal detail, so the text is refused under
+ * rule 3 before any AI call, and nothing is spent. It names no judge and counts no call.
+ */
+function refusedByDetector(snapshot: PublicDebate): JudgedParts | null {
+  const found = personTypedDetails(snapshot);
+  if (found === null) return null;
+  return {
+    result: { outcome: "BLOCK", statement: { outcome: "BLOCK", parts: [...found.partKinds], ground: "PERSONAL_DATA", personal_details: [...found.details], automated: true, visibility: "PRIVATE" } },
+    rules: [3], partKinds: found.partKinds, ground: "PERSONAL_DATA", judgeCallCount: 0
   };
 }
 
@@ -157,12 +175,14 @@ export function createPublicationContentCheck(deps: {
 }): PublicationContentCheck {
   return { async check({ runId, snapshot }) {
     const attemptedAt = deps.clock(), judge = configuredJudge(deps.judge());
-    const judged = await judgeParts({ ...deps, judge }, extractCheckedText(snapshot));
+    const detected = refusedByDetector(snapshot);
+    const judged = detected ?? await judgeParts({ ...deps, judge }, extractCheckedText(snapshot));
+    const judgeNamed = detected === null ? judge : null;
     await deps.recorder.record({
       run_id: runId, attempted_at: attemptedAt, outcome: judged.result.outcome,
       failure_cause: judged.result.outcome === "UNAVAILABLE" ? judged.result.cause : null,
       rules: judged.rules, part_kinds: judged.partKinds, ground: judged.ground,
-      judge_provider_ref: judge?.providerRef ?? null, judge_model_id: judge?.modelId ?? null,
+      judge_provider_ref: judgeNamed?.providerRef ?? null, judge_model_id: judgeNamed?.modelId ?? null,
       policy_version: PUBLICATION_CHECK_POLICY_VERSION, judge_call_count: judged.judgeCallCount
     });
     if (judged.judgeCallCount > 0) {
