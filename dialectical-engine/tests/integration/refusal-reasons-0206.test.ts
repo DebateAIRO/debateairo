@@ -64,7 +64,7 @@ function sessionOf(account: Readonly<{ userId: string; ownerRef: string }>): Aut
 /** A finished Free debate of the owner's: the ask carried the Free notice, recorded by the API's writer inside the owner's own request. */
 async function freeDebate(label: string) {
   const marker = `${label}-${randomUUID()}`;
-  const runId = await createEncryptedStoryRun(database.pool, owner, `refusal-reasons ${marker}`);
+  const runId = await createEncryptedStoryRun(database.pool, owner, `refusal-reasons ${marker}`, undefined, { planTier: "free" });
   const { answerId } = await persistTerminalRun({
     pool: database.pool, runId, fixtureKey: marker,
     factBundle: { facts: [`refusal-reasons-fact-${marker}`], residualObjections: [], badges: [], conditionMarks: ["DEFECT"],
