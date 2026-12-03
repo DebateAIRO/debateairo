@@ -1,4 +1,5 @@
-import { TRUST_WORDS, type TrustWord } from "@debateai/contract";
+import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
+import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -98,6 +99,12 @@ export type V4OpenQuestion = Readonly<{
   star: boolean;
   /** The path it hangs under; null when it hangs under the question itself. */
   pathId: string | null;
+  /**
+   * The narrower point a dig left open under its path (lib/v4/digResult.ts; its kind is STILL_ARGUED, its id "s:…"): what evidence or
+   * argument would settle it (AI text). It is dug through its path, never as a place of its own, so it has no pick box and never carries
+   * the star. Absent on every other open question.
+   */
+  stillOpen?: Readonly<{ wouldSettle: string }>;
 }>;
 
 /**
@@ -184,6 +191,11 @@ export type V4Path = Readonly<{
    * text). The owner's map reads it from `branch`; absent on every other path.
    */
   title?: Readonly<{ text: string; theirs: boolean }>;
+  /**
+   * What the newest dig that wrote or added this path gave back (its result word, what it settled, what it left open), shown in place of
+   * any fate word. Absent: no dig gave this path a result (a path no dig touched, or one dug before results were kept).
+   */
+  result?: V4DigResultView;
 }>;
 
 /**
@@ -280,6 +292,13 @@ export type V4Map = Readonly<{
   carryOnToReport?: boolean;
   /** On the owner's map of a public debate: the page's newest report is older than a change the page shows. */
   publicReportOlder?: true;
+  /** What would change the answer now, as the read gives it (`open_now`); absent when the read says nothing beyond the first answer. */
+  openNow?: OpenNow;
+  /**
+   * On a person's own map: what each dig of a card under the main question gave back (lib/v4/digResult.ts V4CardResult), each named by its
+   * dig when the read names it. Absent: no such dig gave back a result.
+   */
+  cardResults?: readonly V4CardResult[];
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */

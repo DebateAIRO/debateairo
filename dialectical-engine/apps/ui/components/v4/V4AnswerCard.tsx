@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { AnswerMainAnswer } from "@debateai/contract";
+import type { AnswerMainAnswer, OpenNowItem } from "@debateai/contract";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import type { V4Map } from "@/lib/v4/types";
 import { shortText } from "./V4MapTree";
@@ -24,11 +25,13 @@ import { Fold } from "@/components/ui/live";
  * Nothing here fetches or stores anything; no score, price or model reaches it.
  */
 
+/** `moved`: what moved in the answer because of the dig the version was written for (one sentence, AI text); absent on an older version. */
 type Version =
   | Readonly<{ kind: "FIRST"; key: string; at: string | null }>
-  | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string }>
+  | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string;
+    moved?: string }>
   /** A public page's changed main answer: the page carries its newest text and when it changed, with no history and no reason. */
-  | Readonly<{ kind: "UPDATE"; key: string; at: string; segments: readonly string[] }>;
+  | Readonly<{ kind: "UPDATE"; key: string; at: string; segments: readonly string[]; moved?: string }>;
 
 /** A sign no AI text holds, so a sentence splits around the path's name and the name alone is marked as AI text. */
 const SLOT = "\u2063\u2063";
@@ -43,10 +46,13 @@ export function answerVersions(input: Readonly<{
   mainAnswer: AnswerMainAnswer | null | undefined;
   answeredAt: string | null;
   /** A public page's changed main answer (absent or null: none). */
-  update?: Readonly<{ at: string; segments: readonly string[] }> | null;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null;
 }>): readonly Version[] {
   const all: Version[] = [{ kind: "FIRST", key: "first", at: input.answeredAt }];
-  if (input.update !== undefined && input.update !== null) all.push({ kind: "UPDATE", key: "update", at: input.update.at, segments: input.update.segments });
+  const moved = (text: string | undefined) => (text === undefined || text.trim().length === 0 ? {} : { moved: text.trim() });
+  if (input.update !== undefined && input.update !== null) {
+    all.push({ kind: "UPDATE", key: "update", at: input.update.at, segments: input.update.segments, ...moved(input.update.moved) });
+  }
   for (const version of input.mainAnswer?.history ?? []) {
     all.push({
       kind: "MAIN",
@@ -56,7 +62,8 @@ export function answerVersions(input: Readonly<{
       segments: version.segments.map((segment) => segment.text),
       trigger: version.trigger,
       reservation: version.with_reservation === true,
-      positionRef: version.position_ref
+      positionRef: version.position_ref,
+      ...moved(version.moved)
     });
   }
   const [first, ...later] = all;
@@ -130,6 +137,12 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
       <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} />
     </>
   );
+}
+
+/** A path of the map by its position reference (the first copy of a repeated one), as the card names it: its short label; null when none. */
+export function answerPathName(map: Pick<V4Map, "paths">, positionRef: string): string | null {
+  const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === positionRef);
+  return path === undefined ? null : shortText(cardLabel(path.line), 60);
 }
 
 /** The most a short answer set in headline type may hold: a few sentences, a few lines. Anything longer stays in body type. */
@@ -220,8 +233,66 @@ function VersionNotes(props: VersionProps) {
   );
 }
 
+/**
+ * What moved in the answer because of the dig a version was written for: under the current answer "What changed after the latest dig:",
+ * under an earlier one "What changed after that dig:". Nothing for a version that does not say it (the first answer, an older version).
+ */
+function VersionMoved(props: Readonly<{ version: Version; current: boolean; catalog: MessageCatalog; lang?: string | undefined }>) {
+  const { version } = props;
+  if (version.kind === "FIRST" || version.moved === undefined) return null;
+  return (
+    <p className="sm m4AnswerMoved" data-answer-moved={props.current ? "current" : "earlier"}>
+      <span className="mut">{t(props.catalog, props.current ? "v4.answerCard.moved" : "v4.answerCard.movedThen")}</span>{" "}
+      <span {...aiMarks(props.lang)}>{version.moved}</span>
+    </p>
+  );
+}
+
 function VersionBody(props: VersionProps) {
-  return <><VersionWords {...props} /><VersionNotes {...props} /></>;
+  return <><VersionWords {...props} /><VersionMoved version={props.version} current={false} catalog={props.catalog} lang={props.lang} /><VersionNotes {...props} /></>;
+}
+
+/**
+ * Where one item of "What would change it now" is, as the page works it out: what opens it on the map (null: nothing the page can open,
+ * so it is plain words), and for a narrower point the name of the path it hangs under (null: not one the page can name).
+ */
+export type OpenNowPlace = Readonly<{ open: (() => void) | null; pathName: string | null }>;
+
+/**
+ * "What would change it now", as the read gives it: at most OPEN_NOW_SHOWN items, each a link that opens its place on the map when the page
+ * has one, else plain words, then "and N more", which opens the map. An empty list says that nothing open is left that would change it.
+ * Items are AI text; the path's name is the AI's too, the words around it the site's, and it sits beside the link, not in it.
+ */
+function OpenNowList(props: Readonly<{ items: readonly OpenNowItem[]; catalog: MessageCatalog; lang?: string | undefined;
+  placeOf: (item: OpenNowItem) => OpenNowPlace; onOpenMap?: (() => void) | undefined }>) {
+  const { items, catalog } = props;
+  const shown = items.slice(0, OPEN_NOW_SHOWN);
+  const rest = items.length - shown.length;
+  const [before = "", after = ""] = t(catalog, "v4.answerCard.openNowUnder", { path: SLOT }).split(SLOT);
+  if (items.length === 0) return <p data-open-now-none="">{t(catalog, "v4.answerCard.openNowNone")}</p>;
+  return (
+    <ul className="stack g4">
+      {shown.map((item, at) => {
+        const place = props.placeOf(item);
+        const words = <span {...aiMarks(props.lang)}>{item.text}</span>;
+        return (
+          <li key={at} data-open-now={item.kind}>
+            {place.open === null ? words : (
+              <button type="button" className="link m4AnswerOpenNowLink" onClick={place.open}>{words}</button>
+            )}
+            {place.pathName === null ? null : <span className="sm mut"> {before}<span {...aiMarks(props.lang)}>{place.pathName}</span>{after}</span>}
+          </li>
+        );
+      })}
+      {rest <= 0 ? null : (
+        <li data-open-now-more="">
+          {props.onOpenMap === undefined
+            ? <span className="mut">{t(catalog, "v4.answerCard.openNowMore", { count: rest })}</span>
+            : <button type="button" className="link m4AnswerOpenNowLink" onClick={props.onOpenMap}>{t(catalog, "v4.answerCard.openNowMore", { count: rest })}</button>}
+        </li>
+      )}
+    </ul>
+  );
 }
 
 function versionTitle(version: Version, catalog: MessageCatalog, locale: string): string {
@@ -257,16 +328,20 @@ export function V4AnswerCard(props: Readonly<{
    * words as it draws them (`firstWords`: the floor answer, the reviewer's note), and how sure as it says it (`sure`: the debate's own word
    * and the storyteller's sentence, in place of the bar's sentence). Absent: the owner's map's.
    */
-  update?: Readonly<{ at: string; segments: readonly string[] }> | null;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null;
   firstWords?: (lead: boolean) => ReactNode;
   sure?: ReactNode;
   /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
   lang?: string;
   /**
-   * What would change the answer now, as the read gives it (its `open_now`, each item's words): then the card says "now". Absent or empty:
-   * the first answer's own line, said without "now".
+   * What would change the answer now, as the read gives it (its `open_now`): then the card says "now" and lists them, or, empty, that nothing
+   * open is left that would change it. Absent: the first answer's own line, said without "now".
    */
-  openNow?: readonly string[] | null;
+  openNow?: readonly OpenNowItem[] | null;
+  /** Where each item is on the page's map (its link and its path's name); absent: plain lines, each point naming its path when the map has it. */
+  openNowPlace?: (item: OpenNowItem) => OpenNowPlace;
+  /** "and N more": opens the map; absent: plain words. */
+  onOpenMap?: () => void;
 }>) {
   const { map, catalog, locale } = props;
   const canDigNow = props.canDigNow !== false;
@@ -294,10 +369,7 @@ export function V4AnswerCard(props: Readonly<{
   const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt, update: props.update ?? null });
   const current = versions[0]!;
   const earlier = versions.slice(1);
-  const pathName = (positionRef: string): string | null => {
-    const path = map.paths.find((candidate) => (candidate.positionRef ?? candidate.id) === positionRef);
-    return path === undefined ? null : shortText(cardLabel(path.line), 60);
-  };
+  const pathName = (positionRef: string): string | null => answerPathName(map, positionRef);
   const label = t(catalog, "v4.panel.answerRoot");
   const lineWords = shortText(foldedWords(current, map), 90);
   const showWhole = current.kind === "FIRST" && map.sections.length > 0;
@@ -348,6 +420,7 @@ export function V4AnswerCard(props: Readonly<{
             </div>
             <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords}
               lang={props.lang} />
+            <VersionMoved version={current} current catalog={catalog} lang={props.lang} />
             {props.mainAnswer?.writing === true ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
             {showWhole ? fold(t(catalog, "v4.answerCard.readWhole"), (
               <div className="mp-inB m4AnswerMoreBody" {...aiMarks(props.lang)}>
@@ -374,14 +447,13 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
-            {/* What would change the answer: "now" only when the read says what would change it now (its open_now); else the first
-                answer's own line (the story's, else the answer's turning point), said without "now". */}
-            {(props.openNow ?? []).length > 0 ? (
+            {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
+                nothing open is left); else the first answer's own line (the story's, else the answer's turning point), said without "now". */}
+            {props.openNow !== undefined && props.openNow !== null ? (
               <div className="sm m4AnswerWouldChange" data-answer-would-change="now">
                 <p className="mut">{t(catalog, "v4.answerCard.wouldChange")}</p>
-                <ul className="stack g4">
-                  {props.openNow!.map((text, at) => <li key={at} {...aiMarks(props.lang)}>{text}</li>)}
-                </ul>
+                <OpenNowList items={props.openNow} catalog={catalog} lang={props.lang} onOpenMap={props.onOpenMap}
+                  placeOf={props.openNowPlace ?? ((item) => ({ open: null, pathName: item.kind === "STILL_OPEN" ? pathName(item.under) : null }))} />
               </div>
             ) : (map.wouldChange?.trim() ?? "").length > 0 ? (
               <p className="sm m4AnswerWouldChange" data-answer-would-change="first">

@@ -48,8 +48,7 @@ import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
 import { resetDigUndo, DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
-import { openNowTexts } from "../../apps/ui/lib/v4/openNow.js";
-import { PUBLIC_ADDED_PATH_UPDATE_REF, PUBLIC_REF_HOMEWORK, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_ADDED_PATH_UPDATE_REF, PUBLIC_REF_FOUR_DAY, PUBLIC_REF_HOMEWORK, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -164,6 +163,32 @@ describe("a path a dig added, signed in", () => {
   });
 });
 
+describe("the narrower point a dig left open", () => {
+  it("is dug through its path: its box asks the path's brief and digs the path by its place, its words above the box", async () => {
+    vi.useFakeTimers();
+    const fourDay = PublicDebateSchema.parse(seedPublicDebates().find((page) => page.public_ref === PUBLIC_REF_FOUR_DAY));
+    await mount(fourDay);
+    await click(mapCard("open:s:b1"));
+    expect(panel().querySelector("h2")!.textContent).toBe("Whether the shared fifth day still works in teams of fewer than five people.");
+    expect(panel().querySelector("[data-still-open-digs-path]")).not.toBeNull();
+    await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    expect(briefPlaces()).toEqual(["path:b1"]);
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await undoRunsOut();
+    expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, places: ["path:b1"], mode: "quick" });
+  });
+
+  it("each item of what would change it now opens its place on the map", async () => {
+    const fourDay = PublicDebateSchema.parse(seedPublicDebates().find((page) => page.public_ref === PUBLIC_REF_FOUR_DAY));
+    await mount(fourDay);
+    await click(host!.querySelector<HTMLButtonElement>("[data-public-answer] [data-open-now='STILL_OPEN'] button")!);
+    expect(new URLSearchParams(window.location.search).get("at")).toBe("open:s:b1");
+    await click(host!.querySelector<HTMLButtonElement>("[data-public-answer] [data-open-now='CARD'] button")!);
+    expect(new URLSearchParams(window.location.search).get("at")).toBe("open:w");
+    expect(panel().getAttribute("data-public-panel")).toBe("open");
+  });
+});
+
 describe("a visitor, signed out", () => {
   it("every place on the map says \"To dig into this\" where its dig button would be, with the way back to that place", async () => {
     lane.session = false;
@@ -214,17 +239,27 @@ describe("the answer block, shared by both pages", () => {
     const now = document.createElement("div");
     now.innerHTML = renderToStaticMarkup(
       <V4AnswerCard map={map} mainAnswer={null} answeredAt={null} folded={false} onUnfold={() => undefined} catalog={V4} locale="en"
-        openNow={openNowTexts({ open_now: [{ kind: "STILL_OPEN", text: "Whether very young pupils differ.", would_settle: "A study of them.", under: "added:w" },
-          { kind: "CARD", place: "o:0", text: "Small towns were barely studied." }] })} />
+        openNow={[{ kind: "STILL_OPEN", text: "Whether very young pupils differ.", would_settle: "A study of them.", under: "added:w" },
+          { kind: "CARD", place: "o:0", text: "Small towns were barely studied." }]} />
     );
     const current = now.querySelector("[data-answer-would-change]")!;
     expect(current.getAttribute("data-answer-would-change")).toBe("now");
     expect(current.querySelector("p")!.textContent).toBe(V4["v4.answerCard.wouldChange"]);
-    expect([...current.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Whether very young pupils differ.", "Small towns were barely studied."]);
-    expect(openNowTexts({})).toBeNull();
-    expect(openNowTexts({ open_now: "not a list" })).toBeNull();
-    // The public page's card says it in the debate's language.
+    // A narrower point names the path it hangs under.
+    expect([...current.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
+      "Whether very young pupils differ. under “Careful studies of young children found no clear gain from…”", "Small towns were barely studied."]);
+    // The homework page's read says what is open now, and nothing is left (its one card was dug): the card says so, and never shows the
+    // dug card as the first answer's "What would change it".
     await mount(homework());
+    const none = host!.querySelector("[data-public-answer] [data-answer-would-change]")!;
+    expect(none.getAttribute("data-answer-would-change")).toBe("now");
+    expect(none.querySelector("[data-open-now-none]")!.textContent).toBe(V4["v4.answerCard.openNowNone"]);
+    expect(none.textContent).not.toContain("Careful studies that find young children learn clearly more with homework.");
+    // Read without open_now, the first answer's line is said in the debate's language.
+    await act(async () => root?.unmount());
+    host?.remove();
+    const { open_now: _now, ...withoutNow } = homework();
+    await mount(withoutNow as PublicDebate);
     const shown = host!.querySelector("[data-public-answer] [data-answer-would-change] [data-ai-generated]")!;
     expect(shown.getAttribute("lang")).toBe("en");
   });
@@ -350,7 +385,8 @@ describe("the address", () => {
   it("a press that leads to a path the page read again does not have gives up after that read", async () => {
     vi.useFakeTimers();
     const page = homework();
-    const { contributions: _gone, ...without } = page;
+    // What the server works out from the contributions goes with them (the dug card and what is open now).
+    const { contributions: _gone, dug_cards: _dug, open_now: _now, ...without } = page;
     await mount(without);
     await click(mapCard("open:w"));
     await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
@@ -388,7 +424,7 @@ describe("the debate's own texts carry its language", () => {
   it("on the map's cards, the panel's heading, the answer's update, what would change it and the whole answer", async () => {
     const page = homework();
     await mount({ ...page, answer: { ...page.answer, summary_segments: [{ text: "The whole answer, first part." }, { text: "Second part." }] },
-      main_answer_update: undefined, language: "en" } as PublicDebate);
+      main_answer_update: undefined, open_now: undefined, language: "en" } as PublicDebate);
     const marks = (element: Element | null, what: string): void => {
       expect(element, what).not.toBeNull();
       expect(element!.getAttribute("lang"), what).toBe("en");

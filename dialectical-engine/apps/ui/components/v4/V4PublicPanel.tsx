@@ -14,12 +14,14 @@ import { storyFateWords } from "@/lib/v3/storyWords";
 import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
 import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion,
   type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
-import { rootPanelOpen, shortText, viaKeyboard } from "./V4MapTree";
+import { openKindWords, rootPanelOpen, shortText, viaKeyboard } from "./V4MapTree";
 import { digFromWords, useDigMakers, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold, V4PublicDigCalls } from "./V4Calls";
+import { V4DigGaveBack } from "./V4DigGaveBack";
+import { resultWordKey } from "@/lib/v4/digResult";
 
 /*
  * The side panel of a public debate's map: what the page holds about the question, one path, one open point or one path a dig found, for
@@ -157,6 +159,14 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
   const sure = pathSureOf(path, view);
   if (sure === null) return null;
   if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} />;
+  if (sure.kind === "result") {
+    // What the newest dig that rewrote or added it gave back, in place of the story's fate word ("Set aside" never shows beside it).
+    return (
+      <div className="howSure" data-public-path-result={sure.result.result}>
+        <p className="sm"><span className="mut">{t(catalog, "v4.digResult.label")}</span> <span className="b">{t(catalog, resultWordKey(sure.result))}</span></p>
+      </div>
+    );
+  }
   const said = sure.kind === "word" ? t(catalog, answerSureKey(sure.word)) : storyFateWords(sure.fate, publicCatalog);
   return (
     <div className="howSure" {...(sure.kind === "word" ? { "data-public-how-sure": sure.word } : { "data-public-path-fate": sure.fate })}>
@@ -264,7 +274,7 @@ function OpenRow({ question, onSelect, catalog, storyLocale, pointer = false }: 
       <button type="button" className="rowLink mp-pRow m4PanelRowBtn" onClick={(event) => onSelect(`open:${question.id}`, viaKeyboard(event))}
         data-public-open={question.id}>
         <span className="mp-pRowB stack g4">
-          <span className="sm mut">{t(catalog, `v4.map.openKind.${question.kind}`)}</span>
+          <span className="sm mut">{openKindWords(question, catalog)}</span>
           {question.star ? <span className="sm b" data-public-star><span className="pd-star" aria-hidden="true">★</span> {t(catalog, "v4.map.starHint")}</span> : null}
           <span {...aiText(storyLocale)} {...(pointer ? { "data-public-open-pointer": "" } : {})}>{pointer ? pointPointer(question.text) : shortText(question.text, 140)}</span>
         </span>
@@ -317,6 +327,8 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
         {pathSureOf(path, view) === null ? null : (
           <PathHowSure path={path} view={view} words={props.words} catalog={catalog} publicCatalog={props.publicCatalog} />
         )}
+        {/* What the dig gave back: the word is on the line above; its note, what it settled and what is still open here. */}
+        {path.result === undefined ? null : <V4DigGaveBack view={path.result} catalog={catalog} word={pathSureOf(path, view)?.kind !== "result"} lang={storyLocale} />}
         {view === undefined ? null : <V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={props.actions} onOpenSub={onOpenSub} />}
       </section>
       {found}
@@ -342,9 +354,60 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
   );
 }
 
+/** Stands in for the path's name while the sentence around it is read from the catalogue (the name is AI text). */
+const NAME_MARK = "\u0000name\u0000";
+
+/**
+ * The narrower point a dig left open under a path: why it is open and what would settle it, then the path's dig (the only place the server
+ * admits for it; a brief takes a place, never free words), this point's words above it. On a path a dig added, which is dug through what
+ * that dig found, the ways to those paths, each with its own dig, as the added path's own panel offers them.
+ */
+function StillOpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion; path: V4Path | null }>) {
+  const { question, path, catalog, locale, debate } = props;
+  const view = path === null ? undefined : props.views.get(path.id);
+  const subs = path === null ? [] : props.subs.get(path.id) ?? [];
+  const label = path === null ? null : shortText(publicPathLabel(path, view, debate), 60);
+  const [before = "", after = ""] = t(catalog, "v4.digResult.digsThePath", { path: NAME_MARK }).split(NAME_MARK);
+  return (
+    <>
+      <Section title={t(catalog, "v4.panel.answerHere")}>
+        <p className="m4PanelText">{t(catalog, "v4.digResult.whyOpen")}</p>
+        {question.stillOpen === undefined ? null : (
+          <p className="sm t2 m4PanelText" data-still-open-settle="">
+            <span className="b">{t(catalog, "v4.digResult.wouldSettle")}</span>{" "}
+            <span {...aiText(props.storyLocale)}>{question.stillOpen.wouldSettle}</span>
+          </p>
+        )}
+      </Section>
+      {!props.actions || path === null || view === undefined ? null : path.added !== undefined ? (
+        subs.length === 0 ? null : (
+          <Section title={t(catalog, "v4.digResult.digThroughFound")} className="m4PanelDig">
+            <ul className="stack g8" data-still-open-subs="">
+              {subs.map((sub) => (
+                <li key={sub.id}>
+                  <button type="button" className="pd-plain link" onClick={(event) => props.onSelect(`sub:${sub.id}`, viaKeyboard(event))} data-still-open-sub={sub.id}>
+                    <span {...aiText(props.storyLocale)}>{cardLabel(sub.view.line)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )
+      ) : view.canDig ? (
+        <section className="mp-sec m4PanelSection m4PanelDig" data-public-still-open-dig>
+          <p className="sm t2 m4PanelText" data-still-open-digs-path="">{before}<span {...aiText(props.storyLocale)}>{label}</span>{after}</p>
+          <V4PublicDigBox path={view} catalog={catalog} locale={locale} />
+        </section>
+      ) : null}
+      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(question.text, 120)} placement="foot" /> : null}
+    </>
+  );
+}
+
 /** An open point's panel: why it is open, the point itself when it is a checked one, and its dig (a card that was dug leads to its path). */
 function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion; path: V4Path | null }>) {
   const { question, path, catalog, locale, debate } = props;
+  if (question.stillOpen !== undefined) return <StillOpenBody {...props} />;
   const point = question.kind === "STILL_ARGUED" ? props.map.points.find((candidate) => `p:${candidate.id}` === question.id) ?? null : null;
   const card = publicCardView(question);
   const dug = card === null ? null : publicCardPathOf(debate, card.ref);
@@ -386,6 +449,7 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
     <>
       <section className="mp-sec m4PanelSection" data-public-sub={sub.id}>
         <p className="sm mut" data-public-dig-from>{digFromWords(makers, sub.digRef, catalog)}</p>
+        {sub.view.result === undefined ? null : <V4DigGaveBack view={sub.view.result} catalog={catalog} lang={props.storyLocale} />}
         <V4PublicPathNote path={sub.view} catalog={catalog} locale={locale} actions={props.actions} depth={1} />
       </section>
       {dig === undefined ? null : <V4PublicDigCalls calls={dig.calls} catalog={catalog} />}
@@ -412,7 +476,7 @@ export function V4PublicPanel(props: PublicPanelProps) {
     body = <PathBody {...props} path={resolved.path} label={label} />;
     parts = [root, ...pathPart(resolved.path)];
   } else if (resolved.kind === "open") {
-    kind = t(catalog, `v4.map.openKind.${resolved.question.kind}`);
+    kind = openKindWords(resolved.question, catalog);
     heading = { text: resolved.question.text, ai: true };
     body = <OpenBody {...props} question={resolved.question} path={resolved.path} />;
     parts = [root, ...pathPart(resolved.path), { id: `open:${resolved.question.id}`, text: shortText(resolved.question.text, 40), ai: true }];

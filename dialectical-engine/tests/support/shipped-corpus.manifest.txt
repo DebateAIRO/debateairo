@@ -800,6 +800,7 @@ apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigFailed.tsx
+apps/ui/components/v4/V4DigGaveBack.tsx
 apps/ui/components/v4/V4DigPaths.tsx
 apps/ui/components/v4/V4DigRunning.tsx
 apps/ui/components/v4/V4DigSeed.tsx
@@ -1121,6 +1122,7 @@ apps/ui/lib/v4/digIndex.ts
 apps/ui/lib/v4/digPathPlan.ts
 apps/ui/lib/v4/digProgress.ts
 apps/ui/lib/v4/digQuota.ts
+apps/ui/lib/v4/digResult.ts
 apps/ui/lib/v4/digRetry.ts
 apps/ui/lib/v4/digUndo.ts
 apps/ui/lib/v4/digsBelow.ts

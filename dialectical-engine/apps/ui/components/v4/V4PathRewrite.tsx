@@ -13,6 +13,8 @@ import { levelHref } from "@/lib/v4/storage";
 import type { DigView, ReadingLevel, RewriteState, TrustWord, V4Map, V4Path, V4Point } from "@/lib/v4/types";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { CitedText } from "./V4CitedText";
+import { V4DigGaveBack } from "./V4DigGaveBack";
+import { earlierRewriteResults, rewriteResultOf } from "@/lib/v4/digResult";
 import { V4SourcesFold } from "./V4Sources";
 
 /*
@@ -89,6 +91,8 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
     case "REWRITING":
       return t(catalog, "v4.rewrite.state.WRITING");
     case "NO_CHANGE": {
+      // A dig that gave back its result word says it on the card already (Settled, Nothing moved…).
+      if (path.result !== undefined) return null;
       const outcome = pathOutcome(path, digs)?.outcome ?? null;
       if (outcome === "CONFIRMED") return t(catalog, "v4.result.card.CONFIRMED");
       if (outcome === "NOTHING_NEW") return t(catalog, "v4.result.card.NOTHING_NEW");
@@ -256,6 +260,8 @@ export function V4DigResult(props: Readonly<{ dig: DigView; path: V4Path | null;
 export function digResultOf(dig: DigView, path: V4Path | null): DigOutcome | null {
   const rewrite = dig.rewrite ?? null;
   if (dig.state !== "DONE" || path === null || rewrite === null || !isFinishedRewrite(rewrite)) return null;
+  // A dig that kept its result word says that instead (V4DigGaveBack).
+  if (rewriteResultOf(rewrite) !== null) return null;
   return digOutcome(dig);
 }
 
@@ -287,6 +293,8 @@ export function V4PathRewrite(props: Readonly<{
   const newest = newestOf(path);
   const latest = finishedOf(path).at(-1) ?? null;
   const earlier = earlierTexts(path);
+  // What earlier digs of this path gave back: each under its own dig's entry in the path's history, never as the path's word now.
+  const earlierResults = earlierRewriteResults(path.rewrites?.history);
   const [showEarlier, setShowEarlier] = useState(false);
   const [pointsOpen, setPointsOpen] = useState<boolean | null>(null);
   const below = path.rewrites?.changedBelow === true;
@@ -295,16 +303,19 @@ export function V4PathRewrite(props: Readonly<{
   const digPoints = dig?.points ?? null;
   // Draft 5.5: a failed rewrite says the dig's points and sources "are below", so they start open there.
   const showPoints = pointsOpen ?? state === "FAILED";
+  // What the newest dig gave back, when it kept it: its word, what it settled and what is still open, in place of the older result box.
+  const gave = path.result ?? null;
   // dig-d4 A: a finished dig's result is said first; "The dig didn't change this path." only when the page cannot tell it.
-  const result = pathOutcome(path, props.digs);
+  const result = gave === null ? pathOutcome(path, props.digs) : null;
   const stateKey = rewriteDelayed(newest) ? "v4.contribution.DELAYED"
-    : state === null || (state === "NO_CHANGE" && result !== null) ? undefined : STATE_KEYS[state];
+    : state === null || (state === "NO_CHANGE" && (result !== null || gave !== null)) ? undefined : STATE_KEYS[state];
   const rewritten = rewrittenLine(path, catalog, locale);
   const summary = state === "REWRITTEN" && latest !== null ? latest.text.summary.trim() : "";
   const asked = around(catalog, "v4.rewrite.youAsked", "question");
   return (
     <section className={`mp-sec mp-pRewrite m4Rewrite${state === null ? "" : ` m4Rewrite${state}`}`} aria-label={t(catalog, "v4.rewrite.whatChanged")}>
       {result === null ? null : <V4RewriteResult path={path} digs={props.digs} catalog={catalog} />}
+      {gave === null ? null : <V4DigGaveBack view={gave} catalog={catalog} />}
       {props.asked === undefined || props.asked === null || latest === null ? null : (
         <p className="sm t2 m4RewriteAsked">{asked.before}{props.asked}{asked.after}</p>
       )}
@@ -313,17 +324,27 @@ export function V4PathRewrite(props: Readonly<{
       {summary.length > 0 ? <p className="m4PanelText" data-ai-generated="true">{summary}</p> : null}
       {latest !== null ? <V4WhatChanged sentences={latest.what_changed} catalog={catalog} below={latest.cause === "CHILD_PATH"} /> : null}
       {latest !== null && latest.view !== null ? <V4PointOfView view={latest.view} catalog={catalog} /> : null}
-      {earlier.length > 0 ? (
+      {earlier.length > 0 || earlierResults.length > 0 ? (
         <div className="stack g8 m4RewriteEarlier">
           <button type="button" className={`mp-pToggle sm m4Link m4RewriteToggle${showEarlier ? " open" : ""}`} aria-expanded={showEarlier} onClick={() => setShowEarlier((open) => !open)}>
             <span>{t(catalog, showEarlier ? "v4.rewrite.hideEarlier" : "v4.rewrite.showEarlier")}</span><I.chev />
           </button>
-          {showEarlier ? (
+          {showEarlier && earlier.length > 0 ? (
             <ol className="mp-pList m4RewriteEarlierList">
               {earlier.map((text) => (
                 <li key={text.key}>
                   <span className="sm b m4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date) })}</span>{" "}
                   <span className="t2" data-ai-generated="true">{text.line}</span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {showEarlier && earlierResults.length > 0 ? (
+            <ol className="mp-pList" data-earlier-dig-results="">
+              {earlierResults.map((entry) => (
+                <li key={entry.rewrite.rewrite_id} className="stack g4">
+                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.digResult.earlierDig", { date: day(locale, entry.rewrite.dig_finished_at) })}</span>
+                  <V4DigGaveBack view={entry.view} catalog={catalog} />
                 </li>
               ))}
             </ol>

@@ -46,8 +46,8 @@ import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
-import { openNowTexts } from "@/lib/v4/openNow";
-import { V4AnswerCard } from "@/components/v4/V4AnswerCard";
+import { openNowSelection } from "@/lib/v4/openNow";
+import { answerPathName, V4AnswerCard } from "@/components/v4/V4AnswerCard";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
@@ -347,6 +347,11 @@ function targetOf(map: V4Map, digs: readonly DigView[], selection: V4Selection, 
   }
   if (selection.startsWith("open:")) {
     const question = uniqueOpenQuestions(map).find((candidate) => `open:${candidate.id}` === selection);
+    // A point a dig left open is dug through its path, the only place the server admits for it.
+    if (question?.stillOpen !== undefined) {
+      const path = map.paths.find((candidate) => candidate.id === question.pathId);
+      return path === undefined ? null : { target: { kind: "path", path }, again: choice.digHereToo(path.id) };
+    }
     // A point digs with the angles ticked in its panel (none: the point alone).
     return question === undefined ? null : { target: pointAngles.of(question).target, again: digFor(question, digs) !== null };
   }
@@ -1310,7 +1315,8 @@ function V4Debate({
   const togglePick = useCallback((openQuestionId: string): void => {
     if (map === null || !canDig) return;
     const question = uniqueOpenQuestions(map).find((candidate) => candidate.id === openQuestionId);
-    if (question === undefined) return;
+    // A point a dig left open is never a pick: it is dug through its path.
+    if (question === undefined || question.stillOpen !== undefined) return;
     commitDraft(toggleDraftPick(draftRef.current, openPick(question), planTier).draft);
   }, [map, canDig, planTier, commitDraft]);
   // Task 62 (spec §2.5): what the main question offers first when you dig (on a path debate, the menu paths left out).
@@ -2023,8 +2029,23 @@ function V4Debate({
       map={view}
       mainAnswer={served?.answer.main_answer}
       answeredAt={served?.answer.as_of ?? null}
-      // What would change the answer now, when the debate's read says it (its open_now); else the first answer's own line.
-      openNow={openNowTexts(served?.answer)}
+      // What would change the answer now, when the debate's read says it (its open_now); else the first answer's own line. Each item opens
+      // its place on the map; "and N more" opens the map itself (the phone's sheet).
+      openNow={served?.answer.open_now ?? null}
+      openNowPlace={(item) => {
+        const selection = openNowSelection(view, digs, item);
+        return {
+          open: selection === null ? null : () => {
+            select(selection, true);
+            if (layout !== "phone") document.querySelector<HTMLElement>(".m4DebMapCol")?.scrollIntoView?.({ block: "start" });
+          },
+          pathName: item.kind === "STILL_OPEN" ? answerPathName(view, item.under) : null
+        };
+      }}
+      onOpenMap={() => {
+        if (layout === "phone") openSheet();
+        else document.querySelector<HTMLElement>(".m4DebMapCol")?.scrollIntoView?.({ block: "start" });
+      }}
       // Phase A review F10 / WHOLE-5: "You can dig or write your report now." only where a dig can start now (not while the
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}

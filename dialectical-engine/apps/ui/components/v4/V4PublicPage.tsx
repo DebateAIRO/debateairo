@@ -1,21 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { PublicDebate } from "@debateai/contract";
+import type { OpenNowItem, PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
-import { answerSureKey } from "@/lib/v4/mapLooks";
-import { publicHasWords, publicMapOf, publicSidesOf, publicSubId, type PublicSide } from "@/lib/v4/publicMap";
+import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import type { V4Map, V4Selection } from "@/lib/v4/types";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
-import { V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
+import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
-import { V4AnswerCard } from "./V4AnswerCard";
-import { openNowTexts } from "@/lib/v4/openNow";
+import { answerPathName, V4AnswerCard, type OpenNowPlace } from "./V4AnswerCard";
+import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
@@ -223,6 +223,21 @@ function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: Pu
   );
 }
 
+/**
+ * Where one item of "What would change it now" is on the public map: a card opens itself; a narrower point opens its card under one of the
+ * page's own paths, or the panel of the dig's own path it was left under (the read names only a reference, which a dig's own paths can
+ * share with the debate's, so the contribution that left it says which); a point the read does not place has no link and no path name.
+ */
+function publicOpenNowPlace(map: V4Map, subById: ReadonlyMap<string, PublicSub>, debate: PublicDebate, item: OpenNowItem):
+  Readonly<{ selection: V4Selection | null; pathName: string | null }> {
+  if (item.kind === "CARD") return { selection: openNowSelection(map, [], item), pathName: null };
+  const place = publicStillOpenPlace(debate, item);
+  if (place === null) return { selection: null, pathName: null };
+  if (place.kind === "path") return { selection: stillOpenSelection(map, place.ref, item.text), pathName: answerPathName(map, place.ref) };
+  const sub = subById.get(place.id);
+  return sub === undefined ? { selection: null, pathName: null } : { selection: `sub:${sub.id}`, pathName: shortText(cardLabel(sub.view.line), 60) };
+}
+
 /** The selection an address names, if it names one this map has; null otherwise. */
 function selectionByAddress(map: V4Map, subIds: ReadonlySet<string>): V4Selection | null {
   const query = new URLSearchParams(window.location.search);
@@ -387,7 +402,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         onUnfold={() => undefined}
         catalog={catalog}
         locale={locale}
-        update={update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text) }}
+        update={update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved }}
         firstWords={(lead) => (
           <>
             <AnswerWords debate={debate} map={map} catalog={catalog} storyCatalog={storyCatalog} storyLocale={storyLocale} place={lead ? "slab" : "first"} />
@@ -401,7 +416,21 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         )}
         sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
         lang={storyLocale}
-        openNow={openNowTexts(debate)}
+        openNow={debate.open_now ?? null}
+        // Each item opens its place on the map, which comes into view; "and N more" brings the map into view.
+        {...(props.reviewDoors === undefined ? {
+          openNowPlace: (item: OpenNowItem): OpenNowPlace => {
+            const place = publicOpenNowPlace(map, subById, debate, item);
+            return {
+              open: place.selection === null ? null : () => {
+                select(place.selection!, true);
+                mapRef.current?.scrollIntoView?.({ block: "start" });
+              },
+              pathName: place.pathName
+            };
+          },
+          onOpenMap: () => mapRef.current?.scrollIntoView?.({ block: "start" })
+        } : {})}
       >
         {props.reviewDoors === undefined ? null : (
           <p className="sm"><button type="button" className="pd-plain link publicDetailsAction" onClick={props.reviewDoors.onDetails}>{t(publicCatalog, "public.overview.details")}</button></p>
