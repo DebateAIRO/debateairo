@@ -73,7 +73,7 @@ function DigLine({ dig, questionRunId, questionId, catalog, locale }: Readonly<{
 }>) {
   return (
     <li>
-      <Link className="mq-dig" href={shelfDigHref(questionRunId, dig.runId)} aria-describedby={questionId}>
+      <Link className="mq-dig" href={shelfDigHref(questionRunId, dig.openAt)} aria-describedby={questionId}>
         <span className="mq-digT" dir="auto" data-ai-generated="true">
           {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
         </span>

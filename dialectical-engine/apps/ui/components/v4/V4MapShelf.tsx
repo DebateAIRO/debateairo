@@ -136,7 +136,7 @@ function DigLine({ dig, questionRunId, questionId, catalog, locale }: Readonly<{
 }>) {
   return (
     <li>
-      <Link className="fact ak-dig a4ShelfDig" href={shelfDigHref(questionRunId, dig.runId)} aria-describedby={questionId}>
+      <Link className="fact ak-dig a4ShelfDig" href={shelfDigHref(questionRunId, dig.openAt)} aria-describedby={questionId}>
         <Tile icon="search" kind="tell" size="sm" />
         <span className="stack g4">
           <span className="sm t2 a4ShelfDigText" dir="auto" data-ai-generated="true">

@@ -104,7 +104,7 @@ describe("readMapShelf", () => {
     expect(shelf.maps.every((map) => map.state === "READY")).toBe(true);
     // Every dig hangs under the question it came from, newest first, in the person's words, and opens that question's map at the dig.
     expect(shelf.maps[0]!.digs).toHaveLength(30);
-    expect(shelf.maps[0]!.digs[0]).toEqual({ runId: id(100), pick: "Could storage cover week 0?", more: false, state: "READY", pause: null });
+    expect(shelf.maps[0]!.digs[0]).toEqual({ runId: id(100), pick: "Could storage cover week 0?", more: false, state: "READY", pause: null, openAt: id(100) });
     expect(shelfDigHref(shelf.maps[0]!.runId, id(100))).toBe(`/v4/debate/${id(1)}?dig=${id(100)}`);
     expect(shelf.maps.slice(1).every((map) => map.digs.length === 0)).toBe(true);
     expect(shelf.more).toBe(true);
@@ -121,9 +121,11 @@ describe("readMapShelf", () => {
     expect(shelf.maps).toHaveLength(1);
     expect(shelf.maps[0]!.question).toBe("Should Romania build new nuclear plants?");
     expect(shelf.maps[0]!.digs).toEqual([
-      { runId: id(3), pick: "Is storage cheap enough for a two-week lull?", more: true, state: "READY", pause: null },
-      { runId: id(2), pick: "Batteries can cover multi-day lulls.", more: false, state: "READY", pause: null }
+      // A dig of a dig opens the question's map at the question's own dig it was made under: the map draws only its own digs.
+      { runId: id(3), pick: "Is storage cheap enough for a two-week lull?", more: true, state: "READY", pause: null, openAt: id(2) },
+      { runId: id(2), pick: "Batteries can cover multi-day lulls.", more: false, state: "READY", pause: null, openAt: id(2) }
     ]);
+    expect(shelfDigHref(shelf.maps[0]!.runId, shelf.maps[0]!.digs[0]!.openAt)).toBe(`/v4/debate/${id(1)}?dig=${id(2)}`);
     expect(shelf.more).toBe(false);
   });
 
@@ -138,7 +140,7 @@ describe("readMapShelf", () => {
     ]);
     const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, digLinks({}, [id(3)])) });
     expect(shelf.maps.map((map) => map.runId)).toEqual([id(2), id(1)]);
-    expect(shelf.maps[1]!.digs).toEqual([{ runId: id(3), pick: "Shops lose trade.", more: false, state: "READY", pause: null }]);
+    expect(shelf.maps[1]!.digs).toEqual([{ runId: id(3), pick: "Shops lose trade.", more: false, state: "READY", pause: null, openAt: id(3) }]);
   });
 
   it("the open runs say their state; a failed dig-link read leaves the row a question", async () => {

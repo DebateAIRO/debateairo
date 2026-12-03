@@ -31,7 +31,8 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
  * The contract's answer-list rows are strict today, so these arrive only once the contract names them.
  *
  * Every dig opens where it belongs, never a page of the dig alone: a dig of the person's own debate opens that debate's map
- * with the dig open (`?dig=<the dig's run>`, under the card of the question it belongs to); a dig on someone else's public
+ * with the dig open (`?dig=<the dig's run>`, under the card of the question it belongs to; a dig of a dig opens the question's
+ * own dig it was made under, the map drawing only those); a dig on someone else's public
  * page opens that public page at the path it was dug on (`?at=path:<place>`), its card marked with that page's question.
  *
  * journey-f22 / public-f17: the answer list says "running" for a question paused at the month wall too, so each map or dig
@@ -68,8 +69,11 @@ export type ShelfRow = Readonly<{
   publicPlace: string | null;
 }>;
 
-/** A dig under a card: what it looked into and its state. It opens its card's map with the dig open (shelfDigHref). */
-export type ShelfDig = Readonly<{ runId: string; pick: string; more: boolean; state: ShelfState; pause: ShelfPause | null }>;
+/**
+ * A dig under a card: what it looked into and its state. It opens its card's map with a dig open (shelfDigHref): `openAt`, the dig
+ * itself, or for a dig of a dig the question's own dig it was made under, since a question's map draws only its own digs.
+ */
+export type ShelfDig = Readonly<{ runId: string; pick: string; more: boolean; state: ShelfState; pause: ShelfPause | null; openAt: string }>;
 
 /** A card of the list: one of the person's questions, or a dig they made on someone else's public page (question 33 A). */
 export type ShelfCardKind = "QUESTION" | "PUBLIC_DIG";
@@ -332,8 +336,10 @@ export function buildShelf(
     const pause = row.state === "WORKING" ? pauses.get(row.runId) ?? null : null;
     return pause === null ? { state: row.state, pause: null } : { state: "PAUSED", pause };
   };
-  const rootOf = (runId: string): string | null => {
+  /** The card a dig hangs under, and the card's own dig on the way to it (the dig itself for a dig of the card's question). */
+  const rootOf = (runId: string): Readonly<{ root: string; top: string }> | null => {
     let at = runId;
+    let top = runId;
     const seen = new Set<string>();
     // A chain is at most DIG_LEVEL_MAX digs long; anything longer (or a loop) hangs nowhere.
     for (let step = 0; step <= DIG_LEVEL_MAX + 1; step += 1) {
@@ -341,8 +347,9 @@ export function buildShelf(
       seen.add(at);
       const place = places.get(at);
       if (place === undefined) return null;
-      if (place.kind !== "DIG") return at;
+      if (place.kind !== "DIG") return { root: at, top };
       if (place.parent === null) return null;
+      top = at;
       at = place.parent;
     }
     return null;
@@ -351,12 +358,12 @@ export function buildShelf(
   for (const row of rows) {
     const place = places.get(row.runId);
     if (place?.kind !== "DIG") continue;
-    const root = rootOf(row.runId);
-    if (root === null) continue;
+    const hung = rootOf(row.runId);
+    if (hung === null) continue;
     const picks = shelfPicksOf(row.questionLine, catalog, place.pathFirst);
-    const list = digsOf.get(root) ?? [];
-    list.push(Object.freeze({ runId: row.runId, pick: picks[0]!, more: picks.length > 1, ...stateOf(row) }));
-    digsOf.set(root, list);
+    const list = digsOf.get(hung.root) ?? [];
+    list.push(Object.freeze({ runId: row.runId, pick: picks[0]!, more: picks.length > 1, ...stateOf(row), openAt: hung.top }));
+    digsOf.set(hung.root, list);
   }
   const maps: ShelfMap[] = [];
   for (const row of rows) {

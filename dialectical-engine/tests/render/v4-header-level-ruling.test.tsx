@@ -48,7 +48,7 @@ vi.mock("@/lib/v4/mapShelf", async (original) => ({
   readMapShelf: async () => ({
     maps: [{
       runId: MAP, question: "Should the city fund the tram line?", state: "READY", pause: null, startedAt: null, bar: null, changed: false,
-      digs: [{ runId: DIG, pick: "Fares cover running costs.", more: false, state: "READY", pause: null }]
+      digs: [{ runId: DIG, pick: "Fares cover running costs.", more: false, state: "READY", pause: null, openAt: DIG }]
     }],
     more: false,
     anyRows: true
