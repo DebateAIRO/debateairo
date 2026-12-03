@@ -75,7 +75,7 @@ async function fixtureSession(userId: string, tokenHash: string): Promise<string
 }
 
 const authenticates = async (tokenHash: string): Promise<boolean> => (await sessions.authenticateSession({
-  tokenHash, bindingHash: hash("b"), occurredAt: new Date(), idleExpiresAt: new Date(Date.now() + 1_209_600_000)
+  tokenHash, occurredAt: new Date(), idleExpiresAt: new Date(Date.now() + 1_209_600_000)
 })) !== null;
 
 const row = async () => (await database.pool.query<{ fence_token: string | null; public_hold_since: Date | null }>(
