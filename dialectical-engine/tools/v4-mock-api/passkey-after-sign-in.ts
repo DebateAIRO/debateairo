@@ -9,6 +9,9 @@
  * 7 days ahead, and every other session is told of it (GET /v1/account/new-passkeys), the one that added it is not.
  * Sessions are told apart by their session cookie. The switch `newpasskey=` seeds a new passkey "added from another
  * device" for every session, so one browser can see the notice; `emailcodes=` sets the account's emailed codes.
+ * `codes=NONE` leaves the account with no unused recovery code, so the sign-in page reminds after a sign-in that offers
+ * no passkey, and so does Settings → Security; making codes there (POST /v1/account/recovery-codes/regenerate, after
+ * confirming it is you) gives ten again.
  *
  * Confirming it is you: any password and any six digits but 000000 (POST /v1/auth/step-up), a passkey (the browser's
  * prompt, which a real browser on 127.0.0.1 refuses unless a pretend passkey is stood in), or, for the everyday actions
@@ -39,6 +42,8 @@ export const NEW_PASSKEY_SCENES = ["NONE", "NOW", "CONFIRM", "ELSEWHERE"] as con
 export type NewPasskeyScene = (typeof NEW_PASSKEY_SCENES)[number];
 export const EMAIL_CODES_STATES = ["ON", "OFF", "NOT_OFFERED"] as const;
 export type EmailCodesSwitch = (typeof EMAIL_CODES_STATES)[number];
+export const RECOVERY_CODES_STATES = ["SOME", "NONE"] as const;
+export type RecoveryCodesSwitch = (typeof RECOVERY_CODES_STATES)[number];
 
 let signedInAt: number | null = null;
 const added: Passkey[] = [];
@@ -51,6 +56,8 @@ const SEEDED_NEW_ID = "c3c3c3c3-3333-4333-8333-333333333333";
 let newPasskeyScene: NewPasskeyScene = "NONE";
 let seededNew: Passkey | null = null;
 let emailCodes: "on" | "off" | "not_offered" = "on";
+/** How many of the account's recovery codes are unused. */
+let recoveryCodesLeft = 9;
 /** Sessions (by session cookie) whose sign-in was an emailed code. */
 const weakSessions = new Set<string>();
 /** The emailed sign-in code of each sign-in in progress (by its challenge). */
@@ -78,8 +85,12 @@ export function setNewPasskeyScene(scene: NewPasskeyScene, now = Date.now()): vo
 export function setEmailCodes(state: EmailCodesSwitch): void {
   emailCodes = state === "ON" ? "on" : state === "OFF" ? "off" : "not_offered";
 }
+/** `codes=`: SOME (nine unused recovery codes) or NONE. */
+export function setRecoveryCodes(state: RecoveryCodesSwitch): void {
+  recoveryCodesLeft = state === "NONE" ? 0 : 9;
+}
 export function passkeyScenes() {
-  return { newpasskey: newPasskeyScene, emailcodes: emailCodes.toUpperCase() };
+  return { newpasskey: newPasskeyScene, emailcodes: emailCodes.toUpperCase(), codes: recoveryCodesLeft === 0 ? "NONE" : "SOME" };
 }
 
 const isNew = (value: Passkey, now = Date.now()) => value.trusted_from !== null && Date.parse(value.trusted_from) > now;
@@ -107,12 +118,18 @@ export function passkeyAfterSignInSamples(now = Date.now()) {
     authenticationOptions: authenticationOptions(),
     confirmGrant: grantFor({ action: "TRUST_PASSKEY", target_factor_id: SEEDED_NEW_ID }, now),
     notYetTrusted: { error: "PASSKEY_NOT_YET_TRUSTED", message: "PASSKEY_NOT_YET_TRUSTED", trusted_from: new Date(now + WAIT_MS).toISOString() },
-    exportStatus: { status: "PREPARING", requested_at: new Date(now).toISOString() }
+    exportStatus: { status: "PREPARING", requested_at: new Date(now).toISOString() },
+    recoveryCodes: newRecoveryCodes()
   };
 }
 
 function continuation() {
   return { status: "mfa_required", challenge_token: handle(), available_methods: emailCodes === "on" ? ["passkey", "recovery_code", "email_code"] : ["passkey", "recovery_code"] };
+}
+
+/** Ten made-up codes in the shape the real ones have; none of them is checked anywhere. */
+function newRecoveryCodes() {
+  return { codes: Array.from({ length: 10 }, (_, slot) => `${String(slot + 1).padStart(2, "0")}-${randomBytes(6).toString("hex").toUpperCase().replace(/(.{4})(?=.)/gu, "$1-")}`) };
 }
 
 function registrationOptions() {
@@ -161,7 +178,7 @@ function authMethods(session: string | null) {
   const at = (value: Passkey) => ({ factor_id: value.factor_id, type: "passkey", label: value.label, created_at: value.created_at, last_used_at: null, removable: true, synced: value.synced, trusted_from: isNew(value, now) ? value.trusted_from : null });
   // Any password and six digits confirm (the mock has no authenticator app to show), and the emailed code while it is on.
   const ways = ["passkey", "password_totp", ...(emailCodes === "on" ? ["email_code"] : [])];
-  return { methods: everyPasskey().map(at), recovery_codes_remaining: 9, available_step_up_methods: ways, step_up_providers: [], email_codes: emailCodes, new_passkey_actions: actions(session) };
+  return { methods: everyPasskey().map(at), recovery_codes_remaining: recoveryCodesLeft, available_step_up_methods: ways, step_up_providers: [], email_codes: emailCodes, new_passkey_actions: actions(session) };
 }
 
 function newPasskeys(session: string | null) {
@@ -187,7 +204,8 @@ export type PasskeySend = (status: number, body: unknown, schema?: string, heade
 const BODY_ROUTES: ReadonlySet<string> = new Set([
   "POST /v1/auth/login", "POST /v1/auth/login/email-code/send", "POST /v1/auth/login/email-code/complete",
   "POST /v1/account/new-passkeys/trust", "POST /v1/account/new-passkeys/remove", "POST /v1/auth/step-up",
-  "POST /v1/auth/passkeys/step-up/options", "POST /v1/auth/step-up/email-code/send", "POST /v1/auth/step-up/email-code/complete"
+  "POST /v1/auth/passkeys/step-up/options", "POST /v1/auth/step-up/email-code/send", "POST /v1/auth/step-up/email-code/complete",
+  "POST /v1/account/recovery-codes/regenerate"
 ]);
 export function passkeyRouteReadsBody(route: string): boolean {
   return BODY_ROUTES.has(route);
@@ -256,6 +274,13 @@ export function routePasskeyAfterSignIn(route: string, body: unknown, send: Pass
     const weak = session !== null && weakSessions.has(session);
     added.push({ factor_id: randomUUID(), label: null, created_at: new Date(now).toISOString(), synced: false, trusted_from: weak ? new Date(now + WAIT_MS).toISOString() : null, addedBy: session });
     send(200, { status: "enrolled" }, "PasskeyEnrollmentResponseSchema");
+    return true;
+  }
+  // New recovery codes: only with the permission that confirming it is you gives. The old ones stop counting.
+  if (route === "POST /v1/account/recovery-codes/regenerate") {
+    if (typeof field(body, "step_up_grant") !== "string") { send(401, refused()); return true; }
+    recoveryCodesLeft = 10;
+    send(200, newRecoveryCodes(), "RecoveryCodesResponseSchema");
     return true;
   }
   if (route === "GET /v1/account/auth-methods") { send(200, authMethods(session), "AuthMethodsResponseSchema"); return true; }
