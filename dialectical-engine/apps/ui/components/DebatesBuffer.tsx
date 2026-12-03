@@ -16,6 +16,8 @@ import { LibraryVote } from "@/components/LibraryVote";
 import { upvoteMessageCatalog } from "@/lib/upvoteWords";
 import { Beam, CardGo, Mix, Spot, State } from "@/components/ui/kit";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
+import { V4Totals } from "@/components/v4/V4Totals";
+import { totalsParts } from "@/lib/v4/runTotals";
 import { publicCountsOf } from "@/lib/v4/trust";
 import { TRUST_WORDS } from "@/lib/v4/types";
 
@@ -163,6 +165,9 @@ export function DebatesBuffer({
  * box at its start (the approved shape, drawn in ink), the question, the quiet line (by whom, when, how many AI models, how sure), the "how sure"
  * mix with its sentence for a screen reader (owner, 30 Nov 2026), the verdict and "See its page". The list stays in the
  * server's order.
+ * A row that carries its page's totals says the page's own totals line under its question (V4Totals, the one line the debate page says,
+ * its digs counted in); the line names how many AIs took part, so the quiet line then leaves its count of AI models out. A row without
+ * totals shows no line and keeps that count.
  */
 export function PublicDebatesBuffer({
   debates,
@@ -203,6 +208,7 @@ export function PublicDebatesBuffer({
         // when a second AI checked at least one point, as the page draws its bar; said in the page's own words for a screen reader.
         const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
         const drawn = mix !== null && TRUST_WORDS.some((word) => mix.counts[word] > 0) ? mix : null;
+        const totaled = totalsParts(debate.totals, cardWords, locale).length > 0;
         const words = (
           <div className="grow">
             <div className="lb-title">
@@ -212,9 +218,10 @@ export function PublicDebatesBuffer({
               <Meta parts={[
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },
                 { key: "when", text: relativeTime(debate.published_at, timeCatalog, locale) },
-                models.length > 0 ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null,
+                models.length > 0 && !totaled ? { key: "count", text: tPlural(catalog, "home.models", models.length, locale) } : null,
                 debate.confidence_band ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null
               ]} />
+              <V4Totals totals={debate.totals} catalog={cardWords} locale={locale} className="lb-totals" />
             </div>
             {drawn === null ? null : (
               <>

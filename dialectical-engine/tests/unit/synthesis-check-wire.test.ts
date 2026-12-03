@@ -31,11 +31,12 @@ describe("the synthesis check's closed public wire", () => {
   });
 
   // 2026-11-30 (owner: the Library row's "how sure" bar): trust_counts counts the trust words of the debate's already
-  // published points (publicTrustCounts in the contract); it carries nothing of the synthesis check.
-  it("PublicDebateSummarySchema's key set is exactly the 27e21e5e1 set, the upvote count and the trust counts", () => {
+  // published points (publicTrustCounts in the contract); it carries nothing of the synthesis check. Nor do the row's totals:
+  // the counts of its page's totals line (what went into the answer), never a word of the debate.
+  it("PublicDebateSummarySchema's key set is exactly the 27e21e5e1 set, the upvote count, the trust counts and the totals", () => {
     expect(Object.keys(PublicDebateSummarySchema.shape)).toEqual([
       "public_ref", "author_pseudonym", "question", "published_at", "models",
-      "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts"
+      "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals"
     ]);
   });
 

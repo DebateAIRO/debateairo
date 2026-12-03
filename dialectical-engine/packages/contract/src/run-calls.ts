@@ -45,8 +45,13 @@ export const RunTotalsSchema = z.object({
   calls: total,
   searches: total,
   pages: total,
-  digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax)
-}).strict();
+  digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax),
+  // How many of `searches` the first debate itself sent (the run counted first, not its digs), so the line can say that only the
+  // digs looked things up. Last and optional: totals counted before it still parse, and a count that cannot tell leaves it out.
+  first_searches: total.optional()
+}).strict().refine((totals) => totals.first_searches === undefined || totals.first_searches <= totals.searches, {
+  message: "The first debate's searches are part of all the searches", path: ["first_searches"]
+});
 export type RunTotals = z.infer<typeof RunTotalsSchema>;
 
 /**

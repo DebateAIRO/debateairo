@@ -346,7 +346,7 @@ type MockRun = {
   /** dig-f1: its main answer is still being rewritten until this moment, then has its newest version (rewrite-seed.ts mainAnswerAt). */
   mainAnswerReadyAt?: number;
   /** Task 79c (owner answer Q33 A): a dig made on someone else's public page, with its first pick's words (null: it had none). */
-  publicDig?: Readonly<{ pick: string | null }>;
+  publicDig?: Readonly<{ pick: string | null; publicRef?: string; place?: string | null }>;
   /** V4 start step, Task 81 (branches.ts): a new question argued as a path debate (the paths sent at Start, or none: the AIs choose). */
   paths?: MockPathRun;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -590,13 +590,15 @@ const SEEDED_CONTRIBUTION_PICK = "Small towns behave differently.";
 for (const [at, seeded] of SEEDED_CONTRIBUTION_DIGS.entries()) {
   const run = settledRun({
     runRef: seeded.runRef, answerId: seeded.answerId, seq: 30 + at, web: "PAID",
-    question: `Look deeper into this part of the answer: free fares for everyone. (a dig on a public debate, ${seeded.state})`,
+    // The dig's own text names the public debate's question on its context line, as every dig the site sends does.
+    question: `Look deeper into this part of the answer: free fares for everyone. (a dig on a public debate, ${seeded.state})\n\n`
+      + "This follows from an earlier question: “Should cities make public transport free?”",
     askedAt: Date.parse("2026-10-29T08:00:00.000Z"), settleAt: Date.parse("2026-10-29T08:12:00.000Z"), storyReadyAt: 0,
-    dig: { parent_run_id: RUN_SETTLED, position_ref: "n-mix", places: ["path:n-mix"], level: 1,
-      picks: [{ kind: "OWN_VIEW", place: "path:n-mix", text: SEEDED_CONTRIBUTION_PICK, by: "PERSON_OWN_VIEW" }], rewrite: null }
+    dig: { parent_run_id: RUN_SETTLED, position_ref: "p-fares", places: ["path:p-fares"], level: 1,
+      picks: [{ kind: "OWN_VIEW", place: "path:p-fares", text: SEEDED_CONTRIBUTION_PICK, by: "PERSON_OWN_VIEW" }], rewrite: null }
   });
   // Task 79c (owner answer Q33 A): the public debate is someone else's, so each is a dig made on someone else's public page.
-  run.publicDig = Object.freeze({ pick: SEEDED_CONTRIBUTION_PICK });
+  run.publicDig = Object.freeze({ pick: SEEDED_CONTRIBUTION_PICK, publicRef: PUBLIC_REF, place: "p-fares" });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (run.answer as any).contribution = { public_ref: PUBLIC_REF, state: seeded.state, rewrite: seeded.state === "CHECKING" || seeded.state === "REMOVED_AFTER_REVIEW" ? null
     : { line: "Free fares for everyone: partly held, by this dig's own reading.", summary: "The dig looked at small towns, and the picture stayed the same.", fate: "PARTLY_HELD", what_changed: ["Small towns are now covered."] } };
@@ -836,9 +838,12 @@ function storyRead(run: MockRun, now = Date.now()) {
 const SEEDED_MAP_BAR = Object.freeze({ sure: 4, sure_for_case: 5, still_argued: 2, didnt_hold: 1 });
 function shelfPart(run: MockRun, served: boolean, now: number) {
   const dugFrom = digLinks.find((record) => record.child_run_id === run.runRef)?.parent_run_id ?? null;
-  if (served) return { map_bar: { ...SEEDED_MAP_BAR }, changed_since_visit: !lastVisits.has(run.runRef), dug_from: dugFrom, ...publicDigRowPart(run.publicDig) };
+  // A public dig's row names its page only while the dig is on it, as the API's list does.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const onPage = (run.answer as any)?.contribution?.state === "ON_THE_PAGE";
+  if (served) return { map_bar: { ...SEEDED_MAP_BAR }, changed_since_visit: !lastVisits.has(run.runRef), dug_from: dugFrom, ...publicDigRowPart(run.publicDig, onPage) };
   const working = !["WAITING", "FAILED"].includes(stateOf(run, now));
-  return { ...(working && run.startedAt !== undefined ? { started_at: iso(run.startedAt) } : {}), dug_from: dugFrom, ...publicDigRowPart(run.publicDig) };
+  return { ...(working && run.startedAt !== undefined ? { started_at: iso(run.startedAt) } : {}), dug_from: dugFrom, ...publicDigRowPart(run.publicDig, onPage) };
 }
 
 function answerIndex(limit: number, offset: number, now = Date.now()) {
@@ -1654,6 +1659,21 @@ function currentPublicLine(debate: any, place: string, digRef: string | null): s
  * the path's text as it was and nothing changed (the card says "Confirmed: the answer holds.").
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/**
+ * The page's path a public dig lands on, as the API's admission names it (apps/api/src/public-tree.ts admitPublicDig): a path place's path, a
+ * narrower point's path ("open:<path>"), the path of the picks' places, or, for a dig on one card under the main question, the path that card
+ * adds (`publicAddedPathRefOf`). Null when none fits.
+ */
+function publicDigPlaceOf(parent: Readonly<{ places: readonly string[]; picks?: readonly Readonly<{ place: string }>[] }>): string | null {
+  const all = [...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)];
+  const path = all.find((place) => place.startsWith("path:"))?.slice("path:".length);
+  if (path !== undefined) return path;
+  const open = all.map((place) => C.openPointPathOf(place)).find((under) => under !== null);
+  if (open !== undefined && open !== null) return open;
+  const cards = new Set(all);
+  return cards.size === 1 ? C.publicAddedPathRefOf(parent.places[0] ?? "") : null;
+}
+
 function startPublicCheck(run: MockRun, parent: any, question: string, settleAt: number): void {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const answer = run.answer as any;
@@ -1730,7 +1750,9 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // Task 79c (owner answer Q33 A): the mock's public debates are someone else's, so a dig sent with `public_parent` is a dig made on
   // someone else's public page; "Your maps" shows it as its own card with its first pick (none: a dig of the whole path).
-  const publicDig = publicParent === undefined ? undefined : Object.freeze({ pick: publicParent.picks?.[0]?.text ?? null });
+  const publicPlace = publicParent === undefined ? null : publicDigPlaceOf(publicParent);
+  const publicDig = publicParent === undefined ? undefined
+    : Object.freeze({ pick: publicParent.picks?.[0]?.text ?? null, publicRef: publicParent.public_ref, place: publicPlace });
   // V4 start step, Task 80 (ask-f2 and owner answer Q14; choose-d2 and owner answer Q8; start-step.ts): a Free new question without the
   // notice is held for it (403), and the paths chosen before Start are read back (another plan's STALE, more than the room's widest
   // after a site update NARROWED, an edited question line goes on), before anything starts.
@@ -2461,7 +2483,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
       };
       visit(run.runRef, 0);
-      return sendJson(req, res, 200, { ...own, totals: mockRunTotals([own, ...below]) }, C.RunCallsSchema);
+      const isDig = digLinks.some((record) => record.child_run_id === run.runRef);
+      return sendJson(req, res, 200, { ...own, totals: mockRunTotals([own, ...below], isDig) }, C.RunCallsSchema);
     }
     if (sub === "investigation") {
       // Draft route (W1-6 / W3-2): the investigation this run belongs to.

@@ -25,7 +25,7 @@ export * from "./run-paths.js";
 import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
 // How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
 export * from "./run-calls.js";
-import { PublicRunCallsSchema, RunCallsSchema } from "./run-calls.js";
+import { PublicRunCallsSchema, RunCallsSchema, RunTotalsSchema } from "./run-calls.js";
 // V4 start step, Task 39c: a question not started yet, as the account keeps it (saved questions spec 2026-11-04).
 export * from "./saved-questions.js";
 import { SavedQuestionIdSchema } from "./saved-questions.js";
@@ -1643,7 +1643,11 @@ export const PublicDebateSummarySchema = z.object({
   // The row's "how sure" mix (design frame LibraryPublic; owner, 30 Nov 2026): how many published points carry each trust word
   // and how many were not checked, counted by the page's own rule (web.ts publicTrustCounts), so the row and its page agree.
   // Counts only, never a point, a score or a model. Absent for a debate published without its tree, and from an earlier API.
-  trust_counts: PublicTrustCountsSchema.optional()
+  trust_counts: PublicTrustCountsSchema.optional(),
+  // The row's totals line (what went into the answer, the digs the page shows counted in), the very totals the page shows under its
+  // question (`PublicDebate.calls.totals`), so the row and its page say the same line. Absent when the page has none, and from an
+  // earlier API: the row then shows no line.
+  totals: RunTotalsSchema.optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
@@ -1757,22 +1761,37 @@ export const AbstentionSchema = z.object({
   ledger_unknown_ref: z.string().trim().min(1)
 }).strict();
 
+/** The answer list row's limits: the longest public path reference a dig's row names (`dig_public_place`). */
+export const ANSWER_ROW_LIMITS = Object.freeze({ publicPlaceMaxChars: 160 });
+
 /**
  * V4 start step, Task 79c (owner answer Q33 A, 5 Nov 2026): "Your maps" shows a dig made on someone else's public page as a card of
  * its own, "Dig: {its pick}" (dig-f30's words), the one case of a dig card of its own. A row of GET /v1/answers (served or still open)
  * says whether it is one (`dug_on_public`) and, for one, its first pick's words (`dig_pick`, the person's own as they sent it; absent
- * when the dig had no pick or the words cannot be read). Both optional and last: a row without them is today's, and a dig of the
- * person's own debate, public or not, says false (it sits under its own question).
+ * when the dig had no pick or the words cannot be read), and the public page it shows on (`dig_public_ref`) with the path it was made on
+ * (`dig_public_place`) while the dig is on that page, so its card opens that page at the dig. All optional and last: a row without them
+ * is today's, and a dig of the person's own debate, public or not, says false (it sits under its own question).
  */
 function publicDigRowMembers() {
   return {
     dug_on_public: z.boolean().optional(),
-    dig_pick: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.pickTextMaxChars).optional()
+    dig_pick: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.pickTextMaxChars).optional(),
+    // Where such a dig shows: the public page it was made on (its `public_ref`), and the path of that page it was made on (the page's
+    // own position reference, as its address names a path), so the row opens the public page at the dig. Absent while the dig is not on
+    // that page, and when not known.
+    dig_public_ref: z.uuid().optional(),
+    dig_public_place: z.string().trim().min(1).max(ANSWER_ROW_LIMITS.publicPlaceMaxChars).optional()
   };
 }
-function publicDigRowCheck(row: Readonly<{ dug_on_public?: boolean | undefined; dig_pick?: string | undefined }>, context: z.RefinementCtx): void {
-  if (row.dig_pick !== undefined && row.dug_on_public !== true) {
-    context.addIssue({ code: "custom", path: ["dig_pick"], message: "only a dig made on someone else's public page names its pick" });
+function publicDigRowCheck(row: Readonly<{ dug_on_public?: boolean | undefined; dig_pick?: string | undefined; dig_public_ref?: string | undefined;
+  dig_public_place?: string | undefined }>, context: z.RefinementCtx): void {
+  for (const member of ["dig_pick", "dig_public_ref", "dig_public_place"] as const) {
+    if (row[member] !== undefined && row.dug_on_public !== true) {
+      context.addIssue({ code: "custom", path: [member], message: "only a dig made on someone else's public page names its pick and its page" });
+    }
+  }
+  if (row.dig_public_place !== undefined && row.dig_public_ref === undefined) {
+    context.addIssue({ code: "custom", path: ["dig_public_place"], message: "a dig's place is on its page" });
   }
 }
 

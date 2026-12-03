@@ -124,6 +124,8 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 .ak-lines:empty{display:none}
 /* the shelf: a card's dig is a link of its own above the card's stretched one */
 .ak-digs{display:flex;flex-direction:column;gap:8px}
+/* a public dig's mark on the shelf: the question of the public debate it was made on, two lines at most */
+.a4ShelfOn{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .ak-dig{text-decoration:none;color:inherit}
 .ak-dig:hover .sm.t2{color:var(--ink)}
 .ak-ns button.cardLink{display:inline;width:auto;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}

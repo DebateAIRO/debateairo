@@ -20,7 +20,9 @@ import { previewModelRowForRef } from "@debateai/providers";
  *    `z.ai`), so the same company named two ways is one. Only the count of makers leaves this file, never a name.
  *  - A search counts when it was sent (FOUND, EMPTY or FAILED), not when it was held back (REFUSED). A page counts once
  *    when a reader read it (READ). A page is a row of one run's web step, so the same address read in two runs counts
- *    twice: the address is sealed and not opened for a count.
+ *    twice: the address is sealed and not opened for a count. The searches the run asked sent itself, not its digs, are
+ *    also counted apart (`first_searches`), so a line can say that only the digs looked things up. A run that is itself a
+ *    dig is no first debate: its totals leave that count out.
  * Every read goes through what the API's request login may read for the owner's own runs: the ledger under its row rule
  * (0130), and 0133's and 0132's run-keyed readers (0171), which answer as for nothing stored for a run that is not the
  * connection's.
@@ -32,7 +34,10 @@ type Executor = Pick<Pool, "query"> | PoolClient;
 export type RunTotalsRows = Readonly<{
   runIds: readonly string[];
   tries: readonly Readonly<{ actorRef: string; maker: string | null }>[];
-  searches: readonly Readonly<{ outcome: string }>[];
+  /** Each search's outcome, and whether the first run counted sent it; `first` absent when not known. */
+  searches: readonly Readonly<{ outcome: string; first?: boolean }>[];
+  /** The first run counted is itself a dig (the run asked was dug from another): it is no first debate, so its own searches are not told apart. */
+  firstIsDig?: boolean;
   readings: readonly Readonly<{ pageId: string; maker: string; outcome: string }>[];
 }>;
 
@@ -85,19 +90,28 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
   const makers = makerKeysOf(rows);
   const pages = new Set(rows.readings.filter((reading) => reading.outcome === "READ").map((reading) => reading.pageId.toLowerCase()));
   const max = RUN_TOTALS_LIMITS.countMax;
+  const sent = rows.searches.filter((search) => search.outcome !== "REFUSED");
+  // The first debate's own searches: all of them when no dig is counted, else those marked as its own; not known when a search is unmarked,
+  // and not told at all when the run counted first is a dig.
+  const first = rows.firstIsDig === true ? undefined : rows.runIds.length <= 1 ? sent.length
+    : sent.every((search) => search.first !== undefined) ? sent.filter((search) => search.first === true).length : undefined;
   return RunTotalsSchema.parse({
     ais: atMost(makers.size, RUN_TOTALS_LIMITS.aisMax),
     calls: atMost(rows.tries.length, max),
-    searches: atMost(rows.searches.filter((search) => search.outcome !== "REFUSED").length, max),
+    searches: atMost(sent.length, max),
     pages: atMost(pages.size, max),
-    digs: atMost(Math.max(rows.runIds.length - 1, 0), RUN_TOTALS_LIMITS.digsMax)
+    digs: atMost(Math.max(rows.runIds.length - 1, 0), RUN_TOTALS_LIMITS.digsMax),
+    ...(first === undefined ? {} : { first_searches: atMost(first, max) })
   });
 }
 
 /** The rows of the run asked and the digs below it. The caller has checked that the run is the reader's. */
 export async function readRunTotalsRows(executor: Executor, runId: string): Promise<RunTotalsRows> {
   const investigation = await new PostgresInvestigationRunnerRepository(executor).ofRun(runId);
-  return readRowsOfRuns(executor, runAndDigsBelow(runId, investigation?.members ?? []));
+  const members = investigation?.members ?? [];
+  const rows = await readRowsOfRuns(executor, runAndDigsBelow(runId, members));
+  const isDig = members.some((member) => member.run_id.toLowerCase() === runId.toLowerCase() && member.parent_run_id !== null);
+  return isDig ? Object.freeze({ ...rows, firstIsDig: true }) : rows;
 }
 
 /**
@@ -120,7 +134,7 @@ export async function readRowsOfRuns(executor: Executor, runIds: readonly string
   return Object.freeze({
     runIds,
     tries: Object.freeze(tries.rows.map((row) => Object.freeze({ actorRef: row.actor_ref, maker: row.maker }))),
-    searches: Object.freeze(evidence.flatMap((one) => (one?.searches ?? []).map((search) => Object.freeze({ outcome: search.outcome })))),
+    searches: Object.freeze(evidence.flatMap((one, at) => (one?.searches ?? []).map((search) => Object.freeze({ outcome: search.outcome, first: at === 0 })))),
     readings: Object.freeze(evidence.flatMap((one) => (one?.readings ?? []).map((reading) =>
       Object.freeze({ pageId: reading.page_id, maker: reading.maker, outcome: reading.outcome }))))
   });

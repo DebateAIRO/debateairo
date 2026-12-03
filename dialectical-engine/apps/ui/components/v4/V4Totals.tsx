@@ -8,7 +8,8 @@ import { totalsParts } from "@/lib/v4/runTotals";
 /*
  * What went into an answer, the first debate and every dig made on it counted together, as one plain line under it
  * (lib/v4/runTotals.ts says the words). With no totals (an older debate, a public copy published before them) or no call,
- * there is no line at all.
+ * there is no line at all. Each part is a box of its own that keeps the dot after it ("198 AI calls ·"), so the line wraps only
+ * between parts and a dot never starts a line; a part wider than the line wraps inside its box.
  */
 
 export function V4Totals(props: Readonly<{ totals: RunTotals | null | undefined; catalog: MessageCatalog; locale: string; className?: string }>) {
@@ -17,7 +18,12 @@ export function V4Totals(props: Readonly<{ totals: RunTotals | null | undefined;
   return (
     <p className={`sm mut m4Totals${props.className === undefined ? "" : ` ${props.className}`}`} data-v4-totals="">
       <span className="sr">{t(props.catalog, "v4.totals.label")} </span>
-      {parts.join(" · ")}
+      {parts.map((part, at) => (
+        <span key={at}>
+          <span className="m4TotalsPart">{at < parts.length - 1 ? `${part} ·` : part}</span>
+          {at < parts.length - 1 ? " " : null}
+        </span>
+      ))}
     </p>
   );
 }

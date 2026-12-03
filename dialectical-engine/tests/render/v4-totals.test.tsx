@@ -10,7 +10,7 @@ import {
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { V4Totals } from "../../apps/ui/components/v4/V4Totals.js";
-import { totalsParts } from "../../apps/ui/lib/v4/runTotals.js";
+import { totalsLine, totalsParts } from "../../apps/ui/lib/v4/runTotals.js";
 import { callsWithoutWeb } from "../../apps/ui/lib/v4/runCalls.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4Romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
@@ -88,6 +88,32 @@ describe("the totals line", () => {
     expect(totalsParts({ ais: 3, calls: 40, searches: 0, pages: 0, digs: 0 }, CATALOG, "en"))
       .toEqual(["3 AIs, each from a different company", "40 AI calls", "not checked on the web"]);
     expect(totalsParts({ ais: 0, calls: 7, searches: 2, pages: 0, digs: 0 }, CATALOG, "en")).toEqual(["7 AI calls", "2 web searches"]);
+  });
+
+  it("says when only the digs searched the web, and keeps the line as before when the first debate searched or when it cannot tell", () => {
+    // No search anywhere: as before.
+    expect(totalsParts({ ais: 3, calls: 40, searches: 0, pages: 0, digs: 2, first_searches: 0 }, CATALOG, "en"))
+      .toEqual(["3 AIs, each from a different company", "40 AI calls", "not checked on the web", "including its 2 digs"]);
+    // Only the digs searched: the first debate is said to be unchecked, and the searches are the digs'.
+    const digsOnly: RunTotals = { ais: 4, calls: 60, searches: 5, pages: 12, digs: 2, first_searches: 0 };
+    expect(totalsParts(digsOnly, CATALOG, "en")).toEqual([
+      "4 AIs, each from a different company", "60 AI calls", "first debate not checked on the web", "5 web searches in digs", "12 pages read",
+      "including its 2 digs"
+    ]);
+    expect(totalsParts({ ...digsOnly, searches: 1, pages: 0, digs: 1 }, CATALOG, "en").slice(2)).toEqual([
+      "first debate not checked on the web", "1 web search in digs", "including its dig"
+    ]);
+    // The first debate searched: the line says every search, as before.
+    expect(totalsParts({ ...TOTALS, first_searches: 4 }, CATALOG, "en").join(" · ")).toBe(FULL_LINE);
+    // Totals counted before the first debate's searches were counted apart: told only when there is no dig.
+    expect(totalsParts(TOTALS, CATALOG, "en").join(" · ")).toBe(FULL_LINE);
+    expect(totalsParts({ ais: 2, calls: 9, searches: 3, pages: 0, digs: 0 }, CATALOG, "en")).toEqual(["2 AIs, each from a different company", "9 AI calls", "3 web searches"]);
+    // The same words in the report's PDF, which says the line from the same helper.
+    expect(totalsLine(digsOnly, CATALOG, "en")).toBe(totalsParts(digsOnly, CATALOG, "en").join(" · "));
+    expect(totalsParts(digsOnly, RO, "ro")).toEqual([
+      "4 modele IA, fiecare de la altă companie", "60 de apeluri către modelele IA", "prima dezbatere fără verificare pe web",
+      "5 căutări pe web în aprofundări", "12 pagini citite", "inclusiv cele 2 aprofundări ale sale"
+    ]);
   });
 
   it("is no line at all without totals, or without a call", () => {
