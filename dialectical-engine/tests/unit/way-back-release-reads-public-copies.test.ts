@@ -6,7 +6,7 @@ import {
   PublicStoryShortSchema, ReadingLevelSchema, StoryLanguageTagSchema, VerdictStateSchema, type Answer, type PublicDigSource
 } from "@debateai/contract";
 import type { RunTotalsRows } from "@debateai/serve";
-import { pageCountsIn, pageCountsOf } from "../../apps/api/src/public-page-counts.js";
+import { pageCountsCopyOf, pageCountsIn, pageCountsOf } from "../../apps/api/src/public-page-counts.js";
 import { pathCopyOf, publicAnswerCopyOf, publicReportCopyOf, storedPublicCopyOf } from "../../apps/api/src/public-tree.js";
 import { buildPublicDebateBody } from "../../apps/api/src/publications.js";
 import { fittedReportContent, type InvestigationReportContent } from "../../apps/runner/src/investigation-close.js";
@@ -318,14 +318,17 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     const copy = pathCopyOf(sealedRewrite, { ownRewrite: true, writtenAt: "2026-12-02T19:00:00.000Z", onRef: null, positionRef: "added:w" });
     expect(copy).toMatchObject({ result: "NARROWED", basis: "SOURCES", settled: "Winter ridership halves.", added_path: true,
       dig_checked: [{ position_ref: "b1", points: [{ place: 1, extract_id: "S1-1" }] }] });
-    const stored = { ...copy!, counts_ref: COUNTS };
+    // The sweep adds the dig's counts as it stores the copy: `counts_ref` in that release's shape, the first debate's own searches beside it.
+    expect(COUNTS.base.first_searches).toBe(1);
+    const stored = { ...copy!, ...pageCountsCopyOf(COUNTS) };
+    expect(stored.first_searches).toBe(1);
     expect(issuesOf(wayBackContribution(stored, true))).toEqual([]);
     expect(wayBackContribution(stored, true).data?.dig_paths?.[0]?.sources).toEqual([SOURCE]);
     expect(issuesOf(wayBackCounts(stored))).toEqual([]);
     expect(pageCountsIn(stored)).toEqual(COUNTS);
     // A climb's copy on a path above the dig.
     const climb = pathCopyOf(sealedRewrite, { ownRewrite: false, writtenAt: "2026-12-02T19:05:00.000Z", onRef: "c1000000-0000-4000-8000-000000000002", positionRef: "b1" })!;
-    expect(issuesOf(wayBackContribution({ ...climb, counts_ref: COUNTS }, false))).toEqual([]);
+    expect(issuesOf(wayBackContribution({ ...climb, ...pageCountsCopyOf(COUNTS) }, false))).toEqual([]);
   });
 
   it("a main-answer version's copy, with what moved: its segments parse", () => {
@@ -333,9 +336,10 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
       moved: "Fewer boats in winter, not none.", dig_result: { place: "w", result: "NARROWED", basis: "SOURCES", settled: "Winter ridership halves." } };
     const copy = publicAnswerCopyOf(sealed, "2026-12-02T19:10:00.000Z");
     expect(copy).toMatchObject({ moved: "Fewer boats in winter, not none." });
-    const stored = { ...copy!, counts_ref: COUNTS };
+    const stored = { ...copy!, ...pageCountsCopyOf(COUNTS) };
     expect(issuesOf(wayBackMainAnswer(stored))).toEqual([]);
     expect(issuesOf(wayBackCounts(stored))).toEqual([]);
+    expect(pageCountsIn(stored)).toEqual(COUNTS);
   });
 
   it("a path debate's first snapshot, with its paths, language, level and calls with their totals: spread whole, it parses", async () => {

@@ -15,7 +15,7 @@ import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, digPickAuthorOf, type DigPathIndex } from "./dig-admission.js";
 import type { PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
-import { digCallsOf, pageCountsIn, pageTotalsOf, type PageCounts } from "./public-page-counts.js";
+import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
 /**
  * THE PUBLIC TREE, THE API'S HALF (plan 2026-10-31-r22-owner-changes decisions 13, 16, 22; migration 0147). The API holds the publication's key and the runner does not, so three things are
@@ -37,8 +37,12 @@ export type PublicPathCopy = Readonly<{
    * that does not know the marks reads the copy as before. Absent: none, or a copy written before the marks were kept.
    */
   dig_checked?: readonly Readonly<{ position_ref: string; points: readonly PublicDigCheckedPoint[] }>[];
-  /** Its dig's counts for the page's totals line (./public-page-counts.ts); absent on a copy written before copies carried them. */
-  counts_ref?: PageCounts;
+  /**
+   * Its dig's counts for the page's totals line (./public-page-counts.ts `pageCountsCopyOf`), and the first debate's own searches kept
+   * beside them, where the release before, which reads `counts_ref` strictly, never looks. Absent on a copy written before copies carried them.
+   */
+  counts_ref?: StoredPageCounts;
+  first_searches?: number;
   /**
    * Written on a dig's own rewrite on an added path's reference (a card under the main question). Never read: a copy an older release
    * swept has no such mark, so the page works out which copy adds a path from the row itself (`mergedPublicDebate`).
@@ -55,7 +59,7 @@ export type PublicPathCopy = Readonly<{
   still_open?: DigStillOpen;
 }>;
 /** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
-export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: PageCounts; moved?: string }>;
+export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string }>;
 
 /** What a sealed text or copy says the dig gave back: each member kept only when it reads as the contract's. */
 export function digResultOfValue(value: Readonly<Record<string, unknown>>): Readonly<{ result?: DigResult; basis?: DigResultBasis; settled?: string; still_open?: DigStillOpen }> {
@@ -919,7 +923,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           if (!tooOld(owed.recorded_at, giveUp)) continue;
         }
       }
-      const copy = counts === null ? content : { ...content, counts_ref: counts };
+      const copy = counts === null ? content : { ...content, ...pageCountsCopyOf(counts) };
       const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });

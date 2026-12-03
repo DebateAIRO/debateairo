@@ -3,15 +3,15 @@ import { z } from "zod";
 import { PublicRunCallsSchema } from "@debateai/contract";
 import { runTotalsOf } from "@debateai/serve";
 import { publishableCallsOf } from "../../apps/api/src/publications.js";
-import { pageCountsIn, pageCountsOf, pageTotalsOf } from "../../apps/api/src/public-page-counts.js";
+import { pageCountsCopyOf, pageCountsIn, pageCountsOf, pageTotalsOf } from "../../apps/api/src/public-page-counts.js";
 
 /*
  * What a public page's snapshot stores stays readable by the release before this one, so a switch back serves every page published
  * since. That release parses the stored calls with the strict shapes copied below: its totals know `ais`, `calls`, `searches`,
  * `pages` and `digs` and refuse any other member, as here. The paths' rules are copied looser (any path id, any kind), which only lets
- * more through, so a refusal here is a refusal there. The first debate's own searches ride only on the
- * page's copies, whose counts that release reads with a safe parse: a copy it cannot read leaves its page without a totals line, never
- * without the page. Made-up counts only.
+ * more through, so a refusal here is a refusal there. The first debate's own searches ride only on the page's copies, beside their
+ * counts: that release reads a copy's `counts_ref` with its own strict shape, and a copy it could not read would leave its page
+ * without a totals line, so `counts_ref` keeps that shape and the count is a member of the copy it never reads. Made-up counts only.
  */
 const COUNT_MAX = 10_000_000;
 const OLD_COUNT = z.number().int().min(0).max(COUNT_MAX);
@@ -58,13 +58,19 @@ describe("a snapshot this release publishes, read by the release before it", () 
     expect(publishableCallsOf([], totals)).toBeNull();
   });
 
-  it("keeps the count on the page's copies, which the older release reads safely: the page stays, without a totals line", () => {
+  it("keeps the count on the page's copies beside their counts, which the older release reads whole: its page keeps its totals line", () => {
     const counts = pageCountsOf({ publicationRef: "f4000000-0000-4000-8000-0000000000a1", digRunId: "a1000000-0000-4000-8000-000000000001",
       base: { runIds: ["root"], tries: [], searches: [], readings: [] }, dig: { runIds: ["dig"], tries: [], searches: [{ outcome: "FOUND" }], readings: [] } });
     expect(counts.base.first_searches).toBe(0);
-    // The older release's safe parse of a copy's counts fails: its page shows no totals line, and nothing else changes.
-    expect(OLD_PAGE_COUNTS.safeParse(counts).success).toBe(false);
-    // This release reads it, and the page's line knows only the dig searched.
-    expect(pageTotalsOf(undefined, [pageCountsIn({ counts_ref: counts })])).toMatchObject({ searches: 1, digs: 1, first_searches: 0 });
+    // What the sweep stores: `counts_ref` in the older shape, the count beside it.
+    const copy = pageCountsCopyOf(counts);
+    expect(copy.first_searches).toBe(0);
+    expect(OLD_PAGE_COUNTS.parse(JSON.parse(JSON.stringify(copy.counts_ref)))).toEqual(copy.counts_ref);
+    // This release reads both, and the page's line knows only the dig searched.
+    expect(pageCountsIn(copy)).toEqual(counts);
+    expect(pageTotalsOf(undefined, [pageCountsIn(copy)])).toMatchObject({ searches: 1, digs: 1, first_searches: 0 });
+    // A copy written before copies kept the count reads without it; a count larger than the base's searches is not read.
+    expect(pageCountsIn({ counts_ref: copy.counts_ref })?.base).not.toHaveProperty("first_searches");
+    expect(pageCountsIn({ ...copy, first_searches: 5 })?.base).not.toHaveProperty("first_searches");
   });
 });
