@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Fil-qosor
-eyebrow: POLITIKA DWAR IL-PRIVATEZZA · v1.6 · EFFETTIVA 1 TA’ DIĊEMBRU 2026
+eyebrow: POLITIKA DWAR IL-PRIVATEZZA · v1.7 · EFFETTIVA 1 TA’ DIĊEMBRU 2026
 title: X’naħżnu, u għaliex
 lede: Id-drittijiet tiegħek u l-obbligi tagħna skont il-GDPR (EU) 2016/679, b’lingwaġġ ċar. Erbatax-il taqsima u l-Anness B — niżżel sal-aħħar.
-endMarker: TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.6
+endMarker: TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.7
 bodyLabel: Test tal-Politika dwar il-Privatezza
 annexTitle: Anness B — Termini reġjonali dwar il-privatezza
 jumps:
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.6 · Effective 1 ta’ Diċembru 2026 · Verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions · Kontrollur: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.7 · Effective 1 ta’ Diċembru 2026 · Verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions · Kontrollur: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Niġbru dak li jeħtieġ kont u dak li tittajpja fid-dibattiti tiegħek. Dak li tikteb lill-assistent tal-appoġġ jintbagħat lill-mudell tal-IA tiegħu biex ikun jista’ jwieġbek, u ma nżommu xejn minnu. Il-mistoqsijiet tiegħek jintbagħtu lill-fornituri tal-IA elenkati fir-Reġistru tagħna, prinċipalment lil DeepInfra, fl-Istati Uniti. It-termini ta’ DeepInfra u Anthropic ma jippermettulhomx iħarrġu mudelli fuq dak li tikteb. Mudell wieħed jasal għandna permezz ta’ NanoGPT; it-taqsima 5 tgħid x’għadna ma kkonfermajniex dwaru. Il-fornitur tat-tfittxija fuq il-web jirċievi biss il-frażijiet qosra ta’ tfittxija li jiktbu l-mudelli (taqsima 5). Il-fornitur tal-ospitar tagħna jaħżen il-kont tiegħek u d-dibattiti tiegħek f’Londra, fir-Renju Unit; it-taqsima 5 tispjega fejn oħra tmur id-data tiegħek. Fuq il-pjan B’xejn, id-dibattiti huma pubbliċi meta jintemmu, wara verifika bl-IA; fuq pjan bi ħlas, huma privati sakemm ma tippubblikahomx. It-tħassir tal-kont tiegħek jeqred iċ-ċwievet tad-data privata tiegħek fis-servizz attiv, iżda ma jħassarx il-kopji ta’ riżerva tagħna, u xi wħud minnhom fihom dawk iċ-ċwievet (taqsima 7); id-dibattiti pubbliċi jibqgħu pubbliċi, u l-psewdonimu tiegħek jitneħħa minnhom. Tista’ tikkuntattjana fuq privacy@dezbatere.ro, u persuni msemmija f’dibattitu jistgħu jikitbu lilna mingħajr kont.
 

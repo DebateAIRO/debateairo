@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Lühidalt
-eyebrow: PRIVAATSUSPOLIITIKA · v1.6 · KEHTIB ALATES 1. DETSEMBRIST 2026
+eyebrow: PRIVAATSUSPOLIITIKA · v1.7 · KEHTIB ALATES 1. DETSEMBRIST 2026
 title: Mida ja miks me talletame
 lede: Teie õigused ja meie kohustused GDPR (EU) 2016/679 alusel lihtsas keeles. Neliteist jaotist ja lisa B — kerige lõpuni.
-endMarker: POLIITIKA LÕPP · GDPR (EU) 2016/679 · v1.6
+endMarker: POLIITIKA LÕPP · GDPR (EU) 2016/679 · v1.7
 bodyLabel: Privaatsuspoliitika tekst
 annexTitle: Lisa B — Piirkondlikud privaatsustingimused
 jumps:
@@ -19,7 +19,7 @@ jumps:
 13 KÜPSISED
 -->
 
-**Version 1.6 · Effective 1. detsember 2026 · Varasemad versioonid aadressil dezbatere.ro/privacy/versions · Vastutav töötleja: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.7 · Effective 1. detsember 2026 · Varasemad versioonid aadressil dezbatere.ro/privacy/versions · Vastutav töötleja: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Kogume seda, mida konto vajab, ja seda, mida sisestate oma väitlustesse. Seda, mida kirjutate kasutajatoe assistendile, saadetakse selle tehisintellekti mudelile, et see saaks teile vastata, ning me ei säilita sellest midagi. Teie küsimused saadetakse meie registris loetletud tehisintellekti pakkujatele, peamiselt pakkujale DeepInfra Ameerika Ühendriikides. Pakkujate DeepInfra ja Anthropic tingimused ei luba neil mudeleid teie kirjutatu põhjal treenida. Üks mudel jõuab meieni NanoGPT kaudu; jaotises 5 on öeldud, mida me selle kohta veel kinnitanud ei ole. Veebiotsingu pakkuja saab ainult lühikesed otsingufraasid, mille mudelid kirjutavad (jaotis 5). Meie majutusteenuse pakkuja säilitab teie konto ja väitlused Londonis Ühendkuningriigis; jaotises 5 on öeldud, kuhu mujale teie andmed jõuavad. Tasuta paketi korral on väitlused pärast lõpetamist avalikud, pärast tehisintellekti kontrolli; tasulise paketi korral on need privaatsed, kui te neid ei avalda. Konto kustutamine hävitab teie privaatsete andmete võtmed töötavas teenuses, kuid see ei kustuta meie varukoopiaid ja mõned neist sisaldavad neid võtmeid (jaotis 7); avalikud väitlused jäävad avalikuks ning teie pseudonüüm eemaldatakse neist. Meiega saab ühendust aadressil privacy@dezbatere.ro ning väitluses nimetatud isikud võivad meiega ühendust võtta ilma kontota.
 

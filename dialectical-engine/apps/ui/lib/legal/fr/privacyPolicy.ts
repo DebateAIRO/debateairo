@@ -518,12 +518,12 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
-  version: "1.6",
-  sha256: "6b7fd80d4236b278ea8a0822edb13332fbae5892dba450d9f7b9d3e9bef9e29f",
-  eyebrow: "POLITIQUE DE CONFIDENTIALITÉ · v1.6 · EN VIGUEUR LE 1 DÉCEMBRE 2026",
+  version: "1.7",
+  sha256: "cc4f822336aaddab5010b6be579ed41fe4ca60f61788b3184761cbef5a8603c0",
+  eyebrow: "POLITIQUE DE CONFIDENTIALITÉ · v1.7 · EN VIGUEUR LE 1 DÉCEMBRE 2026",
   title: "Ce que nous conservons, et pourquoi",
   lede: "Vos droits et nos obligations au titre du GDPR (EU) 2016/679, en termes clairs. Quatorze sections et l'annexe B — faites défiler jusqu'à la fin.",
-  endMarker: "FIN DE LA POLITIQUE · GDPR (EU) 2016/679 · v1.6",
+  endMarker: "FIN DE LA POLITIQUE · GDPR (EU) 2016/679 · v1.7",
   contact: "privacy@dezbatere.ro",
   bodyLabel: "Texte de la Politique de confidentialité",
   sectionIdPrefix: "policy-section-",

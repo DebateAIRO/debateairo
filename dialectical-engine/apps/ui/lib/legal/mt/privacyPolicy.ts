@@ -518,12 +518,12 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
-  version: "1.6",
-  sha256: "0cb7cd8ab312696b8f514e1ee2bcc9812ab7a7f3a3a3d078531cc9e560cf4a50",
-  eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.6 · EFFETTIVA 1 TA’ DIĊEMBRU 2026",
+  version: "1.7",
+  sha256: "a57d90fc7458c4cd12c2372f4861a4bf52a28f31d466594846e12a6b01f2d19b",
+  eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.7 · EFFETTIVA 1 TA’ DIĊEMBRU 2026",
   title: "X’naħżnu, u għaliex",
   lede: "Id-drittijiet tiegħek u l-obbligi tagħna skont il-GDPR (EU) 2016/679, b’lingwaġġ ċar. Erbatax-il taqsima u l-Anness B — niżżel sal-aħħar.",
-  endMarker: "TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.6",
+  endMarker: "TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.7",
   contact: "privacy@dezbatere.ro",
   bodyLabel: "Test tal-Politika dwar il-Privatezza",
   sectionIdPrefix: "policy-section-",

@@ -518,12 +518,12 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
-  version: "1.6",
-  sha256: "4a0a2c4f2bdcc19757e00a9d813936e0e21031b759c8826c843fec168b955fff",
-  eyebrow: "隐私政策 · v1.6 · 生效日期 2026 年 12 月 1 日",
+  version: "1.7",
+  sha256: "dc2c63d862cc9013db22ef8b323b33dbc422751d024d7f9dd4ed56549162dd40",
+  eyebrow: "隐私政策 · v1.7 · 生效日期 2026 年 12 月 1 日",
   title: "我们存储哪些内容及其原因",
   lede: "以通俗语言说明您依据 GDPR (EU) 2016/679 享有的权利及我们承担的义务。共十四节及附件 B — 请滚动至末尾。",
-  endMarker: "政策结束 · GDPR (EU) 2016/679 · v1.6",
+  endMarker: "政策结束 · GDPR (EU) 2016/679 · v1.7",
   contact: "privacy@dezbatere.ro",
   bodyLabel: "隐私政策正文",
   sectionIdPrefix: "policy-section-",
