@@ -30,6 +30,7 @@ import { buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/s
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
+import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
@@ -2095,6 +2096,89 @@ describe("Free debates go public when finished", () => {
     asTheGateTakesIt(gate.executed);
     const records = (await database.pool.query("SELECT outcome,judge_provider_ref,judge_model_id,judge_call_count FROM serve.publication_check_record WHERE run_id=$1", [run])).rows;
     expect(records).toEqual([{ outcome: "ALLOW", judge_provider_ref: "anthropic", judge_model_id: "claude-haiku-5-5", judge_call_count: gate.executed.length }]);
+  });
+
+  it("a Free debate whose clarifying answer gives a phone number is kept private by the detector, recorded under rule 3, with no AI call, and its owner is told it was kept private", async () => {
+    const ana = await account();
+    const run = await finishedFree(ana);
+    const owner = { userId: ana.userId, ownerRef: ana.ownerRef };
+    const judge = createPartJudgeStub({});
+    const check = createPublicationContentCheck({ judge: () => judge, recorder: new PostgresPublicationCheckRecordRepository(api), clock: () => new Date(), deadlineMs: 60_000 });
+    const purposeLines = { answers: [{ question: "Who can we ask?", answer: "My neighbour, on 0722 123 456" }] } as never;
+    const answer = answerOf(run);
+    expect(await application().publishFreeDebate({ runId: run, answer, owner, purposeLines, source: { ip: "", userAgent: "", requestId: "test" }, contentCheck: check,
+      endCheck: endCheckAllows, store: freeStore(), lease: stageLease(answer) })).toBe("REFUSED");
+    expect(judge.calls).toEqual([]);
+    expect((await database.pool.query("SELECT outcome,rules,part_kinds,ground,judge_provider_ref,judge_call_count FROM serve.publication_check_record WHERE run_id=$1", [run])).rows)
+      .toEqual([{ outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_call_count: 0 }]);
+    expect((await database.pool.query("SELECT 1 FROM core.run_visibility_event WHERE run_id=$1", [run])).rowCount).toBe(0);
+    // 0189's reader, which the release before reads too, takes the refusal as any other: kept private by the check.
+    expect((await database.pool.query<{ refused: boolean }>("SELECT identity.read_free_debate_refused_by_check($1,$2) AS refused", [ana.ownerRef, run])).rows[0]!.refused).toBe(true);
+  });
+});
+
+/*
+ * Rule 3 of the publication check (personal details of a private person) on every path a public page changes by: a dig's own
+ * rewrite, what its climb and the main answer wrote since, and a report. The judge is a stub that answers BLOCK under rule 3; the
+ * check, its record and the sweep are the product's own.
+ */
+describe("personal details never reach a public page (rule 3)", () => {
+  const block3 = (part: string) => JSON.stringify({ verdict: "BLOCK", rules: [3], parts: [part], possibly_illegal: false });
+  const personalCheck = (): PublicationContentCheck => createPublicationContentCheck({
+    judge: () => createPartJudgeStub({ arguments: block3("arguments"), summary: block3("summary"), story: block3("story") }),
+    recorder: new PostgresPublicationCheckRecordRepository(api), clock: () => new Date(), deadlineMs: 60_000 });
+  const recordsOf = async (run: string) => (await database.pool.query<{ outcome: string; rules: number[]; ground: string }>(
+    "SELECT outcome,rules,ground FROM serve.publication_check_record WHERE run_id=$1", [run])).rows;
+
+  it("a dig's own rewrite with personal details is refused, stays off the page, and is recorded under rule 3", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const run = await dig(dan, debate, world);
+    await settleAll(world, personalCheck());
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
+    expect((await page(debate.ref)).contributions).toBeUndefined();
+    expect(await recordsOf(run)).toEqual([{ outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" }]);
+  });
+
+  it("what the main answer (and any climb) wrote since a dig, with personal details, never reaches the page, and each refusal is recorded under rule 3", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const run = await dig(dan, debate, world);
+    await pageSweep();
+    const before = (await page(debate.ref)).contributions!;
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep(personalCheck());
+    const shown = await page(debate.ref);
+    expect(shown.main_answer_update).toBeUndefined();
+    expect(shown.contributions).toEqual(before);
+    const skipped = (await database.pool.query<{ kind: string; code: string }>("SELECT kind,code FROM identity.public_page_skip WHERE publication_ref=$1", [debate.ref])).rows;
+    expect(skipped).toContainEqual({ kind: "MAIN_ANSWER", code: "REFUSED" });
+    expect(skipped.every((row) => row.code === "REFUSED")).toBe(true);
+    const records = await recordsOf(run);
+    expect(records.length).toBe(skipped.length);
+    expect(records.every((row) => row.outcome === "BLOCK" && row.rules.join() === "3" && row.ground === "PERSONAL_DATA")).toBe(true);
+  });
+
+  it("a report with personal details never reaches the page, and its check, which names the report, is recorded under rule 3", async () => {
+    const [ana, eve] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const tree = new PostgresPublicTreeRepository(api);
+    const world = vendors();
+    expect(await pressPublicReport({ ownerRef: eve.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+      readPublicDebate: (ref) => application().readPublicDebate(ref) })).toEqual({ kind: "WRITING", reportVersion: 1 });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    const reportCheck = createPublicationContentCheck({ judge: () => createPartJudgeStub({ arguments: block3("arguments"), summary: block3("summary"), story: block3("story") }), clock: () => new Date(), deadlineMs: 60_000,
+      recorder: { record: (row) => new PostgresPublicPageRepository(runner).recordReportCheck({ reportId: row.run_id, attemptedAt: row.attempted_at, outcome: row.outcome,
+        failureCause: row.failure_cause, rules: row.rules, partKinds: row.part_kinds, ground: row.ground, judgeProviderRef: row.judge_provider_ref, judgeModelId: row.judge_model_id,
+        policyVersion: row.policy_version, judgeCallCount: row.judge_call_count }) } });
+    await pageSweep(allowEverything, { reportContentCheck: reportCheck });
+    expect((await page(debate.ref)).reports).toBeUndefined();
+    const reportId = (await database.pool.query<{ report_id: string }>("SELECT report_id FROM identity.public_report WHERE publication_ref=$1", [debate.ref])).rows[0]!.report_id;
+    expect((await database.pool.query<{ code: string }>("SELECT code FROM identity.public_page_skip WHERE source_id=$1", [reportId])).rows).toEqual([{ code: "REFUSED" }]);
+    const checked = (await database.pool.query<{ outcome: string; rules: number[]; ground: string }>("SELECT outcome,rules,ground FROM identity.public_report_check WHERE report_id=$1", [reportId])).rows;
+    expect(checked).toEqual([{ outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" }]);
   });
 });
 

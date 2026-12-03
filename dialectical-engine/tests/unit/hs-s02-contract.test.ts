@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import * as contract from "../../packages/contract/src/index.js";
 import { ContractHttpError, createContractClient } from "../../packages/contract/src/client.js";
 
@@ -82,5 +83,36 @@ describe("client exposes the statement", () => {
     const error: unknown = await client.publishRun("run-test", "a".repeat(43)).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(ContractHttpError);
     expect(error).toMatchObject({ statement, serverCode, status, code });
+  });
+});
+
+describe("the release before reads this release's refusal statements", () => {
+  // The statement as the release the site runs now (208992f2a) parses it, copied from its contract: a page it served that is still open
+  // when this release goes up reads this release's 409 with it. Every statement on the content rule's grounds keeps exactly that
+  // shape. A refusal for personal details does not parse there: such a page shows its generic line ("Publication change was not
+  // authorized...") and the debate stays private; a reload brings this release's page, which shows the whole statement.
+  const PARTS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
+  const WayBackStatement = z.object({
+    outcome: z.enum(["BLOCK", "UNSURE"]),
+    parts: z.array(z.enum(PARTS)).min(1),
+    ground: z.enum(["TERMS", "TERMS_AND_POSSIBLY_ILLEGAL"]),
+    automated: z.literal(true),
+    visibility: z.literal("PRIVATE")
+  }).strict();
+  const WayBackRefusal = z.object({ error: z.literal("PUBLICATION_CONTENT_REFUSED"), message: z.literal(refusal.message), statement: WayBackStatement }).strict();
+  it.each([
+    ["BLOCK, possibly illegal", { verdict: "BLOCK", rules: [1], parts: ["question"], possibly_illegal: true }],
+    ["BLOCK under rules 1 and 3", { verdict: "BLOCK", rules: [1, 3], parts: ["question"], possibly_illegal: false }],
+    ["UNSURE", { verdict: "UNSURE", rules: [], parts: ["question"], possibly_illegal: false }]
+  ])("a statement on the content rule's ground (%s) parses there unchanged", async (_name, answer) => {
+    const { judgeParts } = await import("../../apps/api/src/publication-check/check.js");
+    const { createPartJudgeStub } = await import("../support/hs-s02-judge-stub.js");
+    const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify(answer) }), deadlineMs: 60_000 }, [{ kind: "QUESTION", text: "q" }]);
+    const body = contract.PublicationContentRefusalSchema.parse({ ...refusal, statement: (judged.result as { statement: unknown }).statement });
+    expect(WayBackRefusal.safeParse(body).success).toBe(true);
+  });
+  it("a refusal for personal details does not parse there", () => {
+    const body = contract.PublicationContentRefusalSchema.parse({ ...refusal, statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: ["PHONE"], automated: true, visibility: "PRIVATE" } });
+    expect(WayBackRefusal.safeParse(body).success).toBe(false);
   });
 });

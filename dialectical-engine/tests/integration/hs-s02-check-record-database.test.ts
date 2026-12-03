@@ -120,7 +120,17 @@ describe("publication check record table", () => {
     ["ALLOW with failure cause", { failure_cause: "JUDGE_HTTP_STATUS" }, "cause"],
     ["UNAVAILABLE without cause", { outcome: "UNAVAILABLE" }, "cause"],
     ["free-text cause", { outcome: "UNAVAILABLE", failure_cause: "arbitrary text" }, "cause"],
-    ["unknown rule", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "TERMS" }, "rules"],
+    ["unknown rule", { outcome: "BLOCK", rules: [4], part_kinds: ["QUESTION"], ground: "TERMS" }, "rules"],
+    // 0204: rule 3 (personal details of a private person) and its ground, PERSONAL_DATA, go together, and only on a BLOCK.
+    ["UNSURE with rule 3", { outcome: "UNSURE", rules: [3], part_kinds: ["QUESTION"], ground: "TERMS" }, "rules"],
+    ["rule 3 alone on the Terms ground", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "TERMS" }, "ground"],
+    ["the personal-data ground beside rule 1", { outcome: "BLOCK", rules: [1, 3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, "ground"],
+    ["UNSURE on the personal-data ground", { outcome: "UNSURE", part_kinds: ["QUESTION"], ground: "PERSONAL_DATA" }, "ground"],
+    ["duplicate rule 3", { outcome: "BLOCK", rules: [3, 3], part_kinds: ["QUESTION"], ground: "TERMS" }, "distinct"],
+    // The detector's refusal names no judge and counts no call; nothing else may.
+    ["a Terms BLOCK naming no judge", { outcome: "BLOCK", rules: [1], part_kinds: ["QUESTION"], ground: "TERMS", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
+    ["a personal-data BLOCK naming no judge after a call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: null, judge_call_count: 1 }, "provider"],
+    ["a personal-data BLOCK naming a judge with no call", { outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_call_count: 0 }, "count_outcome"],
     ["ALLOW with rules", { rules: [1] }, "rules"],
     ["unknown part", { outcome: "BLOCK", part_kinds: ["arbitrary text"], ground: "TERMS" }, "parts"],
     ["BLOCK without parts", { outcome: "BLOCK", ground: "TERMS" }, "parts"],
@@ -199,7 +209,15 @@ describe("publication check record repository", () => {
       ground: "TERMS", judge_provider_ref: "fixture:provider-unsure",
       judge_model_id: "model-unsure", judge_call_count: 3 },
     { outcome: "UNAVAILABLE", failure_cause: "JUDGE_NOT_CONFIGURED", rules: [], part_kinds: [],
-      ground: null, judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 }
+      ground: null, judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 },
+    // 0204: the judge's BLOCK under rule 3 alone, and the detector's, which names no judge and counts no call.
+    { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION", "ARGUMENTS"], ground: "PERSONAL_DATA",
+      judge_provider_ref: "fixture:provider-personal", judge_model_id: "model-personal", judge_call_count: 2 },
+    { outcome: "BLOCK", failure_cause: null, rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA",
+      judge_provider_ref: null, judge_model_id: null, judge_call_count: 0 },
+    // Rule 3 beside rule 1 keeps the content rule's ground.
+    { outcome: "BLOCK", failure_cause: null, rules: [1, 3], part_kinds: ["QUESTION"], ground: "TERMS",
+      judge_provider_ref: "fixture:provider-mixed", judge_model_id: "model-mixed", judge_call_count: 1 }
   ] satisfies Omit<PublicationCheckRecordRow, "run_id" | "attempted_at" | "policy_version">[];
 
   // FIX-HS2-p1 sd-N1: the identifiers the product composes today are accepted by the 0082 grammar.
@@ -210,7 +228,7 @@ describe("publication check record repository", () => {
       });
     });
 
-  it.each(records)("persists $outcome exactly once as debateai_runtime", async (record) => {
+  it.each(records)("persists $outcome ($ground, rules $rules) exactly once as debateai_runtime", async (record) => {
     const { PostgresPublicationCheckRecordRepository } = await import("../../packages/db/src/index.js");
     const row = {
       run_id: runId, attempted_at: new Date("2027-01-02T03:04:05.678Z"),
@@ -221,8 +239,8 @@ describe("publication check record repository", () => {
     });
     const persisted = await database.pool.query(`
       SELECT * FROM serve.publication_check_record
-      WHERE run_id=$1 AND attempted_at=$2 AND outcome=$3
-    `, [runId, row.attempted_at, row.outcome]);
+      WHERE run_id=$1 AND attempted_at=$2 AND outcome=$3 AND rules=$4::smallint[] AND ground IS NOT DISTINCT FROM $5 AND judge_call_count=$6
+    `, [runId, row.attempted_at, row.outcome, row.rules, row.ground, row.judge_call_count]);
     expect(persisted.rows).toEqual([row]);
   });
 });
