@@ -49,7 +49,7 @@ const INDEX: AnswerIndex = AnswerIndexSchema.parse({
 });
 
 const contribution = (digRunId: string, rootRunId: string, parentRunId: string): PublicContributionRead => ({
-  dig_run_id: digRunId, publication_ref: PUBLICATION, root_run_id: rootRunId, parent_run_id: parentRunId, position_ref: "path:b1",
+  dig_run_id: digRunId, publication_ref: PUBLICATION, root_run_id: rootRunId, parent_run_id: parentRunId, position_ref: "b1",
   contributed_at: "2026-11-05T09:00:00.000Z", outcome: null, checked_at: null, contributor: "quiet-heron"
 });
 /** The person's contributions, as 0137 keeps them. */
@@ -129,9 +129,17 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     // A dig on a public page whose pick cannot be read (none kept, or its key gone) is marked without one.
     expect(rowOf(index, NO_PICK_DIG).dug_on_public).toBe(true);
     expect(Object.hasOwn(rowOf(index, NO_PICK_DIG), "dig_pick")).toBe(false);
-    // The two members come last, as the contract names them.
-    expect(Object.keys(rowOf(index, PUBLIC_DIG)).slice(-2)).toEqual(["dug_on_public", "dig_pick"]);
-    expect(Object.keys(rowOf(index, PUBLIC_DIG_RUNNING)).slice(-2)).toEqual(["dug_on_public", "dig_pick"]);
+    // Each says the public page it shows on and the path of that page it was made on, so its card opens the page at the dig.
+    for (const runRef of [PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG]) {
+      expect(rowOf(index, runRef), runRef).toMatchObject({ dig_public_ref: PUBLICATION, dig_public_place: "b1" });
+    }
+    for (const runRef of [OWN_DIG, OWN_PUBLIC, QUESTION]) {
+      expect(Object.hasOwn(rowOf(index, runRef), "dig_public_ref"), runRef).toBe(false);
+      expect(Object.hasOwn(rowOf(index, runRef), "dig_public_place"), runRef).toBe(false);
+    }
+    // The members come last, as the contract names them.
+    expect(Object.keys(rowOf(index, PUBLIC_DIG)).slice(-4)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
+    expect(Object.keys(rowOf(index, PUBLIC_DIG_RUNNING)).slice(-4)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
     expect(Object.keys(rowOf(index, QUESTION)).at(-1)).toBe("dug_on_public");
     // Each debate behind a contribution is asked about once; a pick is read only for a dig on someone else's page.
     expect([...seen.readRun].sort()).toEqual([OWN_PUBLIC, STRANGER_ROOT]);
@@ -154,6 +162,7 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     for (const runRef of [PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG]) {
       expect(rowOf(index, runRef).dug_on_public, runRef).toBe(false);
       expect(Object.hasOwn(rowOf(index, runRef), "dig_pick"), runRef).toBe(false);
+      expect(Object.hasOwn(rowOf(index, runRef), "dig_public_ref"), runRef).toBe(false);
     }
     await failing.api.close();
     const blank = apiOver({ faults: { pick: PUBLIC_DIG }, picks: { [PUBLIC_DIG_RUNNING]: "  ", [NO_PICK_DIG]: "x".repeat(WEB_CONTRACT_LIMITS.pickTextMaxChars + 1) } });
@@ -172,7 +181,7 @@ describe("the contract's rows name the two members (Task 79c)", () => {
 
   it("both row shapes end with them, optional: an old row parses unchanged", () => {
     for (const schema of [AnswerSummarySchema, OpenRunSummarySchema]) {
-      expect(Object.keys(schema.shape).slice(-2)).toEqual(["dug_on_public", "dig_pick"]);
+      expect(Object.keys(schema.shape).slice(-4)).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
       const json = z.toJSONSchema(schema, { unrepresentable: "any" }) as { required: string[] };
       expect(json.required).not.toContain("dug_on_public");
       expect(json.required).not.toContain("dig_pick");
@@ -195,6 +204,18 @@ describe("the contract's rows name the two members (Task 79c)", () => {
     }
   });
 
+  it("the page and the place only on a row marked true, the place only beside its page", () => {
+    for (const [schema, row] of [[AnswerSummarySchema, ITEM], [OpenRunSummarySchema, OPEN]] as const) {
+      expect(schema.safeParse({ ...row, dug_on_public: true, dig_public_ref: PUBLICATION, dig_public_place: "b1" }).success).toBe(true);
+      expect(schema.safeParse({ ...row, dug_on_public: true, dig_public_ref: PUBLICATION }).success).toBe(true);
+      expect(schema.safeParse({ ...row, dug_on_public: true, dig_public_place: "b1" }).success).toBe(false);
+      expect(schema.safeParse({ ...row, dug_on_public: false, dig_public_ref: PUBLICATION }).success).toBe(false);
+      expect(schema.safeParse({ ...row, dig_public_ref: PUBLICATION }).success).toBe(false);
+      expect(schema.safeParse({ ...row, dug_on_public: true, dig_public_ref: "not-a-page" }).success).toBe(false);
+      expect(schema.safeParse({ ...row, dug_on_public: true, dig_public_ref: PUBLICATION, dig_public_place: "x".repeat(161) }).success).toBe(false);
+    }
+  });
+
   it("the inventory keeps the same shapes, whose field lists (as generate.ts writes them) end with the two; no route is added", () => {
     const resources = contractInventory.resources as unknown as Record<string, unknown>;
     expect(resources.AnswerSummarySchema).toBe(AnswerSummarySchema);
@@ -202,7 +223,7 @@ describe("the contract's rows name the two members (Task 79c)", () => {
     expect(resources.AnswerIndexSchema).toBe(AnswerIndexSchema);
     for (const name of ["AnswerSummarySchema", "OpenRunSummarySchema"]) {
       const schema = resources[name] as z.ZodObject;
-      expect(Object.keys(schema.shape).slice(-2), name).toEqual(["dug_on_public", "dig_pick"]);
+      expect(Object.keys(schema.shape).slice(-4), name).toEqual(["dug_on_public", "dig_pick", "dig_public_ref", "dig_public_place"]);
     }
     expect(contractInventory.routes.filter((route) => route.startsWith("GET /v1/answers"))).toContain("GET /v1/answers");
   });
@@ -213,6 +234,8 @@ describe("the mock API serves both (Task 79c)", () => {
     expect(publicDigRowPart(undefined)).toEqual({ dug_on_public: false });
     expect(publicDigRowPart({ pick: RUNNING_PICK })).toEqual({ dug_on_public: true, dig_pick: RUNNING_PICK });
     expect(publicDigRowPart({ pick: null })).toEqual({ dug_on_public: true });
+    expect(publicDigRowPart({ pick: null, publicRef: PUBLICATION, place: "b1" })).toEqual({ dug_on_public: true, dig_public_ref: PUBLICATION, dig_public_place: "b1" });
+    expect(publicDigRowPart({ pick: PICK, publicRef: PUBLICATION, place: null })).toEqual({ dug_on_public: true, dig_pick: PICK, dig_public_ref: PUBLICATION });
     const item = answerRow(QUESTION, 5, "Should my town close the old centre to cars at weekends?");
     for (const part of [publicDigRowPart(undefined), publicDigRowPart({ pick: PICK }), publicDigRowPart({ pick: null })]) {
       expect(AnswerSummarySchema.safeParse({ ...item, ...part }).success).toBe(true);
@@ -224,10 +247,10 @@ describe("the mock API serves both (Task 79c)", () => {
     const shelf = server.slice(server.indexOf("function shelfPart("), server.indexOf("function answerIndex("));
     expect(shelf.match(/publicDigRowPart\(run\.publicDig\)/gu)).toHaveLength(2);
     // The seeded digs on the public debate (each in one state of its check), with the pick their answer carries.
-    expect(server).toContain("run.publicDig = Object.freeze({ pick: SEEDED_CONTRIBUTION_PICK });");
+    expect(server).toContain('run.publicDig = Object.freeze({ pick: SEEDED_CONTRIBUTION_PICK, publicRef: PUBLIC_REF, place: "p-fares" });');
     expect(server).toContain('picks: [{ kind: "OWN_VIEW", place: "path:n-mix", text: SEEDED_CONTRIBUTION_PICK, by: "PERSON_OWN_VIEW" }]');
     // A dig the page sends with `public_parent`: its first pick, or none; waiting or running alike.
-    expect(server).toContain("const publicDig = publicParent === undefined ? undefined : Object.freeze({ pick: publicParent.picks?.[0]?.text ?? null });");
+    expect(server).toContain("Object.freeze({ pick: publicParent.picks?.[0]?.text ?? null, publicRef: publicParent.public_ref, place: publicPlace });");
     expect(server).toContain("const run = addRun({ runRef, question, seq, waiting: true, ...(publicDig === undefined ? {} : { publicDig }) });");
     expect(server).toContain("if (publicDig !== undefined) run.publicDig = publicDig;");
   });

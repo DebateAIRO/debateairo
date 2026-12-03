@@ -370,10 +370,17 @@ export function mockFlagStateOf(claim: string): "WITH_A_PERSON" | "HIDDEN" | "NO
 
 /**
  * V4 start step, Task 79c (owner answer Q33 A, 5 Nov): what a row of GET /v1/answers says of a dig made on someone else's public page, for
- * its own card on "Your maps" ("Dig: {its pick}"): `dug_on_public`, and its first pick's words (`dig_pick`) when it had a pick. Every other
- * row says false. Contract members (AnswerSummarySchema, OpenRunSummarySchema), so the website's view carries them too.
+ * its own card on "Your maps" ("Dig: {its pick}"): `dug_on_public`, its first pick's words (`dig_pick`) when it had a pick, and the page it
+ * shows on with the path it was made on (`dig_public_ref`, `dig_public_place`) when known. Every other row says false. Contract members (AnswerSummarySchema, OpenRunSummarySchema), so the website's view carries them too.
  */
-export function publicDigRowPart(dig: Readonly<{ pick: string | null }> | undefined): { dug_on_public: boolean; dig_pick?: string } {
+export function publicDigRowPart(dig: Readonly<{ pick: string | null; publicRef?: string; place?: string | null }> | undefined):
+  { dug_on_public: boolean; dig_pick?: string; dig_public_ref?: string; dig_public_place?: string } {
   if (dig === undefined) return { dug_on_public: false };
-  return dig.pick === null ? { dug_on_public: true } : { dug_on_public: true, dig_pick: dig.pick };
+  return {
+    dug_on_public: true,
+    ...(dig.pick === null ? {} : { dig_pick: dig.pick }),
+    // The public page it shows on and the path of that page it was made on, as the API's list names them.
+    ...(dig.publicRef === undefined ? {} : { dig_public_ref: dig.publicRef,
+      ...(dig.place === undefined || dig.place === null ? {} : { dig_public_place: dig.place }) })
+  };
 }

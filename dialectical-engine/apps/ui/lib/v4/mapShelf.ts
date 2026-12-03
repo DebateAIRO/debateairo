@@ -4,6 +4,7 @@ import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digPicksOf, ownWords, parseDigDetail } from "./askText.js";
 import { digParentOf, type IndexEntry } from "./digIndex.js";
 import { cardLabel } from "./mapLooks.js";
+import { QUESTION_PARAMS } from "./questionAddress.js";
 import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
 
 /*
@@ -25,8 +26,13 @@ import { TRUST_WORDS, type TrustCounts, type TrustWord } from "./types.js";
  *  - `changed_since_visit` (true): the "New" dot (the map changed since the person last opened it); without it, none;
  *  - `dug_from` (a run id, or null for a first question): the dig link, so no per-row read is needed; without it, read;
  *  - `dug_on_public` (true) with `dig_pick` (its first pick's words as the person sent them): a dig the person made on
- *    someone else's public page (the start-step session's Task 79c), a card of its own (question 33 A, below).
+ *    someone else's public page (the start-step session's Task 79c), a card of its own (question 33 A, below), with
+ *    `dig_public_ref` and `dig_public_place`: the public page it shows on and the path of that page it was made on.
  * The contract's answer-list rows are strict today, so these arrive only once the contract names them.
+ *
+ * Every dig opens where it belongs, never a page of the dig alone: a dig of the person's own debate opens that debate's map
+ * with the dig open (`?dig=<the dig's run>`, under the card of the question it belongs to); a dig on someone else's public
+ * page opens that public page at the path it was dug on (`?at=path:<place>`), its card marked with that page's question.
  *
  * journey-f22 / public-f17: the answer list says "running" for a question paused at the month wall too, so each map or dig
  * the shelf shows as being looked into is read once more (GET /v1/runs/{id}, its `month_pause`): a paused one reads
@@ -57,8 +63,12 @@ export type ShelfRow = Readonly<{
   publicDig: boolean;
   /** That dig's first pick in the person's words (`dig_pick`); null when it had none (a whole path) or it is not such a dig. */
   publicPick: string | null;
+  /** The public page such a dig shows on (`dig_public_ref`), and the path of that page it was made on (`dig_public_place`). */
+  publicRef: string | null;
+  publicPlace: string | null;
 }>;
 
+/** A dig under a card: what it looked into and its state. It opens its card's map with the dig open (shelfDigHref). */
 export type ShelfDig = Readonly<{ runId: string; pick: string; more: boolean; state: ShelfState; pause: ShelfPause | null }>;
 
 /** A card of the list: one of the person's questions, or a dig they made on someone else's public page (question 33 A). */
@@ -69,6 +79,10 @@ export type ShelfMap = Readonly<{
   kind: ShelfCardKind;
   /** The card's words: the person's own question (askText.ownWords), or a public dig's "Dig: …" (publicDigCardText). */
   question: string;
+  /** A public dig's page (`dig_public_ref`) and the path of it the dig was made on; null for a question, or while the page is not known. */
+  publicPage: Readonly<{ ref: string; place: string | null }> | null;
+  /** A public dig's mark: the question of the public debate it was made on, as the dig's own text names it; null otherwise or when not known. */
+  mainQuestion: string | null;
   state: ShelfState;
   /** Set when state is PAUSED. */
   pause: ShelfPause | null;
@@ -102,6 +116,11 @@ const SHELF_PAGE = 32;
 /** Dig-link reads sent at once. */
 const LINK_READS_AT_ONCE = 6;
 
+/** A public page's reference, as the public page's address names it. */
+const PUBLIC_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/** The public page's address word for the place it opens at (components/v4/V4PublicPage.tsx `?at=`). */
+const PUBLIC_AT_PARAM = "at";
+
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u;
 
 function stateOfOpenRun(state: AnswerIndex["open_runs"][number]["state"]): ShelfState {
@@ -124,19 +143,23 @@ function barOf(value: unknown): TrustCounts | null {
 }
 
 /** The optional fields of one answer-list row (see the header). */
-export function shelfExtrasOf(row: object): Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick"> {
+export function shelfExtrasOf(row: object): Pick<ShelfRow, "startedAt" | "bar" | "changed" | "dugFrom" | "publicDig" | "publicPick" | "publicRef" | "publicPlace"> {
   const loose = row as Readonly<Record<string, unknown>>;
   const started = loose.started_at;
   const dug = loose.dug_from;
   const publicDig = loose.dug_on_public === true;
   const pick = publicDig && typeof loose.dig_pick === "string" ? loose.dig_pick.trim() : "";
+  const publicRef = publicDig && typeof loose.dig_public_ref === "string" && PUBLIC_REF.test(loose.dig_public_ref) ? loose.dig_public_ref : null;
+  const place = publicRef !== null && typeof loose.dig_public_place === "string" ? loose.dig_public_place.trim() : "";
   return {
     startedAt: typeof started === "string" && ISO_TIME.test(started) && Number.isFinite(Date.parse(started)) ? started : null,
     bar: barOf(loose.map_bar),
     changed: loose.changed_since_visit === true,
     dugFrom: dug === null ? null : typeof dug === "string" && dug.length > 0 ? dug : undefined,
     publicDig,
-    publicPick: pick.length > 0 ? pick : null
+    publicPick: pick.length > 0 ? pick : null,
+    publicRef,
+    publicPlace: place.length > 0 ? place : null
   };
 }
 
@@ -155,7 +178,9 @@ function joined(known: ShelfRow | undefined, row: ShelfRow): ShelfRow {
     changed: lead.changed || other.changed,
     dugFrom: lead.dugFrom !== undefined ? lead.dugFrom : other.dugFrom,
     publicDig: lead.publicDig || other.publicDig,
-    publicPick: lead.publicPick ?? other.publicPick
+    publicPick: lead.publicPick ?? other.publicPick,
+    publicRef: lead.publicRef ?? other.publicRef,
+    publicPlace: lead.publicRef !== null ? lead.publicPlace : other.publicPlace
   });
 }
 
@@ -260,6 +285,34 @@ export function publicDigCardText(row: Pick<ShelfRow, "questionLine" | "publicPi
   return t(catalog, linePicks.length > 1 ? "v4.maps.digMore" : "v4.maps.dig", { pick });
 }
 
+/** A debate's own map. */
+export function shelfMapHref(runId: string): string {
+  return `/v4/debate/${encodeURIComponent(runId)}`;
+}
+
+/** A dig of the person's own debate: that debate's map with the dig open (lib/v4/questionAddress.ts `?dig=`). */
+export function shelfDigHref(questionRunId: string, digRunId: string): string {
+  return `${shelfMapHref(questionRunId)}?${new URLSearchParams({ [QUESTION_PARAMS.dig]: digRunId }).toString()}`;
+}
+
+/**
+ * Where a card opens: a question its own map; a public dig the public page it shows on, at the path it was dug on (the page names a path
+ * by its position, so `?at=path:<place>`; a place the page does not draw opens the page at its question). A public dig whose page is
+ * not known (an older answer list) opens its own map, as before.
+ */
+export function shelfCardHref(map: Pick<ShelfMap, "runId" | "kind" | "publicPage">): string {
+  if (map.kind !== "PUBLIC_DIG" || map.publicPage === null) return shelfMapHref(map.runId);
+  const page = `/public/debate/${encodeURIComponent(map.publicPage.ref)}`;
+  const place = map.publicPage.place;
+  return place === null ? page : `${page}?${new URLSearchParams({ [PUBLIC_AT_PARAM]: `path:${place}` }).toString()}`;
+}
+
+/** The question of the public debate a public dig was made on, as the dig's own text names it (its first context line), else null. */
+export function publicDigMainQuestion(questionLine: string, catalog: MessageCatalog): string | null {
+  const parent = parseDigDetail(questionLine, catalog)?.parentQuestion.trim() ?? "";
+  return parent.length > 0 ? parent : null;
+}
+
 /**
  * The cards: the first `want` card rows (newest first, questions with no words of their own left out), each with the digs
  * whose chain of parents leads to it, newest first. A dig whose question is not among the rows read hangs nowhere here.
@@ -312,8 +365,12 @@ export function buildShelf(
     if (kind !== "QUESTION" && kind !== "PUBLIC_DIG") continue;
     const question = kind === "PUBLIC_DIG" ? publicDigCardText(row, catalog) : ownWords(row.questionLine);
     if (question.length === 0) continue;
+    const publicCard = kind === "PUBLIC_DIG";
     maps.push(Object.freeze({
-      runId: row.runId, kind, question, ...stateOf(row), startedAt: row.startedAt, bar: row.bar, changed: row.changed,
+      runId: row.runId, kind, question,
+      publicPage: publicCard && row.publicRef !== null ? Object.freeze({ ref: row.publicRef, place: row.publicPlace }) : null,
+      mainQuestion: publicCard ? publicDigMainQuestion(row.questionLine, catalog) : null,
+      ...stateOf(row), startedAt: row.startedAt, bar: row.bar, changed: row.changed,
       digs: Object.freeze(digsOf.get(row.runId) ?? [])
     }));
   }

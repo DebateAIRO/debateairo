@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CardGo, Mix, State, Tile } from "@/components/ui/kit";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { readMapShelf, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
+import { readMapShelf, shelfCardHref, shelfDigHref, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
 
@@ -108,10 +108,6 @@ export function shelfStateText(
   }
 }
 
-function mapHref(runId: string): string {
-  return `/v4/debate/${encodeURIComponent(runId)}`;
-}
-
 /** The design's state line (kit.state) for a shelf state: its kind, its word, and the start time as its quiet extra. */
 const STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "bad">> = Object.freeze({
   WORKING: "run", WAITING: "wait", PAUSED: "wait", READY: "done", FAILED: "bad"
@@ -131,11 +127,16 @@ function ShelfStateLine({ state, startedAt, pause, catalog, locale }: Readonly<{
   return <State kind={STATE_KIND[state]} className={`state ${STATE_KIND[state]} a4ShelfState`} data-state={state}>{shelfStateText(state, startedAt, catalog, locale, pause)}</State>;
 }
 
-/** A dig under its question: a small fact with the blue tile (we are telling you), a link of its own to the dig's map. */
-function DigLine({ dig, catalog, locale }: Readonly<{ dig: ShelfDig; catalog: MessageCatalog; locale: string }>) {
+/**
+ * A dig under its question: a small fact with the blue tile (we are telling you), a link of its own to its question's map with the dig
+ * open (lib/v4/mapShelf.ts shelfDigHref); a screen reader hears the question it belongs to with it.
+ */
+function DigLine({ dig, questionRunId, questionId, catalog, locale }: Readonly<{
+  dig: ShelfDig; questionRunId: string; questionId: string; catalog: MessageCatalog; locale: string;
+}>) {
   return (
     <li>
-      <Link className="fact ak-dig a4ShelfDig" href={mapHref(dig.runId)}>
+      <Link className="fact ak-dig a4ShelfDig" href={shelfDigHref(questionRunId, dig.runId)} aria-describedby={questionId}>
         <Tile icon="search" kind="tell" size="sm" />
         <span className="stack g4">
           <span className="sm t2 a4ShelfDigText" dir="auto" data-ai-generated="true">
@@ -157,17 +158,22 @@ function MapCard({ map, catalog, locale, digsMax }: Readonly<{
   map: ShelfMap; catalog: MessageCatalog; locale: string; digsMax: number;
 }>) {
   const bar = map.bar;
+  const questionId = useId();
   return (
     <li className="card tight a4ShelfItem">
       <span className="row between top nowrap g16">
         {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
             card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
-        <Link className="q grow ak-q2 cardLink a4ShelfCard a4ShelfQuestion" href={mapHref(map.runId)} dir="auto"
+        <Link className="q grow ak-q2 cardLink a4ShelfCard a4ShelfQuestion" href={shelfCardHref(map)} dir="auto" id={questionId}
           data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
           {map.question}
         </Link>
         <CardGo />
       </span>
+      {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
+      {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
+        <span className="sm t2 a4ShelfOn" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</span>
+      )}
       {bar === null ? null : (
         <span className="a4ShelfBar" role="img" aria-label={t(catalog, "v4.bar.label", { counts: howSureSentence(bar, catalog) })}>
           <Mix sure={bar.SURE} cased={bar.SURE_FOR_CASE} argued={bar.STILL_ARGUED} fell={bar.DIDNT_HOLD} />
@@ -182,7 +188,7 @@ function MapCard({ map, catalog, locale, digsMax }: Readonly<{
       </span>
       {map.digs.length === 0 ? null : (
         <ul className="ak-digs a4ShelfDigs">
-          {map.digs.slice(0, digsMax).map((dig) => <DigLine key={dig.runId} dig={dig} catalog={catalog} locale={locale} />)}
+          {map.digs.slice(0, digsMax).map((dig) => <DigLine key={dig.runId} dig={dig} questionRunId={map.runId} questionId={questionId} catalog={catalog} locale={locale} />)}
         </ul>
       )}
     </li>

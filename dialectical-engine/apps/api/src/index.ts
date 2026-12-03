@@ -1814,6 +1814,8 @@ const SESSION_IDLE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60;
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const RETIRED_DEV_HEADER=["x","user","dev","token"].join("-");
 const ResourceIdSchema = z.uuid();
+/** The longest public position reference a row of the answer list names (the contract's `dig_public_place`). */
+const PUBLIC_PLACE_MAX = 160;
 const SessionIdSchema = ResourceIdSchema;
 /**
  * L1-F7: `{gapRef}` was unvalidated free text bounded only by the router's
@@ -5554,7 +5556,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // reads it) whose debate, the tree's root, the owner-gated run read does not find: a dig of the person's own debate, public or not,
   // sits under its own question. Each root is asked once per list. A read that fails leaves its run out (its row says false); a pick
   // that cannot be read leaves the run in without one. Null without the public tree or a signed-in person: the rows are today's.
-  const publicDigsOfRows = async (request: AskerOfRequest, runIds: readonly string[]): Promise<ReadonlyMap<string, string | null> | null> => {
+  // Each such dig also says the public page it shows on and the path of that page it was made on, from the same contribution read.
+  type PublicDigOfRow = Readonly<{ pick: string | null; publicRef: string; place: string | null }>;
+  const publicDigsOfRows = async (request: AskerOfRequest, runIds: readonly string[]): Promise<ReadonlyMap<string, PublicDigOfRow> | null> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const tree = options.publicTree;
     if (ownerRef === undefined || tree === undefined) return null;
@@ -5567,13 +5571,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       roots.set(key, known);
       return known;
     };
-    const found = new Map<string, string | null>();
+    const found = new Map<string, PublicDigOfRow>();
     await Promise.all([...new Set(runIds)].map(async (runId) => {
       try {
         const own = await tree.contributions.readOwn(ownerRef, runId);
         const contribution = own.find((entry) => entry.dig_run_id.toLowerCase() === runId.toLowerCase());
         if (contribution === undefined || await rootIsTheirs(contribution.root_run_id)) return;
-        found.set(runId, await pickOf(runId).catch(() => null));
+        found.set(runId, { pick: await pickOf(runId).catch(() => null), publicRef: contribution.publication_ref, place: contribution.position_ref });
       } catch {
         // Not known: the row stays as it was, not marked.
       }
@@ -5607,10 +5611,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const publicDigs = await publicDigsOfRows(request, [...items, ...index.open_runs].map((row) => row.run_ref));
     const marked = <Row extends Readonly<{ run_ref: string }>>(row: Row) => {
       if (publicDigs === null) return row;
-      if (!publicDigs.has(row.run_ref)) return { ...row, dug_on_public: false };
-      const pick = publicDigs.get(row.run_ref)?.trim() ?? "";
+      const dig = publicDigs.get(row.run_ref);
+      if (dig === undefined) return { ...row, dug_on_public: false };
+      const pick = dig.pick?.trim() ?? "";
+      const place = dig.place?.trim() ?? "";
+      const page = ResourceIdSchema.safeParse(dig.publicRef);
       return { ...row, dug_on_public: true,
-        ...(pick.length === 0 || pick.length > WEB_CONTRACT_LIMITS.pickTextMaxChars ? {} : { dig_pick: pick }) };
+        ...(pick.length === 0 || pick.length > WEB_CONTRACT_LIMITS.pickTextMaxChars ? {} : { dig_pick: pick }),
+        ...(page.success ? { dig_public_ref: page.data.toLowerCase(),
+          ...(place.length === 0 || place.length > PUBLIC_PLACE_MAX ? {} : { dig_public_place: place }) } : {}) };
     };
     return reply.send(AnswerIndexSchema.parse({ ...index, items: items.map(marked), open_runs: index.open_runs.map(marked) }));
   });

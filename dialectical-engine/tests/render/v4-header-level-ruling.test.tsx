@@ -153,9 +153,9 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     expect(page.querySelector("header")).toBeNull();
     expect(page.querySelector("[data-no-quota]")).toBeNull();
     expect(page.textContent).not.toMatch(LEVEL_WORDS);
-    // The page's own links: each map, then its digs (the design has no "new question" button beside the title: the top bar's
-    // "Ask a question" is the way to one).
-    expect(hrefs(page)).toEqual([`/v4/debate/${MAP}`, `/v4/debate/${DIG}`]);
+    // The page's own links: each map, then its digs, each opening its question's map with the dig open (the design has no "new
+    // question" button beside the title: the top bar's "Ask a question" is the way to one).
+    expect(hrefs(page)).toEqual([`/v4/debate/${MAP}`, `/v4/debate/${MAP}?dig=${DIG}`]);
   });
 
   it("a level handed to All my maps or to the ask page's shelf goes on none of their links", async () => {

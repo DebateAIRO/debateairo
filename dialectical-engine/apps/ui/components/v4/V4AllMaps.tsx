@@ -12,7 +12,7 @@ import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { contractClient } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
-import type { ShelfDig, ShelfMap, ShelfPause, ShelfState } from "@/lib/v4/mapShelf";
+import { shelfCardHref, shelfDigHref, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfState } from "@/lib/v4/mapShelf";
 import { pickUpHref } from "@/lib/v4/savedQuestion";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
@@ -37,16 +37,15 @@ import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
  * questions not started yet sit in a tray of their own beside the list, under an orange tile. An empty list is a
  * statement with the round mark and "Ask a question". The top bar's "Ask a question" is the way to a new question (the
  * design has no "New" beside the title).
+ * Every dig opens where it belongs (lib/v4/mapShelf.ts): a dig hanging from a question opens that question's map with the dig
+ * open; a dig made on someone else's public page is a card of its own, marked with that page's question, and opens that page at
+ * the dig.
  */
 
 /** This many more maps per "Show more". */
 const ALL_MAPS_STEP = 20;
 /** Digs shown under each card here (the newest); the rest are on the map itself. */
 const ALL_MAPS_DIGS_MAX = 5;
-
-function mapHref(runId: string): string {
-  return `/v4/debate/${encodeURIComponent(runId)}`;
-}
 
 /** The state line's look (kit.state): working, waiting or paused, ready, didn't finish. */
 const STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "bad">> = {
@@ -68,10 +67,13 @@ function StateLine({ state, startedAt, pause, catalog, locale }: Readonly<{
   );
 }
 
-function DigLine({ dig, catalog, locale }: Readonly<{ dig: ShelfDig; catalog: MessageCatalog; locale: string }>) {
+/** A dig under its question: it opens its question's map with the dig open, and a screen reader hears the question with it. */
+function DigLine({ dig, questionRunId, questionId, catalog, locale }: Readonly<{
+  dig: ShelfDig; questionRunId: string; questionId: string; catalog: MessageCatalog; locale: string;
+}>) {
   return (
     <li>
-      <Link className="mq-dig" href={mapHref(dig.runId)}>
+      <Link className="mq-dig" href={shelfDigHref(questionRunId, dig.runId)} aria-describedby={questionId}>
         <span className="mq-digT" dir="auto" data-ai-generated="true">
           {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
         </span>
@@ -88,6 +90,7 @@ function barWords(bar: TrustCounts, catalog: MessageCatalog): string {
 
 function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; lead: boolean; catalog: MessageCatalog; locale: string }>) {
   const working = map.state === "WORKING";
+  const questionId = useId();
   return (
     <li className={cx("card", lead && "lead", "mq-card")} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
       {working ? <Beam /> : null}
@@ -95,11 +98,15 @@ function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; 
         {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
             card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
         <h2 className="q" dir="auto">
-          <Link className="cardLink" href={mapHref(map.runId)} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}</Link>
+          <Link className="cardLink" href={shelfCardHref(map)} id={questionId} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}</Link>
         </h2>
         {map.changed ? <span className="tag ink mq-new">{t(catalog, "v4.maps.new")}</span> : null}
         <CardGo />
       </div>
+      {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
+      {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
+        <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</p>
+      )}
       {map.bar === null ? null : <><Mix sure={map.bar.SURE} cased={map.bar.SURE_FOR_CASE} argued={map.bar.STILL_ARGUED} fell={map.bar.DIDNT_HOLD} /><span className="sr">{barWords(map.bar, catalog)}</span></>}
       {working ? <p className="sm t2">{t(catalog, "v4.wait.leave")}</p> : null}
       <div className="mq-end">
@@ -108,7 +115,7 @@ function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; 
       </div>
       {map.digs.length === 0 ? null : (
         <ul className="mq-digs">
-          {map.digs.slice(0, ALL_MAPS_DIGS_MAX).map((dig) => <DigLine key={dig.runId} dig={dig} catalog={catalog} locale={locale} />)}
+          {map.digs.slice(0, ALL_MAPS_DIGS_MAX).map((dig) => <DigLine key={dig.runId} dig={dig} questionRunId={map.runId} questionId={questionId} catalog={catalog} locale={locale} />)}
         </ul>
       )}
     </li>

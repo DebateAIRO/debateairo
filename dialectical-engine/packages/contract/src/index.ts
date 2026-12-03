@@ -1765,18 +1765,29 @@ export const AbstentionSchema = z.object({
  * V4 start step, Task 79c (owner answer Q33 A, 5 Nov 2026): "Your maps" shows a dig made on someone else's public page as a card of
  * its own, "Dig: {its pick}" (dig-f30's words), the one case of a dig card of its own. A row of GET /v1/answers (served or still open)
  * says whether it is one (`dug_on_public`) and, for one, its first pick's words (`dig_pick`, the person's own as they sent it; absent
- * when the dig had no pick or the words cannot be read). Both optional and last: a row without them is today's, and a dig of the
+ * when the dig had no pick or the words cannot be read), and the public page it shows on (`dig_public_ref`) with the path it was made on
+ * (`dig_public_place`), so its card opens that page at the dig. All optional and last: a row without them is today's, and a dig of the
  * person's own debate, public or not, says false (it sits under its own question).
  */
 function publicDigRowMembers() {
   return {
     dug_on_public: z.boolean().optional(),
-    dig_pick: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.pickTextMaxChars).optional()
+    dig_pick: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.pickTextMaxChars).optional(),
+    // Where such a dig shows: the public page it was made on (its `public_ref`), and the path of that page it was made on (the page's
+    // own position reference, as its address names a path), so the row opens the public page at the dig. Absent when not known.
+    dig_public_ref: z.uuid().optional(),
+    dig_public_place: z.string().trim().min(1).max(160).optional()
   };
 }
-function publicDigRowCheck(row: Readonly<{ dug_on_public?: boolean | undefined; dig_pick?: string | undefined }>, context: z.RefinementCtx): void {
-  if (row.dig_pick !== undefined && row.dug_on_public !== true) {
-    context.addIssue({ code: "custom", path: ["dig_pick"], message: "only a dig made on someone else's public page names its pick" });
+function publicDigRowCheck(row: Readonly<{ dug_on_public?: boolean | undefined; dig_pick?: string | undefined; dig_public_ref?: string | undefined;
+  dig_public_place?: string | undefined }>, context: z.RefinementCtx): void {
+  for (const member of ["dig_pick", "dig_public_ref", "dig_public_place"] as const) {
+    if (row[member] !== undefined && row.dug_on_public !== true) {
+      context.addIssue({ code: "custom", path: [member], message: "only a dig made on someone else's public page names its pick and its page" });
+    }
+  }
+  if (row.dig_public_place !== undefined && row.dig_public_ref === undefined) {
+    context.addIssue({ code: "custom", path: ["dig_public_place"], message: "a dig's place is on its page" });
   }
 }
 
