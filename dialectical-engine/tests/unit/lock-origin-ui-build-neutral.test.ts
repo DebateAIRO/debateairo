@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * One website build serves both public names: nothing that names the site is baked in when the website is built. The
- * public name is read only by the ask proxy, at run time; the Turnstile site key only by three pages rendered per
- * request; and the build inlines only its release code (and the public model list, which names no site).
+ * public name is read only by the ask proxy, at run time; the Turnstile site key only by the pages with a bot check,
+ * rendered per request; and the build inlines only its release code (and the public model list, which names no site).
  */
 const ROOT = resolve(import.meta.dirname, '../..');
 const UI = join(ROOT, 'apps/ui');
@@ -33,8 +33,9 @@ describe('the website build is the same for both public names', () => {
     expect(route).toContain('previewAskProxyCeiling({method:request.method,path,origin:request.headers.get("origin")},process.env.NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON,process.env.PUBLIC_APP_URL)');
   });
 
-  it('reads the Turnstile site key only in three pages rendered per request', () => {
-    const pages = ['app/login/page.tsx', 'app/sign-up/page.tsx', 'app/social/complete/page.tsx'];
+  it('reads the Turnstile site key only in the pages with a bot check, rendered per request', () => {
+    const pages = ['app/login/page.tsx', 'app/recover-authenticator/page.tsx', 'app/recover/help/page.tsx', 'app/recover/page.tsx',
+      'app/reset-password/page.tsx', 'app/sign-up/page.tsx', 'app/social/complete/page.tsx'];
     expect(readers(/process\.env\.TURNSTILE_SITE_KEY/u)).toEqual(pages);
     for (const page of pages) {
       const text = files.find(({ path }) => path === page)!.text;
