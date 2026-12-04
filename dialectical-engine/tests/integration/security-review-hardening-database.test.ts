@@ -727,6 +727,8 @@ describe("F5: a request-facing function believes only the owner the database see
     // The sweeps' listers, settlements, wipes and page writers: no owner, any account's rows.
     "identity.settle_web_researched(uuid,uuid,text)", "identity.read_unwritten_path_rewrites(timestamptz,integer)", "identity.read_unreported_closings(integer)",
     "identity.settle_public_contribution(uuid,text,uuid)", "identity.record_public_debate_update(uuid,uuid,text,text,uuid,jsonb)",
+    // 0206: the runner's refusal of a contribution with its check's reason, beside 0137's settle.
+    "identity.settle_public_contribution_refused(uuid,uuid,text)",
     "core.prepare_free_publication(uuid,uuid)", "core.publish_free_debate(uuid,uuid,text,jsonb,timestamptz)", "identity.refuse_free_publication(uuid)",
     "identity.read_debates_holding_passages(integer)", "identity.wipe_debate_passages(uuid,text)", "identity.wipe_inactive_web_page_text_of_idle_debates(integer)",
     "identity.read_unsettled_web_researched(integer)", "identity.read_public_digs_unsettled(timestamptz,integer)", "identity.read_public_climbs_owed(integer)",
@@ -2187,8 +2189,12 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
     // 0189: whether the publication check kept a Free debate of the owner's private, asked as 0171's read_run_is_dig asks.
     "identity.read_free_debate_refused_by_check(uuid,uuid)",
+    // 0206: the record that kept a Free debate of the owner's private, asked as 0189's read is asked.
+    "identity.read_free_debate_refusal(uuid,uuid)",
     "identity.read_investigation_of_run(uuid)", "identity.read_investigation_reports(uuid,uuid)", "identity.read_investigation_reports_of_run(uuid)",
     "identity.read_main_answer_updates_of_run(uuid)", "identity.read_own_public_contributions(uuid,uuid)", "identity.read_page_reading_level(uuid)",
+    // 0206: why the owner's own contributions, and what they changed above themselves, and the owner's own reports were kept off a public page.
+    "identity.read_own_dig_refusals(uuid,uuid)", "identity.read_own_public_report_refusals(uuid,uuid)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
@@ -2349,6 +2355,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.read_release_history()", "core.read_release_state(text)", "core.resolve_run_ref(uuid)",
     "core.run_is_published(uuid,uuid)", "identity.outbound_mail_today()", "identity.public_author_name_gone(uuid)", "identity.public_review_held(uuid)",
     "identity.read_public_debate_reports(uuid)", "identity.read_public_debate_updates(uuid)", "identity.read_public_dig_parent(uuid,uuid)",
+    // 0206: the outcome of each report a public page shows (its reservation), no text and no person.
+    "identity.read_public_debate_report_outcomes(uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",

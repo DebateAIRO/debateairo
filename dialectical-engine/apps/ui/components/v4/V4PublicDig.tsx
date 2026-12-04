@@ -13,6 +13,8 @@ import {
 } from "@/lib/v4/publicDig";
 import type { WaitState } from "@/lib/v4/stateWords";
 import { V4WaitCard } from "./V4WaitCard";
+import { V4RefusalFacts } from "./V4RefusalFacts";
+import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { DIG_MODES, type DigMode } from "@/lib/v4/types";
 
 /*
@@ -227,7 +229,15 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
     // journey-f10 (WHOLE-8, the wave-2 checks): the one win sentence, from "What your digs did" (V4ChangesBar), never a copy.
     <p className="b">{t(catalog, "v4.digsDid.holds")}</p>
   ) : progress.kind === "KEPT_PRIVATE" ? (
-    <p className="sm t2">{t(catalog, "v4.public.digCard.keptPrivate")}</p>
+    // Migration 0206: why, when the server says it, with what every refusal says beside its reason.
+    progress.refusal === undefined ? <p className="sm t2">{t(catalog, "v4.public.digCard.keptPrivate")}</p> : (
+      <div className="stack g4">
+        <p className="sm t2" data-refusal-why={refusalWhyKey(progress.refusal)}>
+          {t(catalog, "v4.public.digCard.keptPrivateWhy", { why: t(catalog, refusalWhyKey(progress.refusal)) })}
+        </p>
+        <V4RefusalFacts catalog={catalog} />
+      </div>
+    )
   ) : progress.kind === "REMOVED" ? (
     <p className="sm t2">{t(catalog, "v4.public.digCard.removed")}</p>
   ) : progress.kind === "KEPT_BY_REVIEW" ? (

@@ -42,6 +42,8 @@ type Stage = "PUBLIC" | "PRIVATE" | "PENDING" | "WILL_BE_PUBLIC";
 /** Who the session is, what the visibility read and the public read say, and what the owner's reads give. */
 const scene = vi.hoisted(() => ({
   session: "OWNER" as "OWNER" | "OTHER" | "OUT", ownReads: [] as string[], stage: "PUBLIC" as string,
+  /** Migration 0206: the person's own reports on the page its check kept off it, as their own read lists them. */
+  keptOff: [] as unknown[],
   debate: null as unknown, publicRead: "OK" as "OK" | "FAIL" | "PENDING", publicReads: 0,
   answer: null as unknown, digAnswers: {} as Record<string, unknown>, running: [] as string[], answerReads: 0
 }));
@@ -58,7 +60,7 @@ vi.mock("@/lib/api", async (original) => {
       readOwnPublicDebate: async (ref: string) => {
         scene.ownReads.push(ref);
         if (scene.session === "OUT") throw new Error("SESSION_REQUIRED");
-        return { run_id: scene.session === "OWNER" && ref === REF ? RUN : null };
+        return { run_id: scene.session === "OWNER" && ref === REF ? RUN : null, ...(scene.keptOff.length === 0 ? {} : { kept_off_reports: scene.keptOff }) };
       },
       readPublicDebate: async () => {
         scene.publicReads += 1;
@@ -515,6 +517,20 @@ describe("the owner's controls on the public address", () => {
       expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-report]")).not.toBeNull();
     });
   }
+
+  // Migration 0206: the page's one own read also hands the report bar the person's own reports its check kept off; no second read.
+  it("a signed-in person's own report kept off the page is said under the report button, from the same one read", async () => {
+    scene.session = "OTHER";
+    scene.keptOff = [{ report_version: 9, refusal: { grounds: ["CONTENT"], certainty: "DOUBTED" } }];
+    try {
+      const main = await mountPublic();
+      expect(scene.ownReads).toEqual([REF]);
+      expect(main.querySelector("[data-public-report-kept-off='9'] [data-refusal-why]")!.textContent)
+        .toBe("Your report, number 9, was not put on this page: the check could not confirm that it keeps to our content rules. The page is unchanged.");
+    } finally {
+      scene.keptOff = [];
+    }
+  });
 
   it("the digs waiting to start, with Undo, are this browser tab's own queue: a dig pressed here shows its Undo to whoever reads", async () => {
     const path = { id: "n-smr", line: "Small modular reactors could be ready in time." } as unknown as V4Path;

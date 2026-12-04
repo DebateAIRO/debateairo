@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import {
   ContractHttpError, DigSuggestionSchema, WEB_CONTRACT_LIMITS,
-  type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection
+  type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection, type PublicRefusalReason
 } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import type { AskRoom } from "../billing/room.js";
@@ -128,8 +128,8 @@ export type PublicDigProgress =
   | Readonly<{ kind: "ON_THE_PAGE"; after: string | null }>
   /** It went on the page and changed nothing: "Confirmed: the answer holds." */
   | Readonly<{ kind: "CONFIRMED" }>
-  /** The check kept it with the digger: the page is unchanged. */
-  | Readonly<{ kind: "KEPT_PRIVATE" }>
+  /** The check kept it with the digger: the page is unchanged. `refusal`: why, when the server says it (migration 0206). */
+  | Readonly<{ kind: "KEPT_PRIVATE"; refusal?: PublicRefusalReason }>
   /** It was on the page and was taken off after a review. */
   | Readonly<{ kind: "REMOVED" }>
   /** 0157 (gap 5): kept with the digger because the debate was hidden for a review, not for anything in the dig. */
@@ -174,7 +174,7 @@ export function progressOfAnswer(answer: Answer, before: string): PublicDigProgr
     case "CHECKING":
       return { kind: "CHECKING" };
     case "KEPT_PRIVATE":
-      return { kind: "KEPT_PRIVATE" };
+      return contribution.refusal === undefined ? { kind: "KEPT_PRIVATE" } : { kind: "KEPT_PRIVATE", refusal: contribution.refusal };
     case "REMOVED_AFTER_REVIEW":
       return { kind: "REMOVED" };
     case "KEPT_PRIVATE_BY_REVIEW":

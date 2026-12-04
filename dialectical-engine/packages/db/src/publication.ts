@@ -4,6 +4,7 @@ import {
   type CryptoEnvelope
 } from "@debateai/crypto";
 import type { AuthSourceContext } from "./identity.js";
+import type { RefusalRecord } from "./public-debates.js";
 import { crossAccount, crossAccountPool } from "./account-context.js";
 import { withPublicationContentLease, type PublicationLeaseMode } from "./publication-lease.js";
 import { FLOOR_BASIS_INCOMPLETE_SQL } from "./serve-disclosure.js";
@@ -561,6 +562,11 @@ export class PostgresPublicationRepository {
      */
     keptPrivate: boolean;
     /**
+     * 0206: for a debate kept private, the codes of the check's record that kept it so (identity.read_free_debate_refusal, the same owner
+     * questions): its outcome, rules and ground. Null for every other debate, and when the record is not there.
+     */
+    keptPrivateRecord: RefusalRecord | null;
+    /**
      * The owner may press Publish on it: private now, not a dig (read_run_is_dig says false, so never on a connection that is not the
      * owner's), not run on the Free plan (core.run.plan_tier; a Free debate goes public by itself) and finished (its work settled, by
      * the run read's own rule: work exists and none is waiting, running or failed). The dig reader is asked once, for both.
@@ -599,11 +605,16 @@ export class PostgresPublicationRepository {
       WHERE run.run_id=$1 AND core.run_is_owned_by(run.run_id,$3,NULL)
     `, [runId, userId, ownerRef]);
     const row = result.rows[0];
+    // 0206: why, read on its own after the read above, and only for a debate kept private. A reason that cannot be read is no reason:
+    // the owner is still told the debate was kept private, never a failed read.
+    const keptPrivateRecord = row === undefined || !row.kept_private ? null : await this.pool.query<{ record: RefusalRecord | null }>(
+      "SELECT identity.read_free_debate_refusal($1,$2) AS record", [ownerRef, runId]).then((read) => read.rows[0]?.record ?? null, () => null);
     return row === undefined ? null : Object.freeze({
       state: row.state,
       publicRef: row.publication_ref,
       dig: row.dig,
       keptPrivate: row.kept_private,
+      keptPrivateRecord,
       mayPublish: row.may_publish
     });
   }

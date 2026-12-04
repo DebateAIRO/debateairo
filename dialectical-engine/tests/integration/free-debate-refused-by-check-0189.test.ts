@@ -42,7 +42,10 @@ const ALLOW: Readonly<Record<string, JudgeStubStep>> = {};
 /** The end-of-debate check allowing every answer at once, so each test here turns on the publication check alone. */
 const END_CHECK_ALLOWS: FreeEndCheck = Object.freeze({ stateOf: async () => "SHOW" as const, decide: async () => "PROCEED" as const });
 const PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null });
-const KEPT_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" });
+// Since 0206 (changed on purpose from 0189's case) the owner is also told why, from the codes of the check's record: BLOCK under rule 1 is the
+// content rules; an UNSURE naming no rule keeps the content rule's ground, so it could not confirm the content rules.
+const KEPT_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" } });
+const KEPT_PRIVATE_UNSURE = Object.freeze({ ...KEPT_PRIVATE, public_stage_reason: { grounds: ["CONTENT"], certainty: "DOUBTED" } });
 
 let database: TestDatabase;
 let logins: RlsLogins;
@@ -161,7 +164,7 @@ describe("0189: the owner of a Free debate the publication check refused is told
     const run = await freeDebate("unsure");
     expect(await sweep(run, UNSURE)).toMatchObject({ outcome: "REFUSED" });
     expect(await recorded(run.runId)).toEqual({ ask: "REFUSED", checks: ["UNSURE"] });
-    expect(await ownersRead(run.runId)).toStrictEqual(KEPT_PRIVATE);
+    expect(await ownersRead(run.runId)).toStrictEqual(KEPT_PRIVATE_UNSURE);
   }, 120_000);
 
   it("a debate still waiting for its check shows none: before any check, after an unavailable check, and between a BLOCK record and its refusal", async () => {

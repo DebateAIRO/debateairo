@@ -1,4 +1,4 @@
-import type { Answer, ContractClient, InvestigationReports, PathsChangedSince } from "@debateai/contract";
+import type { Answer, ContractClient, InvestigationReports, PathsChangedSince, PublicRefusalReason } from "@debateai/contract";
 import { contractClient } from "../api.js";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
 import type { DigView } from "./types.js";
@@ -32,7 +32,8 @@ export type ReportStage =
   | Readonly<{ kind: "NONE" }>
   | Readonly<{ kind: "WAITING_DIGS"; version: number; waitingForDigs: number }>
   | Readonly<{ kind: "WRITING"; version: number }>
-  | Readonly<{ kind: "FAILED"; version: number }>
+  /** `keptOff` (migration 0206): a public report the page's check kept off the page, with why when the server says it. */
+  | Readonly<{ kind: "FAILED"; version: number; keptOff?: Readonly<{ refusal?: PublicRefusalReason }> }>
   | Readonly<{ kind: "DONE"; version: number }>;
 
 const UNKNOWN: ReportStage = Object.freeze({ kind: "UNKNOWN" });
@@ -50,9 +51,9 @@ export function reportStageOf(read: InvestigationReports | null): ReportStage {
   }
   // A dig reopens the investigation: then the person simply asks for the next version.
   if (read.state === "OPEN") return NONE;
-  return newest.state === "FAILED"
-    ? { kind: "FAILED", version: newest.report_version }
-    : { kind: "DONE", version: newest.report_version };
+  if (newest.state !== "FAILED") return { kind: "DONE", version: newest.report_version };
+  if (newest.kept_off !== true) return { kind: "FAILED", version: newest.report_version };
+  return { kind: "FAILED", version: newest.report_version, keptOff: newest.refusal === undefined ? {} : { refusal: newest.refusal } };
 }
 
 /** A dig as the report's wait line looks at it: its questions, and its read (undefined or null: not read just now). */

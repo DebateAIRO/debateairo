@@ -1,0 +1,18 @@
+{
+  "version": "refusal-reasons-forward0206-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0205_publication_check_personal_data.sql",
+    "manifestSha256": "263368069f561086d7b27f2064ce94695656894e9c8ebec0d6a7e89921bd7061",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0206_refusal_reasons_and_report_reservation.sql",
+    "sha256": "428e6eed1b7ba5f6a9a5b54c2b9361c28aab2557c0a22ceef6a60396b86ac683"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

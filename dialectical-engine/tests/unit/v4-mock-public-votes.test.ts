@@ -255,7 +255,9 @@ describe("V4 mock API: server.ts, check.ts and the README serve and name the vot
     expect(server).not.toContain("{ items: [], total: 0 }");
     // The public read adds the page's count at each read (owner, 30 Nov 2026), never the seed: the draft view carries it too.
     const read = between("// Decision 13: a public debate, with what contributions changed since its snapshot", 'parts[4] === "report" && method === "POST"');
-    expect(read).toContain("const page = { ...mockReviewed(debate), vote_count: voteCountOf(parts[3]!) };");
+    // Migration 0206: with `reservation=ON` the reports carry their state, beside the count; the seed is never changed.
+    expect(read).toContain("const reviewed = mockReviewed(debate);");
+    expect(read).toContain("const page = { ...reviewed, vote_count: voteCountOf(parts[3]!),");
     expect(read).toContain("return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });");
     expect(read).toContain("return sendJson(req, res, 200, page, C.PublicDebateSchema);");
     const routed = server.indexOf("if (await routePublicVotes(req, res, path, method, { isPublic: isPublicNow, refs: [] })) return;");
