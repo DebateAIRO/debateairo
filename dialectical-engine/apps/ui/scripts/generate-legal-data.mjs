@@ -96,7 +96,7 @@ const DOCUMENTS = {
     draft: "privacy-policy.md",
     module: "privacyPolicy.ts",
     englishOutput: "apps/ui/lib/privacyPolicy.ts",
-    versionAnchor: "Version 1.7",
+    versionAnchor: "Version 1.8",
     numberedSections: 14,
     annexLetter: "B",
     annexParts: 6,

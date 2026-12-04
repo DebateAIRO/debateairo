@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Ukratko
-eyebrow: PRAVILA O PRIVATNOSTI · v1.7 · NA SNAZI OD 3. PROSINCA 2026.
+eyebrow: PRAVILA O PRIVATNOSTI · v1.8 · NA SNAZI OD 3. PROSINCA 2026.
 title: Što pohranjujemo i zašto
 lede: Vaša prava i naše obveze prema Uredbi GDPR (EU) 2016/679, jednostavnim jezikom. Četrnaest odjeljaka i Prilog B — pomaknite se do kraja.
-endMarker: KRAJ PRAVILA · GDPR (EU) 2016/679 · v1.7
+endMarker: KRAJ PRAVILA · GDPR (EU) 2016/679 · v1.8
 bodyLabel: Tekst Pravila o privatnosti
 annexTitle: Prilog B — Regionalne odredbe o privatnosti
 jumps:
@@ -19,7 +19,7 @@ jumps:
 13 KOLAČIĆI
 -->
 
-**Version 1.7 · Effective 3. prosinca 2026. · Prethodne verzije na dezbatere.ro/privacy/versions · Voditelj obrade: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.8 · Effective 3. prosinca 2026. · Prethodne verzije na dezbatere.ro/privacy/versions · Voditelj obrade: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Prikupljamo ono što je potrebno za račun i ono što upišete u svoje rasprave. Ono što napišete pomoćniku za podršku šalje se njegovu modelu umjetne inteligencije kako bi vam mogao odgovoriti, a mi ništa od toga ne čuvamo. Vaša se pitanja šalju pružateljima usluga umjetne inteligencije navedenima u našem Registru, uglavnom pružatelju DeepInfra, u Sjedinjenim Američkim Državama. Uvjeti društava DeepInfra i Anthropic ne dopuštaju im treniranje modela na onome što napišete. Jedan model upotrebljavamo putem usluge NanoGPT; odjeljak 5. navodi što o njemu još nismo potvrdili. Pružatelj usluge pretraživanja interneta prima samo kratke izraze za pretraživanje koje pišu modeli (odjeljak 5.). Naš pružatelj usluga smještaja pohranjuje vaš račun i vaše rasprave u Londonu, u Ujedinjenoj Kraljevini; odjeljak 5. navodi kamo još idu vaši podaci. Na besplatnom planu rasprave su javne nakon završetka, nakon provjere umjetnom inteligencijom; na plaćenom planu privatne su osim ako ih objavite. Brisanjem računa uništavaju se ključevi vaših privatnih podataka u aktivnoj usluzi, ali time se ne brišu naše sigurnosne kopije, a neke od njih sadržavaju te ključeve (odjeljak 7.); javne rasprave ostaju javne, a vaš se pseudonim iz njih uklanja. Možete nam se obratiti na privacy@dezbatere.ro, a osobe imenovane u raspravi mogu nam pisati i bez računa.
 

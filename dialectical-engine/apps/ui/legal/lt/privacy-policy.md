@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: Trumpai
-eyebrow: PRIVATUMO POLITIKA · v1.7 · ĮSIGALIOJA 2026 M. GRUODŽIO 3 D.
+eyebrow: PRIVATUMO POLITIKA · v1.8 · ĮSIGALIOJA 2026 M. GRUODŽIO 3 D.
 title: Ką saugome ir kodėl
 lede: Jūsų teisės ir mūsų pareigos pagal GDPR (EU) 2016/679, paaiškintos paprastai. Keturiolika skyrių ir B priedas — slinkite iki pabaigos.
-endMarker: POLITIKOS PABAIGA · GDPR (EU) 2016/679 · v1.7
+endMarker: POLITIKOS PABAIGA · GDPR (EU) 2016/679 · v1.8
 bodyLabel: Privatumo politikos tekstas
 annexTitle: B priedas — Regioninės privatumo sąlygos
 jumps:
@@ -19,7 +19,7 @@ jumps:
 13 SLAPUKAI
 -->
 
-**Version 1.7 · Effective 2026 m. gruodžio 3 d. · Ankstesnės versijos adresu dezbatere.ro/privacy/versions · Duomenų valdytojas: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.8 · Effective 2026 m. gruodžio 3 d. · Ankstesnės versijos adresu dezbatere.ro/privacy/versions · Duomenų valdytojas: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Renkame tai, ko reikia paskyrai, ir tai, ką įvedate savo debatuose. Tai, ką rašote pagalbos asistentui, siunčiama jo DI modeliui, kad jis galėtų jums atsakyti, ir mes nieko iš to nesaugome. Jūsų klausimai perduodami mūsų Registre išvardytiems DI paslaugų teikėjams, daugiausia DeepInfra, Jungtinėse Amerikos Valstijose. DeepInfra ir Anthropic sąlygos neleidžia jiems mokyti modelių pagal tai, ką rašote. Vienas modelis mus pasiekia per NanoGPT; 5 skyriuje nurodyta, ko apie jį dar nepatvirtinome. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (5 skyrius). Mūsų prieglobos paslaugų teikėjas jūsų paskyrą ir debatus saugo Londone, Jungtinėje Karalystėje; 5 skyriuje nurodyta, kur dar siunčiami jūsų duomenys. Nemokamame plane debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane debatai yra privatūs, nebent juos paskelbiate. Ištrynus paskyrą sunaikinami jūsų privačių duomenų raktai veikiančioje paslaugoje, tačiau mūsų atsarginės kopijos neištrinamos, o kai kuriose iš jų yra tie raktai (7 skyrius); vieši debatai lieka vieši, o iš jų pašalinamas jūsų slapyvardis. Su mumis galite susisiekti adresu privacy@dezbatere.ro, o debatuose paminėti asmenys gali rašyti mums ir neturėdami paskyros.
 
