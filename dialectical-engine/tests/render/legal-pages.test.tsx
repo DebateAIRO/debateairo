@@ -399,8 +399,8 @@ describe("the terms versions page lists only versions that exist", () => {
   const minor = (version: string): number => Number(version.split(".")[1]);
 
   // Version 1.0 is the first published text: the pre-launch drafts were never offered to the public and are not kept.
-  // Version 1.1 replaced it, version 1.2 replaced 1.1, version 1.3 replaced 1.2 and version 1.4 replaced 1.3, so the
-  // page lists 1.4, in force, and 1.3, 1.2, 1.1 and 1.0, each linked to its archived text.
+  // Version 1.1 replaced it, version 1.2 replaced 1.1, version 1.3 replaced 1.2, version 1.4 replaced 1.3 and version 1.5
+  // replaced 1.4, so the page lists 1.5, in force, and 1.4, 1.3, 1.2, 1.1 and 1.0, each linked to its archived text.
   it("names the current version, linked to its text, and the version it replaced, linked to its archived text", () => {
     expect(TERMS_OF_SERVICE.eyebrow).toContain(`v${TERMS_VERSIONS[0]?.version}`);
     const view = render(<LegalVersionsBody legalCatalog={legalEnglish} />);
@@ -409,9 +409,9 @@ describe("the terms versions page lists only versions that exist", () => {
     expect(rows).toHaveLength(TERMS_VERSIONS.length);
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("/terms");
     expect(rows[0]?.querySelector(".tag.tell")?.textContent).toBe(legalEnglish["legal.versions.current"]);
-    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.4", "1.3", "1.2", "1.1", "1.0"]);
+    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.5", "1.4", "1.3", "1.2", "1.1", "1.0"]);
     // Each earlier version's row links to its archived English text.
-    for (const [index, version] of [[1, "1.3"], [2, "1.2"], [3, "1.1"], [4, "1.0"]] as const) {
+    for (const [index, version] of [[1, "1.4"], [2, "1.3"], [3, "1.2"], [4, "1.1"], [5, "1.0"]] as const) {
       const older = rows[index]?.querySelector("a")?.getAttribute("href") ?? "";
       expect(rows[index]?.querySelector(".tag.tell")).toBeNull();
       expect(rows[index]?.textContent).toContain(legalEnglish["legal.archive.meta"]);

@@ -36,8 +36,8 @@ const NANOGPT =
 const SUMMARY = "The terms of DeepInfra and Anthropic do not allow them to train models on it. One model reaches us through NanoGPT; section 8 says what we have not yet confirmed about it.";
 const TRAINING = "**We do not train on your content.** The terms of DeepInfra and Anthropic do not allow them to use your content to train or improve their models either. We have checked this in the terms each of them publishes for its customers; the Provider Register shows the result for each provider, and when we checked. Web search is different, and so is NanoGPT; the paragraphs on them below say how.";
 const ANNEX = "Where this annex says that our AI providers are bound by a contract that protects your data, NanoGPT is the exception for now: section 8 says what we have asked it for.";
-/** Terms 1.4's summary opens the history paragraph; 1.3's, on NanoGPT, follows it. */
-const NEWEST = "Version 1.4 replaced version 1.3: ";
+/** Terms 1.5's summary opens the history paragraph; 1.3's, on NanoGPT, follows it. */
+const NEWEST = "Version 1.5 replaced version 1.4: ";
 const CHANGE = "Version 1.3 replaced version 1.2: section 8 now says that the model made by OpenAI is served through NanoGPT, a company in the United States that passes the text to another company, and what we have and have not confirmed about it. It no longer says that Amazon serves that model. The summary and Annex A were changed to match. Version 1.2 replaced version 1.1: ";
 
 describe("Terms of Service: the model made by OpenAI reaches us through NanoGPT", () => {
@@ -56,10 +56,10 @@ describe("Terms of Service: the model made by OpenAI reaches us through NanoGPT"
     expect(leads[at + 1]).toBe("Web search through Perplexity.");
     // Annex A's opening paragraph ends with the exception, before its first part.
     expect(annexOpening(text).endsWith(` ${ANNEX}`), "the last sentence of Annex A's opening paragraph").toBe(true);
-    // Section 14: 1.4's summary opens the history paragraph, and 1.3's follows it.
+    // Section 14: 1.5's summary opens the history paragraph, and 1.3's follows it.
     const history = paragraphs(sectionBody(text, 14)).at(-1)!;
-    expect(history.startsWith(NEWEST), "1.4's summary comes first").toBe(true);
-    expect(history.indexOf(CHANGE), "1.3's summary follows 1.4's").toBeGreaterThan(0);
+    expect(history.startsWith(NEWEST), "1.5's summary comes first").toBe(true);
+    expect(history.indexOf(CHANGE), "1.3's summary follows 1.5's").toBeGreaterThan(0);
   });
 
   it("English names Amazon only in the change summary that says the Terms no longer name it as serving the model", () => {

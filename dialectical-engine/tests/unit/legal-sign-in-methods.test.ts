@@ -86,8 +86,8 @@ describe("sign-in methods, in the English legal texts", () => {
 
   it("only the newest change summaries say that signing in changed: both texts said how you sign in at launch", () => {
     const history = (text: string): string[] => [...text.matchAll(/(Version|version) \d+\.\d+ replaced/gu)].map((match) => match[0]);
-    expect(history(terms)).toEqual(["Version 1.4 replaced", "Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
-    expect(history(privacy)).toEqual(["Version 1.7 replaced", "Version 1.6 replaced", "Version 1.5 replaced", "Version 1.4 replaced", "Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
+    expect(history(terms)).toEqual(["Version 1.5 replaced", "Version 1.4 replaced", "Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
+    expect(history(privacy)).toEqual(["Version 1.8 replaced", "Version 1.7 replaced", "Version 1.6 replaced", "Version 1.5 replaced", "Version 1.4 replaced", "Version 1.3 replaced", "Version 1.2 replaced", "Version 1.1 replaced"]);
     // Terms 1.4 and Privacy Policy 1.6: the emailed code, and X no longer named.
     expect(terms.slice(terms.indexOf("Version 1.4 replaced"), terms.indexOf("Version 1.3 replaced"))).toMatch(/6-digit code we email you as the second step[^]*no longer name X as a way to sign in/u);
     expect(privacy.slice(privacy.indexOf("Version 1.6 replaced"), privacy.indexOf("Version 1.5 replaced"))).toMatch(/6-digit code as the second step of signing in[^]*no longer name X as a way to sign in/u);
@@ -95,6 +95,9 @@ describe("sign-in methods, in the English legal texts", () => {
     const seventeen = privacy.slice(privacy.indexOf("Version 1.7 replaced"), privacy.indexOf("Version 1.6 replaced"));
     expect(seventeen).toMatch(/steps of one sign-in or one confirmation come from the same browser[^]*does not sign you out/u);
     expect(seventeen).not.toMatch(/passkey|phone|password|Google|Apple/iu);
+    // Terms 1.5 and Privacy Policy 1.8: the checks before anything goes public; nothing on signing in.
+    expect(terms.slice(terms.indexOf("Version 1.5 replaced"), terms.indexOf("Version 1.4 replaced"))).not.toMatch(/sign in|sign-in|passkey|phone/iu);
+    expect(privacy.slice(privacy.indexOf("Version 1.8 replaced"), privacy.indexOf("Version 1.7 replaced"))).not.toMatch(/sign in|sign-in|passkey|phone/iu);
     // The summaries before them, on NanoGPT, say nothing of signing in.
     expect(terms.slice(terms.indexOf("Version 1.3 replaced"), terms.indexOf("Version 1.2 replaced"))).not.toMatch(/sign in|sign-in|passkey|phone/iu);
     expect(privacy.slice(privacy.indexOf("Version 1.5 replaced"), privacy.indexOf("Version 1.4 replaced"))).not.toMatch(/sign in|sign-in|passkey|phone/iu);
