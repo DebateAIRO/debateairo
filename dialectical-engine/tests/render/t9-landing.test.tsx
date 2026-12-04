@@ -723,6 +723,53 @@ describe("T9-C4 landing content", () => {
     expect(failed?.textContent).toContain("Start free. Paid plans are priced with your country's tax included. Cancel whenever.");
   });
 
+  it("says in the plans, before any checkout, when the paid plans cannot be bought, and shows OPEN as before", async () => {
+    // PROPERTY: the plans list's `purchase`. OPEN is the page an answer without it gives. A place closed for payment
+    // shows no paid figure, says so in place of each size's price, and offers no way to the checkout; the price line
+    // names no price there either. An account not invited to buy (never on the landing, which reads with no session)
+    // keeps the prices and reads the sentence where the choose links were. Free stays as it is.
+    const section = async (plans: unknown) => {
+      routeMocks.getBillingPlans.mockResolvedValueOnce(plans);
+      return (await renderRoute(null)).querySelector('[data-landing-section="pricing"]');
+    };
+    const checkoutLinks = (root: Element | null | undefined) => [...(root?.querySelectorAll("a[href]") ?? [])]
+      .map((link) => link.getAttribute("href") ?? "").filter((href) => href.includes("/checkout"));
+    expect((await section({ ...GERMANY_PLANS, purchase: "OPEN" }))?.outerHTML).toBe((await section(GERMANY_PLANS))?.outerHTML);
+
+    const korea = {
+      ...GERMANY_PLANS, currency: "USD", purchase: "COUNTRY_CLOSED",
+      place: { country: "KR", postal_code: null, status: "PRICED" },
+      tax: { country: "KR", tax_name: "VAT", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
+      plans: GERMANY_PLANS.plans.map((plan) => ({ ...plan, total_price: plan.net_prices.USD }))
+    };
+    const hawaii = { ...korea, purchase: "REGION_CLOSED", place: { country: "US", postal_code: "96801", status: "PRICED" } };
+    const cases: Array<[unknown, string]> = [
+      [korea, "Paid plans aren't available in South Korea yet. You can keep using the Free plan."],
+      [hawaii, billingEnglish["billing.checkout.regionUnavailable"]],
+      [{ ...hawaii, purchase: "REGION_TERMS_EXCLUDED" }, billingEnglish["billing.checkout.regionTermsExcluded"]]
+    ];
+    for (const [plans, sentence] of cases) {
+      const closed = await section(plans);
+      const cards = closed?.querySelector("[data-pricing-cards]");
+      expect(cards?.querySelectorAll(".tAmt"), sentence).toHaveLength(0);
+      expect(["plus", "pro", "max"].map((id) => cards?.querySelector(`.pv-${id}.pNote`)?.textContent), sentence)
+        .toEqual([sentence, sentence, sentence]);
+      expect(cards?.textContent, sentence).not.toMatch(/\$20\.00|\$50\.00|\$200\.00|No tax added|Choose/u);
+      expect(checkoutLinks(closed), sentence).toEqual([]);
+      expect(closed?.querySelector(".plansLede")?.textContent, sentence)
+        .toBe("Start free. Paid plans are priced with your country's tax included. Cancel whenever.");
+      expect(closed?.querySelector('[data-plan="FREE"] .frAmt')?.textContent, sentence).toBe("$0.00 a month");
+      expect(closed?.querySelector('[data-plan="FREE"] a')?.getAttribute("href"), sentence).toBe("/sign-up");
+    }
+
+    const invited = await section({ ...GERMANY_PLANS, purchase: "INVITED_ONLY" });
+    expect(invited?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€23.80");
+    expect(invited?.querySelector(".pv-plus.pNote")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(invited?.querySelector(".pFoot > .pNote")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
+    expect(invited?.querySelectorAll("a.go")).toHaveLength(0);
+    expect(checkoutLinks(invited)).toEqual([]);
+  });
+
   it("renders every binding landing paragraph verbatim in its owning subtree", async () => {
     // PROPERTY: V-approved landing prose survives verbatim and remains in the
     // region that owns it rather than being paraphrased or copied across regions.

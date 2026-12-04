@@ -2,15 +2,19 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { authorizationPolicyInventory, buildApi } from "@debateai/api";
 import { BillingPlansResponseSchema, contractInventory } from "@debateai/contract";
-import { TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW, taxAuthoritiesFromValue } from "@debateai/register";
+import {
+  COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW, taxAuthoritiesFromValue
+} from "@debateai/register";
+import { parsePreviewProviderTestConfig } from "@debateai/providers";
 import type { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import type { BillingAudit } from "../../apps/api/src/billing/audit.js";
 import { loadNetopiaConnectors, type TrustedKeyFileOwners } from "../../apps/api/src/billing/connectors.js";
 import { DisplayedTaxReader } from "../../apps/api/src/billing/displayed-tax.js";
-import { BILLING_ROUTE_PATHS, type BillingRouteOptions } from "../../apps/api/src/billing/index.js";
+import { BILLING_ROUTE_PATHS, installBillingRoutes, type BillingRouteDeps, type BillingRouteOptions } from "../../apps/api/src/billing/index.js";
 import { createBillingRuntime, type BillingRuntimeDeps } from "../../apps/api/src/billing/runtime.js";
 import type { GeoLookup } from "@debateai/geo";
 import { QuadernoTaxEngine } from "@debateai/tax-quaderno";
@@ -25,7 +29,7 @@ import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionH
 import { createPool } from "@debateai/db";
 import { accountContextRoute } from "../../packages/db/src/account-context.js";
 import type { AccountCountryPort } from "../../apps/api/src/billing/account-country.js";
-import type { SessionApplication } from "../../apps/api/src/sessions.js";
+import type { AuthenticatedSession, SessionApplication } from "../../apps/api/src/sessions.js";
 
 const NOW = new Date("2026-10-01T10:00:00.000Z");
 /** testBillingPlans' prices (the regional fixture shares them): every plan in every currency; no country's tax. */
@@ -964,5 +968,203 @@ describe("GET /v1/billing/plans starts from the signed-in account's sign-up coun
     const answered = await control.inject({ method: "GET", url: "/v1/support/status", headers: testSessionHeaders(OWNER) });
     expect(answered.statusCode).toBe(503);
     expect(answered.json()).toMatchObject({ error: "SUPPORT_NOT_COMPOSED" });
+  });
+});
+
+/**
+ * The plans list says whether the paid plans can be bought from the place it prices, by the account asking, so the
+ * cards say it before the checkout refuses: the country's own payment switch in the country policy the quote uses
+ * (here the code's own defaults), then the US state or Canadian province the postal code names, then, for a signed-in
+ * account only, the buyer rule. Pricing is unchanged by it, and the checkout keeps its own refusals.
+ */
+describe("GET /v1/billing/plans says whether the paid plans can be bought there", () => {
+  const POLICY = countryPolicyFromValue(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value, COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
+  /** The lookup answers Germany here, the US at .30, and no known country anywhere else. */
+  const DE = "198.51.100.20";
+  const geo: GeoLookup = {
+    lookup: (ip) => ({ [DE]: { country: "DE", tor: false }, "198.51.100.30": { country: "US", tor: false } })[ip] ?? { country: "XX", tor: false },
+    close: () => undefined
+  };
+  const SESSION = Object.freeze({ ownerRef: "owner:plans-purchase", userId: "user:plans-purchase" }) as unknown as AuthenticatedSession;
+  const opened: FastifyInstance[] = [];
+  afterEach(async () => { await Promise.all(opened.splice(0).map((api) => api.close())); });
+  type Verdict = "ADMIT" | "REFUSE" | "UNAVAILABLE";
+  /**
+   * The billing routes on a bare Fastify, as b7a's test mounts them, so the buyer rule can be handed in directly (buildApi
+   * hands it only on the hosted preview; the last case below goes through buildApi). A request with `x-signed-in` is
+   * signed in.
+   */
+  function routes(over: Readonly<{
+    verdict?: () => Promise<Verdict>; countryPolicy?: boolean; buyerRule?: boolean; deps?: Partial<BillingRouteDeps>;
+  }> = {}) {
+    const buyerAdmits = vi.fn(over.verdict ?? (async (): Promise<Verdict> => "REFUSE"));
+    const api = Fastify();
+    api.decorateRequest("authenticatedSession");
+    api.addHook("onRequest", async (request) => {
+      if (request.headers["x-signed-in"] === "1") request.authenticatedSession = SESSION as NonNullable<typeof request.authenticatedSession>;
+    });
+    installBillingRoutes(api, {
+      policy: () => ({ config: { auth: "public" } }), plans: testBillingPlans, clock: () => NOW, geo,
+      ...(over.countryPolicy === false ? {} : { countryPolicy: POLICY }), ...(over.buyerRule === false ? {} : { buyerAdmits }),
+      ...over.deps
+    });
+    opened.push(api);
+    const read = async (query = "", signedIn = false, remoteAddress = DE) => {
+      const response = await api.inject({
+        method: "GET", url: `/v1/billing/plans${query}`, remoteAddress, headers: signedIn ? { "x-signed-in": "1" } : {}
+      });
+      expect(response.statusCode, query).toBe(200);
+      return response.json<{ purchase?: string; place: { country: string | null; status: string } }>();
+    };
+    return { api, read, buyerAdmits };
+  }
+
+  it("answers OPEN to a visitor where the place can pay, without asking the buyer rule", async () => {
+    const { read, buyerAdmits } = routes();
+    expect((await read()).purchase).toBe("OPEN");
+    expect((await read("?country=RO")).purchase).toBe("OPEN");
+    expect(buyerAdmits).not.toHaveBeenCalled();
+  });
+
+  it("answers INVITED_ONLY to a signed-in account the buyer rule refuses, asking it with that session", async () => {
+    const { read, buyerAdmits } = routes();
+    expect((await read("", true)).purchase).toBe("INVITED_ONLY");
+    expect(buyerAdmits).toHaveBeenCalledTimes(1);
+    expect(buyerAdmits).toHaveBeenCalledWith(SESSION);
+  });
+
+  it("answers OPEN when the buyer rule admits the account, cannot read its list, or fails", async () => {
+    for (const verdict of [async (): Promise<Verdict> => "ADMIT", async (): Promise<Verdict> => "UNAVAILABLE",
+      async (): Promise<Verdict> => { throw new Error("BUYER_LIST_DOWN"); },
+      (): Promise<Verdict> => { throw new Error("BUYER_RULE_THREW_AT_ONCE"); }]) {
+      const { read, buyerAdmits } = routes({ verdict });
+      expect((await read("", true)).purchase).toBe("OPEN");
+      expect(buyerAdmits).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("answers COUNTRY_CLOSED where the country is closed for payment, before the buyer rule is asked", async () => {
+    const { read, buyerAdmits } = routes();
+    // South Korea and Moldova: sign-up only; Mexico: kept out by the Terms; Bolivia: not listed, so the closed default;
+    // the United Kingdom: not offered for now; Russia: blocked.
+    for (const country of ["KR", "MD", "MX", "BO", "GB", "RU"]) {
+      for (const signedIn of [false, true]) {
+        const answer = await read(`?country=${country}`, signedIn);
+        expect([answer.place.country, answer.purchase], country).toEqual([country, "COUNTRY_CLOSED"]);
+      }
+    }
+    expect(buyerAdmits).not.toHaveBeenCalled();
+  });
+
+  it("answers REGION_CLOSED or REGION_TERMS_EXCLUDED once the postal code names a closed state or province", async () => {
+    const { read, buyerAdmits } = routes();
+    const purchase = async (query: string) => (await read(query, true, "198.51.100.30")).purchase;
+    // Before a postal code, and with one that does not fit, nothing names a state: the buyer rule decides.
+    expect(await purchase("")).toBe("INVITED_ONLY");
+    expect(await purchase("?postal_code=ABCDE")).toBe("INVITED_ONLY");
+    buyerAdmits.mockClear();
+    expect(await purchase("?postal_code=96801")).toBe("REGION_CLOSED");
+    expect(await purchase("?postal_code=20001")).toBe("REGION_CLOSED");
+    expect(await purchase("?country=CA&postal_code=S4P%203Y2")).toBe("REGION_CLOSED");
+    expect(await purchase("?postal_code=37201")).toBe("REGION_TERMS_EXCLUDED");
+    expect(await purchase("?postal_code=39201")).toBe("REGION_TERMS_EXCLUDED");
+    expect(buyerAdmits).not.toHaveBeenCalled();
+    // Ohio is closed only for business buyers, and the list assumes no company; Texas and Ontario are open.
+    for (const query of ["?postal_code=43215", "?postal_code=75201", "?country=CA&postal_code=M5V%203L9"]) {
+      expect((await read(query, false, "198.51.100.30")).purchase, query).toBe("OPEN");
+    }
+  });
+
+  it("says nothing where no country is known, and asks no buyer rule", async () => {
+    const { read, buyerAdmits } = routes();
+    for (const signedIn of [false, true]) {
+      const answer = await read("", signedIn, "203.0.113.9");
+      expect(answer.place.status).toBe("COUNTRY_NEEDED");
+      expect(answer).not.toHaveProperty("purchase");
+    }
+    expect(buyerAdmits).not.toHaveBeenCalled();
+  });
+
+  it("without a country policy says nothing about the place, and still follows the buyer rule", async () => {
+    const { read } = routes({ countryPolicy: false });
+    expect((await read("?country=KR")).purchase).toBe("OPEN");
+    expect((await read("?country=US&postal_code=96801")).purchase).toBe("OPEN");
+    expect((await read("?country=KR", true)).purchase).toBe("INVITED_ONLY");
+    // With no buyer rule either, as off the hosted preview: OPEN for everyone.
+    const { read: plain } = routes({ countryPolicy: false, buyerRule: false });
+    expect((await plain("?country=KR", true)).purchase).toBe("OPEN");
+  });
+
+  it("prices a closed place exactly as before: the same currency, place, tax and totals", async () => {
+    const displayedTax = new DisplayedTaxReader({
+      tax: new FakeTaxEngine(), plans: testRegionalPlans, policy: testBillingPolicy, audit: () => undefined, clock: () => NOW
+    });
+    const told = routes({ deps: { plans: testRegionalPlans, displayedTax } });
+    const untold = routes({ deps: { plans: testRegionalPlans, displayedTax }, countryPolicy: false, buyerRule: false });
+    for (const query of ["?country=KR", "?country=DE", "?country=US&postal_code=96801"]) {
+      const { purchase, ...priced } = await told.read(query, true);
+      const { purchase: _open, ...before } = await untold.read(query, true);
+      expect(purchase, query).not.toBe("OPEN");
+      expect(priced, query).toEqual(before);
+    }
+    expect((await told.read("?country=KR")).place.status).toBe("PRICED");
+  });
+
+  it("is still kept only by the browser that asked, for a minute, and varies by cookie", async () => {
+    const { api } = routes();
+    const response = await api.inject({ method: "GET", url: "/v1/billing/plans", remoteAddress: DE, headers: { "x-signed-in": "1" } });
+    expect(response.json<{ purchase: string }>().purchase).toBe("INVITED_ONLY");
+    expect([response.headers["cache-control"], response.headers.vary]).toEqual(["private, max-age=60", "Cookie"]);
+  });
+
+  it("lets the contract carry the five values or nothing, and nothing else", () => {
+    const base = {
+      currency: "USD", place: { country: "DE", postal_code: null, status: "TAX_UNAVAILABLE" }, tax: null, plans: [PLANS_ANSWER[1]]
+    };
+    for (const purchase of ["OPEN", "COUNTRY_CLOSED", "REGION_CLOSED", "REGION_TERMS_EXCLUDED", "INVITED_ONLY"]) {
+      expect(BillingPlansResponseSchema.parse({ ...base, purchase }).purchase).toBe(purchase);
+    }
+    expect(BillingPlansResponseSchema.parse(base)).not.toHaveProperty("purchase");
+    for (const purchase of ["CLOSED", "open", "", null, true]) {
+      expect(BillingPlansResponseSchema.safeParse({ ...base, purchase }).success, String(purchase)).toBe(false);
+    }
+  });
+
+  it("gets the country policy from the billing runtime, the one the quote decides with", async () => {
+    const query = async () => { throw new Error("PLANS_READ_TOUCHES_NO_DATABASE"); };
+    const pool = { query, connect: query } as unknown as BillingRuntimeDeps["pool"];
+    const runtime = composeRuntime(pool, {
+      payments: {}, noticeTrust: {}, paymentEnvironment: "sandbox", tax: {}, invoiceRo: {}, recordsKey: Buffer.alloc(32, 7),
+      ownerReportEmail: "owner@example.test", publicAppUrl: TEST_APP_ORIGIN
+    } as unknown as BillingRuntimeDeps["connectors"]);
+    expect(runtime.routes.countryPolicy).toBe(testCountryPolicy);
+    const api = buildApi({ application: unusedAskApplication(), billing: runtime.routes });
+    // testCountryPolicy opens Romania, Germany and the US, and keeps the United Kingdom sign-up only.
+    const closed = await api.inject({ method: "GET", url: "/v1/billing/plans?country=GB" });
+    expect(closed.json<{ purchase: string }>().purchase).toBe("COUNTRY_CLOSED");
+    const open = await api.inject({ method: "GET", url: "/v1/billing/plans?country=DE" });
+    expect(open.json<{ purchase: string }>().purchase).toBe("OPEN");
+    await api.close();
+  });
+
+  it("on the hosted preview, through buildApi: a signed-in account off the team list reads INVITED_ONLY, a member OPEN, a visitor OPEN", async () => {
+    const member = testHttpIdentity("plans-purchase-member"), stranger = testHttpIdentity("plans-purchase-stranger");
+    const preview = parsePreviewProviderTestConfig(JSON.stringify({
+      deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash"], requested_thinking_level: "high",
+      budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture"
+    }))!;
+    const api = buildApi({
+      application: unusedAskApplication(), sessions: testSessionApplication([member, stranger]), allowedOrigin: TEST_APP_ORIGIN,
+      billing: { ...billing(), geo, countryPolicy: POLICY, paymentEnvironment: "sandbox" },
+      previewProviderTestConfig: preview, previewTeamUserIds: [member.authenticated.userId]
+    });
+    const read = async (headers: Readonly<Record<string, string>>, url = "/v1/billing/plans") =>
+      (await api.inject({ method: "GET", url, remoteAddress: DE, headers })).json<{ purchase?: string }>().purchase;
+    expect(await read(testSessionHeaders(stranger))).toBe("INVITED_ONLY");
+    expect(await read(testSessionHeaders(member))).toBe("OPEN");
+    expect(await read({})).toBe("OPEN");
+    // A closed country is said first, to anyone.
+    expect(await read(testSessionHeaders(stranger), "/v1/billing/plans?country=KR")).toBe("COUNTRY_CLOSED");
+    await api.close();
   });
 });

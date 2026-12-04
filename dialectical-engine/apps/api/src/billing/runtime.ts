@@ -322,6 +322,8 @@ export function createBillingRuntime(deps: BillingRuntimeDeps): BillingRuntime {
     displayedTax: new DisplayedTaxReader({
       tax: deps.connectors.tax, plans: deps.plans, policy: deps.policy, audit: deps.audit, clock: deps.clock
     }),
+    // The plans list says a place is closed for payment by the same country policy the quote and the checkout use.
+    countryPolicy: deps.countryPolicy,
     quotes: new QuoteService({
       repository, tax: deps.connectors.tax, geo: deps.geo, countryPolicy: deps.countryPolicy, policy: deps.policy,
       plans: deps.plans, recordsKey: deps.connectors.recordsKey, audit: deps.audit,

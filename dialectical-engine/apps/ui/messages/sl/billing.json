@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Brez dodanega davka ({country})",
   "billing.pricing.chooseCountry": "Zgoraj izberite svojo državo, da vidite ceno z njenim davkom.",
   "billing.pricing.enterPostalCode": "Zgoraj vnesite svojo poštno številko, da vidite ceno z vašim davkom.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Prikaži cene",
   "billing.pricing.currencyNote": "Plačate v valuti države vašega naslova za obračun. Pri zaključku nakupa pred plačilom vidite točen znesek z davkom.",
   "billing.pricing.allowanceFree": "Majhna mesečna kvota",

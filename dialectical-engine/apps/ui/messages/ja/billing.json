@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "税金の加算なし（{country}）",
   "billing.pricing.chooseCountry": "税込み価格を表示するには、上で国を選択してください。",
   "billing.pricing.enterPostalCode": "税込み価格を表示するには、上で郵便番号を入力してください。",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "価格を表示",
   "billing.pricing.currencyNote": "お支払いは請求先の国の通貨で行われます。ご購入手続きの際に、お支払い前に税込みの正確な金額が表示されます。",
   "billing.pricing.allowanceFree": "少量の月間利用枠",

@@ -6,7 +6,9 @@ import {
   debatesText,
   formatLongDate,
   formatMoney,
+  placeClosedForPayment,
   planName,
+  purchaseNotice,
   renewDayLabel,
   sizeWorkText,
   taxInPrice,
@@ -101,5 +103,27 @@ describe("P18 billing formatting helpers", () => {
   it("knows the four plan ids and which are paid", () => {
     expect(["FREE", "PLUS", "PRO", "MAX", "GOLD"].map(isBillingPlanId)).toEqual([true, true, true, true, false]);
     expect(["FREE", "PLUS", "PRO", "MAX"].map(isPaidPlanId)).toEqual([false, true, true, true]);
+  });
+
+  it("says in one sentence why the paid plans cannot be bought, and whether it stands in place of the price or only of the button", () => {
+    const place = (country: string | null) => ({ country, postal_code: null, status: "PRICED" as const });
+    expect(purchaseNotice(billingEnglish, "en", { purchase: "COUNTRY_CLOSED", place: place("KR") })).toEqual({
+      closed: true, text: "Paid plans aren't available in South Korea yet. You can keep using the Free plan."
+    });
+    expect(purchaseNotice(billingEnglish, "de", { purchase: "COUNTRY_CLOSED", place: place("MD") })?.text).toContain("Moldau");
+    // Only a hand-made answer names no country: the checkout's own sentence, with no country in it.
+    expect(purchaseNotice(billingEnglish, "en", { purchase: "COUNTRY_CLOSED", place: place(null) }))
+      .toEqual({ closed: true, text: billingEnglish["billing.checkout.countryUnavailable"] });
+    expect(purchaseNotice(billingEnglish, "en", { purchase: "REGION_CLOSED", place: place("US") }))
+      .toEqual({ closed: true, text: billingEnglish["billing.checkout.regionUnavailable"] });
+    expect(purchaseNotice(billingEnglish, "en", { purchase: "REGION_TERMS_EXCLUDED", place: place("US") }))
+      .toEqual({ closed: true, text: billingEnglish["billing.checkout.regionTermsExcluded"] });
+    expect(purchaseNotice(billingEnglish, "en", { purchase: "INVITED_ONLY", place: place("DE") }))
+      .toEqual({ closed: false, text: billingEnglish["billing.checkout.invitedBuyersOnly"] });
+    // OPEN, and an answer that says nothing, change nothing.
+    expect(purchaseNotice(billingEnglish, "en", { purchase: "OPEN", place: place("DE") })).toBeNull();
+    expect(purchaseNotice(billingEnglish, "en", { place: place("DE") })).toBeNull();
+    expect([undefined, "OPEN", "INVITED_ONLY", "COUNTRY_CLOSED", "REGION_CLOSED", "REGION_TERMS_EXCLUDED"].map((purchase) =>
+      placeClosedForPayment(purchase as Parameters<typeof placeClosedForPayment>[0]))).toEqual([false, false, false, true, true, true]);
   });
 });

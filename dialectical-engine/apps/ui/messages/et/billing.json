@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Maksu ei lisandu ({country})",
   "billing.pricing.chooseCountry": "Valige ülal oma riik, et näha hinda koos selle maksuga.",
   "billing.pricing.enterPostalCode": "Sisestage ülal oma postiindeks, et näha hinda koos teie maksuga.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Näidake hindu",
   "billing.pricing.currencyNote": "Maksate oma arveldusriigi valuutas. Tellimuse vormistamisel näete täpset summat koos maksuga enne, kui maksate.",
   "billing.pricing.allowanceFree": "Väike igakuine kvoot",

@@ -2,7 +2,10 @@ import type { CSSProperties, JSX } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
 import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
-import { countryName, debatesText, formatMoney, planName, pricedTax, sizeWorkText, taxInPrice, unpricedReason, type PricedTax } from "@/lib/billing/format";
+import {
+  countryName, debatesText, formatMoney, planName, pricedTax, purchaseNotice, sizeWorkText, taxInPrice, unpricedReason,
+  type BillingPlansPurchase, type PricedTax
+} from "@/lib/billing/format";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { LandingPlaceForm } from "./LandingPlaceForm";
 
@@ -11,8 +14,10 @@ import { LandingPlaceForm } from "./LandingPlaceForm";
  * size to pick; Free sits under it; the country the prices are for opens the tray. The prices are the plans list's own,
  * in the currency the place pays in (spec 2026-10-05 §2.16.1), and Terms §12 holds here as on the pricing page: a paid
  * price only as the total with the place's tax in it, with our price and that tax apart under it, never one before tax.
- * With no priced place the sizes show no figure and say what the price still needs. Shown only while billing is on and
- * the plans can be read.
+ * With no priced place the sizes show no figure and say what the price still needs. Where the plans list says they
+ * cannot be bought (`purchase`), as on the pricing page: a place closed for payment shows no figure and says so in place
+ * of the price and the choose links; an account not invited to buy keeps the prices and the sentence takes the links'
+ * place. Shown only while billing is on and the plans can be read.
  */
 const PRICING_COPY: Readonly<Record<Exclude<PricedTax, "UNPRICED">, string>> = Object.freeze({
   INCLUDED: "home.pricingCopyTaxIncluded", NONE: "home.pricingCopyNoTax"
@@ -24,6 +29,8 @@ export type LandingPlanCards = Readonly<{
   tax: BillingPlansTax | null; plans: readonly PricingPlan[];
   /** The postal code as the visitor typed it, given back when it did not fit so they can correct it. */
   typedPostalCode?: string | undefined;
+  /** The plans list's `purchase`; absent or OPEN, the plans are as before. */
+  purchase?: BillingPlansPurchase | undefined;
 }>;
 
 /** Where the place form sends the place, and where the nav's "Pricing" leads: these plans. */
@@ -137,16 +144,20 @@ export function LandingPricing({
 function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string }): JSX.Element {
   const { catalog: billing, locale, currency, place } = plans;
   const priced = pricedTax({ place, tax: plans.tax });
+  // The sentence in place of the price (a place closed for payment), or in place of the links (not invited to buy).
+  const notice = purchaseNotice(billing, locale, { purchase: plans.purchase, place });
+  const closed = notice !== null && notice.closed ? notice.text : null;
+  const invited = notice !== null && !notice.closed ? notice.text : null;
   const free = plans.plans.find((plan) => plan.plan_id === "FREE") ?? null;
   const sizes = plans.plans.filter((plan) => plan.plan_id !== "FREE").map((plan) => {
     const name = planName(billing, plan.plan_id);
-    const total = priced === "UNPRICED" || plans.tax == null ? null : plan.total_price ?? null;
+    const total = closed !== null || priced === "UNPRICED" || plans.tax == null ? null : plan.total_price ?? null;
     return {
       id: plan.plan_id.toLowerCase(), planId: plan.plan_id, name, fill: ringFill(plan.allowance_vs_plus),
       ring: ringWords(billing, locale, plan.allowance_vs_plus),
       amount: total === null ? null : formatMoney(locale, total, currency),
       // With no priced place every size says what the price still needs; never a figure before tax.
-      note: total === null || plans.tax == null
+      note: closed !== null ? closed : total === null || plans.tax == null
         ? (priced === "UNPRICED" ? t(billing, unpricedReason(place.status)) : null)
         : taxNote(billing, locale, currency, plans.tax, priced === "INCLUDED", total, plan.net_prices[currency]),
       quota: debatesText(billing, locale, plan.plan_id, plan.allowance_vs_plus),
@@ -237,13 +248,15 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
           </div>
           <div className="pFoot">
             <p className="pFeat">{TICK}<span>{t(billing, "billing.pricing.paidFeatures")}</span></p>
-            <div className="pvs pGo">
-              {sizes.map((size) => (
-                <a key={size.id} className={`go pv pv-${size.id}`} href={`/checkout?plan=${size.planId}`}>
-                  {t(billing, "billing.pricing.choose", { plan: size.name })}
-                </a>
-              ))}
-            </div>
+            {notice === null ? (
+              <div className="pvs pGo">
+                {sizes.map((size) => (
+                  <a key={size.id} className={`go pv pv-${size.id}`} href={`/checkout?plan=${size.planId}`}>
+                    {t(billing, "billing.pricing.choose", { plan: size.name })}
+                  </a>
+                ))}
+              </div>
+            ) : invited === null ? null : <p className="pNote"><span>{invited}</span></p>}
           </div>
         </div>
       )}

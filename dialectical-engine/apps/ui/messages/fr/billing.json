@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Aucune taxe ajoutée ({country})",
   "billing.pricing.chooseCountry": "Choisissez votre pays ci-dessus pour voir le prix avec sa taxe.",
   "billing.pricing.enterPostalCode": "Saisissez votre code postal ci-dessus pour voir le prix avec votre taxe.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Afficher les prix",
   "billing.pricing.currencyNote": "Vous payez dans la devise de votre pays de facturation. Lors de la commande, vous voyez le montant exact, taxes comprises, avant de payer.",
   "billing.pricing.allowanceFree": "Un petit quota mensuel",

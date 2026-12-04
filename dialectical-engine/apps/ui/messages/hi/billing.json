@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "कोई कर नहीं जोड़ा गया ({country})",
   "billing.pricing.chooseCountry": "कर सहित मूल्य देखने के लिए ऊपर अपना देश चुनें।",
   "billing.pricing.enterPostalCode": "अपने कर सहित मूल्य देखने के लिए ऊपर अपना पिन/पोस्टल कोड दर्ज करें।",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "मूल्य दिखाएँ",
   "billing.pricing.currencyNote": "आप अपने बिलिंग देश की मुद्रा में भुगतान करते हैं। चेकआउट पर, भुगतान करने से पहले आपको कर सहित सटीक राशि दिखाई देती है।",
   "billing.pricing.allowanceFree": "एक छोटा मासिक कोटा",

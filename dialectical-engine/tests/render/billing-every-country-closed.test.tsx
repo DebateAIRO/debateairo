@@ -5,10 +5,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 /**
  * NETOPIA's check of the public main site, with purchases off (the owner's choice of 24 October 2026): billing ON and
  * every country closed for payment. The website never reads the country policy: billing is on when the plans route
- * answers (P19's billingIsOn()), and the plans route answers whatever the countries (the integration suite
- * billing-every-country-closed.test.ts proves it). So with billing on and PAYMENT_MARKS_AVAILABLE=visa,mastercard,
- * the pages NETOPIA reads render with their footer, the card marks and the links to pricing, cancel and withdraw. The
- * footer facts are the real ones (footerBilling.ts and paymentMarks.ts read the setting); only the API is answered here.
+ * answers (P19's billingIsOn()), and the plans route answers whatever the countries, saying of each that it is closed
+ * for payment (`purchase: "COUNTRY_CLOSED"`; the integration suite billing-every-country-closed.test.ts proves it).
+ * So with billing on and PAYMENT_MARKS_AVAILABLE=visa,mastercard, the pages NETOPIA reads render with their footer, the
+ * card marks and the links to pricing, cancel and withdraw, and /pricing shows the plans with the sentence that paid
+ * plans are not available in the visitor's country in place of their prices and buttons. The footer facts are the real
+ * ones (footerBilling.ts and paymentMarks.ts read the setting); only the API is answered here.
  */
 const mocks = vi.hoisted(() => ({ getBillingPlans: vi.fn() }));
 vi.mock("next/headers", async () => {
@@ -32,10 +34,12 @@ import WithdrawPage from "../../apps/ui/app/withdraw/page.js";
 
 /**
  * GET /v1/billing/plans as the API answers it with every country closed (the integration suite's answer for a German
- * connection: that stack prices every country in US dollars, with Germany's 19 % in each paid price, Terms §12).
+ * connection: that stack prices every country in US dollars, with Germany's 19 % in each paid price, Terms §12, and
+ * says the country is closed for payment).
  */
 const PLANS = Object.freeze({
   currency: "USD" as const,
+  purchase: "COUNTRY_CLOSED" as const,
   place: { country: "DE", postal_code: null, status: "PRICED" as const },
   tax: { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" as const },
   plans: [
@@ -79,18 +83,25 @@ describe("NETOPIA's check: billing on with every country closed for payment, on 
     });
   }
 
-  it("billing on with every country closed: /pricing shows the four plans with their prices and the way to each", async () => {
+  it("billing on with every country closed: /pricing shows the four plans, and says in place of the paid prices and buttons that paid plans aren't available in the visitor's country", async () => {
     const document = await page(() => PricingPage({}));
-    // The design (45-plans.js Pricing): the three paid sizes on one slab, each with its own quota line, split and
-    // button, then Free under it.
+    // The design (45-plans.js Pricing): the three paid sizes on one slab, each with its own quota line, then Free under
+    // it. The country is closed for payment, so one sentence on the slab says so where the price would be.
     expect([...document.querySelectorAll("[data-plan]")].map((card) => card.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX", "FREE"]);
-    const amount = (id: string) => document.querySelector(`.pl-tile[data-plan="${id}"] .pl-tAmt`)?.textContent;
-    expect(amount("PLUS")).toBe("$23.80");
-    expect(document.querySelector('.pl-tile[data-plan="PLUS"] .pl-tPer')?.textContent).toBe("a month");
-    expect(document.querySelector(".pl-v-PLUS .pl-split")?.textContent).toBe("$20.00 + $3.80 MwSt. (19%, Germany)");
-    expect(document.querySelector(".pl-v-PLUS a.pl-go")?.getAttribute("href")).toBe("/checkout?plan=PLUS");
-    expect(amount("PRO")).toBe("$59.50");
-    expect(amount("MAX")).toBe("$238.00");
+    expect([...document.querySelectorAll(".pl-need")].map((line) => line.textContent))
+      .toEqual(["Paid plans aren't available in Germany yet. You can keep using the Free plan."]);
+    for (const id of ["PLUS", "PRO", "MAX"]) {
+      expect(document.querySelector(`.pl-tile[data-plan="${id}"] .pl-tAmt`), id).toBeNull();
+      expect(document.querySelector(`.pl-v-${id} .pl-split`), id).toBeNull();
+      expect(document.querySelector(`.pl-v-${id} a.pl-go`), id).toBeNull();
+      // Each size still says how many debates fit in its month.
+      expect(document.querySelector(`.pl-v-${id} .pl-q`)?.textContent, id).toMatch(/researched debates a month/u);
+    }
+    expect(document.querySelector("[data-pricing-cards]")?.textContent).not.toMatch(/\$23\.80|\$59\.50|\$238\.00|MwSt\./u);
+    expect(document.querySelector('a[href^="/checkout"]')).toBeNull();
+    // Free keeps its price and its way in.
+    expect(document.querySelector('[data-plan="FREE"]')?.textContent).toContain("$0.00 a month");
+    expect(document.querySelector('[data-plan="FREE"] a')?.getAttribute("href")).toBe("/sign-up");
     expect(document.body.textContent).not.toContain("The plans can't be shown right now.");
     // Where the withdrawal function is, and the page that explains it, also while no country can pay.
     expect(document.querySelector(".pricingFaq")?.textContent).toContain("Can I withdraw after I subscribe?");

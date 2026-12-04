@@ -37,6 +37,8 @@ import type { WebCase } from "./web-seed.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
 import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
+import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
+import { decidePaymentRegion } from "../../apps/api/src/billing/place.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
 import {
   contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf,
@@ -242,6 +244,12 @@ let keptOffReportMode: OnOff = "OFF";
 const PUBLIC_DIG_SHARE_MODES = ["OFF", "ON"] as const;
 let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_PUBLIC_DIG_SHARE", process.env.MOCK_PUBLIC_DIG_SHARE, PUBLIC_DIG_SHARE_MODES, "OFF");
 let sessionOut = false;
+/**
+ * The buyer rule's answer for a signed-in browser (one with the session cookie, `/api/__mock/sign-in`): ADMIT, or REFUSE,
+ * so the plans list says INVITED_ONLY and the paid plans show the invited-accounts sentence in place of their buttons.
+ */
+const BUYER_MODES = ["ADMIT", "REFUSE"] as const;
+let buyerMode: (typeof BUYER_MODES)[number] = choice("MOCK_BUYER", process.env.MOCK_BUYER, BUYER_MODES, "ADMIT");
 /** "Make public" (publish-mock.ts): the answer the publish route gives, how long it holds it, and the debates published through it. */
 let publishOutcome: PublishOutcome = "PUBLISH";
 let publishDelaySeconds = 0;
@@ -1183,6 +1191,27 @@ function billingPlans(countryParam: string | null, postalParam: string | null, q
   };
 }
 
+/** The code's own country policy, which the plans list's `purchase` follows as the API's does. */
+const COUNTRY_POLICY = countryPolicyFromValue(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value, COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
+
+/**
+ * The plans list with its `purchase`, as the API decides it: nothing with no country; the country's own rule, then the
+ * US or Canadian region the postal code names (as a buyer with no company); then, for a signed-in browser, the buyer
+ * rule (`MOCK_BUYER`). So `?country=KR` is COUNTRY_CLOSED, `?country=US&postal_code=96801` (Hawaii) REGION_CLOSED and
+ * `?country=DE` OPEN.
+ */
+function withPurchase<T extends { place: { country: string | null; postal_code: string | null } }>(answer: T, signedIn: boolean) {
+  const { country, postal_code: postalCode } = answer.place;
+  if (country === null) return answer;
+  const region = postalCode === null ? null : decidePaymentRegion({
+    policy: COUNTRY_POLICY, postcodeMustFit: false, location: { country, postalCode, region: null, company: null }
+  });
+  const purchase = !countryRule(COUNTRY_POLICY, country).pay ? "COUNTRY_CLOSED"
+    : region?.kind === "REFUSE" ? (region.code === "REGION_TERMS_EXCLUDED" ? "REGION_TERMS_EXCLUDED" : "REGION_CLOSED")
+      : signedIn && buyerMode === "REFUSE" ? "INVITED_ONLY" : "OPEN";
+  return { ...answer, purchase };
+}
+
 const DEPLOYMENT = Object.freeze({
   register: { register_version: 20, rows: [] },
   scorecards: [],
@@ -1445,8 +1474,8 @@ function startupCheck(): number {
   check("GET /v1/billing/subscription", C.BillingSubscriptionResponseSchema, billingSubscription());
   check("GET /v1/billing/invoices", C.BillingInvoicesResponseSchema, { invoices: [] });
   check("POST /v1/billing/subscription/withdraw", C.BillingWithdrawResponseSchema, { refund: "18.00", currency: "EUR" });
-  for (const [country, postal] of [["DE", null], ["RO", null], ["US", "75201"], ["US", null], ["CA", "D1A 1A1"], ["JP", null]] as const) {
-    check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, billingPlans(country, postal));
+  for (const [country, postal] of [["DE", null], ["RO", null], ["US", "75201"], ["US", null], ["CA", "D1A 1A1"], ["JP", null], ["KR", null], ["US", "96801"]] as const) {
+    check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country, postal), true));
   }
   // The shelf's draft parts (owner's screen review, 3 Nov) pass their draft schema, and today's contract once held back.
   const index = answerIndex(50, 0);
@@ -2012,6 +2041,7 @@ function mockState() {
     public_dig_share: publicDigShareMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
+    buyer: buyerMode,
     ...passkeyScenes(),
     free_notices: freeNotices,
     // V4 start step, Task 80: the calls before Start so far (a replayed reading counts none), what they add to the usage read,
@@ -2121,6 +2151,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (briefSetting !== null) digBriefScene = choice("brief", briefSetting, DIG_BRIEF_SCENES, digBriefScene);
         if (plan !== null) planMode = choice("plan", plan, PLAN_MODES, planMode);
         if (usage !== null) usageMode = choice("usage", usage, USAGE_MODES, usageMode);
+        const buyerSetting = url.searchParams.get("buyer");
+        if (buyerSetting !== null) buyerMode = choice("buyer", buyerSetting, BUYER_MODES, buyerMode);
         // The withdrawal can be clicked again: subscription=RESET puts the Plus subscription back inside its 14 days.
         if (url.searchParams.get("subscription") === "RESET") withdrawnAt = null;
         // V4 start step, Task 57g: Continue can be clicked again: failed=RESET puts the failed questions 4444 and 4500…45 back as seeded (failed, continuable).
@@ -2178,7 +2210,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2189,7 +2221,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2428,11 +2460,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const countryParam = url.searchParams.get("country");
     const postalParam = url.searchParams.get("postal_code");
     const table = billingPlans(countryParam, postalParam);
+    const signedIn = !sessionOut && sessionOf(req.headers.cookie) !== null;
     // With a Quaderno key, a place the table would price is priced by Quaderno instead (MOCK_QUADERNO_API_KEY_PATH).
-    if (QUADERNO === null || table.place.status !== "PRICED") return sendJson(req, res, 200, table, C.BillingPlansResponseSchema);
+    if (QUADERNO === null || table.place.status !== "PRICED") return sendJson(req, res, 200, withPurchase(table, signedIn), C.BillingPlansResponseSchema);
     const place = { country: table.place.country!, postalCode: table.place.postal_code };
     const priced = await QUADERNO(place).catch(() => null);
-    return sendJson(req, res, 200, billingPlans(countryParam, postalParam, priced), C.BillingPlansResponseSchema);
+    return sendJson(req, res, 200, withPurchase(billingPlans(countryParam, postalParam, priced), signedIn), C.BillingPlansResponseSchema);
   }
   if (path === "/v1/billing/subscription" && isGet) return sendJson(req, res, 200, billingSubscription(), C.BillingSubscriptionResponseSchema);
   if (path === "/v1/billing/invoices" && isGet) return sendJson(req, res, 200, { invoices: [] }, C.BillingInvoicesResponseSchema);
