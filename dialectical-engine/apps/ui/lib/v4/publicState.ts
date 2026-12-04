@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RUN_VISIBILITY_PUBLIC_STAGES, type ContractClient, type OwnerPublicChanges } from "@debateai/contract";
+import { PublicRefusalReasonSchema, RUN_VISIBILITY_PUBLIC_STAGES, type ContractClient, type OwnerPublicChanges, type PublicRefusalReason } from "@debateai/contract";
 import { contractClient } from "../api.js";
 
 /*
@@ -20,10 +20,13 @@ export type PublicStage =
   | Readonly<{ kind: "WILL_BE_PUBLIC" }>
   | Readonly<{ kind: "BEING_CHECKED" }>
   | Readonly<{ kind: "PUBLIC"; publicRef: string }>
-  | Readonly<{ kind: "KEPT_PRIVATE" }>;
+  /** `reason`: why the check kept it private, when the server says it (migration 0206); absent, the page says only that it did not pass. */
+  | Readonly<{ kind: "KEPT_PRIVATE"; reason?: PublicRefusalReason }>;
 
 /** The visibility read's optional field naming the stages before and after the check. */
 export const PUBLIC_STAGE_FIELD = "public_stage";
+/** Beside KEPT_PRIVATE: why the check kept it private (migration 0206). */
+export const PUBLIC_STAGE_REASON_FIELD = "public_stage_reason";
 const PENDING_STAGES = RUN_VISIBILITY_PUBLIC_STAGES;
 const REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 /** While the stage may still change by itself (will be public, being checked), how often it is read again. */
@@ -36,7 +39,12 @@ export function publicStageOf(read: object): PublicStage | null {
     return Object.freeze({ kind: "PUBLIC", publicRef: loose.public_ref });
   }
   const stage = loose[PUBLIC_STAGE_FIELD];
-  return (PENDING_STAGES as readonly unknown[]).includes(stage) ? Object.freeze({ kind: stage as (typeof PENDING_STAGES)[number] }) : null;
+  if (stage === "KEPT_PRIVATE") {
+    // Migration 0206: why, beside KEPT_PRIVATE only; anything without the contract's shape is left out, never guessed.
+    const reason = PublicRefusalReasonSchema.safeParse(loose[PUBLIC_STAGE_REASON_FIELD]);
+    return Object.freeze(reason.success ? { kind: "KEPT_PRIVATE" as const, reason: reason.data } : { kind: "KEPT_PRIVATE" as const });
+  }
+  return (PENDING_STAGES as readonly unknown[]).includes(stage) ? Object.freeze({ kind: stage as (typeof PENDING_STAGES)[number] }) as PublicStage : null;
 }
 
 /** True while the stage still changes by itself: the page reads it again now and then. */
@@ -99,7 +107,8 @@ export function usePublicStage(runId: string | null, readAgain: unknown = null,
 
 function sameStage(a: PublicStage | null, b: PublicStage | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.kind === b.kind && (a.kind !== "PUBLIC" || (b.kind === "PUBLIC" && a.publicRef === b.publicRef));
+  return a.kind === b.kind && (a.kind !== "PUBLIC" || (b.kind === "PUBLIC" && a.publicRef === b.publicRef))
+    && (a.kind !== "KEPT_PRIVATE" || (b.kind === "KEPT_PRIVATE" && JSON.stringify(a.reason ?? null) === JSON.stringify(b.reason ?? null)));
 }
 
 /**

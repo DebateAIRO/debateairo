@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "A sua quota usada, por período",
   "chrome.lightOrDarkToDark": "Claro ou escuro: mudar para escuro",
   "chrome.lightOrDarkToLight": "Claro ou escuro: mudar para claro",
-  "chrome.footer.contact": "Contacto"
+  "chrome.footer.contact": "Contacto",
+  "chrome.footer.about": "Sobre nós"
 }

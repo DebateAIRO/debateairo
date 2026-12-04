@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Kiintiösi käyttö jaksoittain",
   "chrome.lightOrDarkToDark": "Vaalea tai tumma: vaihda tummaan",
   "chrome.lightOrDarkToLight": "Vaalea tai tumma: vaihda vaaleaan",
-  "chrome.footer.contact": "Yhteystiedot"
+  "chrome.footer.contact": "Yhteystiedot",
+  "chrome.footer.about": "Tietoa meistä"
 }

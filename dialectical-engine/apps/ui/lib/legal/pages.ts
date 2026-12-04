@@ -647,7 +647,9 @@ export type TermsVersion = Readonly<{
  * terms change, the version they replace gets a row that links to its archived English text, by that text's sha256.
  */
 export const TERMS_VERSIONS: readonly TermsVersion[] = Object.freeze([
-  { version: "1.4", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.5", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
+  { version: "1.4", noteKey: "legal.archive.meta", current: false,
+    href: "/terms/versions/fe707f209409e56808a902a726ff32ce2e8bcaeb27db7ad24514fc64e3200c47" },
   { version: "1.3", noteKey: "legal.archive.meta", current: false,
     href: "/terms/versions/aeb4e326ca8209167726c67407d50a3fe2e68e3851aa41062bd298dda5ed1aa2" },
   { version: "1.2", noteKey: "legal.archive.meta", current: false,

@@ -135,7 +135,7 @@ describe("the question subjects file (V, 2026-10-28)", () => {
       expect(paragraph, subject.id).toContain(subject.termsPhrase);
     }
     expect(readQuestionSubjects().filter(subject => subject.termsParagraph !== "Questions that do not start a debate.").map(subject => subject.id))
-      .toEqual(["PERSONAL_DETAILS"]);
+      .toEqual([]);
   });
 
   // Property (V, 2026-10-28): the Terms say the drug line, the assisted-dying line and that nothing is kept.

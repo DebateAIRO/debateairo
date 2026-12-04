@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Teie kasutatud kvoot perioodide kaupa",
   "chrome.lightOrDarkToDark": "Hele või tume: lülitage tumedale",
   "chrome.lightOrDarkToLight": "Hele või tume: lülitage heledale",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "Meist"
 }

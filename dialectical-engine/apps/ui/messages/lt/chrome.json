@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Išnaudota jūsų kvota pagal laikotarpį",
   "chrome.lightOrDarkToDark": "Šviesus ar tamsus: perjungti į tamsų",
   "chrome.lightOrDarkToLight": "Šviesus ar tamsus: perjungti į šviesų",
-  "chrome.footer.contact": "Kontaktai"
+  "chrome.footer.contact": "Kontaktai",
+  "chrome.footer.about": "Apie mus"
 }

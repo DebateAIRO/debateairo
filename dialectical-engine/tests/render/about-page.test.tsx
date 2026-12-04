@@ -126,11 +126,23 @@ describe("/about: a letter from us, how we got here, the team and the company", 
     }
   });
 
-  it("while words are still slots, asks search engines not to list the page, and no footer links it", async () => {
+  it("while words are still slots, asks search engines not to list the page", async () => {
     expect(slotStrings(ABOUT_PLACEHOLDER).length).toBeGreaterThan(0);
     expect((await generateMetadata()).robots).toEqual({ index: false, follow: false });
-    expect(hrefs((await render()).querySelector("footer.siteFooterFull"))).not.toContain("/about");
-    for (const file of ["apps/ui/components/SiteFooter.tsx", "apps/ui/components/AuthShell.tsx", "apps/ui/components/auth/AuthParts.tsx"]) {
+  });
+
+  it("is linked from the full footer, first in its product list, under the page's own title in every language", async () => {
+    // Owner, 4 Dec 2026: "Link it now", with the slots still in the page.
+    const link = (await render()).querySelector("footer.siteFooterFull .fNav > .fList > li:first-child > a");
+    expect([link?.getAttribute("href"), link?.textContent]).toEqual(["/about", chromeEnglish["chrome.footer.about"]]);
+    expect(chromeEnglish["chrome.footer.about"]).toBe(legalEnglish["legal.about.title"]);
+    for (const locale of readdirSync(resolve("apps/ui/messages"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
+      expect(catalog(locale, "chrome")["chrome.footer.about"], locale).toBe(catalog(locale, "legal")["legal.about.title"]);
+    }
+    // The one-line footer and the sign-in screens' footers have no room for it and do not hold it.
+    const source = readFileSync(resolve("apps/ui/components/SiteFooter.tsx"), "utf8");
+    expect(source.match(/"\/about"/gu)).toHaveLength(1);
+    for (const file of ["apps/ui/components/AuthShell.tsx", "apps/ui/components/auth/AuthParts.tsx", "apps/ui/components/AgeRefusal.tsx"]) {
       expect(readFileSync(resolve(file), "utf8"), file).not.toContain('"/about"');
     }
   });

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Din använda kvot, per period",
   "chrome.lightOrDarkToDark": "Ljust eller mörkt: byt till mörkt",
   "chrome.lightOrDarkToLight": "Ljust eller mörkt: byt till ljust",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "Om oss"
 }

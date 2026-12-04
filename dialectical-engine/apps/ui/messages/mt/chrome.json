@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Il-kwota li użajt, skont il-perjodu",
   "chrome.lightOrDarkToDark": "Ċar jew skur: aqleb għal skur",
   "chrome.lightOrDarkToLight": "Ċar jew skur: aqleb għal ċar",
-  "chrome.footer.contact": "Kuntatt"
+  "chrome.footer.contact": "Kuntatt",
+  "chrome.footer.about": "Dwarna"
 }

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Din brugte kvote, pr. periode",
   "chrome.lightOrDarkToDark": "Lys eller mørk: skift til mørk",
   "chrome.lightOrDarkToLight": "Lys eller mørk: skift til lys",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "Om os"
 }

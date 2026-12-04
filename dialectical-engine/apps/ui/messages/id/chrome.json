@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Kuota Anda yang terpakai, per periode",
   "chrome.lightOrDarkToDark": "Terang atau gelap: beralih ke gelap",
   "chrome.lightOrDarkToLight": "Terang atau gelap: beralih ke terang",
-  "chrome.footer.contact": "Kontak"
+  "chrome.footer.contact": "Kontak",
+  "chrome.footer.about": "Tentang kami"
 }
