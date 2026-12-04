@@ -1520,11 +1520,13 @@ class UnbilledLedgerTests(GateTest):
         with self.assertRaisesRegex(SafetyError, '^LEDGER_ENTRY_INVALID$'):
             bridge.day_spend(broken)
 
-    def test_death_during_the_release_fails_closed_or_drops_a_complete_record(self):
+    def test_death_during_the_release_books_the_hold_or_drops_a_complete_record(self):
+        # Dying before the release reached the ledger leaves a pending entry in flight: serve start books it at its
+        # reservation (the careful side) and counts one lost call; after it, the $0 record is complete.
         class Crash(BaseException):
             pass
-        for writes_before_death, expected, state in ((0, ('halted', 'interrupted_call_uncertain'), 'uncertain'),
-                                                     (1, ('halted', 'interrupted_call_uncertain'), 'uncertain'),
+        for writes_before_death, expected, state in ((0, ('active', None), 'settled_reserved_max'),
+                                                     (1, ('active', None), 'settled_reserved_max'),
                                                      (2, ('active', None), 'released_unbilled')):
             with self.subTest(writes_before_death=writes_before_death):
                 gate = self.gate().ready()
@@ -1549,6 +1551,7 @@ class UnbilledLedgerTests(GateTest):
                 status = gate.status()
                 self.assertEqual(((status['state'], status['reason']), status['in_flight']), (expected, 0))
                 self.assertEqual(entry_of(gate, 'op-1')['state'], state)
+                self.assertEqual(status['today_refused_or_lost'], 1 if state == 'settled_reserved_max' else 0)
 
     def test_the_mechanism_is_the_profile_hook_for_any_provider(self):
         # PR B routes its own proved-unbilled replies through profile.unbilled_refusal: same entry. Review
@@ -2081,13 +2084,22 @@ class ServerErrorBookedTests(GateTest):
                                  ('settled_reserved_max', 'charge_unreported', 503, RESERVED))
                 self.assertEqual((gate.status()['state'], gate.status()['today_booked_max']), ('active', 1))
 
-    def test_a_client_error_or_a_status_outside_2xx_and_5xx_without_usage_still_halts(self):
-        for status in (400, 401, 402, 403, 404, 408, 413, 422, 499, 600):
+    def test_a_key_billing_or_proxy_error_or_a_status_outside_2xx_4xx_and_5xx_without_usage_still_halts(self):
+        for status in (401, 402, 403, 407, 600):
             with self.subTest(status=status):
                 gate = self.gate().ready()
                 with self.refused('NEW_CHARGE_UNCERTAIN'):
                     gate.call('op-1', dispatch=self.answering(status, self.SERVER_ERROR))
                 self.assert_halted_uncertain(gate)
+        # Any other 4xx without a billing field is a refused request: booked at its reservation (RefusedRequestTests).
+        for status in (400, 404, 408, 413, 422, 499):
+            with self.subTest(status=status):
+                gate = self.gate().ready()
+                with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
+                    gate.call('op-1', dispatch=self.answering(status, self.SERVER_ERROR))
+                self.assertEqual((entry_of(gate, 'op-1')['state'], entry_of(gate, 'op-1')['reason']),
+                                 ('settled_reserved_max', 'vendor_refused_request'))
+                self.assertEqual(gate.status()['state'], 'active')
 
     def test_only_the_deepinfra_profile_books_a_server_error(self):
         self.assertTrue(DEEPINFRA.bookable_server_error(500, dict(self.SERVER_ERROR)))
@@ -2218,12 +2230,13 @@ class UnreportedChargeBookedTests(GateTest):
                                                                                                'tokens_input': 10}}),
                 ('tokens_member_text', 503, {'error': {'message': 'x'}, 'inference_status': {'tokens_generated': '12'}}),
                 ('tokens_member_float', 503, {'error': {'message': 'x'}, 'inference_status': {'tokens_generated': 12.0}}),
-                # Ruling R2 (2026-10-16): a 4xx without usage is not a paid post; a broken key needs root.
-                ('400', 400, {'error': {'message': 'bad request'}}),
+                # Ruling R2 (2026-10-16): a 4xx is never booked as unreported; a broken key needs root. A 4xx that names
+                # no bill is booked as a refused request instead (RefusedRequestTests); one that names a bill halts.
+                ('400_naming_usage', 400, {'error': {'message': 'bad request'}, 'usage': {}}),
                 ('401', 401, {'error': {'message': 'invalid key'}}),
                 ('402', 402, {'error': {'message': 'payment required'}}),
                 ('403', 403, {'error': {'message': 'forbidden'}}),
-                ('422', 422, {'error': {'message': 'unprocessable'}})):
+                ('422_naming_a_cost', 422, {'error': {'message': 'unprocessable', 'cost': 0}})):
             with self.subTest(name):
                 gate = self.gate().ready()
                 with self.refused('NEW_CHARGE_UNCERTAIN'):

@@ -918,14 +918,13 @@ class UnbilledAndUnsentTests(AnthropicTest):
         self.call(gate, 'next')  # The next call is the trial; its answer ends the cool-off.
         self.assertEqual(gate.status()['cooling'], {})
 
-    def test_key_billing_and_client_errors_and_mismatched_types_still_halt(self):
-        # Ruling R2 (2026-10-16): these 4xx keep halting; a 5xx without any billing field is booked (UnreportedChargeBookedTests).
+    def test_key_billing_errors_and_a_refusal_naming_a_bill_still_halt_and_other_mismatched_refusals_are_booked(self):
+        # Ruling R2 (2026-10-16): 401, 402 and 403 keep halting, and so does a 4xx that names a bill; a 5xx without any
+        # billing field is booked (UnreportedChargeBookedTests).
         cases = {'401_authentication': (401, self.error('authentication_error')),
                  '403_permission': (403, self.error('permission_error')),
                  '402_billing': (402, self.error('billing_error')),
-                 '400_api_error': (400, self.error('api_error')),
-                 '404_with_usage': (404, {**self.error('not_found_error'), 'usage': {'input_tokens': 1, 'output_tokens': 0}}),
-                 '400_with_content': (400, {**self.error('invalid_request_error'), 'content': []})}
+                 '404_with_usage': (404, {**self.error('not_found_error'), 'usage': {'input_tokens': 1, 'output_tokens': 0}})}
         for name, (status, reply) in cases.items():
             with self.subTest(name):
                 self.assertFalse(ANTHROPIC.unbilled_refusal(status, reply))
@@ -933,6 +932,21 @@ class UnbilledAndUnsentTests(AnthropicTest):
                 with self.refused('NEW_CHARGE_UNCERTAIN'):
                     self.call(gate, reply=reply, status=status)
                 self.assert_uncertain_halt(gate)
+        # Not Anthropic's own unbilled shape, but no billing key (BILLED_KEYS, tokens_*, *_tokens) anywhere: a refused
+        # request is booked at its reservation and the gate carries on (the third in a day halts:
+        # preview_budget_authority_v3_test.py, RefusedRequestTests).
+        # A `content` member is no billing key here.
+        for name, (status, reply) in {'400_api_error': (400, self.error('api_error')),
+                                      '400_with_content': (400, {**self.error('invalid_request_error'), 'content': []})}.items():
+            with self.subTest(name):
+                self.assertFalse(ANTHROPIC.unbilled_refusal(status, reply))
+                gate = self.ready()
+                with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
+                    self.call(gate, reply=reply, status=status)
+                entry = entry_of(gate)
+                self.assertEqual((entry['state'], entry['reason'], entry['http_status'], Decimal(entry['held_usd'])),
+                                 (bridge.BOOKED_MAX, 'vendor_refused_request', status, Decimal(entry['reserved_usd'])))
+                self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 1))
 
     def test_overloaded_answers_never_halt_the_gate_they_cool_the_model_off(self):
         # Owner direction 2026-10-11: 429/529 prove Anthropic is reachable; busy-ness is per model.
@@ -1118,8 +1132,9 @@ class UnreportedChargeBookedTests(AnthropicTest):
                 self.assertEqual(gate.status()['today_booked_max'], 0)
                 self.assertEqual(entry_of(gate)['reason'], 'usage_or_cost_unreported')  # Not booked: the reason stays.
 
-    def test_key_and_billing_errors_and_every_other_4xx_still_halt(self):
-        # Ruling R2 (2026-10-16): not a paid post, and a broken key needs root.
+    def test_key_and_billing_errors_still_halt_and_every_other_4xx_without_a_bill_is_booked_as_refused(self):
+        # Ruling R2 (2026-10-16): never booked as unreported, and a broken key needs root. Since a refused request without
+        # a bill is booked (helper.refused_without_bill), only 401, 402 and 403 keep halting here.
         error = UnbilledAndUnsentTests.error
         for status, reply in ((401, error('authentication_error')), (402, error('billing_error')), (403, error('permission_error')),
                               (400, error('api_error')), (408, error('timeout_error')), (499, {})):
@@ -1127,10 +1142,16 @@ class UnreportedChargeBookedTests(AnthropicTest):
                 self.assertFalse(ANTHROPIC.bookable_unreported(status, reply, ANTHROPIC.account(reply, ANTHROPIC.rows[HAIKU], None),
                                                                Decimal('1')))
                 gate = self.ready()
-                with self.refused('NEW_CHARGE_UNCERTAIN'):
-                    self.call(gate, reply=reply, status=status)
-                self.assert_uncertain_halt(gate)
-                self.assertEqual(entry_of(gate)['reason'], 'usage_or_cost_unreported')
+                if status in (401, 402, 403):
+                    with self.refused('NEW_CHARGE_UNCERTAIN'):
+                        self.call(gate, reply=reply, status=status)
+                    self.assert_uncertain_halt(gate)
+                    self.assertEqual(entry_of(gate)['reason'], 'usage_or_cost_unreported')
+                else:
+                    with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
+                        self.call(gate, reply=reply, status=status)
+                    self.assertEqual((entry_of(gate)['state'], entry_of(gate)['reason']), (bridge.BOOKED_MAX, 'vendor_refused_request'))
+                    self.assertEqual(gate.status()['state'], 'active')
 
     def test_a_booking_counts_in_todays_spend_and_journals_the_alert_and_a_failing_hook_halts(self):
         gate = self.ready()

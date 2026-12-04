@@ -513,11 +513,9 @@ class RefusalTests(unittest.TestCase):
         for status in (400, 401, 402, 403, 404, 500):
             self.assertFalse(NANOGPT.unbilled_refusal(status, RATE_LIMITED))
 
-    def test_a_refused_key_or_no_credit_halts_under_its_own_name_and_a_refused_request_under_the_general_one(self):
+    def test_a_refused_key_or_no_credit_halts_under_its_own_name(self):
         cases = ((401, REFUSED_KEY, 'provider_key_refused'), (403, REFUSED_KEY, 'provider_key_refused'),
-                 (402, NO_CREDIT_OLD, 'provider_no_credit'), (402, NO_CREDIT_NEW, 'provider_no_credit'),
-                 (400, REFUSED_MODEL, 'uncertain_charge'), (400, REFUSED_EFFORT, 'uncertain_charge'),
-                 (404, REFUSED_MODEL, 'uncertain_charge'))
+                 (402, NO_CREDIT_OLD, 'provider_no_credit'), (402, NO_CREDIT_NEW, 'provider_no_credit'))
         for status, answer, reason in cases:
             with self.subTest(status=status, reason=reason):
                 g = gate()
