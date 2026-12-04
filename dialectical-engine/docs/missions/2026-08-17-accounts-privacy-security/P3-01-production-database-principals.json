@@ -3898,6 +3898,29 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0207_ai_cost.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.record_spend_basis(uuid,bigint,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0207_ai_cost.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_ai_cost_span(integer,integer)",
+        "EXECUTE ON FUNCTION ledger.read_ai_cost_debate(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0207_ai_cost.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_ai_cost(jsonb,text,integer,integer)",
+        "EXECUTE ON FUNCTION staff.read_ai_cost_debate(jsonb,text,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

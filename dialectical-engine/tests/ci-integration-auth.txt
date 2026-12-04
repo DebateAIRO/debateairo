@@ -189,3 +189,5 @@ tests/integration/own-list-totals-0204.test.ts
 tests/integration/hs-s02-check-record-database.test.ts
 # A refusal says why, and a public report's reservation (0206): the reason a Free debate was kept private, a dig's contribution and what it changed above itself kept off the page, and a report kept off the page, each from the check's codes and only to its own person (another person and a missing id read alike); the runner's reason kept with its refusal; the outcomes of a public page's reports; and who may call what.
 tests/integration/refusal-reasons-0206.test.ts
+# What a debate really cost in AI money (0207): each charge's list price and basis written once by the cross-account marker and refused when wrong, a table no login may read, the Owner's two doors behind TEAM_GRANT, and the two reads on a seeded debate with its story, a private dig and another account's public dig.
+tests/integration/ai-cost-0207.test.ts
