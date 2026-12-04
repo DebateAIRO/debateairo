@@ -435,21 +435,52 @@ export function PublicationStatement({statement,catalog}:{statement:PublicationR
   // The Terms line names section 7's rule on violence and hatred; a refusal on the personal-data ground was not made under it, so
   // that line is left out there, and the statement keeps the lines that are true for every refusal.
   const contentRuleGround = statement.ground !== "PERSONAL_DATA";
+  // A statement without personal details keeps its one list of parts. With them, the parts the personal-details rule refused or
+  // doubted are named apart, with that rule, and the other parts under the content rules. The record says only where the
+  // personal-details rule applied, not whether the content rules applied to the same parts too, so when no other part is left
+  // (and the ground is not the personal-data one) the content rules' line says "some of the parts above". A BLOCK can hold a
+  // doubt, so a BLOCK's lines say "refused, or could not confirm"; an UNSURE's lines say "could not confirm" alone.
+  const personal = statement.personal_details?.parts ?? [];
+  const otherParts = statement.parts.filter((part) => !personal.includes(part));
+  /** Whether the other parts are named under the content rules (the personal-data ground leaves none, as the contract has it). */
+  const apart = personal.length > 0 && contentRuleGround;
+  const block = statement.outcome === "BLOCK";
 
   return (
         <div className="stack g16" role="status">
           <div className="stack g12">
             <h3 className="b">{t(catalog, "public.publication.contentCheck.refusedHeading")}</h3>
-            <Facts items={[{ icon: "search", text: statement.outcome === "BLOCK"
+            <Facts items={[{ icon: "search", text: block
               ? t(catalog, "public.publication.contentCheck.refusedWhatBlock")
               : t(catalog, "public.publication.contentCheck.refusedWhatUnsure") }]} />
           </div>
           <div className="cl-rec stack g8">
-            <p className="t2">{t(catalog, "public.publication.contentCheck.partsIntro")}</p>
-            <ul className="cl-parts">{statement.parts.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
+            {personal.length === 0 ? null : (
+              <>
+                <p className="t2" data-publication-personal={statement.outcome}>{block
+                  ? t(catalog, "public.publication.contentCheck.personalPartsBlock")
+                  : t(catalog, "public.publication.contentCheck.personalPartsUnsure")}</p>
+                <ul className="cl-parts" data-publication-parts="personal">{personal.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
+              </>
+            )}
+            {otherParts.length > 0 ? (
+              <>
+                <p className="t2" data-publication-content={apart ? statement.outcome : ""}>{!apart
+                  ? t(catalog, "public.publication.contentCheck.partsIntro")
+                  : block
+                    ? t(catalog, "public.publication.contentCheck.contentPartsBlock")
+                    : t(catalog, "public.publication.contentCheck.contentPartsUnsure")}</p>
+                <ul className="cl-parts" data-publication-parts="other">{otherParts.map((part) => <li key={part}>{partLabels[part]}</li>)}</ul>
+              </>
+            ) : contentRuleGround ? (
+              <p data-publication-content-some={statement.outcome}>{block
+                ? t(catalog, "public.publication.contentCheck.contentSomeBlock")
+                : t(catalog, "public.publication.contentCheck.contentSomeUnsure")}</p>
+            ) : null}
             {contentRuleGround ? <p>{t(catalog, "public.publication.contentCheck.groundTerms")}</p> : null}
             {statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL"
               ? <p>{t(catalog, "public.publication.contentCheck.groundIllegal")}</p> : null}
+            {personal.length === 0 ? null : <p data-publication-ground-personal="">{t(catalog, "public.publication.contentCheck.groundPersonal")}</p>}
           </div>
           <Facts items={[
             { icon: "user", text: t(catalog, "public.publication.contentCheck.automated") },
