@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Излезте и влезте в профила, от който е заявен експортът.",
   "settings.export.download.unavailableTitle": "Експортирането на данни не е достъпно в момента.",
   "settings.export.download.unavailableText": "Опитайте по-късно.",
-  "settings.sessions.logOut": "Изход"
+  "settings.sessions.logOut": "Изход",
+  "settings.sessions.remembered": "Браузъри, в които влизате само с парола: {count}. Прекратяването на всички сесии забравя и тях.",
+  "settings.sessions.forgetRemembered": "Забрави запомнените устройства",
+  "settings.sessions.rememberedForgotten": "Запомнените устройства са забравени. Всяко влизане отново ще изисква втората стъпка."
 }

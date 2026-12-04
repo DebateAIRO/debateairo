@@ -244,5 +244,8 @@
   "settings.export.download.wrongAccountText": "Odhláste sa a prihláste do účtu, ktorý požiadal o export.",
   "settings.export.download.unavailableTitle": "Export údajov momentálne nie je dostupný.",
   "settings.export.download.unavailableText": "Skúste to neskôr.",
-  "settings.sessions.logOut": "Odhlásiť sa"
+  "settings.sessions.logOut": "Odhlásiť sa",
+  "settings.sessions.remembered": "Prehliadače, v ktorých sa prihlasujete len heslom: {count}. Odvolanie všetkých relácií ich tiež zabudne.",
+  "settings.sessions.forgetRemembered": "Zabudnúť zapamätané zariadenia",
+  "settings.sessions.rememberedForgotten": "Zapamätané zariadenia boli zabudnuté. Každé prihlásenie bude opäť vyžadovať druhý krok."
 }

@@ -241,5 +241,8 @@
   "settings.export.download.wrongAccountText": "로그아웃한 뒤 내보내기를 요청한 계정으로 로그인하세요.",
   "settings.export.download.unavailableTitle": "지금은 데이터 내보내기를 이용할 수 없습니다.",
   "settings.export.download.unavailableText": "나중에 다시 시도하세요.",
-  "settings.sessions.logOut": "로그아웃"
+  "settings.sessions.logOut": "로그아웃",
+  "settings.sessions.remembered": "비밀번호만으로 로그인되는 브라우저: {count}. 모든 세션을 취소하면 이 기기들도 잊힙니다.",
+  "settings.sessions.forgetRemembered": "기억된 기기 잊기",
+  "settings.sessions.rememberedForgotten": "기억된 기기를 잊었습니다. 이제 로그인할 때마다 다시 두 번째 단계를 요청합니다."
 }

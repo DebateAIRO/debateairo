@@ -109,20 +109,16 @@ describe("the Provider Register follows the mark", () => {
   });
 
   it("the English Privacy Policy and Terms name no partner of DeepInfra and no company left unconfirmed for training", () => {
-    // Section 14's change summary says what the text now says, with each section it changed, and no partner.
-    const summaries = {
-      "privacy-policy.md": "Version 1.1 replaced version 1.0: section 5 now says that DeepInfra runs on its own servers every model a debate is given through it, and the summary and section 4 were changed to match.",
-      "terms-of-service.md": "Version 1.1 replaced version 1.0: section 8 now says that DeepInfra runs on its own servers every model a debate is given through it, and the summary was changed to match."
-    } as const;
+    // Section 14 carries no change summary since both texts started again at 1.0 (owner's decision of 4 December 2026).
     for (const file of ["privacy-policy.md", "terms-of-service.md"] as const) {
       const text = readFileSync(resolve(process.cwd(), "apps/ui/legal/en", file), "utf8");
-      expect(text, file).toContain(summaries[file]);
+      expect(text, file).not.toContain("replaced version");
       expect(text, file).not.toMatch(/partner/iu);
       expect(text, file).not.toContain("which it does not name");
       expect(text, file).not.toContain("for which company we have not confirmed");
       expect(text, file).toContain("DeepInfra runs these models on its own servers in the United States");
     }
-    // The French and Romanian texts carry no partner either (their summaries translate the English ones).
+    // The French and Romanian texts carry no partner either.
     for (const code of ["fr", "ro"]) {
       for (const file of ["privacy-policy.md", "terms-of-service.md"]) {
         expect(readFileSync(resolve(process.cwd(), "apps/ui/legal", code, file), "utf8"), `${code} ${file}`).not.toMatch(/partenaire|partener/iu);

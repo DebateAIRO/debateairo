@@ -166,6 +166,8 @@ const WORKER_FUNCTIONS = [
   "identity.read_data_export_email_sign_in(uuid,uuid)",
   // A new passkey waits (0201): wired, into security.json, each passkey born new, the session that added it and from when it was trusted.
   "identity.read_data_export_new_passkeys(uuid,uuid)",
+  // Remember this device (0208): wired, into security.json, each remembered browser, its end and its last use; never the token's hash.
+  "identity.read_data_export_remembered_devices(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",
   "identity.sweep_data_exports()",
@@ -192,7 +194,7 @@ export async function assertDataExportDatabaseRoles(requestPool: Pool, workerPoo
     const [request, worker] = await Promise.all([roleWitness(requestPool), roleWitness(workerPool)]);
     if (request === undefined || worker === undefined || request.principal === worker.principal
       || !request.authorization_member || request.worker_member || request.request_count !== 4 || request.worker_count !== 0
-      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 30
+      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 31
       || request.privileged || worker.privileged) {
       throw new TypeError("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
     }
@@ -221,14 +223,15 @@ export class PostgresDataExportSource implements DataExportSourcePort {
 
   async readRaw(exportId: string, workerId: string): Promise<RawExportRows> {
     const row = (await this.pool.query<{ snapshot: RawExportRows; threat_reports: unknown; page_memory: Record<string, unknown> | null;
-      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown }>(
+      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown }>(
       "SELECT identity.read_data_export_snapshot_v2($1,$2) snapshot, identity.read_data_export_threat_reports($1,$2) threat_reports, "
         + "identity.read_data_export_page_memory($1,$2) page_memory, identity.read_data_export_web_evidence($1,$2) web_evidence, "
         + "identity.read_data_export_investigations($1,$2) investigations, identity.read_data_export_passage_retention($1,$2) passage_retention, identity.read_data_export_ask_clarify($1,$2) ask_clarify_calls, "
         + "identity.read_data_export_pre_start($1,$2) pre_start_calls, identity.read_data_export_public_flags($1,$2) public_flags, identity.read_data_export_moderation($1,$2) moderation, "
         + "identity.read_data_export_saved_questions($1,$2) saved_questions, identity.read_data_export_public_debate_upvotes($1,$2) public_debate_upvotes, "
         + "identity.read_data_export_dig_attempts($1,$2) dig_attempts, identity.read_data_export_report_mail_wishes($1,$2) report_mail_wishes, "
-        + "identity.read_data_export_email_sign_in($1,$2) email_sign_in, identity.read_data_export_new_passkeys($1,$2) new_passkeys",
+        + "identity.read_data_export_email_sign_in($1,$2) email_sign_in, identity.read_data_export_new_passkeys($1,$2) new_passkeys, "
+        + "identity.read_data_export_remembered_devices($1,$2) remembered_devices",
       [exportId, workerId])).rows[0]!;
     // 0131's reader answers {page_reading_level, debate_visits, dig_links}; a missing member stays missing, so the
     // snapshot's exact-section check refuses the export rather than leaving the records out.
@@ -239,7 +242,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
     return {
       ...row.snapshot, threat_reports: row.threat_reports, ask_clarify_calls: row.ask_clarify_calls, pre_start_calls: row.pre_start_calls, public_flags: row.public_flags, moderation: row.moderation,
       saved_questions: row.saved_questions, public_debate_upvotes: row.public_debate_upvotes, dig_attempts: row.dig_attempts, report_mail_wishes: row.report_mail_wishes,
-      new_passkeys: row.new_passkeys,
+      new_passkeys: row.new_passkeys, remembered_devices: row.remembered_devices,
       // 0200's reader answers {email_code_setting, sign_in_steps}; a missing member stays missing, so the export is refused.
       ...("email_code_setting" in emailSignIn ? { email_code_setting: emailSignIn.email_code_setting } : {}),
       ...("sign_in_steps" in emailSignIn ? { sign_in_steps: emailSignIn.sign_in_steps } : {}),

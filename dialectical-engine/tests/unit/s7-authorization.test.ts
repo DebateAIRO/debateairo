@@ -82,6 +82,9 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/auth/sessions", auth: "user", resource: "session-owner", action: "list" },
   { route: "DELETE /v1/auth/sessions/{id}", auth: "user", resource: "session-owner", action: "revoke" },
   { route: "DELETE /v1/auth/sessions", auth: "user", resource: "session-owner", action: "revoke-all" },
+  // Remember this device (0208): the signed-in account's count, and forget them all.
+  { route: "GET /v1/auth/remembered-devices", auth: "user", resource: "session-self", action: "consumer-security" },
+  { route: "DELETE /v1/auth/remembered-devices", auth: "user", resource: "session-self", action: "consumer-security" },
   { route: "POST /v1/auth/step-up", auth: "user", resource: "session-self", action: "step-up" },
   { route: "POST /v1/auth/step-up/email-code/send", auth: "user", resource: "session-self", action: "step-up" },
   { route: "POST /v1/auth/step-up/email-code/complete", auth: "user", resource: "session-self", action: "step-up" },
@@ -444,7 +447,8 @@ describe("S7 deny-by-default authorization", () => {
     // The dig brief (POST /v1/asks/dig-brief): 238.
     // Whether a public debate is the signed-in person's own (GET /v1/account/own-public-debates/{id}): 239.
     // The Owner's AI cost (GET /v1/admin/ai-cost, GET /v1/admin/ai-cost/debate/{ref}): 241.
-    expect(contractInventory.routes).toHaveLength(241);
+    // Remember this device (0208): how many are remembered, and forget them all: 243.
+    expect(contractInventory.routes).toHaveLength(243);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

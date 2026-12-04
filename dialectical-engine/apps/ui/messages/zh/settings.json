@@ -241,5 +241,8 @@
   "settings.export.download.wrongAccountText": "请退出登录，然后登录请求导出的账户。",
   "settings.export.download.unavailableTitle": "目前无法导出数据。",
   "settings.export.download.unavailableText": "请稍后重试。",
-  "settings.sessions.logOut": "退出登录"
+  "settings.sessions.logOut": "退出登录",
+  "settings.sessions.remembered": "仅凭密码即可登录的浏览器：{count}。撤销所有会话也会忘记它们。",
+  "settings.sessions.forgetRemembered": "忘记已记住的设备",
+  "settings.sessions.rememberedForgotten": "已忘记记住的设备。以后每次登录都会再次要求第二步验证。"
 }

@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Jelentkezzen ki, majd be az exportot kérő fiókba.",
   "settings.export.download.unavailableTitle": "Az adatexport jelenleg nem érhető el.",
   "settings.export.download.unavailableText": "Próbálja újra később.",
-  "settings.sessions.logOut": "Kijelentkezés"
+  "settings.sessions.logOut": "Kijelentkezés",
+  "settings.sessions.remembered": "Böngészők, ahol csak jelszóval jelentkezik be: {count}. Az összes munkamenet visszavonása ezeket is elfelejti.",
+  "settings.sessions.forgetRemembered": "Megjegyzett eszközök elfelejtése",
+  "settings.sessions.rememberedForgotten": "A megjegyzett eszközök elfelejtve. Minden bejelentkezés újra kéri a második lépést."
 }

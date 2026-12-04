@@ -191,3 +191,5 @@ tests/integration/hs-s02-check-record-database.test.ts
 tests/integration/refusal-reasons-0206.test.ts
 # What a debate really cost in AI money (0207): each charge's list price and basis written once by the cross-account marker and refused when wrong, a table no login may read, the Owner's two doors behind TEAM_GRANT, and the two reads on a seeded debate with its story, a private dig and another account's public dig.
 tests/integration/ai-cost-0207.test.ts
+# Remember this device (0208): after a password and a second step a browser may be remembered for 30 days; on it the password alone signs in, and every way it ends (password, emailed codes off, Settings, sign out everywhere, its end).
+tests/integration/remembered-device-0208.test.ts

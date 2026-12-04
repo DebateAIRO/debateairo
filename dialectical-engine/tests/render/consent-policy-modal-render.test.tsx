@@ -94,7 +94,7 @@ describe("privacy policy modal — rendered", () => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
 
     expect(dialog.querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
-      `PRIVACY POLICY, v1.8, EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`
+      `PRIVACY POLICY, v1.0, EFFECTIVE ${legalEffectiveDay("PRIVACY").toUpperCase()}`
     );
     expect(dialog.querySelector(".lm-head h2")!.textContent).toBe("What we store, and why");
     expect(dialog.querySelector(".lm-head p.read")!.textContent).toBe(
@@ -210,7 +210,8 @@ describe("privacy policy modal — rendered", () => {
     // Privacy 1.3: sections 2, 4 and 7 each gain a row on upvotes on public debates.
     // Privacy 1.5: sections 2 and 7 each gain a row on reports by email.
     // Privacy 1.6: section 4 gains a row on emailing the report, section 7 two on the emailed codes and a session's steps.
-    expect(expectedBullets).toBe(103);
+    // Privacy 1.8: section 7 gains a row on remembered browsers, and section 13 the cookie that remembers one.
+    expect(expectedBullets).toBe(105);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });
@@ -229,7 +230,7 @@ describe("privacy policy modal — rendered", () => {
     const last = scrollRegion.lastElementChild!;
     // The end marker, drawn as the design draws it: its parts joined by commas, under an ink tick.
     expect(last.classList.contains("lm-end")).toBe(true);
-    expect(last.textContent).toBe("END OF POLICY, GDPR (EU) 2016/679, v1.8");
+    expect(last.textContent).toBe("END OF POLICY, GDPR (EU) 2016/679, v1.0");
 
     // The honesty rule: this repository generates no policy PDF, so no control claims one.
     const pdf = [...dialog.querySelectorAll("*")].filter(

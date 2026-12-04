@@ -245,5 +245,8 @@
   "settings.export.download.wrongAccountText": "Oħroġ u idħol fil-kont li talab l-esportazzjoni.",
   "settings.export.download.unavailableTitle": "L-esportazzjoni tad-data mhix disponibbli bħalissa.",
   "settings.export.download.unavailableText": "Erġa’ pprova aktar tard.",
-  "settings.sessions.logOut": "Oħroġ"
+  "settings.sessions.logOut": "Oħroġ",
+  "settings.sessions.remembered": "Browsers fejn tidħol bil-password biss: {count}. Ir-revoka tas-sessjonijiet kollha tinsihom ukoll.",
+  "settings.sessions.forgetRemembered": "Insa l-apparati mfakkra",
+  "settings.sessions.rememberedForgotten": "L-apparati mfakkra ġew minsija. Kull dħul jerġa' jitlob it-tieni pass."
 }

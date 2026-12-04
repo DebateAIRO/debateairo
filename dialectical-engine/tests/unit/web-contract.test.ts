@@ -361,7 +361,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // The dig brief (POST /v1/asks/dig-brief) is one route more: 238.
     // Whether a public debate is the signed-in person's own (GET /v1/account/own-public-debates/{id}): 239.
     // The Owner's AI cost: GET /v1/admin/ai-cost, GET /v1/admin/ai-cost/debate/{ref}.
-    expect(contractInventory.routes).toHaveLength(241);
+    // Remember this device (0208): GET and DELETE /v1/auth/remembered-devices.
+    expect(contractInventory.routes).toHaveLength(243);
   });
 });
 

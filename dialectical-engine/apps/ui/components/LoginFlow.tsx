@@ -31,7 +31,9 @@ import { safeReturnPath } from '@/lib/returnPath';
 import authEnglish from '@/messages/en/auth.json';
 type LoginClient = Pick<ContractClient, 'beginLogin' | 'completeLogin'> & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'beginPasskeyLogin' | 'completePasskeyLogin' | 'resendVerification' | 'readAccountEmail' | 'passkeyGrantAfterSignIn' | 'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'sendEmailSignInCode' | 'completeEmailSignInCode' | 'authMethods'>> & Partial<LockoutPromptClient>;
 /** How this sign-in's second step was done, as far as the offer of a passkey on this device needs to know. */
-type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string } | { kind: 'email'; address: string };
+type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform' } | { kind: 'code'; accountHasPasskey: boolean; address: string } | { kind: 'email'; address: string }
+    // Remember this device (0208): the password alone, on a browser remembered for this account.
+    | { kind: 'device' };
 /**
  * Whether to offer "Add a passkey on this device" once signed in: after a passkey from another device (a phone that
  * scanned the code, or a security key), and after a code typed by an account that already uses a passkey, which is how
@@ -39,6 +41,9 @@ type SignInProof = { kind: 'passkey'; attachment?: 'platform' | 'cross-platform'
  * account that signs in with an authenticator app alone is offered a passkey in Settings instead.
  */
 function offersPasskeyHere(proof: SignInProof): boolean {
+    // A remembered browser was offered one when it was remembered; it is not asked again at every password.
+    if (proof.kind === 'device')
+        return false;
     // A code we emailed means this device has no passkey of the account's: it is always offered one.
     return proof.kind === 'passkey' ? proof.attachment === 'cross-platform' : proof.kind === 'email' || proof.accountHasPasskey;
 }
@@ -112,6 +117,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     const [emailStep, setEmailStep] = useState<SentEmailCode | null>(null);
     const [emailOpen, setEmailOpen] = useState(false);
     const [signInEnded, setSignInEnded] = useState(false);
+    // "Remember this device for 30 days" (0208), ticked before the authenticator or emailed code is typed (both send on
+    // their sixth digit). Never sent with a recovery code: the site would not remember a browser for one.
+    const [rememberDevice, setRememberDevice] = useState(false);
     const [clearEmailCode, setClearEmailCode] = useState(0);
     const emailAnnouncer = useFormAnnouncer();
     const afterAnnouncer = useFormAnnouncer();
@@ -169,7 +177,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         if (platformPasskey.current && offersPasskeyHere(proof) && client.passkeyGrantAfterSignIn && client.beginPasskeyEnrollment && client.completePasskeyEnrollment) {
             left.current = false;
             setError(null);
-            setAfter({ stage: 'offer', accountLabel: proof.kind === 'passkey' ? undefined : proof.address, emailed: proof.kind === 'email' });
+            setAfter({ stage: 'offer', accountLabel: proof.kind === 'passkey' || proof.kind === 'device' ? undefined : proof.address, emailed: proof.kind === 'email' });
             return;
         }
         // The reminder needs to read the account and to make codes; a client without them goes straight on.
@@ -418,6 +426,11 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             const result = await client.beginLogin(address, secret, ...withProof(proof));
             if (owner !== sequence.current)
                 return;
+            // A browser remembered for this account: the password was enough, and the session is made.
+            if (result.status === 'authenticated') {
+                finish(result, { kind: 'device' });
+                return;
+            }
             setPassword('');
             setContinuation(result);
             setEmailStep(null);
@@ -463,7 +476,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         try {
             dispatched.current = true;
             setCompleting(true);
-            const result = await client.completeLogin(continuation.challenge_token, value.trim());
+            const result = method === 'totp' && rememberDevice
+                ? await client.completeLogin(continuation.challenge_token, value.trim(), true)
+                : await client.completeLogin(continuation.challenge_token, value.trim());
             if (owner === sequence.current)
                 finish(result, { kind: 'code', accountHasPasskey: continuation.available_methods.includes('passkey'), address: email });
         }
@@ -553,7 +568,9 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         try {
             dispatched.current = true;
             setCompleting(true);
-            const result = await client.completeEmailSignInCode(continuation.challenge_token, value);
+            const result = rememberDevice
+                ? await client.completeEmailSignInCode(continuation.challenge_token, value, true)
+                : await client.completeEmailSignInCode(continuation.challenge_token, value);
             if (owner === sequence.current)
                 finish(result, { kind: 'email', address: email });
         }
@@ -597,11 +614,21 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         setEmailStep(null);
         setEmailOpen(false);
         setSignInEnded(false);
+        setRememberDevice(false);
         setCode('');
         setError(null);
         setCodeError(null);
     }
     const offered = continuation?.available_methods ?? [];
+    // The tick that keeps this browser for 30 days, with why not to on a shared computer; above the code it applies to.
+    const rememberChoice = (id: string) => <div className="stack g4">
+ <label className={rememberDevice ? "chk on" : "chk"}>
+ <input className="sr" type="checkbox" id={id} name="remember_device" checked={rememberDevice} disabled={busy} aria-describedby={`${id}-hint`} onChange={e => setRememberDevice(e.target.checked)}/>
+ <span className="chkBox" aria-hidden="true"><I.tick/></span>
+ <span>{t(catalog, "auth.login.rememberDevice")}</span>
+ </label>
+ <p className="sm t2" id={`${id}-hint`}>{t(catalog, "auth.login.rememberDeviceHint")}</p>
+ </div>;
     // Signed in: the passkey offer (30-auth's choice card and quiet second way, as the lockout card draws them).
     if (after)
         return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="key" title={t(catalog, "auth.afterSignIn.title")} description={after.stage !== 'offer' ? '' : after.emailed ? `${t(catalog, "auth.afterSignIn.lede")} ${t(catalog, "auth.afterSignIn.ledeWaits")}` : t(catalog, "auth.afterSignIn.lede")} focusTitle={moved} footer={null}>
@@ -644,6 +671,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     if (continuation && emailOpen && emailStep)
         return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="mail" title={t(catalog, "auth.emailCode.title")} description={t(catalog, "auth.emailCode.sentTo", { email })} focusTitle={moved} footer={null}>
  {error ? <AuthAlert>{error}</AuthAlert> : null}
+ {rememberChoice("login-remember-email")}
  <EmailCodeForm catalog={catalog} id="login-email" sent={emailStep} busy={busy} clear={clearEmailCode} inputRef={codeField} submitLabel={t(catalog, "auth.continue")} submitClass="btn wide authPrimary" onCode={value => void submitEmailCode(value)} onResend={() => void sendEmailCode()}/>
  <div className="row between authMfaAlternatives">
  <button type="button" className="link sm au-txt authBackButton" disabled={busy} onClick={() => {
@@ -675,6 +703,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                     }
                     void submitCode(digits);
                 }} aria-busy={busy}>
+ {method === 'totp' ? rememberChoice("login-remember") : null}
  <div className={codeInvalid ? "field bad authField" : "field authField"}>
  <label className="label" htmlFor="login-code">{method === 'totp' ? t(catalog, "auth.login.authenticationCodeLabel") : t(catalog, "auth.login.recoveryCodeLabel")}</label>
  <input ref={codeField} className={method === 'totp' ? 'input code' : 'input authRecoveryInput'} aria-invalid={codeInvalid} aria-describedby={[method === 'totp' ? 'login-code-help' : '', codeError ? 'login-code-error' : ''].filter(Boolean).join(' ') || undefined} id="login-code" name="code" value={code} autoComplete="one-time-code" inputMode={method === 'totp' ? 'numeric' : 'text'} maxLength={method === 'totp' ? undefined : 128} disabled={busy} autoFocus onChange={e => {

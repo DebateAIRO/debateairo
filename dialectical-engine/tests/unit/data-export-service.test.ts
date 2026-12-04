@@ -36,7 +36,7 @@ function snapshotA(claim: ExportClaim, now: Date): ExportSnapshot {
       dig_attempts: [],
       // 0198: the reports the person asked to get by email.
       reports_by_email: [] },
-    security: { mfa_factors: [], passkeys: [], recovery_codes: null, sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [] },
+    security: { mfa_factors: [], passkeys: [], recovery_codes: null, sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [], remembered_devices: [] },
     consents: { legal_acceptances: [], sensitive_data_consents: [] },
     debates: { debates: [], web_sources: [] },
     billing: { customers: [], customer_xmoney: [], customer_profile_events: [], quotes: [], subscription_events: [], entitlement_events: [], run_charge_scopes: [], charges: [], internal_grants: [], withdrawal_owner_settlements: [], charge_events: [], quote_uses: [], invoice_intents: [], invoices: [], location_evidence: [] },

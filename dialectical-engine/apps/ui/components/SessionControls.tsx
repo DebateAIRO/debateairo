@@ -13,7 +13,7 @@ import { Sec } from "@/components/settings/SettingsFrame";
 
 export type SessionControlClient = Pick<ContractClient,
   "listSessions" | "logout" | "revokeSession" | "revokeAllSessions"
->;
+> & Partial<Pick<ContractClient, "readRememberedDevices" | "forgetRememberedDevices">>;
 
 export interface SessionControlsProps {
   readonly client?: SessionControlClient;
@@ -80,6 +80,18 @@ export function SessionControls({
   // would desynchronise the server and client markup.
   const [deviceLabel, setDeviceLabel] = useState<string | null>(null);
   useEffect(() => { setDeviceLabel(currentDeviceLabel()); }, []);
+  // Remember this device (0208): how many browsers skip the second step after the password; shown only when there are some.
+  const [remembered, setRemembered] = useState(0);
+  const [forgotten, setForgotten] = useState(false);
+  useEffect(() => {
+    if (client.readRememberedDevices === undefined) return;
+    let active = true;
+    void client.readRememberedDevices().then(
+      (result) => { if (active) setRemembered(result.remembered); },
+      () => { /* The count is a convenience: without it the section shows no remembered devices. */ }
+    );
+    return () => { active = false; };
+  }, [client]);
   // Keyboard audit 2026-11-12: a revoked row leaves the list with its focused Revoke, so focus goes to the Revoke now
   // in that place (the row after it, else the one before), and to the list's heading once no row is left.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -133,6 +145,21 @@ export function SessionControls({
       await endSession(client, { all: true, redirectTo: onSessionEnded ? null : "/settings" });
       setSessions([]);
       onSessionEnded?.();
+    } catch (failure) {
+      setError(describeFailure(failure, catalog));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function forgetRemembered(): Promise<void> {
+    if (client.forgetRememberedDevices === undefined) return;
+    setBusy("remembered");
+    setError(null);
+    try {
+      await client.forgetRememberedDevices();
+      setRemembered(0);
+      setForgotten(true);
     } catch (failure) {
       setError(describeFailure(failure, catalog));
     } finally {
@@ -227,6 +254,20 @@ export function SessionControls({
           ))}
         </ul>
       ) : null}
+      {remembered > 0 ? (
+        <div className="row g12 between" data-remembered-devices={remembered}>
+          <p className="t2 read">{t(catalog, "settings.sessions.remembered", { count: String(remembered) })}</p>
+          <button
+            type="button"
+            className="btn out sm"
+            disabled={busy !== null}
+            onClick={() => { void forgetRemembered(); }}
+          >
+            {t(catalog, "settings.sessions.forgetRemembered")}
+          </button>
+        </div>
+      ) : null}
+      {forgotten ? <Note kind="tell" role="status">{t(catalog, "settings.sessions.rememberedForgotten")}</Note> : null}
       <div className="row g12">
         <button
           type="button"

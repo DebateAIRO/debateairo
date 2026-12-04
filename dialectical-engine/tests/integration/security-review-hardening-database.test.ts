@@ -2315,6 +2315,11 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_consumer_auth_methods_v3(jsonb)", "identity.read_email_code_challenge(jsonb)", "identity.read_secure_login_identity_v2(bytea)",
     "identity.request_email_sign_in_code(jsonb,jsonb)", "identity.rotate_email_codes_step_up(jsonb,jsonb)",
     "identity.switch_off_email_codes(jsonb,jsonb)", "identity.switch_on_email_codes(jsonb,jsonb)",
+    // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
+    // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
+    // browser right after its sign-in, the count, and "forget them all").
+    "identity.complete_remembered_device_login(jsonb,jsonb)", "identity.forget_remembered_devices(jsonb,jsonb)",
+    "identity.read_remembered_devices(jsonb)", "identity.remember_device(jsonb,jsonb)",
     // 0201, a new passkey waits. Gated as the security functions beside them are, by the session's current token they are
     // handed (and, for the enrollment, the challenge's handle and the browser's binding): the grant after a sign-in, the
     // enrollment, the passkey and provider confirmations, the sign-in methods, a method's removal, "It was me", "Remove it",
