@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "按时段显示的已用额度",
   "chrome.lightOrDarkToDark": "浅色或深色：切换为深色",
   "chrome.lightOrDarkToLight": "浅色或深色：切换为浅色",
-  "chrome.footer.contact": "联系我们"
+  "chrome.footer.contact": "联系我们",
+  "chrome.footer.about": "关于我们"
 }

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Використана квота за періодами",
   "chrome.lightOrDarkToDark": "Світла або темна тема: перемкнути на темну",
   "chrome.lightOrDarkToLight": "Світла або темна тема: перемкнути на світлу",
-  "chrome.footer.contact": "Контакти"
+  "chrome.footer.contact": "Контакти",
+  "chrome.footer.about": "Про нас"
 }

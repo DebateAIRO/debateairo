@@ -8,7 +8,9 @@
  *
  * To write the page: replace a slot here with a catalogue key (`legal.about.*`, in every language) in
  * `app/about/page.tsx`, and delete it from this file. When this file is empty, delete it, take `robots` off the page's
- * metadata and link the page from the footer (`components/SiteFooter.tsx`).
+ * metadata, and open `/about` in the review window (deploy/preview-auth-dev/v1/MAIN-SITE.md), where it is closed on
+ * purpose until then (tests/unit/main-site-review-window.test.ts). The full footer already links the page (owner,
+ * 4 Dec 2026).
  */
 export type AboutPerson = Readonly<{ name: string; role: string; line: string }>;
 export type AboutStep = Readonly<{ when: string; title: string; text: string }>;

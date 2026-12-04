@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Vaša využitá kvóta podľa obdobia",
   "chrome.lightOrDarkToDark": "Svetlý alebo tmavý režim: prepnúť na tmavý",
   "chrome.lightOrDarkToLight": "Svetlý alebo tmavý režim: prepnúť na svetlý",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "O nás"
 }

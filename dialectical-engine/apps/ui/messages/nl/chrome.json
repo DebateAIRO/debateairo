@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Uw gebruikte quotum, per periode",
   "chrome.lightOrDarkToDark": "Licht of donker: schakel naar donker",
   "chrome.lightOrDarkToLight": "Licht of donker: schakel naar licht",
-  "chrome.footer.contact": "Contact"
+  "chrome.footer.contact": "Contact",
+  "chrome.footer.about": "Over ons"
 }

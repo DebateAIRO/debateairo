@@ -50,8 +50,9 @@ function Portrait() {
  *
  * The headings are written and translated (legal.about.*); the company's facts are COMPANY's, under the legal notice's
  * own labels, as on /contact; the closing card says the brand's own sentence (home.closingTitle). Everything else is a
- * slot still to be written (lib/about/placeholder.ts), drawn in English and marked as one. Until those are written the
- * page is reached by its address only: no footer links it, and search engines are asked not to list it.
+ * slot still to be written (lib/about/placeholder.ts), drawn in English and marked as one. The full footer links the
+ * page (owner, 4 Dec 2026: "Link it now", with the slots still in it); until the slots are written, search engines are
+ * asked not to list it.
  */
 export default async function AboutPage() {
   const [{ chrome, legal, home }, billing] = await Promise.all([pageCatalogs(), siteFooterBilling()]);

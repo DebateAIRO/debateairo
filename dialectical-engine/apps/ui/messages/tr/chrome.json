@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Döneme göre kullandığınız kota",
   "chrome.lightOrDarkToDark": "Açık veya koyu: koyuya geç",
   "chrome.lightOrDarkToLight": "Açık veya koyu: açığa geç",
-  "chrome.footer.contact": "İletişim"
+  "chrome.footer.contact": "İletişim",
+  "chrome.footer.about": "Hakkımızda"
 }

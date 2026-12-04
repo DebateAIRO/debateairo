@@ -842,9 +842,10 @@ describe("the footers (15a full, 15b one line)", () => {
     expect(footer?.querySelector(".fWord")).toBeNull();
     expect(footer?.textContent).not.toContain("Dialectical Engine");
     // The design's PRODUCT column (kit.fullFoot): Help, Contact, Pricing (while billing is on), Report a problem; no Settings.
+    // Owner, 4 Dec 2026: About us leads it.
     expect(hrefs).not.toContain("/settings");
     const product = [...(footer?.querySelector(".fNav > .fList")?.children ?? [])].map((item) => item.textContent);
-    expect(product).toEqual([chromeEnglish["chrome.help"], chromeEnglish["chrome.footer.contact"], chromeEnglish["chrome.beta.report"]]);
+    expect(product).toEqual([chromeEnglish["chrome.footer.about"], chromeEnglish["chrome.help"], chromeEnglish["chrome.footer.contact"], chromeEnglish["chrome.beta.report"]]);
     // Owner, 29 Nov 2026: the landing page's closing line left the footer too, and its catalogue line with it.
     expect(footer?.querySelector(".fBrand, .fSay")).toBeNull();
     expect(footer?.textContent).not.toContain("Good questions deserve more than one answer.");

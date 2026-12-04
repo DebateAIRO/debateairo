@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "ניצול המכסה שלכם, לפי תקופה",
   "chrome.lightOrDarkToDark": "בהיר או כהה: מעבר לכהה",
   "chrome.lightOrDarkToLight": "בהיר או כהה: מעבר לבהיר",
-  "chrome.footer.contact": "יצירת קשר"
+  "chrome.footer.contact": "יצירת קשר",
+  "chrome.footer.about": "מי אנחנו"
 }

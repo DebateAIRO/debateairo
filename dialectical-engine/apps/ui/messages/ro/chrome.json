@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Cota folosită, pe perioade",
   "chrome.lightOrDarkToDark": "Luminos sau întunecat: comutați la modul întunecat",
   "chrome.lightOrDarkToLight": "Luminos sau întunecat: comutați la modul luminos",
-  "chrome.footer.contact": "Contact"
+  "chrome.footer.contact": "Contact",
+  "chrome.footer.about": "Despre noi"
 }

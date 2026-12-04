@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Vaša poraba kvote po obdobjih",
   "chrome.lightOrDarkToDark": "Svetla ali temna tema: preklopi na temno",
   "chrome.lightOrDarkToLight": "Svetla ali temna tema: preklopi na svetlo",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "O nas"
 }

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "期間ごとの利用枠の使用状況",
   "chrome.lightOrDarkToDark": "ライト／ダーク：ダークに切り替え",
   "chrome.lightOrDarkToLight": "ライト／ダーク：ライトに切り替え",
-  "chrome.footer.contact": "お問い合わせ"
+  "chrome.footer.contact": "お問い合わせ",
+  "chrome.footer.about": "私たちについて"
 }
