@@ -61,11 +61,18 @@ One reviewed model:
   higher than the gate's sum (by more than a billionth of a dollar, which is rounding), the prices in the code are out
   of date and a call could cost more than it set aside: the gate halts. If NanoGPT's figure is lower, the gate still
   charges its own sum. In all five real answers the two agreed.
+- **An answer without NanoGPT's figure is charged the gate's sum, not a halt.** A real answer once came with every
+  count and neither `usage.cost` nor `usage.currency`. Such an answer, when the gate understands every count in it, is
+  charged the gate's own sum at the list prices and reaches the app as usual. If it carries a cost elsewhere (NanoGPT's
+  pricing note), that figure is checked against the sum as above. With no cost anywhere, the record marks it
+  (`vendor_cost_unreported` in its `accounting`, and `provider_estimated_cost_usd` empty). Five such answers in a row,
+  with no answer carrying NanoGPT's own cost in between, halt the gate (`vendor_cost_unreported`): NanoGPT's figures
+  are then gone, and only the account's cost list can show whether the prices in the code still hold.
 - **What the gate cannot price stops the gate.** A count it does not know, a web-search or citation count, an audio
-  count, a currency other than US dollars, a service tier other than "default", two copies of one count that disagree
-  (NanoGPT reports some counts twice; when a copy is missing, the other one counts), an answer without NanoGPT's cost, a reply that names another model than
-  `openai/gpt-6-luna`: the full amount set aside stays counted and the gate halts. The record keeps the reply's outline
-  (field names only, never its text) and the name of the check that failed.
+  count, a cost without a currency in US dollars, a currency without a cost, a service tier other than "default", two
+  copies of one count that disagree (NanoGPT reports some counts twice; when a copy is missing, the other one counts), a
+  reply that names another model than `openai/gpt-6-luna`: the full amount set aside stays counted and the gate halts.
+  The record keeps the reply's outline (field names only, never its text) and the name of the check that failed.
 
 ## Decisions you should know about
 
@@ -85,8 +92,18 @@ One reviewed model:
   and the halt e-mail says in plain words to add credit at NanoGPT first, then re-open the gate ("Add credit"). The
   call's set-aside amount stays counted that day, as for every halt.
 - **A refused key halts, and says so.** HTTP 401 or 403 means the key is wrong or was deleted. The gate halts with the
-  reason `provider_key_refused`, and the halt e-mail says to put a new key in before re-opening ("A new key"). HTTP 400
-  and 404 mean the request or the model id is not accepted: the gate halts with `uncertain_charge` and root must look.
+  reason `provider_key_refused`, and the halt e-mail says to put a new key in before re-opening ("A new key").
+- **A refused request is charged its maximum; the third in a day halts.** HTTP 400 and 404 mean the request or the
+  model id is not accepted (two real refusals looked like this). Such an answer, or any other refusal in the 400s but 401, 402,
+  403, 407 and 429, with no token count, cost or answer anywhere in it and no other model's name, is charged the most
+  the call could cost (`settled_reserved_max`, reason `vendor_refused_request`, with its `http_status` and NanoGPT's
+  short error text in `vendor_error`). That call alone fails (`PROVIDER_CHARGE_BOOKED_MAX`) and the gate keeps working.
+  The third such call in one Bucharest day, counted together with the calls a restart found lost, halts the gate
+  (`refused_or_lost_calls_limit`): the same request is likely being refused again and again, and root must look. A
+  refusal that does name a bill or another model halts at once (`uncertain_charge`).
+- **An answer the app did not take is counted, not a halt.** Once the gate has charged and recorded an answer, losing
+  it on the way to the app no longer halts the gate, and a restart that finds calls the gate lost no longer halts it
+  either: README.md, "One odd answer is not a halt".
 - **Busy answers bill nothing and never halt.** HTTP 429 (too many requests), 503 (service unavailable) and 529
   (overloaded), each with NanoGPT's error text and no token count: the call is released, nothing is charged, the day's
   record keeps a $0 `released_unbilled` entry, and that call alone fails with `PROVIDER_REFUSED_UNBILLED`. After 2 of
@@ -409,11 +426,11 @@ How to read the one line it prints when the call went through:
 
 | Field | Good | If not |
 |---|---|---|
-| `http_status` | `200` | NanoGPT refused the request (401 or 403: the key is not accepted; 402: no credit; 400: a setting it does not accept); `reply_excerpt` usually says why. The gate halted. Do not switch the model on. |
+| `http_status` | `200` | NanoGPT refused the request (401 or 403: the key is not accepted; 402: no credit; 400: a setting it does not accept); `reply_excerpt` usually says why. After a 401, 402 or 403 the gate halted; a 400 was charged its maximum (`entry_state` `settled_reserved_max`) and counts toward the day's three. Do not switch the model on. |
 | `model_echoed_exactly` | `true` | The answer named the model another way (`reply_model` shows how). The gate halted. Do not switch it on; send `reply_model` to the reviewers. |
 | `usage.usage_valid` | `true` | NanoGPT's counts or cost had something this gate does not know, or its cost was above the gate's sum. The gate halted. Send the line and the journal lines to the reviewers ("Re-open after a halt", item 4, says where the record names the check). |
 | `usage.cache_write_tokens`, `usage.cached_tokens` | first run: `cache_write_tokens` above 0; second run: `cached_tokens` (the re-read part) above 0 | Both 0 on both runs: not a halt, but tell the reviewers. |
-| `guard_charge_usd`, `provider_estimated_cost_usd` | a small fraction of a cent each, NanoGPT's figure equal to the gate's or a hair below | What the call was charged in the pot, and NanoGPT's own figure for it. |
+| `guard_charge_usd`, `provider_estimated_cost_usd` | a small fraction of a cent each, NanoGPT's figure equal to the gate's or a hair below | What the call was charged in the pot, and NanoGPT's own figure for it. `provider_estimated_cost_usd` empty: the answer came without NanoGPT's figure and was charged the gate's sum (not a halt); tell the reviewers. |
 | `completion_within_max_tokens` | `true` | NanoGPT billed more answer than the limit allowed. In real use a call could cost more than it set aside. Do not switch it on. |
 | `reply_excerpt` | `OK` (or close) | Not a halt. A thinking model may spend its tokens on thinking and answer little. |
 | `authority` | `active` | `halted`: read the line, then re-open with `activate` ("Re-open after a halt") once you know why. |
@@ -477,7 +494,7 @@ the drop-in is not in place. Set `R` with the first block, then run the second b
 
 **3. The credit, the key and the probe, at a quiet hour, in one sitting.** First `status` (Daily operations): if
 `window_open` is `false` (more than 31 days since the upload's `activate`), run this gate's `stop` ("Emergency off",
-level 1), then its `activate` ("Re-open after a halt", step 5). Then install step 0 in the NanoGPT account, if it is not
+level 1), then its `activate` ("Re-open after a halt", step 8). Then install step 0 in the NanoGPT account, if it is not
 done yet. Then, before the key: the key goes in only when the current release's `apps/api/src/provider-discovery.ts`
 contains `probeModelIds`, that is, when this line, with the newest upload's names file, prints 1 or more (after a way
 back, put `$OCAPI` in place of `$CAPI`). A 0, or an error, means a release from before the rule that an ask checks only
@@ -527,7 +544,10 @@ have finished) a GO without it.
 ## Daily operations
 
 **How much did we spend today? Is the gate open?** This only reads. Look at `today_spend_usd`, `remaining_today_usd`,
-`today_unbilled_releases`, `today_booked_max`, `cooling`, `state`, `reason`, `halts` and `window_open`.
+`today_unbilled_releases`, `today_booked_max`, `cooling`, `state`, `reason`, `halts` and `window_open`, and at the
+counts that halt only when they pile up: `vendor_cost_unreported_streak` and `today_vendor_cost_unreported` (answers
+without NanoGPT's figure; five in a row halt), `today_refused_or_lost` (refused requests and lost calls today; the
+third halts) and `undelivered_streak` and `today_undelivered` (answers the app did not take; five in a row halt).
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1
@@ -545,7 +565,17 @@ have finished) a GO without it.
    `accounting.invalid_reason` names the check and `accounting.reply_shape` outlines the answer (field names and kinds
    only). `cost_above_list_price` means NanoGPT charged more than the prices in the code: the code's prices need a
    reviewed change before the gate is opened again.
-5. Then run this (owner's yes). No restart is needed.
+5. If the reason is `vendor_cost_unreported`, five answers in a row came without NanoGPT's own figure. Compare the
+   costs the NanoGPT account lists for them with what the gate charged (the entries marked `vendor_cost_unreported`).
+   If NanoGPT charged more, the code's prices need a reviewed change first.
+6. If the reason is `refused_or_lost_calls_limit`, three calls today were refused without a bill or lost by the gate
+   at a restart, each charged its full set-aside amount. Their entries say which: reason `vendor_refused_request`, with
+   `http_status` and `vendor_error` (what NanoGPT said was wrong with the request), or
+   `interrupted_before_reconciliation` (a restart found the call out). Find out why NanoGPT refuses before re-opening:
+   the same request will be refused again.
+7. If the reason is `ipc_or_delivery_failure`, five answers in a row could not be handed to the app (each is charged
+   and recorded): check that the API and the runner run, then re-open.
+8. Then run this (owner's yes). No restart is needed.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json
@@ -553,7 +583,7 @@ have finished) a GO without it.
 
 **Add credit.** When the halt e-mail says `provider_no_credit`, or the balance is low:
 1. In the NanoGPT account, add credit.
-2. If the gate halted, re-open it ("Re-open after a halt", step 5). Nothing else changes: the key stays.
+2. If the gate halted, re-open it ("Re-open after a halt", step 8). Nothing else changes: the key stays.
 
 **The halt watcher.** Every minute it asks this gate for `status` (read-only). Once per halt it queues one e-mail to the
 owner with the reason code and this gate's own re-open command; for `provider_no_credit` and `provider_key_refused` the
