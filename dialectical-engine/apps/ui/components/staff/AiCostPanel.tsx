@@ -26,13 +26,14 @@ function Table({ head, rows, attrs = {} }: { head: readonly ReactNode[]; rows: r
 /**
  * The Owner's "AI cost": what debates really cost in AI money, to see what to improve and where the money goes. Three
  * groups: one debate taken apart (by part, by step, by model), the recent debates with the dearest ones listed, and each
- * vendor's charges by month. The server is the only judge of who the Owner is: a failed read of the recent debates
- * renders nothing at all.
+ * vendor's charges by month. The server is the only judge of who the Owner is: a refused read of the recent debates
+ * renders nothing at all. A later read the server could not finish keeps the last answer on the page and says so.
  */
 export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiCostClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
   const api = useMemo(() => client ?? createAiCostClient(), [client]);
   const [days, setDays] = useState<number>(SPANS[0]);
   const [page, setPage] = useState<AiCostPage | null>(null);
+  const [spanFailed, setSpanFailed] = useState(false);
   const [pasted, setPasted] = useState("");
   const [looked, setLooked] = useState<Looked>({ kind: "none" });
   const reads = useRef(0);
@@ -42,15 +43,20 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
     const current = ++reads.current;
     try {
       const value = await api.readSpan(span);
-      if (current === reads.current) setPage(value);
-    } catch {
-      if (current === reads.current) setPage(null);
+      if (current === reads.current) { setPage(value); setSpanFailed(false); }
+    } catch (failure) {
+      if (current !== reads.current) return;
+      // A read the server could not finish, or that never reached it, keeps what is already shown and says so. A refusal
+      // is the server saying this is not the Owner: the tab goes, as it does when the first read is refused.
+      const serverFault = failure instanceof ContractHttpError && (failure.status === 0 || failure.status >= 500);
+      if (!serverFault) setPage(null);
+      setSpanFailed(serverFault);
     }
   }
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; looks.current++; setPage(null); setLooked({ kind: "none" }); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; looks.current++; setPage(null); setSpanFailed(false); setLooked({ kind: "none" }); } else void load(daysNow.current);
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);
@@ -118,6 +124,9 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
             {SPANS.map((span) => <option key={span} value={span}>{t(catalog, `${K}.recent.daysOption`, { days: span })}</option>)}
           </Select>
           <p className="sm t2" data-ai-cost-span>{t(catalog, `${K}.recent.span`, { from: day(page.from), to: day(page.to) })}</p>
+        </div>
+        <div role="status" data-ai-cost-span-said>
+          {spanFailed ? <Failed>{t(catalog, `${K}.recent.failed`, { days })}</Failed> : null}
         </div>
         <dl className="sf-figs" data-ai-cost-figures>
           <div data-ai-cost-figure="total"><dt>{t(catalog, `${K}.recent.total`)}</dt><dd>{cost(page.total.charge_micros)}</dd></div>

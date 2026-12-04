@@ -568,6 +568,7 @@
   "staff.aiCost.recent.open": "Show",
   "staff.aiCost.recent.openLabel": "Show the cost of debate {id}",
   "staff.aiCost.recent.none": "No debate was charged in these days.",
+  "staff.aiCost.recent.failed": "The last {days} days could not be read. What you see below is the earlier answer. Try again.",
   "staff.aiCost.outside.title": "Outside any debate",
   "staff.aiCost.outside.hint": "These charges belong to a person, not to one debate.",
   "staff.aiCost.outside.what": "What",

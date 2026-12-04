@@ -47,6 +47,17 @@ function shaped<T>(schema: { safeParse(value: unknown): { success: true; data: T
   return result.data;
 }
 
+/**
+ * A read the database stopped at its time limit (SQLSTATE 57014) is the server's fault and is said as such, so the
+ * page can keep what it already shows. Every other failure stays the staff routes' own to name.
+ */
+async function read<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "57014") throw UNAVAILABLE();
+    throw error;
+  }
+}
+
 export function registerAiCostRoutes(route: Route, service: () => AiCostStaffService | undefined, access: () => StaffAccessApplication,
   auth: (request: FastifyRequest) => StaffAuthentication): void {
   /** The Owner and nobody else, before anything is read. */
@@ -65,14 +76,16 @@ export function registerAiCostRoutes(route: Route, service: () => AiCostStaffSer
     reply.header("Cache-Control", "no-store");
     const authentication = await owner(request);
     const { days } = parsed(contract.AiCostQuerySchema, request.query ?? {});
-    const answer = await present().repository.readSpan(authentication.context, authentication.baseSession.tokenHash, days, AI_COST_DEAREST_DEBATES);
+    const repository = present().repository;
+    const answer = await read(() => repository.readSpan(authentication.context, authentication.baseSession.tokenHash, days, AI_COST_DEAREST_DEBATES));
     return shaped(contract.AiCostPageSchema, () => buildAiCostPage(answer as AiCostSpanAnswer, days, aiCostGateOf));
   });
   route("GET", "/v1/admin/ai-cost/debate/:ref", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const authentication = await owner(request);
     const { ref } = parsed(contract.AiCostDebateParamsSchema, request.params);
-    const answer = await present().repository.readDebate(authentication.context, authentication.baseSession.tokenHash, ref);
+    const repository = present().repository;
+    const answer = await read(() => repository.readDebate(authentication.context, authentication.baseSession.tokenHash, ref));
     if (answer === null || answer === undefined) throw new AiCostHttpError(404, "NOT_FOUND");
     return shaped(contract.AiCostDebateSchema, () => buildAiCostDebate(answer as AiCostDebateAnswer));
   });

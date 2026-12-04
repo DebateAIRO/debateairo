@@ -21,15 +21,15 @@ const DEBATE: AiCostDebateAnswer = {
     cached_reported_charges: 0, list_micros: 15, listed_charge_micros: 12, listed_charges: 2, fallback_charges: 0 }]
 };
 
-function world(input: Readonly<{ designation?: string; capable?: boolean; absent?: boolean; span?: unknown; debate?: unknown }> = {}) {
+function world(input: Readonly<{ designation?: string; capable?: boolean; absent?: boolean; span?: unknown; debate?: unknown; fails?: unknown }> = {}) {
   const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
   const reads: unknown[][] = [];
   const headers: Record<string, string> = {};
   const authentication = { context: { userId: "u", staffId: "s", designation: input.designation ?? "OWNER" }, baseSession: { tokenHash: "t" } };
   registerAiCostRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
     () => input.absent === true ? undefined : ({ repository: {
-      readSpan: async (...args: unknown[]) => { reads.push(["span", ...args]); return "span" in input ? input.span : SPAN; },
-      readDebate: async (...args: unknown[]) => { reads.push(["debate", ...args]); return "debate" in input ? input.debate : DEBATE; }
+      readSpan: async (...args: unknown[]) => { reads.push(["span", ...args]); if ("fails" in input) throw input.fails; return "span" in input ? input.span : SPAN; },
+      readDebate: async (...args: unknown[]) => { reads.push(["debate", ...args]); if ("fails" in input) throw input.fails; return "debate" in input ? input.debate : DEBATE; }
     } }),
     () => ({ requireCapability: async (_authentication: unknown, capability: string) => {
       if (capability !== "TEAM_GRANT" || input.capable === false) throw new AiCostHttpError(403, "STAFF_REQUEST_REFUSED");
@@ -88,5 +88,14 @@ describe("the Owner's AI cost", () => {
       .rejects.toEqual(unavailable);
     await expect(world({ debate: { ...DEBATE, groups: "none" } }).call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } }))
       .rejects.toEqual(unavailable);
+  });
+
+  it("a read the database stopped at its time limit answers 503; any other failure is left to the staff routes", async () => {
+    const stopped = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+    const unavailable = new AiCostHttpError(503, "STAFF_UNAVAILABLE");
+    await expect(world({ fails: stopped }).call("GET /v1/admin/ai-cost")).rejects.toEqual(unavailable);
+    await expect(world({ fails: stopped }).call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } })).rejects.toEqual(unavailable);
+    const other = Object.assign(new Error("refused"), { code: "42501" });
+    await expect(world({ fails: other }).call("GET /v1/admin/ai-cost")).rejects.toBe(other);
   });
 });

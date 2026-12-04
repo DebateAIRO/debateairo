@@ -58,12 +58,16 @@ function debate(listed: boolean) {
     unanswered: { charge_micros: listed ? 1_500 : 0, charges: listed ? 1 : 0 }
   };
 }
-function server({ refused = false, listed = true }: { refused?: boolean; listed?: boolean } = {}) {
+function server({ refused = false, listed = true, later }: { refused?: boolean; listed?: boolean; later?: number } = {}) {
   const asked: string[] = [];
   const fetchImplementation = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input).slice(String(input).indexOf("/v1/")), "http://localhost");
     asked.push(`${url.pathname}${url.search}`);
     if (refused) return Response.json({ error: "STAFF_REQUEST_REFUSED" }, { status: 403 });
+    // `later`: the status every read of a span other than the first 7 days answers with.
+    if (url.pathname === "/v1/admin/ai-cost" && later !== undefined && url.searchParams.get("days") !== "7") {
+      return Response.json({ error: later === 503 ? "STAFF_UNAVAILABLE" : "STAFF_REQUEST_REFUSED" }, { status: later });
+    }
     if (url.pathname === "/v1/admin/ai-cost") return Response.json(spanPage(Number(url.searchParams.get("days"))));
     if (url.pathname === `/v1/admin/ai-cost/debate/${DEBATE}` || url.pathname === `/v1/admin/ai-cost/debate/${PUBLIC}`) return Response.json(debate(listed));
     if (url.pathname.startsWith("/v1/admin/ai-cost/debate/")) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
@@ -171,6 +175,25 @@ describe("the Owner's AI cost", () => {
     expect(api.asked).toEqual(["/v1/admin/ai-cost?days=7", "/v1/admin/ai-cost?days=30"]);
     expect(text("[data-ai-cost-figure=total]")).toContain("$7.65");
     expect(text("[data-ai-cost-span]")).toBe("From 4 Nov 2026 to 3 Dec 2026");
+  });
+
+  it("keeps the last answer and says so when a later read could not be finished; a later refusal takes the tab away", async () => {
+    const choose30 = async () => {
+      const select = host.querySelector<HTMLSelectElement>("#ai-cost-days")!;
+      await act(async () => { select.value = "30"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    };
+    await mount(server({ later: 503 }));
+    expect(text("[data-ai-cost-span-said]")).toBe("");
+    await choose30();
+    expect(text("[data-ai-cost-span-said]")).toBe("The last 30 days could not be read. What you see below is the earlier answer. Try again.");
+    // The 7-day answer is still there.
+    expect(text("[data-ai-cost-span]")).toBe("From 27 Nov 2026 to 3 Dec 2026");
+    expect(text("[data-ai-cost-figure=total]")).toContain("$1.23");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(server({ later: 403 }));
+    await choose30();
+    expect(host.innerHTML).toBe("");
   });
 
   it("a dearest debate's Show loads that debate into the first group", async () => {
