@@ -1348,7 +1348,7 @@ side-by-side upload:
 | `unit-templates.mjs` | the API and website templates from the live units (`render`) and the property check (`compare`) |
 | `backup.mjs --online` | the online backup before a side-by-side upload's migrations (the nightly run takes no argument) |
 | `settings-version.mjs` | debate settings without an upload (side-by-side spec §13): `check <label> <v>` (the dry boot, both halves, and the verdict), `activate <v> --by <owner> --reason <text>`, `status` |
-| `check-trial.mjs` | the trial of the two AI checks through the Anthropic gate, right after an upload (`<label> [--only=publication\|question] [--confirm]`, MAIN-SITE.md's CHECKTRIAL): it changes nothing |
+| `check-trial.mjs` | the trial of the two AI checks through the Anthropic gate, right after an upload (`<label> [--only=…] [--from=…\|--cases=…] [--confirm]`, MAIN-SITE.md's CHECKTRIALLOOK and CHECKTRIAL): it changes nothing |
 
 The settings step of the switch (side-by-side spec §13, §11): every database write of `release-switch.mjs` (switch,
 its revert, the first switch, the seed) passes the settings pointer it saw, read by the operator module
@@ -1380,13 +1380,17 @@ unless every model the version can seat is switched on at its gate. Root asks ea
 GO's `allowed_peer_uids`, the API and the runner, never root.
 
 `check-trial.mjs` runs the trial of the publication check's and the question check's newest rule (`tools/check-trial`)
-the same way: from the release's own API folder, after `release-guard.mjs` has verified the loader and the trial's two
-files, as the lock's pinned API identity (`setpriv`). Of that release's `api-<label>.env` it takes two lines only: the
-gate part (`PREVIEW_PROVIDER_TEST_CONFIG_JSON`: the gate sockets and the scope) and `REGISTER_VERSION`, at which it reads
-the two checks' deadline rows read-only as `postgres` (`release-table.mjs`'s `psql`). The gate part and the two rows reach
-the trial on stdin; its environment is `PATH`, the locale, `TZ` and tsx's no-cache alone. The trial judges through the
-API's own route to the Anthropic gate, which reserves, settles and caps every call in its daily pot, and writes nothing:
-no file, no row.
+the same way. Root runs it from this operator folder (`lc check-trial.mjs <label> …`), where it arrives with the upload's
+tools-folder swap (the release guide's SWAP), as every tool here does; the trial's own code comes from the release's API
+folder, after `release-guard.mjs` has verified the loader and the trial's three files, and runs as the lock's pinned API
+identity (`setpriv`). Of that release's `api-<label>.env` it takes two lines only: the gate part
+(`PREVIEW_PROVIDER_TEST_CONFIG_JSON`: the gate sockets and the scope) and `REGISTER_VERSION`, at which it reads the two
+checks' deadline rows read-only as `postgres` (`release-table.mjs`'s `psql`). The gate part and the two rows reach the trial
+on stdin; its environment is `PATH`, the locale, `TZ` and tsx's no-cache alone. The trial judges through the API's own
+route to the Anthropic gate, which reserves, settles and caps every call in its daily pot, and writes nothing: no file, no
+row. PASS (0) or FAIL (20) counts only when the trial's own last line says so; a trial that ended any other way is
+`ENDED WITHOUT ITS LAST LINE` (23), named by how far it got (its stage lines), and its error output is never shown. Ctrl-C,
+or stopping the unit it runs in, asks the trial to stop after its call in flight, so the gate's reply is delivered.
 
 The online backup dumps every database of the cluster as the postgres administrator over the local socket, so the
 cluster's `pg_hba.conf` must let that administrator into each one. On the test site that is line 2,
@@ -2031,7 +2035,8 @@ pnpm exec vitest run tests/unit/preview-lifecycle-common.test.ts tests/unit/prev
   tests/unit/preview-lifecycle-unit-templates.test.ts tests/unit/preview-lifecycle-migration-steps.test.ts \
   tests/unit/preview-release-caddy-slots.test.ts tests/unit/preview-release-guide.test.ts \
   tests/unit/preview-lifecycle-restart.test.ts tests/unit/preview-lifecycle-runner-after-restart.test.ts \
-  tests/unit/preview-check-trial.test.ts tests/unit/check-trial.test.ts tests/unit/check-trial-packets.test.ts
+  tests/unit/preview-check-trial.test.ts tests/unit/check-trial.test.ts tests/unit/check-trial-packets.test.ts \
+  tests/unit/check-trial-writes-nothing.test.ts
 ```
 
 They use throwaway folders owned by the test user instead of root, synthetic plans and fake
