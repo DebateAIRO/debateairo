@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Trumpai
-eyebrow: PASLAUGŲ TEIKIMO SĄLYGOS · v1.5 · ĮSIGALIOJA 2026 M. GRUODŽIO 1 D.
+eyebrow: PASLAUGŲ TEIKIMO SĄLYGOS · v1.5 · ĮSIGALIOJA 2026 M. GRUODŽIO 4 D.
 title: Su kuo sutinkate
 lede: Jūsų ir DMS Merchandise Shop S.R.L. sutartis, paaiškinta paprastai. Devyniolika skyrių ir A priedas — slinkite iki pabaigos.
 endMarker: SĄLYGŲ PABAIGA · v1.5
@@ -21,7 +21,7 @@ jumps:
 18 TAIKYTINA TEISĖ
 -->
 
-**Version 1.5 · Effective 2026 m. gruodžio 1 d. · Ankstesnės versijos adresu dezbatere.ro/terms/versions · Kalba: lietuvių.**
+**Version 1.5 · Effective 2026 m. gruodžio 4 d. · Ankstesnės versijos adresu dezbatere.ro/terms/versions · Kalba: lietuvių.**
 
 **In short.** Turite būti ne jaunesni kaip 18 metų. Dialectical Engine kuria argumentus naudodama DI modelius, todėl viskas, ką ji sugeneruoja, gali būti klaidinga — tai nėra konsultacija. Nemokamame plane jūsų debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane jie yra privatūs, nebent juos paskelbiate. Viešus tapusius debatus gali skaityti bet kas, ir jie lieka vieši. Jūsų pateiktas tekstas siunčiamas mūsų Paslaugų teikėjų registre nurodytiems DI paslaugų teikėjams, daugiausia DeepInfra, Jungtinėse Amerikos Valstijose. DeepInfra ir Anthropic sąlygos neleidžia jiems pagal jį mokyti modelių. Vienas modelis mus pasiekia per NanoGPT; 8 skyriuje nurodyta, ko apie jį dar nepatvirtinome. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (8 skyrius). Apie neteisėtą turinį praneškite adresu support@dezbatere.ro, nesvarbu, ar turite paskyrą. Taikoma Rumunijos teisė, tačiau jums ir toliau taikoma vietos vartotojų apsauga.
 
