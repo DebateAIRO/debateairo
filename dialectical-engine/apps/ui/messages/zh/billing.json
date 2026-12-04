@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "不另加税费（{country}）",
   "billing.pricing.chooseCountry": "请在上方选择您的国家/地区，查看含该地税费的价格。",
   "billing.pricing.enterPostalCode": "请在上方输入您的邮政编码，查看含您所在地税费的价格。",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "您所在的国家/地区（{country}）尚未提供付费方案。您可以继续使用免费方案。",
   "billing.pricing.showPrices": "显示价格",
   "billing.pricing.currencyNote": "您将以账单地址所在国家/地区的货币付款。结账时，您会在付款前看到含税的准确金额。",
   "billing.pricing.allowanceFree": "少量每月额度",

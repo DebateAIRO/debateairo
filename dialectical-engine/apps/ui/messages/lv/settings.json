@@ -196,7 +196,7 @@
   "settings.security.regenerate": "Ģenerēt jaunus atkopšanas kodus",
   "settings.security.lockoutReminder": "Jums vēl nav atkopšanas kodu vai piekļuves atslēgas. Ja pazaudēsiet tālruni, ar tiem uzreiz atgūsiet piekļuvi.",
   "settings.security.lockoutReminderPasskey": "Jums vēl nav atkopšanas kodu. Ja pazaudēsiet piekļuves atslēgu, saglabāts atkopšanas kods ir vienīgais veids, kā atgūt piekļuvi kontam.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Jums nav atkopšanas kodu. Ja pazaudēsiet tālruni, kurā ir jūsu piekļuves atslēga un autentifikācijas lietotne, ar atkopšanas kodu uzreiz atgūsiet piekļuvi.",
   "settings.security.lockoutReminderPasskeyEmail": "Jums vēl nav atkopšanas kodu. Ja pazaudēsiet piekļuves atslēgu, joprojām varēsiet pierakstīties ar paroli un kodu, ko nosūtīsim uz e-pastu; saglabāti atkopšanas kodi ir ceļš atpakaļ pat bez jūsu e-pasta.",
   "settings.security.refreshFailed": "Drošības datus nevarēja atsvaidzināt. Pārlādējiet lapu.",
   "settings.security.pendingRecovery.title": "Kāds ir sācis aizstāt jūsu autentifikācijas lietotni",

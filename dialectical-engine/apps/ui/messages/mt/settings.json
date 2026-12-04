@@ -198,7 +198,7 @@
   "settings.security.regenerate": "Iġġenera kodiċijiet ġodda ta’ rkupru",
   "settings.security.lockoutReminder": "Għad m’għandek l-ebda kodiċi ta’ rkupru jew ċavetta tal-aċċess. Jekk titlef it-telefon tiegħek, b’dawn terġa’ tidħol minnufih.",
   "settings.security.lockoutReminderPasskey": "Għad m’għandek l-ebda kodiċi ta’ rkupru. Jekk titlef iċ-ċavetta tal-aċċess tiegħek, kodiċi ta’ rkupru ssejvjat huwa l-uniku mod biex terġa’ tidħol fil-kont tiegħek.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "M’għandek l-ebda kodiċi ta’ rkupru. Jekk titlef it-telefon li fih iċ-ċavetta tal-aċċess u l-app tal-awtentikazzjoni tiegħek, kodiċi ta’ rkupru jdaħħlek lura minnufih.",
   "settings.security.lockoutReminderPasskeyEmail": "Għad m’għandek l-ebda kodiċi ta’ rkupru. Jekk titlef iċ-ċavetta tal-aċċess tiegħek, il-password tiegħek u kodiċi li nibagħtulek bl-email xorta jdaħħluk; kodiċijiet ta’ rkupru ssejvjati huma mod kif terġa’ tidħol anki mingħajr l-email tiegħek.",
   "settings.security.refreshFailed": "Id-dettalji tas-sigurtà ma setgħux jiġu aġġornati. Erġa’ tella’ l-paġna.",
   "settings.security.pendingRecovery.title": "Xi ħadd beda jbiddel l-app tal-awtentikazzjoni tiegħek",

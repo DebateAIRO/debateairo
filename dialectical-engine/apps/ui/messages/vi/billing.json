@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Không cộng thêm thuế ({country})",
   "billing.pricing.chooseCountry": "Chọn quốc gia của bạn ở trên để xem giá đã gồm thuế của quốc gia đó.",
   "billing.pricing.enterPostalCode": "Nhập mã bưu chính của bạn ở trên để xem giá đã gồm thuế của bạn.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Các gói trả phí chưa có ở quốc gia của bạn ({country}). Bạn vẫn có thể tiếp tục dùng gói Miễn phí.",
   "billing.pricing.showPrices": "Xem giá",
   "billing.pricing.currencyNote": "Bạn thanh toán bằng đơn vị tiền tệ của quốc gia lập hóa đơn của bạn. Ở bước thanh toán, bạn sẽ thấy số tiền chính xác đã gồm thuế trước khi trả tiền.",
   "billing.pricing.allowanceFree": "Một hạn mức nhỏ mỗi tháng",

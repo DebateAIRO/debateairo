@@ -197,7 +197,7 @@
   "settings.security.regenerate": "Vygenerovať nové obnovovacie kódy",
   "settings.security.lockoutReminder": "Zatiaľ nemáte obnovovacie kódy ani prístupový kľúč. Ak stratíte telefón, vďaka nim sa do účtu hneď vrátite.",
   "settings.security.lockoutReminderPasskey": "Zatiaľ nemáte obnovovacie kódy. Ak prídete o prístupový kľúč, uložený obnovovací kód je jediný spôsob, ako sa vrátiť do účtu.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Nemáte obnovovacie kódy. Ak stratíte telefón, v ktorom máte prístupový kľúč aj overovaciu aplikáciu, obnovovací kód vás hneď vráti do účtu.",
   "settings.security.lockoutReminderPasskeyEmail": "Zatiaľ nemáte obnovovacie kódy. Ak prídete o prístupový kľúč, stále sa prihlásite heslom a kódom, ktorý vám pošleme e-mailom; uložené obnovovacie kódy sú cestou späť aj bez vášho e-mailu.",
   "settings.security.refreshFailed": "Podrobnosti zabezpečenia sa nepodarilo obnoviť. Načítajte stránku znova.",
   "settings.security.pendingRecovery.title": "Niekto začal výmenu vašej overovacej aplikácie",

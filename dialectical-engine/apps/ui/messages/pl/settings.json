@@ -197,7 +197,7 @@
   "settings.security.regenerate": "Wygeneruj nowe kody odzyskiwania",
   "settings.security.lockoutReminder": "Nie masz jeszcze kodów odzyskiwania ani klucza dostępu. Jeśli zgubisz telefon, dzięki nim od razu wrócisz do konta.",
   "settings.security.lockoutReminderPasskey": "Nie masz jeszcze kodów odzyskiwania. Jeśli stracisz klucz dostępu, zapisany kod odzyskiwania będzie jedynym sposobem, by wrócić do konta.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Nie masz kodów odzyskiwania. Jeśli zgubisz telefon, na którym masz klucz dostępu i aplikację uwierzytelniającą, kod odzyskiwania pozwoli Ci od razu wrócić do konta.",
   "settings.security.lockoutReminderPasskeyEmail": "Nie masz jeszcze kodów odzyskiwania. Jeśli stracisz klucz dostępu, nadal zalogujesz się hasłem i kodem, który wyślemy Ci e-mailem; zapisane kody odzyskiwania pozwolą wrócić do konta nawet bez dostępu do poczty.",
   "settings.security.refreshFailed": "Nie udało się odświeżyć danych bezpieczeństwa. Załaduj stronę ponownie.",
   "settings.security.pendingRecovery.title": "Ktoś rozpoczął wymianę Twojej aplikacji uwierzytelniającej",

@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Без додаткового податку ({country})",
   "billing.pricing.chooseCountry": "Виберіть свою країну вище, щоб побачити ціну з її податком.",
   "billing.pricing.enterPostalCode": "Введіть свій поштовий індекс вище, щоб побачити ціну з вашим податком.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Платні плани поки що недоступні у вашій країні ({country}). Ви можете й далі користуватися безкоштовним планом.",
   "billing.pricing.showPrices": "Показати ціни",
   "billing.pricing.currencyNote": "Ви платите у валюті країни, зазначеної в платіжній адресі. Під час оформлення замовлення ви побачите точну суму з податком до оплати.",
   "billing.pricing.allowanceFree": "Невелика місячна квота",

@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Χωρίς πρόσθετο φόρο ({country})",
   "billing.pricing.chooseCountry": "Επιλέξτε τη χώρα σας παραπάνω για να δείτε την τιμή με τον φόρο της.",
   "billing.pricing.enterPostalCode": "Εισαγάγετε τον ταχυδρομικό σας κώδικα παραπάνω για να δείτε την τιμή με τον φόρο σας.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Τα επί πληρωμή προγράμματα δεν είναι ακόμη διαθέσιμα στη χώρα σας ({country}). Μπορείτε να συνεχίσετε να χρησιμοποιείτε το Δωρεάν πρόγραμμα.",
   "billing.pricing.showPrices": "Εμφάνιση τιμών",
   "billing.pricing.currencyNote": "Πληρώνετε στο νόμισμα της χώρας τιμολόγησής σας. Κατά την ολοκλήρωση της παραγγελίας βλέπετε το ακριβές ποσό, μαζί με τον φόρο, πριν πληρώσετε.",
   "billing.pricing.allowanceFree": "Μια μικρή μηνιαία ποσόστωση",

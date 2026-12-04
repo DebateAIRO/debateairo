@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Fără taxe adăugate ({country})",
   "billing.pricing.chooseCountry": "Alegeți mai sus țara dvs. ca să vedeți prețul cu taxele ei.",
   "billing.pricing.enterPostalCode": "Introduceți mai sus codul poștal ca să vedeți prețul cu taxele dvs.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Abonamentele plătite nu sunt încă disponibile în țara dvs. ({country}). Puteți folosi în continuare abonamentul Gratuit.",
   "billing.pricing.showPrices": "Afișează prețurile",
   "billing.pricing.currencyNote": "Plătiți în moneda țării din adresa de facturare. La finalizarea comenzii vedeți suma exactă, cu taxe, înainte de plată.",
   "billing.pricing.allowanceFree": "O cotă lunară mică",

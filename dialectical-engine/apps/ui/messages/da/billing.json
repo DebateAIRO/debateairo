@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Ingen skat tillagt ({country})",
   "billing.pricing.chooseCountry": "Vælg dit land ovenfor for at se prisen med landets skat.",
   "billing.pricing.enterPostalCode": "Indtast dit postnummer ovenfor for at se prisen med din skat.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Betalte planer er endnu ikke tilgængelige i dit land ({country}). Du kan fortsat bruge Gratis-planen.",
   "billing.pricing.showPrices": "Vis priser",
   "billing.pricing.currencyNote": "Du betaler i valutaen for dit faktureringsland. Ved kassen ser du det nøjagtige beløb inklusive skat, før du betaler.",
   "billing.pricing.allowanceFree": "En lille månedlig kvote",

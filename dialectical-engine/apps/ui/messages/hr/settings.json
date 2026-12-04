@@ -196,7 +196,7 @@
   "settings.security.regenerate": "Generiraj nove kodove za oporavak",
   "settings.security.lockoutReminder": "Još nemate kodove za oporavak ni pristupni ključ. Ako izgubite telefon, s njima se odmah vraćate u račun.",
   "settings.security.lockoutReminderPasskey": "Još nemate kodove za oporavak. Ako izgubite pristupni ključ, spremljeni kod za oporavak jedini je način da se vratite u račun.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Nemate kodove za oporavak. Ako izgubite telefon na kojem su vaš pristupni ključ i aplikacija za autentifikaciju, s kodom za oporavak odmah se vraćate u račun.",
   "settings.security.lockoutReminderPasskeyEmail": "Još nemate kodove za oporavak. Ako izgubite pristupni ključ, i dalje se možete prijaviti lozinkom i kodom koji vam pošaljemo e-poštom; spremljeni kodovi za oporavak put su natrag čak i bez vaše e-pošte.",
   "settings.security.refreshFailed": "Sigurnosni podaci nisu osvježeni. Ponovno učitajte stranicu.",
   "settings.security.pendingRecovery.title": "Netko je započeo zamjenu vaše aplikacije za autentifikaciju",

@@ -197,7 +197,7 @@
   "settings.security.regenerate": "Создать новые коды восстановления",
   "settings.security.lockoutReminder": "У вас пока нет кодов восстановления или ключа доступа. Если вы потеряете телефон, с ними вы сразу войдёте снова.",
   "settings.security.lockoutReminderPasskey": "У вас пока нет кодов восстановления. Если вы потеряете ключ доступа, сохранённый код восстановления — единственный способ снова войти в аккаунт.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "У вас нет кодов восстановления. Если вы потеряете телефон, на котором хранятся ваш ключ доступа и приложение-аутентификатор, код восстановления сразу вернёт вас в аккаунт.",
   "settings.security.lockoutReminderPasskeyEmail": "У вас ещё нет кодов восстановления. Если вы потеряете ключ доступа, вы всё равно сможете войти с паролем и кодом, который мы пришлём на почту; сохранённые коды восстановления вернут вас в учётную запись даже без доступа к почте.",
   "settings.security.refreshFailed": "Не удалось обновить сведения о безопасности. Перезагрузите страницу.",
   "settings.security.pendingRecovery.title": "Кто-то начал замену вашего приложения-аутентификатора",

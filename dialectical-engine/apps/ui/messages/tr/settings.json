@@ -195,7 +195,7 @@
   "settings.security.regenerate": "Yeni kurtarma kodları oluştur",
   "settings.security.lockoutReminder": "Henüz kurtarma kodunuz veya geçiş anahtarınız yok. Telefonunuzu kaybederseniz bunlar sayesinde hemen yeniden giriş yapabilirsiniz.",
   "settings.security.lockoutReminderPasskey": "Henüz kurtarma kodunuz yok. Geçiş anahtarınızı kaybederseniz, kaydedilmiş bir kurtarma kodu hesabınıza geri dönmenin tek yoludur.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Kurtarma kodunuz yok. Geçiş anahtarınızın ve kimlik doğrulama uygulamanızın bulunduğu telefonu kaybederseniz bir kurtarma kodu sayesinde hemen yeniden giriş yapabilirsiniz.",
   "settings.security.lockoutReminderPasskeyEmail": "Henüz kurtarma kodunuz yok. Geçiş anahtarınızı kaybederseniz parolanız ve size e-postayla gönderdiğimiz bir kodla yine de oturum açabilirsiniz; kaydedilmiş kurtarma kodları ise e-postanız olmadan da geri dönmenin yoludur.",
   "settings.security.refreshFailed": "Güvenlik bilgileri yenilenemedi. Sayfayı yeniden yükleyin.",
   "settings.security.pendingRecovery.title": "Birisi kimlik doğrulama uygulamanızı değiştirmeye başladı",

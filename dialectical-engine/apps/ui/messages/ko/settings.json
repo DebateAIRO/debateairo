@@ -194,7 +194,7 @@
   "settings.security.regenerate": "새 복구 코드 생성",
   "settings.security.lockoutReminder": "아직 복구 코드나 패스키가 없습니다. 이 중 하나만 있으면 휴대폰을 잃어버려도 바로 다시 로그인할 수 있습니다.",
   "settings.security.lockoutReminderPasskey": "아직 복구 코드가 없습니다. 패스키를 잃어버리면 저장해 둔 복구 코드가 계정에 다시 들어갈 수 있는 유일한 방법입니다.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "복구 코드가 없습니다. 패스키와 인증 앱이 들어 있는 휴대폰을 잃어버려도 복구 코드가 있으면 바로 다시 로그인할 수 있습니다.",
   "settings.security.lockoutReminderPasskeyEmail": "아직 복구 코드가 없습니다. 패스키를 잃어버려도 비밀번호와 이메일로 보내 드리는 코드로 로그인할 수 있습니다. 저장해 둔 복구 코드가 있으면 이메일 없이도 계정에 다시 들어갈 수 있습니다.",
   "settings.security.refreshFailed": "보안 정보를 새로 고칠 수 없습니다. 페이지를 다시 불러오세요.",
   "settings.security.pendingRecovery.title": "누군가 회원님의 인증 앱 교체를 시작했습니다",

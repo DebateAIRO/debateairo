@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Sin impuestos añadidos ({country})",
   "billing.pricing.chooseCountry": "Elija su país arriba para ver el precio con sus impuestos.",
   "billing.pricing.enterPostalCode": "Introduzca su código postal arriba para ver el precio con sus impuestos.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Los planes de pago aún no están disponibles en su país ({country}). Puede seguir usando el plan Gratuito.",
   "billing.pricing.showPrices": "Ver precios",
   "billing.pricing.currencyNote": "Paga en la moneda de su país de facturación. Al finalizar la compra, verá el importe exacto, con impuestos, antes de pagar.",
   "billing.pricing.allowanceFree": "Una pequeña cuota mensual",

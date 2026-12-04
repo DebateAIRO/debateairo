@@ -197,7 +197,7 @@
   "settings.security.regenerate": "Ustvari nove obnovitvene kode",
   "settings.security.lockoutReminder": "Še nimate obnovitvenih kod ali ključa za dostop. Če izgubite telefon, se z njimi takoj vrnete v račun.",
   "settings.security.lockoutReminderPasskey": "Še nimate obnovitvenih kod. Če izgubite ključ za dostop, je shranjena obnovitvena koda edini način za vrnitev v račun.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Nimate obnovitvenih kod. Če izgubite telefon, na katerem sta vaš ključ za dostop in aplikacija za preverjanje pristnosti, se z obnovitveno kodo takoj vrnete v račun.",
   "settings.security.lockoutReminderPasskeyEmail": "Obnovitvenih kod še nimate. Če izgubite ključ za dostop, se lahko še vedno prijavite z geslom in kodo, ki vam jo pošljemo po e-pošti; shranjene obnovitvene kode so pot nazaj tudi brez vaše e-pošte.",
   "settings.security.refreshFailed": "Varnostnih podatkov ni bilo mogoče osvežiti. Znova naložite stran.",
   "settings.security.pendingRecovery.title": "Nekdo je začel zamenjavo vaše aplikacije za preverjanje pristnosti",

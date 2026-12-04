@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Ingen skatt tillkommer ({country})",
   "billing.pricing.chooseCountry": "Välj ditt land ovan för att se priset med dess skatt.",
   "billing.pricing.enterPostalCode": "Ange ditt postnummer ovan för att se priset med din skatt.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Betalabonnemang är ännu inte tillgängliga i ditt land ({country}). Du kan fortsätta använda det kostnadsfria abonnemanget.",
   "billing.pricing.showPrices": "Visa priser",
   "billing.pricing.currencyNote": "Du betalar i valutan för ditt faktureringsland. I kassan ser du det exakta beloppet, inklusive skatt, innan du betalar.",
   "billing.pricing.allowanceFree": "En liten månadskvot",
