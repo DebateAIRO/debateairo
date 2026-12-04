@@ -243,5 +243,8 @@
   "settings.export.download.wrongAccountText": "Izrakstieties un pierakstieties kontā, kas pieprasīja eksportu.",
   "settings.export.download.unavailableTitle": "Datu eksportēšana pašlaik nav pieejama.",
   "settings.export.download.unavailableText": "Mēģiniet vēlāk.",
-  "settings.sessions.logOut": "Izrakstīties"
+  "settings.sessions.logOut": "Izrakstīties",
+  "settings.sessions.remembered": "Pārlūki, kuros piesakāties tikai ar paroli: {count}. Atsaucot visas sesijas, tie arī tiek aizmirsti.",
+  "settings.sessions.forgetRemembered": "Aizmirst atcerētās ierīces",
+  "settings.sessions.rememberedForgotten": "Atcerētās ierīces ir aizmirstas. Katra pieteikšanās atkal prasīs otro soli."
 }

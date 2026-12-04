@@ -243,5 +243,8 @@
   "settings.export.download.wrongAccountText": "Termine sessão e inicie sessão na conta que pediu a exportação.",
   "settings.export.download.unavailableTitle": "A exportação de dados não está disponível de momento.",
   "settings.export.download.unavailableText": "Tente novamente mais tarde.",
-  "settings.sessions.logOut": "Terminar sessão"
+  "settings.sessions.logOut": "Terminar sessão",
+  "settings.sessions.remembered": "Navegadores onde inicia sessão só com a palavra-passe: {count}. Revogar todas as sessões também os esquece.",
+  "settings.sessions.forgetRemembered": "Esquecer dispositivos memorizados",
+  "settings.sessions.rememberedForgotten": "Os dispositivos memorizados foram esquecidos. Cada início de sessão voltará a pedir o segundo passo."
 }

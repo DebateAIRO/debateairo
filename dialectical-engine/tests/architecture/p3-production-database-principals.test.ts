@@ -1994,6 +1994,19 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0207_ai_cost.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate(jsonb,text,uuid)"]
+},
+// 0208: remember this device. Remembering a browser right after its sign-in, the password sign-in a remembered browser finishes,
+// and the signed-in person's count and "forget them all", on the API's authorization login as 0200's sign-in steps; the export
+// worker's reader of the remembered browsers.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0208_remembered_device.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.remember_device(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.complete_remembered_device_login(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.forget_remembered_devices(jsonb,jsonb)", "EXECUTE ON FUNCTION identity.read_remembered_devices(jsonb)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0208_remembered_device.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_remembered_devices(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3087,6 +3100,32 @@ it("discloses exactly 0172's one grant and records the one it takes back (M7: st
     .flatMap(({ roleName, revokes }) => revokes.map((revoke) => `${roleName}:${revoke}`)).sort();
   expect(recorded).toEqual(revoked);
   expect(recorded).toEqual(["debateai_runtime:EXECUTE ON FUNCTION staff.public_review_act_grounded(jsonb,uuid,jsonb,jsonb,jsonb,jsonb,jsonb)"]);
+});
+
+it("discloses exactly 0208's grants: remember this device, to the API's authorization role and the export worker alone", async () => {
+  const SOURCE = "migrations/0208_remembered_device.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0202: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Four functions of the authorization role (as 0200's sign-in steps) and the export worker's reader: no runtime, no billing
+  // role, no marker, no table grant, and neither internal granted to anyone.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.complete_remembered_device_login(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.forget_remembered_devices(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_remembered_devices(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_remembered_devices(jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.remember_device(jsonb,jsonb) TO debateai_authorization_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(5);
 });
 
 it("discloses no 0174 grant and records the one it takes back (0150's staff review door without a ground is no longer the runtime's)", async () => {

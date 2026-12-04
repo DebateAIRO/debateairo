@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Kirjaudu ulos ja sitten siihen tiliin, jolta vientiä pyydettiin.",
   "settings.export.download.unavailableTitle": "Tietojen vienti ei ole nyt käytettävissä.",
   "settings.export.download.unavailableText": "Yritä myöhemmin uudelleen.",
-  "settings.sessions.logOut": "Kirjaudu ulos"
+  "settings.sessions.logOut": "Kirjaudu ulos",
+  "settings.sessions.remembered": "Selaimet, joissa kirjaudut pelkällä salasanalla: {count}. Kaikkien istuntojen peruuttaminen unohtaa myös ne.",
+  "settings.sessions.forgetRemembered": "Unohda muistetut laitteet",
+  "settings.sessions.rememberedForgotten": "Muistetut laitteet on unohdettu. Jokainen kirjautuminen pyytää taas toista vaihetta."
 }

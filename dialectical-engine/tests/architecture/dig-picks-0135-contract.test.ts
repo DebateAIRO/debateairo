@@ -281,7 +281,7 @@ describe("0135: a dig's picks and its path rewrite's material", () => {
     // V4 start step, Task 39e: 0162's export reader is the twenty-fifth worker function (after 0157's moderation reader).
     // Public debate upvotes: 0194's export reader is the twenty-sixth; 0196's dig attempts reader the twenty-seventh; 0198's report by email reader
     // the twenty-eighth; 0200's switch and sign-in steps reader the twenty-ninth; 0201's passkeys born new the thirtieth.
-    expect(exporter).toContain("worker.worker_count !== 30");
+    expect(exporter).toContain("worker.worker_count !== 31");
     expect(read("packages/db/src/dig-picks.ts")).toContain(`export const READ_DATA_EXPORT_DIG_PICKS = "${EXPORT_READER}" as const;`);
   });
 

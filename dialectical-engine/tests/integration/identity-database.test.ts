@@ -149,6 +149,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "publication_event_binding", "recovery_code", "recovery_email_request",
       // 0188 the Owner's permit for a locked-out account: the asks, and the sealed mails of each.
       "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region",
+      // 0208 remember this device: one row per remembered browser (the device token's keyed hash), and each session one made; they leave with the account.
+      "remembered_device", "remembered_device_session",
       // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
       "report_mail_wish",
       "restore_fence", "run_execution_binding",

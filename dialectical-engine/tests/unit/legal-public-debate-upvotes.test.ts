@@ -3,8 +3,8 @@ import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
 import { cells, legalText, sectionBody, type LegalKind } from "../support/legalText.js";
 
 /**
- * Upvotes on public debates, in the Privacy Policy (sections 2, 4, 7, 10 and 14) and the Terms of Service (sections 9
- * and 14). English is pinned word for word, as the owner approved it. Every language has the same rows and the same
+ * Upvotes on public debates, in the Privacy Policy (sections 2, 4, 7 and 10) and the Terms of Service (section 9; the
+ * change summaries of section 14 left at 1.0). English is pinned word for word, as the owner approved it. Every language has the same rows and the same
  * paragraph at the same places, names the data the same way in sections 2, 4 and 7, and says it in its own words:
  * recording a translation (generate-legal-data.mjs --translated) compares structure only, so a pasted English row
  * would pass it.
@@ -14,9 +14,7 @@ const ENGLISH = {
   purpose: "| Recording your upvotes on public debates, so that each account counts once for a debate and can take its upvote back, and showing how many upvotes each public debate has | Upvotes on public debates | **Contract** — Art. 6(1)(b) |",
   retain: "| Upvotes on public debates | Until you take the upvote back, which the button does while the debate is on the list of public debates, or until the account is deleted after the closure grace period. A debate we hide while we review it keeps its upvotes, and they count again if it comes back | Deleted at once when you take it back, and the debate's count goes down by one. Deleted with the account. Also deleted, by an automatic clean-up that runs every hour, when the debate's public page is gone for good, as when our check deletes the debate (section 6) |",
   access: "It also holds each question you have not started yet, with your answers and paths. It also holds the public debates you upvoted, and when. |",
-  policySummary: "Version 1.3 replaced version 1.2: sections 2, 4 and 7 now say that we keep which public debates you upvote and when, that the list of public debates shows only how many upvotes each debate has, and how long we keep an upvote. Section 10 now says that your export holds them. Version 1.2 replaced version 1.1: ",
   terms: "**Upvotes.** When you are signed in, you can upvote a debate on the list of public debates, your own included, to show other readers that you found it worth reading. Each account has one upvote for each debate, and pressing the button again takes yours back while the debate is on the list. The list shows how many upvotes each debate has and never who gave them. Your upvotes are deleted when the closure of your account takes effect (section 6), and a debate's upvotes are deleted when its public page is gone for good (Privacy Policy, section 7). Do not use more than one account, or any automated means, to change a count: section 6 allows you one account, and section 7 does not allow automated access.",
-  termsSummary: "Version 1.2 replaced version 1.1: section 9 now says what an upvote on a public debate is, that each account has one for each debate and can take it back, that the list shows how many upvotes a debate has and never who gave them, and that a count must not be changed with more than one account or by automated means. Version 1.1 replaced version 1.0: "
 } as const;
 
 const CODES = LOCALES.map(({ code }) => code);
@@ -49,17 +47,15 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
     expect(purpose[AT.purpose + 1]!.startsWith("| Emailing you your report as a PDF when you ask for it |")).toBe(true);
     expect(purpose[AT.purpose + 2]!.startsWith("| Checking the synthesis of each finished debate")).toBe(true);
     const retain = rows("PRIVACY", "en", 7);
-    expect(retain).toHaveLength(37);
+    // Privacy 1.8 (folded into 1.0 on 4 December 2026): section 7 gains the row on remembered browsers.
+    expect(retain).toHaveLength(38);
     expect([AT.retain - 1, AT.retain + 1].map((index) => cells(retain[index]!)[0]))
       .toEqual(["A debate our check deletes (section 6)", "Reports by email"]);
     // A newer sentence may follow it in the Access row; the upvotes sentence stays, once.
     expect(rows("PRIVACY", "en", 10)[0]!.split(ENGLISH.access.replace(/ \|$/u, ""))).toHaveLength(2);
-    expect(paragraphs("PRIVACY", "en", 14).at(-1)!.split(ENGLISH.policySummary)).toHaveLength(2);
     const publishing = paragraphs("TERMS", "en", 9);
     expect(publishing[AT.terms - 1]!.startsWith("**Reports by anyone.**")).toBe(true);
     expect(publishing[AT.terms + 1]!.startsWith("**After the author leaves.**")).toBe(true);
-    // A newer summary may come before it; the upvotes summary stays, once, right before 1.1's.
-    expect(paragraphs("TERMS", "en", 14).at(-1)!.split(ENGLISH.termsSummary)).toHaveLength(2);
   });
 
   it.each(CODES.map((code) => [code]))("%s: the same rows and the same paragraph at the same places, named the same way", (code) => {

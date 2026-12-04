@@ -244,5 +244,8 @@
   "settings.export.download.wrongAccountText": "Wyloguj się i zaloguj na konto, z którego poproszono o eksport.",
   "settings.export.download.unavailableTitle": "Eksport danych jest teraz niedostępny.",
   "settings.export.download.unavailableText": "Spróbuj ponownie później.",
-  "settings.sessions.logOut": "Wyloguj się"
+  "settings.sessions.logOut": "Wyloguj się",
+  "settings.sessions.remembered": "Przeglądarki, w których logujesz się samym hasłem: {count}. Unieważnienie wszystkich sesji również je zapomina.",
+  "settings.sessions.forgetRemembered": "Zapomnij zapamiętane urządzenia",
+  "settings.sessions.rememberedForgotten": "Zapamiętane urządzenia zostały zapomniane. Każde logowanie znów poprosi o drugi krok."
 }

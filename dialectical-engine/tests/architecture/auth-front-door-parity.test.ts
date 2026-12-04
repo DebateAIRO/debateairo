@@ -93,7 +93,11 @@ describe("auth front-door parity", () => {
       expect(login).toContain(`t(catalog, "${key}")`);
       expect(englishAuthCatalog[key], `${key} English catalogue value`).toBe(english);
     }
-    expect(login).not.toMatch(/localStorage|sessionStorage|Bearer|OAuth|forgot|remember/i);
+    expect(login).not.toMatch(/localStorage|sessionStorage|Bearer|OAuth|forgot/i);
+    // The one "remember" the owner ruled in (0208, 2026-12-03): the 30-day device tick after a second step, held by the server
+    // in an HttpOnly cookie. Nothing else on the page may remember anything.
+    const loginCode = login.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, "");
+    expect(loginCode.replace(/rememberChoice|rememberDevice|setRememberDevice|remember_device|auth\.login\.rememberDevice(?:Hint)?|login-remember(?:-email)?/gu, "")).not.toMatch(/remember/i);
 
     expect(signUp).toMatch(/client\.register/);
     expect(signUp).toMatch(/<EmailPendingScreen/);

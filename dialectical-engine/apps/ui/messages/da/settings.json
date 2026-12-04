@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Log ud, og log ind på den konto, der anmodede om eksporten.",
   "settings.export.download.unavailableTitle": "Dataeksport er ikke tilgængelig lige nu.",
   "settings.export.download.unavailableText": "Prøv igen senere.",
-  "settings.sessions.logOut": "Log ud"
+  "settings.sessions.logOut": "Log ud",
+  "settings.sessions.remembered": "Browsere, hvor du logger ind med adgangskoden alene: {count}. Tilbagekaldelse af alle sessioner glemmer dem også.",
+  "settings.sessions.forgetRemembered": "Glem huskede enheder",
+  "settings.sessions.rememberedForgotten": "Huskede enheder er glemt. Hvert login beder om dit andet trin igen."
 }

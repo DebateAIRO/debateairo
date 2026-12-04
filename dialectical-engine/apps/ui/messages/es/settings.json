@@ -243,5 +243,8 @@
   "settings.export.download.wrongAccountText": "Cierre sesión e inicie sesión en la cuenta que solicitó la exportación.",
   "settings.export.download.unavailableTitle": "La exportación de datos no está disponible ahora.",
   "settings.export.download.unavailableText": "Inténtelo de nuevo más tarde.",
-  "settings.sessions.logOut": "Cerrar sesión"
+  "settings.sessions.logOut": "Cerrar sesión",
+  "settings.sessions.remembered": "Navegadores en los que inicia sesión solo con la contraseña: {count}. Revocar todas las sesiones también los olvida.",
+  "settings.sessions.forgetRemembered": "Olvidar los dispositivos recordados",
+  "settings.sessions.rememberedForgotten": "Se han olvidado los dispositivos recordados. Cada inicio de sesión volverá a pedir el segundo paso."
 }

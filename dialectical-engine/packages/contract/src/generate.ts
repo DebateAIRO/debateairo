@@ -97,6 +97,9 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
     "200": { description: "Authenticated", content: { "application/json": { schema: reference("AuthenticationResponseSchema") } } } } },
   "POST /v1/auth/login/email-code/send": {...request(reference("EmailSignInCodeSendRequestSchema")),...response(reference("EmailSignInCodeSentResponseSchema"))},
   "POST /v1/auth/login/email-code/complete": {...request(reference("EmailSignInCodeCompleteRequestSchema")),...response(reference("AuthenticationResponseSchema"))},
+  // Remember this device (0208): how many browsers the signed-in account has remembered, and forget them all.
+  "GET /v1/auth/remembered-devices": response(reference("RememberedDevicesResponseSchema")),
+  "DELETE /v1/auth/remembered-devices": response(reference("ForgottenRememberedDevicesResponseSchema")),
   "POST /v1/auth/recovery/start": request(reference("RecoveryStartRequestSchema")),
   "POST /v1/auth/register": { ...request(reference("RegisterRequestSchema")), ...response(reference("RegistrationVerificationAckSchema"), "202") },
   "POST /v1/auth/resend-verification": { ...request(reference("ResendVerificationRequestSchema")), ...response(reference("ResendVerificationAckSchema"), "202") },

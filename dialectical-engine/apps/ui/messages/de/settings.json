@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Melden Sie sich ab und bei dem Konto an, das den Export angefordert hat.",
   "settings.export.download.unavailableTitle": "Der Datenexport ist derzeit nicht verfügbar.",
   "settings.export.download.unavailableText": "Versuchen Sie es später erneut.",
-  "settings.sessions.logOut": "Abmelden"
+  "settings.sessions.logOut": "Abmelden",
+  "settings.sessions.remembered": "Browser, in denen Sie sich nur mit dem Passwort anmelden: {count}. Wenn Sie alle Sitzungen widerrufen, werden auch diese vergessen.",
+  "settings.sessions.forgetRemembered": "Gemerkte Geräte vergessen",
+  "settings.sessions.rememberedForgotten": "Die gemerkten Geräte wurden vergessen. Jede Anmeldung fragt wieder nach dem zweiten Schritt."
 }

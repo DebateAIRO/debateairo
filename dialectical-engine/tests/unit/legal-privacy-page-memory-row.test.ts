@@ -68,9 +68,10 @@ describe("Privacy Policy 3.8 says what the debate pages keep in the account (R22
     // Privacy 1.2: the requests for help getting back into an account, one row in each.
     // Privacy 1.3: upvotes on public debates, one row in each.
     // Privacy 1.5: reports by email, one row in each. Privacy 1.6: section 7 gains two rows on signing in.
+    // Privacy 1.8: section 7 gains the row on remembered browsers.
     expect(tableRows("en", 2)).toHaveLength(20);
     expect(cells(tableRows("en", 2)[collectAt("en") - 1]!)[0]).toBe("**Debate content**");
-    expect(tableRows("en", 7)).toHaveLength(37);
+    expect(tableRows("en", 7)).toHaveLength(38);
     const names = tableRows("en", 7).map((row) => cells(row)[0]);
     expect(names.indexOf("Page settings and visits")).toBeGreaterThan(names.indexOf("Provider return records and retrieval references"));
     expect(names.indexOf("Provider return records and retrieval references")).toBeGreaterThanOrEqual(0);
@@ -92,7 +93,7 @@ describe("Privacy Policy 3.8 says what the debate pages keep in the account (R22
     expect(kept[2], `${code}: deletion with the debate points at section 6`).toMatch(/6/u);
     const purpose = cells(tableRows(code, 4)[0]!)[1]!;
     expect(purpose.toLocaleLowerCase(code), `${code}: section 4's first row lists it`).toContain(label.toLocaleLowerCase(code));
-    expect(markdown(code), `${code}: now version 1.8`).toMatch(/v1\.8 /u);
+    expect(markdown(code), `${code}: now version 1.0`).toMatch(/v1\.0 /u);
   });
 
   it.each(Object.entries(PINNED))("%s: the rows read exactly as approved", (code, pinned) => {

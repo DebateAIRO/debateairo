@@ -244,5 +244,8 @@
   "settings.export.download.wrongAccountText": "Odjavite se in se prijavite v račun, ki je zahteval izvoz.",
   "settings.export.download.unavailableTitle": "Izvoz podatkov trenutno ni na voljo.",
   "settings.export.download.unavailableText": "Poskusite pozneje.",
-  "settings.sessions.logOut": "Odjava"
+  "settings.sessions.logOut": "Odjava",
+  "settings.sessions.remembered": "Brskalniki, v katerih se prijavite samo z geslom: {count}. Preklic vseh sej pozabi tudi te.",
+  "settings.sessions.forgetRemembered": "Pozabi zapomnjene naprave",
+  "settings.sessions.rememberedForgotten": "Zapomnjene naprave so pozabljene. Vsaka prijava bo znova zahtevala drugi korak."
 }

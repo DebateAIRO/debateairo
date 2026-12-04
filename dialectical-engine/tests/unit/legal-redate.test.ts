@@ -146,11 +146,9 @@ describe("the plan on the drafts as they are", () => {
       .flatMap(([, entries]) => Object.values(entries).filter((entry) => entry.version === currentOf(kind).version).map((entry) => entry.path)));
     expect(result.archiveRemovals.map((removal) => removal.path).sort()).toEqual([...currentCopies].sort());
     expect(asked.sort()).toEqual([...currentCopies].sort());
-    // The launch texts (1.0) are English, French and Romanian only; the other 32 languages were first released at 1.1.
+    // Since both texts started again at 1.0 (owner's decision of 4 December 2026) the archive holds the current copies only.
     for (const kind of KINDS) {
-      const launch = Object.entries(archive[kind]).filter(([, entries]) => Object.values(entries).some((entry) => entry.version === "1.0"));
-      expect(launch.map(([code]) => code).sort(), kind).toEqual(["en", "fr", "ro"]);
-      for (const [, entries] of launch) for (const entry of Object.values(entries)) if (entry.version === "1.0") expect(asked, entry.path).not.toContain(entry.path);
+      for (const entries of Object.values(archive[kind])) for (const entry of Object.values(entries)) expect(entry.version, entry.path).toBe(currentOf(kind).version);
     }
   });
 
@@ -160,21 +158,20 @@ describe("the plan on the drafts as they are", () => {
     expect(result.archiveRemovals).toEqual([]);
   });
 
-  it("refuses a day before today, a day not after 1.0's, a day that would re-date only released versions and a draft whose day does not match", () => {
+  it("refuses a day before today, a day not after an earlier version's, a day that would re-date only released versions and a draft whose day does not match", () => {
     expect(refusal(() => plan(next, { today: dayAfter(next, 1) }))).toMatch(/^LEGAL_REDATE_REFUSED: .* is before today .*: a text dated before it is posted reads as retroactive$/u);
-    const launched = englishVersionAndDay(readArchived(Object.values(manifest().archive.PRIVACY.en ?? {}).find((entry) => entry.version === "1.0")!.path)).day;
-    // The refusal names an earlier version the day is not after: the first one the archive index lists, which is sorted
-    // by hash, so the test reads back the version it names instead of assuming which one comes first.
-    const order = ({ year, month, day }: { year: number; month: number; day: number }) => year * 10_000 + month * 100 + day;
+    // An earlier version the archive keeps: none is left since 1.0 (4 December 2026), so the plan is given one, 0.9, that
+    // took effect three days before the current version.
+    const launched = dayAfter(current.day, -3);
+    const earlierPath = `apps/ui/legal/archive/en/${"9".repeat(64)}.md`;
+    const earlierText = readDraft("en", "PRIVACY").replace(/^\*\*Version [0-9.]+ · Effective [^·]+ · /mu, `**Version 0.9 · Effective ${legalDayText("en", launched, "line")} · `);
+    const withEarlier = structuredClone(manifest()) as Writable<LegalManifest>;
+    withEarlier.archive.PRIVACY.en = { ...withEarlier.archive.PRIVACY.en, ["9".repeat(64)]: { version: "0.9", path: earlierPath } };
+    const readWithEarlier = (path: string) => path === earlierPath ? earlierText : readArchived(path);
     for (const day of [launched, dayAfter(launched, -1)]) {
-      const message = refusal(() => plan(day, { today: dayAfter(launched, -5), translations: caughtUp() }));
+      const message = refusal(() => plan(day, { today: dayAfter(launched, -5), translations: caughtUp(), manifest: withEarlier, readArchived: readWithEarlier }));
       const iso = `${day.year}-${String(day.month).padStart(2, "0")}-${String(day.day).padStart(2, "0")}`;
-      const [, words, version] = new RegExp(`^LEGAL_REDATE_REFUSED: ${iso} is not after (.+), the day the Privacy Policy (\\d+\\.\\d+) took effect$`, "u").exec(message) ?? [];
-      expect(version, message).toBeDefined();
-      expect(version, "an earlier version, not the current one").not.toBe(current.version);
-      const earlier = englishVersionAndDay(readArchived(Object.values(manifest().archive.PRIVACY.en ?? {}).find((entry) => entry.version === version)!.path)).day;
-      expect(words, "the day that version took effect").toBe(legalDayText("en", earlier, "line"));
-      expect(order(day), `${iso} is not after it`).toBeLessThanOrEqual(order(earlier));
+      expect(message).toBe(`LEGAL_REDATE_REFUSED: ${iso} is not after ${legalDayText("en", launched, "line")}, the day the Privacy Policy 0.9 took effect`);
     }
     // Both current versions released: an archive copy of each in the release the site runs.
     const both = structuredClone(manifest()) as Writable<LegalManifest>;

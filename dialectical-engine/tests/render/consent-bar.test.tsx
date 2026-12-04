@@ -87,13 +87,13 @@ function expectDeclarations(css: string, selector: string, declarations: string[
 
 // PLAN §3 copy drafts, which DONE.md (V, 2026-09-29) adopted as the copy of record — the
 // canvas carries them verbatim, except the counts in BODY, which follow the /cookies inventory
-// (13 cookies, 8 storage items; tests/unit/cookie-inventory-drift.test.ts checks every locale).
+// (14 cookies, 8 storage items; tests/unit/cookie-inventory-drift.test.ts checks every locale).
 // The body's apostrophe is ASCII U+0027. The redesign (build/app/screens/70-consent.js, CookieBar) draws no small
 // label above the title: the old eyebrow is checked to be gone.
 const EYEBROW = "YOUR DATA, ON THE RECORD";
 const TITLE = "We store only what keeps the bench running.";
 const BODY =
-  "13 cookies and 8 items in your browser's storage, each needed for Dialectical Engine to work. Nothing optional, nothing shared with anyone else.";
+  "14 cookies and 8 items in your browser's storage, each needed for Dialectical Engine to work. Nothing optional, nothing shared with anyone else.";
 const LABEL = "Cookie notice";
 /**
  * The three controls in DOM order. DONE.md default (2) and its step 3 fix the order

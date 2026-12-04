@@ -1480,6 +1480,7 @@ packages/db/src/migration-forward0204.ts
 packages/db/src/migration-forward0205.ts
 packages/db/src/migration-forward0206.ts
 packages/db/src/migration-forward0207.ts
+packages/db/src/migration-forward0208.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1514,6 +1515,7 @@ packages/db/src/recovery-permits.ts
 packages/db/src/recovery.ts
 packages/db/src/registration-country.ts
 packages/db/src/release-state.ts
+packages/db/src/remembered-device.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/run-cost-substitution.ts

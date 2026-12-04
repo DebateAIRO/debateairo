@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Logga ut och logga in på kontot som begärde exporten.",
   "settings.export.download.unavailableTitle": "Det går inte att exportera uppgifter just nu.",
   "settings.export.download.unavailableText": "Försök igen senare.",
-  "settings.sessions.logOut": "Logga ut"
+  "settings.sessions.logOut": "Logga ut",
+  "settings.sessions.remembered": "Webbläsare där du loggar in med bara lösenordet: {count}. Att återkalla alla sessioner glömmer även dem.",
+  "settings.sessions.forgetRemembered": "Glöm ihågkomna enheter",
+  "settings.sessions.rememberedForgotten": "Ihågkomna enheter har glömts. Varje inloggning frågar efter det andra steget igen."
 }

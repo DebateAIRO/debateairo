@@ -48,6 +48,7 @@ const EN_KIND = [
   "Cookie (HttpOnly)",
   "Cookie (HttpOnly)",
   "Cookie (HttpOnly)",
+  "Cookie (HttpOnly)",
   "Local storage",
   "Local storage",
   "Session storage",
@@ -71,6 +72,7 @@ const EN_LIFE = [
   "Up to 5 minutes",
   "Up to 5 minutes",
   "Up to 5 minutes",
+  "30 days",
   "Until you clear it",
   "Until you clear it",
   "Until you close the tab",
@@ -210,7 +212,7 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
   it.each(DOORS.map((door) => [door.name, door] as const))(
     "opens the one card from %s and returns focus to it on close",
     (_name, door) => {
-      // PROPERTY (R07, R02): every door opens the same read-only card of twenty-one rows whose kind
+      // PROPERTY (R07, R02): every door opens the same read-only card of twenty-two rows whose kind
       // and lifetime are the English /cookies strings, and closing it returns focus to the door.
       mount(door.node());
       const opener = door.opener();
@@ -219,7 +221,7 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
       const dialogs = document.querySelectorAll('[role="dialog"]');
       expect(dialogs.length, "one dialog").toBe(1);
       const rows = [...dialogs[0]!.querySelectorAll<HTMLElement>(".cc-item")];
-      expect(rows.length, "twenty-one rows").toBe(21);
+      expect(rows.length, "twenty-two rows").toBe(22);
       expect(rows.map((row) => row.querySelector(".cc-what .tag")?.textContent), "kinds").toEqual(EN_KIND);
       expect(rows.map((row) => row.querySelector(".cc-lasts > span:last-child")?.textContent), "lifetimes").toEqual(EN_LIFE);
 

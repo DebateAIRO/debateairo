@@ -241,5 +241,8 @@
   "settings.export.download.wrongAccountText": "Keluar, lalu masuk ke akun yang meminta ekspor.",
   "settings.export.download.unavailableTitle": "Ekspor data tidak tersedia saat ini.",
   "settings.export.download.unavailableText": "Coba lagi nanti.",
-  "settings.sessions.logOut": "Keluar"
+  "settings.sessions.logOut": "Keluar",
+  "settings.sessions.remembered": "Browser tempat Anda masuk hanya dengan kata sandi: {count}. Mencabut semua sesi juga melupakannya.",
+  "settings.sessions.forgetRemembered": "Lupakan perangkat yang diingat",
+  "settings.sessions.rememberedForgotten": "Perangkat yang diingat telah dilupakan. Setiap proses masuk akan meminta langkah kedua lagi."
 }
