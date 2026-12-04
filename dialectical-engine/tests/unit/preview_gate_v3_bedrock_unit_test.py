@@ -177,10 +177,17 @@ class GateUnitTests(unittest.TestCase):
                          'debateai-preview-notice@bedrock-booked-3_2026_11_20.service')
         with self.assertRaises(gate_watch.WatchError):
             gate_watch.queue_notice('x', run, 'bedrock-addresses')
+        # Its own undelivered-answer and halt-reminder notices.
+        self.assertEqual((gate_watch.UNDELIVERED_KINDS['bedrock-halted'], gate_watch.REMINDER_KINDS['bedrock-halted']),
+                         ('bedrock-undelivered', 'bedrock-reminder'))
+        self.assertEqual(gate_watch.queue_notice('3_2026_11_20', run, 'bedrock-undelivered'),
+                         'debateai-preview-notice@bedrock-undelivered-3_2026_11_20.service')
+        self.assertEqual(gate_watch.queue_notice('2d_uncertain_charge', run, 'bedrock-reminder'),
+                         'debateai-preview-notice@bedrock-reminder-2d_uncertain_charge.service')
 
     def test_the_alert_mails_each_bedrock_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked', text)
+        self.assertIn('bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked|bedrock-undelivered|bedrock-reminder)', text)
         self.assertIn("BEDROCK_PRIVATE = '%s'" % PRIVATE, text)
         self.assertIn("BEDROCK_FOLDER = '%s'" % OPERATOR.rstrip('/'), text)
         # A refused or expired key has its own halt name, and the email says to put a new key in first.

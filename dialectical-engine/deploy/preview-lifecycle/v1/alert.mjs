@@ -34,6 +34,12 @@
 // 2026-10-15; owner answer M3), and the gate booked the call's full reservation as its charge and kept working. The
 // email names the gate, the day's count and the day, says nothing was halted, and gives the read-only
 // `status` command. Google has none.
+// Undelivered alert: "<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>" (gate, anthropic, perplexity, bedrock, nanogpt),
+// queued by the halt watcher whenever status's today_undelivered rises: an answer was priced and recorded, but the call
+// that asked for it was gone. The gate stays on; five in a row with none handed over in between halt it. Google has none.
+// Halt reminder: "<gate>-reminder-<span>_<reason>" (same gates), queued by the halt watcher one hour after the halt
+// email and then once a day while the gate stays halted. <span> is how long it has been halted ("25h", "3d"); the email
+// says it is a reminder and then carries that gate's halt email (reason code and re-open command). Google has none.
 // Release notices (side-by-side spec §4), queued by root's release-retire.mjs: "release-retire-<code>" (the
 // backstop asked a draining release to retire), "release-forced-<code>" (its runner was still running 25 minutes
 // later and was stopped) and "release-stranded-<code>" (its runner had stopped without retiring). <code> is the
@@ -53,7 +59,7 @@ export const ALERT_WINDOW_MS = 30 * 60 * 1000;
 const UNIT = /^[A-Za-z0-9][A-Za-z0-9:_.@\\-]{0,200}\.(service|socket|timer|target|mount|path)$/;
 const ADDRESS = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}$/;
 
-const NOTICE = /^(gate-halted|gate-addresses|gate-unbilled|gate-booked|google-halted|google-addresses)-([a-z0-9_]{1,64})$/;
+const NOTICE = /^(gate-halted|gate-addresses|gate-unbilled|gate-booked|gate-undelivered|gate-reminder|google-halted|google-addresses)-([a-z0-9_]{1,64})$/;
 // An unbilled notice's code: the count (no leading zero) and the gate's Bucharest day.
 const UNBILLED_CODE = /^([1-9][0-9]{0,8})_([0-9]{4})_([0-9]{2})_([0-9]{2})$/;
 /** '<count>_<YYYY>_<MM>_<DD>' -> { count, day: 'YYYY-MM-DD' } for a real calendar day; anything else null. */
@@ -84,10 +90,47 @@ const bookedNotice = (vendor, folder, privateDir, lookAt) => code => {
   const calls = count === 1 ? '1 call booked at its maximum' : `${count} calls booked at their maximum`;
   return {
     subject: `Preview: ${vendor} gate: ${calls} today (${day})`,
-    lead: `Today (${day}, Bucharest day) ${count === 1 ? 'one model call' : `${count} model calls`} through the ${vendor} gate ${count === 1 ? 'was' : 'were'} sent, but the connection to ${vendor} then failed or timed out before an answer came back (usually a model that was too slow: the gate waits up to 20 minutes), or ${vendor} answered with a server error (HTTP 500 to 599) that carried no bill, or with an answer that carried no bill count it could price. The real charge is unknown, so the gate booked the most such a call can cost (its full reservation) as its charge, counted it in today's budget, and kept working. Nothing was halted: this is only a warning. In the gate's records these calls have the state settled_reserved_max; status counts them as today_booked_max (the read-only command below). If you want, compare with ${vendor}'s billing page: the real charge is at most what was booked. You get one email each time the count goes up.`,
+    lead: `Today (${day}, Bucharest day) ${count === 1 ? 'one model call' : `${count} model calls`} through the ${vendor} gate ${count === 1 ? 'was' : 'were'} sent, but the connection to ${vendor} then failed or timed out before an answer came back (usually a model that was too slow: the gate waits up to 20 minutes), or ${vendor} answered with a server error (HTTP 500 to 599) that carried no bill, or with an answer that carried no bill count it could price, or ${vendor} refused the request (an HTTP 400-family answer) with no bill in it, or the gate's process stopped while the call was out (for example a crash or a server restart). The real charge is unknown, so the gate booked the most such a call can cost (its full reservation) as its charge, counted it in today's budget, and kept working. Nothing was halted: this is only a warning. But the third time in one Bucharest day that a request is refused this way or the gate's process stops with a call out, the gate halts (refused_or_lost_calls_limit). In the gate's records these calls have the state settled_reserved_max; status counts them as today_booked_max (the read-only command below). If you want, compare with ${vendor}'s billing page: the real charge is at most what was booked. You get one email each time the count goes up.`,
     commandIntro: 'To see the count (read-only, as root on the server):',
     command: `/usr/bin/python3 -I ${folder}/preview_budget_authority.py status --private ${privateDir}`,
     lookAt, journal: null
+  };
+};
+/** The fixed wording of one gate's undelivered-answer alert (same <count>_<YYYY>_<MM>_<DD> code as the booked one). */
+const undeliveredNotice = (vendor, folder, privateDir, lookAt) => code => {
+  const { count, day } = unbilledCode(code);
+  const one = count === 1;
+  return {
+    subject: `Preview: ${vendor} gate: ${count} answer${one ? '' : 's'} not handed over today (${day})`,
+    lead: `Today (${day}, Bucharest day) ${one ? 'one answer' : `${count} answers`} from ${vendor} ${one ? 'was' : 'were'} paid for and recorded by the gate, but could not be handed over: the call that asked for ${one ? 'it' : 'them'} was gone when the answer came back (for example the site's API or runner restarted while the call was out). The charge is in the gate's records and counted in today's budget, like any other answer. The gate is still on: this is only a warning. If five answers in a row cannot be handed over, with none handed over in between, the gate halts (ipc_or_delivery_failure). Status counts them as today_undelivered (the read-only command below). You get one email each time the count goes up.`,
+    commandIntro: 'To see the count (read-only, as root on the server):',
+    command: `/usr/bin/python3 -I ${folder}/preview_budget_authority.py status --private ${privateDir}`,
+    lookAt, journal: null
+  };
+};
+/** What a halt email says first for the two halts that count events over several calls, or null for any other reason. */
+const countedHaltFirst = (code, vendor, guide) => code === 'vendor_cost_unreported'
+  ? `Five answers in a row came without ${vendor}'s own cost figure. The gate priced each one from its token counts at list prices, so the real charge may differ. Before re-opening, check ${vendor}'s usage page and its current prices (${guide}, "Re-open after a halt").`
+  : code === 'refused_or_lost_calls_limit'
+    ? `Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Each such call was counted at its full set-aside amount. Before re-opening, look at what ${vendor} refuses and, if the gate's process stopped, why it stopped (${guide}, "Re-open after a halt").`
+    : null;
+// A reminder's code: how long the gate has been halted (whole hours, or whole days), then the halt's reason code.
+const REMINDER_CODE = /^([1-9][0-9]{0,3})([hd])_([a-z0-9_]{1,62})$/;
+/** '<n>h_<reason>' or '<n>d_<reason>' -> { span: '25 hours', reason }; anything else null. */
+function reminderCode(code) {
+  const match = REMINDER_CODE.exec(code);
+  if (!match) return null;
+  const unit = match[2] === 'h' ? 'hour' : 'day';
+  return { span: `${match[1]} ${unit}${match[1] === '1' ? '' : 's'}`, reason: match[3] };
+}
+/** A reminder repeats the gate's halt email (its reason code and re-open command), saying first that it is a reminder. */
+const reminderNotice = halted => code => {
+  const { span, reason } = reminderCode(code);
+  const first = halted(reason);
+  return {
+    ...first,
+    subject: first.subject.replace(/^Preview: /, 'Preview: reminder: ').replace(' stopped: ', ` still stopped after ${span}: `),
+    lead: `This is a reminder: the gate below has been halted for ${span} and has not been re-opened. You get a reminder one hour after the first email, then once a day while it stays halted. ${first.lead}`
   };
 };
 // The DeepInfra spending gate v3 (deploy/preview-gate/v3): its folder, state and GO.
@@ -102,12 +145,13 @@ const GOOGLE_ADDRESS_UNIT = 'debateai-preview-google-addresses.service';
 const NOTICES = Object.freeze({
   'gate-halted': code => ({
     subject: `Preview: spending gate stopped: ${code}`,
-    lead: `The preview spending gate stopped taking paid model calls. Reason code: ${code}. Debates on the preview fail until it is re-opened. Check the reason first (deploy/preview-gate/v3/README.md, "Re-open after a halt"; status shows today's spend and every halt). Then re-open it with the one command below.`,
+    lead: `The preview spending gate stopped taking paid model calls. Reason code: ${code}. Debates on the preview fail until it is re-opened. ${countedHaltFirst(code, 'DeepInfra', 'deploy/preview-gate/v3/README.md') ?? 'Check the reason first (deploy/preview-gate/v3/README.md, "Re-open after a halt"; status shows today\'s spend and every halt).'} Then re-open it with the one command below.`,
     command: `/usr/bin/python3 -I ${GATE_FOLDER}/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3 --go /etc/debateai-v3-preview/provider-deepinfra-go-v3.json`,
     lookAt: GATE_UNIT, journal: null
   }),
   'gate-unbilled': unbilledNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
   'gate-booked': bookedNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
+  'gate-undelivered': undeliveredNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
   'gate-addresses': code => ({
     subject: `Preview: spending gate address list needs an update (${code})`,
     lead: 'The hourly address check of the spending gate failed. Usually the addresses of api.deepinfra.com no longer match the gate\'s allow-list, and paid calls can fail until it is updated; the journal lines below say which case it is (DEEPINFRA_ADDRESSES_CHANGED, or another error such as an unreadable list). This email blanks addresses; to see the new ones, run the journalctl line under "What to look at" and check that they are DeepInfra\'s. Then run the one command below. It adds today\'s DNS answer to the list and restarts the gate.',
@@ -116,7 +160,7 @@ const NOTICES = Object.freeze({
   }),
   'google-halted': code => ({
     subject: `Preview: Google spending gate stopped: ${code}`,
-    lead: `The preview's Google spending gate stopped taking paid Gemini calls. Reason code: ${code}. Debates that use Gemini do not start until it is re-opened; other models are not affected. Check the reason first (deploy/preview-gate/v3/README-google.md, "Re-open after a halt"; status shows today's spend and every halt). Then re-open it with the one command below.`,
+    lead: `The preview's Google spending gate stopped taking paid Gemini calls. Reason code: ${code}. Debates that use Gemini do not start until it is re-opened; other models are not affected. ${countedHaltFirst(code, 'Google', 'deploy/preview-gate/v3/README-google.md') ?? 'Check the reason first (deploy/preview-gate/v3/README-google.md, "Re-open after a halt"; status shows today\'s spend and every halt).'} Then re-open it with the one command below.`,
     command: `/usr/bin/python3 -I ${GOOGLE_FOLDER}/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-google-authority-v1 --go /etc/debateai-v3-preview/provider-google-go-v1.json`,
     lookAt: GOOGLE_UNIT, journal: null
   }),
@@ -127,11 +171,13 @@ const NOTICES = Object.freeze({
     lookAt: GOOGLE_ADDRESS_UNIT, journal: GOOGLE_ADDRESS_UNIT
   })
 });
-/** `<kind>-<code>` -> { kind, code, unit } for the notice kinds; anything else null (an unbilled or booked kind needs a valid count and day). */
+/** `<kind>-<code>` -> { kind, code, unit } for the notice kinds; anything else null (an unbilled, booked or undelivered kind
+ * needs a valid count and day, a reminder a valid span and reason). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
     ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text)) : null;
-  if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked')) && unbilledCode(match[2]) === null) return null;
+  if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked') || match[1].endsWith('-undelivered')) && unbilledCode(match[2]) === null) return null;
+  if (match && match[1].endsWith('-reminder') && reminderCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
   if (match && match[1].startsWith('release-') && !RELEASE_LABEL.test(releaseOf(match[2]))) return null;
   // A runner notice's code: a known check (or the boot's time), then an optional release label.
@@ -142,19 +188,20 @@ export function parseNotice(text) {
 // The Anthropic spending gate (deploy/preview-gate/v3/README-anthropic.md, PR B): its own two
 // notices, kept apart from the DeepInfra and Google ones above so each gate's email names its own
 // unit and its own re-open command.
-const ANTHROPIC_NOTICE = /^(anthropic-halted|anthropic-addresses|anthropic-unbilled|anthropic-booked)-([a-z0-9_]{1,64})$/;
+const ANTHROPIC_NOTICE = /^(anthropic-halted|anthropic-addresses|anthropic-unbilled|anthropic-booked|anthropic-undelivered|anthropic-reminder)-([a-z0-9_]{1,64})$/;
 const ANTHROPIC_FOLDER = '/opt/debateai-v3-preview/operator/anthropic-budget-v1';
 const ANTHROPIC_UNIT = 'debateai-preview-anthropic-budget.service';
 const ANTHROPIC_ADDRESS_UNIT = 'debateai-preview-anthropic-addresses.service';
 const ANTHROPIC_NOTICES = Object.freeze({
   'anthropic-halted': code => ({
     subject: `Preview: Anthropic spending gate stopped: ${code}`,
-    lead: `The preview's Anthropic spending gate stopped taking paid Claude calls. Reason code: ${code}. Debates that use Claude do not start until it is re-opened; other models are not affected. Check the reason first (deploy/preview-gate/v3/README-anthropic.md, "Re-open after a halt"; status shows today's spend and every halt). Then re-open it with the one command below.`,
+    lead: `The preview's Anthropic spending gate stopped taking paid Claude calls. Reason code: ${code}. Debates that use Claude do not start until it is re-opened; other models are not affected. ${countedHaltFirst(code, 'Anthropic', 'deploy/preview-gate/v3/README-anthropic.md') ?? 'Check the reason first (deploy/preview-gate/v3/README-anthropic.md, "Re-open after a halt"; status shows today\'s spend and every halt).'} Then re-open it with the one command below.`,
     command: `/usr/bin/python3 -I ${ANTHROPIC_FOLDER}/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1 --go /etc/debateai-v3-preview/provider-anthropic-go-v1.json`,
     lookAt: ANTHROPIC_UNIT, journal: null
   }),
   'anthropic-unbilled': unbilledNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
   'anthropic-booked': bookedNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
+  'anthropic-undelivered': undeliveredNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
   'anthropic-addresses': code => ({
     subject: `Preview: Anthropic gate addresses are outside its allowed range (${code})`,
     lead: 'The hourly address check of the Anthropic spending gate failed. Usually api.anthropic.com now answers with an address outside the published range the gate may reach (160.79.104.0/23), so Claude calls fail as not sent until this is fixed; the journal lines below say which case it is (ANTHROPIC_ADDRESSES_OUTSIDE_RANGE, or DNS trouble). This email blanks addresses. The range is written in the reviewed code, so there is no update command: run the check below to see the current answer, compare it with Anthropic\'s published list (platform.claude.com/docs/en/api/ip-addresses), and if the range really changed, the new range is a reviewed code change (README-anthropic.md, "Addresses").',
@@ -166,7 +213,7 @@ const ANTHROPIC_NOTICES = Object.freeze({
 // The Perplexity web search gate (deploy/preview-gate/v3/README-perplexity.md; plan 2026-10-30, task W1-1): its own
 // notices, kept apart like the Anthropic ones. Its addresses are pinned in a drop-in like DeepInfra's, so its address
 // notice carries the update command.
-const PERPLEXITY_NOTICE = /^(perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked)-([a-z0-9_]{1,64})$/;
+const PERPLEXITY_NOTICE = /^(perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked|perplexity-undelivered|perplexity-reminder)-([a-z0-9_]{1,64})$/;
 const PERPLEXITY_FOLDER = '/opt/debateai-v3-preview/operator/perplexity-budget-v1';
 const PERPLEXITY_PRIVATE = '/var/lib/debateai-v3-preview/provider-perplexity-authority-v1';
 const PERPLEXITY_UNIT = 'debateai-preview-perplexity-budget.service';
@@ -174,12 +221,13 @@ const PERPLEXITY_ADDRESS_UNIT = 'debateai-preview-perplexity-addresses.service';
 const PERPLEXITY_NOTICES = Object.freeze({
   'perplexity-halted': code => ({
     subject: `Preview: Perplexity web search gate stopped: ${code}`,
-    lead: `The preview's Perplexity spending gate stopped taking paid web searches. Reason code: ${code}. Debates go on without web search (and say so on the page) until it is re-opened; the AI models are not affected. Check the reason first (deploy/preview-gate/v3/README-perplexity.md, "Re-open after a halt"; status shows today's spend and every halt). Then re-open it with the one command below.`,
+    lead: `The preview's Perplexity spending gate stopped taking paid web searches. Reason code: ${code}. Debates go on without web search (and say so on the page) until it is re-opened; the AI models are not affected. ${countedHaltFirst(code, 'Perplexity', 'deploy/preview-gate/v3/README-perplexity.md') ?? 'Check the reason first (deploy/preview-gate/v3/README-perplexity.md, "Re-open after a halt"; status shows today\'s spend and every halt).'} Then re-open it with the one command below.`,
     command: `/usr/bin/python3 -I ${PERPLEXITY_FOLDER}/preview_budget_authority.py activate --private ${PERPLEXITY_PRIVATE} --go /etc/debateai-v3-preview/provider-perplexity-go-v1.json`,
     lookAt: PERPLEXITY_UNIT, journal: null
   }),
   'perplexity-unbilled': unbilledNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
   'perplexity-booked': bookedNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
+  'perplexity-undelivered': undeliveredNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
   'perplexity-addresses': code => ({
     subject: `Preview: Perplexity gate address list needs an update (${code})`,
     lead: 'The hourly address check of the Perplexity spending gate failed. Usually the addresses of api.perplexity.ai no longer match the gate\'s allow-list, and web searches fail as not sent until it is updated (debates go on without web search); the journal lines below say which case it is (PERPLEXITY_ADDRESSES_CHANGED, or another error such as an unreadable list). This email blanks addresses; to see the new ones, run the journalctl line under "What to look at" and check that they are Perplexity\'s. Then run the one command below. It adds today\'s DNS answer to the list and restarts the gate.',
@@ -191,7 +239,7 @@ const PERPLEXITY_NOTICES = Object.freeze({
 // The Amazon Bedrock gate, for OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-bedrock.md): its own notices, kept
 // apart like the other gates'. Its allow-list holds Amazon's published ranges, so its address notice asks root to fetch
 // Amazon's ranges file first; the command then writes the list from that file.
-const BEDROCK_NOTICE = /^(bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked)-([a-z0-9_]{1,64})$/;
+const BEDROCK_NOTICE = /^(bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked|bedrock-undelivered|bedrock-reminder)-([a-z0-9_]{1,64})$/;
 const BEDROCK_FOLDER = '/opt/debateai-v3-preview/operator/bedrock-budget-v1';
 const BEDROCK_PRIVATE = '/var/lib/debateai-v3-preview/provider-bedrock-authority-v1';
 const BEDROCK_UNIT = 'debateai-preview-bedrock-budget.service';
@@ -199,12 +247,13 @@ const BEDROCK_ADDRESS_UNIT = 'debateai-preview-bedrock-addresses.service';
 const BEDROCK_NOTICES = Object.freeze({
   'bedrock-halted': code => ({
     subject: `Preview: Amazon Bedrock spending gate stopped: ${code}`,
-    lead: `The preview's Amazon Bedrock spending gate stopped taking paid GPT-6 Luna calls. Reason code: ${code}. Debates that use Luna do not start until it is re-opened; other models are not affected. ${code === 'provider_key_refused' ? 'Amazon refused the key: it is wrong, was deleted, or has passed its end date. Put a new key in first (deploy/preview-gate/v3/README-bedrock.md, "A new key"): re-opening with the old key only halts the gate again on the next call.' : 'Check the reason first (deploy/preview-gate/v3/README-bedrock.md, "Re-open after a halt"; status shows today\'s spend and every halt).'} Then re-open it with the one command below.`,
+    lead: `The preview's Amazon Bedrock spending gate stopped taking paid GPT-6 Luna calls. Reason code: ${code}. Debates that use Luna do not start until it is re-opened; other models are not affected. ${code === 'provider_key_refused' ? 'Amazon refused the key: it is wrong, was deleted, or has passed its end date. Put a new key in first (deploy/preview-gate/v3/README-bedrock.md, "A new key"): re-opening with the old key only halts the gate again on the next call.' : countedHaltFirst(code, 'Amazon Bedrock', 'deploy/preview-gate/v3/README-bedrock.md') ?? 'Check the reason first (deploy/preview-gate/v3/README-bedrock.md, "Re-open after a halt"; status shows today\'s spend and every halt).'} Then re-open it with the one command below.`,
     command: `/usr/bin/python3 -I ${BEDROCK_FOLDER}/preview_budget_authority.py activate --private ${BEDROCK_PRIVATE} --go /etc/debateai-v3-preview/provider-bedrock-go-v1.json`,
     lookAt: BEDROCK_UNIT, journal: null
   }),
   'bedrock-unbilled': unbilledNotice('Amazon Bedrock', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
   'bedrock-booked': bookedNotice('Amazon Bedrock', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
+  'bedrock-undelivered': undeliveredNotice('Amazon Bedrock', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
   'bedrock-addresses': code => ({
     subject: `Preview: Amazon Bedrock gate address list needs an update (${code})`,
     lead: 'The hourly address check of the Amazon Bedrock spending gate failed. Usually bedrock-runtime.us-east-1.amazonaws.com now answers with an address outside the published Amazon ranges the gate may reach, and Luna calls fail as not sent until the list is updated; the journal lines below say which case it is (BEDROCK_ADDRESSES_OUTSIDE_RANGES, or another error such as an unreadable list). This email blanks addresses; to see them, run the journalctl line under "What to look at". First fetch Amazon\'s current ranges file as README-bedrock.md says ("Addresses": it is saved as /root/preview-archive/aws-ip-ranges.json). Then run the one command below. It writes the list from that file, refuses a file that does not cover today\'s addresses, and restarts the gate.',
@@ -217,7 +266,7 @@ const BEDROCK_NOTICES = Object.freeze({
 // kept apart like the other gates'. NanoGPT is paid in advance, so its halt e-mail says in plain words what to do when
 // the credit ran out (provider_no_credit) or NanoGPT refused the key (provider_key_refused). Its allow-list holds the
 // addresses DNS gave, as Perplexity's does.
-const NANOGPT_NOTICE = /^(nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked)-([a-z0-9_]{1,64})$/;
+const NANOGPT_NOTICE = /^(nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked|nanogpt-undelivered|nanogpt-reminder)-([a-z0-9_]{1,64})$/;
 const NANOGPT_FOLDER = '/opt/debateai-v3-preview/operator/nanogpt-budget-v1';
 const NANOGPT_PRIVATE = '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1';
 const NANOGPT_UNIT = 'debateai-preview-nanogpt-budget.service';
@@ -227,7 +276,8 @@ const nanogptFirst = code => code === 'provider_no_credit'
   ? 'The NanoGPT account has run out of credit. NanoGPT is paid in advance, so no Luna call through NanoGPT can pass until credit is added. NanoGPT charged nothing for the refused call. First add credit in the NanoGPT account (deploy/preview-gate/v3/README-nanogpt.md, "Add credit"). Re-opening before that only stops the gate again on the next call.'
   : code === 'provider_key_refused'
     ? 'NanoGPT refused the key: it is wrong or was deleted. Put a new key in first (deploy/preview-gate/v3/README-nanogpt.md, "A new key"): re-opening with the old key only halts the gate again on the next call.'
-    : 'Check the reason first (deploy/preview-gate/v3/README-nanogpt.md, "Re-open after a halt"; status shows today\'s spend and every halt).';
+    : countedHaltFirst(code, 'NanoGPT', 'deploy/preview-gate/v3/README-nanogpt.md')
+      ?? 'Check the reason first (deploy/preview-gate/v3/README-nanogpt.md, "Re-open after a halt"; status shows today\'s spend and every halt).';
 const NANOGPT_NOTICES = Object.freeze({
   'nanogpt-halted': code => ({
     subject: `Preview: NanoGPT spending gate stopped: ${code}`,
@@ -237,12 +287,22 @@ const NANOGPT_NOTICES = Object.freeze({
   }),
   'nanogpt-unbilled': unbilledNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
   'nanogpt-booked': bookedNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
+  'nanogpt-undelivered': undeliveredNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
   'nanogpt-addresses': code => ({
     subject: `Preview: NanoGPT gate address list needs an update (${code})`,
     lead: 'The hourly address check of the NanoGPT spending gate failed. Usually the addresses of api.nano-gpt.com no longer match the gate\'s allow-list, and Luna calls through NanoGPT fail as not sent until it is updated; the journal lines below say which case it is (NANOGPT_ADDRESSES_CHANGED, or another error such as an unreadable list). This email blanks addresses; to see the new ones, run the journalctl line under "What to look at". Then run the one command below. It adds today\'s DNS answer to the list and restarts the gate.',
     command: `/usr/bin/python3 -I ${NANOGPT_FOLDER}/nanogpt_addresses.py update --dropin /etc/systemd/system/debateai-preview-nanogpt-budget.service.d/50-nanogpt-addresses.conf && systemctl restart debateai-preview-nanogpt-budget`,
     lookAt: NANOGPT_ADDRESS_UNIT, journal: NANOGPT_ADDRESS_UNIT
   })
+});
+
+// Each gate's reminder while it stays halted, built from that gate's own halt email. Google is parked: none.
+const REMINDER_NOTICES = Object.freeze({
+  'gate-reminder': reminderNotice(NOTICES['gate-halted']),
+  'anthropic-reminder': reminderNotice(ANTHROPIC_NOTICES['anthropic-halted']),
+  'perplexity-reminder': reminderNotice(PERPLEXITY_NOTICES['perplexity-halted']),
+  'bedrock-reminder': reminderNotice(BEDROCK_NOTICES['bedrock-halted']),
+  'nanogpt-reminder': reminderNotice(NANOGPT_NOTICES['nanogpt-halted'])
 });
 
 // Root's retirement notices (side-by-side spec §4, deploy/preview-lifecycle/v1/release-retire.mjs). The code is the
@@ -644,7 +704,7 @@ export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false,
     if (notice !== null && (parseNotice(`${notice.kind}-${notice.code}`)?.unit !== unit)) refuse('NOTICE_REFUSED');
     // Notes are fixed sentences, and only a runner notice carries them.
     if (!Array.isArray(notes) || notes.some(note => !Object.hasOwn(RUNNER_NOTES, note)) || (notes.length > 0 && !notice?.kind?.startsWith('runner-'))) refuse('NOTICE_REFUSED');
-    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind])(notice.code, notes) }
+    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind])(notice.code, notes) }
       : test ? { kind: 'test', send: true, restarts: null }
       : classifyFailure(await Promise.resolve().then(() => (deps.readUnitState ?? (name => readUnitState(name, { layout })))(unit)).catch(() => null));
     if (!failure.send) return done({ event: 'PREVIEW_LIFECYCLE_ALERT_SKIPPED', unit, state: failure.kind, restarts: failure.restarts });

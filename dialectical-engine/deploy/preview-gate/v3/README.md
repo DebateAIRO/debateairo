@@ -368,6 +368,7 @@ sums for this GO:
     (`ipc_or_delivery_failure`). A start that finds a charged call it had not yet cleared counts it
     the same way. If even the count cannot be written, the gate halts as before. `status`:
     `undelivered_streak`, `today_undelivered` (that day's count; `activate` keeps it).
+    The owner gets one email each time that day's count goes up.
   - **An answer without the vendor's own cost figure** (only the NanoGPT gate reads one:
     README-nanogpt.md): charged at the list prices from its counts; five in a row halt
     (`vendor_cost_unreported`). `status`: `vendor_cost_unreported_streak`,
@@ -1131,6 +1132,12 @@ and NanoGPT they are in their own READMEs' "Names"), in the steps of "Redeploy (
    step's `jq -n`: it writes the first-install GO and would switch models off.
 5. Restart the gate's service and check that it is `active` (its step 5).
 6. Re-open with `activate` (its step 6; owner's yes): the gate refuses calls under a GO it was not activated with.
+
+The emails' texts are in `deploy/preview-lifecycle/v1/alert.mjs` (step 9 of the install copies it). Copy the new
+`alert.mjs` first and each gate's `gate_watch.py` after it: an older `alert.mjs` drops a notice name it does not know
+without a sound. While a gate stays halted, its watcher now sends a reminder one hour after the halt email and then once
+a day until the gate is re-opened; the reminder says how long the gate has been halted and repeats the reason code and
+the re-open command.
 
 Then run each gate's halt watcher once by hand (`systemctl start` its halt-watch service, then read its journal): it must
 print `"status": "ok"`. The watcher needs no gate stop of its own. Restart the runner only after every gate is `active`

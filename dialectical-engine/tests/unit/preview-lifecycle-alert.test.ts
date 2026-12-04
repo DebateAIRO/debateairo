@@ -854,6 +854,146 @@ describe('spending-gate notices', () => {
       expect(mail).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1');
       expect(mail).not.toMatch(/\$|usd|deepinfra/i);
     });
+
+    it('also names a request the vendor refused without a bill and a call that was out when the gate\'s process stopped', async () => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a booked notice reads no journal'); } });
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'nanogpt-booked-1_2026_12_05']), layout, deps: h.deps });
+      const mail = h.sent[0]!.replace(/\s+/g, ' ');
+      expect(mail).toContain('or NanoGPT refused the request (an HTTP 400-family answer) with no bill in it, or the gate\'s process stopped while the call was out');
+      expect(mail).toContain('Nothing was halted: this is only a warning.');
+      expect(mail).toContain('the third time in one Bucharest day that a request is refused this way or the gate\'s process stops with a call out, the gate halts (refused_or_lost_calls_limit)');
+      expect(mail).not.toMatch(/\$|usd/i);
+    });
+  });
+
+  // An answer priced and recorded whose caller was gone: the gate stays on, the owner gets one email per rise of the day's count.
+  describe('undelivered-answer alert', () => {
+    const nanogpt = 'debateai-preview-notice@nanogpt-undelivered-1_2026_12_05.service';
+
+    it('takes only <count>_<YYYY>_<MM>_<DD> codes for each gate\'s undelivered kind, and none for Google', () => {
+      expect(alert.parseAlertArgs(['--notice', 'nanogpt-undelivered-1_2026_12_05'])).toEqual({ unit: nanogpt, test: false, notice: { kind: 'nanogpt-undelivered', code: '1_2026_12_05', unit: nanogpt } });
+      for (const kind of ['gate', 'anthropic', 'perplexity', 'bedrock']) {
+        expect(alert.parseAlertArgs(['--notice', `${kind}-undelivered-4_2026_12_05`]), kind).toMatchObject({ notice: { kind: `${kind}-undelivered`, code: '4_2026_12_05' } });
+      }
+      for (const name of ['nanogpt-undelivered-0_2026_12_05', 'nanogpt-undelivered-01_2026_12_05', 'nanogpt-undelivered-1_2026_02_31', 'nanogpt-undelivered-1',
+        'nanogpt-undelivered-ipc_or_delivery_failure', 'google-undelivered-1_2026_12_05', 'nanogpt-undelivered-']) {
+        expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+      }
+    });
+
+    it('says in plain words that the answer was paid for and recorded but its caller was gone, the gate is on, how many, and when it halts', async () => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('an undelivered notice reads no journal'); } });
+      await expect(alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'nanogpt-undelivered-1_2026_12_05']), layout, deps: h.deps })).resolves.toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT', unit: nanogpt });
+      const mail = h.sent[0]!.replace(/\s+/g, ' ');
+      expect(mail).toContain('Subject: Preview: NanoGPT gate: 1 answer not handed over today (2026-12-05)');
+      expect(mail).toContain('one answer from NanoGPT was paid for and recorded by the gate, but could not be handed over: the call that asked for it was gone');
+      expect(mail).toContain('the site\'s API or runner restarted while the call was out');
+      expect(mail).toContain('The gate is still on');
+      expect(mail).toContain('If five answers in a row cannot be handed over, with none handed over in between, the gate halts');
+      expect(mail).toContain('today_undelivered');
+      expect(mail).toContain('/usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1');
+      expect(mail).not.toContain(' activate ');
+      expect(mail).not.toMatch(/\$|usd|deepinfra|anthropic|perplexity|bedrock/i);
+      const second = server();
+      const g = harness(second, notMe);
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'gate-undelivered-3_2026_12_05']), layout: second, deps: g.deps });
+      expect(g.sent[0]!).toContain('Subject: Preview: DeepInfra gate: 3 answers not handed over today (2026-12-05)');
+      expect(g.sent[0]!.replace(/\s+/g, ' ')).toContain('3 answers from DeepInfra were paid for and recorded by the gate');
+      expect(g.sent[0]!).toContain('/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3');
+    });
+  });
+
+  // While a gate stays halted: a reminder an hour after the halt email, then once a day.
+  describe('halt reminder', () => {
+    const reminder = 'debateai-preview-notice@nanogpt-reminder-25h_vendor_cost_unreported.service';
+    const mailOf = async (name: string) => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a reminder reads no journal'); } });
+      const args = alert.parseAlertArgs(['--notice', name]);
+      await expect(alert.runAlert({ ...args, layout, deps: h.deps })).resolves.toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT', unit: args.unit });
+      return h.sent[0]!;
+    };
+
+    it('takes a span in whole hours or days and the halt\'s reason code, for each gate but Google', () => {
+      expect(alert.parseAlertArgs(['--notice', 'nanogpt-reminder-25h_vendor_cost_unreported'])).toEqual({ unit: reminder, test: false, notice: { kind: 'nanogpt-reminder', code: '25h_vendor_cost_unreported', unit: reminder } });
+      for (const kind of ['gate', 'anthropic', 'perplexity', 'bedrock']) {
+        expect(alert.parseAlertArgs(['--notice', `${kind}-reminder-3d_uncertain_charge`]), kind).toMatchObject({ notice: { kind: `${kind}-reminder`, code: '3d_uncertain_charge' } });
+      }
+      expect(alert.parseAlertArgs(['--notice', `gate-reminder-9999d_${'r'.repeat(58)}`])).not.toBeNull();
+      for (const name of ['gate-reminder-0h_x', 'gate-reminder-01h_x', 'gate-reminder-10000d_x', 'gate-reminder-1w_x', 'gate-reminder-1h', 'gate-reminder-1h_',
+        'gate-reminder-x_1h', 'gate-reminder-1h_X', `gate-reminder-1h_${'r'.repeat(62)}`, 'google-reminder-1h_x', 'gate-reminder-']) {
+        expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+      }
+    });
+
+    it('says it is a reminder and how long, then carries the gate\'s halt email with its reason and re-open command', async () => {
+      const mail = (await mailOf('nanogpt-reminder-25h_vendor_cost_unreported')).replace(/\s+/g, ' ');
+      expect(mail).toContain('Subject: Preview: reminder: NanoGPT spending gate still stopped after 25 hours: vendor_cost_unreported');
+      expect(mail).toContain('This is a reminder: the gate below has been halted for 25 hours and has not been re-opened.');
+      expect(mail).toContain('Reason code: vendor_cost_unreported.');
+      expect(mail).toContain('Five answers in a row came without NanoGPT\'s own cost figure.');
+      expect(mail).toContain('/usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json');
+      expect(mail).toContain('systemctl status debateai-preview-nanogpt-budget.service');
+      expect(mail).not.toMatch(/\$|usd/i);
+      const one = (await mailOf('gate-reminder-1h_provider_unreachable')).replace(/\s+/g, ' ');
+      expect(one).toContain('Subject: Preview: reminder: spending gate still stopped after 1 hour: provider_unreachable');
+      expect(one).toContain('halted for 1 hour and');
+      expect(one).toContain('Check the reason first (deploy/preview-gate/v3/README.md');
+      expect(one).toContain('/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py activate');
+      const days = (await mailOf('bedrock-reminder-3d_provider_key_refused')).replace(/\s+/g, ' ');
+      expect(days).toContain('Subject: Preview: reminder: Amazon Bedrock spending gate still stopped after 3 days: provider_key_refused');
+      expect(days).toContain('Amazon refused the key');
+      for (const [name, subject] of [['anthropic-reminder-1d_x', 'Preview: reminder: Anthropic spending gate still stopped after 1 day: x'],
+        ['perplexity-reminder-2d_x', 'Preview: reminder: Perplexity web search gate still stopped after 2 days: x']] as const) {
+        expect(await mailOf(name)).toContain(`Subject: ${subject}`);
+      }
+    });
+
+    it('each reminder is its own notice name, so the 30-minute limit never swallows one', async () => {
+      const layout = server();
+      const h = harness(layout, notMe);
+      for (const name of ['nanogpt-halted-vendor_cost_unreported', 'nanogpt-reminder-1h_vendor_cost_unreported']) {
+        await alert.runAlert({ ...alert.parseAlertArgs(['--notice', name]), layout, deps: h.deps });
+      }
+      expect(h.sent).toHaveLength(2);
+    });
+  });
+
+  // The two halts that count events over several calls each get their own sentence on every gate.
+  describe('halts that count events', () => {
+    const mailOf = async (name: string) => {
+      const layout = server();
+      const h = harness(layout, notMe);
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', name]), layout, deps: h.deps });
+      return h.sent[0]!.replace(/\s+/g, ' ');
+    };
+
+    it('vendor_cost_unreported: five answers without the vendor\'s cost figure, priced from token counts; check its usage page and prices', async () => {
+      const mail = await mailOf('nanogpt-halted-vendor_cost_unreported');
+      expect(mail).toContain('Subject: Preview: NanoGPT spending gate stopped: vendor_cost_unreported');
+      expect(mail).toContain('Five answers in a row came without NanoGPT\'s own cost figure. The gate priced each one from its token counts at list prices');
+      expect(mail).toContain('check NanoGPT\'s usage page and its current prices (deploy/preview-gate/v3/README-nanogpt.md, "Re-open after a halt")');
+      expect(mail).toContain('Then re-open it with the one command below.');
+      expect(mail).not.toContain('Check the reason first');
+      expect(mail).not.toMatch(/\$|usd|run out of credit/i);
+    });
+
+    it('refused_or_lost_calls_limit: three refused or lost calls in a day, each counted at its full set-aside amount', async () => {
+      for (const [name, vendor, guide] of [['gate-halted-refused_or_lost_calls_limit', 'DeepInfra', 'README.md'],
+        ['anthropic-halted-refused_or_lost_calls_limit', 'Anthropic', 'README-anthropic.md'],
+        ['perplexity-halted-refused_or_lost_calls_limit', 'Perplexity', 'README-perplexity.md'],
+        ['bedrock-halted-refused_or_lost_calls_limit', 'Amazon Bedrock', 'README-bedrock.md'],
+        ['nanogpt-halted-refused_or_lost_calls_limit', 'NanoGPT', 'README-nanogpt.md'],
+        ['google-halted-refused_or_lost_calls_limit', 'Google', 'README-google.md']] as const) {
+        const mail = await mailOf(name);
+        expect(mail, name).toContain(`Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Each such call was counted at its full set-aside amount.`);
+        expect(mail, name).toContain(`look at what ${vendor} refuses and, if the gate's process stopped, why it stopped (deploy/preview-gate/v3/${guide}, "Re-open after a halt")`);
+        expect(mail, name).not.toContain('Check the reason first');
+        expect(mail, name).not.toMatch(/\$|usd/i);
+      }
+    });
   });
 });
 

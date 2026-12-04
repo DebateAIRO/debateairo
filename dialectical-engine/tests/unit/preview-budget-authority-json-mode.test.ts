@@ -39,7 +39,7 @@ describe('production preview spending guard optional JSON mode', () => {
   it('checks the reviewed gate v2 systemd files and the DeepInfra address check offline', () => {
     const result = runPython('tests/unit/preview_gate_v2_unit_test.py', 10000);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stderr).toContain('Ran 38 tests');
+    expect(result.stderr).toContain('Ran 50 tests');
     expect(summaryLine(result.stderr)).toBe('OK');
   });
   it('runs the v3 model table, /remaining and probe behaviors offline', () => {
