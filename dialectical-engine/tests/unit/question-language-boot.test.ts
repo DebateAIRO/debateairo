@@ -428,7 +428,9 @@ describe("I6: the question-language wiring in the API's main.ts and the practice
     expect(siteRoute).toContain("previewGate,");
     // NV-58: the fast check's own guarded fetch, whose ports half-close on its abort; every other caller keeps previewFetch.
     expect(siteRoute).toContain("previewFetch: previewLanguageCheckFetch,");
-    expect(countOf(main, 'createPreviewBudgetRpcPorts(previewGate, { onAbort: "HALF_CLOSE" })')).toBe(1);
+    expect(main).toContain("const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;");
+    const fetches = await readFile(new URL("../../apps/api/src/preview-gate-fetches.ts", import.meta.url), "utf8");
+    expect(countOf(fetches, 'createPreviewBudgetRpcPorts(gate, { onAbort: "HALF_CLOSE" })')).toBe(1);
     expect(siteRoute).toContain("readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),");
     expect(countOf(main, "questionLanguageRouteFor(")).toBe(0);
     const boot = await readFile(new URL("../../apps/api/src/question-language/boot.ts", import.meta.url), "utf8");
