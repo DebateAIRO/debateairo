@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Log out and log in to the account that requested it.",
   "settings.export.download.unavailableTitle": "Data export is not available right now.",
   "settings.export.download.unavailableText": "Try again later.",
-  "settings.sessions.logOut": "Log out"
+  "settings.sessions.logOut": "Log out",
+  "settings.sessions.remembered": "Browsers where your password alone signs you in: {count}. Revoking all sessions forgets them too.",
+  "settings.sessions.forgetRemembered": "Forget remembered devices",
+  "settings.sessions.rememberedForgotten": "Remembered devices forgotten. Every sign-in asks for your second step again."
 }

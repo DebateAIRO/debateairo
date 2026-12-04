@@ -399,27 +399,19 @@ describe("the terms versions page lists only versions that exist", () => {
   const minor = (version: string): number => Number(version.split(".")[1]);
 
   // Version 1.0 is the first published text: the pre-launch drafts were never offered to the public and are not kept.
-  // Version 1.1 replaced it, version 1.2 replaced 1.1, version 1.3 replaced 1.2, version 1.4 replaced 1.3 and version 1.5
-  // replaced 1.4, so the page lists 1.5, in force, and 1.4, 1.3, 1.2, 1.1 and 1.0, each linked to its archived text.
-  it("names the current version, linked to its text, and the version it replaced, linked to its archived text", () => {
+  // Version 1.1 replaced it, version 1.2 replaced 1.1, version 1.3 replaced 1.2 and version 1.4 replaced 1.3, so the
+  // page lists 1.4, in force, and 1.3, 1.2, 1.1 and 1.0, each linked to its archived text.
+  // Version 1.0 is the first published text (owner's decision of 4 December 2026: the drafts numbered up to 1.5 were
+  // never offered to the public and are not kept), so the page lists it alone and says no earlier version exists.
+  it("names the current version, linked to its text, and says no earlier version has been published", () => {
     expect(TERMS_OF_SERVICE.eyebrow).toContain(`v${TERMS_VERSIONS[0]?.version}`);
     const view = render(<LegalVersionsBody legalCatalog={legalEnglish} />);
-    // Each version is one card (kit `versions`): the whole card is the link to that text.
     const rows = view.querySelectorAll("ol.lg-vers > li");
-    expect(rows).toHaveLength(TERMS_VERSIONS.length);
+    expect(rows).toHaveLength(1);
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe("/terms");
     expect(rows[0]?.querySelector(".tag.tell")?.textContent).toBe(legalEnglish["legal.versions.current"]);
-    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.5", "1.4", "1.3", "1.2", "1.1", "1.0"]);
-    // Each earlier version's row links to its archived English text.
-    for (const [index, version] of [[1, "1.4"], [2, "1.3"], [3, "1.2"], [4, "1.1"], [5, "1.0"]] as const) {
-      const older = rows[index]?.querySelector("a")?.getAttribute("href") ?? "";
-      expect(rows[index]?.querySelector(".tag.tell")).toBeNull();
-      expect(rows[index]?.textContent).toContain(legalEnglish["legal.archive.meta"]);
-      const archived = archivedLegalText("TERMS", older.replace("/terms/versions/", ""), "en");
-      expect(archived?.version, older).toBe(version);
-      expect(archived?.text).toMatch(new RegExp(`^\\*\\*Version ${version.replace(".", "\\.")} · Effective `, "mu"));
-    }
-    expect(view.querySelector(".lg-none")).toBeNull();
+    expect(TERMS_VERSIONS.map(({ version }) => version)).toEqual(["1.0"]);
+    expect(view.querySelector(".lg-none")?.textContent).toBe(legalEnglish["legal.versions.none"]);
   });
 
   it("has a row for every version from 1.0 to the current one, newest first, so a skipped number shows up here", () => {
@@ -450,13 +442,14 @@ describe("the cookie policy describes the cookies the product really sets", () =
   // SPEC-v2 §2, in order: INV 1-4 are cookies, INV 5-8 live in the browser's storage.
   const INV_COOKIES = ["__Host-debateai-session", "__Host-debateai-csrf", "__Host-debateai-age-refusal", "debateai.locale",
     "__Host-debateai-staff", "__Host-debateai-staff-csrf", "__Host-debateai-password-reset", "__Host-debateai-password-reset-csrf",
-    "__Host-debateai-mfa-recovery", "__Host-debateai-mfa-recovery-csrf", "__Host-debateai-social-flow", "__Host-debateai-social-apple", "__Host-debateai-social-browser"];
+    "__Host-debateai-mfa-recovery", "__Host-debateai-mfa-recovery-csrf", "__Host-debateai-social-flow", "__Host-debateai-social-apple", "__Host-debateai-social-browser",
+    "__Host-debateai-device"];
   const INV_STORAGE = ["debateai.consent", "debateai.mode", "debateai.languageOffer.dismissed", "debateai.support.conversation.v2", "debateai.support.offered.v1", "debateai.phone-completion-draft.v1", "debateai.exportPending", "debateai.exportLinkOutcome"];
-  const EN_KIND = ["Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Local storage", "Local storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage"];
-  const EN_LIFE = ["14 days", "14 days", "30 days", "1 year", "Up to 8 hours; 15-minute idle expiry", "Up to 8 hours; 15-minute idle expiry", "Up to 30 minutes", "Up to 30 minutes", "Up to 299 seconds", "Up to 299 seconds", "Up to 5 minutes", "Up to 5 minutes", "Up to 5 minutes", "Until you clear it", "Until you clear it", "Until you close the tab", "Until you close the tab", "Until you close the tab", "15 minutes or until earlier clearing", "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result", "Until tab close, sign-out, or a new link"];
-  const EN_RECIPIENT = [...Array(13).fill("Dialectical Engine's server only"), ...Array(6).fill("stays in your browser"), "Dialectical Engine's server only", "stays in your browser"];
+  const EN_KIND = ["Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Local storage", "Local storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage"];
+  const EN_LIFE = ["14 days", "14 days", "30 days", "1 year", "Up to 8 hours; 15-minute idle expiry", "Up to 8 hours; 15-minute idle expiry", "Up to 30 minutes", "Up to 30 minutes", "Up to 299 seconds", "Up to 299 seconds", "Up to 5 minutes", "Up to 5 minutes", "Up to 5 minutes", "30 days", "Until you clear it", "Until you clear it", "Until you close the tab", "Until you close the tab", "Until you close the tab", "15 minutes or until earlier clearing", "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result", "Until tab close, sign-out, or a new link"];
+  const EN_RECIPIENT = [...Array(14).fill("Dialectical Engine's server only"), ...Array(6).fill("stays in your browser"), "Dialectical Engine's server only", "stays in your browser"];
   const english = legalEnglish as Record<string, string>;
-  const INV_IDS = ["session", "csrf", "ageRefusal", "locale", "staff", "staff", "passwordReset", "passwordReset", "mfaRecovery", "mfaRecovery", "social", "social", "social", "consent", "mode", "languageOffer", "supportConversation", "supportConversation", "phoneDraft", "exportPending", "exportLinkOutcome"];
+  const INV_IDS = ["session", "csrf", "ageRefusal", "locale", "staff", "staff", "passwordReset", "passwordReset", "mfaRecovery", "mfaRecovery", "social", "social", "social", "rememberedDevice", "consent", "mode", "languageOffer", "supportConversation", "supportConversation", "phoneDraft", "exportPending", "exportLinkOutcome"];
 
   it("lists the current cookies and browser storage in inventory order", () => {
     expect(LEGAL_COOKIES.map(({ name }) => name)).toEqual(INV_COOKIES);
@@ -470,6 +463,9 @@ describe("the cookie policy describes the cookies the product really sets", () =
     expect(source("apps/api/src/index.ts")).toMatch(/const SESSION_IDLE_MAX_AGE_SECONDS = 14 \* 24 \* 60 \* 60;/);
     expect(source("apps/ui/lib/i18n/localeChoice.ts")).toMatch(/Max-Age=31536000/);
     expect(source("packages/contract/src/index.ts")).toMatch(/AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS = 30 \* 24 \* 60 \* 60;/);
+    // 0208: the remembered browser lasts 30 days, the same 30 days the database caps it at.
+    expect(source("apps/api/src/index.ts")).toMatch(/DEVICE_COOKIE_MAX_AGE_SECONDS = 2_592_000 as const;/);
+    expect(30 * 24 * 60 * 60).toBe(2_592_000);
     expect(INV_IDS.map((id) => english[`legal.cookies.${id}.life`])).toEqual(EN_LIFE);
     expect(LEGAL_INVENTORY.map(({ lifeKey }) => lifeKey)).toEqual(INV_IDS.map((id) => `legal.cookies.${id}.life`));
     expect(english["legal.cookies.exportPending.purpose"]).toBe("Keeps the emailed export link in this tab for sign-in and retry.");
@@ -499,7 +495,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
       );
     }
     const rows = tables.flatMap((table) => [...table.querySelectorAll("tbody tr")]);
-    expect(rows.map((row) => tables.indexOf(row.closest("table") as Element))).toEqual([...Array(13).fill(0), ...Array(8).fill(1)]);
+    expect(rows.map((row) => tables.indexOf(row.closest("table") as Element))).toEqual([...Array(14).fill(0), ...Array(8).fill(1)]);
     // What each cell says, without the small column label the design draws beside "Sent to" and "Lasts" (aria-hidden:
     // a screen reader hears the column header instead).
     const cells = rows.map((row) => [...row.querySelectorAll("th, td")].map((cell) => {
@@ -525,7 +521,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
     expect(css).toMatch(/\.lg-inv thead\{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect\(0 0 0 0\)\}/);
     expect(css).toMatch(/\.lg-inv tbody th,\.lg-inv td\{display:block;/);
     expect(css).not.toMatch(/\.lg-inv thead\{[^}]*display:\s*none/);
-    expect(cells.map((row) => row.length)).toEqual(Array(21).fill(5));
+    expect(cells.map((row) => row.length)).toEqual(Array(22).fill(5));
     expect(cells.map((row) => row[1])).toEqual(EN_KIND);
     expect(cells.map((row) => row[3])).toEqual(EN_RECIPIENT);
     expect(cells.map((row) => row[4])).toEqual(EN_LIFE);

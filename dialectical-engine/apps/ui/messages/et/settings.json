@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Logige välja ja seejärel sisse kontosse, millelt eksporti taotleti.",
   "settings.export.download.unavailableTitle": "Andmete eksportimine pole praegu saadaval.",
   "settings.export.download.unavailableText": "Proovige hiljem uuesti.",
-  "settings.sessions.logOut": "Logi välja"
+  "settings.sessions.logOut": "Logi välja",
+  "settings.sessions.remembered": "Brauserid, kus logite sisse ainult parooliga: {count}. Kõigi seansside tühistamine unustab ka need.",
+  "settings.sessions.forgetRemembered": "Unusta meeldejäetud seadmed",
+  "settings.sessions.rememberedForgotten": "Meeldejäetud seadmed on unustatud. Iga sisselogimine küsib taas teist sammu."
 }

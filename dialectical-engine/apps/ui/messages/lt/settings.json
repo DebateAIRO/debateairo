@@ -244,5 +244,8 @@
   "settings.export.download.wrongAccountText": "Atsijunkite ir prisijunkite prie paskyros, kuri paprašė eksporto.",
   "settings.export.download.unavailableTitle": "Duomenų eksportas šiuo metu nepasiekiamas.",
   "settings.export.download.unavailableText": "Bandykite vėliau.",
-  "settings.sessions.logOut": "Atsijungti"
+  "settings.sessions.logOut": "Atsijungti",
+  "settings.sessions.remembered": "Naršyklės, kuriose prisijungiate tik slaptažodžiu: {count}. Atšaukus visas sesijas, jos taip pat pamirštamos.",
+  "settings.sessions.forgetRemembered": "Pamiršti įsimintus įrenginius",
+  "settings.sessions.rememberedForgotten": "Įsiminti įrenginiai pamiršti. Kiekvienas prisijungimas vėl prašys antrojo žingsnio."
 }

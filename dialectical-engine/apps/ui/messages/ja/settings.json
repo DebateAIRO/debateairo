@@ -241,5 +241,8 @@
   "settings.export.download.wrongAccountText": "ログアウトして、エクスポートをリクエストしたアカウントにログインしてください。",
   "settings.export.download.unavailableTitle": "現在、データのエクスポートは利用できません。",
   "settings.export.download.unavailableText": "後でもう一度お試しください。",
-  "settings.sessions.logOut": "ログアウト"
+  "settings.sessions.logOut": "ログアウト",
+  "settings.sessions.remembered": "パスワードだけでログインできるブラウザ: {count}。すべてのセッションを取り消すと、これらも削除されます。",
+  "settings.sessions.forgetRemembered": "記憶したデバイスを削除",
+  "settings.sessions.rememberedForgotten": "記憶したデバイスを削除しました。今後のログインでは再び2段階目が求められます。"
 }

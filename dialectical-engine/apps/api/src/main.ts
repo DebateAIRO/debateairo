@@ -26,7 +26,7 @@ import {ConsumerRecoveryService} from "./consumer-recovery.js";
 import {OnboardingEvidenceService} from "./onboarding-evidence.js";
 import {ConsumerSecurityNoticeReconciler} from "./consumer-security-notices.js";
 import { EmailSignInMailWorker } from "./email-sign-in-mail.js";
-import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository,PostgresEmailSignInRepository,PostgresEmailSignInMailRepository} from "@debateai/db";
+import {PostgresConsumerRecoveryRepository,PostgresOnboardingEvidenceRepository,PostgresConsumerSecurityNoticeRepository,PostgresEmailSignInRepository,PostgresEmailSignInMailRepository,PostgresRememberedDeviceRepository} from "@debateai/db";
 import { PostgresModerationStatementRepository, PostgresPublicFlagMailRepository } from "@debateai/db";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "./moderation-statements.js";
 import { ReportMailReconciler } from "./report-mail.js";
@@ -1232,6 +1232,8 @@ const sessions = await boot.run("session-service", () => SessionService.create({
   emailCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
   // An emailed code that confirms an everyday action (0201): the same repository, and the same mail worker.
   emailConfirmCodes: { repository: emailSignInRepository, onQueued: () => { wakeEmailSignInMail(); } },
+  // Remember this device (0208): on a remembered browser the password alone signs in, for 30 days.
+  rememberedDevices: new PostgresRememberedDeviceRepository(authorizationPool, auditContextHasher),
   blindIndexKey
 }));
 const socialAuth = new SocialAuthService(socialRepository,socialProviders,sessions.consumerProducer(),{registration,security:new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),authPolicy,blindIndexKey});

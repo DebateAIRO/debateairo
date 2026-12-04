@@ -14,8 +14,7 @@ import { legalText, sectionBody } from "../support/legalText.js";
  * English is pinned word for word, as the owner approved it, and says of NanoGPT what the Register's entry says, so the
  * policy and the Register cannot drift apart. Every one of the 35 languages carries the paragraph on NanoGPT where
  * English has it, no paragraph on Amazon Bedrock, Amazon as often as English names it (company names are not
- * translated), and a newest change summary that names NanoGPT. No language names the model, so the text stays true when
- * the model changes.
+ * translated) and no change summary. No language names the model, so the text stays true when the model changes.
  */
 
 const root = process.cwd();
@@ -39,24 +38,21 @@ const SECTION_4 = "We do not use your content to train models, and the terms of 
 const TRAINING = "**Training and retention are different things.** The terms of DeepInfra and Anthropic do not allow them to use your content to train or improve their models. We have checked this in the terms each of them publishes for its customers; the Register shows the result for each provider, and when we checked. NanoGPT is different: it says that it does not train on your content itself, but it passes the text to another company, and we have not confirmed that company's terms; the paragraph on NanoGPT above says what we know. Web search is different, and the paragraph on Perplexity above says how.";
 const TRANSFERS = "today DeepInfra, Anthropic and Perplexity each rely on the standard contractual clauses, which are part of their terms. For NanoGPT we have not confirmed a mechanism yet: its published terms name none, and we have asked it for its data processing agreement. Where we have not confirmed a provider's mechanism, the Register says so.";
 const ANNEX = "Where this annex says that our AI providers are bound by a contract that protects your data, or names the countries they are in, NanoGPT is the exception for now: section 5 says what we have asked it for.";
-const CHANGE = "Version 1.5 replaced version 1.4: section 5 now says that the model made by OpenAI is served through NanoGPT, a company in the United States that passes the text to another company, and what we have and have not confirmed about it. It no longer says that Amazon serves that model. The summary, section 4 and Annex B were changed to match. ";
 /**
  * Every English sentence that names Amazon: the ones on emails, which Amazon Simple Email Service sends (account emails,
- * and the report when the person asks for it by email), and the change summary's two (the policy no longer names Amazon
- * as serving the model; the report by email).
+ * and the report when the person asks for it by email), and nothing else since both texts started again at 1.0 (owner's
+ * decision of 4 December 2026), when the change summaries that named it left.
  */
 const AMAZON_SENTENCES = [
   "Amazon Simple Email Service, under our contract with Amazon Web Services EMEA SARL in Luxembourg, sends account emails, including the 6-digit codes for signing in or confirming an action, the notice of a sign-in made with such a code, and the emails that tell you of a moderation decision or answer a report you made: they say what was done, when, the rule we relied on and how to challenge it, with a link, and the facts and the words stay in your account; where Amazon handles that data in the United States, the transfer relies on the EU standard contractual clauses in Amazon's data-processing terms.",
   "When you ask for your report by email, Amazon Simple Email Service also carries the report itself, as a PDF attached to the email, to your account's address.",
   "Cloudflare runs the bot check on its own network, and Amazon may handle account emails in the United States.",
-  "It no longer says that Amazon serves that model.",
-  "Sections 2, 5, 7 and 10 now say that, when you ask for it, we email you your report as a PDF through Amazon Simple Email Service, what we keep about that request and for how long, and that your export holds it."
 ];
 
 describe("Privacy Policy: the model made by OpenAI reaches us through NanoGPT", () => {
   it("English says it in the approved words, at the approved places", () => {
     const text = draft("en");
-    for (const sentence of [NANOGPT, SUMMARY, SECTION_4, TRAINING, TRANSFERS, ANNEX, CHANGE]) {
+    for (const sentence of [NANOGPT, SUMMARY, SECTION_4, TRAINING, TRANSFERS, ANNEX]) {
       expect(text.split(sentence), sentence.slice(0, 60)).toHaveLength(2);
     }
     expect(paragraphs(text).find((line) => line.startsWith("**In short.**")), "the summary").toContain(SUMMARY);
@@ -71,9 +67,9 @@ describe("Privacy Policy: the model made by OpenAI reaches us through NanoGPT", 
     expect(leads[at + 1]).toBe("Web search through Perplexity.");
     // Annex B's opening paragraph ends with the exception, before its first part.
     expect(annexOpening(text).endsWith(` ${ANNEX}`), "the last sentence of Annex B's opening paragraph").toBe(true);
-    // Section 14: 1.5's summary comes first, right after the last-updated sentence.
+    // Section 14 ends on the last-updated sentence alone: no change summary since 1.0.
     expect(paragraphs(sectionBody(text, 14)).at(-1)!.startsWith("This policy was last updated on "), "section 14's last paragraph").toBe(true);
-    expect(paragraphs(sectionBody(text, 14)).at(-1)!.indexOf(CHANGE), "1.5's summary, after the last-updated sentence").toBeGreaterThan(0);
+    expect(paragraphs(sectionBody(text, 14)).at(-1), "and nothing after it").not.toContain("replaced version");
   });
 
   it("English names Amazon only where it sends account emails, never as serving a model or as an AI provider", () => {
@@ -107,11 +103,9 @@ describe("Privacy Policy: the model made by OpenAI reaches us through NanoGPT", 
     expect(five[at - 1], `${code}: after DeepInfra's`).toContain("Deep Infra Inc.");
     expect(five[at + 1], `${code}: before Perplexity's`).toContain("Perplexity AI, Inc.");
     expect(text, `${code}: no paragraph on Amazon Bedrock`).not.toContain("Amazon Bedrock");
-    // Company names are not translated, so each language names Amazon as often as English: the e-mail sentences and the change summary.
-    expect(text.match(/Amazon/gu), `${code}: Amazon, 8 times`).toHaveLength(8);
-    expect(draft("en").match(/Amazon/gu), "English names Amazon 8 times").toHaveLength(8);
-    // The newest change summary names NanoGPT.
-    expect(paragraphs(sectionBody(text, 14)).at(-1), `${code}: section 14 names NanoGPT`).toContain("NanoGPT");
+    // Company names are not translated, so each language names Amazon as often as English: the e-mail sentences.
+    expect(text.match(/Amazon/gu), `${code}: Amazon, 6 times`).toHaveLength(6);
+    expect(draft("en").match(/Amazon/gu), "English names Amazon 6 times").toHaveLength(6);
   });
 
   // "NanoGPT" is a company name; a word starting "GPT" would be the model's.

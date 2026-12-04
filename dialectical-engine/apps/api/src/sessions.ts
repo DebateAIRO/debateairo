@@ -8,7 +8,10 @@ import type {
   EmailConfirmAuthorization,
   EmailConfirmRequestResult,
   EmailConfirmResult,
+  ForgetRememberedDevicesReason,
   LoginChallengeRecord,
+  RememberDeviceResult,
+  RememberedDeviceLoginResult,
   ProfileSession,
   LoginIdentityRecord,
   StaffPrerequisiteProducer,
@@ -137,6 +140,20 @@ export interface SessionApplication {
   listSessions(session: AuthenticatedSession): Promise<readonly SessionSummary[]>;
   revokeSession(session: AuthenticatedSession, sessionId: string, source: AuthSourceContext): Promise<boolean>;
   revokeAllSessions(session: AuthenticatedSession, source: AuthSourceContext): Promise<number>;
+  /**
+   * Remember this device (database step 0208). After beginLogin, on a browser that sent a device token: the sign-in finished
+   * without its second step, or null when the token does not stand for this account (any reason), and the sign-in goes on.
+   */
+  finishOnRememberedDevice?(input: Readonly<{ challengeToken: string; deviceToken: string }>, source: AuthSourceContext): Promise<LoginResult | null>;
+  /**
+   * Right after a sign-in by a password and an authenticator or emailed code: a new device token for this browser and when it
+   * ends, or null when the session may not remember one. `replacesDeviceToken`: the browser's earlier token, if any.
+   */
+  rememberDevice?(input: Readonly<{ result: LoginResult; replacesDeviceToken: string | null }>, source: AuthSourceContext): Promise<Readonly<{ deviceToken: string; expiresAt: Date }> | null>;
+  /** Forgets every remembered device of the signed-in account; how many there were. */
+  forgetRememberedDevices?(session: AuthenticatedSession, reason: ForgetRememberedDevicesReason, source: AuthSourceContext): Promise<number>;
+  /** How many devices the signed-in account has remembered and not yet ended. */
+  countRememberedDevices?(session: AuthenticatedSession): Promise<number>;
   /** Age gate (8k): "required" until an existing account answers its one-time check. */
   readAgeConfirmation?(session: AuthenticatedSession): Promise<"required" | "confirmed">;
   /**
@@ -204,6 +221,13 @@ type SessionRepository = Partial<Pick<PostgresSessionRepository,"assertSessionCu
   | "rotateAfterStepUp"
 >;
 type SessionRiskSignals=Pick<PostgresAuthenticationRiskSignalRepository,"recordForSession">;
+/** Remember this device's steps in the database (PostgresRememberedDeviceRepository, step 0208). */
+export interface RememberedDeviceRepository {
+  remember(input: Readonly<{ sessionId: string; tokenHash: string; deviceId: string; deviceTokenHash: string; replacesTokenHash: string | null }>, source: AuthSourceContext): Promise<RememberDeviceResult>;
+  completeLogin(input: Readonly<{ challengeHash: string; bindingHash: string; deviceTokenHash: string; material: EmailCodeSessionMaterial }>, source: AuthSourceContext): Promise<RememberedDeviceLoginResult>;
+  forget(session: ProfileSession, reason: ForgetRememberedDevicesReason, source: AuthSourceContext): Promise<number>;
+  count(session: ProfileSession): Promise<number | null>;
+}
 /** The emailed code's steps in the database (PostgresEmailSignInRepository, step 0200). */
 export interface EmailCodeRepository {
   readChallenge(challengeHash: string, bindingHash: string): Promise<EmailCodeChallenge | null>;
@@ -326,6 +350,7 @@ export class SessionService implements SessionApplication {
     socialProviderBindings?: () => Promise<readonly string[]>;
     emailCodes?: Readonly<{ repository: EmailCodeRepository; onQueued?: () => void }>;
     emailConfirmCodes?: Readonly<{ repository: EmailConfirmCodeRepository; onQueued?: () => void }>;
+    rememberedDevices?: RememberedDeviceRepository;
     sessionBindingKey: Buffer;
     loginRateKey: Buffer;
     emailCodeKey: Buffer;
@@ -352,6 +377,8 @@ export class SessionService implements SessionApplication {
     emailCodes?: Readonly<{ repository: EmailCodeRepository; onQueued?: () => void }>;
     /** Confirm an everyday action with an emailed code (0201): its database steps, and what to wake for its mail. */
     emailConfirmCodes?: Readonly<{ repository: EmailConfirmCodeRepository; onQueued?: () => void }>;
+    /** Remember this device (0208): its database steps. Without it no browser is remembered and none is recognised. */
+    rememberedDevices?: RememberedDeviceRepository;
     bindingKey?: Uint8Array;
     dummyPasswordHash?: string;
     clock?: () => Date;
@@ -908,13 +935,58 @@ export class SessionService implements SessionApplication {
     })));
   }
 
+  async finishOnRememberedDevice(input: Readonly<{ challengeToken: string; deviceToken: string }>, source: AuthSourceContext): Promise<LoginResult | null> {
+    const devices = this.dependencies.rememberedDevices;
+    const challengeHash = safeTokenHash("login-challenge", input.challengeToken);
+    const deviceTokenHash = safeTokenHash("remembered-device", input.deviceToken);
+    if (devices === undefined || challengeHash === null || deviceTokenHash === null) return null;
+    const now = this.now();
+    const bindingHash = this.bindingHash(source);
+    const material = this.sessionMaterial(now);
+    const context = Object.freeze({ user_agent_hash: bindingHash });
+    const result = await devices.completeLogin({ challengeHash, bindingHash, deviceTokenHash,
+      material: { sessionId: material.sessionId, sessionTokenHash: material.sessionTokenHash, csrfTokenHash: material.csrfTokenHash,
+        sessionBindingContext: context, idleExpiresAt: material.idleExpiresAt, absoluteExpiresAt: material.absoluteExpiresAt } }, source);
+    if (result.status !== "SIGNED_IN") return null;
+    this.limiter.clearEnrollment(this.challengeRateKey(challengeHash), "password-login");
+    return Object.freeze(await this.consumerProducer().committed({ ...material, bindingHash, sessionBindingContext: context, occurredAt: now },
+      { userId: result.userId, ownerRef: result.ownerRef }, source));
+  }
+
+  async rememberDevice(input: Readonly<{ result: LoginResult; replacesDeviceToken: string | null }>, source: AuthSourceContext): Promise<Readonly<{ deviceToken: string; expiresAt: Date }> | null> {
+    const devices = this.dependencies.rememberedDevices;
+    const tokenHash = safeTokenHash("session", input.result.sessionToken);
+    if (devices === undefined || tokenHash === null) return null;
+    const deviceToken = generateVerificationToken();
+    const remembered = await devices.remember({ sessionId: input.result.session.session_id, tokenHash, deviceId: randomUUID(),
+      deviceTokenHash: hashToken("remembered-device", deviceToken),
+      replacesTokenHash: input.replacesDeviceToken === null ? null : safeTokenHash("remembered-device", input.replacesDeviceToken) }, source);
+    return remembered.status === "REMEMBERED" ? Object.freeze({ deviceToken, expiresAt: new Date(remembered.expiresAt) }) : null;
+  }
+
+  async forgetRememberedDevices(session: AuthenticatedSession, reason: ForgetRememberedDevicesReason, source: AuthSourceContext): Promise<number> {
+    const devices = this.dependencies.rememberedDevices;
+    if (devices === undefined) return 0;
+    return devices.forget({ userId: session.userId, sessionId: session.session.session_id, tokenHash: session.tokenHash }, reason, source);
+  }
+
+  async countRememberedDevices(session: AuthenticatedSession): Promise<number> {
+    const devices = this.dependencies.rememberedDevices;
+    if (devices === undefined) return 0;
+    const count = await devices.count({ userId: session.userId, sessionId: session.session.session_id, tokenHash: session.tokenHash });
+    if (count === null) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
+    return count;
+  }
+
   revokeSession(session: AuthenticatedSession, sessionId: string, source: AuthSourceContext): Promise<boolean> {
     return this.dependencies.repository.revokeSession({
       userId: session.userId, sessionId, occurredAt: this.now(), source
     });
   }
 
-  revokeAllSessions(session: AuthenticatedSession, source: AuthSourceContext): Promise<number> {
+  async revokeAllSessions(session: AuthenticatedSession, source: AuthSourceContext): Promise<number> {
+    // "Sign out everywhere" also forgets every remembered device (0208), first, while this session is still current.
+    await this.forgetRememberedDevices(session, "SIGNED_OUT_EVERYWHERE", source);
     return this.dependencies.repository.revokeAllSessions({
       userId: session.userId,
       initiatingSessionId: session.session.session_id,

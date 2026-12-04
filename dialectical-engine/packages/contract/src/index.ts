@@ -2392,6 +2392,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/auth/sessions",
     "DELETE /v1/auth/sessions/{id}",
     "DELETE /v1/auth/sessions",
+    "GET /v1/auth/remembered-devices",
+    "DELETE /v1/auth/remembered-devices",
     "POST /v1/auth/step-up",
     "GET /v1/auth/age-confirmation",
     "POST /v1/auth/age-confirmation",

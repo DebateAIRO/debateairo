@@ -107,9 +107,10 @@ export type ExportSnapshot = Readonly<{
     reports_by_email: Row[] }>;
   /**
    * 0200: `email_codes`, the emailed sign-in codes' switch as last set (null: never changed); `sign_in_steps`, what signed each
-   * session in. 0201: `new_passkeys`, each passkey born new and from when it was trusted.
+   * session in. 0201: `new_passkeys`, each passkey born new and from when it was trusted. 0208: `remembered_devices`, each
+   * browser remembered after a password and a second step, its end and its last use.
    */
-  security: Readonly<{ mfa_factors: Row[]; passkeys: Row[]; recovery_codes: Row | null; sessions: Row[]; social_identities: Row[]; email_changes: Row[]; recovery_email_changes: Row[]; recovery_requests: Row[]; email_codes: Row | null; sign_in_steps: Row[]; new_passkeys: Row[] }>;
+  security: Readonly<{ mfa_factors: Row[]; passkeys: Row[]; recovery_codes: Row | null; sessions: Row[]; social_identities: Row[]; email_changes: Row[]; recovery_email_changes: Row[]; recovery_requests: Row[]; email_codes: Row | null; sign_in_steps: Row[]; new_passkeys: Row[]; remembered_devices: Row[] }>;
   consents: Readonly<{ legal_acceptances: Row[]; sensitive_data_consents: Row[] }>;
   debates: Readonly<{ debates: DebateEntry[]; web_sources: WebSourceEntry[] }>;
   billing: Readonly<{ customers: Row[]; customer_xmoney: Row[]; customer_profile_events: Row[]; quotes: Row[]; subscription_events: Row[]; entitlement_events: Row[]; run_charge_scopes: Row[]; charges: Row[]; internal_grants: Row[]; withdrawal_owner_settlements: Row[]; charge_events: Row[]; quote_uses: Row[]; invoice_intents: Row[]; invoices: Row[]; location_evidence: Row[] }>;

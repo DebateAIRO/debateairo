@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Oturumu kapatıp dışa aktarmayı isteyen hesapta oturum açın.",
   "settings.export.download.unavailableTitle": "Veri dışa aktarma şu anda kullanılamıyor.",
   "settings.export.download.unavailableText": "Daha sonra yeniden deneyin.",
-  "settings.sessions.logOut": "Çıkış yap"
+  "settings.sessions.logOut": "Çıkış yap",
+  "settings.sessions.remembered": "Yalnızca şifreyle giriş yaptığınız tarayıcılar: {count}. Tüm oturumları iptal etmek bunları da unutur.",
+  "settings.sessions.forgetRemembered": "Hatırlanan cihazları unut",
+  "settings.sessions.rememberedForgotten": "Hatırlanan cihazlar unutuldu. Her girişte yeniden ikinci adım istenecek."
 }

@@ -121,7 +121,7 @@ import {
   AccountPhoneProfileSchema, PhoneProfileRevealRequestSchema, PhoneProfileRevealSchema, PhoneProfileUpdateRequestSchema,
   RecoveryEmailSettingsSchema, RecoveryEmailRequestSchema, RecoveryEmailRemoveRequestSchema,
   StepUpAuthorizationRequestSchema,
-  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema, EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
+  AuthenticationResponseSchema, PasskeyEnrollmentResponseSchema, StepUpResponseSchema, BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema, RememberedDevicesResponseSchema, ForgottenRememberedDevicesResponseSchema, EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
   type Answer,
   type AnswerIndex,
   type ArgumentLanguage,
@@ -1572,6 +1572,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/auth/sessions", auth: "user", resource: "session-owner", action: "list" },
   { route: "DELETE /v1/auth/sessions/{id}", auth: "user", resource: "session-owner", action: "revoke" },
   { route: "DELETE /v1/auth/sessions", auth: "user", resource: "session-owner", action: "revoke-all" },
+  // Remember this device (0208): how many the signed-in account has, and forget them all (Settings → Security).
+  { route: "GET /v1/auth/remembered-devices", auth: "user", resource: "session-self", action: "consumer-security" },
+  { route: "DELETE /v1/auth/remembered-devices", auth: "user", resource: "session-self", action: "consumer-security" },
   { route: "GET /v1/account/auth-methods", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/account/auth-methods/remove", auth:"user",resource:"session-self",action:"consumer-security" },
   { route: "POST /v1/account/recovery-codes/regenerate", auth:"user",resource:"session-self",action:"consumer-security" },
@@ -1786,6 +1789,12 @@ function canonicalRoute(method: string, url: string): string {
 
 export const SESSION_COOKIE_NAME = "__Host-debateai-session" as const;
 export const CSRF_COOKIE_NAME = "__Host-debateai-csrf" as const;
+/**
+ * Remember this device (0208): the browser's device token. HttpOnly and SameSite=Strict, read only by POST /v1/auth/login
+ * (a same-origin request from the sign-in page); it lives as long as the database's row (30 days), never longer.
+ */
+export const DEVICE_COOKIE_NAME = "__Host-debateai-device" as const;
+export const DEVICE_COOKIE_MAX_AGE_SECONDS = 2_592_000 as const;
 /**
  * F-07 / L1-F4 request ceilings. The server default bounds the free-text
  * routes (asks, investigations: realistic worst case is tens of KiB); every
@@ -2689,11 +2698,33 @@ function csrfCookie(value: string, maxAgeSeconds: number): string {
 }
 
 /** All verified consumer methods share this sole public bearer/cookie projection. */
-function completeAuthenticatedResponse(reply:FastifyReply,result:LoginResult):FastifyReply {
+function completeAuthenticatedResponse(reply:FastifyReply,result:LoginResult,extraCookies:readonly string[]=[]):FastifyReply {
   // Design note 2026-10-09 item 3: a used recovery code is never refilled, so no replacement code is returned.
   const response=AuthenticationResponseSchema.parse({status:result.status,csrf_token:result.csrfToken,session:result.session});
-  reply.header("set-cookie",[sessionCookie(result.sessionToken,SESSION_IDLE_MAX_AGE_SECONDS),csrfCookie(result.csrfToken,SESSION_IDLE_MAX_AGE_SECONDS),...(exactCookie(reply.request.headers.cookie,SOCIAL_BROWSER_COOKIE)===null?[]:[`${SOCIAL_BROWSER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`])]);
+  reply.header("set-cookie",[sessionCookie(result.sessionToken,SESSION_IDLE_MAX_AGE_SECONDS),csrfCookie(result.csrfToken,SESSION_IDLE_MAX_AGE_SECONDS),...(exactCookie(reply.request.headers.cookie,SOCIAL_BROWSER_COOKIE)===null?[]:[`${SOCIAL_BROWSER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`]),...extraCookies]);
   return reply.send(response);
+}
+
+/** Remember this device (0208): the device cookie, set for its whole 30 days or cleared. */
+function deviceCookie(value: string | null): string {
+  return value === null
+    ? `${DEVICE_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`
+    : `${DEVICE_COOKIE_NAME}=${value}; Path=/; Max-Age=${DEVICE_COOKIE_MAX_AGE_SECONDS}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+/**
+ * After a sign-in by a password and a second step, when the person ticked "Remember this device": a new device cookie, or
+ * none when the database refused (the sign-in itself stands either way; a failure here never undoes it).
+ */
+async function rememberedDeviceCookies(sessions: SessionApplication, request: FastifyRequest, wanted: unknown, result: LoginResult, source: AuthSourceContext): Promise<readonly string[]> {
+  if (wanted !== true || sessions.rememberDevice === undefined) return [];
+  try {
+    const remembered = await sessions.rememberDevice({ result, replacesDeviceToken: exactCookie(request.headers.cookie, DEVICE_COOKIE_NAME) }, source);
+    return remembered === null ? [] : [deviceCookie(remembered.deviceToken)];
+  } catch (error) {
+    request.log.error({ err: error }, "REMEMBERED_DEVICE_NOT_SAVED");
+    return [];
+  }
 }
 
 function expiredCookies(): readonly string[] {
@@ -3633,7 +3664,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           challengeToken: body.challenge_token,
           code: typeof body.code === "string" ? body.code : ""
         }, sourceFor(request));
-        return completeAuthenticatedResponse(reply,result);
+        return completeAuthenticatedResponse(reply,result,await rememberedDeviceCookies(options.sessions!,request,body.remember_device,result,sourceFor(request)));
       }
       // Auth API hardening 2026-10-09: with TURNSTILE_LOGIN_REQUIRED on, the password step carries a
       // single-use proof (action "login"). The service asks it after the per-source budget and before
@@ -3646,6 +3677,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         email: typeof body.email === "string" ? body.email : "",
         password: typeof body.password === "string" ? body.password : ""
       }, sourceFor(request), proof);
+      // Remember this device (0208): on a browser remembered for this account, the password alone finishes the sign-in.
+      const deviceToken = exactCookie(request.headers.cookie, DEVICE_COOKIE_NAME);
+      if (deviceToken !== null && options.sessions!.finishOnRememberedDevice !== undefined) {
+        // A failure here only ever asks for the second step: the sign-in goes on exactly as on a browser never remembered.
+        const finished = await options.sessions!.finishOnRememberedDevice({ challengeToken: result.challengeToken, deviceToken }, sourceFor(request))
+          .catch((error: unknown) => { request.log.error({ err: error }, "REMEMBERED_DEVICE_CHECK_FAILED"); return null; });
+        if (finished !== null) return completeAuthenticatedResponse(reply, finished);
+      }
       return reply.status(202).send(LoginContinuationResponseSchema.parse({ status: result.status, challenge_token: result.challengeToken, available_methods:result.availableMethods??["totp"] }));
     });
     // Sign in with an emailed code (0200): the code to the sign-in address, then the six digits. Every refusal is the
@@ -3660,7 +3699,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     api.post("/v1/auth/login/email-code/complete", credentialRoutePolicy("POST /v1/auth/login/email-code/complete"), async (request, reply) => {
       const body = parseRequest(EmailSignInCodeCompleteRequestSchema, request.body);
       if (options.sessions!.completeEmailCodeLogin === undefined) throw new AuthFlowError("AUTH_CREDENTIALS_INVALID");
-      return completeAuthenticatedResponse(reply, await options.sessions!.completeEmailCodeLogin({ challengeToken: body.challenge_token, code: body.code }, sourceFor(request)));
+      const result = await options.sessions!.completeEmailCodeLogin({ challengeToken: body.challenge_token, code: body.code }, sourceFor(request));
+      return completeAuthenticatedResponse(reply, result, await rememberedDeviceCookies(options.sessions!, request, body.remember_device, result, sourceFor(request)));
     });
     api.post("/v1/auth/logout", credentialRoutePolicy("POST /v1/auth/logout"), async (request, reply) => {
       const authenticated = request.authenticatedSession;
@@ -3688,8 +3728,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const authenticated = request.authenticatedSession;
       if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
       const revoked = await options.sessions!.revokeAllSessions(authenticated, sourceFor(request));
-      reply.header("set-cookie", expiredCookies());
+      reply.header("set-cookie", [...expiredCookies(), deviceCookie(null)]);
       return reply.send({ revoked });
+    });
+    // Remember this device (0208): Settings → Security shows how many, and forgets them all (this browser's cookie too).
+    api.get("/v1/auth/remembered-devices", routePolicy("GET /v1/auth/remembered-devices"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
+      if (options.sessions!.countRememberedDevices === undefined) return reply.send(RememberedDevicesResponseSchema.parse({ remembered: 0 }));
+      return reply.send(RememberedDevicesResponseSchema.parse({ remembered: await options.sessions!.countRememberedDevices(authenticated) }));
+    });
+    api.delete("/v1/auth/remembered-devices", credentialRoutePolicy("DELETE /v1/auth/remembered-devices"), async (request, reply) => {
+      const authenticated = request.authenticatedSession;
+      if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
+      const forgotten = options.sessions!.forgetRememberedDevices === undefined ? 0
+        : await options.sessions!.forgetRememberedDevices(authenticated, "FORGOTTEN", sourceFor(request));
+      reply.header("set-cookie", deviceCookie(null));
+      return reply.send(ForgottenRememberedDevicesResponseSchema.parse({ forgotten }));
     });
     // Age gate (8k): the one-time check for accounts created before the date-of-birth field.
     api.get("/v1/auth/age-confirmation", routePolicy("GET /v1/auth/age-confirmation"), async (request, reply) => {
