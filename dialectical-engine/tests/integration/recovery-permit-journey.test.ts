@@ -7,6 +7,7 @@ import { canonicalRegisterJson, registerVersionToSafeLegacyNumber, loadBootstrap
   PASSWORD_RESET_POLICY_REGISTER_ROW as resetFacet, BACKUP_EMAIL_POLICY_REGISTER_ROW as backupFacet, MFA_RECOVERY_POLICY_REGISTER_ROW as mfaFacet } from "@debateai/register";
 import { PostgresMfaRecoveryRepository } from "../../packages/db/src/email-mfa-recovery.js";
 import { EmailRecoveryNotificationWorker, renderEmailRecoveryMail, type EmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
+import { mailAlternatives } from "../support/accountMail.js";
 import { RecoveryPermitService } from "../../apps/api/src/recovery-permit.js";
 import { buildApi, type AskApplication } from "../../apps/api/src/index.js";
 import { buildDevelopmentDeploymentRegisterPublicationRows } from "../../apps/runner/src/dev-deployment-register.js";
@@ -82,8 +83,8 @@ async function age(a: Account, hours: number): Promise<void> {
 }
 const api = () => buildApi({ application: {} as AskApplication, allowedOrigin: origin, recoveryPermit: service });
 const headers = (agent: string, cookie?: string) => ({ origin, "user-agent": agent, ...(cookie === undefined ? {} : { cookie }) });
-/** The mail as text, in English: a mail in another language may be transfer-encoded, which would hide its links from a plain search. */
-const rendered = (mail: EmailRecoveryMail) => renderEmailRecoveryMail({ ...mail, mailLocale: "en" }, { from: "noreply@example.test", publicAppUrl: origin });
+/** The plain part of the mail as its reader gets it, in the mail's own language, where each link stands on a line of its own. */
+const rendered = (mail: EmailRecoveryMail) => mailAlternatives(renderEmailRecoveryMail(mail, { from: "noreply@example.test", publicAppUrl: origin })).text;
 
 beforeAll(async () => {
   db = await startTestDatabase();
@@ -133,8 +134,8 @@ it("from the emailed link to the enrol-only step: the password, the Owner's appr
     const proof = mailsTo(a.email, "PROOF").at(-1)!;
     // The mail is in the language the request carried, and its two links lead to the help page.
     expect(proof.mailLocale).toBe("ro");
-    expect(rendered(proof)).toContain(`${origin}/recover/help#token=${proof.token}`);
-    expect(rendered(proof)).toContain(`${origin}/recover/help#cancel=${proof.cancelToken}`);
+    expect(rendered(proof)).toContain(`\r\n${origin}/recover/help#token=${proof.token}\r\n`);
+    expect(rendered(proof)).toContain(`\r\n${origin}/recover/help#cancel=${proof.cancelToken}\r\n`);
     expect(mailsTo(a.backupEmail, "PROOF")).toEqual([]);
 
     // The link with a wrong password is refused as a wrong password and asks nothing of the Owner.
@@ -164,7 +165,7 @@ it("from the emailed link to the enrol-only step: the password, the Owner's appr
     for (const mail of waiting) {
       expect(mail.mailLocale).toBe("ro");
       expect(mail.cancelToken).toBe(proof.cancelToken);
-      expect(rendered(mail)).toContain(`${origin}/recover/help#cancel=${mail.cancelToken}`);
+      expect(rendered(mail)).toContain(`\r\n${origin}/recover/help#cancel=${mail.cancelToken}\r\n`);
       expect(mail.notBefore!.getTime() - Date.now()).toBeGreaterThan(71 * 3_600_000);
     }
     // The finish link is not sent before the 72 hours are over.
@@ -174,7 +175,7 @@ it("from the emailed link to the enrol-only step: the password, the Owner's appr
     await receive();
     const finish = mailsTo(a.email, "FINISH").at(-1)!;
     expect(mailsTo(a.backupEmail, "FINISH")).toEqual([]);
-    expect(rendered(finish)).toContain(`${origin}/recover/help#finish=${finish.finishToken}`);
+    expect(rendered(finish)).toContain(`\r\n${origin}/recover/help#finish=${finish.finishToken}\r\n`);
     expect((await http.inject({ method: "POST", url: "/v1/auth/recovery-permit/finish/status", headers: ctx, payload: { token: finish.finishToken } })).json()).toMatchObject({ status: "ready_to_finish" });
 
     const wrongFinish = await http.inject({ method: "POST", url: "/v1/auth/recovery-permit/finish", headers: ctx, payload: { token: finish.finishToken, password: "not the password" } });

@@ -407,6 +407,76 @@ export const DigRetryResponseSchema = z.object({
     outcome: z.enum(["OPENED", "ALREADY", "NOT_FOUND", "NO_ATTEMPT_LEFT", "NOT_FAILED"]), attempt: z.number().int().min(2).max(3).nullable()
 }).strict();
 
+/**
+ * The Owner's "AI cost" on the Team page: what the vendors were paid for AI calls and web searches, as the spend ledger keeps it.
+ * Amounts are whole millionths of a US dollar. Ids, codes, counts and amounts only: nothing a person or a model wrote.
+ */
+const AiCostMicrosSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const AiCostCountSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const AiCostInstantSchema = z.string().min(1).max(64);
+const AiCostDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+/**
+ * One sum of charges. `list_micros` is what the charges that recorded a list price would have cost at that price,
+ * `listed_charge_micros` what those same charges were charged, and `listed_charges` how many they are: a charge made
+ * before list prices were recorded is in `charge_micros` only, so the saving is read from the two listed sums.
+ * `fallback_charges` counts the charges that took the list price because the vendor's own figure could not be used.
+ * `cached_input_tokens` is counted over the `cached_reported_charges` whose vendor reported a count at all.
+ */
+export const AiCostTotalsSchema = z.object({
+    charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema,
+    input_tokens: AiCostCountSchema, output_tokens: AiCostCountSchema,
+    cached_input_tokens: AiCostCountSchema, cached_reported_charges: AiCostCountSchema,
+    list_micros: AiCostMicrosSchema, listed_charge_micros: AiCostMicrosSchema, listed_charges: AiCostCountSchema,
+    fallback_charges: AiCostCountSchema
+}).strict();
+export type AiCostTotals = z.infer<typeof AiCostTotalsSchema>;
+/** One debate in the list: the debate, its digs and its story added together, over all its days. */
+export const AiCostDebateLineSchema = z.object({
+    root_run_id: z.uuid(), started_at: AiCostInstantSchema.nullable(), plan_tier: z.string().max(40).nullable(),
+    publication_ref: z.uuid().nullable(), digs: AiCostCountSchema,
+    charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema,
+    list_micros: AiCostMicrosSchema, listed_charge_micros: AiCostMicrosSchema, listed_charges: AiCostCountSchema
+}).strict();
+export type AiCostDebateLine = z.infer<typeof AiCostDebateLineSchema>;
+export const AiCostQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+/**
+ * A span of days. `debates` are the debates charged at least once in the span, each with its whole cost; `outside` the
+ * charges of the span that belong to no debate (the small AIs before Start, the checks), by their source; `vendors`
+ * each vendor's charges by UTC month, for this month and the two before it, to hold against that vendor's invoice.
+ */
+export const AiCostPageSchema = z.object({
+    days: z.number().int().min(1).max(90), from: AiCostDaySchema, to: AiCostDaySchema,
+    total: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict(),
+    debates: z.object({
+        count: AiCostCountSchema, median_micros: AiCostMicrosSchema.nullable(), ninetieth_micros: AiCostMicrosSchema.nullable(),
+        dearest: z.array(AiCostDebateLineSchema).max(50)
+    }).strict(),
+    outside: z.array(z.object({ source: z.string().min(1).max(40), words: z.string().max(200).nullable(),
+        charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()).max(64),
+    vendors: z.array(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/u), vendor: z.string().min(1).max(200),
+        charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()).max(200)
+}).strict();
+export type AiCostPage = z.infer<typeof AiCostPageSchema>;
+export const AiCostDebateParamsSchema = z.object({ ref: z.uuid() }).strict();
+const AiCostLineShape = AiCostTotalsSchema.shape;
+/**
+ * One debate, asked by the id of the debate, of one of its digs or of its public page. `parts`: the debate itself first,
+ * then its story, then each dig, oldest first. `steps`: the same money by the step of the flow that spent it, dearest
+ * first, with plain words where the server has them. `models`: by the model called. `unanswered`: the calls that were
+ * sent and never answered, which are in every sum above too.
+ */
+export const AiCostDebateSchema = z.object({
+    root_run_id: z.uuid(), started_at: AiCostInstantSchema.nullable(), plan_tier: z.string().max(40).nullable(), publication_ref: z.uuid().nullable(),
+    total: AiCostTotalsSchema,
+    parts: z.array(z.object({ kind: z.enum(["DEBATE", "STORY", "DIG"]), run_id: z.uuid(), started_at: AiCostInstantSchema.nullable(),
+        public_dig: z.boolean(), ...AiCostLineShape }).strict()).max(600),
+    steps: z.array(z.object({ code: z.string().min(1).max(240), words: z.string().max(200).nullable(), ...AiCostLineShape }).strict()).max(400),
+    models: z.array(z.object({ provider_ref: z.string().min(1).max(200), maker: z.string().max(200).nullable(), model_id: z.string().max(200).nullable(),
+        ...AiCostLineShape }).strict()).max(200),
+    unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()
+}).strict();
+export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
+
 export const staffContractInventory = Object.freeze({
     policyVersion: 2 as const,
     routes: Object.freeze([
@@ -426,7 +496,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/public-reports", "POST /v1/admin/public-reports/{id}/dismiss",
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
-        "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry"
+        "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -445,7 +516,8 @@ export const staffContractInventory = Object.freeze({
         PreviewBuyerFindRequestSchema, PreviewBuyerFindResponseSchema, PreviewBuyerAddRequestSchema, PreviewBuyerRemoveRequestSchema,
         PreviewBuyerRefParamsSchema, PreviewBuyersPageSchema,
         RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
-        FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema
+        FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema,
+        AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema
     })
 });
 

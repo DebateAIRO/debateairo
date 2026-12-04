@@ -38,6 +38,7 @@ On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs'
 | `branches.ts` | V4 start step (Task 81): a new question as a path debate (one path per path sent at Start, or the AIs' own), its paths filling in one by one, the carry-on line, the scenes `#slowfill`, `#pathfailed`, `#carryon` and `#reportwaits`. See "One path per path sent at Start" below. |
 | `public-votes.ts` | Upvotes on public debates (design 2026-11-26): the list of public debates with each row's `vote_count` and "how sure" mix (`trust_counts`, owner 30 Nov 2026), the count the public read adds to a page (`voteCountOf`), the three vote routes for the mock's person, other people's made-up counts, and the counters. See "Public debates" below. |
 | `staff-seed.ts` | The Team page's reads (`/admin/team`): the Owner's enrollment, the security-key check, the members, the audit, the team's limit, the quotas, who may buy and the requests to get back into an account. Reads only: every change is refused. See "The Team page" below. |
+| `ai-cost-seed.ts` | The Owner's AI cost tab on the Team page (`/admin/team?tab=cost`): the recent debates for 7, 30 or 90 days and one debate taken apart, all made-up practice amounts. See "The Team page" below. |
 | `dig-brief.ts` | The dig brief (`POST /v1/asks/dig-brief`): a made-up brief for the point the page names, by its kind, and the `brief=` scenes. |
 | `check.ts` | Self-check. It reads every endpoint through the website's own code: the `/api` proxy, the typed client, and the V4 map builder. |
 
@@ -428,6 +429,8 @@ navigator.credentials.get = async () => ({ type: "public-key", id: "aA", rawId: 
 ```
 
 The check then sets the team cookies, and the groups read. The public-review group reads only when the page opens with the team cookie already held: open the page again once to see it.
+
+**The AI cost tab** (`ai-cost-seed.ts`): open `http://127.0.0.1:3011/admin/team?tab=cost` and verify the pretend key as above. The recent debates answer for 7, 30 and 90 days (the longer spans hold more). In "One debate", paste `11111111-1111-4111-8111-111111111111` (the first seeded debate), `a7000000-0000-4000-8000-000000000002` (its dig) or `http://127.0.0.1:3011/public/debate/f1000000-0000-4000-8000-000000000001` (its public page), or press Show on the first of the dearest debates; any other id answers "No debate, dig or public page has this id." Every amount and every vendor and model name is made up.
 
 ## Signing in on a second device, emailed codes and a new passkey (`passkey-after-sign-in.ts`)
 

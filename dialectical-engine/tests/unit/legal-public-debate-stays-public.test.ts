@@ -53,7 +53,7 @@ describe("a public debate stays after its author leaves, in the English legal te
   });
 
   it("staying public is a term of the contract, never a consent", () => {
-    expect(terms).toContain("This is a term of our contract with you: you accept it when you press Publish or, on the Free plan, when you start the debate.");
+    expect(terms).toContain("This is a term of our contract with you: you accept it when you confirm that you make a debate public or, on the Free plan, when you start the debate.");
     expect(privacy).toContain("That a public debate stays public is a term of our contract with you, not a consent, so it does not end if you change your mind.");
     const publishing = privacy.split("\n").filter((line) => line.startsWith("| Making a debate public"));
     expect(publishing).toHaveLength(1);

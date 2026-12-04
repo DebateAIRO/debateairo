@@ -11,6 +11,7 @@ import { copyOf, renderMail } from '@debateai/mail-templates';
 import { buildApi } from '@debateai/api';
 import { AUTH_POLICY_REGISTER_ROWS, authPolicyFromRegisterRows, MFA_POLICY_REGISTER_ROW, mfaPolicyFromValue, SESSION_POLICY_REGISTER_ROW, sessionPolicyFromValue } from '@debateai/register';
 import { renderAccountEmail } from '../../apps/api/src/account-mail-template.mjs';
+import { accountMailDress } from '../../apps/api/src/account-mail-dress.js';
 import { ConsumerSecurityService, consumerSecuritySession } from '../../apps/api/src/consumer-security.js';
 import { EmailSignInMailWorker } from '../../apps/api/src/email-sign-in-mail.js';
 import { emailSignInCodeAad, SessionService, type EmailCodeRepository } from '../../apps/api/src/sessions.js';
@@ -385,11 +386,20 @@ describe('the mail worker and the two mails', () => {
 
   it('writes the new sign-in notice with its time and what to do', () => {
     const mail = renderAccountEmail({ template: 'security-new-sign-in-v1', recipient: 'person@example.test', expiresAt: new Date('2026-12-01T10:00:00Z'),
-      messageId: '11111111-1111-4111-8111-111111111111', copy: (key: string) => copyOf('en', key) });
-    expect(mail.subject).toBe('New sign-in to your Dialectical Engine account');
-    expect(mail.text).toContain('1 December 2026');
-    expect(mail.text).toContain('a code we emailed to your sign-in address');
-    expect(mail.text).toContain('If this was you, there is nothing to do.');
+      messageId: '11111111-1111-4111-8111-111111111111', copy: (key: string) => copyOf('en', key), ...accountMailDress() });
+    expect(mail.subject).toBe('New sign-in to your account');
+    expect(mail.text).toContain('Someone signed in on 1 December 2026, 10:00 (UTC) with your password and a code we emailed');
+    expect(mail.text).toContain("If that was you, you're all set.");
     expect(mail.text).toContain('switch off emailed codes');
+  });
+
+  it('tells every reader that the code went to the sign-in address, because the notice also reaches a recovery address', () => {
+    // The notice goes to every verified address of the account (migration 0200: channel types email and
+    // recovery_email), while the code is only ever mailed to the sign-in address. A recovery address must not read
+    // that the code came to it.
+    const mail = renderAccountEmail({ template: 'security-new-sign-in-v1', recipient: 'person@example.test', expiresAt: new Date('2026-12-01T10:00:00Z'),
+      messageId: '11111111-1111-4111-8111-111111111111', copy: (key: string) => copyOf('en', key), ...accountMailDress() });
+    expect(mail.text).toContain('a code we emailed to your sign-in address');
+    expect(mail.text).not.toContain('a code we emailed to this address');
   });
 });

@@ -29,9 +29,9 @@ describe("S10 own-sendmail security notification adapter", () => {
       const messageId = "11111111-1111-4111-8111-111111111111";
       const executeAt = new Date("2026-08-31T00:00:00.000Z");
       for (const [eventKind, expected] of [
-        ["SCHEDULED", "Deletion is scheduled for 31 August 2026 at 00:00 GMT+0 (UTC)."],
-        ["CANCELLED", "The scheduled account deletion was cancelled."],
-        ["COMPLETION", "Your account deletion has entered its irreversible completion step."]
+        ["SCHEDULED", "Deletion begins on 31 August 2026, 00:00 (UTC). Until then your account works as usual."],
+        ["CANCELLED", "The deletion of your account was cancelled. Everything is as it was."],
+        ["COMPLETION", "The deletion you scheduled has started, and it can no longer be undone."]
       ] as const) {
         await sender.sendSecurityNotification({
           messageId,
@@ -41,8 +41,10 @@ describe("S10 own-sendmail security notification adapter", () => {
           display: { locale: "en", timeZone: null }
         });
         const message = readFileSync(capture, "utf8");
-        expect(message).toContain("From: dezbatere.ro <noreply@debateai.test>\r\n");
+        // The product's name before the no-reply address; a reply reaches a person at the support address.
+        expect(message).toContain("From: Dialectical Engine <noreply@debateai.test>\r\n");
         expect(message).toContain("To: person@example.test\r\n");
+        expect(message).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: support@dezbatere\.ro\r\n/u);
         expect(message).toContain(`Message-ID: <${messageId}@debateai.local>\r\n`);
         expect(mailAlternatives(message).text).toContain(expected);
         const html=new DOMParser().parseFromString(mailAlternatives(message).html,"text/html");

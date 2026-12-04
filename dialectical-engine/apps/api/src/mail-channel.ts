@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { normalizeMailDisplay, serializeAccountMail, singleRecipient, type MailDisplay, type AccountMailInput } from "./account-mail-template.mjs";
-// C12 (R-15, R-30, R-31, D-62): every account mail's copy is the catalogue of its display locale, read by copyOf;
-// an absent display is English (D4, V-8). The request carries the display; the copy is derived here, once.
-type AccountMailRequest = Omit<AccountMailInput, "copy">;
+// Every account mail's copy is the catalogue of its display locale, read by copyOf; an absent display is English.
+// The request carries the display; the copy, the frame and the company facts are added here, once.
+type AccountMailRequest = Omit<AccountMailInput, "copy" | "frame" | "company">;
 function accountCopyOf(display: MailDisplay | undefined): (key: string) => string {
   const locale = display?.locale ?? "en";
   return (key) => copyOf(locale, key);
@@ -10,6 +10,7 @@ function accountCopyOf(display: MailDisplay | undefined): (key: string) => strin
 import { randomUUID } from "node:crypto";
 import { MailTemplateError, MAIL_TEMPLATES, copyOf, mailAttachmentFactsOf, mailLocaleOf, renderMail as renderTemplatedMail, type MailTemplateId } from "@debateai/mail-templates";
 import { buildTemplatedMessage, type MailAttachment } from "./mail-mime.js";
+import { accountMailDress } from "./account-mail-dress.js";
 import { isMailAddress } from "@debateai/kernel";
 import { SELLER_COMPANY } from "@debateai/billing-core";
 import { OutboundMailRefusal, type MailPurpose, type OutboundMailAuthorizer } from "./outbound-mail-gate.js";
@@ -39,7 +40,7 @@ function isPublicAppUrl(value: string): boolean {
 
 /** Render validation errors stay opaque at the transport boundary. */
 function renderMail(input: AccountMailRequest, from: string): string {
-  try { return serializeAccountMail({ ...input, copy: accountCopyOf(input.display) }, from); }
+  try { return serializeAccountMail({ ...input, copy: accountCopyOf(input.display), ...accountMailDress() }, from); }
   catch { throw new MailDeliveryError("MAIL_INPUT_INVALID"); }
 }
 

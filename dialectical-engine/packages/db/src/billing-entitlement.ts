@@ -48,8 +48,10 @@ export type Entitlement = Readonly<{
 
 /**
  * One event to append (R-22). `paidThrough` is always stated (null for Free).
- * `monthCreditOverrideMicros` is A6's prorated month credit; only an upgrade
- * sets it, so every other writer may leave it out, and absent means null.
+ * `monthCreditOverrideMicros` is A6's prorated month credit. An upgrade sets
+ * it, a resumed plan keeps it, and a row that only keeps a plan past its paid
+ * month (the three causes above) carries that month's on; every other writer
+ * may leave it out, and absent means null.
  */
 export type EntitlementAppend = Readonly<{
   ownerRef: string;

@@ -2,6 +2,7 @@ import { withMailLocale } from '../../packages/db/src/mail-locale.js';
 import { ConsumerSecurityNoticeReconciler } from '../../apps/api/src/consumer-security-notices.js';
 import { PostgresConsumerSecurityNoticeRepository } from '@debateai/db';
 import { renderAccountEmail } from '../../apps/api/src/account-mail-template.mjs';
+import { accountMailDress } from '../../apps/api/src/account-mail-dress.js';
 import { copyOf } from '@debateai/mail-templates';
 import type {PoolClient} from "pg";
 import { EmailChangeService } from "../../apps/api/src/email-change.js";
@@ -88,7 +89,7 @@ it('recovery channel changes atomically enqueue only the verified primary notice
  await service.removeRecoveryEmail(a,{grantToken:await profileGrant(db.pool,a,'CHANGE_RECOVERY_EMAIL')},profileSource);expect((await notices())[0].revision).toBe('2');
  await service.removeRecoveryEmail(a,{grantToken:await profileGrant(db.pool,a,'CHANGE_RECOVERY_EMAIL')},profileSource);expect((await notices())[0].revision).toBe('2');
  const delivered:string[]=[];
- const reconciler=new ConsumerSecurityNoticeReconciler(new PostgresConsumerSecurityNoticeRepository(authSystem),profileUsers,{sendConsumerSecurityNotice:async(message)=>{expect(message.recipient).toBe(a.email);expect(message.eventKind).toBe('METHOD_CHANGED');const mail=renderAccountEmail({template:'security-method-changed-v1',recipient:message.recipient,messageId:message.messageId,expiresAt:message.happenedAt,copy:(key:string)=>copyOf('en',key)});delivered.push(mail.text);}});
+ const reconciler=new ConsumerSecurityNoticeReconciler(new PostgresConsumerSecurityNoticeRepository(authSystem),profileUsers,{sendConsumerSecurityNotice:async(message)=>{expect(message.recipient).toBe(a.email);expect(message.eventKind).toBe('METHOD_CHANGED');const mail=renderAccountEmail({template:'security-method-changed-v1',recipient:message.recipient,messageId:message.messageId,expiresAt:message.happenedAt,copy:(key:string)=>copyOf('en',key),...accountMailDress()});delivered.push(mail.text);}});
  // Other independently-created fixture accounts are excluded from this controlled run.
  await db.pool.query('DELETE FROM identity.consumer_security_notice WHERE user_id<>$1',[a.userId]);
  await reconciler.reconcile(1);expect(delivered).toHaveLength(1);expect(await notices()).toHaveLength(0);

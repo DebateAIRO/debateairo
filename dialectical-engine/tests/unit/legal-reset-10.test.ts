@@ -152,16 +152,17 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.5 
     expect(terms[4], "1.4's names section 14, whose promise it changed").toMatch(/(?<![\d.])14(?!\d|\.\d)/u);
     // A section number, standing alone or as an ordinal ("8." in Croatian, Hungarian, Latvian, Turkish), never part of a version or a date.
     expect(terms[4], "it names the section it changed").toMatch(/(?<![\d.])8(?!\d|\.\d)/u);
-    // The Privacy Policy's summaries, newest first. 1.2's names the model that now checks a debate's public text, so the
-    // model's own number is left out when the versions are counted.
-    const summaries = privacy[2]!.replaceAll("Claude Haiku 5.5", "");
+    // The Privacy Policy's summaries, newest first. Since 1.8 they name no AI model, so no model's number stands among the
+    // versions; 1.2's names the company whose model checks a debate's public text, and is the only one that names it.
+    const summaries = privacy[2]!;
+    expect(summaries, "no model named").not.toMatch(/Claude|Haiku|クロード|Клод|클로드|كلود|קלוד|क्लॉड/iu);
     expect(named(summaries, "1.8"), "1.8 is named in its own summary only").toBe(1);
     expect(named(summaries, "1.7"), "1.7 is named by 1.8's summary and its own").toBe(2);
     expect(named(summaries, "1.6"), "1.6 is named by 1.7's summary and its own").toBe(2);
     expect(named(summaries, "1.5"), "1.5 is named by 1.6's summary and its own").toBe(2);
     expect(named(summaries, "1.4"), "1.4 is named by 1.5's summary and its own").toBe(2);
     expect(named(summaries, "1.3"), "1.3 is named by 1.4's summary and its own").toBe(2);
-    expect(named(summaries, "1.2"), "1.2 is named by 1.3's summary and its own").toBe(2);
+    expect(named(summaries, "1.2"), "1.2 is named by 1.3's summary, 1.8's (which says what changed in it) and its own").toBe(3);
     expect(named(summaries, "1.1"), "1.1 is named by 1.2's summary and its own").toBe(2);
     expect(named(summaries, "1.0"), "1.0 is named once").toBe(1);
     expect(summaries, "and no other version").not.toMatch(/(?<![\d.])(?!1\.[012345678](?!\d))\d\.\d+(?!\d)/u);
@@ -169,11 +170,12 @@ describe("the Terms of Service and the Privacy Policy: 1.0 at launch, Terms 1.5 
     expect(privacy[2]!.match(/NanoGPT/gu)?.length, "1.6's and 1.5's each name NanoGPT").toBeGreaterThanOrEqual(2);
     expect(privacy[2]!.indexOf("NanoGPT"), "1.5's names the company its change is about").toBeGreaterThanOrEqual(0);
     expect(privacy[2]!.indexOf("NanoGPT"), "and comes before 1.4's").toBeLessThan(privacy[2]!.indexOf("NETOPIA"));
-    // 1.3's summary (upvotes) comes before 1.2's, which names the model, and names section 10 (what the export holds).
-    expect(privacy[2]!.slice(0, privacy[2]!.indexOf("Claude Haiku 5.5")), "1.3's names section 10").toMatch(/(?<![\d.])10(?!\d|\.\d)/u);
+    // 1.3's summary (upvotes) comes before 1.2's, which names Anthropic, and names section 10 (what the export holds).
+    expect(privacy[2]!.slice(0, privacy[2]!.indexOf("Anthropic")), "1.3's names section 10").toMatch(/(?<![\d.])10(?!\d|\.\d)/u);
     expect(summaries, "1.1's names the company its change is about").toContain("DeepInfra");
     expect(privacy[2], "the sections 1.1 changed").toMatch(/(?<![\d.])5(?!\d|\.\d).*(?<![\d.])4(?!\d|\.\d)/u);
-    expect(privacy[2], "1.2's names the model that checks the public text").toContain("Claude Haiku 5.5");
+    // 1.2's names the company whose model checks the public text: after 1.3's summary, and no earlier summary names it.
+    expect(privacy[2]!.indexOf("Anthropic"), "1.2's names the company whose model checks the public text").toBeGreaterThan(privacy[2]!.lastIndexOf("NETOPIA"));
     if (code in REPLACED["1.1"]!) {
       // The launch languages' wording, word for word.
       expect(terms[4]!.startsWith(REPLACED["1.5"]![code]!), "the Terms' 1.5 summary comes first").toBe(true);

@@ -39,7 +39,7 @@ describe("the Report button and the six months in the legal texts", () => {
     const reportsRow = privacy("en").find((line) => line.startsWith("| **Reports you make** |"));
     expect(cells(reportsRow!)[1]).toContain("Only admins who review can see your name");
     expect(read("en", "privacy-policy.md")).not.toMatch(/two people/iu);
-    expect(sectionLine(privacy("en"), 5, 2)).toContain("If you use the Report button on a public debate, we send the words of your report and the public text of the debate to Claude Haiku 5.5, which checks the report; we add nothing that identifies you or your account.");
+    expect(sectionLine(privacy("en"), 5, 2)).toContain("If you use the Report button on a public debate, we send the words of your report and the public text of the debate to an AI model run by Anthropic, which checks the report; we add nothing that identifies you or your account.");
   });
 
   it("nothing in the English live text still calls it a control or a link", () => {
@@ -70,11 +70,15 @@ describe("the Report button and the six months in the legal texts", () => {
     expect(cells(kept(2)).join(" "), `${code}: the notices' twelve months`).toContain("12");
     expect(sectionLine(policy, 4, placeOf(code, 4, "| Handling legal requests")), `${code}: section 4 points at section 5`).toMatch(/5/u);
     const section5 = sectionLine(policy, 5, 2);
-    const mentions = [...section5.matchAll(/Claude Haiku 5\.5/gu)].map((match) => match.index);
-    // The paragraph names the model once for each of its four checks, in this order: the synthesis, the question, the
-    // public text before it goes public, and the report, whose sentence comes last.
-    expect(mentions, `${code}: section 5 names the model for the synthesis, question, publication and report checks`).toHaveLength(4);
-    expect(section5.match(/Haiku/gu), `${code}: no other spelling of the model`).toHaveLength(4);
+    // The legal texts name no AI model (Terms 1.5, Privacy Policy 1.8): not in Latin letters, nor spelled in another script.
+    expect(read(code, "privacy-policy.md"), `${code}: no model named`).not.toMatch(/Claude|Haiku|クロード|Клод|클로드|كلود|קלוד|क्लॉड/iu);
+    expect(read(code, "terms-of-service.md"), `${code}: no model named`).not.toMatch(/Claude|Haiku|クロード|Клод|클로드|كلود|קלוד|क्लॉड/iu);
+    // The paragraph names the company that runs each of its four checks, after the support chat's sentences, in this order:
+    // the synthesis, the question, the public text before it goes public, and the report, whose sentence comes last; so the
+    // last four times it names Anthropic are those four.
+    const named = [...section5.matchAll(/Anthropic/gu)].map((match) => match.index);
+    expect(named.length, `${code}: section 5 names Anthropic for the support chat and for the four checks`).toBeGreaterThanOrEqual(5);
+    const mentions = named.slice(-4);
     // The publication check's description, which names the parts of the public text, is the longest stretch between two mentions.
     expect(mentions[3]! - mentions[2]!, `${code}: the publication check's sentences sit before the report's`)
       .toBeGreaterThan(Math.max(mentions[2]! - mentions[1]!, mentions[1]! - mentions[0]!));

@@ -264,7 +264,7 @@ describe("legal documents — generated data", () => {
       const register = legal[SUPPORT_PROVIDER.retentionKey] ?? "";
       const sent = allTexts(PRIVACY_POLICY).find((text) => text.startsWith("What is sent.")) ?? "";
       const support = sent.slice(sent.indexOf("If you use the support chat"), sent.indexOf("A provider never receives"));
-      expect(support).toContain("goes to an external model provider, Anthropic, so that its model Claude can answer you. We do not retain those messages, but Anthropic may, for the period our Register states");
+      expect(support).toContain("goes to an external model provider, Anthropic, so that its AI model can answer you. We do not retain those messages, but Anthropic may, for the period our Register states");
       const numbers = register.match(/[0-9]+/g) ?? [];
       expect(numbers.length).toBeGreaterThan(0);
       for (const number of numbers) expect(support, `the Register's ${number}`).toMatch(new RegExp(`\\b${number}\\b`));
@@ -326,7 +326,7 @@ describe("legal documents — generated data", () => {
       expect(content[2]!.startsWith("How your content reaches AI providers. To run a debate")).toBe(true);
       const support = content[3]!;
       expect(support.startsWith("What the support chat sends. The support assistant is also an AI model.")).toBe(true);
-      expect(support).toContain("we send your message to an external model provider, Anthropic, so that its model Claude can answer");
+      expect(support).toContain("we send your message to an external model provider, Anthropic, so that its AI model can answer");
       // TEXT-SF-S03-p4 (V-118, S05-L12): no case summary any more; we do not retain, Anthropic may.
       expect(support).toContain("We do not retain what you write in the chat, but Anthropic may keep it for the period stated in our AI Provider Register (below).");
       expect(support).not.toMatch(/summary|a case opens/i);

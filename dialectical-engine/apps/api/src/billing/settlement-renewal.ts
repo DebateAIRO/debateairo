@@ -9,12 +9,28 @@ import { subscriptionEvent } from "./rows.js";
 import { APPLIED, type ChargeSettlement, type SettlementResult } from "./settlement.js";
 
 type RenewalSettlementDeps = Readonly<{
-  repository: Pick<BillingRepository, "appendSubscriptionEvent" | "enqueue">;
+  repository: Pick<BillingRepository, "appendSubscriptionEvent" | "enqueue" | "periodCreditOverride">;
   entitlements: Pick<EntitlementRepository, "append">;
   policy: BillingPolicy;
   /** R-7: PUBLIC_APP_URL. */
   publicAppUrl: string;
 }>;
+
+/**
+ * The month credit stored for the month this subscription last paid for (an upgrade's prorated credit; null: the
+ * plan's own), read on the caller's connection. Every row that only keeps the plan past that month (PAST_DUE_GRACE,
+ * RENEWAL_PENDING, RENEWAL_POSTPONED) carries it on: until the renewal is paid the person stays in that month
+ * (billing-core `computePaidWindows`), so its limit must stay that month's limit.
+ */
+export async function paidMonthCreditOverride(
+  repository: Pick<BillingRepository, "periodCreditOverride">, client: PoolClient,
+  subscription: Pick<SubscriptionState, "subscriptionId" | "planId" | "currentPeriodStart">, now: Date
+): Promise<number | null> {
+  if (subscription.currentPeriodStart === null) return null;
+  return repository.periodCreditOverride({
+    subscriptionId: subscription.subscriptionId, planId: subscription.planId, since: subscription.currentPeriodStart, until: now
+  }, client);
+}
 
 /** One failed attempt of a renewal's dunning, with or without a charge. */
 export type DunningAttempt = Readonly<{
@@ -54,8 +70,9 @@ export type DunningAttempt = Readonly<{
 /**
  * THE failed-attempt writer (spec §2.5.5, A8a, Q-1), in the caller's transaction under the owner lock: PAST_DUE with
  * the next retry at `first failure + dunning_retry_days[attempt - 1]`, on attempt 1 the PAST_DUE_GRACE (paid through
- * the first failure plus the last retry day plus 1), and M5A/M5B/M5C (whose bank sentence only a charge the bank declined
- * gets, W10, and whose "confirm your card" sentence only an AUTHENTICATION_REQUIRED one, N11); past the last retry day
+ * the first failure plus the last retry day plus 1; it keeps the plan and pays for no month, so the retry days count
+ * against the month that was paid, `paidMonthCreditOverride`), and M5A/M5B/M5C (whose bank sentence only a charge the
+ * bank declined gets, W10, and whose "confirm your card" sentence only an AUTHENTICATION_REQUIRED one, N11); past the last retry day
  * ENDED(DUNNING), Free and M6. A charge-less attempt names its `reason` where a charged one names its `charge_id`, and
  * its M5 is deduplicated on the subscription, the period and the attempt. B2 (NETOPIA answers 2026-10-21, Q15): the
  * PAST_DUE also records whether this attempt may be retried automatically (`auto_retry`, always written,
@@ -89,7 +106,8 @@ export async function writeDunningAttempt(
       await deps.entitlements.append(client, {
         ownerRef: subscription.ownerRef, planId: subscription.planId, periodAnchorAt: subscription.periodAnchorAt,
         cause: "PAST_DUE_GRACE", effectiveAt: now, subscriptionId: subscription.subscriptionId,
-        paidThrough: addDays(input.firstFailedAt, Math.max(...retryDays) + 1), monthCreditOverrideMicros: null
+        paidThrough: addDays(input.firstFailedAt, Math.max(...retryDays) + 1),
+        monthCreditOverrideMicros: await paidMonthCreditOverride(deps.repository, client, subscription, now)
       });
     }
     // B2: the same day the last attempt ends the dunning (`first failure + max(dunning_retry_days)`).

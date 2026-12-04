@@ -560,7 +560,9 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
           ...(money.fundingAdmission === undefined ? {} : { fundingAdmission: money.fundingAdmission }),
           inFlight: money.inFlight,
           // A call whose vendor stated no usable cost is charged at its list price; the line says which and why.
-          reportListFallback: (note) => log({ ...note, kind: "DEBATEAI_MONEY", event: "CHARGE_LIST_FALLBACK" })
+          reportListFallback: (note) => log({ ...note, kind: "DEBATEAI_MONEY", event: "CHARGE_LIST_FALLBACK" }),
+          // A charge whose list price and basis could not be written beside it: the charge stands, the line says which.
+          reportSpendBasisFailure: (note) => log({ ...note, kind: "DEBATEAI_MONEY", event: "CHARGE_BASIS_UNRECORDED" })
         })
       });
   const loaded: RunnerVersionSettings = Object.freeze({

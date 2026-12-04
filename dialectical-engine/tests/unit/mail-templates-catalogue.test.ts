@@ -231,8 +231,15 @@ describe("P17 mail catalogues", () => {
     // translates one, or a key renamed or removed, fails here, so tests/support/mailKeysAwaitingTranslation.ts is
     // never stale.
     const english = read("en/mail.json");
-    const awaiting = [...MAIL_KEYS_AWAITING_TRANSLATION].filter((key) => key.startsWith("mail."));
-    expect(awaiting.length).toBe(MAIL_KEYS_AWAITING_TRANSLATION.size);
+    const awaiting = [...MAIL_KEYS_AWAITING_TRANSLATION];
+    // The list names the templated mails' sentences (mail.*) and the account, password-reset and recovery mails'
+    // (auth.*), and nothing else.
+    expect(awaiting.filter((key) => !key.startsWith("mail.") && !key.startsWith("auth.")), "a key of another family").toEqual([]);
+    // Every auth sentence was rewritten for the shared frame except the two the rewrite kept, which stay translated.
+    const authKeys = Object.keys(english).filter((key) => key.startsWith("auth."));
+    expect(authKeys.filter((key) => !MAIL_KEYS_AWAITING_TRANSLATION.has(key)).sort(), "the auth sentences already translated")
+      .toEqual(["auth.acc.button", "auth.acc.email-change-confirm-v1.action"]);
+    expect(awaiting.filter((key) => key.startsWith("auth.")), "the rewritten auth sentences: 193 auth keys less the two kept").toHaveLength(191);
     const differ: string[] = [];
     for (const locale of MAIL_LOCALES) {
       const catalogue = read(`${locale}/mail.json`);

@@ -2,8 +2,8 @@ import type { PersonAllowanceSource, PersonWindow } from "@debateai/budget";
 import { TypedDomainError } from "@debateai/kernel";
 import type { BillingPlans, PlanId } from "@debateai/register";
 import { planIn } from "./plan-lookup.js";
-import { personWindowsInForce, type PlansInForcePort } from "./plans-in-force.js";
-import { computeWindows, personWindowsFor } from "./windows.js";
+import { personWindowsInForceOver, type PlansInForcePort } from "./plans-in-force.js";
+import { computePaidWindows, personWindowsOver, PLAN_KEPT_CAUSES } from "./windows.js";
 
 /**
  * PAID PLANS, Part 1b (spec 2026-09-29 §2.4.1; ruling R-1) — the billing
@@ -20,11 +20,19 @@ import { computeWindows, personWindowsFor } from "./windows.js";
  * `plansInForce` (plans-in-force.ts): with it, a person's month is measured against every set of plans the site served
  * since that month started, the best number of each, so a limit lowered by an upload reaches them from their next
  * month. Without it the month is measured against `plans` alone (a site with one settings version, and tests).
+ *
+ * A plan that is only kept past the month it paid for (retry days, an outage, a notice wait) stays in that paid month
+ * until the renewal is paid (`computePaidWindows`): `paidThrough` and `cause` are read for that alone.
  */
 export type EntitlementWindowBasis = Readonly<{
   planId: PlanId;
   periodAnchorAt: Date;
+  /** The month credit stored for the month that was paid (an upgrade's prorated credit); null = the plan's own. */
   monthCreditOverrideMicros: number | null;
+  /** When paid access ends; null (or absent) for Free. */
+  paidThrough?: Date | null;
+  /** The entitlement's cause; only `PLAN_KEPT_CAUSES` are told apart. */
+  cause?: string;
 }>;
 
 export interface EntitlementPort {
@@ -66,21 +74,19 @@ export class BillingPersonAllowanceSource implements PersonAllowanceSource {
     // inside it yet, so the windows are built at max(now, anchor): the correct
     // windows for that instant, never an untyped refusal inside a wall check.
     const at = entitlement.periodAnchorAt.getTime() > now.getTime() ? entitlement.periodAnchorAt : now;
+    const windows = computePaidWindows(entitlement.periodAnchorAt, at, {
+      paidThrough: entitlement.paidThrough ?? null,
+      onlyKept: entitlement.cause !== undefined && PLAN_KEPT_CAUSES.includes(entitlement.cause)
+    });
     if (this.#plansInForce === null) {
-      return personWindowsFor(
-        planIn(this.#plans, entitlement.planId),
-        entitlement.periodAnchorAt,
-        at,
-        this.#closeBasisPoints,
-        entitlement.monthCreditOverrideMicros
+      return personWindowsOver(
+        planIn(this.#plans, entitlement.planId), windows, this.#closeBasisPoints, entitlement.monthCreditOverrideMicros
       );
     }
-    const month = computeWindows(entitlement.periodAnchorAt, at).month;
-    return personWindowsInForce(
-      await this.#plansInForce.between(month.start, at),
+    return personWindowsInForceOver(
+      await this.#plansInForce.between(windows.month.start, at),
       entitlement.planId,
-      entitlement.periodAnchorAt,
-      at,
+      windows,
       this.#closeBasisPoints,
       entitlement.monthCreditOverrideMicros
     );
