@@ -380,12 +380,12 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
-  version: "1.4",
-  sha256: "34123a90f29d487d90a0f690c1af926149465e825d608b1e96f904a56a26b264",
-  eyebrow: "HİZMET KOŞULLARI · v1.4 · YÜRÜRLÜK TARİHİ 1 ARALIK 2026",
+  version: "1.5",
+  sha256: "5e2049e72bfcc2421fb153b130da2c2214dd9e4605fc885151f19d71b543378c",
+  eyebrow: "HİZMET KOŞULLARI · v1.5 · YÜRÜRLÜK TARİHİ 1 ARALIK 2026",
   title: "Kabul ettiğiniz hükümler",
   lede: "Sizinle DMS Merchandise Shop S.R.L. arasındaki sözleşme, sade bir dille. On dokuz bölüm ve Ek A — sonuna kadar kaydırın.",
-  endMarker: "KOŞULLARIN SONU · v1.4",
+  endMarker: "KOŞULLARIN SONU · v1.5",
   contact: "support@dezbatere.ro",
   bodyLabel: "Hizmet Koşulları metni",
   sectionIdPrefix: "terms-section-",

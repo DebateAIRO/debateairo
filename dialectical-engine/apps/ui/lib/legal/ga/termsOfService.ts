@@ -380,12 +380,12 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
-  version: "1.4",
-  sha256: "414543598bf8f70bba97fce11cd6f5b896197cb2b83fe658a8c3038e6f02ea3e",
-  eyebrow: "TÉARMAÍ SEIRBHÍSE · v1.4 · I bhFEIDHM 1 NOLLAIG 2026",
+  version: "1.5",
+  sha256: "a1bd7539132853d9dc28f3bac8ec5fbd43d9bfc122bc321adb897213b12f54d3",
+  eyebrow: "TÉARMAÍ SEIRBHÍSE · v1.5 · I bhFEIDHM 1 NOLLAIG 2026",
   title: "An méid lena n-aontaíonn tú",
   lede: "An conradh idir tú agus DMS Merchandise Shop S.R.L., i bhfriotal soiléir. Naoi rannán déag agus Iarscríbhinn A — scrollaigh go dtí an deireadh.",
-  endMarker: "DEIREADH NA dTÉARMAÍ · v1.4",
+  endMarker: "DEIREADH NA dTÉARMAÍ · v1.5",
   contact: "support@dezbatere.ro",
   bodyLabel: "Téacs na dTéarmaí Seirbhíse",
   sectionIdPrefix: "terms-section-",

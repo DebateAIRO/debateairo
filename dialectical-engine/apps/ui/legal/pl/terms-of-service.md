@@ -2,10 +2,10 @@
 
 <!-- legal-chrome
 summaryTitle: W skrócie
-eyebrow: WARUNKI ŚWIADCZENIA USŁUG · v1.4 · OBOWIĄZUJĄ OD 1 GRUDNIA 2026
+eyebrow: WARUNKI ŚWIADCZENIA USŁUG · v1.5 · OBOWIĄZUJĄ OD 1 GRUDNIA 2026
 title: Na co wyrażasz zgodę
 lede: Umowa między Tobą a DMS Merchandise Shop S.R.L., napisana prostym językiem. Dziewiętnaście sekcji i załącznik A — przewiń do końca.
-endMarker: KONIEC WARUNKÓW · v1.4
+endMarker: KONIEC WARUNKÓW · v1.5
 bodyLabel: Treść Warunków świadczenia usług
 annexTitle: Załącznik A — Warunki regionalne
 jumps:
@@ -21,7 +21,7 @@ jumps:
 18 PRAWO WŁAŚCIWE
 -->
 
-**Version 1.4 · Effective 1 grudnia 2026 · Poprzednie wersje są dostępne pod adresem dezbatere.ro/terms/versions · Język: polski.**
+**Version 1.5 · Effective 1 grudnia 2026 · Poprzednie wersje są dostępne pod adresem dezbatere.ro/terms/versions · Język: polski.**
 
 **In short.** Musisz mieć ukończone 18 lat. Dialectical Engine tworzy argumenty przy użyciu modeli sztucznej inteligencji, a wszystko, co generuje, może być błędne — nie jest to porada. W planie bezpłatnym Twoje debaty stają się publiczne po zakończeniu, po sprawdzeniu przez AI; w płatnym planie są prywatne, chyba że je opublikujesz. Po upublicznieniu każdy może przeczytać debatę, a ona pozostaje publiczna. Przesyłany przez Ciebie tekst jest przekazywany dostawcom AI wymienionym w naszym Rejestrze dostawców, głównie DeepInfra, w Stanach Zjednoczonych. Warunki DeepInfra i Anthropic nie pozwalają im trenować na nim modeli. Z jednego modelu korzystamy za pośrednictwem NanoGPT; sekcja 8 wskazuje, czego w jego przypadku jeszcze nie potwierdziliśmy. Dostawca wyszukiwania w internecie otrzymuje wyłącznie krótkie frazy wyszukiwania, które piszą modele (sekcja 8). Nielegalne treści zgłaszaj pod adresem support@dezbatere.ro, niezależnie od tego, czy masz konto. Zastosowanie ma prawo rumuńskie, jednak zachowujesz ochronę konsumencką wynikającą z prawa miejscowego.
 

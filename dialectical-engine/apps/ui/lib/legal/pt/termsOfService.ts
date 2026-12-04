@@ -380,12 +380,12 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
-  version: "1.4",
-  sha256: "1514c968dce3330e8ad1fed582f28d129c7b9e24ef4892631e490378d70437e3",
-  eyebrow: "TERMOS DE SERVIÇO · v1.4 · EM VIGOR DESDE 1 DE DEZEMBRO DE 2026",
+  version: "1.5",
+  sha256: "4547c637ae06fb1de2e20cbdc14178bb31c073ca9ceab52af7dc3d1a5a4d7e45",
+  eyebrow: "TERMOS DE SERVIÇO · v1.5 · EM VIGOR DESDE 1 DE DEZEMBRO DE 2026",
   title: "Aquilo com que concorda",
   lede: "O contrato entre si e a DMS Merchandise Shop S.R.L., em linguagem clara. Dezanove secções e o Anexo A — desloque-se até ao fim.",
-  endMarker: "FIM DOS TERMOS · v1.4",
+  endMarker: "FIM DOS TERMOS · v1.5",
   contact: "support@dezbatere.ro",
   bodyLabel: "Texto dos Termos de Serviço",
   sectionIdPrefix: "terms-section-",

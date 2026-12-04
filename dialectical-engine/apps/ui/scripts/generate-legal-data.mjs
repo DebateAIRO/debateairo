@@ -113,7 +113,7 @@ const DOCUMENTS = {
     draft: "terms-of-service.md",
     module: "termsOfService.ts",
     englishOutput: "apps/ui/lib/termsOfService.ts",
-    versionAnchor: "Version 1.4",
+    versionAnchor: "Version 1.5",
     numberedSections: 19,
     annexLetter: "A",
     annexParts: 6,

@@ -380,12 +380,12 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
-  version: "1.4",
-  sha256: "9fb6e0ff79b70d189a87a9add02f20a42de3068e9f70a09d71009caed5d2294b",
-  eyebrow: "POGOJI UPORABE · v1.4 · VELJAVNI OD 1. DECEMBRA 2026",
+  version: "1.5",
+  sha256: "2040dd7f74b41457be6f0c310ebdc4e27df3b87058187ded560a910d76786b55",
+  eyebrow: "POGOJI UPORABE · v1.5 · VELJAVNI OD 1. DECEMBRA 2026",
   title: "S čim soglašate",
   lede: "Pogodba med vami in družbo DMS Merchandise Shop S.R.L. v razumljivem jeziku. Devetnajst razdelkov in Priloga A — pomaknite se do konca.",
-  endMarker: "KONEC POGOJEV · v1.4",
+  endMarker: "KONEC POGOJEV · v1.5",
   contact: "support@dezbatere.ro",
   bodyLabel: "Besedilo Pogojev uporabe",
   sectionIdPrefix: "terms-section-",

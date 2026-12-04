@@ -380,12 +380,12 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
-  version: "1.4",
-  sha256: "7cd9492e0386b34a66d250e171a719e90bea3b3ec87dcf985f5ebf5ed5698a63",
-  eyebrow: "PAKALPOJUMA NOTEIKUMI · v1.4 · SPĒKĀ NO 2026. GADA 1. DECEMBRA",
+  version: "1.5",
+  sha256: "846afbd66d6e2ef230c67b60c35c9a381553874d2b1dd629a7f8c5e0edb72c78",
+  eyebrow: "PAKALPOJUMA NOTEIKUMI · v1.5 · SPĒKĀ NO 2026. GADA 1. DECEMBRA",
   title: "Kam jūs piekrītat",
   lede: "Līgums starp jums un DMS Merchandise Shop S.R.L., izklāstīts vienkāršā valodā. Deviņpadsmit sadaļas un A pielikums — ritiniet līdz beigām.",
-  endMarker: "NOTEIKUMU BEIGAS · v1.4",
+  endMarker: "NOTEIKUMU BEIGAS · v1.5",
   contact: "support@dezbatere.ro",
   bodyLabel: "Pakalpojuma noteikumu teksts",
   sectionIdPrefix: "terms-section-",
