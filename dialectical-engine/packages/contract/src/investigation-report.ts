@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PathIdSchema } from "./start-paths.js";
 import { StoryFateSchema } from "./story.js";
 import { TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
+import { PublicRefusalReasonSchema } from "./refusal-reason.js";
 
 /**
  * THE FINAL REPORT OVER AN INVESTIGATION (plan 2026-10-30 task W5-1; design W0-1 with the owner's answers F1-F14, the
@@ -167,7 +168,12 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
  */
 export const InvestigationReportVersionSchema = z.discriminatedUnion("state", [
   z.object({ ...VersionBase, state: z.literal("WRITING"), waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax) }).strict(),
-  z.object({ ...VersionBase, state: z.literal("FAILED"), written_at: z.iso.datetime() }).strict(),
+  /**
+   * `refusal` (migration 0206): a report on a public debate the person pressed for, which the page's check kept off the page, and why (absent
+   * when its codes are not known). Only on the presser's own read.
+   */
+  z.object({ ...VersionBase, state: z.literal("FAILED"), written_at: z.iso.datetime(), kept_off: z.literal(true).optional(),
+    refusal: PublicRefusalReasonSchema.optional() }).strict(),
   finishedVersion("READY"),
   finishedVersion("READY_WITH_RESERVATION")
 ]);

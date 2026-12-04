@@ -32,6 +32,15 @@ type Executor = Pick<Pool, "query"> | PoolClient;
 export const READ_DATA_EXPORT_PUBLIC_DEBATES = "identity.read_data_export_public_debates(uuid,uuid)" as const;
 
 export type PublicContributionOutcome = "ALLOWED" | "REFUSED" | "UNAVAILABLE";
+/** The runner's contribution check's reason for a refusal (packages/judgement's public-contribution prompt), a code only. */
+export type PublicContributionRefusalReason = "CONTENT" | "PERSONAL" | "OFF_TOPIC" | "UNSURE";
+/**
+ * 0206: the codes of a check that kept something of the person's off a public page, never its text. `outcome`, `rules` and `ground` are the
+ * publication check's record (null when the record is not there, as for a refusal the runner's check made); `reason` is the runner's.
+ */
+export type RefusalRecord = Readonly<{ outcome: "BLOCK" | "UNSURE" | null; rules: readonly number[] | null; ground: string | null }>;
+/** 0206's identity.read_own_dig_refusals: a contribution of the person's own the check refused, or an update of an allowed one the page's check refused. */
+export type OwnDigRefusal = RefusalRecord & Readonly<{ dig_run_id: string; part: "CONTRIBUTION" | "PATH" | "MAIN_ANSWER"; reason: PublicContributionRefusalReason | null }>;
 export type PublicContributionRead = Readonly<{
   dig_run_id: string; publication_ref: string; root_run_id: string; parent_run_id: string; position_ref: string | null;
   contributed_at: string; outcome: PublicContributionOutcome | null; checked_at: string | null;
@@ -76,6 +85,15 @@ export class PostgresPublicDebateRepository {
     return own.map((row) => ({ ...row, off_for_review: off.has(row.dig_run_id.toLowerCase()) }));
   }
 
+  /**
+   * 0206: why the person's own contributions around a debate (the same scope as `readOwn`) were kept private, and why what an allowed one
+   * changed above itself was kept off the page; for that person only (the request login, inside their own request). Codes only.
+   */
+  async readOwnRefusals(ownerRef: string, runId: string): Promise<readonly OwnDigRefusal[]> {
+    return (await this.pool.query<{ refusals: OwnDigRefusal[] }>(
+      "SELECT identity.read_own_dig_refusals($1,$2) AS refusals", [ownerRef, runId])).rows[0]!.refusals;
+  }
+
   /** The ask showed the Free notice: this debate, and only such a debate, goes public when finished. */
   async recordFreeNotice(ownerRef: string, runId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_OWNED" }>(
@@ -101,6 +119,12 @@ export class PostgresPublicDebateRunnerRepository {
   async settleCheck(runId: string, outcome: PublicContributionOutcome, checkRef: string | null): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_FOUND" }>(
       "SELECT identity.settle_public_contribution($1,$2,$3) AS outcome", [runId, outcome, checkRef])).rows[0]!.outcome;
+  }
+
+  /** 0206: the runner's check refused it: settled REFUSED under the check's id, as `settleCheck`, with the check's reason kept beside it. */
+  async settleRefused(runId: string, checkRef: string, reason: PublicContributionRefusalReason): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_FOUND" }>(
+      "SELECT identity.settle_public_contribution_refused($1,$2,$3) AS outcome", [runId, checkRef, reason])).rows[0]!.outcome;
   }
 
   async recordPageUpdate(input: Readonly<{ updateId: string; publicationRef: string; kind: PublicPageUpdateKind; positionRef: string | null;

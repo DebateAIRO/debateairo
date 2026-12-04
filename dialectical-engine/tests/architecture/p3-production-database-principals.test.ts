@@ -1959,6 +1959,24 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0204_own_list_totals.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[])"]
 },
+// 0206: the runner's refusal of a contribution with its reason, on the cross-account marker as 0137's settle; the reason of a refusal for its
+// own person, on the request login as 0189's and 0137's readers; and the outcomes of the reports a public page shows, as that page's reader.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0206_refusal_reasons_and_report_reservation.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.settle_public_contribution_refused(uuid,uuid,text)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0206_refusal_reasons_and_report_reservation.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_free_debate_refusal(uuid,uuid)", "EXECUTE ON FUNCTION identity.read_own_dig_refusals(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.read_own_public_report_refusals(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0206_refusal_reasons_and_report_reservation.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes(uuid)"]
+},
 // 0207: what a debate really cost in AI money. Each charge's list price and basis written by the logins that write the charge (the
 // cross-account marker, as 0171 left the INSERT on ledger.model_spend); the two reads for the staff owner, who owns the Owner's two
 // doors; the doors on the API's billing role, as 0196's.
@@ -2687,6 +2705,31 @@ it("discloses exactly 0204's grant: what the person's own lists need, to the req
   // One function, debateai_runtime's alone, as 0132's and 0133's run-keyed readers: no marker, no export worker, no erasure login, no table grant.
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[]) TO debateai_runtime;"]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
+});
+
+it("discloses exactly 0206's grants: the runner's refusal to the marker, a refusal's reason to the billing role, a page's report outcomes to the runtime role", async () => {
+  const SOURCE = "migrations/0206_refusal_reasons_and_report_reservation.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0204: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Five functions, each one role's: no table grant, no export worker, no erasure login, no staff role.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_free_debate_refusal(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_own_dig_refusals(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_own_public_report_refusals(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_public_debate_report_outcomes(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.settle_public_contribution_refused(uuid,uuid,text) TO debateai_rls_all_accounts;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(5);
 });
 
 it("discloses exactly 0195's grant: where each report on a public debate stands, to the API's billing role alone", async () => {

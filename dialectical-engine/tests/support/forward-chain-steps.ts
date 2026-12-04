@@ -110,6 +110,7 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0203_session_survives_browser_line_change.sql", "expand"],
   ["0204_own_list_totals.sql", "expand"],
   ["0205_publication_check_personal_data.sql", "expand"],
+  ["0206_refusal_reasons_and_report_reservation.sql", "expand"],
   ["0207_ai_cost.sql", "expand"]
 ];
 

@@ -297,9 +297,9 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
       expect(run.judge.calls[0]).toEqual(["question"]);
       expect(run.judge.calls.length).toBeGreaterThanOrEqual(2);
       expect(run.judge.calls.every(names => names.length === 1)).toBe(true);
-      // (a) still private
+      // (a) still private, and still offered to its owner for publishing (a refusal is not final; the owner may change and try again)
       await expect(application.readOwnedVisibility({ runId: run.runId, authenticated: ownerSession() }))
-        .resolves.toEqual({ state: "PRIVATE", public_ref: null });
+        .resolves.toEqual({ state: "PRIVATE", public_ref: null, may_publish: true });
       // (b) no snapshot, no key provision intent, no visibility transition
       expect(await tableCounts()).toEqual(run.countsBefore);
       // (c) the owner's answer row is byte-identical
@@ -547,7 +547,7 @@ describe("a dig is never published (security review F2, 0171)", () => {
     await expect(application.readOwnedVisibility({ runId: dig.runId, authenticated: ownerSession() }))
       .resolves.toEqual({ state: "PRIVATE", public_ref: null, dig: true });
     await expect(application.readOwnedVisibility({ runId: parent.runId, authenticated: ownerSession() }))
-      .resolves.toEqual({ state: "PRIVATE", public_ref: null });
+      .resolves.toEqual({ state: "PRIVATE", public_ref: null, may_publish: true });
     const published = await application.publish({
       runId: parent.runId, answer: parent.answer, authenticated: ownerSession(), grantToken: await publishGrant(parent.runId), source, contentCheck
     });

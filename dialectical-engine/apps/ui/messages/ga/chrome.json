@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "An méid de do chuóta a úsáideadh, de réir tréimhse",
   "chrome.lightOrDarkToDark": "Geal nó dorcha: athraigh go dorcha",
   "chrome.lightOrDarkToLight": "Geal nó dorcha: athraigh go geal",
-  "chrome.footer.contact": "Teagmháil"
+  "chrome.footer.contact": "Teagmháil",
+  "chrome.footer.about": "Fúinn"
 }

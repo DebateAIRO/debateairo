@@ -33,7 +33,9 @@ const at = (minute: number) => `2026-11-05T09:${String(minute).padStart(2, "0")}
  * A report press on the public page, as 0147 keeps it: its writer and outcome (null: being written), whether the page shows it, and whether
  * the page's sweep left it off (0147's page skip).
  */
-type PublicPress = { writer: string; outcome: "READY" | "FAILED" | null; shown: boolean; keptOff?: boolean };
+type PublicPress = { writer: string; outcome: "READY" | "FAILED" | null; shown: boolean; keptOff?: boolean;
+  /** Migration 0206: the page's check refused it (a skip REFUSED), with its record's codes (null: the record is not there). */
+  refused?: { outcome: "BLOCK" | "UNSURE"; rules: number[]; ground: string } | null };
 type World = {
   waitsForReset: boolean;
   publicPresses: PublicPress[];
@@ -107,6 +109,10 @@ function apiOver(world: World) {
         readTreeOfRun: async (runId: string) => runId === RUN ? { publication_ref: PUBLICATION, dig_update_id: null }
           : runId === OWN_DIG || runId === VISITOR_DIG ? { publication_ref: PUBLICATION, dig_update_id: DIG_UPDATE } : null,
         readReportStates: async (ownerRef: string, publicationRef: string) => publicationRef === PUBLICATION ? statesOf(world, ownerRef) : null,
+        // 0206's reader as the database answers it: the asker's own refused reports only (who may ask: tests/integration/public-tree-flow.test.ts).
+        readOwnReportRefusals: async (ownerRef: string, publicationRef: string) => publicationRef !== PUBLICATION ? [] : world.publicPresses.flatMap((version, index) =>
+          version.writer === ownerRef && version.refused !== undefined
+            ? [{ report_version: index + 1, ...(version.refused ?? { outcome: null, rules: null, ground: null }) }] : []),
         // 0147's open: one report at a time; a press while one is written answers that one.
         openReport: async (ownerRef: string, _publicationRef: string, reportId: string) => {
           const writing = world.publicPresses.findIndex((version) => version.outcome === null);
@@ -288,6 +294,32 @@ describe("a public report that could not be written, or that the page's check ke
     expect(read.versions).toEqual([{ report_version: 1, closed_at: at(5), state: "FAILED", written_at: at(20) }]);
     expect(read.current).toBeNull();
     await api.close();
+  });
+
+  // Migration 0206: the person who pressed for it is told the check kept it off the page, and why, from its record's codes.
+  it("the owner's own report the page's check refused says so, with why; one kept off for any other cause still reads as failed", async () => {
+    const world = worldOf({ publicPresses: [
+      { writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true, refused: { outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" } },
+      { writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true, refused: { outcome: "BLOCK", rules: [1, 3], ground: "TERMS" } },
+      { writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true, refused: { outcome: "UNSURE", rules: [], ground: "TERMS" } },
+      { writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true, refused: null },
+      { writer: OWNER.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true }
+    ] });
+    const api = apiOver(world);
+    const read = await readOf(api);
+    expect(read.versions).toEqual([
+      { report_version: 1, closed_at: at(5), state: "FAILED", written_at: at(20), kept_off: true, refusal: { grounds: ["PERSONAL_DATA"], certainty: "REFUSED_OR_DOUBTED" } },
+      { report_version: 2, closed_at: at(6), state: "FAILED", written_at: at(21), kept_off: true, refusal: { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" } },
+      { report_version: 3, closed_at: at(7), state: "FAILED", written_at: at(22), kept_off: true, refusal: { grounds: ["CONTENT"], certainty: "DOUBTED" } },
+      { report_version: 4, closed_at: at(8), state: "FAILED", written_at: at(23), kept_off: true },
+      { report_version: 5, closed_at: at(9), state: "FAILED", written_at: at(24) }
+    ]);
+    // Another person's refused report is never in the owner's read, with or without its reason.
+    const visitors = worldOf({ publicPresses: [{ writer: VISITOR.authenticated.ownerRef, outcome: "READY", shown: false, keptOff: true,
+      refused: { outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" } }] });
+    const other = apiOver(visitors);
+    expect((await readOf(other)).versions).toEqual([]);
+    await Promise.all([api.close(), other.close()]);
   });
 
   it("a written report the check has not decided on yet stays \"being written\" until the page shows it", async () => {

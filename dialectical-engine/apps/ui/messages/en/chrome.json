@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Your quota used, by period",
   "chrome.lightOrDarkToDark": "Light or dark: switch to dark",
   "chrome.lightOrDarkToLight": "Light or dark: switch to light",
-  "chrome.footer.contact": "Contact"
+  "chrome.footer.contact": "Contact",
+  "chrome.footer.about": "About us"
 }

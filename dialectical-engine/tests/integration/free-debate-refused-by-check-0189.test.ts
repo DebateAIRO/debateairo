@@ -42,7 +42,10 @@ const ALLOW: Readonly<Record<string, JudgeStubStep>> = {};
 /** The end-of-debate check allowing every answer at once, so each test here turns on the publication check alone. */
 const END_CHECK_ALLOWS: FreeEndCheck = Object.freeze({ stateOf: async () => "SHOW" as const, decide: async () => "PROCEED" as const });
 const PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null });
-const KEPT_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" });
+// Since 0206 (changed on purpose from 0189's case) the owner is also told why, from the codes of the check's record: BLOCK under rule 1 is the
+// content rules; an UNSURE naming no rule keeps the content rule's ground, so it could not confirm the content rules.
+const KEPT_PRIVATE = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" } });
+const KEPT_PRIVATE_UNSURE = Object.freeze({ ...KEPT_PRIVATE, public_stage_reason: { grounds: ["CONTENT"], certainty: "DOUBTED" } });
 
 let database: TestDatabase;
 let logins: RlsLogins;
@@ -64,10 +67,10 @@ function sessionOf(account: Readonly<{ userId: string; ownerRef: string }>): Aut
   });
 }
 
-/** A finished debate of the owner's: its run, its settled work and the answer the sweep reads. */
-async function finishedRun(label: string): Promise<Run> {
+/** A finished debate of the owner's, asked on `planTier` (paid by default): its run, its settled work and the answer the sweep reads. */
+async function finishedRun(label: string, planTier: "free" | "premium" = "premium"): Promise<Run> {
   const marker = `${label}-${randomUUID()}`;
-  const runId = await createEncryptedStoryRun(database.pool, owner, `kept-private ${marker}`);
+  const runId = await createEncryptedStoryRun(database.pool, owner, `kept-private ${marker}`, undefined, { planTier });
   const { answerId } = await persistTerminalRun({
     pool: database.pool, runId, fixtureKey: marker,
     factBundle: { facts: [`kept-private-fact-${marker}`], residualObjections: [], badges: [], conditionMarks: ["DEFECT"],
@@ -76,9 +79,9 @@ async function finishedRun(label: string): Promise<Run> {
   return { runId, answer: buildFairShapedAnswer({ run_ref: runId, answer_id: answerId, question_line: `Should the harbour open at night? ${marker}` }) };
 }
 
-/** A finished Free debate: the ask carried the Free notice, recorded by the API's writer inside the owner's own request. */
+/** A finished Free debate: asked on the Free plan, and the ask carried the Free notice, recorded by the API's writer inside the owner's own request. */
 async function freeDebate(label: string): Promise<Run> {
-  const run = await finishedRun(label);
+  const run = await finishedRun(label, "free");
   expect(await inAccountRequest(ownerToken, () => new PostgresPublicDebateRepository(request).recordFreeNotice(owner.ownerRef, run.runId))).toBe("RECORDED");
   return run;
 }
@@ -161,7 +164,7 @@ describe("0189: the owner of a Free debate the publication check refused is told
     const run = await freeDebate("unsure");
     expect(await sweep(run, UNSURE)).toMatchObject({ outcome: "REFUSED" });
     expect(await recorded(run.runId)).toEqual({ ask: "REFUSED", checks: ["UNSURE"] });
-    expect(await ownersRead(run.runId)).toStrictEqual(KEPT_PRIVATE);
+    expect(await ownersRead(run.runId)).toStrictEqual(KEPT_PRIVATE_UNSURE);
   }, 120_000);
 
   it("a debate still waiting for its check shows none: before any check, after an unavailable check, and between a BLOCK record and its refusal", async () => {
@@ -215,7 +218,7 @@ describe("0189: the owner of a Free debate the publication check refused is told
     expect(await ownersRead(later.runId)).toStrictEqual({ state: "PUBLISHED", public_ref: publicationRef });
   }, 180_000);
 
-  it("a paid, private debate shows none, even after its owner's own publish attempt was refused BLOCK", async () => {
+  it("a paid, private debate shows no stage, even after its owner's own publish attempt was refused BLOCK; it may still be published", async () => {
     const paid = await finishedRun("paid");
     const grant = `kept-private-grant-${randomUUID()}`;
     await database.pool.query(`INSERT INTO identity.step_up_grant (step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,issued_at,expires_at,consumed_at)
@@ -230,7 +233,28 @@ describe("0189: the owner of a Free debate the publication check refused is told
     expect(await publisher.publish({ runId: paid.runId, answer: paid.answer, authenticated: ownSession, grantToken: grant, source: SOURCE, contentCheck }))
       .toMatchObject({ state: "REFUSED" });
     expect(await recorded(paid.runId)).toEqual({ ask: undefined, checks: ["BLOCK"] });
-    expect(await ownersRead(paid.runId)).toStrictEqual(PRIVATE);
+    expect(await ownersRead(paid.runId)).toStrictEqual({ ...PRIVATE, may_publish: true });
+  }, 120_000);
+
+  // `may_publish` (the owner's page offers "Make public" only where it is said): the owner's own finished private debate that is not a dig
+  // and did not run on Free; never a Free debate (waiting, refused or not), a dig, a debate still running, or another account's.
+  it("may_publish is said only of the owner's own finished, private, paid debate that is no dig", async () => {
+    const paid = await finishedRun("may-publish");
+    expect(await ownersRead(paid.runId)).toStrictEqual({ ...PRIVATE, may_publish: true });
+    expect(await inAccountRequest(other.token, () => new PostgresPublicationApplication(new PostgresPublicationRepository(request, HASHER), CIPHER)
+      .readOwnedVisibility({ runId: paid.runId, authenticated: sessionOf(other) }))).toBeNull();
+    const free = await freeDebate("may-publish-free");
+    expect(await ownersRead(free.runId)).toStrictEqual(PRIVATE);
+    const running = await createEncryptedStoryRun(database.pool, owner, `still running ${randomUUID()}`, undefined, { planTier: "premium" });
+    expect(await ownersRead(running)).toStrictEqual(PRIVATE);
+    const marker = `dig-${randomUUID()}`;
+    const dig = await createEncryptedStoryRun(database.pool, owner, `a dig ${marker}`, undefined, { digRun: true, planTier: "premium" });
+    await persistTerminalRun({
+      pool: database.pool, runId: dig, fixtureKey: marker,
+      factBundle: { facts: [`dig-fact-${marker}`], residualObjections: [], badges: [], conditionMarks: ["DEFECT"],
+        reversalPoint: `dig-reversal-${marker}`, buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null }
+    });
+    expect(await ownersRead(dig)).toStrictEqual({ ...PRIVATE, dig: true });
   }, 120_000);
 
   it("no one else learns it: another account, a request with no session and a login with no account get what they got before", async () => {

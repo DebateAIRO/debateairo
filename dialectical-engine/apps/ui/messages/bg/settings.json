@@ -195,6 +195,7 @@
   "settings.security.regenerate": "Генериране на нови кодове за възстановяване",
   "settings.security.lockoutReminder": "Все още нямате кодове за възстановяване или ключ за достъп. Ако загубите телефона си, с тях влизате отново веднага.",
   "settings.security.lockoutReminderPasskey": "Все още нямате кодове за възстановяване. Ако загубите ключа си за достъп, запазен код за възстановяване е единственият начин да влезете отново в акаунта си.",
+  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
   "settings.security.lockoutReminderPasskeyEmail": "Все още нямате кодове за възстановяване. Ако загубите ключа си за достъп, пак можете да влезете с паролата си и код, който Ви изпращаме по имейл; запазените кодове за възстановяване са път обратно дори без имейла Ви.",
   "settings.security.refreshFailed": "Данните за сигурност не могат да бъдат обновени. Презаредете страницата.",
   "settings.security.pendingRecovery.title": "Някой започна смяна на приложението ви за удостоверяване",

@@ -28,6 +28,7 @@ import { createPreviewGuardedFetch, previewModelRow, readPromptFrame, type Previ
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
 import { buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
+import { withRefusals } from "../../apps/api/src/refusal-reasons.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
@@ -192,6 +193,10 @@ const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.write
 let texts = 0;
 /** `rewriteCheckUnusable`: while it says so, every reply to the rewrite's checker (and its backups) is unusable, as GLM's and DeepSeek's were on the live site. */
 type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string; rewriteCheckUnusable?: () => boolean;
+  /** The reason the dig check names when it refuses (default CONTENT). */
+  refuseReason?: "CONTENT" | "PERSONAL" | "OFF_TOPIC" | "UNSURE";
+  /** While it says so, the report's answer check names a problem every round, so the report is written with a reservation. */
+  reportAnswerObjects?: () => boolean;
   /** What a dig's own rewrite (the v4 writer) says it settled and left open; absent: nothing settled, nothing left open. */
   digResult?: Readonly<{ settled?: string; still_open?: Readonly<{ text: string; would_settle: string }> | null; line?: string; summary?: string; fate?: string }>;
   /** While it says so, every reply to the main answer's checker is unusable. */
@@ -216,7 +221,9 @@ function vendors(script: Script = {}) {
       sent.push(packet);
       const contract = contractOf(packet);
       const content = contract === "public.contribution-check.v1"
-        ? (script.failCheck === true ? "not json" : JSON.stringify(script.refuseWhen?.(packet) === true ? { verdict: "REFUSE", reason: "CONTENT" } : { verdict: "ALLOW", reason: null }))
+        ? (script.failCheck === true ? "not json" : JSON.stringify(script.refuseWhen?.(packet) === true ? { verdict: "REFUSE", reason: script.refuseReason ?? "CONTENT" } : { verdict: "ALLOW", reason: null }))
+        : contract.startsWith("report.answer-check") && script.reportAnswerObjects?.() === true
+          ? JSON.stringify({ satisfied: false, problem: "It calls the winter fall settled, but the dig left it disputed.", part: "segments" })
         : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
         : /^(?:report\.answer-check|answer-update-check)/u.test(contract) && script.answerCheckUnusable?.() === true ? "not json"
         : contract.includes("check") || isChecker(packet) ? SATISFIED
@@ -277,6 +284,7 @@ function application(): PostgresPublicationApplication {
   return new PostgresPublicationApplication(new PostgresPublicationRepository(api, hasher), publicationCipher, undefined, undefined, undefined, undefined, null, {
     readUpdates: (ref) => new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref),
     readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref),
+    readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(api).readOverlay(ref),
     isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref)
   });
@@ -2164,6 +2172,193 @@ describe("personal details never reach a public page (the personal-details rule)
 });
 
 /*
+ * Migration 0206: why a check kept something off a public page, to its own person only. The runner's dig check and the publication check after
+ * it are the product's own (the judge and the vendors are stubs); each person reads on the API's request login inside a request of their
+ * own live session, as the routes read it, and what they read is turned into what the route sends by the API's own code.
+ */
+describe("0206: each refusal says why to its own person, and nobody else learns it", () => {
+  /** The judge's answer for every part a public page's text is checked in (as the personal-details rule's tests above script it). */
+  const answerOf = (verdict: "BLOCK" | "UNSURE", rules: readonly (number | "PERSONAL")[]) => Object.fromEntries(["arguments", "summary", "story"]
+    .map((part) => [part, JSON.stringify({ verdict, rules, parts: [part], possibly_illegal: false })]));
+  const recordingCheck = (answer: ReturnType<typeof answerOf>, recorder: Parameters<typeof createPublicationContentCheck>[0]["recorder"] = new PostgresPublicationCheckRecordRepository(api)) =>
+    createPublicationContentCheck({ judge: () => createPartJudgeStub(answer), recorder, clock: () => new Date(), deadlineMs: 60_000 });
+  /** `who`'s own request on the API's request login: a live session of theirs, as the route runs inside it. */
+  async function ownRequest(who: StoryEncryptedOwner): Promise<<T>(use: (pool: Pool) => Promise<T>) => Promise<T>> {
+    const token = generateVerificationToken();
+    await database.pool.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,created_at,last_seen_at,idle_expires_at,absolute_expires_at,last_mfa_at)
+      VALUES ($1,$2,$3,$4,'{}'::jsonb,now(),now(),now()+interval '1 hour',now()+interval '2 hours',now())`,
+    [randomUUID(), who.userId, hashToken("session", token), hashToken("csrf", generateVerificationToken())]);
+    const runtime = logins!.apiPools().runtime;
+    return (use) => inAccountRequest(token, () => use(runtime));
+  }
+  const digRefusals = async (who: StoryEncryptedOwner, run: string, asked = who) => (await ownRequest(who))((pool) => new PostgresPublicDebateRepository(pool).readOwnRefusals(asked.ownerRef, run));
+  const reportRefusals = async (who: StoryEncryptedOwner, ref: string, asked = who) => (await ownRequest(who))((pool) => new PostgresPublicTreeRepository(pool).readOwnReportRefusals(asked.ownerRef, ref));
+
+  it.each([
+    ["personal details", "PERSONAL", { grounds: ["PERSONAL_DATA"], certainty: "REFUSED" }],
+    ["off the debate's subject", "OFF_TOPIC", { grounds: ["OFF_TOPIC"], certainty: "REFUSED" }],
+    ["could not confirm", "UNSURE", { grounds: [], certainty: "DOUBTED" }]
+  ] as const)("the dig check refuses for %s: its reason is kept with the refusal, read by the digger alone, and told as the answer read tells it", async (_label, reason, told) => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors({ refuseWhen: () => true, refuseReason: reason, writeWith: REFUSED_MARK });
+    const run = await dig(dan, debate, world);
+    await settleAll(world);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
+    expect((await database.pool.query("SELECT reason FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([{ reason }]);
+    const own = await digRefusals(dan, run);
+    expect(own).toEqual([{ dig_run_id: run, part: "CONTRIBUTION", reason, outcome: null, rules: null, ground: null }]);
+    expect(withRefusals({ public_ref: debate.ref, state: "KEPT_PRIVATE", rewrite: null }, run, own)).toMatchObject({ state: "KEPT_PRIVATE", refusal: told });
+    // From the debate it was dug on, as well as from the dig: the same row.
+    expect(await digRefusals(dan, debate.root)).toEqual(own);
+    // The debate's owner, another person, and the digger's reference asked in another person's request read what a missing dig reads.
+    const missing = await digRefusals(dan, randomUUID());
+    expect(missing).toEqual([]);
+    for (const [who, asked] of [[ana, ana], [eve, eve], [eve, dan], [ana, dan]] as const) expect(await digRefusals(who, run, asked)).toEqual(missing);
+    // Nothing of its text anywhere in what is kept.
+    expect(JSON.stringify(own)).not.toContain(REFUSED_MARK);
+    // Once the dig is erased, its reason goes with its contribution.
+    // The reason never changes and never goes on its own, whoever asks: every login is refused (the request, the API's system login, the runner,
+    // the erasure login, the admission login), and the table's owner is refused by its guards.
+    for (const [name, pool] of [["request", logins!.apiPools().runtime], ["api-system", api], ["runner", runner], ["erasure", erasure], ["admission", admission],
+      ["owner", database.pool]] as const) {
+      await expect(pool.query("UPDATE identity.public_contribution_refusal SET reason='CONTENT' WHERE dig_run_id=$1", [run]), `${name} update`)
+        .rejects.toMatchObject({ code: name === "owner" ? "55000" : "42501" });
+      await expect(pool.query("DELETE FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run]), `${name} delete`)
+        .rejects.toMatchObject({ code: name === "owner" ? "55000" : "42501" });
+    }
+    expect((await database.pool.query("SELECT reason FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([{ reason }]);
+    // The erasure's own step for a deleted debate (0137's forget, on the erasure login, after the run's tombstone) takes a refused dig's contribution.
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run]]]);
+    await erasure.query("SELECT identity.forget_erased_debate_public($1)", [run]);
+    expect((await database.pool.query("SELECT 1 FROM identity.public_contribution WHERE dig_run_id=$1", [run])).rows).toEqual([]);
+    expect((await database.pool.query("SELECT 1 FROM identity.public_contribution_refusal WHERE dig_run_id=$1", [run])).rows).toEqual([]);
+  });
+
+  it("the publication check after it refuses for personal details and the content rules: the digger reads its record's codes, a mix", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const run = await dig(dan, debate, world);
+    await settleAll(world, recordingCheck(answerOf("BLOCK", ["PERSONAL", 1])));
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run)).toMatchObject({ outcome: "REFUSED" });
+    const own = await digRefusals(dan, run);
+    expect(own).toEqual([{ dig_run_id: run, part: "CONTRIBUTION", reason: null, outcome: "BLOCK", rules: [1, 3], ground: "TERMS" }]);
+    expect(withRefusals({ public_ref: debate.ref, state: "KEPT_PRIVATE", rewrite: null }, run, own).refusal).toEqual({ grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" });
+    expect(await digRefusals(ana, run)).toEqual([]);
+  });
+
+  it("what an allowed dig changed above itself, kept off the page: each path its climb rewrote and the main answer, each with its own record's codes, the digger's alone", async () => {
+    const [ana, dan, eve, zed] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const first = vendors();
+    const dug = await dig(dan, debate, first);
+    await settleAll(first);
+    const danPath = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true)!.dig_paths![0]!.position_ref;
+    const second = vendors();
+    const eveRun = await dig(eve, { ref: debate.ref, position: danPath, parentRunId: dug }, second);
+    await settleAll(second);
+    const evePath = (await page(debate.ref)).contributions!.find((entry) => entry.own_rewrite === true && entry.position_ref === danPath)!.dig_paths![0]!.position_ref;
+    // Zed digs under Eve's dig: his climb rewrites the paths above his own, two levels, then the main answer.
+    const world = vendors();
+    const run = await dig(zed, { ref: debate.ref, position: evePath, parentRunId: eveRun }, world);
+    // His own rewrite passes. The first path his climb rewrote is a doubt about personal details, every later one is refused under rule 1,
+    // and the main answer is refused under rule 2: each record is written right before its skip.
+    let climbs = 0;
+    const doubt = recordingCheck(answerOf("UNSURE", ["PERSONAL"]));
+    const pathBlock = recordingCheck(answerOf("BLOCK", [1]));
+    const answerBlock = recordingCheck(answerOf("BLOCK", [2]));
+    const check: PublicationContentCheck = { check: async (request) => {
+      if (request.snapshot.main_answer_update !== undefined) return answerBlock.check(request);
+      const at = request.snapshot.contributions?.[0]?.position_ref;
+      if (at === undefined || at === evePath) return { outcome: "ALLOW" };
+      climbs += 1;
+      return (climbs === 1 ? doubt : pathBlock).check(request);
+    } };
+    await settleAll(world, check);
+    // The skips the page's sweep made for Zed's updates, in the order it made them: each row is told with the record written just before it.
+    const skips = (await database.pool.query<{ kind: "PATH" | "MAIN_ANSWER" }>(`SELECT skip.kind FROM identity.public_page_skip AS skip
+      WHERE skip.code='REFUSED' AND skip.source_id IN (SELECT update_id FROM identity.path_update WHERE run_id=$1
+        UNION ALL SELECT update_id FROM identity.main_answer_update WHERE trigger_run_id=$1 UNION ALL SELECT update_id FROM identity.public_answer_update WHERE run_id=$1)
+      ORDER BY skip.recorded_at`, [run])).rows.map((row) => row.kind);
+    expect(skips.filter((kind) => kind === "PATH").length).toBeGreaterThanOrEqual(2);
+    expect(skips).toContain("MAIN_ANSWER");
+    let paths = 0;
+    const expected = skips.map((kind) => kind === "MAIN_ANSWER" ? { dig_run_id: run, part: kind, reason: null, outcome: "BLOCK", rules: [2], ground: "TERMS" }
+      : (paths += 1) === 1 ? { dig_run_id: run, part: kind, reason: null, outcome: "UNSURE", rules: [3], ground: "PERSONAL_DATA" }
+        : { dig_run_id: run, part: kind, reason: null, outcome: "BLOCK", rules: [1], ground: "TERMS" });
+    const own = await digRefusals(zed, run);
+    expect(own).toEqual(expected);
+    // Told once per part: the paths' doubt and refusal together never say found, only "refused or could not confirm".
+    expect(withRefusals({ public_ref: debate.ref, state: "ON_THE_PAGE", rewrite: null }, run, own).kept_off).toEqual([
+      { part: "PATH", refusal: { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" } },
+      { part: "MAIN_ANSWER", refusal: { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" } }]);
+    // Dan and Eve dug the paths Zed's dig is under: nothing of his reaches them, nor the debate's owner, even with their own real rows beside it.
+    for (const who of [dan, eve, ana]) {
+      expect(await digRefusals(who, run), who.ownerRef).toEqual([]);
+      expect((await digRefusals(who, debate.root)).filter((row) => row.dig_run_id === run)).toEqual([]);
+    }
+    // A skip with no record before it (a check that left none): the row is there, with no codes, and is told with no reason.
+    const danUpdate = (await database.pool.query<{ update_id: string }>("SELECT update_id FROM identity.path_update WHERE run_id=$1 LIMIT 1", [dug])).rows[0]!.update_id;
+    expect(await new PostgresPublicPageRepository(api).recordSkip(danUpdate, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
+    const dans = await digRefusals(dan, dug);
+    expect(dans).toEqual([{ dig_run_id: dug, part: "PATH", reason: null, outcome: null, rules: null, ground: null }]);
+    expect(withRefusals({ public_ref: debate.ref, state: "ON_THE_PAGE", rewrite: null }, dug, dans).kept_off).toEqual([{ part: "PATH" }]);
+    // Zed, with his own real rows, reads nothing of Dan's.
+    expect(await digRefusals(zed, dug)).toEqual([]);
+  });
+
+  it("a report a visitor pressed for, kept off the page for personal details: they read its record's codes; the debate's owner and others read nothing", async () => {
+    const [ana, zed, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const tree = new PostgresPublicTreeRepository(api);
+    const world = vendors();
+    expect(await pressPublicReport({ ownerRef: zed.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+      readPublicDebate: (ref) => application().readPublicDebate(ref) })).toEqual({ kind: "WRITING", reportVersion: 1 });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep(allowEverything, { reportContentCheck: recordingCheck(answerOf("BLOCK", ["PERSONAL"]), publicReportCheckRecorder(new PostgresPublicPageRepository(api))) });
+    expect((await page(debate.ref)).reports).toBeUndefined();
+    // A report kept off the page is no report the page shows: its outcome is not read for the page either.
+    expect(await new PostgresPublicPageRepository(api).readReportOutcomes(debate.ref)).toEqual([]);
+    const own = await reportRefusals(zed, debate.ref);
+    expect(own).toEqual([{ report_version: 1, outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" }]);
+    const missing = await reportRefusals(zed, randomUUID());
+    expect(missing).toEqual([]);
+    for (const [who, asked] of [[ana, ana], [eve, eve], [eve, zed], [ana, zed]] as const) expect(await reportRefusals(who, debate.ref, asked)).toEqual(missing);
+  });
+
+  it("a public report written with a reservation: the page read says it from the report's row, which its copy does not keep; a report without one says nothing", async () => {
+    const [ana, eve] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const tree = new PostgresPublicTreeRepository(api);
+    const press = async () => pressPublicReport({ ownerRef: eve.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+      readPublicDebate: (ref) => application().readPublicDebate(ref) });
+    let objects = true;
+    const world = vendors({ reportAnswerObjects: () => objects });
+    expect(await press()).toMatchObject({ kind: "WRITING" });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep();
+    const outcomes = async () => (await database.pool.query<{ report_version: number; outcome: string }>(
+      "SELECT report_version,outcome FROM identity.public_report WHERE publication_ref=$1 ORDER BY report_version", [debate.ref])).rows;
+    expect(await outcomes()).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
+    // The copy keeps no state (its shape is the one the release before parses); the page read gives it from the row.
+    expect(await new PostgresPublicPageRepository(api).readReportOutcomes(debate.ref)).toEqual([{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
+    expect((await page(debate.ref)).reports!.map((report) => report.state)).toEqual(["READY_WITH_RESERVATION"]);
+    // The next report, written with no reservation, says nothing of one.
+    objects = false;
+    expect(await press()).toMatchObject({ kind: "WRITING" });
+    await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+    await pageSweep();
+    expect((await page(debate.ref)).reports!.map((report) => report.state)).toEqual(["READY_WITH_RESERVATION", "READY"]);
+    // Without the outcome read (an API from before), the same page says nothing of a reservation.
+    const older = new PostgresPublicationApplication(new PostgresPublicationRepository(api, { hash: () => "sha256:0" } as never), publicationCipher, undefined, undefined, undefined, undefined, null, {
+      readUpdates: (ref) => new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref),
+      readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref) });
+    expect((await older.readPublicDebate(debate.ref))!.reports!.map((report) => report.state)).toEqual([undefined, undefined]);
+  });
+});
+
+/*
  * The Free sweep as main.ts composes it, with seconds for minutes: the answer's hold over the end-of-debate check's window, then
  * the gate an owner's Publish passes (a stored decision read at once; else its own check with the background time, asked in
  * the debate's turn, and never beside a check running elsewhere); then the publication check (here a stand-in that allows);
@@ -3352,9 +3547,16 @@ async function delegate(): Promise<Actor> {
     // Gap 5, the digger's own line, as the answer route reads it.
     const lineOf = async (who: StoryEncryptedOwner, run: string) => contributionStateOf((await new PostgresPublicDebateRepository(api).readOwn(who.ownerRef, run)).find((row) => row.dig_run_id === run)!);
     expect(await lineOf(xena, xRun)).toBe("ON_THE_PAGE");
+    // 0206: the outcome of each report the page shows, the very rows the page's own reader gives, and none other.
+    const outcomesOf = async () => (await new PostgresPublicPageRepository(api).readReportOutcomes(debate.ref)).map((row) => row.report_version);
+    const reportsOf = async () => (await new PostgresPublicPageRepository(api).readReports(debate.ref)).map((row) => row.report_version);
+    expect(await outcomesOf()).toHaveLength(1);
+    expect(await outcomesOf()).toEqual(await reportsOf());
     // The staff steps: a hide with no ground and no alert (team tools locked), a correction, a removal, a hidden report, the re-publish.
     await act(owner, debate, "HIDE", { ground: null }, { noAlert: true });
     expect(await application().readPublicDebate(debate.ref)).toBeNull();
+    // A hidden page shows no report, and no report's outcome either.
+    expect(await outcomesOf()).toEqual([]);
     // Off the page for the review, not refused by its check; and the running dig was kept private by the review.
     expect(await lineOf(xena, xRun)).toBe("OFF_THE_PAGE_FOR_REVIEW");
     expect(await lineOf(fay, running)).toBe("KEPT_PRIVATE_BY_REVIEW");
@@ -3365,6 +3567,9 @@ async function delegate(): Promise<Actor> {
     expect(await lineOf(xena, xRun)).toBe("REMOVED_AFTER_REVIEW");
     await act(owner, debate, "HIDE_REPORT", { kind: "REPORT", id: material.reports[0]!.report_id });
     await act(owner, debate, "REPUBLISH");
+    // Public again, without the report the review took off: its outcome is not read for the page either.
+    expect(await reportsOf()).toEqual([]);
+    expect(await outcomesOf()).toEqual([]);
     // The automatic hide on a press the check agreed with, then a person's final decision on it.
     const auto = await publishedDebate(ana);
     const CLAIM = "This path names a private person's home address.";
@@ -3811,7 +4016,9 @@ async function delegate(): Promise<Actor> {
     expect(sent.find(({ mail }) => mail.to === `${pseudonymOf(sam)}@example.test`)!.mail.locale).toBe("ro");
     for (const { mail, raw } of sent) {
       expect(mail.params.itemUrl).toMatch(/^https:\/\/debate\.example\.test\/public\/debate\/[0-9a-f-]{36}$/u);
-      if (mail.templateId === "PUBLIC_FLAG_ANSWER_RECEIPT") expect(raw).not.toMatch(/^Reply-To:/mu);
+      // The receipt names no decision, so a reply to it goes to support like any other mail to a person; each answer
+      // that is a decision goes to the complaints address the Terms name.
+      if (mail.templateId === "PUBLIC_FLAG_ANSWER_RECEIPT") expect(raw.match(/^Reply-To: .*$/gmu)).toEqual(["Reply-To: support@dezbatere.ro"]);
       else expect(raw).toMatch(/^Reply-To: office@dezbatere\.ro\r?$/mu);
       for (const locale of new Set([mail.locale, "en", "ro"])) {
         const { subject, text } = renderMail(mail.templateId, locale, mail.params);

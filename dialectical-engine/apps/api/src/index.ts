@@ -36,11 +36,14 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
+import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
-import { answerForOutcome, type AskQuestionCheck } from "./question-check/ask-gate.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
+import { askTextGoesPublic } from "./question-check/public-text.js";
+import { questionCheckFirstPart } from "./question-check/verdict.js";
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
@@ -2085,8 +2088,8 @@ export interface ApiOptions {
   /**
    * Auth API hardening 2026-10-09 (server setting TURNSTILE_LOGIN_REQUIRED, default off): the
    * email + password step of POST /v1/auth/login requires a single-use Turnstile proof with the
-   * action "login". Off until the UI ships the sign-in widget; when on it fails closed exactly like
-   * sign-up. The second step (challenge + code) is bound to the first and needs no new proof.
+   * action "login". Off until the website being served draws the sign-in widget; when on it fails
+   * closed exactly like sign-up. The second step (challenge + code) is bound to the first and needs no new proof.
    */
   readonly turnstileLoginRequired?: boolean;
   /**
@@ -4515,7 +4518,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         console.error(JSON.stringify({ event: "api.own_public_debate.read_failed" }));
         return null;
       });
-    return reply.send(OwnPublicDebateSchema.parse({ run_id: runId }));
+    // Migration 0206: the person's own reports on this page that its check kept off it, with why; theirs alone, read on the request login inside
+    // their own request, the newest within the contract's limit. This list never fails the route: a read that fails, or a list the contract
+    // would refuse, answers as before, with no list.
+    const keptOff = !publicationRef.success || options.publicTree === undefined ? []
+      : await Promise.resolve().then(() => options.publicTree!.tree.readOwnReportRefusals(authenticated.ownerRef, publicationRef.data)).catch((): readonly OwnReportRefusal[] => []);
+    const listed = keptOff.slice(-WEB_CONTRACT_LIMITS.reportVersionsMax).map((row) => {
+      const reason = reasonOfRecord(row);
+      return reason === undefined ? { report_version: row.report_version } : { report_version: row.report_version, refusal: reason };
+    });
+    const answer = OwnPublicDebateSchema.safeParse({ run_id: runId, ...(listed.length === 0 ? {} : { kept_off_reports: listed }) });
+    if (!answer.success) console.error(JSON.stringify({ event: "api.own_public_debate.kept_off_unsent" }));
+    return reply.send(answer.success ? answer.data : OwnPublicDebateSchema.parse({ run_id: runId }));
   });
   // Decisions 13 and 16: a report on a public debate, by anyone with credit, while nothing is ongoing. The asks' budget: a stranger can press it. Their username is only a reference, and they pay.
   api.post<{ Params: { id: string } }>("/v1/public/debates/:id/report", credentialRoutePolicy("POST /v1/public/debates/{id}/report"), async (request, reply) => {
@@ -4882,6 +4896,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, savedQuestionId === undefined ? {} : { savedQuestionId });
+    // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
+    if (answered.kind === "REFUSED" && typeof answered.body.alternative === "string") markAiGenerated(reply);
     return reply.status(answered.status).send(answered.body);
   });
   /**
@@ -4988,14 +5004,44 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         throw error;
       }
     }
+    // What the person typed goes public word for word when the ask's text will be public (askTextGoesPublic, the rule Next reads too): a
+    // new question on the Free plan sent with the Free notice (on the plan decided here, never the page's word), and a dig that joins a
+    // public debate, on any plan. For such an ask the same one call is also given the subjects judged only for public text (personal
+    // details that could identify a person). A paid plan's own question, one paid for by the team, a dig of a private debate and a dig
+    // the server starts itself for the carry-on are judged exactly as before.
+    const textGoesPublic = owner !== null && askTextGoesPublic({ newQuestion, publicPages: options.publicTree !== undefined,
+      // The plan is read only where it can matter (a new question sent with the notice on a site with public pages).
+      freePlan: newQuestion && ask.free_public_notice === true && options.publicTree !== undefined
+        && (await decidedOnce(owner.ownerRef)).settings.plan_tier === "free",
+      noticeShown: ask.free_public_notice === true, joinsPublicDebate: publicAdmission !== null,
+      serverCarryOn: extras.principal?.carryOn !== undefined });
     // Decision 5 of 31 Oct: place, time and purpose lines the question does not already say are checked with it. V4 start step,
     // Task 36 (read-d2, read-d3): with a hand-over, the one text Start's check reads (`startQuestionCheckText`): on the line as
-    // checked at Next only what is new (null: nothing, no call), on a line changed on step 2 the whole line, and every own word.
-    const startCheckText = start === null ? null : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines,
-      ownWords: start.verified?.ownWords ?? [], startCheckVerified: start.lock !== null, questionEdited: start.questionEdited });
-    const outcome = start === null ? await options.questionCheck.check(questionWithPurposeLines(ask.question_line, ask.purpose_lines))
-      : startCheckText === null ? null : await options.questionCheck.check(startCheckText);
-    const answer = outcome === null ? null : answerForOutcome(outcome, asker.edgeCountry);
+    // checked at Next only what is new (null: nothing, no call), on a line changed on step 2 the whole line, and every own word. Next's
+    // check is relied on for text that will be public only when Next judged that line as public text (its signed check says so) and the
+    // ask is a new question.
+    const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
+    const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
+    // A dig on a public debate is always judged whole: what the person wrote for it first (their own views, one per line, as the text's
+    // first part; then their other words and the picks its line does not already say), then its line.
+    const publicDig = textGoesPublic && !newQuestion;
+    const picks = publicAdmission?.picks ?? [];
+    const ownViews = !publicDig ? [] : [...new Set(picks.filter((pick) => pick.kind === "OWN_VIEW").map((pick) => pick.text.trim()))]
+      .filter((text) => text !== "");
+    const otherWords = !publicDig ? [] : [...new Set([...(start?.verified?.ownWords ?? []), ...(start === null ? picks.map((pick) => pick.text) : [])]
+      .map((text) => text.trim()))].filter((text) => text !== "" && !ownViews.includes(text) && !ask.question_line.includes(text));
+    const checkedText = publicDig ? [ownViews.join("\n"), otherWords.join("\n"), wholeLine].filter((part) => part !== "").join("\n\n")
+      : start === null ? wholeLine
+      : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
+        startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
+    const outcome = checkedText === null ? null
+      : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
+    // The wording the judge may offer is for the text's first part, so it is passed on only where the page can put it back: the question
+    // box, for a new question judged from its first words, and a public dig's one own view. Anywhere else the refusal goes without it.
+    const alternativeFits = checkedText !== null && (newQuestion
+      ? questionCheckFirstPart(checkedText) === questionCheckFirstPart(ask.question_line)
+      : ownViews.length === 1 && questionCheckFirstPart(checkedText) === ownViews[0]);
+    const answer = outcome === null ? null : answerForOutcome(alternativeFits ? outcome : withoutAlternative(outcome), asker.edgeCountry);
     if (answer !== null) return refusedWith(answer);
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.
@@ -5292,7 +5338,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       else stream.write(read.data.event, read.data.data);
     };
     try {
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers) }, send, stream.signal);
+      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
+      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
+        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -6045,8 +6095,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const rewrite = await ownDigRewriteOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
     // A late or unfinished rewrite or check says so (the runner keeps a failure on our side for a later try).
     const standing = contribution.outcome === "ALLOWED" ? undefined : await ownDigStandingOf(options.publicTree!.pool, contribution.dig_run_id, contribution.parent_run_id);
-    return reply.send({ ...answer, contribution: { public_ref: contribution.publication_ref, rewrite,
-      state: contributionStateOf(contribution, standing) } });
+    const told: import("@debateai/contract").AnswerContribution = { public_ref: contribution.publication_ref, rewrite, state: contributionStateOf(contribution, standing) };
+    // Migration 0206: why the check kept it private, or kept off the page what it changed above itself, to the digger alone (their own read
+    // on the request login). A read that fails says the state without a reason, as before.
+    const refusals = contribution.outcome === null || ownerRef === undefined ? []
+      : await Promise.resolve().then(() => options.publicTree!.contributions.readOwnRefusals(ownerRef, runId)).catch((): readonly OwnDigRefusal[] => []);
+    return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, refusals) });
   });
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
@@ -6319,8 +6373,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const publicTree = options.publicTree === undefined ? null : await publicReportTreeOf(target.runId);
     const states = publicTree === null ? null : await options.publicTree!.tree.readReportStates(target.ownerRef, publicTree.publicationRef);
     const debate = publicTree === null || states === null ? null : await options.publicTree!.readPublicDebate(publicTree.publicationRef);
+    // Migration 0206: the person's own reports the page's check kept off it, with why (theirs alone). A read that fails says none.
+    const refusals = publicTree === null || states === null || debate === null ? []
+      : await Promise.resolve().then(() => options.publicTree!.tree.readOwnReportRefusals(target.ownerRef, publicTree.publicationRef)).catch((): readonly OwnReportRefusal[] => []);
     const read = publicTree === null || states === null || debate === null ? privateRead
-      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [] });
+      : withPublicReports(privateRead, { publicationRef: publicTree.publicationRef, states, reports: debate.reports ?? [], refusals });
     // Task 56b: whether the person's next press would be the debate's first report (the owner's read only; absent without the counts).
     if (options.ownClosings === undefined) return reply.send(read);
     if (publicTree !== null) {

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Su cuota usada, por periodo",
   "chrome.lightOrDarkToDark": "Claro u oscuro: cambiar a oscuro",
   "chrome.lightOrDarkToLight": "Claro u oscuro: cambiar a claro",
-  "chrome.footer.contact": "Contacto"
+  "chrome.footer.contact": "Contacto",
+  "chrome.footer.about": "Quiénes somos"
 }

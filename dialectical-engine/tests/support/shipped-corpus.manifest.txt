@@ -184,6 +184,7 @@ apps/api/src/question-check/check.ts
 apps/api/src/question-check/compose.ts
 apps/api/src/question-check/contract.ts
 apps/api/src/question-check/instruction.ts
+apps/api/src/question-check/public-text.ts
 apps/api/src/question-check/subjects.ts
 apps/api/src/question-check/transport.ts
 apps/api/src/question-check/verdict.ts
@@ -200,6 +201,7 @@ apps/api/src/recovery-email.ts
 apps/api/src/recovery-permit-routes.ts
 apps/api/src/recovery-permit.ts
 apps/api/src/recovery.ts
+apps/api/src/refusal-reasons.ts
 apps/api/src/registration.ts
 apps/api/src/release-loops.ts
 apps/api/src/release-state.ts
@@ -686,6 +688,7 @@ apps/ui/components/TopBar.tsx
 apps/ui/components/VerdictBanner.tsx
 apps/ui/components/accountNavigation.source-test.mjs
 apps/ui/components/auth/AuthParts.tsx
+apps/ui/components/auth/BotCheck.tsx
 apps/ui/components/auth/EmailCodeForm.tsx
 apps/ui/components/auth/EmailPendingScreen.tsx
 apps/ui/components/auth/EphemeralCodes.tsx
@@ -819,6 +822,7 @@ apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
+apps/ui/components/v4/V4MakePublic.tsx
 apps/ui/components/v4/V4MapPlace.tsx
 apps/ui/components/v4/V4MapSeed.tsx
 apps/ui/components/v4/V4MapShelf.tsx
@@ -848,6 +852,7 @@ apps/ui/components/v4/V4QuotaPill.tsx
 apps/ui/components/v4/V4Rail.tsx
 apps/ui/components/v4/V4ReadSentence.tsx
 apps/ui/components/v4/V4ReadyNote.tsx
+apps/ui/components/v4/V4RefusalFacts.tsx
 apps/ui/components/v4/V4ReportClient.tsx
 apps/ui/components/v4/V4ReportHeader.tsx
 apps/ui/components/v4/V4ReportStrip.tsx
@@ -1035,6 +1040,7 @@ apps/ui/lib/privacyPolicy.ts
 apps/ui/lib/publicDebatePresentation.test.mjs
 apps/ui/lib/publicDebatePresentation.ts
 apps/ui/lib/publicReviewApi.ts
+apps/ui/lib/publication/publishDebate.ts
 apps/ui/lib/recommendation.test.mjs
 apps/ui/lib/recommendation.ts
 apps/ui/lib/recoveryPermitsApi.ts
@@ -1148,6 +1154,7 @@ apps/ui/lib/v4/money.ts
 apps/ui/lib/v4/monthPause.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/pathPlan.ts
+apps/ui/lib/v4/personalDetailsRefusal.ts
 apps/ui/lib/v4/publicDig.ts
 apps/ui/lib/v4/publicMap.ts
 apps/ui/lib/v4/publicNotes.ts
@@ -1160,6 +1167,7 @@ apps/ui/lib/v4/questionBox.ts
 apps/ui/lib/v4/quotaPulse.ts
 apps/ui/lib/v4/readRestatement.ts
 apps/ui/lib/v4/readyMoment.ts
+apps/ui/lib/v4/refusalWords.ts
 apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
 apps/ui/lib/v4/runCalls.ts
@@ -1324,6 +1332,7 @@ packages/contract/src/plan-tiers.ts
 packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
+packages/contract/src/refusal-reason.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
@@ -1466,6 +1475,7 @@ packages/db/src/migration-forward0202.ts
 packages/db/src/migration-forward0203.ts
 packages/db/src/migration-forward0204.ts
 packages/db/src/migration-forward0205.ts
+packages/db/src/migration-forward0206.ts
 packages/db/src/migration-forward0207.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
@@ -1584,6 +1594,7 @@ packages/kernel/src/web-sentences.ts
 packages/ledger/src/index.ts
 packages/legal-manifest/src/index.ts
 packages/liveness/src/index.ts
+packages/mail-templates/src/frame.ts
 packages/mail-templates/src/index.ts
 packages/mail-templates/src/locales.ts
 packages/mail-templates/src/order-text.ts

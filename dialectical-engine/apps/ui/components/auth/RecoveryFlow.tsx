@@ -10,7 +10,10 @@ import type { LocaleCode } from '@/lib/i18n/locales';
 import { KnownPasswordRecoveryLink } from '../KnownPasswordRecoveryLink';
 import resetEn from '@/messages/en/password-reset.json';
 import { PASSWORD_RESET_LINK_KEY, useMfaRecoveryCatalog } from '@/components/MfaRecoveryCatalog';
-import { AuthShell } from '../AuthShell';
+import { AuthShell, useSelectedAuthCatalog } from '../AuthShell';
+import { useChromeI18n } from '@/lib/i18n/I18nProvider';
+import type { TurnstilePublicConfig } from '@/lib/turnstile';
+import { botCheckRefusal, useBotCheck, withProof } from './BotCheck';
 import { OnboardingEvidence } from './OnboardingEvidence';
 import { SecurityEnrollment } from './SecurityEnrollment';
 import { clearStoredSupportConversation } from '../support/conversation';
@@ -23,12 +26,21 @@ function PasswordResetLinkText() {
     const served = useMfaRecoveryCatalog()[PASSWORD_RESET_LINK_KEY];
     return <>{served ?? t(resetEn, "request.title")}</>;
 }
-export function RecoveryFlow({ catalog, locale, client = contractClient, onAuthenticated = () => window.location.assign(safeReturnPath(new URLSearchParams(window.location.search).get('next'))) }: {
+/** The page at /recover: the reader's language and `auth` catalogue, and the public bot-check config its server page read. */
+export function RecoveryPage({ turnstile }: { turnstile?: TurnstilePublicConfig }) {
+    const { locale } = useChromeI18n();
+    const catalog = useSelectedAuthCatalog(locale);
+    return <RecoveryFlow catalog={catalog} locale={locale} turnstile={turnstile}/>;
+}
+export function RecoveryFlow({ catalog, locale, client = contractClient, onAuthenticated = () => window.location.assign(safeReturnPath(new URLSearchParams(window.location.search).get('next'))), turnstile }: {
     catalog: MessageCatalog;
     locale: LocaleCode;
     client?: ContractClient;
     onAuthenticated?: () => void;
+    /** Public Turnstile config for the email step's bot check (required by the server only while its setting is on). */
+    turnstile?: TurnstilePublicConfig;
 }) {
+    const botCheck = useBotCheck(turnstile, 'account-recovery', locale);
     const started = useRef(false);
     const flight = useRef(false);
     const [token, setToken] = useState('');
@@ -96,15 +108,23 @@ export function RecoveryFlow({ catalog, locale, client = contractClient, onAuthe
         flight.current = true;
         setBusy(true);
         setError(null);
+        let checked = false;
         try {
-            await client.startRecovery(address);
+            const proof = await botCheck.take();
+            checked = true;
+            await client.startRecovery(address, ...withProof(proof));
             setSent(true);
         }
-        catch {
+        catch (failure) {
+            const refusal = botCheckRefusal(failure);
             setErrorField(null);
-            setError(t(catalog, "auth.login.verificationFailed"));
+            setError(refusal === 'rejected' ? t(catalog, "auth.botCheck.rejected") : refusal === 'unavailable' ? t(catalog, "auth.botCheck.unavailable")
+                : t(catalog, "auth.login.verificationFailed"));
         }
         finally {
+            // A proof is single-use, whatever the answer: the widget starts over for the next try.
+            if (checked)
+                botCheck.spent();
             flight.current = false;
             setBusy(false);
         }
@@ -165,7 +185,7 @@ export function RecoveryFlow({ catalog, locale, client = contractClient, onAuthe
             }}><div className={invalid('code') ? "field bad authField" : "field authField"}><label className="label" htmlFor="recover-code">{t(catalog, "auth.login.recoveryCodeLabel")}</label><input className="input authRecoveryInput" id="recover-code" name="code" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} disabled={busy} aria-invalid={invalid('code')} aria-describedby={invalid('code') ? 'recover-error' : undefined}/></div><button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>{askForHelp}</div> : sent ? <p className="t2 authFinePrint" role="status">{t(catalog, "auth.recovery.sent")}</p> : <div className="stack g16"><form className="stack g16 authForm" method="post" action="/recover" noValidate onSubmit={e => {
                 e.preventDefault();
                 void start(e.currentTarget);
-            }}><div className={invalid('email') ? "field bad authField" : "field authField"}><label className="label" htmlFor="recover-email">{t(catalog, "auth.email")}</label><input className="input" id="recover-email" name="email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} aria-invalid={invalid('email')} aria-describedby={invalid('email') ? 'recover-error' : undefined}/></div><button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>{askForHelp}</div>}
+            }}><div className={invalid('email') ? "field bad authField" : "field authField"}><label className="label" htmlFor="recover-email">{t(catalog, "auth.email")}</label><input className="input" id="recover-email" name="email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} disabled={busy} aria-invalid={invalid('email')} aria-describedby={invalid('email') ? 'recover-error' : undefined}/></div>{botCheck.widget}<button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>{askForHelp}</div>}
  {!proof && !token ? <Ways><RouteRow href="/reset-password" text={<PasswordResetLinkText/>}/><KnownPasswordRecoveryLink/></Ways> : null}
  </AuthShell>;
 }

@@ -1,3 +1,4 @@
+export { escapeMailHtml, renderMailFrame, type FrameBlock, type FrameInput, type FrameWords } from "./frame.js";
 export { MAIL_LOCALES, mailDirectionOf, mailLocaleOf, type MailLocale } from "./locales.js";
 export { ORDER_TEXT_KINDS, loadOrderCatalogues, renderOrderText, type OrderTextKindId } from "./order-text.js";
 export {
@@ -13,6 +14,7 @@ export {
   type MailParamCondition,
   type MailParamKind,
   type MailParamTest,
+  type MailSentence,
   type MailTemplateDefinition,
   type MailTemplateId
 } from "./templates.js";

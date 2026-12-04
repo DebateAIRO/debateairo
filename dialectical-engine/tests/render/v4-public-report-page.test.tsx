@@ -182,7 +182,8 @@ describe("a report served from the page's stored copy, which keeps neither its s
    * The page as the API serves it after the sweep stored this sealed report's copy (`publicReportCopyOf`), read back by `mergedPublicDebate`,
    * over a debate whose counts show no web call.
    */
-  async function served(sealed: Readonly<Record<string, unknown>>): Promise<PublicDebate> {
+  async function served(sealed: Readonly<Record<string, unknown>>,
+    reportOutcomes?: readonly Readonly<{ report_version: number; outcome: "READY" | "READY_WITH_RESERVATION" }>[]): Promise<PublicDebate> {
     const { mergedPublicDebate, publicReportCopyOf } = await import("../../apps/api/src/public-tree.js");
     const { reports: _reports, ...snapshot } = seeded();
     const copy = publicReportCopyOf(sealed);
@@ -191,7 +192,7 @@ describe("a report served from the page's stored copy, which keeps neither its s
     return mergedPublicDebate({ ...snapshot, calls: { paths: [{ path_id: "b1", counts: [{ kind: "ARGUING", calls: 3, retries: 0 }] }], totals: { ...TOTALS, searches: 0, pages: 0 } },
       answer: { ...snapshot.answer, nodes: (snapshot.answer.nodes ?? []).map((node) => ({ ...node, sources: [] })) } } as PublicDebate, {
       updates: [], reports: [{ report_version: 1, recorded_at: "2026-11-30T10:00:00.000Z", requested_at: "2026-11-30T09:50:00.000Z", writer: null, content: copy as never }],
-      open: (content) => content });
+      open: (content) => content, ...(reportOutcomes === undefined ? {} : { reportOutcomes }) });
   }
   const sealedOf = (report: PublicReportVersion, sources: PublicReportVersion["sources"]) => ({ v: 1, answer: report.answer, story: report.story, sources,
     paths: report.paths ?? [], shortened: false, state: "READY_WITH_RESERVATION", web_checked: sources.length > 0 });
@@ -212,7 +213,22 @@ describe("a report served from the page's stored copy, which keeps neither its s
     expect(flat(node.querySelector("#rp-checked"))).toContain(V4["v4.report.checkedWordsIntroFree"]);
   });
 
-  it("the reservation the runner sealed is not in the copy, so the page says nothing of it", async () => {
+  // Migration 0206: the outcome the runner recorded on the report's row is read beside the copy, so the page says the reservation the copy does not keep.
+  it("with the report's recorded outcome, the page says the reservation under the answer; a READY outcome says nothing of it", async () => {
+    const report = seeded().reports![0]!;
+    const reserved = await served(sealedOf(report, report.sources), [{ report_version: 1, outcome: "READY_WITH_RESERVATION" }]);
+    expect(reserved.reports![0]!.state).toBe("READY_WITH_RESERVATION");
+    let node = await page(reserved);
+    expect(flat(node.querySelector("[data-report-answer-text]"))).toContain(V4["v4.story.reservation"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    const ready = await served(sealedOf(report, report.sources), [{ report_version: 1, outcome: "READY" }]);
+    expect(ready.reports![0]!.state).toBe("READY");
+    node = await page(ready);
+    expect(flat(node.querySelector("[data-report-answer-text]"))).not.toContain(V4["v4.story.reservation"]);
+  });
+
+  it("without the outcome (an API that sends none, or a read that failed), the reservation the runner sealed is not in the copy, so the page says nothing of it", async () => {
     const report = seeded().reports![0]!;
     const debate = await served(sealedOf(report, report.sources));
     expect(debate.reports![0]).not.toHaveProperty("state");

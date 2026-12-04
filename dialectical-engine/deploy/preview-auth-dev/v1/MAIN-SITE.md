@@ -828,8 +828,8 @@ The Terms and the Privacy Policy each name their version and the day it takes ef
 text on its own (the release guide's section "The legal texts' day", `deploy/preview-release/v1/README.md`): a text
 whose current version the live site already carries keeps its day, and a new version takes the upload day, because it
 goes live on the site at DR6. Today the Terms 1.4 and the Privacy Policy 1.6 are on the live site and keep their days,
-1 December 2026 and 1 December 2026; a newer version of either takes the upload day. This upload carries the Terms 1.4,
-which keeps its day, and the Privacy Policy 1.7, a new version, which takes the upload day. Check both, in the same
+1 December 2026 and 1 December 2026; a newer version of either takes the upload day. This upload carries the Terms 1.5
+and the Privacy Policy 1.8, both new versions, which take the upload day. Check both, in the same
 folder:
 
 ```sh
@@ -1049,11 +1049,11 @@ text under that step, or the repair map (after step 23), or ask. Never put a `.b
 ### 2.1 Before the downtime (the site is up)
 
 **1. The texts' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version
-the live site already carries must show its live day (in this upload the Terms 1.4, 1 December 2026), and a new
-version must show today (in this upload the Privacy Policy 1.7; the release guide's section "The legal texts' day",
+the live site already carries must show its live day (in this upload neither text), and a new
+version must show today (in this upload the Terms 1.5 and the Privacy Policy 1.8; the release guide's section "The legal texts' day",
 `deploy/preview-release/v1/README.md`). If a line shows another day, stop before piece 1 and ask. PRECHECK (step 14)
-reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.4, in the live release,
-keeps 1 December 2026` and `legal day: privacy-policy 1.7, new in this release, takes <today>`. Its `legal-date`
+reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.5, new in this release,
+takes <today>` and `legal day: privacy-policy 1.8, new in this release, takes <today>`. Its `legal-date`
 subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide's
 section says how).
 
@@ -5387,11 +5387,14 @@ the Team page; BUYERS is left only to take off an account an earlier BUYERS run 
    `max_paid_posts_per_day`, `max_concurrent_calls`, `open_days`) and the hard fuse (`max_go_budget_usd`,
    `team_total_budget_usd`). One person with many addresses gets the Free allowance many times. They cannot pass the
    site's day, but they can use it up for everyone, you and the listed accounts included, until the next UTC midnight.
-3. **The human check on the recovery pages** (`TURNSTILE_RECOVERY_REQUIRED` in the API file). Sign-up and its resend
-   always have the bot check. The three recovery starts (password reset, second-factor recovery, account recovery)
-   have it only with this setting on, and the website has no check on those pages yet: with the setting on, every
-   recovery start is refused, yours included. Off, as today: anyone can start them for any address they type; their
-   mail is security mail and may use all of `daily_limit` (`outboundMailPolicy`), the share receipts use too. Each
+3. **The human check on sign-in and the recovery pages** (`TURNSTILE_LOGIN_REQUIRED` and `TURNSTILE_RECOVERY_REQUIRED`
+   in the API file, each off unless set to `true`). Sign-up and its resend always have the bot check. Sign-in's email
+   and password step has it only with `TURNSTILE_LOGIN_REQUIRED` on, and the three recovery starts (password reset,
+   second-factor recovery, account recovery, and the request for the Owner's help) only with
+   `TURNSTILE_RECOVERY_REQUIRED` on. A website from before the check on those pages sends no proof, so with it a
+   setting that is on refuses every such request, yours included: turn one on only once the website being served draws
+   the check there. Passkey sign-in never has it. Off, as today: anyone can start the recoveries for any address they
+   type; their mail is security mail and may use all of `daily_limit` (`outboundMailPolicy`), the share receipts use too. Each
    network has its own start budget, which slows this but does not stop many networks. OPENCHECK shows the day's mail
    against that limit. Changing the setting is not a step of this document: ask.
 4. **NETOPIA's tester:** listed or not (5.8b step 2 has the three ways its test payment can go). Never list it when

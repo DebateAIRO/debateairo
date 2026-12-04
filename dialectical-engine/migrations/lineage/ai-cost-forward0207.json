@@ -2,13 +2,13 @@
   "version": "ai-cost-forward0207-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0205_publication_check_personal_data.sql",
-    "manifestSha256": "263368069f561086d7b27f2064ce94695656894e9c8ebec0d6a7e89921bd7061",
+    "name": "0206_refusal_reasons_and_report_reservation.sql",
+    "manifestSha256": "a462b68a318c5c2ef65f40816508a531834de13bdb763cb5612201f8cdc4c147",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
     "name": "0207_ai_cost.sql",
-    "sha256": "815ba28354cb1bed2144ce802fd01c85714ded767769845507fb3f6edeaf7e41"
+    "sha256": "c33b64409b5c9cf21f03c71f8be32693bb09db12f830d74da7b7617dc25a06b6"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

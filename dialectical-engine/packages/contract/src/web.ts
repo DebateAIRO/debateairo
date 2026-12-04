@@ -5,6 +5,7 @@ import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRe
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
 import { STORY_RUNAWAY_LIMITS, StoryFateSchema } from "./story.js";
+import { PublicRefusalReasonSchema } from "./refusal-reason.js";
 
 /**
  * WEB SEARCH, DIG SUGGESTIONS AND INVESTIGATIONS (plan 2026-10-30 W1-6; owner answers of 30 Oct, OWNER-ANSWERS-2026-10-29
@@ -1206,8 +1207,21 @@ export const AnswerContributionSchema = z.object({
    * The digger's own rewrite of the path, for the digger only. Null: not written (yet), or closed by a review. Never a run id, and nothing of
    * the debate above it. With what the dig gave back when its rewrite stored it (./dig-result.ts).
    */
-  rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()), ...DigResultFields }).strict().nullable().optional()
-}).strict();
+  rewrite: z.object({ line: z.string(), summary: z.string(), fate: StoryFateSchema, what_changed: z.array(z.string()), ...DigResultFields }).strict().nullable().optional(),
+  /**
+   * Migration 0206, for the digger only: beside KEPT_PRIVATE, why the check kept it private (absent when its codes are not known, as for a
+   * refusal recorded by a release that kept none).
+   */
+  refusal: PublicRefusalReasonSchema.optional(),
+  /**
+   * Migration 0206, for the digger only: what an allowed dig changed above its own path that the page's check kept off the page, once per
+   * part (the paths above it; the main answer), with why. The page keeps its older text there.
+   */
+  kept_off: z.array(z.object({ part: z.enum(["PATH", "MAIN_ANSWER"]), refusal: PublicRefusalReasonSchema.optional() }).strict()).min(1).max(2).optional()
+}).strict().refine((contribution) => contribution.refusal === undefined || contribution.state === "KEPT_PRIVATE",
+  { message: "a refusal's reason goes only with KEPT_PRIVATE" })
+  .refine((contribution) => new Set((contribution.kept_off ?? []).map((entry) => entry.part)).size === (contribution.kept_off ?? []).length,
+    { message: "each part kept off once" });
 export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
 
 /**
@@ -1471,5 +1485,13 @@ export type OwnPublicVotes = z.infer<typeof OwnPublicVotesSchema>;
  * public now, or is anyone else's: the answer is the same for all three, so it tells nobody who owns a page. The public read's own
  * body never carries it (that body is the same for every reader).
  */
-export const OwnPublicDebateSchema = z.object({ run_id: z.uuid().nullable() }).strict();
+export const OwnPublicDebateSchema = z.object({
+  run_id: z.uuid().nullable(),
+  /**
+   * Migration 0206: the signed-in person's own reports on this page (they pressed for them) that the page's check kept off it, oldest first,
+   * each with why (absent when its codes are not known). Absent when there are none; nobody else's report is ever here.
+   */
+  kept_off_reports: z.array(z.object({ report_version: z.number().int().min(1), refusal: PublicRefusalReasonSchema.optional() }).strict())
+    .min(1).max(WEB_CONTRACT_LIMITS.reportVersionsMax).optional()
+}).strict();
 export type OwnPublicDebate = z.infer<typeof OwnPublicDebateSchema>;

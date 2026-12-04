@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { WEB_CONTRACT_LIMITS, publicAddedPathRefOf, type DigSuggestion, type PublicDebate } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, publicAddedPathRefOf, type DigSuggestion, type OwnPublicDebate, type PublicDebate, type PublicRefusalReason } from "@debateai/contract";
+import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
+import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { PublicDigCard, PublicDigChips, PublicDigModes, V4PublicDigNotes } from "@/components/v4/V4PublicDig";
 import { I, Tile, TrustWord } from "@/components/ui/kit";
@@ -144,7 +146,18 @@ type LaneActions = Readonly<{
    * the words that say when a further report can start ("This report can start after 08:00."); null otherwise (signed out too).
    */
   reportWait: string | null;
+  /**
+   * A wording the question check offered for the one own view of a dig sent from a box on this page, refused for details that could
+   * identify a person: the box it came from (`place`, placeKeyOf) puts it in that view's field. `serial` tells two offers apart.
+   * Absent or null: none.
+   */
+  alternative?: Readonly<{ place: string; text: string; serial: number }> | null;
 }>;
+
+/** One dig box's place on the page: the dig it hangs under and the point it digs. */
+function placeKeyOf(path: PublicPathView): string {
+  return `${path.digRef ?? ""}|${path.card?.place ?? path.point?.place ?? `path:${path.ref}`}`;
+}
 
 const LaneContext = createContext<LaneActions | null>(null);
 
@@ -182,8 +195,16 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     readingLevel: level,
     // Once the debate shows a report, a further one waits for the reset like a dig (Task 56c, publicReportWaitLine): a dig refused
     // in a used-up month then says nothing of writing a report (lib/v4/publicPage.ts publicDigRefusalWords).
-    publicReportWaits: (debate.reports ?? []).length > 0
+    publicReportWaits: (debate.reports ?? []).length > 0,
+    // The wording the check offered for a refused dig's one own view goes back to the box that sent it (the last one sent from here).
+    onAlternative: (text, dig) => {
+      const place = sentFrom.current;
+      if (!dig || place === null) return;
+      setAlternative((last) => ({ place, text, serial: (last?.serial ?? 0) + 1 }));
+    }
   });
+  const sentFrom = useRef<string | null>(null);
+  const [alternative, setAlternative] = useState<Readonly<{ place: string; text: string; serial: number }> | null>(null);
   const { submit, room, planTier, submitting, dialogs } = ask;
   // The send runs after the Undo window, perhaps once the person has left this page: it uses the hook's last submit, which
   // reads everything through refs (as the map's digs do).
@@ -265,6 +286,7 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
     const about = placeAboutLine({ text: cardLabel(path.line), ai: true }, catalog);
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       let outcome: V4AskOutcome;
+      sentFrom.current = placeKeyOf(path);
       try {
         // ASK-4: a dig carries AI-written text around the person's views; the hook reads the views for crisis words itself.
         // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
@@ -319,9 +341,9 @@ function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
   }, [room, debate, locale, catalog]);
   const actions = useMemo<LaneActions>(() => ({
     signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
-    shareFor, startDig, writeReport, reportWait
+    shareFor, startDig, writeReport, reportWait, alternative
   }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
-    writeReport, reportWait]);
+    writeReport, reportWait, alternative]);
   useEffect(() => {
     onActions(actions);
   }, [actions, onActions]);
@@ -481,6 +503,22 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
     if (scroll) box.current?.scrollIntoView?.({ block: "center" });
     field.focus({ preventScroll: scroll });
   });
+  // A wording the check offered for this box's one own view (its dig was refused for details that could identify a person): it takes
+  // that view's place in its field, the box opens on it, and the cursor goes there. Nothing is sent.
+  const alternative = actions?.alternative ?? null;
+  const appliedAlternative = useRef(0);
+  useEffect(() => {
+    if (alternative === null || alternative.serial === appliedAlternative.current || alternative.place !== placeKeyOf(path)) return;
+    appliedAlternative.current = alternative.serial;
+    const written = views.filter((view) => view.text.trim().length > 0);
+    const target = written.length === 1 ? written[0]! : views.length === 1 ? views[0]! : null;
+    if (target === null) return;
+    setViews(views.map((view) => (view.id === target.id ? { ...view, text: alternative.text } : view)));
+    setRefusal(null);
+    setWriting(true);
+    setOpen(true);
+    focusNext.current = { kind: "FIELD", id: target.id };
+  }, [alternative, path, views]);
   // What became of the dig this box sent: started (the box closes; the card under the path takes over), refused (the box
   // stays with the person's words and says why here, so the site's note steps back), or undone (the box is as it was).
   const pending = pendingId === null ? null : entries.find((entry) => entry.id === pendingId) ?? null;
@@ -806,7 +844,23 @@ type ReportPressState =
   | Readonly<{ kind: "REFUSED"; message: string }>
   | Readonly<{ kind: "WRITING"; version: number; startedAt: string; mine: boolean }>
   | Readonly<{ kind: "READY"; version: number; mine: boolean }>
-  | Readonly<{ kind: "FAILED"; version: number }>;
+  | Readonly<{ kind: "FAILED"; version: number }>
+  /** Migration 0206: the person's own report, which the page's check kept off the page; why, when the server says it. */
+  | Readonly<{ kind: "KEPT_OFF"; version: number; refusal?: PublicRefusalReason }>;
+
+type OwnKeptOffReport = NonNullable<OwnPublicDebate["kept_off_reports"]>[number];
+
+/** How the waiting card settles: the report is there, it could not be written, or the page's check kept it off (the person's own report). */
+type ReportSettled = "READY" | "FAILED" | Readonly<{ kind: "KEPT_OFF"; refusal?: PublicRefusalReason }>;
+
+/** Migration 0206: the signed-in person's own reports on this page that its check kept off it, from their own read (never the page's). */
+async function ownKeptOffReports(publicRef: string): Promise<NonNullable<OwnPublicDebate["kept_off_reports"]>> {
+  try {
+    return (await contractClient.readOwnPublicDebate(publicRef)).kept_off_reports ?? [];
+  } catch {
+    return [];
+  }
+}
 
 /** How often to check, this long after the start (REPORT_CHECK_STEPS). */
 function reportCheckEvery(elapsedMs: number): number {
@@ -820,7 +874,7 @@ function reportCheckEvery(elapsedMs: number): number {
  * report only from the server.
  */
 function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled, handOff }: Readonly<{
-  debate: PublicDebate; version: number; startedAt: string; catalog: MessageCatalog; locale: string; onSettled: (state: "READY" | "FAILED") => void;
+  debate: PublicDebate; version: number; startedAt: string; catalog: MessageCatalog; locale: string; onSettled: (state: ReportSettled) => void;
   /** Where focus goes once the card is gone (V4PublicReportBar), from the card's own focus events. */
   handOff: FocusHandOff;
 }>) {
@@ -831,7 +885,9 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   const [step, setStep] = useState(() => reportCheckEvery(Date.now() - startedMs));
   const settled = useRef(false);
   const lastRead = useRef(Number.NEGATIVE_INFINITY);
-  const settle = useCallback((state: "READY" | "FAILED") => {
+  // Only a person known to be signed in has an own read to ask: a visitor's checks never call it.
+  const signedIn = usePublicSignedIn() === true;
+  const settle = useCallback((state: ReportSettled) => {
     if (settled.current) return;
     settled.current = true;
     if (state === "READY") router.refresh();
@@ -850,10 +906,14 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
     const writing = publicReportWriting(fresh);
     // Only this version's failure counts: an earlier one that failed says nothing about it.
     if (writing?.state === "FAILED" && writing.report_version === version) { settle("FAILED"); return "DONE"; }
+    // Migration 0206: the person's own report the page's check kept off it never shows; their own read says so, and why.
+    const keptOff = signedIn ? (await ownKeptOffReports(debate.public_ref)).find((entry) => entry.report_version === version) : undefined;
+    if (!stillWanted()) return "DONE";
+    if (keptOff !== undefined) { settle(keptOff.refusal === undefined ? { kind: "KEPT_OFF" } : { kind: "KEPT_OFF", refusal: keptOff.refusal }); return "DONE"; }
     if (Date.now() >= longerAt) setLonger(true);
     setStep(reportCheckEvery(Date.now() - startedMs));
     return "AGAIN";
-  }, [debate.public_ref, version, settle, startedMs, longerAt]);
+  }, [debate.public_ref, version, settle, startedMs, longerAt, signedIn]);
   const polling = useWaitPolling(check, { everyMs: step, hiddenEveryMs: REPORT_HIDDEN_PAUSE_MS });
   useEffect(() => {
     // The line comes at 10 minutes even when no check answers just then.
@@ -901,7 +961,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
 }
 
 /** Where "Write a report" stands on this page, and the press: the card's state and the button's. */
-function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressState; press: () => Promise<void>; settle: (state: "READY" | "FAILED") => void }> {
+function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressState; press: () => Promise<void>; settle: (state: ReportSettled) => void }> {
   const actions = useContext(LaneContext);
   const [state, setState] = useState<ReportPressState>(() => {
     // After a reload or on another device: only the server can say a report is being written (its optional `report_writing`).
@@ -916,9 +976,10 @@ function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressStat
     const answer: PublicReportPress = await actions.writeReport();
     setState(answer.kind === "WRITING" ? { kind: "WRITING", version: answer.version, startedAt: new Date().toISOString(), mine: true } : answer);
   }, [actions]);
-  const settle = useCallback((next: "READY" | "FAILED") => {
+  const settle = useCallback((next: ReportSettled) => {
     setState((before) => {
       if (before.kind !== "WRITING") return before;
+      if (typeof next === "object") return { kind: "KEPT_OFF", version: before.version, ...(next.refusal === undefined ? {} : { refusal: next.refusal }) };
       return next === "READY" ? { kind: "READY", version: before.version, mine: before.mine } : { kind: "FAILED", version: before.version };
     });
   }, []);
@@ -948,7 +1009,7 @@ function ReportButton({ state, press, write, catalog }: Readonly<{
   if (state.kind === "WRITING") return null;
   const pressing = state.kind === "PRESSING";
   const waits = pressing ? null : actions.reportWait;
-  const label = pressing ? "v4.ask.starting" : state.kind === "FAILED" ? "v4.investigation.writeAgain" : write;
+  const label = pressing ? "v4.ask.starting" : state.kind === "FAILED" || state.kind === "KEPT_OFF" ? "v4.investigation.writeAgain" : write;
   return (
     <div className="stack g8" data-public-report-press-row>
       <div className="row g16">
@@ -980,7 +1041,10 @@ function ReportButton({ state, press, write, catalog }: Readonly<{
  * that says when a further report can start, the sign-in for a visitor; while a report is written its card stands under the button, and the
  * ready line is read out once.
  */
-export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string }>) {
+export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = [] }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string;
+  /** Migration 0206: the person's own reports on this page its check kept off it, from the page's own read of theirs (none for a visitor). */
+  keptOffReports?: readonly OwnKeptOffReport[];
+}>) {
   const actions = useContext(LaneContext);
   const press = useReportPress(debate);
   const { state } = press;
@@ -997,11 +1061,14 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
   // the page, never to the page's body: after a failure to "Write it again", else to the way to the report (never to the ready line itself:
   // it is a status region, so focusing it would read it a second time).
   const handOff = useFocusHandOff(state.kind === "WRITING", () => {
-    const target = state.kind === "FAILED"
+    const target = state.kind === "FAILED" || state.kind === "KEPT_OFF"
       ? bar.current?.querySelector<HTMLElement>("[data-public-report-press]")
       : bar.current?.querySelector<HTMLElement>("[data-public-report-read]") ?? bar.current?.querySelector<HTMLElement>("[data-public-report-press]");
     focusInPlace(target ?? null);
   });
+  // Migration 0206: after a reload, the person's own newest report the page's check kept off, while no newer report shows.
+  const earlier = state.kind === "IDLE" ? newestKeptOff(debate, keptOffReports) : null;
+  const keptOff = state.kind === "KEPT_OFF" ? state : earlier;
   // A page with no way to press (a publication review) has no button.
   if (actions === null) return null;
   const readHref = publicReportHref(debate.public_ref);
@@ -1009,7 +1076,7 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
   // shared 1-second soft highlight. Someone else's report (known only from the server) is not called "yours".
   const ready = state.kind === "READY" ? t(catalog, state.mine ? "v4.ready.report" : "v4.public.report.ready") : "";
   // A report the server says could not be written offers to write it again, whatever stands.
-  const offerWrite = shown === "NONE" || state.kind === "FAILED";
+  const offerWrite = shown === "NONE" || state.kind === "FAILED" || state.kind === "KEPT_OFF";
   return (
     <div ref={bar} id={REPORT_ANCHOR} className="stack g12 pd-reportBar" data-public-report-bar={shown}>
       {shown === "CURRENT" ? (
@@ -1035,6 +1102,27 @@ export function V4PublicReportBar({ debate, catalog, locale }: Readonly<{ debate
       {state.kind === "FAILED" ? (
         <p className="err" role="alert" data-public-report-failed><I.warn /><span>{t(catalog, "v4.investigation.failed")}</span></p>
       ) : null}
+      {keptOff !== null ? (
+        <div className="note" role={state.kind === "KEPT_OFF" ? "alert" : undefined} data-public-report-kept-off={keptOff.version}>
+          <I.info />
+          <div className="stack g4">
+            <p className="sm" data-refusal-why={refusalWhyKey(keptOff.refusal)}>
+              {t(catalog, "v4.public.report.keptOff", { version: keptOff.version, why: t(catalog, refusalWhyKey(keptOff.refusal)) })}
+            </p>
+            <V4RefusalFacts catalog={catalog} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/**
+ * Migration 0206: the person's own newest report on this page that its check kept off it, from the page's one own read, while no report as new
+ * or newer shows. Null otherwise.
+ */
+function newestKeptOff(debate: PublicDebate, keptOff: readonly OwnKeptOffReport[]): Readonly<{ version: number; refusal?: PublicRefusalReason }> | null {
+  const newest = keptOff.reduce<OwnKeptOffReport | null>((best, entry) => best === null || entry.report_version > best.report_version ? entry : best, null);
+  if (newest === null || reportShown(debate, newest.report_version)) return null;
+  return newest.refusal === undefined ? { version: newest.report_version } : { version: newest.report_version, refusal: newest.refusal };
 }

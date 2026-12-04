@@ -21,6 +21,8 @@ import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { isNotFound } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { refusalWhyKey } from "@/lib/v4/refusalWords";
+import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 import { pathTrustWord } from "@/lib/report/pathTrust";
 import { STORY_POLLING, unreadableStory } from "@/lib/v3/useAnswerStory";
 import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
@@ -1754,7 +1756,15 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
       <div className="note bad rp-failed" data-report-failed="">
         <I.warn />
         <div className="stack g12">
-          <p className="t2" role="status">{t(catalog, "v4.investigation.failed")}</p>
+          {version.kept_off === true ? (
+            // Migration 0206: a public report the page's check kept off the page says so, and why when the server says it.
+            <>
+              <p className="t2" role="status" data-report-kept-off="" data-refusal-why={refusalWhyKey(version.refusal)}>
+                {t(catalog, "v4.investigation.keptOff", { why: t(catalog, refusalWhyKey(version.refusal)) })}
+              </p>
+              <V4RefusalFacts catalog={catalog} />
+            </>
+          ) : <p className="t2" role="status">{t(catalog, "v4.investigation.failed")}</p>}
           {actions === null ? null : <div className="rp-writeGo">{actions}</div>}
         </div>
       </div>

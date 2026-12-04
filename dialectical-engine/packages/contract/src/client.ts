@@ -252,7 +252,8 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
       const questionRefusal = response.status === 422 ? QuestionNotStartedSchema.safeParse(body) : null;
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
-          emergencyNumber: questionRefusal.data.emergency_number });
+          emergencyNumber: questionRefusal.data.emergency_number,
+          ...(questionRefusal.data.alternative === undefined ? {} : { alternative: questionRefusal.data.alternative }) });
       }
     }
   } catch {

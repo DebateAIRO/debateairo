@@ -131,7 +131,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_answer_update",
       // 0152: what the AI checks on public rows used.
       "public_check_usage",
-      "public_climb_done", "public_contribution", "public_contribution_check", "public_debate_report", "public_debate_update",
+      "public_climb_done", "public_contribution", "public_contribution_check",
+      // 0206: the runner's check's reason for a contribution it refused, a code; it goes with its contribution.
+      "public_contribution_refusal",
+      "public_debate_report", "public_debate_update",
       // 0194 upvotes on public debates: one row per account per public debate; the row leaves with the account.
       "public_debate_upvote",
       "public_dig_input",

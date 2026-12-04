@@ -106,6 +106,8 @@ export function createInitialSettlement(deps: Readonly<{
           renewDate: periodEnd.toISOString(),
           // The Terms online today; the accepted text itself is the attachment, from the archive (Q-3).
           cancelPageUrl: page("/cancel"), termsUrl: page("/terms"),
+          // Where a new debate starts: the mail's button takes the buyer back to what they paid for.
+          startUrl: page("/new"),
           ...(withdrawal ? { withdrawalDays: String(deps.policy.withdrawalDays) } : {})
         },
         attachments,

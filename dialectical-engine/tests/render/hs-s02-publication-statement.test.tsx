@@ -252,15 +252,42 @@ describe("publication statement", () => {
 });
 
 describe("a refusal for personal details", () => {
-  // Property: the statement says the debate was not published, where, who decided, that it stays private and how to appeal; it
-  // never shows the content rule's ground line (section 7 on violence and hatred), which is not what refused it.
+  // Property: the statement says the debate was not published, that the check refused or could not confirm the parts it names
+  // because of details that could identify a person, the rule, who decided, that it stays private and how to appeal; it never
+  // shows the content rule's ground line (section 7 on violence and hatred), which is not what refused it.
   it.each([["en", english], ["ro", romanian]] as const)("renders the personal-data statement without the hatred ground in %s", async (_locale, catalog) => {
     respond = async () => Response.json({ ...refusal, statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
       personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } }, { status: 409 });
     await mount(catalog); await openAndSubmit(catalog);
     const line = (key: string) => (catalog as Record<string, string>)[prefix + key]!;
     expect(statementChildren()).toEqual([
-      line("refusedHeading"), line("refusedWhatBlock"), line("partsIntro"), [line("part.question")],
+      line("refusedHeading"), line("refusedWhatBlock"), line("personalPartsBlock"), [line("part.question")],
+      line("groundPersonal"), line("automated"), line("stillPrivate"), line("appeal")
+    ]);
+  });
+  // Property: personal details beside the content rules' ground: each rule names its own parts, a doubt says "could not confirm"
+  // alone, and both grounds are given.
+  it.each([["en", english], ["ro", romanian]] as const)("names the personal-details parts and the content rules' parts apart in %s", async (_locale, catalog) => {
+    respond = async () => Response.json({ ...refusal, statement: { outcome: "UNSURE", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } }, { status: 409 });
+    await mount(catalog); await openAndSubmit(catalog);
+    const line = (key: string) => (catalog as Record<string, string>)[prefix + key]!;
+    expect(statementChildren()).toEqual([
+      line("refusedHeading"), line("refusedWhatUnsure"), line("personalPartsUnsure"), [line("part.question")],
+      line("contentPartsUnsure"), [line("part.arguments")], line("groundTerms"), line("groundPersonal"),
+      line("automated"), line("stillPrivate"), line("appeal")
+    ]);
+  });
+  // Property: when every part named was a personal-details part but the content rules' ground is told, the record does not say
+  // which of those parts the content rules refused too, so the statement says "some of the parts above".
+  it.each([["en", english], ["ro", romanian]] as const)("says the content rules applied to some of the parts above in %s", async (_locale, catalog) => {
+    respond = async () => Response.json({ ...refusal, statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS_AND_POSSIBLY_ILLEGAL",
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } }, { status: 409 });
+    await mount(catalog); await openAndSubmit(catalog);
+    const line = (key: string) => (catalog as Record<string, string>)[prefix + key]!;
+    expect(statementChildren()).toEqual([
+      line("refusedHeading"), line("refusedWhatBlock"), line("personalPartsBlock"), [line("part.question")],
+      line("contentSomeBlock"), line("groundTerms"), line("groundIllegal"), line("groundPersonal"),
       line("automated"), line("stillPrivate"), line("appeal")
     ]);
   });

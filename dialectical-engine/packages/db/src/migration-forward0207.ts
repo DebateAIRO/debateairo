@@ -15,7 +15,7 @@ const NAME = "0207_ai_cost.sql";
 const VERSION = "ai-cost-forward0207-v1";
 const MANIFEST_PATH = "lineage/ai-cost-forward0207.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0205_publication_check_personal_data.sql";
+const PREVIOUS = "0206_refusal_reasons_and_report_reservation.sql";
 const FUNCTIONS: readonly string[] = [
   "ledger.record_spend_basis(uuid,bigint,text)",
   "ledger.ai_cost_roots(uuid[])",

@@ -370,11 +370,14 @@ describe('the mail worker and the two mails', () => {
 
   it('writes the code mail in plain words, with the code in the body only', () => {
     const mail = renderMail('SIGN_IN_CODE', 'en', { code: '012345' });
-    expect(mail.subject).toBe('Your Dialectical Engine sign-in code');
+    expect(mail.subject).toBe('Your sign-in code');
+    // Mail servers log subjects, so the code is never there; it stands large on its own line, then what to do with it.
     expect(mail.subject).not.toMatch(/\d/u);
-    expect(mail.text).toContain('type this code on the sign-in page: 012345');
-    expect(mail.text).toContain('10 minutes, and only in the browser where the password was typed');
-    expect(mail.text).toContain('Do not give this code to anyone.');
+    expect(mail.text.startsWith("Here's your sign-in code\n\n012345\n\nType it on the sign-in page to finish signing in.\n\n")).toBe(true);
+    expect(mail.html).toContain('<span>012</span><span style="padding-left:0.4em">345</span>');
+    expect(mail.text).toContain('10 minutes, and only in the browser where you typed your password');
+    expect(mail.text).toContain("Wasn't you?\nThen someone knows your password");
+    expect(mail.text).toContain("Don't give it to anyone.");
     expect(mail.text).toContain('Settings → Security');
     // Every language has the sentences (English until a release).
     expect(renderMail('SIGN_IN_CODE', 'ro', { code: '012345' }).text).toContain('012345');

@@ -1,0 +1,413 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, RunVisibility } from "@debateai/contract";
+import { contractClient } from "@/lib/api";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";
+import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
+import { useSelectedAuthCatalog } from "@/components/AuthShell";
+import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import { useHideOutside } from "@/components/dialogSurface";
+import { useModalSurface } from "@/components/consent/modalSemantics";
+import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
+import { Facts, Note, State, Tile } from "@/components/ui/kit";
+import publicEnglish from "@/messages/en/public.json";
+
+/*
+ * "Make public" on the owner's own debate page, beside the quiet "Private" mark in the head: the place the "Public" mark takes once the
+ * debate is public. The server says where it is offered (the visibility read's `may_publish`: the owner's own finished private debate that
+ * is not a dig and did not run on Free); the page guesses nothing. The press is the publish route as it is (lib/publication/publishDebate.ts,
+ * shared with the older debate page), and everything after it happens in one dialog over the page, so the head never grows: first the
+ * warning (Cancel holds focus, Escape closes it, nothing is sent before its own "Make public"), then the security check, then the check's
+ * wait, then the answer with Close.
+ *
+ * What is said about the debate afterwards is only what is known. The route answers 404 alike for a grant it did not accept and a debate
+ * that is already public, and an answer that never arrives may still have published it; so before the warning opens, and after every
+ * answer that is not a publish, the visibility is read again: a debate that is public by then is shown public, and "still private" is
+ * said only when that read says so.
+ */
+
+type Client = Pick<ContractClient, "publishRun" | "readRunVisibility" | "readPublicationReview" | "requestPublicationReview" | "readAccountEmail">
+  & SecurityConfirmationClient;
+
+/** Why the page now shows the debate as public: this press published it, or it already was when the warning was asked for. */
+export type MadePublicBecause = "PUBLISHED" | "ALREADY";
+
+type Answer =
+  | Readonly<{ kind: "REFUSED"; statement: PublicationRefusalStatement }>
+  | Readonly<{ kind: "APPROVAL" }>
+  | Readonly<{ kind: "FAILURE"; failure: Exclude<PublishFailure, Readonly<{ kind: "REFUSED" | "APPROVAL_REQUIRED" | "REMOVED" }>> }>;
+/** An answer that is not a publish, with what a read made after it says: still private (true), or not known (null). */
+type Result = Readonly<{ answer: Answer; privateNow: boolean | null }>;
+
+type Phase =
+  | Readonly<{ kind: "IDLE" }>
+  | Readonly<{ kind: "OPENING" }>
+  | Readonly<{ kind: "WARN" }>
+  | Readonly<{ kind: "CONFIRM" }>
+  | Readonly<{ kind: "CHECKING" }>
+  | Readonly<{ kind: "RESULT"; result: Result }>
+  /** The answer's dialog was closed: what it said still decides whether "Make public" is offered again. */
+  | Readonly<{ kind: "DONE"; result: Result }>;
+
+const PARTS: readonly PublicationPartKind[] = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"];
+
+function partNames(parts: readonly PublicationPartKind[], catalog: MessageCatalog): string {
+  return PARTS.filter((part) => parts.includes(part)).map((part) => t(catalog, `v4.makePublic.part.${part}`)).join("; ");
+}
+
+/** The line a read made after the answer allows: still private, or that it could not be checked. */
+function PrivateNow({ privateNow, catalog }: Readonly<{ privateNow: boolean | null; catalog: MessageCatalog }>) {
+  return (
+    <p className="sm t2" data-private-now={privateNow === true ? "PRIVATE" : "UNKNOWN"}>
+      {t(catalog, privateNow === true ? "v4.makePublic.stillPrivate" : "v4.makePublic.readFailed")}
+    </p>
+  );
+}
+
+const line = (key: string, text: string): ReactNode => <span data-refusal-line={key}>{text}</span>;
+
+/**
+ * What the publication check decided (its statement of reasons), claiming no more than the statement holds. The statement has one outcome
+ * for all its answers (a refusal outweighs a doubt), the parts any answer refused or doubted, and the parts the personal-details rule
+ * refused or doubted; the ground is the personal-data one only when no other part was refused or doubted. So: one sentence for the
+ * outcome; the personal-details parts; the parts that can only have been refused or doubted under the content rules (and, when every
+ * such part was also a personal-details part, that some of them were); the grounds; that it was automated and shown only now; the appeal.
+ * When the outcome is a doubt, nothing was refused, and each sentence says "could not confirm" alone.
+ */
+export function V4PublishRefusal({ statement, privateNow, catalog }: Readonly<{
+  statement: PublicationRefusalStatement; privateNow: boolean | null; catalog: MessageCatalog;
+}>) {
+  const outcome = statement.outcome;
+  const personal = statement.personal_details?.parts ?? [];
+  const content = statement.ground === "PERSONAL_DATA" ? null : statement.parts.filter((part) => !personal.includes(part));
+  const facts: { key: string; icon: "search" | "user" | "doc"; text: ReactNode }[] = [
+    { key: "outcome", icon: "search", text: line("outcome", t(catalog, `v4.makePublic.refused.outcome.${outcome}`)) }
+  ];
+  if (personal.length > 0) {
+    facts.push({ key: "personal", icon: "user", text: line("personal", t(catalog, `v4.makePublic.refused.personal.${outcome}`, { parts: partNames(personal, catalog) })) });
+  }
+  if (content !== null && content.length > 0) {
+    facts.push({ key: "content", icon: "doc", text: line("content", t(catalog, `v4.makePublic.refused.content.${outcome}`, { parts: partNames(content, catalog) })) });
+  } else if (content !== null) {
+    facts.push({ key: "contentSome", icon: "doc", text: line("contentSome", t(catalog, `v4.makePublic.refused.contentSome.${outcome}`)) });
+  }
+  return (
+    <div className="stack g12" data-publish-refused={outcome} data-publish-ground={statement.ground}>
+      <Facts items={facts.map((fact) => ({ ...fact, kind: "bad" as const }))} />
+      <div className="stack g4 sm t2">
+        {content === null ? null : <p>{line("groundTerms", t(catalog, "v4.makePublic.refused.groundTerms"))}</p>}
+        {statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL" ? <p>{line("groundIllegal", t(catalog, "v4.makePublic.refused.groundIllegal"))}</p> : null}
+        {personal.length === 0 ? null : <p>{line("groundPersonal", t(catalog, "v4.makePublic.refused.groundPersonal"))}</p>}
+      </div>
+      <Facts items={[{ key: "automated", icon: "user", text: line("automated", t(catalog, "v4.makePublic.refused.automated")) }]} />
+      <PrivateNow privateNow={privateNow} catalog={catalog} />
+      <p className="sm t2">{line("onlyNow", t(catalog, "v4.makePublic.refused.onlyNow"))}</p>
+      <p className="sm t2">{line("appeal", t(catalog, "v4.makePublic.refused.appeal"))}</p>
+    </div>
+  );
+}
+
+/** The words of an answer that is neither a publish, a refusal, approval nor removal; each one says nothing was published only when it is certain. */
+function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], catalog: MessageCatalog): string {
+  const key = failure.kind === "CHECK_UNAVAILABLE" ? "unavailable"
+    : failure.kind === "PUBLISHING_UNAVAILABLE" ? "publishingUnavailable"
+      : failure.kind === "LIMIT" ? "limit"
+        : failure.kind === "DIG" ? "dig"
+          : failure.kind === "UNAUTHORIZED" ? "notAccepted"
+            : "unknown";
+  return t(catalog, `v4.makePublic.${key}`);
+}
+
+/** An answer after which "Make public" is not offered again in this visit: the check decided, the team must approve, a dig, or no answer yet. */
+function final(answer: Answer): boolean {
+  return (answer.kind === "REFUSED" && answer.statement.outcome === "BLOCK") || answer.kind === "APPROVAL"
+    || (answer.kind === "FAILURE" && (answer.failure.kind === "DIG" || answer.failure.kind === "UNKNOWN"));
+}
+
+/** A debate the team must approve first: the older page's panel to ask for approval, read when it is needed. */
+function ApprovalRequired({ runId, client, catalog, publicCatalog }: Readonly<{
+  runId: string; client: Client; catalog: MessageCatalog;
+  /** The panel is the older page's, in its `public` words. */
+  publicCatalog: MessageCatalog;
+}>) {
+  const [review, setReview] = useState<PublicationReviewState | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    void client.readPublicationReview(runId).then((state) => { if (active) setReview(state); }, () => { if (active) setReview(null); });
+    return () => { active = false; };
+  }, [client, runId]);
+  const flagged = review !== null && review !== undefined && review.flagged;
+  return (
+    <div className="stack g12" data-publish-approval="">
+      {/* The panel opens with the same news in its own heading; this line says it while the panel is read, or when it cannot be. */}
+      {flagged ? null : <Note kind="ask">{t(catalog, "v4.makePublic.approval")}</Note>}
+      {flagged ? (
+        <PublicationReviewPanel runId={runId} state={review} client={client} catalog={publicCatalog}
+          onAsked={() => setReview((current) => current === null || current === undefined ? current
+            : { ...current, state: "UNDER_REVIEW", may_ask: false, asks_used: current.asks_used === 0 ? 1 : 2 })} />
+      ) : null}
+    </div>
+  );
+}
+
+function ResultBody({ result, runId, client, catalog, publicCatalog }: Readonly<{
+  result: Result; runId: string; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+}>) {
+  const { answer, privateNow } = result;
+  if (answer.kind === "REFUSED") return <V4PublishRefusal statement={answer.statement} privateNow={privateNow} catalog={catalog} />;
+  if (answer.kind === "APPROVAL") {
+    return (
+      <div className="stack g12">
+        <ApprovalRequired runId={runId} client={client} catalog={catalog} publicCatalog={publicCatalog} />
+        <PrivateNow privateNow={privateNow} catalog={catalog} />
+      </div>
+    );
+  }
+  return (
+    <div className="stack g12" data-publish-failure={answer.failure.kind}>
+      <Note kind="bad">{failureLine(answer.failure, catalog)}</Note>
+      {/* With no answer the check may still publish it: no line about where it stands now. */}
+      {answer.failure.kind === "UNKNOWN" ? null : <PrivateNow privateNow={privateNow} catalog={catalog} />}
+    </div>
+  );
+}
+
+/** The one dialog of the press: the warning, the security check, the wait, the answer. */
+function MakePublicDialog({ runId, phase, penName, client, catalog, publicCatalog, onPress, onClose, onConfirmed, returnFocusRef }: Readonly<{
+  runId: string; phase: Phase; penName: string | null; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+  onPress: () => void;
+  /** Cancel, Close or Escape: what that means depends on the step. */
+  onClose: () => void;
+  onConfirmed: (result: ConfirmedSecurityAction) => void;
+  /** Where focus goes when the dialog closes and the control that opened it is gone (the mark's place). */
+  returnFocusRef: RefObject<HTMLElement | null>;
+}>) {
+  const { locale } = useChromeI18n();
+  const authCatalog = useSelectedAuthCatalog(locale);
+  const titleId = useId();
+  const dialog = useRef<HTMLDivElement | null>(null);
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  const title = useRef<HTMLHeadingElement | null>(null);
+  const warning = phase.kind === "WARN" || phase.kind === "CONFIRM";
+  // The warning starts on Cancel; the wait and the answer start on their heading, so it is read out.
+  const first = phase.kind === "WARN" ? cancel : title;
+  useHideOutside(dialog);
+  useModalSurface(true, { containerRef: dialog, initialFocusRef: first, onClose, returnFocusRef });
+  // A step that replaces the one before inside the open dialog takes focus the same way.
+  const shown = useRef(phase.kind);
+  useEffect(() => {
+    if (shown.current === phase.kind) return;
+    shown.current = phase.kind;
+    if (phase.kind === "CONFIRM") dialog.current?.querySelector<HTMLElement>("[data-make-public-confirm]")?.focus();
+    else if (phase.kind !== "WARN") title.current?.focus();
+  }, [phase.kind]);
+  const heading = warning ? t(catalog, "v4.makePublic.title")
+    : phase.kind === "CHECKING" ? t(catalog, "v4.makePublic.checkingTitle")
+      : phase.kind === "RESULT" && phase.result.answer.kind === "FAILURE" && phase.result.answer.failure.kind === "UNKNOWN"
+        ? t(catalog, "v4.makePublic.noAnswerTitle") : t(catalog, "v4.makePublic.notPublishedTitle");
+  return (
+    <div className="scrim pd-scrim" data-make-public-scrim="">
+      <div ref={dialog} tabIndex={-1} className="dlg stack g16" role="dialog" aria-modal="true" aria-labelledby={titleId} data-make-public-dialog=""
+        data-make-public-step={phase.kind}>
+        <div className="row g12 v4MakePublicHead">
+          <Tile icon={warning || phase.kind === "CHECKING" ? "globe" : "lock"} kind={warning ? "ask" : phase.kind === "CHECKING" ? "pair" : "bad"} />
+          <h2 ref={title} tabIndex={-1} className="h-sec grow v4MakePublicTitle" id={titleId}>{heading}</h2>
+        </div>
+        {warning ? (
+          <Facts items={[
+            { key: "anyone", icon: "globe", text: t(catalog, "v4.makePublic.anyone") },
+            { key: "penName", icon: "user", text: <span data-make-public-pen-name="">{penName === null
+              ? t(catalog, "v4.makePublic.penNameUnnamed") : t(catalog, "v4.makePublic.penName", { name: penName })}</span> },
+            { key: "forGood", icon: "warn", kind: "bad", text: <span className="b">{t(catalog, "v4.makePublic.forGood")}</span> },
+            { key: "ownWords", icon: "user", text: t(catalog, "v4.makePublic.ownWords") },
+            { key: "check", icon: "search", text: t(catalog, "v4.makePublic.check") },
+            { key: "others", icon: "users", text: t(catalog, "v4.makePublic.others") }
+          ]} />
+        ) : null}
+        {phase.kind === "CONFIRM" ? (
+          <div className="stack g12" tabIndex={-1} data-make-public-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
+            <p className="b">{t(authCatalog, "auth.security.title")}</p>
+            {/* No onError: the security check says its own errors (a wrong code, too many tries, a session that ended with its sign-in
+                link, a passkey left unfinished) and is tried again in place; only Cancel or a confirmation ends this step. */}
+            <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "PUBLISH", target_run_id: runId }}
+              onConfirmed={onConfirmed} onCancel={onClose} />
+          </div>
+        ) : null}
+        {phase.kind === "WARN" ? (
+          <div className="row end g8">
+            <button ref={cancel} type="button" className="btn out" onClick={onClose} data-make-public-cancel="">{t(catalog, "v4.makePublic.cancel")}</button>
+            <button type="button" className="btn" onClick={onPress} data-make-public-press="">{t(catalog, "v4.makePublic.confirm")}</button>
+          </div>
+        ) : null}
+        {phase.kind === "CHECKING" ? (
+          <div className="stack g12" data-make-public-checking="">
+            <p className="sm t2 row g8"><State kind="run">{t(catalog, "v4.publicMark.BEING_CHECKED")}</State></p>
+            <p className="sm t2">{t(catalog, "v4.makePublic.checkingNote")}</p>
+          </div>
+        ) : null}
+        {phase.kind === "RESULT" ? <ResultBody result={phase.result} runId={runId} client={client} catalog={catalog} publicCatalog={publicCatalog} /> : null}
+        {phase.kind === "CHECKING" || phase.kind === "RESULT" ? (
+          <div className="row end g8">
+            <button type="button" className="btn out" onClick={onClose} data-make-public-close="">{t(catalog, "v4.makePublic.close")}</button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The quiet "Private" mark with "Make public", in the mark's place (`placeRef`). `onPublished` hands the page the new visibility, and why
+ * (the page then draws the Public mark there, says so and moves focus to it); `onRemoved` hands it a debate the end-of-debate check
+ * removed during the press (the page shows the removal notice instead of the debate). Until the visibility read answers, the mark's room
+ * is held when `holdRoom` (nothing under the head moves then); when it is not offered, nothing is drawn.
+ */
+export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, onPublished, onRemoved, placeRef, holdRoom = true }: Readonly<{
+  runId: string; catalog: MessageCatalog; client?: Client;
+  /** The `public` catalogue: the words of the older page's approval panel, which this page reuses. */
+  publicCatalog?: MessageCatalog;
+  onPublished: (visibility: PublishVisibility, because: MadePublicBecause) => void;
+  onRemoved: () => void;
+  placeRef: RefObject<HTMLDivElement | null>;
+  holdRoom?: boolean;
+}>) {
+  const [offered, setOffered] = useState<boolean | null>(null);
+  const [phase, setPhase] = useState<Phase>({ kind: "IDLE" });
+  /** The wait's dialog was closed (Escape or Close): the check goes on, and its answer opens the dialog again. */
+  const [waitHidden, setWaitHidden] = useState(false);
+  const [penName, setPenName] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  // Where focus goes when the dialog closes: back to "Make public" from the warning and the security check (a press in Safari focuses
+  // nothing, so the dialog cannot always find it itself); to the mark's place from the wait and the answer.
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const backToOpener = useRef(true);
+  const returnTo = useMemo<RefObject<HTMLElement | null>>(() => ({
+    get current(): HTMLElement | null { return backToOpener.current && opener.current?.isConnected === true ? opener.current : placeRef.current; }
+  }), [placeRef]);
+  const live = useRef(true);
+  // Set again on every mount: React mounts twice in development (and may again after a hidden part comes back), and an answer that lands
+  // while the control is mounted must be shown.
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  /** The visibility as the server says it now; null when it cannot be read. */
+  const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
+  const isPublic = (read: RunVisibility | null): read is RunVisibility & { public_ref: string } => read?.state === "PUBLISHED" && read.public_ref !== null;
+
+  useEffect(() => {
+    let active = true;
+    setOffered(null);
+    // A debate public already is the page's own stage read's to show: nothing is said or moved here as the page opens.
+    void readNow().then((read) => {
+      if (active) setOffered(read !== null && read.state === "PRIVATE" && read.may_publish === true);
+    });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate.
+  }, [client, runId]);
+
+  /** The warning opens on a fresh read: a debate made public meanwhile (another tab, an earlier press) is shown public instead. */
+  const open = async (): Promise<void> => {
+    setPhase({ kind: "OPENING" });
+    backToOpener.current = true;
+    setSaid("");
+    const [read, account] = await Promise.all([readNow(), Promise.resolve().then(() => client.readAccountEmail()).catch(() => null)]);
+    if (!live.current) return;
+    if (isPublic(read)) {
+      onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "ALREADY");
+      return;
+    }
+    if (read !== null && read.may_publish !== true) {
+      setOffered(false);
+      return;
+    }
+    setPenName(account?.pseudonym ?? null);
+    setPhase({ kind: "WARN" });
+  };
+
+  const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
+    setPhase({ kind: "CHECKING" });
+    backToOpener.current = false;
+    setWaitHidden(false);
+    setSaid(t(catalog, "v4.publicMark.BEING_CHECKED"));
+    const outcome = await publishDebate(client, runId, result.step_up_grant.token);
+    if (!live.current) return;
+    if (outcome.kind === "PUBLISHED") {
+      onPublished(outcome.visibility, "PUBLISHED");
+      return;
+    }
+    if (outcome.kind === "REMOVED") {
+      onRemoved();
+      return;
+    }
+    // Whatever the answer, the debate's state is read again before anything is said about it.
+    const read = await readNow();
+    if (!live.current) return;
+    if (isPublic(read)) {
+      onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
+      return;
+    }
+    const answer: Answer = outcome.kind === "REFUSED" ? { kind: "REFUSED", statement: outcome.statement }
+      : outcome.kind === "APPROVAL_REQUIRED" ? { kind: "APPROVAL" } : { kind: "FAILURE", failure: outcome };
+    setSaid("");
+    setWaitHidden(false);
+    setPhase({ kind: "RESULT", result: { answer, privateNow: read === null ? null : read.state === "PRIVATE" } });
+  };
+
+  const close = (): void => {
+    if (phase.kind === "WARN") setPhase({ kind: "IDLE" });
+    else if (phase.kind === "CONFIRM") {
+      setPhase({ kind: "IDLE" });
+      setSaid(t(catalog, "v4.makePublic.cancelled"));
+    } else if (phase.kind === "CHECKING") setWaitHidden(true);
+    else if (phase.kind === "RESULT") setPhase({ kind: "DONE", result: phase.result });
+  };
+
+  if (offered === false) return null;
+  if (offered === null) {
+    if (!holdRoom) return null;
+    // The mark's room, held (hidden, and out of the accessibility tree) until the read answers: the quiet mark's own line, unseen.
+    return (
+      <div ref={placeRef} className="v4MarkPlace v4HeadHeld" aria-hidden="true" data-mark-place="" data-make-public-hold="">
+        <div className="pd-by v4PublicMark"><div className="pd-byW"><Tile icon="lock" kind="pair" size="sm" /><p className="sm t2"><span className="b v4PublicMarkWord">{t(catalog, "v4.makePublic.private")}</span></p></div></div>
+      </div>
+    );
+  }
+  const checking = phase.kind === "CHECKING";
+  const last = phase.kind === "DONE" ? phase.result : null;
+  const pressable = phase.kind === "IDLE" || phase.kind === "OPENING" || (last !== null && !final(last.answer));
+  const dialogShown = phase.kind === "WARN" || phase.kind === "CONFIRM" || phase.kind === "RESULT" || (checking && !waitHidden);
+  return (
+    <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place="" data-make-public="">
+      <div className="pd-by mp-sNoPrint v4PublicMark" data-public-stage={checking ? "BEING_CHECKED" : "PRIVATE"}>
+        <div className="pd-byW">
+          <Tile icon={checking ? "globe" : "lock"} kind="pair" size="sm" />
+          {checking ? (
+            <p className="sm t2 row g8"><State kind="run">{t(catalog, "v4.publicMark.BEING_CHECKED")}</State></p>
+          ) : (
+            <p className="sm t2 row g8">
+              <span className="b v4PublicMarkWord">{t(catalog, "v4.makePublic.private")}</span>
+              {pressable ? (
+                <button ref={opener} type="button" className="link mp-sLinkBtn" data-make-public-open="" aria-busy={phase.kind === "OPENING" || undefined}
+                  onClick={() => { if (phase.kind !== "OPENING") void open(); }}>{t(catalog, "v4.makePublic.open")}</button>
+              ) : null}
+              {last?.answer.kind === "REFUSED" ? (
+                <button type="button" className="link mp-sLinkBtn" data-make-public-why=""
+                  onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: last }); }}>{t(catalog, "v4.makePublic.why")}</button>
+              ) : null}
+            </p>
+          )}
+        </div>
+      </div>
+      <span className="sr" role="status" data-make-public-said="">{said}</span>
+      {dialogShown ? (
+        <MakePublicDialog runId={runId} phase={phase} penName={penName} client={client} catalog={catalog} publicCatalog={publicCatalog}
+          onPress={() => setPhase({ kind: "CONFIRM" })} onClose={close} onConfirmed={(result) => void confirmed(result)} returnFocusRef={returnTo} />
+      ) : null}
+    </div>
+  );
+}

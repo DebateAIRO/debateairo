@@ -70,11 +70,10 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
   return Object.freeze({ kind: "ATTACHED", attachment: Object.freeze({ filename: pdf.filename, contentType: "application/pdf" as const, content: pdf.bytes }) });
 }
 
-/** The mail's params: the two links (the public one only for a public debate) and why a file is missing, as flags. */
-export function reportMailParams(input: Readonly<{ appUrl: string; rootRunId: string; publicationRef: string | null; missing: "LANGUAGE" | "SIZE" | "FAILED" | null }>): Record<string, string> {
+/** The mail's params: the report's link, and why a file is missing, as flags. */
+export function reportMailParams(input: Readonly<{ appUrl: string; rootRunId: string; missing: "LANGUAGE" | "SIZE" | "FAILED" | null }>): Record<string, string> {
   return {
     reportUrl: new URL(`/v4/debate/${encodeURIComponent(input.rootRunId)}/report`, input.appUrl).toString(),
-    ...(input.publicationRef === null ? {} : { publicUrl: new URL(`/public/debate/${encodeURIComponent(input.publicationRef)}`, input.appUrl).toString() }),
     pdfLanguage: input.missing === "LANGUAGE" ? "true" : "false",
     pdfTooLarge: input.missing === "SIZE" ? "true" : "false"
   };
@@ -117,7 +116,7 @@ export class ReportMailReconciler {
       if (!isSingleDeliverableRecipient(recipient)) return "DROPPED";
       await this.ports.channel.sendTemplated({
         to: recipient, templateId: "REPORT_READY", locale: wish.mailLocale, messageId: claim.wishId,
-        params: reportMailParams({ appUrl: this.ports.appUrl, rootRunId: report.rootRunId, publicationRef: wish.publicationRef,
+        params: reportMailParams({ appUrl: this.ports.appUrl, rootRunId: report.rootRunId,
           missing: file.kind === "MISSING" ? file.why : null }),
         ...(file.kind === "ATTACHED" ? { attachments: [file.attachment] } : {})
       });

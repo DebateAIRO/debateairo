@@ -192,7 +192,9 @@ describe('the addresses the window opens', () => {
     '/login?next=%2Fv4': 'sign-in stays behind the site password',
     '/sign-up': 'sign-up stays behind the site password',
     '/settings': 'an account page; a stranger has no account',
-    '/help': 'the help assistant; the footer hides its link while the help check answers 401'
+    '/help': 'the help assistant; the footer hides its link while the help check answers 401',
+    // Owner, 4 Dec 2026: the footer links the About page while its words are still slots (apps/ui/lib/about/placeholder.ts).
+    '/about': 'its words are not written yet; the window opens it when they are'
   };
   const PUBLIC_SOURCES = [
     'apps/ui/app/page.tsx', 'apps/ui/app/not-found.tsx', 'apps/ui/app/pricing/page.tsx', 'apps/ui/app/cancel/page.tsx',

@@ -42,7 +42,6 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   // 0157: the statement of reasons links the item and the full statement in the account.
   itemUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
   reportUrl: "https://dezbatere.ro/v4/debate/11111111-1111-4111-8111-111111111111/report",
-  publicUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111",
   pdfLanguage: "false",
   pdfTooLarge: "false",
   statementUrl: "https://dezbatere.ro/settings/notices#22222222-2222-4222-8222-222222222222",
@@ -72,6 +71,8 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   accessEndDate: "2026-10-29",
   cancelPageUrl: "https://dezbatere.ro/cancel",
   termsUrl: "https://dezbatere.ro/terms",
+  // M1's button back to the site, where a new debate starts.
+  startUrl: "https://dezbatere.ro/new",
   invoiceUrl: "https://quadernoapp.com/i/abc123",
   cardPageUrl: "https://dezbatere.ro/settings/card",
   pricingUrl: "https://dezbatere.ro/pricing",
@@ -171,9 +172,14 @@ describe("P17 renderMail", () => {
             }
             expect(mail.subject, `${id}/${locale}`).not.toMatch(/[\r\n]/);
             expect(mail.html, `${id}/${locale}`).not.toMatch(/<img|src=|url\(|http:\/\//i);
-            for (const [name, kind] of Object.entries(MAIL_TEMPLATES[id].params)) {
-              if (kind === "url") expect(mail.html, `${id}/${locale}`).toContain(`<a href="${SAMPLE[name]}">`);
+            // Every address the mail is given is a plain link somewhere in it (a sentence, or the line under a
+            // button), so a reader whose mail program draws no button still has it. An optional one too, when given.
+            for (const [name, kind] of Object.entries({ ...MAIL_TEMPLATES[id].params, ...(MAIL_TEMPLATES[id].optional ?? {}) })) {
+              if (kind === "url" && params[name] !== undefined) expect(mail.html, `${id}/${locale} ${name}`).toContain(`<a href="${SAMPLE[name]}">`);
             }
+            // The plain part opens with the mail's headline and ends with the footer after the signature line.
+            expect(mail.text.split("\n\n")[0], `${id}/${locale}`).not.toBe("");
+            expect(mail.text, `${id}/${locale}`).toMatch(/\n\n-- \n[^\n]+\n(?:[^\n]+\n)?$/u);
           }
         }
       }
@@ -197,20 +203,31 @@ describe("P17 renderMail", () => {
 
   it("formats the English confirmation email in plain words", () => {
     const mail = renderMail("M1", "en", paramsFor("M1"));
-    expect(mail.subject).toBe("Your Plus plan is active");
+    expect(mail.subject).toBe("Your Plus plan is active. Thank you");
+    // What was bought reads as rows: the plan, the price with tax, and when it renews.
     expect(mail.text).toContain(
-      "You pay $24.20 a month, tax included. The plan renews on 29 October 2026 and then every month until you cancel."
+      "Plan: Plus\nPrice: $24.20 a month, tax included\nRenews: 29 October 2026, then every month until you cancel"
     );
-    expect(mail.text).toContain("https://dezbatere.ro/cancel");
-    // Owner's decision of 16 November 2026: everyone may withdraw, and pays only for the plan's credit used. The
-    // sentence names no region and no days share. It says where the withdrawal function is, by the label of the
-    // Settings button (OUG 34/2014 art. 6(1)(h)).
-    const withdrawal = "Wherever you live, you may withdraw within 14 days: in Settings, under Subscription, press “Withdraw"
-      + " from contract here”. You then pay only for the share of the plan's credit you have used; if you have used none, you"
-      + " get the full price back. The model withdrawal form is attached to this email.";
-    expect(mail.text).toContain(withdrawal);
-    expect(JSON.parse(readFileSync(resolve("packages/mail-templates/messages/en/mail.json"), "utf8"))["mail.M1.withdrawal"])
-      .toBe(withdrawal.replace("14 days", "{withdrawalDays} days"));
+    // The cancel page stands behind words in the HTML, and after them in brackets in the plain part.
+    expect(mail.text).toContain("Cancel any time: in Settings, or on this page (https://dezbatere.ro/cancel) without signing in.");
+    expect(mail.html).toContain('<a href="https://dezbatere.ro/cancel">this page</a>');
+    // The one button takes the buyer back to the site.
+    expect(mail.text).toContain("Start a debate:\nhttps://dezbatere.ro/new");
+    // Everyone may withdraw, and pays only for the plan's credit used. The sentence names no region and no days share.
+    // It says where the withdrawal function is, by the label of the Settings button (OUG 34/2014 art. 6(1)(h)).
+    const withdrawal = "Changed your mind? You have 14 days to withdraw, wherever you live. Open Settings, go to Subscription"
+      + " and press “Withdraw from contract here”. That is all it takes.";
+    const cost = "You pay only for the share of the plan's credit you have used; if you have used none, you get the full price back.";
+    expect(mail.text).toContain(`${withdrawal}\n\n${cost}`);
+    const english = JSON.parse(readFileSync(resolve("packages/mail-templates/messages/en/mail.json"), "utf8")) as Record<string, string>;
+    expect(english["mail.M1.withdrawal"]).toBe(withdrawal.replace("14 days", "{withdrawalDays} days"));
+    expect(english["mail.M1.withdrawalCost"]).toBe(cost);
+    expect(mail.text).not.toMatch(/If you live in|the EEA|days used|the larger of/u);
+    expect(mail.text).toContain("DMS Merchandise Shop S.R.L.");
+    expect(mail.html).toMatch(/^<!doctype html>\n<html lang="en" dir="ltr">/);
+  });
+
+  it("names no region for the withdrawal right and keeps no earlier refund rule in any English billing sentence", () => {
     // No English billing email (M1 to M12, the plan names, the model withdrawal form) names a region for the right or
     // keeps the earlier refund rule. The catalogue's other emails are not about a plan and are not read here.
     const billingMail = Object.entries(
@@ -218,11 +235,8 @@ describe("P17 renderMail", () => {
     ).filter(([key]) => /^mail\.(?:M\d|plan\.|withdrawalForm\.)/u.test(key));
     expect(billingMail.map(([key]) => key)).toContain("mail.M1.withdrawal");
     for (const [key, value] of billingMail) {
-      expect(value, key).not.toMatch(/\b(?:EU|EEA|UK)\b|European|United Kingdom|days used|the larger of|[Pp]ro[ -]rata/u);
+      expect.soft(value, key).not.toMatch(/\b(?:EU|EEA|UK)\b|European|United Kingdom|days used|the larger of|[Pp]ro[ -]rata/u);
     }
-    expect(mail.text).not.toMatch(/If you live in|the EEA|days used|the larger of/u);
-    expect(mail.text).toContain("DMS Merchandise Shop S.R.L.");
-    expect(mail.html).toMatch(/^<!doctype html>\n<html lang="en" dir="ltr">/);
   });
 
   it("says the accepted Terms are attached only when they are, and never calls the current page the accepted version", () => {
@@ -230,37 +244,57 @@ describe("P17 renderMail", () => {
     expect(linked.text).toContain("Our current Terms are online at https://dezbatere.ro/terms");
     expect(linked.text).not.toContain("The Terms you accepted");
     const attached = renderMail("M1", "en", paramsFor("M1"), { attached: new Set(["TERMS_TEXT"]) });
-    expect(attached.text).toContain("The Terms you accepted are attached. The latest version is always at https://dezbatere.ro/terms");
+    expect(attached.text).toContain("The Terms you accepted are attached. The latest version is always online (https://dezbatere.ro/terms).");
+    expect(attached.html).toContain('<a href="https://dezbatere.ro/terms">online</a>');
     expect(attached.text).not.toContain("Our current Terms");
     // The page online may change after this email; the email must not say it shows the version accepted.
     expect(attached.text).not.toMatch(/also online|same as the|accepted are online/u);
   });
 
-  // Every served country is a withdrawal country (owner's decision of 16 November 2026), so P9b sends withdrawalDays
-  // with every M1. The param stays optional: the list of countries, not the template, decides.
-  it("offers the withdrawal right and its form only when P9b sends withdrawalDays (the param is optional)", () => {
+  // Every served country is a withdrawal country, so the sender gives withdrawalDays with every M1. The param stays
+  // optional: the list of countries, not the template, decides.
+  it("offers the withdrawal right and its form only when the sender gives withdrawalDays (the param is optional)", () => {
     const { withdrawalDays: _days, ...noRight } = paramsFor("M1");
     const without = renderMail("M1", "en", noRight).text;
     expect(without).not.toContain("withdraw");
     expect(without).not.toContain("withdrawal form");
-    expect(without).toContain("You pay $24.20 a month, tax included.");
-    expect(renderMail("M1", "en", paramsFor("M1")).text).toContain("The model withdrawal form is attached to this email.");
+    expect(without).not.toContain("share of the plan's credit");
+    expect(without).toContain("Price: $24.20 a month, tax included");
+    const right = renderMail("M1", "en", paramsFor("M1")).text;
+    expect(right).toContain("withdrawal form is attached too");
+    expect(right).toContain("You pay only for the share of the plan's credit you have used");
     expect(codeOf(() => renderMail("M1", "en", { ...paramsFor("M1"), withdrawalDays: "fourteen" }))).toBe("MAIL_TEMPLATE_PARAM_INVALID");
+  });
+
+  it("shows M1's button back to the site only when the sender gives its address (a job queued before it has none)", () => {
+    const { startUrl: _start, ...older } = paramsFor("M1");
+    const mail = renderMail("M1", "en", older);
+    expect(mail.text).not.toContain("Start a debate");
+    expect(mail.html).not.toContain("Start a debate");
+    expect(mail.text).toContain("Price: $24.20 a month, tax included");
+    expect(MAIL_TEMPLATES.M1.optional).toEqual({ withdrawalDays: "count", startUrl: "url" });
+    expect(codeOf(() => renderMail("M1", "en", { ...paramsFor("M1"), startUrl: "http://dezbatere.ro/new" }))).toBe("MAIL_TEMPLATE_PARAM_INVALID");
   });
 
   it("offers the undo only while the plan still runs (a cancel while a payment is failing ends it at once)", () => {
     // A plan that is not paused: M7 as it was before P2-W10's optional flag (an M7 queued before it carries none).
     const { paused: _paused, ...notPaused } = paramsFor("M7");
-    const running = renderMail("M7", "en", notPaused).text;
-    expect(running).toContain("You keep your Plus plan until 29 October 2026. You will not be charged again.");
-    expect(running).toContain("Changed your mind? You can undo this in Settings before that date: https://dezbatere.ro/settings");
-    const ended = renderMail("M7", "en", { ...notPaused, canUndo: "false" }).text;
+    const runningMail = renderMail("M7", "en", notPaused);
+    const running = runningMail.text;
+    expect(running).toContain("You keep Plus until 29 October 2026, and you won't be charged again.");
+    expect(running).toContain("Changed your mind? You can undo this in Settings before that date.\n\nOpen Settings:\nhttps://dezbatere.ro/settings");
+    expect(runningMail.html).toContain("You keep it until 29 October 2026. You won&#39;t be charged again.");
+    const endedMail = renderMail("M7", "en", { ...notPaused, canUndo: "false" });
+    const ended = endedMail.text;
     expect(ended).toContain("Your Plus plan ended on 29 October 2026. You will not be charged again.");
-    expect(ended).toContain("You can choose a plan again at any time in Settings: https://dezbatere.ro/settings");
+    expect(ended).toContain("You can choose a plan again any time in Settings.\n\nOpen Settings:\nhttps://dezbatere.ro/settings");
     expect(ended).not.toContain("undo");
-    expect(ended).not.toContain("You keep your");
-    // D6b's P12b also ends an ACTIVE plan at once (after the paid month's end, or inside the renewal's lead): the
-    // sentence names no reason, so it never claims a payment failed.
+    expect(ended).not.toContain("You keep");
+    // The line an inbox shows beside the subject promises no "until" either.
+    expect(endedMail.html).not.toContain("You keep it until");
+    expect(endedMail.html).toContain("You won&#39;t be charged again.");
+    // A plan can also end at once while it is still ACTIVE (after the paid month's end, or inside the renewal's lead):
+    // the sentence names no reason, so it never claims a payment failed.
     expect(ended).not.toMatch(/fail|renew/iu);
     expect(codeOf(() => renderMail("M7", "en", { ...notPaused, canUndo: "yes" }))).toBe("MAIL_TEMPLATE_PARAM_INVALID");
     const { canUndo: _flag, ...withoutFlag } = notPaused;
@@ -280,7 +314,7 @@ describe("P17 renderMail", () => {
     expect(english).not.toContain("ended on");
     expect(MAIL_TEMPLATES.M7.optional).toEqual({ paused: "flag" });
     // In every locale: the paused sentence first, then the "choose a plan" line; never the undo, "until" or "ended"
-    // sentence. The text is the greeting, the paragraphs, the sign-off and the footer, one blank line apart.
+    // sentence. The text is the headline, the paragraphs, the button and the footer, one blank line apart.
     const catalogues = loadMailCatalogues();
     const { paused: _flag, ...notPaused } = paused;
     for (const locale of MAIL_LOCALES) {
@@ -296,64 +330,94 @@ describe("P17 renderMail", () => {
   });
 
   it("opens M5A–C with a sentence true in every case, and names the bank only when the bank declined (W10, P2-I21)", () => {
-    const first = "We couldn't take this month's payment for your Plus plan. You keep your plan while we try again.";
+    const first = "We couldn't take this month's payment for your Plus plan. This happens, and it is usually quick to fix.";
+    const headline = "Your payment didn't go through";
     for (const id of ["M5A", "M5B", "M5C"] as const) {
-      // B2's optional `endDate` (a refusal not retried by itself) changes the first sentence; its own test is below.
-      const { endDate: _endDate, ...retried } = paramsFor(id);
+      // The optional `endDate` (a refusal not retried by itself) changes the first sentence; its own test is below.
+      // The optional `totalAmount` adds the amount to it; the renewal leaves it out, as here.
+      const { endDate: _endDate, totalAmount: _amount, ...retried } = paramsFor(id);
       // An outage past Q-1's 72 hours, our own refused key, an unknown outcome or a tax service that stayed down: no
       // bank was asked, so no sentence blames one.
-      // N11: `confirmCard` (AUTHENTICATION_REQUIRED) is left "false" here; its own sentence is pinned in
+      // `confirmCard` (AUTHENTICATION_REQUIRED) is left "false" here; its own sentence is pinned in
       // tests/unit/billing-netopia-renewal-rules.test.ts.
       const ours = renderMail(id, "en", { ...retried, bankDeclined: "false", confirmCard: "false" }).text;
-      expect(ours, id).toContain(`Hello,\n\n${first}\n\n`);
+      expect(ours, id).toContain(`${headline}\n\n${first}\n\n`);
       expect(ours, id).not.toMatch(/bank/iu);
       // PAYMENT_DECLINED: the same first sentence, then the bank's refusal.
       const declined = renderMail(id, "en", { ...retried, bankDeclined: "true", confirmCard: "false" }).text;
-      expect(declined, id).toContain(`Hello,\n\n${first}\n\nYour bank refused the payment.\n\n`);
+      expect(declined, id).toContain(`${headline}\n\n${first}\n\nYour bank refused the payment.\n\n`);
       expect(MAIL_TEMPLATES[id].params.bankDeclined, id).toBe("flag");
       const { bankDeclined: _flag, ...withoutFlag } = paramsFor(id);
       expect(codeOf(() => renderMail(id, "en", withoutFlag)), id).toBe("MAIL_TEMPLATE_PARAM_MISSING");
     }
-    // In every locale the bank's refusal is a sentence of its own, never folded into the first one.
+    // In every locale the bank's refusal is a sentence of its own, never folded into any first sentence.
     const catalogues = loadMailCatalogues();
     for (const locale of MAIL_LOCALES) {
       const catalogue = catalogues[locale];
       expect(catalogue["mail.M5.refused"], locale).toBeUndefined();
-      expect(catalogue["mail.M5.notTaken"], locale).toBeDefined();
-      expect(catalogue["mail.M5.notTaken"], locale).not.toContain(catalogue["mail.M5.bankRefused"]!);
+      for (const key of ["mail.M5.notTaken", "mail.M5.notTakenAmount", "mail.M5.notTakenNoRetry", "mail.M5.notTakenNoRetryAmount"]) {
+        expect(catalogue[key], `${locale} ${key}`).toBeDefined();
+        expect(catalogue[key], `${locale} ${key}`).not.toContain(catalogue["mail.M5.bankRefused"]!);
+      }
+    }
+  });
+
+  it("gives M5A, M5B and M5C three subjects, so the last never reads as a repeat of the first, under one headline", () => {
+    const subjects = (["M5A", "M5B", "M5C"] as const).map((id) => renderMail(id, "en", paramsFor(id)).subject);
+    expect(subjects).toEqual(["Your payment didn't go through", "We still couldn't take your payment", "One last try for your payment"]);
+    for (const locale of MAIL_LOCALES) {
+      const own = (["M5A", "M5B", "M5C"] as const).map((id) => renderMail(id, locale, paramsFor(id)).subject);
+      expect(new Set(own).size, locale).toBe(3);
+    }
+    for (const id of ["M5A", "M5B", "M5C"] as const) {
+      expect(renderMail(id, "en", paramsFor(id)).text.split("\n\n")[0], id).toBe("Your payment didn't go through");
+    }
+  });
+
+  it("names the amount in M5A–C's first sentence only when the sender gives it, retried or not", () => {
+    for (const id of ["M5A", "M5B", "M5C"] as const) {
+      const { endDate: _endDate, totalAmount: _amount, ...plain } = paramsFor(id);
+      const params = { ...plain, bankDeclined: "false", confirmCard: "false" };
+      expect(renderMail(id, "en", params).text, id).not.toContain("$24.20");
+      expect(renderMail(id, "en", { ...params, totalAmount: "24.20" }).text, id)
+        .toContain("We couldn't take this month's payment of $24.20 for your Plus plan. This happens, and it is usually quick to fix.");
+      expect(renderMail(id, "en", { ...params, totalAmount: "24.20", endDate: SAMPLE.endDate! }).text, id)
+        .toContain("We couldn't take this month's payment of $24.20 for your Plus plan, and we won't try this card again.");
+      // In the charge's currency, as every amount.
+      expect(renderMail(id, "en", { ...params, totalAmount: "24.20", currency: "EUR" }).text, id).toContain("payment of €24.20");
     }
   });
 
   it("says in M5A–C that a refused card is not tried again when endDate is given, and reads as before without it (B2)", () => {
     const card = "https://dezbatere.ro/settings/card";
-    const opening = "Hello,\n\nWe couldn't take this month's payment for your Plus plan";
+    const opening = "Your payment didn't go through\n\nWe couldn't take this month's payment for your Plus plan";
     const bank = "\n\nYour bank refused the payment.\n\n";
     // NETOPIA answers 2026-10-21 (Q15): a refusal other than code 20 is never retried by itself, so no sentence promises it.
     const noRetry: Readonly<Record<"M5A" | "M5B" | "M5C", string>> = {
       M5A: `${opening}, and we won't try this card again.${bank}You keep your plan until 6 November 2026. To keep it after`
-        + ` that, add a card, and we'll take the payment from it straight away: ${card}\n\n`,
+        + ` that, add a card, and we'll take the payment from it straight away.\n\nAdd a card:\n${card}\n\n-- \n`,
       M5B: `${opening}, and we won't try this card again.${bank}You keep your plan until 6 November 2026. To keep it after`
-        + ` that, add a card, and we'll take the payment from it straight away: ${card}\n\n`,
+        + ` that, add a card, and we'll take the payment from it straight away.\n\nAdd a card:\n${card}\n\n-- \n`,
       M5C: `${opening}, and we won't try this card again.${bank}This is our last reminder. If you don't add a card by`
-        + ` 6 November 2026, your account moves to the Free plan, and your debates are kept. To add a card, open: ${card}\n\n`
+        + ` 6 November 2026, your account moves to the Free plan. Your debates are kept.\n\nAdd a card:\n${card}\n\n-- \n`
     };
-    // Without endDate, today's email to the byte (the body up to the signature).
+    // Without endDate, the retried mail to the byte (the body up to the footer).
     const retried: Readonly<Record<"M5A" | "M5B" | "M5C", string>> = {
-      M5A: `${opening}. You keep your plan while we try again.${bank}We will try again on 30 October 2026. To use a`
-        + ` different card, open: ${card}\n\n`,
-      M5B: `${opening}. You keep your plan while we try again.${bank}Our second try did not work either. We will try again`
-        + ` on 30 October 2026. To use a different card, open: ${card}\n\n`,
-      M5C: `${opening}. You keep your plan while we try again.${bank}We will make one last try on 30 October 2026. If it`
-        + ` fails, your account moves to the Free plan, and your debates are kept. To use a different card, open: ${card}\n\n`
+      M5A: `${opening}. This happens, and it is usually quick to fix.${bank}You keep your plan while we try again on`
+        + ` 30 October 2026.\n\nUse a different card:\n${card}\n\n-- \n`,
+      M5B: `${opening}. This happens, and it is usually quick to fix.${bank}Our second try didn't work either. We'll try`
+        + ` again on 30 October 2026, and you keep your plan until then.\n\nUse a different card:\n${card}\n\n-- \n`,
+      M5C: `${opening}. This happens, and it is usually quick to fix.${bank}We'll make one last try on 30 October 2026. If it`
+        + ` fails, your account moves to the Free plan. Your debates are kept.\n\nUse a different card:\n${card}\n\n-- \n`
     };
     const catalogues = loadMailCatalogues();
     for (const id of ["M5A", "M5B", "M5C"] as const) {
-      expect(MAIL_TEMPLATES[id].optional, id).toEqual({ confirmCard: "flag", bankAsked: "flag", endDate: "date" });
-      const { endDate: _endDate, ...today } = paramsFor(id);
+      expect(MAIL_TEMPLATES[id].optional, id).toEqual({ confirmCard: "flag", bankAsked: "flag", endDate: "date", totalAmount: "amount" });
+      const { endDate: _endDate, totalAmount: _amount, ...today } = paramsFor(id);
       const params = { ...today, bankDeclined: "true", confirmCard: "false" };
       expect(renderMail(id, "en", { ...params, endDate: SAMPLE.endDate! }).text.slice(0, noRetry[id].length), id).toBe(noRetry[id]);
       expect(renderMail(id, "en", params).text.slice(0, retried[id].length), id).toBe(retried[id]);
-      // In every locale: the no-retry sentences with endDate, today's without, never both.
+      // In every locale: the no-retry sentences and button with endDate, the retried ones without, never both.
       const later = id === "M5C" ? "mail.M5.addCardLast" : "mail.M5.addCard";
       const old = id === "M5A" ? "mail.M5.retry" : id === "M5B" ? "mail.M5.secondTry" : "mail.M5.lastTry";
       for (const locale of MAIL_LOCALES) {
@@ -361,7 +425,8 @@ describe("P17 renderMail", () => {
         const without = renderMail(id, locale, params).text;
         const withEnd = renderMail(id, locale, { ...params, endDate: SAMPLE.endDate! }).text;
         // Each pair shares words (the first sentences open alike), so each side is told by a part the other lacks.
-        for (const [shown, hidden] of [["mail.M5.notTakenNoRetry", "mail.M5.notTaken"], [later, old]] as const) {
+        const pairs = [["mail.M5.notTakenNoRetry", "mail.M5.notTaken"], [later, old], ["mail.M5.addCardButton", "mail.M5.otherCardButton"]] as const;
+        for (const [shown, hidden] of pairs) {
           expect(withEnd, `${id}/${locale} ${shown}`).toContain(distinctPart(catalogue[shown]!, catalogue[hidden]!));
           expect(withEnd, `${id}/${locale} ${hidden}`).not.toContain(distinctPart(catalogue[hidden]!, catalogue[shown]!));
           expect(without, `${id}/${locale} ${hidden}`).toContain(distinctPart(catalogue[hidden]!, catalogue[shown]!));
@@ -374,20 +439,20 @@ describe("P17 renderMail", () => {
 
   it("B1: says only that the bank asked for a confirmation when the card is not tried again (bankAsked), and keeps confirmCard's M5 to the byte", () => {
     const card = "https://dezbatere.ro/settings/card";
-    const opening = "Hello,\n\nWe couldn't take this month's payment for your Plus plan";
-    const { endDate: _endDate, confirmCard: _confirm, bankAsked: _asked, ...today } = paramsFor("M5A");
+    const opening = "Your payment didn't go through\n\nWe couldn't take this month's payment for your Plus plan";
+    const { endDate: _endDate, confirmCard: _confirm, bankAsked: _asked, totalAmount: _amount, ...today } = paramsFor("M5A");
     // AUTHENTICATION_REQUIRED not retried by itself: no "we'll try again" after "we won't try this card again".
     const asked = renderMail("M5A", "en", { ...today, bankDeclined: "false", bankAsked: "true", endDate: SAMPLE.endDate! }).text;
     const askedText = `${opening}, and we won't try this card again.\n\nYour bank asked you to confirm this payment.\n\n`
       + `You keep your plan until 6 November 2026. To keep it after that, add a card, and we'll take the payment from it`
-      + ` straight away: ${card}\n\n`;
+      + ` straight away.\n\nAdd a card:\n${card}\n\n-- \n`;
     expect(asked.slice(0, askedText.length)).toBe(askedText);
     expect(asked).not.toContain("we'll try again");
     expect(asked).not.toContain("Your bank refused the payment.");
-    // Without endDate and with confirmCard: today's email to the byte (the body up to the signature).
-    const confirmText = `${opening}. You keep your plan while we try again.\n\nYour bank asked you to confirm this payment.`
-      + ` Please confirm your card in Settings, and we'll try again.\n\nWe will try again on 30 October 2026. To use a`
-      + ` different card, open: ${card}\n\n`;
+    // Without endDate and with confirmCard: the retried mail to the byte (the body up to the footer).
+    const confirmText = `${opening}. This happens, and it is usually quick to fix.\n\nYour bank asked you to confirm this payment.`
+      + ` Please confirm your card in Settings, and we'll try again.\n\nYou keep your plan while we try again on 30 October`
+      + ` 2026.\n\nUse a different card:\n${card}\n\n-- \n`;
     const confirm = renderMail("M5A", "en", { ...today, bankDeclined: "false", confirmCard: "true" }).text;
     expect(confirm.slice(0, confirmText.length)).toBe(confirmText);
     expect(renderMail("M5A", "en", { ...today, bankDeclined: "false", confirmCard: "true", bankAsked: "false" }).text).toBe(confirm);
@@ -424,11 +489,21 @@ describe("P17 renderMail", () => {
   it("says a withdrawal with nothing due back refunded nothing, and never shows $0.00 as a refund", () => {
     // RefundDesk's and P12d's M8 carry no `ownerSettled` (P2-M7's flag is the owner's 0.00/0.00 settlement's alone).
     const { ownerSettled: _settled, ...withdrawal } = paramsFor("M8");
-    expect(renderMail("M8", "en", withdrawal).text).toContain("we refunded $12.10 to your card");
-    const nothing = renderMail("M8", "en", { ...withdrawal, refundAmount: "0.00" }).text;
+    const refunded = renderMail("M8", "en", withdrawal);
+    expect(refunded.text).toContain("we refunded $12.10 to your card");
+    // The subject carries the news the person waits for; the line beside it in the inbox names the amount.
+    expect(refunded.subject).toBe("Your refund is on its way");
+    expect(refunded.text.split("\n\n")[0]).toBe("Your withdrawal is complete");
+    expect(refunded.html).toContain("$12.10 back to your card.");
+    const nothingMail = renderMail("M8", "en", { ...withdrawal, refundAmount: "0.00" });
+    const nothing = nothingMail.text;
     expect(nothing).toContain("Your Plus plan has ended. The part you already used covers the whole price, so nothing was due back to you.");
     expect(nothing).not.toContain("refunded");
     expect(nothing).not.toContain("$0.00");
+    // No refund: neither the subject nor the inbox line speaks of one.
+    expect(nothingMail.subject).toBe("Your withdrawal is complete");
+    expect(nothingMail.html).not.toContain("back to your card");
+    expect(nothingMail.html).not.toContain("$0.00");
   });
 
   it("says only that nothing more is due when the owner settles a withdrawal at 0.00 and 0.00, in every locale (P2-M7)", () => {
@@ -442,6 +517,7 @@ describe("P17 renderMail", () => {
       .toContain("Your Plus plan has ended, and we refunded $12.10 to your card.");
     expect(renderMail("M8", "en", { plan: "PLUS", refundAmount: "0.00", ownerSettled: "false" }).text)
       .toContain("The part you already used covers the whole price");
+    expect(renderMail("M8", "en", { plan: "PLUS", refundAmount: "0.00", ownerSettled: "true" }).subject).toBe("Your withdrawal is complete");
     expect(MAIL_TEMPLATES.M8.optional).toEqual({ ownerSettled: "flag" });
     const catalogues = loadMailCatalogues();
     for (const locale of MAIL_LOCALES) {
@@ -454,11 +530,17 @@ describe("P17 renderMail", () => {
 
   it("says the Romanian invoice is attached only when the PDF is, and otherwise where to find it", () => {
     const params = paramsFor("M2_INVOICE_ATTACHED");
+    // The receipt reads as rows; the invoice's row says where the invoice is.
+    const receipt = "Plan: Plus\nPaid: $24.20\nDate: 29 October 2026\nInvoice: ";
     expect(renderMail("M2_INVOICE_ATTACHED", "en", params, { attached: new Set(["INVOICE_PDF"]) }).text)
-      .toContain("Your invoice DBAI 0042 is attached to this email.");
+      .toContain(`${receipt}DBAI 0042, attached\n\n`);
     const missing = renderMail("M2_INVOICE_ATTACHED", "en", params).text;
-    expect(missing).toContain("Your invoice number is DBAI 0042. It is listed in Settings, under Subscription.");
-    expect(missing).not.toContain("is attached");
+    expect(missing).toContain(`${receipt}DBAI 0042, in Settings under Subscription\n\n`);
+    expect(missing).not.toContain("attached");
+    // A receipt whose invoice lives online gets the invoice's button instead.
+    const linked = renderMail("M2_INVOICE_LINK", "en", paramsFor("M2_INVOICE_LINK")).text;
+    expect(linked).toContain("Plan: Plus\nPaid: $24.20\nDate: 29 October 2026\n\nView invoice:\nhttps://quadernoapp.com/i/abc123");
+    expect(renderMail("M2_INVOICE_LINK", "en", paramsFor("M2_INVOICE_LINK")).subject).toBe("Your receipt for $24.20");
   });
 
   it("derives the facts from what a message really carries", () => {
@@ -538,13 +620,13 @@ describe("P17 renderMail", () => {
     // The five sentences of ruling Q-5's O2, in order (compared with the render before the flag existed; N23 put the
     // intro and the next step in NETOPIA's words).
     expect(refused.text.startsWith([
-      "Hello,",
+      "A refund could not be completed and needs your attention",
       "A refund we asked for could not be completed: NETOPIA refused it, or its outcome stayed unknown after every retry. No more tries are made by themselves.",
       "Charge reference: 0123456789abcdef0123456789abcdef",
       "Amount to refund: $12.10",
       "Reason code: PAYMENT_CONFIGURATION_REFUSED",
       "Check this payment in NETOPIA's admin and settle the refund by hand there. The owner summary lists it until then.",
-      "The Dialectical Engine team"
+      "-- \n"
     ].join("\n\n"))).toBe(true);
     expect(refused.subject).toBe("A refund could not be completed and needs your attention");
   });
@@ -579,7 +661,7 @@ describe("P17 renderMail", () => {
     expect(owner.subject).toBe("A withdrawal needs you to settle its refund by hand");
     expect(owner.html).toContain('<html lang="en" dir="ltr">');
     expect(owner.text.startsWith([
-      "Hello,",
+      "A withdrawal needs you to settle its refund by hand",
       "A customer withdrew from their plan, and the plan has ended. A refund made in NETOPIA's admin, or an"
         + " earlier refund request, already touched one of their payments, so the site could not work out what is still"
         + " due. Nothing has been refunded for this withdrawal yet.",
@@ -593,7 +675,7 @@ describe("P17 renderMail", () => {
         + " WITHDRAWAL_BY_OWNER until then.",
       `${ON_HOST} billing:withdraw --owner 0b4e2a9c-6f1d-4c3e-9a7b-2d5f8e1c0a93 --refund <amount through this command>`
         + " --dashboard <amount refunded in NETOPIA's admin>",
-      "The Dialectical Engine team"
+      "-- \n"
     ].join("\n\n"))).toBe(true);
     // The settling command is the API's own (`hostCommand`, as billing:withdraw prints it) and README §14.8's line.
     const settle = hostCommand("billing:withdraw --owner 0b4e2a9c-6f1d-4c3e-9a7b-2d5f8e1c0a93"
@@ -617,7 +699,7 @@ describe("P17 renderMail", () => {
     expect(owner.html).toContain('<html lang="en" dir="ltr">');
     expect(owner.html).toContain("<pre");
     expect(owner.text.startsWith([
-      "Hello,",
+      "Billing needs your attention (INVOICE_UNKNOWN)",
       // F4: true beside the M3 line ("the renewal waits and sends the notice again"), which can be in the same O3.
       "A job that issues an invoice or a credit note, or that sends an email, stopped after its last try. That job is not"
         + " tried again by itself; only the notice of a changed renewal amount (M3) is sent again, by the renewal.",
@@ -629,7 +711,7 @@ describe("P17 renderMail", () => {
         + `  ${ON_HOST} billing:invoice --charge 0123456789abcdef0123456789abcdef --kind INVOICE --record <series>-<number>`,
       "The owner summary (the quarterly email, or the tax summary command run as root on the server as the runbook"
         + " shows) lists it until it is settled.",
-      "The Dialectical Engine team"
+      "-- \n"
     ].join("\n\n"))).toBe(true);
     // Owner-facing: a job kind, our own reference, a code and the steps; never a customer's name, email or card.
     expect(Object.keys(MAIL_TEMPLATES.O3.params).sort()).toEqual(["jobKind", "nextSteps", "reasonCode", "reference"]);
@@ -644,20 +726,25 @@ describe("P17 renderMail", () => {
     };
     const refunding = renderMail("M8_RECEIVED", "en", params);
     expect(refunding.subject).toBe("We've received your withdrawal");
+    // The statement and the name are rows of facts under the first sentence, one line each.
     expect(refunding.text).toContain([
       "We have received your withdrawal statement of 20 November 2026, 00:30 (GMT+2). Your Plus plan has ended.",
-      "Your statement: you withdraw from the contract for the Plus plan, which started on 12 November 2026.",
-      "Name: Ana Popescu",
+      "Your statement: You withdraw from the contract for the Plus plan, which started on 12 November 2026\nName: Ana Popescu",
       "We're refunding $12.10 to your card and will email you again when it's done."
     ].join("\n\n"));
     // Never "refunded" before the money moved: M8 says that, after the refund.
     expect(refunding.text).not.toMatch(/refunded|confirmed/u);
+    // The Romanian acknowledgement carries the same statement in its own catalogue's words, with Romanian dates.
+    const ro = loadMailCatalogues().ro;
+    const row = (label: string, value: string): string => `${label}${/[:：]$/u.test(label) ? "" : ":"} ${value}`;
     const romanian = renderMail("M8_RECEIVED", "ro", params);
     expect(romanian.subject).toBe("Am primit retragerea dumneavoastră");
     expect(romanian.text).toContain([
       "Am primit declarația dumneavoastră de retragere din 20 noiembrie 2026, 00:30 (GMT+2). Abonamentul dumneavoastră Plus s-a încheiat.",
-      "Declarația dumneavoastră: vă retrageți din contractul pentru abonamentul Plus, început pe 12 noiembrie 2026.",
-      "Nume: Ana Popescu"
+      [
+        row(ro["mail.M8_RECEIVED.statementLabel"]!, ro["mail.M8_RECEIVED.statementValue"]!.replace("{plan}", "Plus").replace("{startDate}", "12 noiembrie 2026")),
+        row(ro["mail.M8_RECEIVED.nameLabel"]!, ro["mail.M8_RECEIVED.nameValue"]!.replace("{buyerName}", "Ana Popescu"))
+      ].join("\n")
     ].join("\n\n"));
     // Summer time names its own offset; a country with several zones gets UTC, named.
     expect(renderMail("M8_RECEIVED", "en", { ...params, withdrawalDate: "2026-06-30T21:15:00.000Z" }).text)
@@ -694,6 +781,7 @@ describe("P17 renderMail", () => {
     expect(older).toContain("We have received your withdrawal statement of 20 November 2026, 00:30 (GMT+2).");
     expect(older).not.toContain("Name:");
     expect(older).not.toContain("Your statement:");
+    expect(older).toContain("Your Plus plan has ended.\n\nWe're refunding $12.10");
     expect(MAIL_TEMPLATES.M8_RECEIVED.params).toEqual({ plan: "plan", withdrawalDate: "datetime" });
     expect(MAIL_TEMPLATES.M8_RECEIVED.optional).toEqual({ startDate: "date", buyerName: "text", refundAmount: "amount" });
     expect(MAIL_TEMPLATES.M8_RECEIVED.subject).not.toBe(MAIL_TEMPLATES.M8.subject);
@@ -739,7 +827,7 @@ describe("P17 renderMail", () => {
     const other = renderMail("O2", "en", { ...base, reasonCode: "OTHER_PAYMENT_SYSTEM", notRequested: "false", otherSystem: "true" });
     expect(other.subject).toBe("A refund could not be completed and needs your attention");
     expect(other.text.startsWith([
-      "Hello,",
+      "A refund could not be completed and needs your attention",
       "A refund job was stopped before anything was sent: the payment it names was taken in another payment system than"
         + " the one this server uses (the previous card processor, or NETOPIA's sandbox or live). No money moved.",
       "Charge reference: 0123456789abcdef0123456789abcdef",
@@ -747,7 +835,7 @@ describe("P17 renderMail", () => {
       "Reason code: OTHER_PAYMENT_SYSTEM",
       "Nothing is owed on this server. If it was a real customer's payment in the other system, refund it in that"
         + " system's admin; a sandbox test payment needs nothing. The owner summary lists it as REFUND_OTHER_SYSTEM.",
-      "The Dialectical Engine team"
+      "-- \n"
     ].join("\n\n"))).toBe(true);
     for (const part of [other.text, other.html]) {
       expect(part).not.toContain("NETOPIA refused");
@@ -772,7 +860,10 @@ describe("P17 renderMail", () => {
     const { plan: _plan, ...withoutPlan } = m1;
     expect(codeOf(() => renderMail("M1", "en", withoutPlan))).toBe("MAIL_TEMPLATE_PARAM_MISSING");
     expect(codeOf(() => renderMail("M1", "en", { ...m1, extra: "x" }))).toBe("MAIL_TEMPLATE_PARAM_UNKNOWN");
-    expect(codeOf(() => renderMail("M1", "en", { ...m1, merchantName: "x" }))).toBe("MAIL_TEMPLATE_PARAM_UNKNOWN");
+    // The company's facts and the product's name come from SELLER_COMPANY alone; a caller can never set one.
+    for (const reserved of ["merchantName", "merchantAddress", "merchantEmail", "merchantOfficeEmail", "brandName"]) {
+      expect(codeOf(() => renderMail("M1", "en", { ...m1, [reserved]: "x" })), reserved).toBe("MAIL_TEMPLATE_PARAM_UNKNOWN");
+    }
     expect(codeOf(() => renderMail("M1", "en", { ...m1, termsUrl: "http://secret.example/terms" })))
       .toBe("MAIL_TEMPLATE_PARAM_INVALID");
     expect(codeOf(() => renderMail("M1", "en", { ...m1, totalAmount: "24.2" }))).toBe("MAIL_TEMPLATE_PARAM_INVALID");
@@ -876,7 +967,7 @@ describe("P17 renderMail", () => {
     expect(owner.subject).toBe("A NETOPIA payment message could not be verified (PAYMENT_CONFIGURATION_REFUSED)");
     expect(owner.html).toContain('<html lang="en" dir="ltr">');
     expect(owner.text.startsWith([
-      "Hello,",
+      "A NETOPIA payment message could not be verified (PAYMENT_CONFIGURATION_REFUSED)",
       "NETOPIA sent a message about one of our open payments, and the site could not verify it with the trusted NETOPIA"
         + " key. It was answered \"try again\", so NETOPIA keeps sending it, and a sealed copy is kept for 14 days.",
       "Charge reference: 0123456789abcdef0123456789abcdef",
@@ -886,17 +977,22 @@ describe("P17 renderMail", () => {
         + " wrong or out of date, put the right one in place with deploy/vps/billing-setup.sh --replace netopia and"
         + " restart the API: every kept message is checked again at the start, saved cards included.",
       "At most one such email is sent an hour; the owner summary (the quarterly email, or the tax summary command)"
-        + " counts every kept message by day."
+        + " counts every kept message by day.",
+      "-- \n"
     ].join("\n\n"))).toBe(true);
     expect(Object.keys(MAIL_TEMPLATES.O4.params).sort()).toEqual(["chargeRef", "reasonCode", "receivedAt"]);
   });
 
   it("N17: M12 says which card is missing, in English and Romanian", () => {
     const expiring = renderMail("M12", "en", paramsFor("M12"));
-    expect(expiring.text).toContain("The card we have expires before then.");
-    expect(expiring.text).not.toContain("We couldn't keep your card");
+    expect(expiring.text).toContain("Your Plus plan renews on 29 October 2026, and the card we have expires before then.");
+    expect(expiring.text).not.toContain("we couldn't keep your card");
+    expect(expiring.text).toContain("Add a card and you're set.\n\nAdd a card:\nhttps://dezbatere.ro/settings/card");
+    // The Romanian mail picks the same case with its own catalogue's sentence and writes the date the Romanian way.
+    const romanian = loadMailCatalogues().ro;
     const missing = renderMail("M12", "ro", { ...paramsFor("M12"), cardExpiring: "false" });
-    expect(missing.text).toContain("Nu am putut păstra cardul de la ultima dumneavoastră plată.");
+    expect(missing.text).toContain(romanian["mail.M12.missing"]!.replace("{plan}", "Plus").replace("{renewDate}", "29 octombrie 2026"));
+    expect(missing.text).not.toContain(longestFixedPart(romanian["mail.M12.expiring"]!));
   });
 
   it("M1: the receipt says an automatic check read the report first only when the flag is true, and a receipt queued without it reads as before", () => {
@@ -930,7 +1026,7 @@ describe("P17 renderMail", () => {
   it("M1: the two automatic mails are unchanged: the same two paragraphs, no optional flag, and a flag given to them is refused", () => {
     const base = { happened: SAMPLE.happened!, itemUrl: SAMPLE.itemUrl! };
     for (const [id, own] of [["PUBLIC_FLAG_ANSWER_AUTO_HIDDEN", "mail.flagAnswer.autoHidden"], ["PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND", "mail.flagAnswer.autoNotFound"]] as const) {
-      expect(MAIL_TEMPLATES[id].paragraphs, id).toEqual([own, "mail.flagAnswer.routes"]);
+      expect(MAIL_TEMPLATES[id].paragraphs, id).toEqual([own, { small: "mail.flagAnswer.routes" }]);
       expect(MAIL_TEMPLATES[id].optional, id).toBeUndefined();
       expect(MAIL_TEMPLATES[id].params, id).toEqual({ happened: "date", itemUrl: "url" });
       const text = renderMail(id, "en", base).text;

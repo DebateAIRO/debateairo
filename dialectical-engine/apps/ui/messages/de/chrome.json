@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Ihr verbrauchtes Kontingent, nach Zeitraum",
   "chrome.lightOrDarkToDark": "Hell oder dunkel: auf dunkel umschalten",
   "chrome.lightOrDarkToLight": "Hell oder dunkel: auf hell umschalten",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "Über uns"
 }

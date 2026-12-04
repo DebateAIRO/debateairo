@@ -620,24 +620,27 @@ describe("verifyStartCheckAtAsk: the check at Next, read at Start", () => {
     verifyStartCheckAtAsk({ key: KEY, binding, ask: request, now: NOW });
 
   it("verifies the lock; the line as read is not an edit, the line edited on step 2 is", () => {
-    expect(check(ask())).toEqual({ lock: LOCK, questionEdited: false });
+    // A check judged as every other line says so; one judged as public text (signStartCheck's judgedAsPublicText) says that.
+    expect(check(baseAsk({ start_check: { ref: signStartCheck(KEY, { ...SIGNED_FOR, lock: LOCK, originalQuestionLine: null, judgedAsPublicText: true }) } })))
+      .toEqual({ lock: LOCK, questionEdited: false, judgedAsPublicText: true });
+    expect(check(ask())).toEqual({ lock: LOCK, questionEdited: false, judgedAsPublicText: false });
     expect(verifyStartCheckAtAsk({ key: KEY, binding: BINDING, ask: ask({ question_line: Q_EDITED }), now: NOW }))
-      .toEqual({ lock: LOCK, questionEdited: true });
+      .toEqual({ lock: LOCK, questionEdited: true, judgedAsPublicText: false });
   });
 
   it("a lone check (no paths) verifies the same way", () => {
-    expect(check(baseAsk({ start_check: { ref: checkRef() } }))).toEqual({ lock: LOCK, questionEdited: false });
-    expect(check(baseAsk({ start_check: { ref: checkRef() }, question_line: Q_EDITED }))).toEqual({ lock: LOCK, questionEdited: true });
+    expect(check(baseAsk({ start_check: { ref: checkRef() } }))).toEqual({ lock: LOCK, questionEdited: false, judgedAsPublicText: false });
+    expect(check(baseAsk({ start_check: { ref: checkRef() }, question_line: Q_EDITED }))).toEqual({ lock: LOCK, questionEdited: true, judgedAsPublicText: false });
   });
 
   it("verifies under a swap: the card's question sent as written is not an edit", () => {
     const swap = { question_swap: { card_id: "cd1", original_question_line: Q } };
-    expect(check(ask({ question_line: AS_QUESTION }, swap))).toEqual({ lock: LOCK, questionEdited: false });
-    expect(check(ask({ question_line: `${AS_QUESTION}\n\nUp to 2050.` }, swap))).toEqual({ lock: LOCK, questionEdited: true });
+    expect(check(ask({ question_line: AS_QUESTION }, swap))).toEqual({ lock: LOCK, questionEdited: false, judgedAsPublicText: false });
+    expect(check(ask({ question_line: `${AS_QUESTION}\n\nUp to 2050.` }, swap))).toEqual({ lock: LOCK, questionEdited: true, judgedAsPublicText: false });
   });
 
   it("signed under another settings version: verified (answer Q8)", () => {
-    expect(check(ask({}, {}, { settingsVersion: 30 }))).toEqual({ lock: LOCK, questionEdited: false });
+    expect(check(ask({}, {}, { settingsVersion: 30 }))).toEqual({ lock: LOCK, questionEdited: false, judgedAsPublicText: false });
   });
 
   it("the original line of an accepted rewrite comes back in the lock", () => {
@@ -645,7 +648,7 @@ describe("verifyStartCheckAtAsk: the check at Next, read at Start", () => {
     const rewriteLock: QuestionLanguageLock = Object.freeze({ ...LOCK, source: "CHOICE", rewriteAccepted: true, originalQuestionLine: original,
       recordCode: "CHOICE_USE_REWRITE" });
     const ref = signStartCheck(KEY, { ...SIGNED_FOR, lock: rewriteLock, originalQuestionLine: original });
-    expect(check(baseAsk({ start_check: { ref, original_question_line: original } }))).toEqual({ lock: rewriteLock, questionEdited: false });
+    expect(check(baseAsk({ start_check: { ref, original_question_line: original } }))).toEqual({ lock: rewriteLock, questionEdited: false, judgedAsPublicText: false });
     expect(check(baseAsk({ start_check: { ref } }))).toBeNull();
   });
 

@@ -7,7 +7,7 @@ import type { AuthMethodsResponse } from '@debateai/contract';
  *   is lost;
  * - 'codes-or-passkey': anything else (an authenticator app alone, or nothing yet), where recovery codes or a passkey
  *   would each help.
- * Shared by the "Don't get locked out" card and the reminder in Settings → Security, so both follow one rule.
+ * The rule of the "Don't get locked out" card at sign-up, and of which sentence the line in Settings → Security says.
  */
 export type LockoutNeed = 'none' | 'codes' | 'codes-or-passkey';
 
@@ -17,4 +17,13 @@ export function lockoutNeed(account: Pick<AuthMethodsResponse, 'methods' | 'reco
     const authenticator = account.methods.some(method => method.type === 'totp');
     if (passkey && authenticator) return 'none';
     return passkey ? 'codes' : 'codes-or-passkey';
+}
+
+/**
+ * Whether the account has no unused recovery code: the rule of the reminder after a sign-in and of the line in
+ * Settings → Security. It holds whatever sign-in steps the account has, because a passkey and an authenticator app
+ * often live on one phone, and losing it without a saved code means asking the team for help, which takes days.
+ */
+export function hasNoRecoveryCodes(account: Pick<AuthMethodsResponse, 'recovery_codes_remaining'>): boolean {
+    return account.recovery_codes_remaining === 0;
 }

@@ -414,8 +414,10 @@ function composeTemplatedMessage(from: string, mail: TemplatedMail, boundary: st
     // R-31: a user mail names its language in the header block. An owner template's text is English (V-4), so it says en.
     const template = MAIL_TEMPLATES[mail.templateId];
     const contentLanguage = template.catalogue === "owner" ? "en" : mailLocaleOf(mail.locale);
-    // 0157 (D6): a moderation mail is answered by the complaints route the Terms name, office@; From stays noreply@.
-    const replyTo = template.replyTo === "authorities" ? SELLER_COMPANY.emails.authorities : undefined;
+    // A reply reaches a person: the complaints address the Terms name for a moderation mail, the support address for
+    // every other mail to a user. A mail to the team is a note to ourselves and names none.
+    const replyTo = template.replyTo === "authorities" ? SELLER_COMPANY.emails.authorities
+      : template.catalogue === "owner" ? undefined : SELLER_COMPANY.emails.general;
     return buildTemplatedMessage({
       from, to: mail.to, messageId: mail.messageId ?? null, ...rendered, attachments, boundary, contentLanguage, ...(replyTo === undefined ? {} : { replyTo })
     });

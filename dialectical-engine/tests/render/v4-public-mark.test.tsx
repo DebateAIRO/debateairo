@@ -47,6 +47,10 @@ async function show(stage: PublicStage | null): Promise<HTMLDivElement> {
   return host;
 }
 const line = (): HTMLElement | null => host!.querySelector(".v4PublicMark");
+/** Migration 0206: the kept-private line itself, and the three facts every refusal says under it. */
+const why = (): HTMLElement | null => host!.querySelector(".v4PublicMark [data-refusal-why]");
+const factsOf = (element: Element): string[] => [...element.querySelectorAll("[data-refusal-facts] p")].map((fact) => fact.textContent ?? "");
+const FACTS = [CATALOG["v4.makePublic.refused.automated"], CATALOG["v4.makePublic.stillPrivate"], CATALOG["v4.makePublic.refused.appeal"]];
 const clipboard = { writeText: vi.fn() };
 /** What the API answers its owner for a Free debate the publication check refused (migration 0189). */
 const KEPT_PRIVATE_ANSWER = Object.freeze({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE" });
@@ -152,7 +156,8 @@ describe("the globe line", () => {
     await show({ kind: "PUBLIC", publicRef: REF });
     expect(said().textContent).toBe(CATALOG["v4.publicMark.public"]);
     await show({ kind: "KEPT_PRIVATE" });
-    expect(line()!.textContent).toBe(CATALOG["v4.publicMark.KEPT_PRIVATE"]);
+    expect(why()!.textContent).toBe(CATALOG["v4.publicMark.KEPT_PRIVATE"]);
+    expect(factsOf(line()!)).toEqual(FACTS);
   });
 
   it("a page that only knows the debate (the report) reads its state itself", async () => {
@@ -181,8 +186,43 @@ describe("the globe line", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]!.endsWith(`/v1/runs/${runId}/visibility`)).toBe(true);
     expect(line()!.getAttribute("data-public-stage")).toBe("KEPT_PRIVATE");
-    expect(line()!.textContent).toBe("Kept private: it did not pass the check, so it has no public page.");
+    expect(why()!.textContent).toBe("Kept private: it did not pass the check, so it has no public page.");
+    expect(factsOf(line()!)).toEqual(FACTS);
     expect(line()!.querySelector("a")).toBeNull();
+  });
+
+  // Migration 0206: why, from the codes of the check's record, as the API sends it beside KEPT_PRIVATE; never anything of the text.
+  it.each([
+    ["personal details", { grounds: ["PERSONAL_DATA"], certainty: "REFUSED_OR_DOUBTED" },
+      "Kept private: the check refused it, or could not confirm it may be public, because of details that could identify a person, so it has no public page."],
+    ["the content rules", { grounds: ["CONTENT"], certainty: "REFUSED_OR_DOUBTED" },
+      "Kept private: the check refused it, or could not confirm it may be public, under our content rules, so it has no public page."],
+    ["a mix", { grounds: ["PERSONAL_DATA", "CONTENT"], certainty: "REFUSED_OR_DOUBTED" },
+      "Kept private: the check refused it, or could not confirm it may be public, because of details that could identify a person and under our content rules, so it has no public page."],
+    ["could not confirm, personal details", { grounds: ["PERSONAL_DATA"], certainty: "DOUBTED" },
+      "Kept private: the check could not confirm that it holds no details that could identify a person, so it has no public page."],
+    ["could not confirm, no rule named", { grounds: [], certainty: "DOUBTED" }, "Kept private: the check could not confirm that it may be made public, so it has no public page."]
+  ] as const)("kept private for %s: the API's own answer, read through the website's client, says why, with the three facts", async (_label, reason, said) => {
+    const asked: string[] = [];
+    const client = websiteClientAnswering({ ...KEPT_PRIVATE_ANSWER, public_stage_reason: reason }, asked);
+    visibility.read = vi.fn((runId: string) => client.readRunVisibility(runId));
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(<V4PublicMarkFor runId="11111111-1111-4111-8111-111111111111" catalog={CATALOG} />));
+    await flush();
+    expect(why()!.textContent).toBe(said);
+    expect(factsOf(line()!)).toEqual(FACTS);
+  });
+
+  it("a reason the contract does not know is left out, never guessed: the line says only that it did not pass", async () => {
+    visibility.read = vi.fn(async () => ({ state: "PRIVATE", public_ref: null, public_stage: "KEPT_PRIVATE", public_stage_reason: { grounds: ["NAMES"], certainty: "REFUSED_OR_DOUBTED" } }));
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(<V4PublicMarkFor runId="11111111-1111-4111-8111-111111111111" catalog={CATALOG} />));
+    await flush();
+    expect(why()!.textContent).toBe(CATALOG["v4.publicMark.KEPT_PRIVATE"]);
   });
 });
 
@@ -250,7 +290,7 @@ describe("on the map", () => {
     expect(asked.some((address) => address.endsWith(`/v1/runs/${runId}/visibility`))).toBe(true);
     const mark = page().querySelector(".v4PublicMark")!;
     expect(mark.getAttribute("data-public-stage")).toBe("KEPT_PRIVATE");
-    expect(mark.textContent).toBe(CATALOG["v4.publicMark.KEPT_PRIVATE"]);
+    expect(mark.querySelector("[data-refusal-why]")!.textContent).toBe(CATALOG["v4.publicMark.KEPT_PRIVATE"]);
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
     expect(panel().querySelector("[data-public-will-be]")).toBeNull();
@@ -271,10 +311,15 @@ describe("on the map", () => {
     expect(page().textContent).not.toContain(CATALOG["v4.publicMark.addsToPublic"]);
   });
 
-  it("a private debate, or a read that fails: no line, nothing said about going public", async () => {
+  it("a private debate: no mark unless the read offers Make public, then only its quiet Private mark; a read that fails: no line", async () => {
     await mountMap();
     await settle();
     expect(page().querySelector(".v4PublicMark")).toBeNull();
+    await unmountMap();
+    visibility.read = vi.fn(async () => ({ state: "PRIVATE", public_ref: null, may_publish: true }));
+    await mountMap();
+    await settle();
+    expect([...page().querySelectorAll(".v4PublicMark")].map((mark) => mark.getAttribute("data-public-stage"))).toEqual(["PRIVATE"]);
     await unmountMap();
     visibility.read = vi.fn(async () => { throw new Error("offline"); });
     await mountMap();

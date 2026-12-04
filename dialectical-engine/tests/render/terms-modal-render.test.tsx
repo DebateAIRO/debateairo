@@ -138,7 +138,7 @@ describe("terms of service modal — rendered", () => {
 
     // The version line's parts, joined by commas as the design draws them (no middle dots), in the document's own words.
     expect(dialog().querySelector(".lm-head .stack > p.sm")!.textContent).toBe(
-      `TERMS OF SERVICE, v1.4, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
+      `TERMS OF SERVICE, v1.5, EFFECTIVE ${legalEffectiveDay("TERMS").toUpperCase()}`
     );
     expect(dialog().querySelector(".lm-head h2")!.textContent).toBe("What you agree to");
     expect(dialog().querySelector(".lm-head p.read")!.textContent).toBe(
@@ -160,7 +160,7 @@ describe("terms of service modal — rendered", () => {
 
     const last = dialog().querySelector(".lm-body")!.lastElementChild!;
     expect(last.classList.contains("lm-end")).toBe(true);
-    expect(last.textContent).toBe("END OF TERMS, v1.4");
+    expect(last.textContent).toBe("END OF TERMS, v1.5");
 
     const pdf = [...dialog().querySelectorAll("*")].filter(
       (element) => element.textContent?.trim() === "Download PDF"
@@ -233,7 +233,8 @@ describe("terms of service modal — rendered", () => {
     // 121 since launch renumbered the text 1.0 and section 14's history entry left (owner's decision of 20 November 2026).
     // 122 since Terms 1.1 added section 14's change summary (the partner company of DeepInfra no longer named).
     // 123 since section 9 gained its paragraph on upvotes (Terms 1.2).
-    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(123);
+    // 124 since section 9 gained its paragraph on the check before anything goes public (Terms 1.5).
+    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(124);
     expect(dialog().querySelectorAll(".lm-body ul.list > li").length + dialog().querySelectorAll(".lm-body tbody tr").length).toBe(14);
   });
 

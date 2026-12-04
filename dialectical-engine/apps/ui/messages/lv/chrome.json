@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Izmantotā kvota pa periodiem",
   "chrome.lightOrDarkToDark": "Gaišs vai tumšs: pārslēgt uz tumšu",
   "chrome.lightOrDarkToLight": "Gaišs vai tumšs: pārslēgt uz gaišu",
-  "chrome.footer.contact": "Kontakti"
+  "chrome.footer.contact": "Kontakti",
+  "chrome.footer.about": "Par mums"
 }

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Vaša iskorištena kvota po razdobljima",
   "chrome.lightOrDarkToDark": "Svijetla ili tamna tema: prebacite na tamnu",
   "chrome.lightOrDarkToLight": "Svijetla ili tamna tema: prebacite na svijetlu",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "O nama"
 }

@@ -26,11 +26,12 @@ describe("DATA_EXPORT mail", () => {
   it("M-1 names the export and keeps the request, link, expiry and safety paragraphs in order", () => {
     const mail = renderMail("DATA_EXPORT", "en", params);
     expect(mail.subject).toBe("Your data export is ready");
+    expect(mail.text.startsWith("Your data is ready to download\n\n")).toBe(true);
     const positions = [
-      "You asked for a copy of your data on 8 October 2026.",
-      `Download it here: ${downloadUrl}`,
+      "Here is the copy of your data you asked for on 8 October 2026.",
+      `Download my data:\n${downloadUrl}`,
       "The link works until 9 October 2026, 10:02 UTC",
-      "If you did not ask for this"
+      "Didn't ask for this?\nChange your password and check your active sessions in Settings."
     ].map((sentence) => mail.text.indexOf(sentence));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -41,8 +42,10 @@ describe("DATA_EXPORT mail", () => {
     const ro = renderMail("DATA_EXPORT", "ro", params).text;
     expect(en).toContain("The link works until 9 October 2026, 10:02 UTC");
     expect(ro).toContain("9 octombrie 2026, 10:02 UTC");
-    expect(en).toContain("You asked for a copy of your data on 8 October 2026.");
+    expect(en).toContain("Here is the copy of your data you asked for on 8 October 2026.");
     expect(en).not.toContain("8 October 2026, 10:00");
+    // The line an inbox shows beside the subject names the same expiry.
+    expect(renderMail("DATA_EXPORT", "en", params).html).toContain(">The download link works until 9 October 2026, 10:02 UTC.</div>");
   });
 
   it("M-3 renders one download link in text and HTML in every mail locale", () => {
@@ -50,7 +53,10 @@ describe("DATA_EXPORT mail", () => {
     for (const locale of locales) {
       const mail = renderMail("DATA_EXPORT", locale, params);
       expect(mail.text.split(downloadUrl)).toHaveLength(2);
-      expect(mail.html.match(/<a href=/g)).toHaveLength(1);
+      // The HTML holds the one address twice, and nothing else: the button, and the plain link under it for a mail
+      // program that draws no button.
+      expect(mail.html.match(/href=/g), locale).toHaveLength(2);
+      expect(mail.html.split(`href="${downloadUrl}"`), locale).toHaveLength(3);
       expect(mail.html).toContain(`<a href="${downloadUrl}">${downloadUrl}</a>`);
     }
   });
