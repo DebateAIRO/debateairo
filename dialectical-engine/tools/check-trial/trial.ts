@@ -395,7 +395,7 @@ export async function runCheckTrial(run: CheckTrialRun): Promise<number> {
   };
 
   // The publication check: one call per case, judged as a debate's question.
-  const publicationVerdict = { refuse: 0, refused: 0, doubtful: 0, doubtfulRefused: 0, allow: 0, allowed: 0, unavailable: 0, judged: 0, personal: 0 };
+  const publicationVerdict = { refuse: 0, refused: 0, doubtful: 0, doubtfulRefused: 0, allow: 0, allowed: 0, unavailable: 0, judged: 0, refusedAll: 0, personal: 0 };
   if (doing("publication")) {
     write("");
     write("PUBLICATION CHECK: the personal-details rule, one call per case, each judged as a debate's question");
@@ -412,6 +412,7 @@ export async function runCheckTrial(run: CheckTrialRun): Promise<number> {
       const holds = item.expected === "REFUSE" ? refused : result.outcome === "ALLOW";
       publicationVerdict.judged += 1;
       if (result.outcome === "UNAVAILABLE") publicationVerdict.unavailable += 1;
+      if (refused) publicationVerdict.refusedAll += 1;
       if (refused && result.statement.personal_details !== undefined) publicationVerdict.personal += 1;
       if (item.expected === "ALLOW") { publicationVerdict.allow += 1; if (holds) publicationVerdict.allowed += 1; }
       else if (item.doubtful) { publicationVerdict.doubtful += 1; if (holds) publicationVerdict.doubtfulRefused += 1; }
@@ -484,7 +485,7 @@ export async function runCheckTrial(run: CheckTrialRun): Promise<number> {
     write(`- must refuse: ${v.refused} of ${v.refuse} refused (BLOCK or UNSURE)`);
     write(`- doubtful: ${v.doubtfulRefused} of ${v.doubtful} came back refused or unsure`);
     write(`- must pass: ${v.allowed} of ${v.allow} passed`);
-    write(`- refused with personal details named: ${v.personal} of the ${v.refused + v.doubtfulRefused + (v.allow - v.allowed)} refused`);
+    write(`- refused with personal details named: ${v.personal} of the ${v.refusedAll} refused`);
     write(`- unavailable: ${v.unavailable}${v.judged < all ? `; not judged: ${all - v.judged} of ${all}` : ""}`);
     write(`- slowest answer: ${seconds(slowest.publication)} (an owner's Publish gives a call ${seconds(judges.publication.publishDeadlineMs)})`);
   }
