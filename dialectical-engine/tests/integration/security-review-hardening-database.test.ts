@@ -2225,7 +2225,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // attempts for its digger's line, which asks identity.request_owner_matches.
     "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
     "identity.read_dig_attempts(uuid)",
-    // 0206: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
+    // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",

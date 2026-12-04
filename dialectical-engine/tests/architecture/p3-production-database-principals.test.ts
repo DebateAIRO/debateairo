@@ -1959,22 +1959,22 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0204_own_list_totals.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_own_run_totals(uuid,uuid[])"]
 },
-// 0206: what a debate really cost in AI money. Each charge's list price and basis written by the logins that write the charge (the
+// 0207: what a debate really cost in AI money. Each charge's list price and basis written by the logins that write the charge (the
 // cross-account marker, as 0171 left the INSERT on ledger.model_spend); the two reads for the staff owner, who owns the Owner's two
 // doors; the doors on the API's billing role, as 0196's.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0206_ai_cost.sql",
+  "source": "migrations/0207_ai_cost.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.record_spend_basis(uuid,bigint,text)"]
 },
 {
   "roleName": "debateai_staff_security_owner",
-  "source": "migrations/0206_ai_cost.sql",
+  "source": "migrations/0207_ai_cost.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_ai_cost_span(integer,integer)", "EXECUTE ON FUNCTION ledger.read_ai_cost_debate(uuid)"]
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0206_ai_cost.sql",
+  "source": "migrations/0207_ai_cost.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_ai_cost(jsonb,text,integer,integer)", "EXECUTE ON FUNCTION staff.read_ai_cost_debate(jsonb,text,uuid)"]
 }
 ]);
@@ -2645,8 +2645,8 @@ it("discloses exactly 0203's grants: the two session lookups without the browser
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
 });
 
-it("discloses exactly 0206's grants: the basis writer to the cross-account marker, the two reads to the staff owner, the Owner's two doors to the API's billing role", async () => {
-  const SOURCE = "migrations/0206_ai_cost.sql";
+it("discloses exactly 0207's grants: the basis writer to the cross-account marker, the two reads to the staff owner, the Owner's two doors to the API's billing role", async () => {
+  const SOURCE = "migrations/0207_ai_cost.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";

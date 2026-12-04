@@ -4,16 +4,16 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0206, what a debate really cost in AI money (expand; migrations/lineage/README.md "What a debate really cost in AI money (0206)"):
+ * 0207, what a debate really cost in AI money (expand; migrations/lineage/README.md "What a debate really cost in AI money (0207)"):
  * one new append-only table, ledger.model_spend_basis (each charge's list price and the basis it was charged on, no right for any
  * login), its writer for the cross-account marker (the logins that write ledger.model_spend), the two walks of a debate's tree of
  * runs, the two reads of the Owner's "AI cost" tab, and the Owner's two doors to them on the API's billing role behind TEAM_GRANT.
  * Its postcondition pins the table and every function it creates (owner, definer, settings, volatility, body and ACL). No earlier
  * object changes. It keeps 0130's verifier and amends no earlier step.
  */
-const NAME = "0206_ai_cost.sql";
-const VERSION = "ai-cost-forward0206-v1";
-const MANIFEST_PATH = "lineage/ai-cost-forward0206.json";
+const NAME = "0207_ai_cost.sql";
+const VERSION = "ai-cost-forward0207-v1";
+const MANIFEST_PATH = "lineage/ai-cost-forward0207.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0205_publication_check_personal_data.sql";
 const FUNCTIONS: readonly string[] = [
@@ -27,7 +27,7 @@ const FUNCTIONS: readonly string[] = [
 ];
 const TABLES: readonly string[] = ["ledger.model_spend_basis"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0206_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0207_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -55,7 +55,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions, tables }));
 }
 
-export async function loadForward0206(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0207(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

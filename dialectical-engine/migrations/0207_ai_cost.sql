@@ -1,4 +1,4 @@
--- 0206 · What a debate really cost in AI money (migrations/lineage/README.md "What a debate really cost in AI money (0206)").
+-- 0207 · What a debate really cost in AI money (migrations/lineage/README.md "What a debate really cost in AI money (0207)").
 --
 -- Plain words. Every AI call and web search is already one row of 0066's ledger.model_spend: what it was charged, in millionths
 -- of a dollar. When a call is settled the code also knows what the call would have cost at the list price and on what basis it was
@@ -359,12 +359,12 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = 'ledger.model_spend_basis'::regclass AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = 'ledger.model_spend_basis'::regclass AND t.tgname = 'reject_mutation'
       AND NOT t.tgisinternal AND t.tgenabled = 'O') THEN
-    RAISE EXCEPTION 'AI_COST_0206_CONTRACT table';
+    RAISE EXCEPTION 'AI_COST_0207_CONTRACT table';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
     'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts', 'debateai_staff_security_owner'] LOOP
     IF pg_catalog.has_table_privilege(v_role, 'ledger.model_spend_basis', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-      RAISE EXCEPTION 'AI_COST_0206_CONTRACT table privilege %', v_role;
+      RAISE EXCEPTION 'AI_COST_0207_CONTRACT table privilege %', v_role;
     END IF;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['ledger.record_spend_basis(uuid,bigint,text)', 'ledger.ai_cost_roots(uuid[])', 'ledger.ai_cost_trees(uuid[])',
@@ -372,7 +372,7 @@ BEGIN
     'staff.read_ai_cost_debate(jsonb,text,uuid)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]) THEN
-      RAISE EXCEPTION 'AI_COST_0206_CONTRACT definer %', v_name;
+      RAISE EXCEPTION 'AI_COST_0207_CONTRACT definer %', v_name;
     END IF;
   END LOOP;
   -- The writer is the marker's alone; the two reads the staff owner's alone; the doors the API's billing role's alone.
@@ -385,18 +385,18 @@ BEGIN
       OR pg_catalog.has_function_privilege(v_role, 'ledger.read_ai_cost_debate(uuid)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'staff.read_ai_cost(jsonb,text,integer,integer)', 'EXECUTE') <> (v_role = 'debateai_billing_runtime')
       OR pg_catalog.has_function_privilege(v_role, 'staff.read_ai_cost_debate(jsonb,text,uuid)', 'EXECUTE') <> (v_role = 'debateai_billing_runtime') THEN
-      RAISE EXCEPTION 'AI_COST_0206_CONTRACT privilege %', v_role;
+      RAISE EXCEPTION 'AI_COST_0207_CONTRACT privilege %', v_role;
     END IF;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['staff.read_ai_cost(jsonb,text,integer,integer)', 'staff.read_ai_cost_debate(jsonb,text,uuid)'] LOOP
     IF pg_catalog.pg_get_userbyid((SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name))) <> 'debateai_staff_security_owner' THEN
-      RAISE EXCEPTION 'AI_COST_0206_CONTRACT door %', v_name;
+      RAISE EXCEPTION 'AI_COST_0207_CONTRACT door %', v_name;
     END IF;
   END LOOP;
   IF NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'ledger.read_ai_cost_span(integer,integer)', 'EXECUTE')
     OR NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'ledger.read_ai_cost_debate(uuid)', 'EXECUTE')
     OR pg_catalog.has_function_privilege('debateai_staff_security_owner', 'ledger.record_spend_basis(uuid,bigint,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'AI_COST_0206_CONTRACT staff owner';
+    RAISE EXCEPTION 'AI_COST_0207_CONTRACT staff owner';
   END IF;
 END
 $ai_cost_contract$;

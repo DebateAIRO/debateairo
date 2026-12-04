@@ -1,5 +1,5 @@
-// tests/integration/ai-cost-0206.test.ts
-// Migration 0206 on real PostgreSQL: each charge's list price and basis kept beside it, and the Owner's two reads of the AI cost.
+// tests/integration/ai-cost-0207.test.ts
+// Migration 0207 on real PostgreSQL: each charge's list price and basis kept beside it, and the Owner's two reads of the AI cost.
 // What the writer writes and refuses, who may call what, that the Owner's doors refuse a caller with no staff authority, and, on a
 // seeded debate (its story, a private dig, a public dig by another account), what the two reads add up and to which run. The
 // reads are called on the superuser here: the doors only ask TEAM_GRANT around them. Amounts and names are made up.
@@ -161,7 +161,7 @@ afterAll(async () => {
   await database?.stop();
 });
 
-describe("0206: each charge's list price and basis", () => {
+describe("0207: each charge's list price and basis", () => {
   it("the writer: true once, false for a charge that has its row and for no charge; refuses a missing value, a negative amount, an unknown basis and a list below the charge", async () => {
     const fresh = await charge({ runId: s.old, source: "RUN", provider: "provider:alpha", micros: 20, day: daysAgo(200) });
     expect(await basis(fresh, 20, "VENDOR_FIGURE")).toBe(true);
@@ -234,7 +234,7 @@ const debate = async (ref: string) => (await query("SELECT ledger.read_ai_cost_d
   null | { root_run_id: string; started_at: string | null; plan_tier: string | null; publication_ref: string | null;
     runs: Array<Record<string, unknown>>; groups: Group[] };
 
-describe("0206: one debate", () => {
+describe("0207: one debate", () => {
   it("adds every charge of the debate, its story, its private dig and another account's public dig up by run, step and model, as the cost read-out does", async () => {
     const read = (await debate(s.root))!;
     expect(Object.keys(read).sort()).toEqual(["groups", "plan_tier", "publication_ref", "root_run_id", "runs", "started_at"]);
@@ -285,7 +285,7 @@ describe("0206: one debate", () => {
   });
 });
 
-describe("0206: a span of days", () => {
+describe("0207: a span of days", () => {
   it("counts the debates charged in the span with their whole cost, the median and the ninetieth, the dearest, the charges outside a debate and each vendor's months", async () => {
     const read = (await query("SELECT ledger.read_ai_cost_span(7,2) AS read")).rows[0]!.read as Record<string, unknown>;
     expect(Object.keys(read).sort()).toEqual(["dearest", "debate_count", "from", "median_micros", "ninetieth_micros", "outside", "to", "total", "vendors"]);
@@ -336,7 +336,7 @@ describe("0206: a span of days", () => {
   });
 });
 
-describe("0206: what the server makes of the two reads", () => {
+describe("0207: what the server makes of the two reads", () => {
   it("one debate: the database's answer fits the page's contract once arranged, and its parts, steps and models each add up to the total", async () => {
     const page = contract.AiCostDebateSchema.parse(buildAiCostDebate((await debate(s.root)) as unknown as AiCostDebateAnswer));
     expect(page.total).toMatchObject({ charge_micros: 305, charges: 7, list_micros: 265, listed_charge_micros: 230, listed_charges: 5, fallback_charges: 2 });
@@ -369,7 +369,7 @@ describe("0206: what the server makes of the two reads", () => {
   });
 });
 
-describe("0206: the API's repository", () => {
+describe("0207: the API's repository", () => {
   it("is refused without staff authority, keeps its time limit to the read's own transaction, and gives the connection back", async () => {
     const system = createPool(logins.url("API_SYSTEM_DATABASE_URL"), { max: 1 });
     opened.push(system);

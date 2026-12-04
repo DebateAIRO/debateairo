@@ -1873,7 +1873,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Three CHECKs of 0081's record, each dropped and added again wider under its own name, NOT VALID; the CHECKs on the judge's names
-    // and the count of calls are not touched. Found by name: what a debate really cost in AI money (0206) follows it.
+    // and the count of calls are not touched. Found by name: what a debate really cost in AI money (0207) follows it.
     const at = names.indexOf("0205_publication_check_personal_data.sql");
     expect(names.slice(at - 1, at + 1)).toEqual(["0204_own_list_totals.sql", "0205_publication_check_personal_data.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
@@ -1918,28 +1918,28 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "serve.publication_check_record", "identity.public_report_check", "identity.read_free_debate_refused_by_check", "PERSONAL_DATA",
       ...CONSTRAINTS, "tests/integration/hs-s02-check-record-database.test.ts"
     ]) expect(section, needle).toContain(needle);
-    // The step after it (0206) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    // The step after it (0207) moved the list's end and the step-before pointer on; that step's own test pins them now.
     expect(readme.replace(/\s+/gu, " ")).toContain(
       "and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth");
   });
 
-  it("chains what a debate really cost in AI money 0206 after 0205 as an expand step that adds one table and seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains what a debate really cost in AI money 0207 after 0205 as an expand step that adds one table and seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // The chain head: one append-only table of each charge's list price and basis, its writer, the two walks of a debate's tree, the
     // two reads and the Owner's two doors.
-    expect(names.slice(-2)).toEqual(["0205_publication_check_personal_data.sql", "0206_ai_cost.sql"]);
+    expect(names.slice(-2)).toEqual(["0205_publication_check_personal_data.sql", "0207_ai_cost.sql"]);
     const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/ai-cost-forward0206.json")).toString("utf8"))).toEqual({
-      version: "ai-cost-forward0206-v1",
+    expect(JSON.parse((await bytesOf("lineage/ai-cost-forward0207.json")).toString("utf8"))).toEqual({
+      version: "ai-cost-forward0207-v1",
       baseRecipeSha256: plan.recipeSha256,
       previous: { name: "0205_publication_check_personal_data.sql", manifestSha256: sha256(await bytesOf("lineage/publication-check-personal-data-forward0205.json")),
         verifierSha256: previous.verifierSha256 },
-      migration: { name: "0206_ai_cost.sql", sha256: sha256(await bytesOf("0206_ai_cost.sql")) },
+      migration: { name: "0207_ai_cost.sql", sha256: sha256(await bytesOf("0207_ai_cost.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/ai-cost-forward0206.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/ai-cost-forward0207.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -1963,23 +1963,23 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|ALTER TABLE ledger\.model_spend\b|ON ledger\.model_spend\b/u);
-    const loader = await readFile(new URL("migration-forward0206.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0207.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0205_publication_check_personal_data.sql";');
     for (const signature of [...FUNCTIONS, "ledger.model_spend_basis"]) expect(loader, signature).toContain(`"${signature}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## What a debate really cost in AI money (0206)"));
-    expect(section.startsWith("## What a debate really cost in AI money (0206)")).toBe(true);
-    for (const needle of ["0205", "0206_ai_cost.sql", "ai-cost-forward0206.json", "packages/db/src/migration-forward0206.ts", "MIGRATION_FORWARD0206_",
+    const section = readme.slice(readme.indexOf("## What a debate really cost in AI money (0207)"));
+    expect(section.startsWith("## What a debate really cost in AI money (0207)")).toBe(true);
+    for (const needle of ["0205", "0207_ai_cost.sql", "ai-cost-forward0207.json", "packages/db/src/migration-forward0207.ts", "MIGRATION_FORWARD0207_",
       "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256",
       "migration.sha256", "renumber", "ledger.model_spend_basis", "debateai_rls_all_accounts", "TEAM_GRANT", "debateai_billing_runtime",
-      "debateai_staff_security_owner", "SPEND_BASIS_INVALID", "AI_COST_INPUT_INVALID", "tests/integration/ai-cost-0206.test.ts",
+      "debateai_staff_security_owner", "SPEND_BASIS_INVALID", "AI_COST_INPUT_INVALID", "tests/integration/ai-cost-0207.test.ts",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth, and what a debate really cost in AI money (0206, below) the ninety-sixth. A step is added");
+      "and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth, and what a debate really cost in AI money (0207, below) the ninety-sixth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0206: 0206, `ai-cost-forward0206.json`, and", "0131 to 0206 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0207: 0207, `ai-cost-forward0207.json`, and", "0131 to 0207 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
 
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
