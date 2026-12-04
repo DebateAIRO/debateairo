@@ -12,15 +12,17 @@ function render(locale = "en-GB", timeZone: string | null = "Europe/Bucharest") 
 describe("branded verification alternatives", () => {
   it("renders the authoritative 5 October 10:41 Bucharest expiry and 24 hour lifetime", () => {
     const mail = render();
-    expect(mail.subject).toBe("Verify your email for Dialectical Engine");
-    expect(mail.text).toContain("5 October 2026"); expect(mail.text).toContain("10:41");
-    expect(mail.text).toContain("Europe/Bucharest"); expect(mail.text).toContain("24 hours");
-    expect(mail.html).toContain("5 October 2026"); expect(mail.html).toContain("10:41");
+    expect(mail.subject).toBe("Confirm your email to get started");
+    // The moment in the reader's zone, with the zone's offset in brackets so it can always be worked out.
+    expect(mail.text).toContain("The link works for 24 hours, until 5 October 2026, 10:41 (GMT+3).");
+    expect(mail.html).toContain("5 October 2026, 10:41 (GMT+3)");
     expect(mail.text).not.toContain(expiresAt.toISOString());
     expect(mail.html).toContain('href="' + verificationUrl.href + '"');
+    // The button, and the full link written out under it for a mail program where buttons fail.
     expect(mail.html.match(new RegExp(verificationUrl.href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toHaveLength(3);
-    expect(mail.text).toContain(verificationUrl.href);
-    expect(mail.html).toContain("#f7f3e8"); expect(mail.html).toContain("#242424"); expect(mail.html).toContain("#b89b5e");
+    expect(mail.text).toContain(`\r\n${verificationUrl.href}\r\n`);
+    // The shared frame's ground, ink and accent: the same look as every other mail.
+    expect(mail.html).toContain("#F3F5F9"); expect(mail.html).toContain("#121826"); expect(mail.html).toContain("#FF8A2A");
     expect(mail.html).not.toMatch(/<img|<script|<iframe|src=|https?:\/\/(?!v3-preview\.dezbatere\.ro)/i);
   });
   it.each([null, "Mars/Olympus", "+03:00", "Europe/Bucharest\r\nBcc:bad"])("uses explicit UTC fallback for %s", timeZone => {
@@ -28,7 +30,7 @@ describe("branded verification alternatives", () => {
     expect(mail.text).toContain("07:41"); expect(mail.text).toContain("UTC");
   });
   it("uses served locale for date ordering without inferring timezone", () => {
-    // Every English writes the day first (owner's answer to question 5, 5 Nov 2026).
+    // Every English writes the day first.
     expect(render("en-US", null).text).toContain("5 October 2026");
     expect(render("en-US", null).text).not.toContain("October 5, 2026");
     expect(render("en-GB", null).text).toContain("5 October 2026");

@@ -2,7 +2,7 @@
  * The Team page's reads (/admin/team), so the page can be looked at against the mock: the Owner's enrollment, the
  * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
  * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
- * requests to get back into an account) in the shapes the render tests use.
+ * requests to get back into an account) in the shapes the render tests use, and the Owner's AI cost (ai-cost-seed.ts).
  *
  * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
  * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { aiCostDebate, aiCostPage } from "./ai-cost-seed.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,6 +101,18 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
   if (method !== "GET") { send(403, { error: "STAFF_REQUEST_REFUSED" }); return true; }
   // The team reads need the team sign-in, as the API's do.
   if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+  // The Owner's AI cost (ai-cost-seed.ts): the span the page asks for (7 days when it names none), and one debate by any of its ids.
+  if (path === "/ai-cost") {
+    const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
+    if (!Number.isInteger(days) || days < 1 || days > 90) { send(400, { error: "STAFF_INPUT_INVALID" }); return true; }
+    send(200, aiCostPage(days), "AiCostPageSchema");
+    return true;
+  }
+  if (parts.length === 4 && parts[1] === "ai-cost" && parts[2] === "debate") {
+    const debate = aiCostDebate(parts[3]!.toLowerCase());
+    if (debate === null) send(404, { error: "NOT_FOUND" }); else send(200, debate, "AiCostDebateSchema");
+    return true;
+  }
   const reads: Readonly<Record<string, () => readonly [unknown, string]>> = {
     "/team": () => [{ ...owner.team, next_cursor: null }, "StaffTeamPageSchema"],
     "/audit": () => [{ ...owner.audit, next_cursor: null }, "StaffAuditPageSchema"],

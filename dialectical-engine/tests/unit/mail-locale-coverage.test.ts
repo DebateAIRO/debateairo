@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 import { awaitsTranslation } from "../support/mailKeysAwaitingTranslation.js";
 
 /**
- * S01 C01.8 (SPEC-v3 R-28, Appendix B A-2): the key-level walk over the 143 auth.* copy keys of
- * packages/mail-templates/messages/en/mail.json, for each of the 35 catalogue codes. Each locale's own file is read
- * directly, so the en fallback of packages/mail-templates/src/render.ts is never taken. Three checks per locale: a
- * non-empty string for every key; the same placeholders as English; and no English value shipped under the D-75
- * identity rule (R-29 tokens stripped, then equal; or equal after case and punctuation folding, D-91 N12).
- * The render-level check is V.2 (D-79). Non-English rows are RED until L01..L34 land: that is the V01 gate.
+ * The key-level walk over the auth.* copy keys of packages/mail-templates/messages/en/mail.json, for each of the 35
+ * catalogue codes. Each locale's own file is read directly, so the en fallback of packages/mail-templates/src/render.ts
+ * is never taken. Three checks per locale: a non-empty string for every key; the same placeholders as English; and,
+ * for every key that is translated, no English value shipped (the brand names, placeholders, links, addresses and
+ * numbers stripped, then equal; or equal after case and punctuation folding). A key awaiting translation holds the
+ * English sentence on purpose until the release's translation pass (tests/support/mailKeysAwaitingTranslation.ts);
+ * mail-locale-copy-parity.test.ts checks that it does. The render-level check is mail-locale-render-coverage.test.ts.
  */
 
 const MESSAGES = resolve("packages/mail-templates/messages");
@@ -23,8 +24,13 @@ const CODES = readdirSync(MESSAGES, { withFileTypes: true })
   .sort();
 
 const EN = catalogueOf("en");
+const ALL_AUTH_KEYS = Object.keys(EN).filter((key) => key.startsWith("auth.")).sort();
 // Keys written in English first (tests/support/mailKeysAwaitingTranslation.ts) are walked by mail-locale-copy-parity.test.ts until they are translated.
-const AUTH_KEYS = Object.keys(EN).filter((key) => key.startsWith("auth.") && !awaitsTranslation(key)).sort();
+const AUTH_KEYS = ALL_AUTH_KEYS.filter((key) => !awaitsTranslation(key));
+const AUTH_KEY_COUNT = 193;
+const AUTH_KEY_COUNT_REASON = "the account, reset and recovery mails were rewritten for the shared mail frame, in named slots: 143 keys became 193";
+// The two account sentences the rewrite kept as they were, and so the only translated ones until the release's pass.
+const TRANSLATED_AUTH_KEYS = ["auth.acc.button", "auth.acc.email-change-confirm-v1.action"];
 const englishOf = (key: string): string => String(EN[key]);
 
 const R29 = ["Dialectical Engine", "DebateAI", "dezbatere.ro", "PLUS", "PRO", "MAX"] as const;
@@ -66,22 +72,23 @@ describe("S01 mail-locale key walk", () => {
     expect(CODES).toHaveLength(35);
   });
 
-  it("en holds the 143 auth keys", () => {
-    expect(AUTH_KEYS).toHaveLength(143);
+  it("en holds the 193 auth keys, two of them translated", () => {
+    expect(ALL_AUTH_KEYS, AUTH_KEY_COUNT_REASON).toHaveLength(AUTH_KEY_COUNT);
+    expect(AUTH_KEYS, "every other auth sentence is listed as awaiting translation").toEqual(TRANSLATED_AUTH_KEYS);
   });
 
   for (const code of CODES) {
     const catalogue = catalogueOf(code);
 
     it(`every auth key holds a non-empty string in its own catalogue (${code})`, () => {
-      expect(AUTH_KEYS).toHaveLength(143);
-      const missing = AUTH_KEYS.filter((key) => ownText(catalogue, key) === null);
+      expect(ALL_AUTH_KEYS, AUTH_KEY_COUNT_REASON).toHaveLength(AUTH_KEY_COUNT);
+      const missing = ALL_AUTH_KEYS.filter((key) => ownText(catalogue, key) === null);
       expect(missing).toEqual([]);
     });
 
     it(`placeholders equal the English placeholders (${code})`, () => {
-      expect(AUTH_KEYS).toHaveLength(143);
-      const differ = AUTH_KEYS.filter((key) => {
+      expect(ALL_AUTH_KEYS, AUTH_KEY_COUNT_REASON).toHaveLength(AUTH_KEY_COUNT);
+      const differ = ALL_AUTH_KEYS.filter((key) => {
         const value = ownText(catalogue, key);
         return value !== null && JSON.stringify(placeholdersOf(value)) !== JSON.stringify(placeholdersOf(englishOf(key)));
       });
@@ -90,7 +97,7 @@ describe("S01 mail-locale key walk", () => {
 
     if (code !== "en") {
       it(`no English value is shipped after the R-29 strip (${code})`, () => {
-        expect(AUTH_KEYS).toHaveLength(143);
+        expect(AUTH_KEYS, "the walk covers exactly the translated auth sentences").toEqual(TRANSLATED_AUTH_KEYS);
         const shipped = AUTH_KEYS.filter((key) => {
           const value = ownText(catalogue, key);
           return value !== null && shipsEnglish(englishOf(key), value);

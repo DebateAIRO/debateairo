@@ -34,6 +34,7 @@ import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
   chargeMicrosForUsage,
   settledChargeForUsage,
+  type ChargeBasis,
   type SettledCharge,
   type VendorFigureFallback,
   chargeableUsage,
@@ -348,6 +349,18 @@ export type ListFallbackNote = Readonly<{
   fallback: VendorFigureFallback;
 }>;
 
+/**
+ * A charge whose list price and basis could not be written beside it. The charge itself stands; only the AI cost page's
+ * saving misses this call. `code` is the error's code (a database SQLSTATE or a typed code), never its text.
+ */
+export type SpendBasisFailureNote = Readonly<{
+  runId: string | null;
+  providerRef: string;
+  attemptId: string | null;
+  spendSource: ModelSpendSource;
+  code: string;
+}>;
+
 export interface ModelSpendEntry {
   readonly spendId: string;
   readonly spendSource: ModelSpendSource;
@@ -382,6 +395,12 @@ export interface ModelSpendStore {
   recordSpend(entry: ModelSpendEntry): Promise<void>;
   reserveInternalCall?(input: Readonly<{ callId: string; runId: string; projectedMicros: number; spendSource: MeteredSpendSource; spendPhase: CostEnvelopePhase | null }>): Promise<boolean>;
   settleInternalCall?(callId: string, entry: ModelSpendEntry): Promise<void>;
+  /**
+   * Beside a charge already written: what the call would have cost at its list price and where the charge came from
+   * (`ChargeBasis`), so the Owner's AI cost page can show the saving. True when written; false when no charge has that
+   * spend id or it already has one. Optional: a store without it records no basis, and charging is unchanged.
+   */
+  recordSpendBasis?(spendId: string, listMicros: number, basis: ChargeBasis): Promise<boolean>;
   /**
    * Everything this ONE run's DEBATE has been charged, across every vendor it
    * touched. STORY charges (and NV-50's STORY_UNANSWERED) are excluded: the story
@@ -593,6 +612,11 @@ export interface CostEnvelopeGuardInput {
    * changes nothing.
    */
   readonly reportListFallback?: (note: ListFallbackNote) => void;
+  /**
+   * Told when the list price and basis of a charge already written could not be recorded (`recordSpendBasis` threw:
+   * an older database without the function, a lost connection). Ids and a code only. A hook that throws changes nothing.
+   */
+  readonly reportSpendBasisFailure?: (note: SpendBasisFailureNote) => void;
   /**
    * I1 — how long an admission reservation stays live. It must cover admission
    * reaching its first CHARGED call, which is the window in which a newly
@@ -826,6 +850,7 @@ export class CostEnvelopeGuard {
   readonly #closingCeilingMicros: number | null;
   readonly #clock: () => Date;
   readonly #reportListFallback: ((note: ListFallbackNote) => void) | null;
+  readonly #reportSpendBasisFailure: ((note: SpendBasisFailureNote) => void) | null;
   readonly #reservationTtlMs: number;
   readonly #sharedWall: SharedWallInput | null;
   readonly #fundingAdmission: CostEnvelopeGuardInput["fundingAdmission"];
@@ -861,6 +886,7 @@ export class CostEnvelopeGuard {
     this.#closingCeilingMicros = closingCeiling ?? null;
     this.#clock = input.clock ?? (() => new Date());
     this.#reportListFallback = input.reportListFallback ?? null;
+    this.#reportSpendBasisFailure = input.reportSpendBasisFailure ?? null;
     const ttl = input.reservationTtlMs ?? DEFAULT_RESERVATION_TTL_MS;
     if (!Number.isInteger(ttl) || ttl < 1) throw new TypeError("COST_ENVELOPE_RESERVATION_TTL_INVALID");
     this.#reservationTtlMs = ttl;
@@ -921,6 +947,28 @@ export class CostEnvelopeGuard {
         attemptId: entry.attemptId ?? null, spendSource: entry.spendSource, fallback: settled.fallback }));
     } catch {
       // The note never changes the charge.
+    }
+  }
+
+  /**
+   * After the charge is written: its list price and basis, under the charge's own spend id. The model call has been
+   * answered and paid for, so nothing here may fail it or send it again: every throw is caught, told to the hook,
+   * and dropped. It is tried once, never retried.
+   */
+  async #recordSpendBasis(entry: ModelSpendEntry, settled: SettledCharge): Promise<void> {
+    if (this.#store.recordSpendBasis === undefined) return;
+    try {
+      await this.#store.recordSpendBasis(entry.spendId, settled.listMicros, settled.basis);
+    } catch (error) {
+      if (this.#reportSpendBasisFailure === null) return;
+      const code = typeof (error as { code?: unknown })?.code === "string" && (error as { code: string }).code !== ""
+        ? (error as { code: string }).code : "SPEND_BASIS_UNRECORDED";
+      try {
+        this.#reportSpendBasisFailure(Object.freeze({ runId: entry.runId, providerRef: entry.providerRef,
+          attemptId: entry.attemptId ?? null, spendSource: entry.spendSource, code }));
+      } catch {
+        // The note never changes the charge.
+      }
     }
   }
 
@@ -1145,6 +1193,9 @@ export class CostEnvelopeGuard {
             }
           } else await this.#store.recordSpend(entry);
           this.#noteListFallback(entry, settled);
+          // An INTERNAL admission's charge is written under its call id (billing.settle_internal_provider_call), the
+          // spend id this entry carries, so both ways a charge is written find their row.
+          await this.#recordSpendBasis(entry, settled);
         } finally {
           // After the charge is written (or could not be): from here the run's
           // spent total carries it, so it stops counting in flight.
@@ -1194,6 +1245,7 @@ export class CostEnvelopeGuard {
           });
           await this.#store.recordSpend(entry);
           this.#noteListFallback(entry, settled);
+          await this.#recordSpendBasis(entry, settled);
         } finally {
           // Written (or not): from here the run's spent total carries it.
           releaseInFlight();
@@ -1601,6 +1653,13 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async settleInternalCall(callId: string, entry: ModelSpendEntry): Promise<void> {
     await this.pool.query("SELECT billing.settle_internal_provider_call($1::uuid,$2::uuid,$3::text,$4::text,$5::text,$6::bigint,$7::bigint,$8::bigint,$9::uuid)",
       [callId,entry.runId,entry.spendSource,entry.spendPhase ?? null,entry.providerRef,entry.chargeMicros,entry.inputTokens,entry.outputTokens,entry.attemptId ?? null]);
+  }
+
+  /** A written charge's list price and basis, once (`ledger.record_spend_basis`); the database refuses a bad value with SPEND_BASIS_INVALID. */
+  async recordSpendBasis(spendId: string, listMicros: number, basis: ChargeBasis): Promise<boolean> {
+    const result = await this.pool.query<{ written: unknown }>("SELECT ledger.record_spend_basis($1::uuid,$2::bigint,$3::text) AS written",
+      [spendId, listMicros, basis]);
+    return result.rows[0]?.written === true;
   }
 
   /**

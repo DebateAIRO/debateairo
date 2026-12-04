@@ -11,6 +11,7 @@
 # tests/unit/s1-1-depth-contract.test.ts and are NOT duplicated here.
 
 apps/api/src/account-erasure.ts
+apps/api/src/account-mail-dress.ts
 apps/api/src/account-mail-template.d.mts
 apps/api/src/account-mail-template.mjs
 apps/api/src/account-memory.ts
@@ -217,6 +218,7 @@ apps/api/src/run-key-store-report.ts
 apps/api/src/saved-questions/routes.ts
 apps/api/src/saved-questions/service.ts
 apps/api/src/saved-questions/store.ts
+apps/api/src/security-mail-message.ts
 apps/api/src/sessions.ts
 apps/api/src/settings-check-cli.ts
 apps/api/src/settings-check.ts
@@ -227,6 +229,7 @@ apps/api/src/social-providers/provider.ts
 apps/api/src/social-step-up.ts
 apps/api/src/staff/access.ts
 apps/api/src/staff/account-email.ts
+apps/api/src/staff/ai-cost.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
 apps/api/src/staff/internal-allowances.ts
@@ -769,9 +772,11 @@ apps/ui/components/legal/LegalPageLayout.tsx
 apps/ui/components/modeTransition.test.mjs
 apps/ui/components/modeTransition.ts
 apps/ui/components/settings/SettingsFrame.tsx
+apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
+apps/ui/components/staff/aiCostWords.ts
 apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
@@ -880,6 +885,7 @@ apps/ui/content-security-policy.mjs
 apps/ui/edge-upgrade.mjs
 apps/ui/lib/about/placeholder.ts
 apps/ui/lib/ageConfirmation.ts
+apps/ui/lib/aiCostApi.ts
 apps/ui/lib/aiDisclosure.ts
 apps/ui/lib/api.ts
 apps/ui/lib/authCodeAttempt.ts
@@ -1253,6 +1259,7 @@ packages/billing-core/src/subscription.ts
 packages/billing-core/src/upgrade-credit.ts
 packages/billing-core/src/windows.ts
 packages/billing-core/src/withdrawal-deadline.ts
+packages/budget/src/ai-cost.ts
 packages/budget/src/cost-envelope.ts
 packages/budget/src/cost-readout.ts
 packages/budget/src/estimate.ts
@@ -1348,6 +1355,7 @@ packages/crypto/src/records.ts
 packages/db/src/account-context.ts
 packages/db/src/account-erasure.ts
 packages/db/src/account-profile.ts
+packages/db/src/ai-cost.ts
 packages/db/src/auth-risk.ts
 packages/db/src/billing-entitlement.ts
 packages/db/src/billing-jobs.ts
@@ -1470,6 +1478,7 @@ packages/db/src/migration-forward0203.ts
 packages/db/src/migration-forward0204.ts
 packages/db/src/migration-forward0205.ts
 packages/db/src/migration-forward0206.ts
+packages/db/src/migration-forward0207.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

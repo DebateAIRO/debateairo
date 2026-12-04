@@ -57,6 +57,8 @@ export * from "./path-results.js";
 export * from "./path-progress.js";
 export * from "./pool-budget.js";
 export * from "./release-state.js";
+// The Owner's AI cost page: the spend ledger added up by the two staff doors.
+export * from "./ai-cost.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {

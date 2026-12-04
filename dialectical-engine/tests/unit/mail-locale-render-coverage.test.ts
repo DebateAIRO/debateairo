@@ -8,17 +8,21 @@ import {
 import { renderEmailRecoveryMail, type EmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
 import { renderPasswordResetMail, type PasswordResetMail } from "../../apps/api/src/password-reset-mail.js";
 import { awaitsTranslation } from "../support/mailKeysAwaitingTranslation.js";
+import { mailAlternatives } from "../support/accountMail.js";
+import { accountMailDress } from "../../apps/api/src/account-mail-dress.js";
 
 /**
- * S01 render level (SPEC-v4 R-28 and B8, D-79; Appendix B A-2). Every R-25 mail is rendered by its own renderer
- * (account-mail-template.mjs, password-reset-mail.ts, email-mfa-mail.ts) for each of the 35 catalogue codes, and is
- * read the way a reader sees it: the subject, the plain body and the HTML text with its tags and entities removed.
- * Per code other than en, no English member of the 143 auth.* copy keys may appear in the output. A member is an
- * English value with its placeholders, URLs, addresses, digit tokens and R-29 tokens cut out; each run of two words
- * or more that remains is one member, so a sentence split by a placeholder is still caught by the words on either side.
- * Per code (en included), no placeholder is left unfilled, and the recipient and the new address appear wherever the
- * English copy of the template names them. A sentence split across two template strings is read in the joined output.
- * Not caught here: a translation in the right language that is wrong (REV reads that).
+ * The render level of the mail languages. Every account, password-reset and email-recovery mail is rendered by its own
+ * renderer (account-mail-template.mjs, password-reset-mail.ts, email-mfa-mail.ts) for each of the 35 catalogue codes,
+ * and is read the way a reader sees it: the subject, the plain part and the HTML text with its tags and entities
+ * removed. Per code other than en, no English member of a translated auth.* key may appear in the output, and each
+ * translated sentence the mail prints is there in the code's own words. A member is an English value with its
+ * placeholders, URLs, addresses, digit tokens and brand names cut out; each run of two words or more that remains is
+ * one member, so a sentence split by a placeholder is still caught by the words on either side. The keys awaiting
+ * translation (tests/support/mailKeysAwaitingTranslation.ts) are English in every catalogue on purpose until the
+ * release's translation pass; mail-locale-copy-parity.test.ts checks that they are. Per code (en included), no
+ * placeholder is left unfilled, and the recipient and the new address appear wherever the English copy of the template
+ * names them. Not caught here: a translation in the right language that is wrong; a reviewer reads that.
  */
 
 const MESSAGES = resolve("packages/mail-templates/messages");
@@ -27,8 +31,11 @@ const CODES = readdirSync(MESSAGES, { withFileTypes: true })
   .map((entry) => entry.name)
   .sort();
 const EN = JSON.parse(readFileSync(join(MESSAGES, "en", "mail.json"), "utf8")) as Record<string, string>;
+const ALL_AUTH_KEYS = Object.keys(EN).filter((key) => key.startsWith("auth.")).sort();
 // Keys written in English first (tests/support/mailKeysAwaitingTranslation.ts) are walked by mail-locale-copy-parity.test.ts until they are translated.
-const AUTH_KEYS = Object.keys(EN).filter((key) => key.startsWith("auth.") && !awaitsTranslation(key)).sort();
+const AUTH_KEYS = ALL_AUTH_KEYS.filter((key) => !awaitsTranslation(key));
+// The two account sentences the rewrite for the shared frame kept as they were, and so the only translated ones.
+const BUTTON_LINE = "auth.acc.button", CONFIRM_LABEL = "auth.acc.email-change-confirm-v1.action";
 const englishOf = (key: string): string => String(EN[key]);
 
 const R29 = ["Dialectical Engine", "DebateAI", "dezbatere.ro", "PLUS", "PRO", "MAX"] as const;
@@ -58,18 +65,14 @@ const ENTITIES: Readonly<Record<string, string>> = { "&amp;": "&", "&lt;": "<", 
 const htmlText = (html: string): string =>
   html.replace(/<[^>]+>/g, " ").replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity] ?? entity);
 
-/** A serialized mail as a reader sees it: the encoded words of the Subject and a base64 body are decoded. */
-function mimeText(message: string): string {
+/** A serialized mail as a reader sees it: the encoded words of the Subject, and both base64 parts decoded. */
+function mimeText(message: string): Readonly<{ text: string; html: string }> {
   const split = message.indexOf("\r\n\r\n");
   if (split < 0) throw new Error("the serialized mail has no header block");
-  const head = message.slice(0, split);
-  const raw = message.slice(split + 4);
-  const subject = (/^Subject: (.*)$/m.exec(head)?.[1] ?? "")
+  const subject = (/^Subject: (.*)$/m.exec(message.slice(0, split))?.[1] ?? "")
     .replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g, (_, word: string) => Buffer.from(word, "base64").toString("utf8"));
-  const body = /^Content-Transfer-Encoding: base64$/m.test(head)
-    ? Buffer.from(raw.replace(/\r\n/g, ""), "base64").toString("utf8")
-    : raw;
-  return `${subject}\n${body}`;
+  const { text, html } = mailAlternatives(message);
+  return { text: `${subject}\n${text}\n${htmlText(html)}`, html };
 }
 
 const RECIPIENT = "person@example.test";
@@ -100,7 +103,7 @@ function accountMail(template: AccountMailTemplate, code: string): AccountMailIn
     recipient: RECIPIENT,
     display: { locale: code, timeZone: null },
     expiresAt: EXPIRES,
-    copy: (key: string) => copyOf(code, key),
+    copy: (key: string) => copyOf(code, key), ...accountMailDress(),
     ...(link === undefined ? {} : { url: new URL(`${link}${ACCOUNT_TOKEN}`) }),
     ...(template.startsWith("email-change-") ? { newEmail: NEW_EMAIL } : {})
   };
@@ -109,7 +112,7 @@ function accountMail(template: AccountMailTemplate, code: string): AccountMailIn
 /** The values a template's English copy names: {recipient} and {newEmail}, read from the English catalogue. */
 function accountValuesNamed(template: AccountMailTemplate): string[] {
   const names = new Set<string>();
-  for (const key of AUTH_KEYS.filter((entry) => entry.startsWith(`auth.acc.${template}.`))) {
+  for (const key of ALL_AUTH_KEYS.filter((entry) => entry.startsWith(`auth.acc.${template}.`))) {
     for (const match of englishOf(key).matchAll(/\{(recipient|newEmail)\}/g)) {
       if (match[1] === "recipient") names.add(RECIPIENT);
       if (match[1] === "newEmail") names.add(NEW_EMAIL);
@@ -128,30 +131,40 @@ const EMR_CASES: readonly Readonly<{
   { label: "backup_email VERIFIED", fields: { flow: "backup_email", event: "VERIFIED" } },
   { label: "mfa_recovery PROOF", fields: { flow: "mfa_recovery", event: "PROOF", token: TOKEN, cancelToken: CANCEL } },
   { label: "mfa_recovery STARTED", fields: { flow: "mfa_recovery", event: "STARTED", cancelToken: CANCEL } },
+  { label: "mfa_recovery STARTED without a cancel link", fields: { flow: "mfa_recovery", event: "STARTED" } },
   {
     label: "mfa_recovery WAITING",
     fields: { flow: "mfa_recovery", event: "WAITING", notBefore: NOT_BEFORE, cancelToken: CANCEL }
   },
+  { label: "mfa_recovery WAITING without a cancel link", fields: { flow: "mfa_recovery", event: "WAITING", notBefore: NOT_BEFORE } },
   { label: "mfa_recovery FINISH", fields: { flow: "mfa_recovery", event: "FINISH", finishToken: FINISH } },
   { label: "mfa_recovery COMPLETED", fields: { flow: "mfa_recovery", event: "COMPLETED" } },
   { label: "mfa_recovery CANCELLED", fields: { flow: "mfa_recovery", event: "CANCELLED" } },
-  { label: "mfa_recovery REFUSED", fields: { flow: "mfa_recovery", event: "REFUSED" } }
+  { label: "mfa_recovery REFUSED", fields: { flow: "mfa_recovery", event: "REFUSED" } },
+  { label: "recovery_permit PROOF", fields: { flow: "recovery_permit", event: "PROOF", token: TOKEN, cancelToken: CANCEL } },
+  {
+    label: "recovery_permit WAITING",
+    fields: { flow: "recovery_permit", event: "WAITING", notBefore: NOT_BEFORE, cancelToken: CANCEL }
+  },
+  { label: "recovery_permit WAITING without a cancel link", fields: { flow: "recovery_permit", event: "WAITING", notBefore: NOT_BEFORE } },
+  { label: "recovery_permit FINISH", fields: { flow: "recovery_permit", event: "FINISH", finishToken: FINISH } },
+  { label: "recovery_permit REFUSED", fields: { flow: "recovery_permit", event: "REFUSED" } },
+  { label: "recovery_permit CANCELLED", fields: { flow: "recovery_permit", event: "CANCELLED" } }
 ];
 
-type Rendered = Readonly<{ label: string; text: string; mustContain: readonly string[] }>;
+/** `ownWords` are the translated sentences the mail prints, which must be there in the code's own words. */
+type Rendered = Readonly<{ label: string; text: string; mustContain: readonly string[]; ownWords: readonly string[] }>;
 
-/** Every R-25 mail for one catalogue code: 14 account templates, 4 password-reset events, 9 email-recovery cases. */
+/** Every mail for one catalogue code: 15 account templates, 4 password-reset events, 17 email-recovery cases. */
 function renderAll(code: string): Rendered[] {
   const rendered: Rendered[] = [];
   for (const template of ACCOUNT_MAIL_TEMPLATES) {
-    // A template written in English first (tests/support/mailKeysAwaitingTranslation.ts) is English in every catalogue
-    // until a release translates it; mail-locale-copy-parity.test.ts walks its keys. Here it is rendered in English only.
-    if (code !== "en" && awaitsTranslation(`auth.acc.${template}.subject`)) continue;
     const mail = renderAccountEmail(accountMail(template, code));
     rendered.push({
       label: `account ${template}`,
       text: squash(`${mail.subject}\n${mail.text}\n${htmlText(mail.html)}`),
-      mustContain: accountValuesNamed(template)
+      mustContain: accountValuesNamed(template),
+      ownWords: [...(ACCOUNT_LINKS[template] === undefined ? [] : [BUTTON_LINE]), ...(template === "email-change-confirm-v1" ? [CONFIRM_LABEL] : [])]
     });
   }
   for (const event of PWR_EVENTS) {
@@ -165,8 +178,9 @@ function renderAll(code: string): Rendered[] {
     };
     rendered.push({
       label: `password reset ${event}`,
-      text: squash(mimeText(renderPasswordResetMail(mail, PWR_OPTIONS))),
-      mustContain: []
+      text: squash(mimeText(renderPasswordResetMail(mail, PWR_OPTIONS)).text),
+      mustContain: [],
+      ownWords: event === "PROOF" ? [BUTTON_LINE] : []
     });
   }
   for (const item of EMR_CASES) {
@@ -177,23 +191,28 @@ function renderAll(code: string): Rendered[] {
       expiresAt: EXPIRES,
       mailLocale: code
     };
+    // A mail with a button writes its link out once more under it, after the translated line.
+    const button = item.fields.event === "PROOF" || item.fields.event === "FINISH" || (item.fields.event === "WAITING" && item.fields.cancelToken !== undefined);
     rendered.push({
       label: `email recovery ${item.label}`,
-      text: squash(mimeText(renderEmailRecoveryMail(mail, EMR_OPTIONS))),
-      mustContain: []
+      text: squash(mimeText(renderEmailRecoveryMail(mail, EMR_OPTIONS)).text),
+      mustContain: [],
+      ownWords: button ? [BUTTON_LINE] : []
     });
   }
   return rendered;
 }
 
 describe("S01 render level: every R-25 mail in every catalogue code (R-28, B8, D-79)", () => {
-  it("the catalogue holds the 35 codes and en holds the 143 auth keys", () => {
+  it("the catalogue holds the 35 codes and en holds the 193 auth keys, two of them translated", () => {
     expect(CODES).toHaveLength(35);
-    expect(AUTH_KEYS).toHaveLength(143);
+    expect(ALL_AUTH_KEYS, "the account, reset and recovery mails were rewritten for the shared mail frame, in named slots: 143 keys became 193").toHaveLength(193);
+    expect(AUTH_KEYS, "every other auth sentence is listed as awaiting translation").toEqual([BUTTON_LINE, CONFIRM_LABEL]);
   });
 
-  it("the English member runs are read from the auth keys (the list is not typed in)", () => {
-    expect(ENGLISH_MEMBERS.length).toBeGreaterThan(50);
+  it("the English member runs are read from the translated auth keys (the list is not typed in), each key giving one", () => {
+    for (const key of AUTH_KEYS) expect(memberRuns(englishOf(key)).length, key).toBeGreaterThan(0);
+    expect(ENGLISH_MEMBERS.length).toBeGreaterThanOrEqual(AUTH_KEYS.length);
   });
 
   for (const code of CODES) {
@@ -205,6 +224,9 @@ describe("S01 render level: every R-25 mail in every catalogue code (R-28, B8, D
         }
         for (const value of mail.mustContain) {
           if (!mail.text.includes(value)) problems.push(`${mail.label}: lacks ${value}`);
+        }
+        for (const key of mail.ownWords) {
+          if (!mail.text.includes(squash(copyOf(code, key)))) problems.push(`${mail.label}: lacks its own ${key}`);
         }
         if (code === "en") continue;
         const lower = mail.text.toLowerCase();

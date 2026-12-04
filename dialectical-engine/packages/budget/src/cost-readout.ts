@@ -208,7 +208,8 @@ export const COST_JOB_WORDS: Readonly<Record<string, string>> = Object.freeze({
   [COST_JOB_NONE]: "none of the seven jobs"
 });
 
-function stepWords(code: string): string | null {
+/** The words for a step's code: its own entry, else its source's words with the family's after them, else none. */
+export function costStepWords(code: string): string | null {
   const whole = COST_STEP_WORDS[code];
   if (whole !== undefined) return whole;
   const [source, family] = code.split("/", 2);
@@ -269,7 +270,7 @@ export function buildCostReadout(input: Readonly<{
   return Object.freeze({
     scope: input.scope,
     total: addUp(input.groups),
-    steps: linesBy(input.groups, costStepCode, (code) => stepWords(code)),
+    steps: linesBy(input.groups, costStepCode, (code) => costStepWords(code)),
     jobs: linesBy(input.groups, costJobCode, (code) => COST_JOB_WORDS[code] ?? null),
     models: linesBy(input.groups, modelCode, (_code, group) => group.maker),
     runs: input.runs

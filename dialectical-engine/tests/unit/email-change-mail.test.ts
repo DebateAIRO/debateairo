@@ -11,8 +11,8 @@ import {
   SendmailEmailChangeMailSender
 } from "../../apps/api/src/mail-channel.js";
 
-// Turn 14 — the three change-email messages through the real `sendmail -t`
-// path, captured by the dev sink (deploy/dev-auth/sendmail-capture.mjs).
+// The three change-email messages through the real `sendmail -t` path, captured by the dev sink
+// (deploy/dev-auth/sendmail-capture.mjs).
 
 const capture = fileURLToPath(new URL("../../deploy/dev-auth/sendmail-capture.mjs", import.meta.url));
 const token = "A".repeat(21) + "_" + "b".repeat(20) + "-";
@@ -56,9 +56,9 @@ describe("Turn 14 change-email mail", () => {
     await sender().sendEmailChange({ kind: "confirmation", recipient: "ana.popescu@icub.ro", token, expiresAt });
     const [message] = await captured();
     expect(message).toContain("To: ana.popescu@icub.ro\r\n");
-    expect(message).toContain("Subject: Confirm your new Dialectical Engine email\r\n");
+    expect(message).toContain("Subject: Confirm your new email address\r\n");
     expect(mailAlternatives(message!).text).toContain(`https://debate.test/settings#email-change=confirm&token=${token}\r\n`);
-    expect(mailAlternatives(message!).text).toContain("This link expires at 29 September 2026 at 12:00 GMT+0 (UTC).");
+    expect(mailAlternatives(message!).text).toContain("The link works until 29 September 2026, 12:00 (UTC). Nothing changes until the button is pressed.");
   });
 
   it("mails the current address a notice naming the new one, with a cancel link and no confirm link", async () => {
@@ -67,7 +67,7 @@ describe("Turn 14 change-email mail", () => {
     });
     const [message] = await captured();
     expect(message).toContain("To: ana.popescu@unibuc.ro\r\n");
-    expect(message).toContain("Subject: Your Dialectical Engine email is being changed\r\n");
+    expect(message).toContain("Subject: Your email address is being changed\r\n");
     expect(mailAlternatives(message!).text).toContain("change its email to ana.popescu@icub.ro.");
     expect(mailAlternatives(message!).text).toContain(`https://debate.test/settings#email-change=cancel&token=${token}\r\n`);
     expect(mailAlternatives(message!).text).not.toContain("email-change=confirm");
@@ -78,7 +78,7 @@ describe("Turn 14 change-email mail", () => {
     await sender().sendEmailChange({ kind: "address-unavailable", recipient: "owner@icub.ro" });
     const [message] = await captured();
     expect(message).toContain("To: owner@icub.ro\r\n");
-    expect(mailAlternatives(message!).text).toContain("already belongs to one");
+    expect(mailAlternatives(message!).text).toContain("because this address already has an account of its own.");
     expect(mailAlternatives(message!).text).not.toContain("https://");
     expect(mailAlternatives(message!).html).not.toContain("href=");
   });
