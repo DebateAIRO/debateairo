@@ -1,7 +1,7 @@
 import type { PersonWindow } from "@debateai/budget";
 import type { BillingPlans, PlanId } from "@debateai/register";
 import { planIn } from "./plan-lookup.js";
-import { personWindowsFor } from "./windows.js";
+import { computeWindows, personWindowsOver, type PersonTimeWindows } from "./windows.js";
 
 /**
  * THE NUMBERS A MONTH KEEPS (Terms sections 12 to 14).
@@ -66,7 +66,20 @@ export function personWindowsInForce(
   closeBasisPoints: number,
   monthCreditOverrideMicros: number | null = null
 ): ReadonlyArray<PersonWindow> {
-  const each = served(plans).map((one) => personWindowsFor(planIn(one, planId), anchor, now, closeBasisPoints, monthCreditOverrideMicros));
+  // The plans are checked before the windows are computed, as `personWindowsFor` checks its own inputs first.
+  served(plans);
+  return personWindowsInForceOver(plans, planId, computeWindows(anchor, now), closeBasisPoints, monthCreditOverrideMicros);
+}
+
+/** `personWindowsInForce` over windows already computed (`computePaidWindows` for a plan that is only kept). */
+export function personWindowsInForceOver(
+  plans: ReadonlyArray<BillingPlans>,
+  planId: PlanId,
+  timeWindows: PersonTimeWindows,
+  closeBasisPoints: number,
+  monthCreditOverrideMicros: number | null = null
+): ReadonlyArray<PersonWindow> {
+  const each = served(plans).map((one) => personWindowsOver(planIn(one, planId), timeWindows, closeBasisPoints, monthCreditOverrideMicros));
   const latest = each[each.length - 1]!;
   if (each.length === 1) return latest;
   const inEveryPlans = latest.filter((window) => each.every((windows) => windows.some((entry) => entry.scope === window.scope)));
