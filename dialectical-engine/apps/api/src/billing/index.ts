@@ -2,11 +2,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   BillingChargeStatusResponseSchema, BillingCheckoutRequestSchema, BillingCheckoutResponseSchema, BillingCurrencySchema,
   BillingPlansQuerySchema, BillingPlansResponseSchema, BillingQuoteRequestSchema, BillingQuoteResponseSchema, BillingUsageResponseSchema,
-  type BillingCurrency
+  type BillingCurrency, type BillingPlansResponse
 } from "@debateai/contract";
 import { allowanceVsPlus, microsToDecimal, type PaymentEnvironment } from "@debateai/billing-core";
 import type { GeoLookup } from "@debateai/geo";
-import { planNetPrice, priceCurrencyFor, type BillingPlans, type PlanId } from "@debateai/register";
+import { countryRule, planNetPrice, priceCurrencyFor, type BillingPlans, type CountryPolicy, type PlanId } from "@debateai/register";
 import { clientIpNetworkScope } from "../client-ip.js";
 import type { LegalAcceptanceApplication } from "../legal.js";
 import type { AuthenticatedSession } from "../sessions.js";
@@ -15,9 +15,9 @@ import type { ChargeStatusPort } from "./charge-status.js";
 import type { CheckoutServicePort } from "./checkout.js";
 import type { DisplayedTaxPort } from "./displayed-tax.js";
 import type { NetopiaNoticeIntakePort } from "./netopia-intake.js";
-import { pricingPlace } from "./place.js";
+import { decidePaymentRegion, pricingPlace, type PricingPlace } from "./place.js";
 import type { QuoteResult, QuoteServicePort } from "./quote.js";
-import { answerRefusal, BillingRefusal, billingNotFound, refusedByBuyerRule, type BillingBuyerAdmits } from "./refusal.js";
+import { answerRefusal, BillingRefusal, billingNotFound, refusedByBuyerRule, type BillingBuyerAdmits, type BillingBuyerVerdict } from "./refusal.js";
 import { installSubscriptionRoutes, SUBSCRIPTION_ROUTE_PATHS } from "./subscription-routes.js";
 import type { SubscriptionRouteDeps } from "./subscription-deps.js";
 
@@ -107,6 +107,11 @@ export type BillingRouteDeps = Readonly<{
   /** Terms §12: the connection country's tax on the plans list; absent, the list carries no total and the page shows no price. */
   displayedTax?: DisplayedTaxPort;
   /**
+   * The country policy the quote and the checkout decide with, so the plans list can say beforehand that the place it
+   * prices is closed for payment; absent, the list says nothing about the place.
+   */
+  countryPolicy?: CountryPolicy;
+  /**
    * Which NETOPIA system the card payments go to (it follows NETOPIA_API_BASE_URL). The plans list names it, so the
    * pages show their test-mode note only while payments run on the sandbox; absent, the list names none.
    */
@@ -167,9 +172,44 @@ async function refuseUnconfirmedAge(read: BillingAgeConfirmation | undefined, se
 /**
  * Spec 2026-10-05 §2.16.5: the answer names the caller's currency and country's tax, so only the browser may keep it
  * for a minute; a shared cache would hand one country's prices to everyone. It also depends on the signed-in account
- * (its sign-up country), so the answer varies by cookie and a browser does not keep one person's list for another.
+ * (its sign-up country, and whether the buyer rule lets it buy), so the answer varies by cookie and a browser does not
+ * keep one person's list for another.
  */
 const PLANS_CACHE_CONTROL = "private, max-age=60";
+
+type PlansPurchase = NonNullable<BillingPlansResponse["purchase"]>;
+
+/**
+ * Whether the plans list's place and account can buy, so the cards say it before the checkout refuses. Nothing is said
+ * with no country. The place first, from the country policy the quote uses: the country's own rule (only the country
+ * priced; the connection's checks stay at the checkout), then, in the US and Canada, the state or province the postal
+ * code names, as a buyer with no company (a closure for business buyers only is not shown). Then, for a signed-in
+ * account only, the buyer rule: only a plain REFUSE says INVITED_ONLY; a rule that cannot answer says nothing here,
+ * and the checkout still fails closed. Nothing is written.
+ */
+async function plansPurchase(input: Readonly<{
+  place: PricingPlace; countryPolicy: CountryPolicy | undefined; buyerAdmits: BillingBuyerAdmits | undefined;
+  session: AuthenticatedSession | undefined;
+}>): Promise<PlansPurchase | undefined> {
+  const { place, countryPolicy } = input;
+  if (place.country === null) return undefined;
+  if (countryPolicy !== undefined) {
+    if (!countryRule(countryPolicy, place.country).pay) return "COUNTRY_CLOSED";
+    if (place.status === "READY" && place.postalCode !== null) {
+      const region = decidePaymentRegion({
+        policy: countryPolicy, postcodeMustFit: false,
+        location: { country: place.country, postalCode: place.postalCode, region: null, company: null }
+      });
+      if (region.kind === "REFUSE") return region.code === "REGION_TERMS_EXCLUDED" ? "REGION_TERMS_EXCLUDED" : "REGION_CLOSED";
+    }
+  }
+  if (input.session !== undefined && input.buyerAdmits !== undefined) {
+    let verdict: BillingBuyerVerdict;
+    try { verdict = await input.buyerAdmits(input.session); } catch { verdict = "UNAVAILABLE"; }
+    if (verdict === "REFUSE") return "INVITED_ONLY";
+  }
+  return "OPEN";
+}
 
 /** Quote, checkout and card bodies are small; each declares the 16 KiB credential-route ceiling. */
 const BILLING_BODY_LIMIT_BYTES = 16_384;
@@ -286,6 +326,10 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     // A price is shown with tax only when every plan has one in this currency; never a net price called a total.
     const tax = read !== null && read.currency === currency
       && plans.plans.every((plan) => read.totalMicros.has(plan.planId)) ? read : null;
+    // Whether this place and account can buy; the prices above are told the same either way.
+    const purchase = await plansPurchase({
+      place, countryPolicy: deps.countryPolicy, buyerAdmits: deps.buyerAdmits, session: request.authenticatedSession
+    });
     return reply.send(BillingPlansResponseSchema.parse({
       currency,
       place: {
@@ -298,6 +342,7 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
       // Read at every request from the running server, so switching the server to live payments removes the pages'
       // test-mode note with no new release of the website.
       ...(deps.paymentEnvironment === undefined ? {} : { environment: deps.paymentEnvironment }),
+      ...(purchase === undefined ? {} : { purchase }),
       plans: plans.plans.map((plan) => {
         const total = tax?.totalMicros.get(plan.planId);
         return {

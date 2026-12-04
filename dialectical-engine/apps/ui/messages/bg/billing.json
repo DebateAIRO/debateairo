@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Без начислен данък ({country})",
   "billing.pricing.chooseCountry": "Изберете държавата си по-горе, за да видите цената с данъка ѝ.",
   "billing.pricing.enterPostalCode": "Въведете пощенския си код по-горе, за да видите цената с Вашия данък.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Покажи цените",
   "billing.pricing.currencyNote": "Плащате във валутата на държавата от Вашия адрес за фактуриране. При поръчката виждате точната сума, с данъка, преди да платите.",
   "billing.pricing.allowanceFree": "Малка месечна квота",

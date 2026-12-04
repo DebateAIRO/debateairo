@@ -1,7 +1,10 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax, BillingPrices } from "@debateai/contract";
 import { I, Tile } from "@/components/ui/kit";
-import { countryName, debatesText, formatMoney, planName, pricedTax, sizeWorkText, taxInPrice, unpricedReason } from "@/lib/billing/format";
+import {
+  countryName, debatesText, formatMoney, planName, pricedTax, purchaseNotice, sizeWorkText, taxInPrice, unpricedReason,
+  type BillingPlansPurchase
+} from "@/lib/billing/format";
 import type { BillingPlanId } from "@/lib/billing/plans";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
@@ -70,6 +73,10 @@ const meterFill = (ratio: string): number => {
  * Free month, and, smaller, our price and that tax apart, or that the place adds no tax.
  * Otherwise the slab says in one sentence what the price still needs (a country, a postal code, a moment) and shows no
  * figure, never a price before tax. Free costs nothing anywhere.
+ * Where the plans list says they cannot be bought (`purchase`), one sentence says so before the checkout would: for a
+ * place closed for payment it stands in place of the price, its tax note and the choose buttons; for an account not
+ * invited to buy the prices stay and it stands in place of the buttons. No card then leads to the checkout. Free is
+ * never affected.
  *
  * `placeForm` is the place row the tray opens with (the pricing page's and the landing's `PricingPlaceForm`).
  */
@@ -81,21 +88,28 @@ export function PricingCards({
   tax,
   plans,
   headingLevel = 2,
-  placeForm = null
+  placeForm = null,
+  purchase
 }: Readonly<{
   catalog?: MessageCatalog; locale: string; currency: BillingCurrency; place: BillingPlansPlace;
   tax: BillingPlansTax | null; plans: readonly PricingPlan[];
+  /** The plans list's `purchase`; absent or OPEN, the cards are as before. */
+  purchase?: BillingPlansPurchase | undefined;
   /** The level of Free's plan name: 2 on the pricing page, 3 on the landing, whose closing title is the level 2. */
   headingLevel?: 2 | 3;
   /** The place row at the top of the tray. */
   placeForm?: ReactNode;
 }>): JSX.Element {
   const priced = pricedTax({ place, tax });
+  // The sentence in place of the price (a place closed for payment), or in place of the buttons (not invited to buy).
+  const notice = purchaseNotice(catalog, locale, { purchase, place });
+  const closed = notice !== null && notice.closed ? notice.text : null;
+  const invited = notice !== null && !notice.closed ? notice.text : null;
   const PlanHeading = headingLevel === 3 ? "h3" : "h2";
   const free = plans.find((plan) => plan.plan_id === "FREE") ?? null;
   const sizes = plans.filter((plan) => plan.plan_id !== "FREE").map((plan) => {
     const name = planName(catalog, plan.plan_id);
-    const total = priced === "UNPRICED" || tax == null ? null : plan.total_price ?? null;
+    const total = closed !== null || priced === "UNPRICED" || tax == null ? null : plan.total_price ?? null;
     const split = total === null || tax == null ? null
       : taxNote(catalog, locale, currency, tax, priced === "INCLUDED", total, plan.net_prices[currency]);
     return {
@@ -136,7 +150,9 @@ export function PricingCards({
               </label>
             ))}
           </div>
-          {priced === "UNPRICED" ? (
+          {closed !== null ? (
+            <p className="pl-need"><I.info /><span>{closed}</span></p>
+          ) : priced === "UNPRICED" ? (
             <p className="pl-need"><I.info /><span>{t(catalog, unpricedReason(place.status))}</span></p>
           ) : null}
           <div className="pl-stage">
@@ -155,15 +171,20 @@ export function PricingCards({
           </div>
           <div className="pl-foot">
             <p className="pl-feat"><Tick /><span>{t(catalog, "billing.pricing.paidFeatures")}</span></p>
-            <div className="pl-gos">
-              {sizes.map((size) => (
-                <div key={size.id} className={`pl-v pl-v-${size.id}`}>
-                  <a className="btn cta lg pl-go" href={`/checkout?plan=${size.id}`} data-plan-go={size.id}>
-                    {t(catalog, "billing.pricing.choose", { plan: size.name })}
-                  </a>
-                </div>
-              ))}
-            </div>
+            {notice === null ? (
+              <div className="pl-gos">
+                {sizes.map((size) => (
+                  <div key={size.id} className={`pl-v pl-v-${size.id}`}>
+                    <a className="btn cta lg pl-go" href={`/checkout?plan=${size.id}`} data-plan-go={size.id}>
+                      {t(catalog, "billing.pricing.choose", { plan: size.name })}
+                    </a>
+                  </div>
+                ))}
+              </div>
+            ) : invited === null ? null : (
+              // The same sentence for every size, so it is said once, where the buttons would be.
+              <p className="pl-need"><I.info /><span>{invited}</span></p>
+            )}
           </div>
         </div>
       )}

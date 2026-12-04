@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Bez doliczonego podatku ({country})",
   "billing.pricing.chooseCountry": "Wybierz powyżej swój kraj, aby zobaczyć cenę z jego podatkiem.",
   "billing.pricing.enterPostalCode": "Wpisz powyżej swój kod pocztowy, aby zobaczyć cenę z Twoim podatkiem.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Pokaż ceny",
   "billing.pricing.currencyNote": "Płacisz w walucie kraju Twojego adresu rozliczeniowego. Przy składaniu zamówienia zobaczysz dokładną kwotę wraz z podatkiem, zanim zapłacisz.",
   "billing.pricing.allowanceFree": "Mała miesięczna pula",

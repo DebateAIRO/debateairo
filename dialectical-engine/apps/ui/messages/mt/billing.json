@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "L-ebda taxxa miżjuda ({country})",
   "billing.pricing.chooseCountry": "Agħżel il-pajjiż tiegħek hawn fuq biex tara l-prezz bit-taxxa tiegħu.",
   "billing.pricing.enterPostalCode": "Daħħal il-kodiċi postali tiegħek hawn fuq biex tara l-prezz bit-taxxa tiegħek.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Uri l-prezzijiet",
   "billing.pricing.currencyNote": "Tħallas fil-munita tal-pajjiż tal-fatturazzjoni tiegħek. Meta tlesti l-ordni tara l-ammont eżatt, bit-taxxa inkluża, qabel ma tħallas.",
   "billing.pricing.allowanceFree": "Kwota żgħira ta’ kull xahar",

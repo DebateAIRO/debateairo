@@ -9,7 +9,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { Note, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { billingPageFooter } from "@/lib/billing/footerBilling";
-import { pricedTax } from "@/lib/billing/format";
+import { pricedTax, type BillingPlansPurchase } from "@/lib/billing/format";
 import { isBillingPlanId } from "@/lib/billing/plans";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
@@ -33,11 +33,12 @@ function single(value: string | string[] | undefined): string | undefined {
  * The plans for a place (Terms §12: the prices include its tax): the country the visitor chose on this page, and in
  * the US and Canada the postal code, else the signed-in account's sign-up country, else the connection's country; with the currency that place pays in (spec
  * 2026-10-05 §2.16.1). `testMode`: the answer says card payments run on NETOPIA's sandbox; an answer that names no
- * environment shows no note.
+ * environment shows no note. `purchase`: whether that place and account can buy, as the answer says; absent, nothing
+ * is said.
  */
 async function readPlans(params: PlaceParams): Promise<Readonly<{
   currency: BillingCurrency; place: BillingPlansPlace; tax: BillingPlansTax | null; plans: readonly PricingPlan[];
-  testMode: boolean;
+  testMode: boolean; purchase: BillingPlansPurchase | undefined;
 }> | null> {
   const headerStore = await headers();
   // The session cookie this page already has, so the API can price for a signed-in account's country; none when
@@ -56,7 +57,8 @@ async function readPlans(params: PlaceParams): Promise<Readonly<{
       place: answer.place ?? NO_PLACE,
       tax: answer.place == null ? null : answer.tax,
       plans: answer.plans.filter((plan): plan is PricingPlan => isBillingPlanId(plan.plan_id)),
-      testMode: answer.environment === "sandbox"
+      testMode: answer.environment === "sandbox",
+      purchase: answer.purchase
     };
   } catch (failure) {
     // Billing off, or local mode: the route answers 404, and so does this page (spec §2.2 rule 1).
@@ -107,7 +109,7 @@ export default async function PricingPage({
               />
               <PricingCards
                 catalog={billingCatalog} locale={locale} currency={plans.currency} place={plans.place} tax={plans.tax}
-                plans={plans.plans}
+                plans={plans.plans} purchase={plans.purchase}
                 placeForm={(
                   <PricingPlaceForm
                     // A new answer is a new place: the picker starts from it, never from the last page's pick.

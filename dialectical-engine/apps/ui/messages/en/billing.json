@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "No tax added ({country})",
   "billing.pricing.chooseCountry": "Choose your country above to see the price with its tax.",
   "billing.pricing.enterPostalCode": "Enter your postal code above to see the price with your tax.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Show prices",
   "billing.pricing.currencyNote": "You pay in the currency of your billing country. At checkout you see the exact amount, with tax, before you pay.",
   "billing.pricing.allowanceFree": "A small monthly quota",

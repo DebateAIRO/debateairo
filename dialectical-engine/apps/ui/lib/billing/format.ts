@@ -1,9 +1,17 @@
-import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
+import type { BillingCurrency, BillingPlansPlace, BillingPlansResponse, BillingPlansTax } from "@debateai/contract";
 import { formatDate, formatNumber, isEnglishLocale, t, type MessageCatalog } from "../i18n/translate.js";
 import type { BillingPlanId } from "./plans.js";
 import { debatesADay, debatesAMonth, workTimesFreeMonth } from "./planWork.js";
 
 const DECIMAL_PRICE = /^\d{1,9}\.\d{2}$/;
+
+/** Whether the plans list's place and account can buy (the contract's `purchase`). */
+export type BillingPlansPurchase = NonNullable<BillingPlansResponse["purchase"]>;
+
+/** The place the plans list prices for is closed for payment: no paid price is shown there, only that it is closed. */
+export function placeClosedForPayment(purchase: BillingPlansPurchase | undefined): boolean {
+  return purchase === "COUNTRY_CLOSED" || purchase === "REGION_CLOSED" || purchase === "REGION_TERMS_EXCLUDED";
+}
 
 /**
  * A decimal the API sends ("24.20") in the currency it is in (spec 2026-10-05 §2.16.5), in the reader's locale;
@@ -50,6 +58,33 @@ export function unpricedReason(status: BillingPlansPlace["status"] | undefined):
     case "POSTAL_CODE_NEEDED": return "billing.pricing.enterPostalCode";
     case "POSTAL_CODE_INVALID": return "billing.checkout.postalCodeInvalid";
     default: return "billing.pricing.unavailable";
+  }
+}
+
+/**
+ * The one sentence a paid plan card shows when the plans cannot be bought, as the plans list's `purchase` says. `closed`
+ * (placeClosedForPayment): the sentence stands in place of the price, its tax note and the choose button;
+ * otherwise (the account is not invited to buy) the price stays and the sentence stands in place of the button only.
+ * null for OPEN and for an answer that says nothing: the cards show as before.
+ */
+export function purchaseNotice(
+  catalog: MessageCatalog, locale: string,
+  answer: Readonly<{ purchase?: BillingPlansPurchase | undefined; place?: BillingPlansPlace | null }>
+): Readonly<{ closed: boolean; text: string }> | null {
+  switch (answer.purchase) {
+    case "COUNTRY_CLOSED": {
+      const country = answer.place?.country;
+      // The API says this only with a country; a hand-made answer without one still names no price.
+      return {
+        closed: true,
+        text: country == null ? t(catalog, "billing.checkout.countryUnavailable")
+          : t(catalog, "billing.pricing.countryClosed", { country: countryName(locale, country) })
+      };
+    }
+    case "REGION_CLOSED": return { closed: true, text: t(catalog, "billing.checkout.regionUnavailable") };
+    case "REGION_TERMS_EXCLUDED": return { closed: true, text: t(catalog, "billing.checkout.regionTermsExcluded") };
+    case "INVITED_ONLY": return { closed: false, text: t(catalog, "billing.checkout.invitedBuyersOnly") };
+    default: return null;
   }
 }
 

@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Geen belasting toegevoegd ({country})",
   "billing.pricing.chooseCountry": "Kies hierboven uw land om de prijs met de belasting daarvan te zien.",
   "billing.pricing.enterPostalCode": "Vul hierboven uw postcode in om de prijs met uw belasting te zien.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Prijzen tonen",
   "billing.pricing.currencyNote": "U betaalt in de valuta van uw factuurland. Bij het afrekenen ziet u het exacte bedrag, inclusief belasting, voordat u betaalt.",
   "billing.pricing.allowanceFree": "Een klein maandelijks quotum",

@@ -6,9 +6,10 @@ import { everyCountryClosedPolicyValue, testEveryCountryClosedPolicy } from "../
 /**
  * NETOPIA's check of the public main site, with purchases off (the owner's choice of 24 October 2026): billing ON and
  * a countryPolicy that closes payment in every country (`pay: false` everywhere). On the fake stack (the real routes,
- * runtime and jobs over embedded Postgres and the NETOPIA protocol fake), this proves that the plans are still shown
- * with their prices and that every way to pay is refused with COUNTRY_PAYMENT_UNAVAILABLE, for a Romanian, a German
- * and a US buyer, before any charge row or NETOPIA request exists.
+ * runtime and jobs over embedded Postgres and the NETOPIA protocol fake), this proves that the plans list still answers
+ * with every plan's prices, saying of each place that it is closed for payment (so the pages show that sentence in place
+ * of the paid prices and buttons), and that every way to pay is refused with COUNTRY_PAYMENT_UNAVAILABLE, for a
+ * Romanian, a German and a US buyer, before any charge row or NETOPIA request exists.
  *
  * The subscribers (for the upgrade and the card change), their upgrade quotes and the checkout quotes are made first,
  * while the stack's test countries can pay: on the public site they stand for anything made before the version closing
@@ -78,7 +79,7 @@ describe("NETOPIA's check: billing on with every country closed for payment", ()
     expect(everyCountryClosedPolicyValue().regions).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value.regions);
   });
 
-  it("billing on with every country closed: GET /v1/billing/plans is public and answers the four plans with their prices, in Romania, Germany and the US", async () => {
+  it("billing on with every country closed: GET /v1/billing/plans is public and answers the four plans with their prices, and that the country is closed for payment, in Romania, Germany and the US", async () => {
     for (const country of COUNTRIES) {
       const plans = await stack.get(null, "/v1/billing/plans", TEST_IPS[country]);
       expect(plans.status, country).toBe(200);
@@ -86,6 +87,8 @@ describe("NETOPIA's check: billing on with every country closed for payment", ()
         .toEqual(["FREE", "PLUS", "PRO", "MAX"]);
       expect(plans.body, country).toMatchObject({
         currency: "USD",
+        // The pages show "Paid plans aren't available in <country> yet." in place of the paid prices and buttons.
+        purchase: "COUNTRY_CLOSED",
         plans: [
           { plan_id: "FREE", net_prices: { USD: "0.00" } },
           { plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" } },
@@ -101,6 +104,7 @@ describe("NETOPIA's check: billing on with every country closed for payment", ()
         expect(plans.body.tax, country).toBeNull();
         const texas = await stack.get(null, "/v1/billing/plans?postal_code=75201", TEST_IPS[country]);
         expect(texas.body.place).toEqual({ country: "US", postal_code: "75201", status: "PRICED" });
+        expect(texas.body.purchase).toBe("COUNTRY_CLOSED");
         expect((texas.body.plans as Array<{ total_price: unknown }>).map((plan) => plan.total_price))
           .toEqual(["0.00", "21.25", "53.13", "212.50"]);
         expect((plans.body.plans as Array<{ total_price: unknown }>).map((plan) => plan.total_price), country)

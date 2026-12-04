@@ -24,7 +24,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { isBillingPlanId } from "@/lib/billing/plans";
 import { dailyLimitMessageCatalog, legalGateMessageCatalog } from "@/lib/v3/requestFailure";
 import { composerRoomCatalog } from "@/lib/billing/roomCatalog";
-import { formatMoney, pricedTax, type PricedTax } from "@/lib/billing/format";
+import { formatMoney, placeClosedForPayment, pricedTax, type PricedTax } from "@/lib/billing/format";
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
@@ -82,8 +82,10 @@ async function landingPlans(locale: string, headerStore: Headers, params: PlaceP
       ...(country === undefined ? {} : { country }), ...(postalCode === undefined ? {} : { postalCode })
     }) : client.getBillingPlans());
     const paid = answer.plans.filter((plan) => plan.plan_id !== "FREE");
-    // `!= null`: an answer without the fields (only a hand-made one: the contract client requires them) is UNPRICED.
-    const tax = paid.every((plan) => plan.total_price != null) ? pricedTax(answer) : "UNPRICED";
+    // `!= null`: an answer without the fields (only a hand-made one: the contract client requires them) is UNPRICED. A
+    // place closed for payment is given no price either: the plans say it is closed instead.
+    const tax = paid.every((plan) => plan.total_price != null) && !placeClosedForPayment(answer.purchase)
+      ? pricedTax(answer) : "UNPRICED";
     const lowest = tax === "UNPRICED" ? undefined : paid
       // Spec 2026-10-05 §2.16.1: in the currency the visitor's connection pays in.
       .flatMap((plan) => plan.total_price ?? [])
@@ -99,7 +101,8 @@ async function landingPlans(locale: string, headerStore: Headers, params: PlaceP
         tax: answer.place == null ? null : answer.tax ?? null,
         plans: answer.plans.filter((plan): plan is PricingPlan => isBillingPlanId(plan.plan_id)),
         // The postal code as typed, given back to the place form when it did not fit.
-        typedPostalCode: postalCode
+        typedPostalCode: postalCode,
+        purchase: answer.purchase
       })
     });
   } catch (failure) {

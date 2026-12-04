@@ -26,6 +26,7 @@
   "billing.pricing.noTaxAdded": "Bez pievienota nodokļa ({country})",
   "billing.pricing.chooseCountry": "Augšā izvēlieties savu valsti, lai redzētu cenu ar tās nodokli.",
   "billing.pricing.enterPostalCode": "Augšā ievadiet savu pasta indeksu, lai redzētu cenu ar jūsu nodokli.",
+  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
   "billing.pricing.showPrices": "Rādīt cenas",
   "billing.pricing.currencyNote": "Jūs maksājat savas norēķinu valsts valūtā. Noformējot pasūtījumu, pirms maksāšanas redzat precīzu summu ar nodokli.",
   "billing.pricing.allowanceFree": "Neliela ikmēneša kvota",

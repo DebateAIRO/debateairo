@@ -771,12 +771,19 @@ export type BillingPlansPlace = z.infer<typeof BillingPlansPlaceSchema>;
  * `environment` is the payment system this server's card payments go to, the same value the checkout answers: the
  * pages show their test-mode note while it is "sandbox", and drop it by themselves once the server is switched to
  * live. Optional, so an answer without it (an older server, a test's hand-made answer) shows no note.
+ * `purchase` is whether the paid plans can be bought from that place, by that account, so the cards say so before the
+ * checkout does: OPEN; COUNTRY_CLOSED, the country is closed for payment; REGION_CLOSED / REGION_TERMS_EXCLUDED, the US
+ * state or Canadian province the postal code names is closed, or excluded by the Terms; INVITED_ONLY, the signed-in
+ * account is not one of the accounts invited to buy. The prices are told the same in every case. Optional: absent (no
+ * country known, an older server, a hand-made answer) says nothing, and the pages show the plans as before. The
+ * checkout still refuses on its own.
  */
 export const BillingPlansResponseSchema = z.object({
   currency: BillingCurrencySchema,
   place: BillingPlansPlaceSchema,
   tax: BillingPlansTaxSchema.nullable(),
   environment: z.enum(["sandbox", "live"]).optional(),
+  purchase: z.enum(["OPEN", "COUNTRY_CLOSED", "REGION_CLOSED", "REGION_TERMS_EXCLUDED", "INVITED_ONLY"]).optional(),
   plans: z.array(z.object({
     plan_id: PlanIdSchema,
     net_prices: BillingPricesSchema,

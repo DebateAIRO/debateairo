@@ -243,6 +243,8 @@
 .pl-place .pl-placeErr{flex-basis:100%}
 /* the sandbox note under the lede */
 .pl-test{max-width:68ch;margin-top:6px}
+/* an account not invited to buy: the sentence stands where the choose button was, level with the features line */
+.pl-foot .pl-need{margin-top:0;max-width:44ch}
 /* the quota bars come from each size's own multiple (the tray's --pl-n-PLUS, --pl-n-PRO, --pl-n-MAX), so they stay
    true if the plans change; with the design's 1, 3 and 15 they fill exactly as the design's own rules above */
 #pl-plans{--pl-n:0}

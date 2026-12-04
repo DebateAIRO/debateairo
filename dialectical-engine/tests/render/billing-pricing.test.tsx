@@ -400,3 +400,121 @@ describe("P18 /pricing", () => {
     expect(document.querySelector('label[for="pricing-region-trigger"]')?.textContent).toBe(billingRomanian["billing.checkout.country"]);
   });
 });
+
+/**
+ * Before the checkout: the plans list says (`purchase`) whether the paid plans can be bought from the place and by the
+ * account. A place closed for payment shows one sentence on the slab in place of every paid price, its tax line and the
+ * choose buttons; an account not invited to buy keeps the prices and reads the sentence in place of the buttons. Either
+ * way no card leads to the checkout, and Free is as before. OPEN, or an answer that says nothing, is today's page.
+ */
+describe("/pricing says before the checkout when the paid plans cannot be bought", () => {
+  beforeEach(() => {
+    mocks.locale = "en";
+    mocks.session = null;
+    mocks.client.mockReset();
+    mocks.getBillingPlans.mockReset();
+  });
+  const KOREA = answer("USD", { country: "KR", postal_code: null, status: "PRICED" },
+    { country: "KR", tax_name: "VAT", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
+    { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
+  const HAWAII = answer("USD", { country: "US", postal_code: "96801", status: "PRICED" },
+    { country: "US", tax_name: "Sales tax", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
+    { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
+  const TENNESSEE = answer("USD", { country: "US", postal_code: "37201", status: "PRICED" },
+    { country: "US", tax_name: "Sales tax", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
+    { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
+  const cards = (document: Document) => document.querySelector("[data-pricing-cards]")!;
+  /** Every place on the page that could lead into the checkout. */
+  const checkoutLinks = (document: Document) => [...document.querySelectorAll("a[href], form[action]")]
+    .map((element) => element.getAttribute("href") ?? element.getAttribute("action") ?? "")
+    .filter((target) => target.includes("/checkout"));
+  const sentences = (document: Document) => [...document.querySelectorAll(".pl-need")].map((line) => line.textContent);
+  const expectFreeAsBefore = (document: Document) => {
+    const free = document.querySelector('[data-plan="FREE"]')!;
+    expect(free.textContent).toContain("0.00 a month");
+    expect(free.querySelector("a")?.getAttribute("href")).toBe("/sign-up");
+  };
+
+  it("shows OPEN exactly as an answer that says nothing", async () => {
+    for (const plans of [GERMANY, TEXAS, NO_COUNTRY]) {
+      mocks.getBillingPlans.mockResolvedValue(plans);
+      const before = cards(await renderPricing()).outerHTML;
+      mocks.getBillingPlans.mockResolvedValue({ ...plans, purchase: "OPEN" });
+      expect(cards(await renderPricing()).outerHTML).toBe(before);
+    }
+  });
+
+  it("a country closed for payment: the sentence names it, in place of every paid price, tax line and button", async () => {
+    mocks.getBillingPlans.mockResolvedValue({ ...KOREA, purchase: "COUNTRY_CLOSED" });
+    const document = await renderPricing();
+    const sentence = "Paid plans aren't available in South Korea yet. You can keep using the Free plan.";
+    expect(billingEnglish["billing.pricing.countryClosed"]).toBe("Paid plans aren't available in {country} yet. You can keep using the Free plan.");
+    // Said once, on the slab where the price would be.
+    expect(sentences(document)).toEqual([sentence]);
+    expect(document.querySelector(".slab > .pl-need")?.textContent).toBe(sentence);
+    for (const id of PAID) {
+      expect(price(tile(document, id)), id).toBeNull();
+      expect(tile(document, id)?.classList.contains("bare"), id).toBe(true);
+      expect(taxLine(document, id), id).toBeNull();
+      expect(choose(document, id), id).toBeNull();
+      // The size still says what it holds.
+      expect(detailText(document, id), id).toMatch(/researched debates a month/u);
+    }
+    expect(cards(document).textContent).not.toMatch(/\$20\.00|\$50\.00|\$200\.00|No tax added|Choose/u);
+    expect(checkoutLinks(document)).toEqual([]);
+    expectFreeAsBefore(document);
+    // The country stays in the picker, so the visitor can choose another.
+    expect(document.querySelector("#pricing-region-value")?.textContent).toBe("South Korea");
+  });
+
+  it("a country closed for payment whose price could not be shown either: still the one sentence that it is closed", async () => {
+    mocks.getBillingPlans.mockResolvedValue({
+      ...answer("USD", { country: "KR", postal_code: null, status: "TAX_UNAVAILABLE" }, null), purchase: "COUNTRY_CLOSED"
+    });
+    const document = await renderPricing();
+    expect(sentences(document)).toEqual(["Paid plans aren't available in South Korea yet. You can keep using the Free plan."]);
+    expect(checkoutLinks(document)).toEqual([]);
+  });
+
+  it("a US state closed for payment, or excluded by the Terms: the checkout's own sentence, once, and no way to pay", async () => {
+    const cases: Array<[unknown, string]> = [
+      [{ ...HAWAII, purchase: "REGION_CLOSED" }, billingEnglish["billing.checkout.regionUnavailable"]],
+      [{ ...TENNESSEE, purchase: "REGION_TERMS_EXCLUDED" }, billingEnglish["billing.checkout.regionTermsExcluded"]]
+    ];
+    for (const [plans, sentence] of cases) {
+      mocks.getBillingPlans.mockResolvedValue(plans);
+      const document = await renderPricing({ country: "US", postal_code: "96801" });
+      expect(sentences(document), sentence).toEqual([sentence]);
+      for (const id of PAID) {
+        expect(price(tile(document, id)), id).toBeNull();
+        expect(taxLine(document, id), id).toBeNull();
+      }
+      expect(checkoutLinks(document), sentence).toEqual([]);
+      expectFreeAsBefore(document);
+    }
+  });
+
+  it("an account not invited to buy: the prices and tax lines stay, and the sentence stands once where the buttons were", async () => {
+    mocks.session = "s".repeat(43);
+    mocks.getBillingPlans.mockResolvedValue({ ...GERMANY, purchase: "INVITED_ONLY" });
+    const document = await renderPricing();
+    expect(price(tile(document, "PLUS"))).toBe("€23.80 a month");
+    expect(price(tile(document, "MAX"))).toBe("€238.00 a month");
+    expect(taxLine(document, "PLUS")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(sentences(document)).toEqual([billingEnglish["billing.checkout.invitedBuyersOnly"]]);
+    expect(document.querySelector(".pl-foot > .pl-need")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
+    expect(document.querySelector(".pl-gos")).toBeNull();
+    for (const id of PAID) expect(choose(document, id), id).toBeNull();
+    expect(checkoutLinks(document)).toEqual([]);
+    expectFreeAsBefore(document);
+  });
+
+  it("names the closed country in the reader's language", async () => {
+    mocks.locale = "ro";
+    mocks.getBillingPlans.mockResolvedValue({ ...KOREA, purchase: "COUNTRY_CLOSED" });
+    const document = await renderPricing();
+    expect(sentences(document)).toEqual([
+      billingRomanian["billing.pricing.countryClosed"].replace("{country}", new Intl.DisplayNames(["ro"], { type: "region" }).of("KR")!)
+    ]);
+  });
+});
