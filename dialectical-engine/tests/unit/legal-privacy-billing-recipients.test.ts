@@ -99,7 +99,7 @@ describe("Privacy Policy 3.11 names SmartBill, Quaderno, RO e-Factura and the ba
     for (const name of ["SmartBill", "Quaderno", "Recrea Systems, S.L.", "RO e-Factura", "ANAF"]) {
       expect(generated, `${code}: the generated data names ${name}`).toContain(name);
     }
-    expect(markdown(code), `${code}: now version 1.7`).toMatch(/v1\.7 /u);
+    expect(markdown(code), `${code}: now version 1.8`).toMatch(/v1\.8 /u);
   });
 
   it("every one of the 35 languages", () => {
