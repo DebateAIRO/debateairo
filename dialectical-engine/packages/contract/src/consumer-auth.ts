@@ -103,8 +103,11 @@ export const LoginBeginRequestSchema = z.object({
   turnstile_token: TurnstileTokenSchema.optional()
 }).strict();
 export type LoginBeginRequest = z.infer<typeof LoginBeginRequestSchema>;
-/** POST /v1/auth/login, second step: bound to the first by its challenge, so it carries no proof. */
-export const LoginCompleteRequestSchema = z.object({ challenge_token: HandleSchema, code: z.string().min(1).max(64) }).strict();
+/**
+ * POST /v1/auth/login, second step: bound to the first by its challenge, so it carries no proof. `remember_device` (0208):
+ * the person ticked "Remember this device for 30 days"; honoured only for an authenticator code, never a recovery code.
+ */
+export const LoginCompleteRequestSchema = z.object({ challenge_token: HandleSchema, code: z.string().min(1).max(64), remember_device: z.boolean().optional() }).strict();
 export type LoginCompleteRequest = z.infer<typeof LoginCompleteRequestSchema>;
 /** How long an emailed sign-in code works, counted from when it was sent; the sign-in ends with it (database step 0200). */
 export const EMAIL_SIGN_IN_CODE_LIFETIME_SECONDS = 600 as const;
@@ -137,8 +140,26 @@ export type EmailSignInCodeSentResponse = z.infer<typeof EmailSignInCodeSentResp
  * (AuthenticationResponse, the session's cookies). A wrong code is 401 AUTH_CREDENTIALS_INVALID; 429 MFA_RATE_LIMITED
  * when the code's tries or the sign-in budget are used up (ask for a new code).
  */
-export const EmailSignInCodeCompleteRequestSchema = z.object({ challenge_token: HandleSchema, code: z.string().regex(EMAIL_SIGN_IN_CODE_PATTERN) }).strict();
+export const EmailSignInCodeCompleteRequestSchema = z.object({ challenge_token: HandleSchema, code: z.string().regex(EMAIL_SIGN_IN_CODE_PATTERN), remember_device: z.boolean().optional() }).strict();
 export type EmailSignInCodeCompleteRequest = z.infer<typeof EmailSignInCodeCompleteRequestSchema>;
+/**
+ * Remember this device (0208). How long a remembered browser skips the second step after its password, counted from when it
+ * was remembered; using it does not extend it. A changed password, emailed codes switched off (for a browser remembered with
+ * one), "Forget remembered devices" or "Sign out everywhere" end it sooner.
+ */
+export const REMEMBERED_DEVICE_DAYS = 30 as const;
+/**
+ * POST /v1/auth/login, first step, on a remembered browser: the session itself (AuthenticationResponse, status 200) instead of
+ * the second step (LoginContinuationResponse, status 202).
+ */
+export const LoginBeginResponseSchema = z.union([LoginContinuationResponseSchema, AuthenticationResponseSchema]);
+export type LoginBeginResponse = z.infer<typeof LoginBeginResponseSchema>;
+/** GET /v1/auth/remembered-devices: how many browsers the signed-in account has remembered and not yet ended. */
+export const RememberedDevicesResponseSchema = z.object({ remembered: z.number().int().min(0).max(10) }).strict();
+export type RememberedDevicesResponse = z.infer<typeof RememberedDevicesResponseSchema>;
+/** DELETE /v1/auth/remembered-devices: every one forgotten, and this browser's device cookie cleared. */
+export const ForgottenRememberedDevicesResponseSchema = z.object({ forgotten: z.number().int().min(0) }).strict();
+export type ForgottenRememberedDevicesResponse = z.infer<typeof ForgottenRememberedDevicesResponseSchema>;
 /** POST /v1/auth/recovery/start; `turnstile_token` (action "account-recovery") as for sign-in, under TURNSTILE_RECOVERY_REQUIRED. */
 export const RecoveryStartRequestSchema = z.object({ email: z.string().min(1).max(320), turnstile_token: TurnstileTokenSchema.optional() }).strict();
 export type RecoveryStartRequest = z.infer<typeof RecoveryStartRequestSchema>;
@@ -269,6 +290,7 @@ export const consumerAuthContractSchemas = Object.freeze({
   BeginTotpEnrollmentRequestSchema, CompleteTotpEnrollmentRequestSchema, TotpEnrollmentOptionsResponseSchema, TotpEnrollmentResponseSchema, LoginContinuationResponseSchema,
   LoginBeginRequestSchema, LoginCompleteRequestSchema, RecoveryStartRequestSchema,
   EmailSignInCodeSendRequestSchema, EmailSignInCodeSentResponseSchema, EmailSignInCodeCompleteRequestSchema,
+  LoginBeginResponseSchema, RememberedDevicesResponseSchema, ForgottenRememberedDevicesResponseSchema,
   BeginPasskeyEnrollmentRequestSchema, CompletePasskeyEnrollmentRequestSchema, BeginPasskeyLoginRequestSchema, CompletePasskeyLoginRequestSchema, PasskeyEnrollmentResponseSchema,
   CatalogLocaleCodeSchema, LocaleCodeSchema, RegisterRequestSchema, ResendVerificationRequestSchema, VerifyEmailRequestSchema,
   RegistrationVerificationAckSchema, ResendVerificationAckSchema, VerificationAckSchema, AuthenticationResponseSchema,

@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Αποσυνδεθείτε και συνδεθείτε στον λογαριασμό που ζήτησε την εξαγωγή.",
   "settings.export.download.unavailableTitle": "Η εξαγωγή δεδομένων δεν είναι διαθέσιμη αυτήν τη στιγμή.",
   "settings.export.download.unavailableText": "Δοκιμάστε αργότερα.",
-  "settings.sessions.logOut": "Αποσύνδεση"
+  "settings.sessions.logOut": "Αποσύνδεση",
+  "settings.sessions.remembered": "Προγράμματα περιήγησης όπου συνδέεστε μόνο με τον κωδικό: {count}. Η ανάκληση όλων των συνεδριών τα ξεχνά επίσης.",
+  "settings.sessions.forgetRemembered": "Διαγραφή απομνημονευμένων συσκευών",
+  "settings.sessions.rememberedForgotten": "Οι απομνημονευμένες συσκευές διαγράφηκαν. Κάθε σύνδεση θα ζητά ξανά το δεύτερο βήμα."
 }

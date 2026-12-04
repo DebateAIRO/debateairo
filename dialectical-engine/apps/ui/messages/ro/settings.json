@@ -243,5 +243,8 @@
   "settings.export.download.wrongAccountText": "Deconectați-vă și autentificați-vă în contul care a solicitat exportul.",
   "settings.export.download.unavailableTitle": "Exportul datelor nu este disponibil momentan.",
   "settings.export.download.unavailableText": "Încercați din nou mai târziu.",
-  "settings.sessions.logOut": "Deconectare"
+  "settings.sessions.logOut": "Deconectare",
+  "settings.sessions.remembered": "Browsere pe care vă conectați doar cu parola: {count}. Revocarea tuturor sesiunilor le uită și pe acestea.",
+  "settings.sessions.forgetRemembered": "Uitați dispozitivele memorate",
+  "settings.sessions.rememberedForgotten": "Dispozitivele memorate au fost uitate. Fiecare conectare vă cere din nou al doilea pas."
 }

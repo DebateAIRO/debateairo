@@ -32,6 +32,7 @@ import {ConsumerRecoveryProofResponseSchema,RecoveryEnrollmentOptionsResponseSch
  type ConsumerRecoveryProveRequest,type ConsumerRecoveryProofResponse,type RecoveryEnrollmentBeginRequest,type RecoveryEnrollmentCompleteRequest,type RecoveryEnrollmentOptionsResponse,type PendingOnboardingStatusRequest,type PendingOnboardingCompleteRequest,type RecoveryEvidenceStatusRequest,type RecoveryEvidenceCompleteRequest,type OnboardingRequirementsResponse} from './consumer-auth.js';
 import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,EmailCodesResponseSchema,NewPasskeysResponseSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSentResponseSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse,type EmailCodesResponse,type NewPasskeysResponse,type EmailConfirmAuthorization,type EmailConfirmCodeSentResponse} from "./index.js";
 import {EmailSignInCodeSentResponseSchema,type EmailSignInCodeSentResponse} from "./consumer-auth.js";
+import {LoginBeginResponseSchema,RememberedDevicesResponseSchema,ForgottenRememberedDevicesResponseSchema,type LoginBeginResponse,type RememberedDevicesResponse,type ForgottenRememberedDevicesResponse} from "./consumer-auth.js";
 import type {ConsumerAuthenticationCredential} from "./consumer-auth.js";
 import type { StepUpAuthorizationRequest, StepUpResponse } from "./index.js";
 import type { AnswerLength, DepthMode, Scrutiny } from "./index.js";
@@ -452,19 +453,24 @@ export interface ContractClient {
   beginTotpEnrollment(input:BeginTotpEnrollmentRequest):Promise<TotpEnrollmentOptionsResponse>;
   completeTotpEnrollment(input:CompleteTotpEnrollmentRequest):Promise<TotpEnrollmentResponse>;
   /** `turnstileToken`: the sign-in widget proof, required by the server only under TURNSTILE_LOGIN_REQUIRED. */
-  beginLogin(email: string, password: string, turnstileToken?: string): Promise<LoginContinuationResponse>;
-  completeLogin(challengeToken: string, code: string): Promise<AuthenticationResponse>;
+  /** The second step, or (on a browser remembered for this account, 0208) the session itself. */
+  beginLogin(email: string, password: string, turnstileToken?: string): Promise<LoginBeginResponse>;
+  /** `rememberDevice`: the person ticked "Remember this device" (honoured for an authenticator code only). */
+  completeLogin(challengeToken: string, code: string, rememberDevice?: boolean): Promise<AuthenticationResponse>;
   /**
    * After beginLogin offered `email_code`: emails a 6-digit code to the account's sign-in address and answers when it
    * ends and when another may be asked for. A new code ends the one before.
    */
   sendEmailSignInCode(challengeToken: string): Promise<EmailSignInCodeSentResponse>;
   /** The six digits the person typed (EMAIL_SIGN_IN_CODE_PATTERN); signs in as completeLogin does. */
-  completeEmailSignInCode(challengeToken: string, code: string): Promise<AuthenticationResponse>;
+  completeEmailSignInCode(challengeToken: string, code: string, rememberDevice?: boolean): Promise<AuthenticationResponse>;
   logout(): Promise<void>;
   listSessions(): Promise<SessionList>;
   revokeSession(sessionId: string): Promise<void>;
   revokeAllSessions(): Promise<{ revoked: number }>;
+  /** Remember this device (0208): how many browsers the account has remembered, and forget them all. */
+  readRememberedDevices(): Promise<RememberedDevicesResponse>;
+  forgetRememberedDevices(): Promise<ForgottenRememberedDevicesResponse>;
   /** Existing accounts without an age record answer `required` (the one-time 8k interstitial). */
   readAgeConfirmation(): Promise<AgeConfirmationStatus>;
   /** `refused` freezes the account, ends its sessions and sets the lockout cookie. */
@@ -851,13 +857,13 @@ export function createContractClient(
     beginTotpEnrollment:(input:BeginTotpEnrollmentRequest)=>request('/v1/auth/mfa/totp/begin',TotpEnrollmentOptionsResponseSchema,{method:'POST',body:JSON.stringify(BeginTotpEnrollmentRequestSchema.parse(input))}),
     completeTotpEnrollment:(input:CompleteTotpEnrollmentRequest)=>request('/v1/auth/mfa/totp/verify',TotpEnrollmentResponseSchema,{method:'POST',body:JSON.stringify(CompleteTotpEnrollmentRequestSchema.parse(input))}),
     // The proof is sent only when the sign-in widget gave one (TURNSTILE_LOGIN_REQUIRED, 2026-10-09).
-    beginLogin:(email:string,password:string,turnstileToken?:string)=>request('/v1/auth/login',LoginContinuationResponseSchema,{method:'POST',body:JSON.stringify({email,password,...(turnstileToken===undefined?{}:{turnstile_token:turnstileToken})})}),
-    completeLogin: (challengeToken: string, code: string) => request(
+    beginLogin:(email:string,password:string,turnstileToken?:string)=>request('/v1/auth/login',LoginBeginResponseSchema,{method:'POST',body:JSON.stringify({email,password,...(turnstileToken===undefined?{}:{turnstile_token:turnstileToken})})}),
+    completeLogin: (challengeToken: string, code: string, rememberDevice?: boolean) => request(
       "/v1/auth/login", AuthenticationResponseSchema,
-      { method: "POST", body: JSON.stringify({ challenge_token: challengeToken, code }) }
+      { method: "POST", body: JSON.stringify({ challenge_token: challengeToken, code, ...(rememberDevice === true ? { remember_device: true } : {}) }) }
     ),
     sendEmailSignInCode:(challengeToken:string)=>request('/v1/auth/login/email-code/send',EmailSignInCodeSentResponseSchema,{method:'POST',body:JSON.stringify({challenge_token:challengeToken})}),
-    completeEmailSignInCode:(challengeToken:string,code:string)=>request('/v1/auth/login/email-code/complete',AuthenticationResponseSchema,{method:'POST',body:JSON.stringify({challenge_token:challengeToken,code})}),
+    completeEmailSignInCode:(challengeToken:string,code:string,rememberDevice?:boolean)=>request('/v1/auth/login/email-code/complete',AuthenticationResponseSchema,{method:'POST',body:JSON.stringify({challenge_token:challengeToken,code,...(rememberDevice===true?{remember_device:true}:{})})}),
     async logout() {
       let response: Response;
       const headers = new Headers();
@@ -903,6 +909,8 @@ export function createContractClient(
     revokeAllSessions: () => request(
       "/v1/auth/sessions", RevokeAllSessionsSchema, { method: "DELETE" }
     ),
+    readRememberedDevices: () => request("/v1/auth/remembered-devices", RememberedDevicesResponseSchema),
+    forgetRememberedDevices: () => request("/v1/auth/remembered-devices", ForgottenRememberedDevicesResponseSchema, { method: "DELETE" }),
     recoveryProve:(input:ConsumerRecoveryProveRequest)=>request('/v1/auth/recovery/prove',ConsumerRecoveryProofResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     beginRecoveryEnrollment:(input:RecoveryEnrollmentBeginRequest)=>request('/v1/auth/recovery/enrollment/options',RecoveryEnrollmentOptionsResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     completeRecoveryEnrollment:(input:RecoveryEnrollmentCompleteRequest)=>request('/v1/auth/recovery/enrollment/complete',AuthenticationResponseSchema,{method:'POST',body:JSON.stringify(input)}),

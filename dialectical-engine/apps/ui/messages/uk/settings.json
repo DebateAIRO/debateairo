@@ -244,5 +244,8 @@
   "settings.export.download.wrongAccountText": "Вийдіть і ввійдіть в обліковий запис, із якого було запрошено експорт.",
   "settings.export.download.unavailableTitle": "Експорт даних зараз недоступний.",
   "settings.export.download.unavailableText": "Спробуйте пізніше.",
-  "settings.sessions.logOut": "Вийти"
+  "settings.sessions.logOut": "Вийти",
+  "settings.sessions.remembered": "Браузери, де ви входите лише за паролем: {count}. Відкликання всіх сеансів забуває і їх.",
+  "settings.sessions.forgetRemembered": "Забути запам'ятовані пристрої",
+  "settings.sessions.rememberedForgotten": "Запам'ятовані пристрої забуто. Кожен вхід знову проситиме другий крок."
 }

@@ -245,5 +245,8 @@
   "settings.export.download.wrongAccountText": "Sínigh amach agus sínigh isteach sa chuntas a d’iarr an easpórtáil.",
   "settings.export.download.unavailableTitle": "Níl easpórtáil sonraí ar fáil faoi láthair.",
   "settings.export.download.unavailableText": "Bain triail eile as níos déanaí.",
-  "settings.sessions.logOut": "Logáil amach"
+  "settings.sessions.logOut": "Logáil amach",
+  "settings.sessions.remembered": "Brabhsálaithe ina logálann tú isteach le do phasfhocal amháin: {count}. Déanann cúlghairm gach seisiúin dearmad orthu freisin.",
+  "settings.sessions.forgetRemembered": "Déan dearmad ar ghléasanna cuimhnithe",
+  "settings.sessions.rememberedForgotten": "Rinneadh dearmad ar na gléasanna cuimhnithe. Iarrfaidh gach logáil isteach an dara céim arís."
 }

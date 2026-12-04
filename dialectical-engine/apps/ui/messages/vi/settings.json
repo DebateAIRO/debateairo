@@ -241,5 +241,8 @@
   "settings.export.download.wrongAccountText": "Hãy đăng xuất rồi đăng nhập vào tài khoản đã yêu cầu xuất dữ liệu.",
   "settings.export.download.unavailableTitle": "Hiện không thể xuất dữ liệu.",
   "settings.export.download.unavailableText": "Hãy thử lại sau.",
-  "settings.sessions.logOut": "Đăng xuất"
+  "settings.sessions.logOut": "Đăng xuất",
+  "settings.sessions.remembered": "Trình duyệt mà bạn đăng nhập chỉ bằng mật khẩu: {count}. Thu hồi tất cả phiên cũng sẽ quên chúng.",
+  "settings.sessions.forgetRemembered": "Quên các thiết bị đã ghi nhớ",
+  "settings.sessions.rememberedForgotten": "Đã quên các thiết bị đã ghi nhớ. Mỗi lần đăng nhập sẽ lại yêu cầu bước thứ hai."
 }

@@ -96,6 +96,13 @@ const SOCIAL_APPLE_FLOW_COOKIE_NAME = "__Host-debateai-social-apple";
 const SOCIAL_BROWSER_COOKIE_NAME = "__Host-debateai-social-browser";
 const SOCIAL_COOKIE_MAX_AGE_SECONDS = 300;
 const SOCIAL_COOKIE_NAMES = [SOCIAL_FLOW_COOKIE_NAME, SOCIAL_APPLE_FLOW_COOKIE_NAME, SOCIAL_BROWSER_COOKIE_NAME] as const;
+/**
+ * Remember this device (apps/api/src/index.ts DEVICE_COOKIE_NAME, migration 0208): the browser's device token, 30 days,
+ * HttpOnly and SameSite=Strict. Forwarded as the API's exactCookie reads it; a malformed or repeated one is left out on its
+ * own (the sign-in then asks its second step) and never refuses the request.
+ */
+const DEVICE_COOKIE_NAME = "__Host-debateai-device";
+const DEVICE_COOKIE_MAX_AGE_SECONDS = 2_592_000;
 const AUTH_COOKIE_NAMES = [SESSION_COOKIE_NAME, CSRF_COOKIE_NAME, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, PASSWORD_RESET_COOKIE_NAME, PASSWORD_RESET_CSRF_COOKIE_NAME, MFA_RECOVERY_COOKIE_NAME, MFA_RECOVERY_CSRF_COOKIE_NAME] as const;
 const STAFF_ABSOLUTE_MAX_AGE_SECONDS = 28800;
 const SESSION_IDLE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60;
@@ -184,6 +191,7 @@ function filteredSessionCookies(raw: string | null, acceptLanguage: string | nul
   if (raw !== null && /[\r\n\0]/.test(raw)) return null;
   const selected = new Map<string, string>();
   const social = new Map<string, string | null>();
+  let device: string | null | undefined;
   let localeSeen = false;
   for (const member of (raw ?? "").split(";")) {
     const index = member.indexOf("=");
@@ -213,6 +221,10 @@ function filteredSessionCookies(raw: string | null, acceptLanguage: string | nul
       social.set(name, social.has(name) || !/^[A-Za-z0-9_-]{43}$/.test(value) ? null : value);
       continue;
     }
+    if (name === DEVICE_COOKIE_NAME) {
+      device = device !== undefined || !/^[A-Za-z0-9_-]{43}$/.test(value) ? null : value;
+      continue;
+    }
     if (!AUTH_COOKIE_NAMES.some((allowed) => allowed === name)) continue;
     if (selected.has(name) || !/^[A-Za-z0-9_-]{43}$/.test(value)) return null;
     selected.set(name, value);
@@ -225,6 +237,7 @@ function filteredSessionCookies(raw: string | null, acceptLanguage: string | nul
     const value = selected.get(name) ?? social.get(name) ?? undefined;
     return value === undefined ? [] : [`${name}=${value}`];
   });
+  if (typeof device === "string") pairs.push(`${DEVICE_COOKIE_NAME}=${device}`);
   return pairs.length === 0 ? null : pairs.join("; ");
 }
 
@@ -260,6 +273,11 @@ function lawfulSetCookie(value: string): boolean {
     const expected=["Path=/",`Max-Age=${seconds}`,...(name===PASSWORD_RESET_COOKIE_NAME||name===MFA_RECOVERY_COOKIE_NAME?["HttpOnly"]:[]),"Secure","SameSite=Strict"];
     return (cookieValue===""?seconds===0:/^[A-Za-z0-9_-]{43}$/.test(cookieValue)&&seconds>0&&seconds<=(reset?1800:299))&&attributes.length===expected.length&&attributes.every((attribute,index)=>attribute===expected[index]);
   }
+  if (name === DEVICE_COOKIE_NAME) {
+    // Exactly the API's deviceCookie shapes: set for its 30 days, or cleared.
+    return value === `${DEVICE_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`
+      || /^__Host-debateai-device=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=(\d+); HttpOnly; Secure; SameSite=Strict$/u.exec(value)?.[1] === String(DEVICE_COOKIE_MAX_AGE_SECONDS);
+  }
   if (name === SOCIAL_FLOW_COOKIE_NAME || name === SOCIAL_APPLE_FLOW_COOKIE_NAME || name === SOCIAL_BROWSER_COOKIE_NAME) {
     // Exactly the API's socialCookie / clearedSocialCookie shapes.
     if (value.split(";", 1)[0] !== pair) return false;
@@ -289,7 +307,7 @@ function invalidAuthSetCookies(upstream: Headers): boolean {
   const seen = new Set<string>();
   for (const value of upstream.getSetCookie()) {
     const name = value.split("=", 1)[0]?.trim() ?? "";
-    if (![...AUTH_COOKIE_NAMES, AGE_REFUSAL_COOKIE_NAME].some((allowed) => allowed === name)) continue;
+    if (![...AUTH_COOKIE_NAMES, AGE_REFUSAL_COOKIE_NAME, DEVICE_COOKIE_NAME].some((allowed) => allowed === name)) continue;
     if (seen.has(name) || !lawfulSetCookie(value)) return true;
     seen.add(name);
   }

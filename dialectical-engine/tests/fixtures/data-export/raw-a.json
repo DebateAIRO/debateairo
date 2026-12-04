@@ -452,5 +452,6 @@
   "report_mail_wishes": [],
   "email_code_setting": [],
   "sign_in_steps": [],
-  "new_passkeys": []
+  "new_passkeys": [],
+  "remembered_devices": []
 }

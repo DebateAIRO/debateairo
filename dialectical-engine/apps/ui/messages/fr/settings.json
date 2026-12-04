@@ -243,5 +243,8 @@
   "settings.export.download.wrongAccountText": "Déconnectez-vous et connectez-vous au compte qui a demandé l’exportation.",
   "settings.export.download.unavailableTitle": "L’exportation des données est indisponible pour le moment.",
   "settings.export.download.unavailableText": "Réessayez plus tard.",
-  "settings.sessions.logOut": "Se déconnecter"
+  "settings.sessions.logOut": "Se déconnecter",
+  "settings.sessions.remembered": "Navigateurs où votre mot de passe seul vous connecte : {count}. Révoquer toutes les sessions les oublie aussi.",
+  "settings.sessions.forgetRemembered": "Oublier les appareils mémorisés",
+  "settings.sessions.rememberedForgotten": "Les appareils mémorisés ont été oubliés. Chaque connexion demandera de nouveau la deuxième étape."
 }

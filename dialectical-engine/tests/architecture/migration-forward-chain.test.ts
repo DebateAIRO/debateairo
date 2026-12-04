@@ -2007,10 +2007,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains what a debate really cost in AI money 0207 after 0206 as an expand step that adds one table and seven functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: one append-only table of each charge's list price and basis, its writer, the two walks of a debate's tree, the
-    // two reads and the Owner's two doors.
-    expect(names.slice(-2)).toEqual(["0206_refusal_reasons_and_report_reservation.sql", "0207_ai_cost.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // Found by name: remember this device (0208) follows it. One append-only table of each charge's list price and basis, its writer,
+    // the two walks of a debate's tree, the two reads and the Owner's two doors.
+    const at = names.indexOf("0207_ai_cost.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0206_refusal_reasons_and_report_reservation.sql", "0207_ai_cost.sql", "0208_remembered_device.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/ai-cost-forward0207.json")).toString("utf8"))).toEqual({
       version: "ai-cost-forward0207-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2056,13 +2057,64 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "debateai_staff_security_owner", "SPEND_BASIS_INVALID", "AI_COST_INPUT_INVALID", "tests/integration/ai-cost-0207.test.ts",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
-    const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toContain(
-      "and a refusal says why, and a public report's reservation (0206, below) the ninety-sixth, and what a debate really cost in AI money (0207, below) the ninety-seventh. A step is added");
-    // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0207: 0207, `ai-cost-forward0207.json`, and", "0131 to 0207 keep 0130's"]) expect(flat, needle).toContain(needle);
+    // The step after it (0208) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    expect(readme.replace(/\s+/gu, " ")).toContain(
+      "and a refusal says why, and a public report's reservation (0206, below) the ninety-sixth, and what a debate really cost in AI money (0207, below) the ninety-seventh");
   });
 
+
+  it("chains remember this device 0208 after 0207 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: two tables and seven functions, their owner set by one reviewed DO block.
+    expect(names.slice(-2)).toEqual(["0207_ai_cost.sql", "0208_remembered_device.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/remembered-device-forward0208.json")).toString("utf8"))).toEqual({
+      version: "remembered-device-forward0208-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0207_ai_cost.sql", manifestSha256: sha256(await bytesOf("lineage/ai-cost-forward0207.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0208_remembered_device.sql", sha256: sha256(await bytesOf("0208_remembered_device.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/remembered-device-forward0208.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // Nothing earlier is altered, dropped or replaced: every CREATE names a new object, every ALTER is the DO block's owner change.
+    expect(statements).not.toMatch(/^\s*(?:DROP|ALTER TABLE identity\.(?!remembered_device)|TRUNCATE)\b/mu);
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/remembered_device|remember_device/u);
+    const lines = step.sql.split("\n");
+    const reviewed = lines.findIndex((line) => line.startsWith("-- n1: reviewed "));
+    expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(lines[reviewed + 1]).toBe("DO $remembered_device_owner$");
+    const loader = await readFile(new URL("migration-forward0208.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const TABLES: readonly string[] = ["identity.remembered_device", "identity.remembered_device_session"];');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Remember this device (0208)"));
+    expect(section.startsWith("## Remember this device (0208)")).toBe(true);
+    for (const needle of ["0207", "0208_remembered_device.sql", "remembered-device-forward0208.json", "packages/db/src/migration-forward0208.ts",
+      "MIGRATION_FORWARD0208_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "identity.remembered_device", "identity.remember_device(jsonb,jsonb)",
+      "identity.complete_remembered_device_login(jsonb,jsonb)", "identity.forget_remembered_devices(jsonb,jsonb)", "identity.read_remembered_devices(jsonb)",
+      "identity.read_data_export_remembered_devices(uuid,uuid)", "debateai_authorization_runtime", "debateai_data_export_worker",
+      "REMEMBERED_DEVICE_OWNER_UNABLE", "tests/integration/remembered-device-0208.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth. A step is added");
+    // The step-before pointer names this step, its manifest and the verifier it keeps.
+    for (const needle of ["(after 0208: 0208, `remembered-device-forward0208.json`, and", "0131 to 0208 keep 0130's"]) expect(flat, needle).toContain(needle);
+  });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

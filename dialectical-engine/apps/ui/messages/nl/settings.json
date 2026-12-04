@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "Meld u af en meld u aan bij het account dat de export heeft aangevraagd.",
   "settings.export.download.unavailableTitle": "Gegevens exporteren is nu niet beschikbaar.",
   "settings.export.download.unavailableText": "Probeer het later opnieuw.",
-  "settings.sessions.logOut": "Uitloggen"
+  "settings.sessions.logOut": "Uitloggen",
+  "settings.sessions.remembered": "Browsers waar u alleen met uw wachtwoord inlogt: {count}. Alle sessies intrekken vergeet ze ook.",
+  "settings.sessions.forgetRemembered": "Onthouden apparaten vergeten",
+  "settings.sessions.rememberedForgotten": "Onthouden apparaten zijn vergeten. Elke aanmelding vraagt weer om de tweede stap."
 }

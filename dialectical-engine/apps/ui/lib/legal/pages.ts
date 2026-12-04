@@ -135,7 +135,9 @@ export const LEGAL_COOKIES: readonly LegalInventoryItem[] = Object.freeze([
   { name: "__Host-debateai-mfa-recovery-csrf", kindKey: "legal.cookies.csrf.kind", purposeKey: "legal.cookies.csrf.purpose", lifeKey: "legal.cookies.mfaRecovery.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-social-flow", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-social-apple", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
-  { name: "__Host-debateai-social-browser", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" }
+  { name: "__Host-debateai-social-browser", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
+  // Remember this device (0205): only after the person ticks the box at sign-in; the server keeps only the token's keyed hash.
+  { name: "__Host-debateai-device", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.rememberedDevice.purpose", lifeKey: "legal.cookies.rememberedDevice.life", recipientKey: "legal.cookies.recipient.server" }
 ]);
 
 /**
@@ -642,20 +644,11 @@ export type TermsVersion = Readonly<{
 }>;
 
 /**
- * Every version of the terms, newest first. Version 1.0 is the first published text: the pre-launch drafts numbered
- * 2.0–2.19 were never offered to the public, so the count starts again at launch and keeps no archive of them. When the
- * terms change, the version they replace gets a row that links to its archived English text, by that text's sha256.
+ * Every version of the terms, newest first. Version 1.0 is the first published text: the drafts before launch, numbered
+ * up to 1.5, were never offered to the public, so the count starts again at launch (owner's decision of 4 December 2026)
+ * and keeps no archive of them. When the terms change, the version they replace gets a row that links to its archived
+ * English text, by that text's sha256.
  */
 export const TERMS_VERSIONS: readonly TermsVersion[] = Object.freeze([
-  { version: "1.5", noteKey: "legal.versions.v2.note", current: true, href: "/terms" },
-  { version: "1.4", noteKey: "legal.archive.meta", current: false,
-    href: "/terms/versions/fe707f209409e56808a902a726ff32ce2e8bcaeb27db7ad24514fc64e3200c47" },
-  { version: "1.3", noteKey: "legal.archive.meta", current: false,
-    href: "/terms/versions/aeb4e326ca8209167726c67407d50a3fe2e68e3851aa41062bd298dda5ed1aa2" },
-  { version: "1.2", noteKey: "legal.archive.meta", current: false,
-    href: "/terms/versions/d63614a6fd2fd15bbd86a41054a452139b64459413a89f7f52f0b4787f0ea99a" },
-  { version: "1.1", noteKey: "legal.archive.meta", current: false,
-    href: "/terms/versions/49412a20009903fb70679a9fe0451fa27dd92aa2643af4566cee6064575ee8c8" },
-  { version: "1.0", noteKey: "legal.archive.meta", current: false,
-    href: "/terms/versions/737971b09f371ef4c0266610b58c563df067caf3a4ddf52ae55204aa689610d2" }
+  { version: "1.0", noteKey: "legal.versions.v2.note", current: true, href: "/terms" }
 ]);

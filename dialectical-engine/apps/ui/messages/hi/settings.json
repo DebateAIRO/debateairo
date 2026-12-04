@@ -242,5 +242,8 @@
   "settings.export.download.wrongAccountText": "लॉग आउट करके उस खाते में लॉग इन करें जिसने निर्यात माँगा था।",
   "settings.export.download.unavailableTitle": "डेटा निर्यात अभी उपलब्ध नहीं है।",
   "settings.export.download.unavailableText": "बाद में फिर कोशिश करें।",
-  "settings.sessions.logOut": "लॉग आउट"
+  "settings.sessions.logOut": "लॉग आउट",
+  "settings.sessions.remembered": "ब्राउज़र जहाँ केवल पासवर्ड से साइन इन होता है: {count}। सभी सत्र रद्द करने पर ये भी भुला दिए जाते हैं।",
+  "settings.sessions.forgetRemembered": "याद रखे गए डिवाइस भूल जाएँ",
+  "settings.sessions.rememberedForgotten": "याद रखे गए डिवाइस भुला दिए गए। हर साइन-इन फिर से दूसरा चरण माँगेगा।"
 }
