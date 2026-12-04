@@ -2,55 +2,47 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { renderPasswordResetMail } from "../../apps/api/src/password-reset-mail.js";
 import { PostgresPasswordResetRepository } from "../../packages/db/src/password-reset.js";
+import { copyOf } from "@debateai/mail-templates";
+import { mailAlternatives, mailSubject } from "../support/accountMail.js";
 
-// C16 (V-24): a non-ASCII Subject is RFC 2047 B-encoded and a non-ASCII body is base64. The helpers assert the encoded
-// form is on the wire, then return the text the pins compare against.
-const encodedSubject = (message: string): string => {
-  expect(message).toMatch(/\r\nSubject: =\?UTF-8\?B\?/);
-  const header = /\r\nSubject: ([^\r]*)\r\n/.exec(message)?.[1] ?? "";
-  return Buffer.concat([...header.matchAll(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g)].map(word => Buffer.from(word[1]!, "base64"))).toString("utf8");
-};
-const decodedBody = (message: string): string => {
-  const split = message.indexOf("\r\n\r\n");
-  expect(message.slice(0, split).split("\r\n")).toContain("Content-Transfer-Encoding: base64");
-  // The blank line that ends the header block stays in front, so the pins read the sentences as they sit on the wire.
-  return "\r\n" + Buffer.from(message.slice(split + 4).replace(/\r\n/g, ""), "base64").toString("utf8");
-};
-
-// S01 C09 (R-13, R-21, R-31; D-88): the password-reset renderer takes the language the worker claimed,
-// the claim maps the stored column, and the request's value reaches the repository as a Source field.
+// The password-reset renderer takes the language the worker claimed, the claim maps the stored column, and the
+// request's value reaches the repository as a Source field. The sentences of these mails are English in every
+// catalogue until the release's translation pass; the line under the button, in the HTML part, is already translated.
 const options = { from: "noreply@dezbatere.ro", publicAppUrl: "https://preview.example.test" }, token = "A".repeat(43), cancelToken = "B".repeat(43);
 const base = { messageId: randomUUID(), recipient: "owned@example.test", expiresAt: new Date("2026-10-06T12:00:00Z") };
 
 describe("password-reset mail in the stored language (C09.5)", () => {
-  it("renders the Romanian proof mail for ro: subject, greeting, sign-off, expiry line and Content-Language", () => {
+  it("renders the Romanian proof mail for ro: the ro catalogue's words, the Romanian date and Content-Language", () => {
     const message = renderPasswordResetMail({ ...base, event: "PROOF", token, cancelToken, mailLocale: "ro" }, options);
-    expect(encodedSubject(message)).toBe("Resetați parola Dialectical Engine");
+    const { text, html } = mailAlternatives(message);
+    expect(mailSubject(message)).toBe(copyOf("ro", "auth.pwr.proof.subject"));
     expect(message).toContain("Content-Language: ro\r\n");
-    expect(decodedBody(message)).toContain("\r\nBună ziua,\r\n");
-    expect(decodedBody(message)).toContain("Deschideți linkul pentru a alege o parolă nouă:");
-    expect(decodedBody(message)).toContain("Linkul expiră la 2026-10-06T12:00:00.000Z.");
-    expect(decodedBody(message)).toContain("\r\nEchipa Dialectical Engine\r\n");
-    expect(decodedBody(message)).toContain(`/reset-password#token=${token}`);
-    expect(decodedBody(message)).toContain(`/reset-password#cancel=${cancelToken}`);
-    expect(decodedBody(message)).not.toContain("Hello,");
-    expect(decodedBody(message)).not.toContain("Reset your Dialectical Engine password");
+    expect(html).toContain('<html lang="ro" dir="ltr">');
+    expect(text).toContain(copyOf("ro", "auth.pwr.proof.body"));
+    // The end of the link as a Romanian reader writes it, in UTC; the machine instant travels only in a header.
+    expect(text).toContain(copyOf("ro", "auth.pwr.proof.validity").replace("{expiry}", "6 octombrie 2026, 12:00 (UTC)"));
+    expect(text).not.toContain("2026-10-06T12:00:00.000Z");
+    expect(message).toContain(`\r\nX-Mail-Instant: ${base.expiresAt.getTime()}\r\n`);
+    // The line under the button, in the HTML part, is translated already: the Romanian one, not the English one.
+    expect(html).toContain(`${copyOf("ro", "auth.acc.button")}<br>`);
+    expect(html).not.toContain(copyOf("en", "auth.acc.button"));
+    expect(text).toContain(`\r\n${options.publicAppUrl}/reset-password#token=${token}\r\n`);
+    expect(text).toContain(`\r\n${options.publicAppUrl}/reset-password#cancel=${cancelToken}\r\n`);
   });
 
-  it("renders the Arabic completion mail for ar with its own subject and greeting", () => {
+  it("renders the Arabic completion mail for ar with its own subject, right to left", () => {
     const message = renderPasswordResetMail({ ...base, event: "COMPLETED", mailLocale: "ar" }, options);
-    expect(encodedSubject(message)).toBe("تم تغيير كلمة مرور Dialectical Engine الخاصة بك");
+    expect(mailSubject(message)).toBe(copyOf("ar", "auth.pwr.completed.subject"));
     expect(message).toContain("Content-Language: ar\r\n");
-    expect(decodedBody(message)).toContain("\r\nمرحبًا،\r\n");
-    expect(decodedBody(message)).not.toContain("Hello,");
+    expect(mailAlternatives(message).html).toContain('<html lang="ar" dir="rtl">');
+    expect(mailAlternatives(message).text).toContain(copyOf("ar", "auth.pwr.completed.body"));
   });
 
   it("renders en-GB as the English catalogue with Content-Language en and the English sentences unchanged", () => {
     const message = renderPasswordResetMail({ ...base, event: "COMPLETED", mailLocale: "en-GB" }, options);
-    expect(message).toContain("Subject: Your Dialectical Engine password was changed\r\n");
+    expect(message).toContain("Subject: Your password was changed\r\n");
     expect(message).toContain("Content-Language: en\r\n");
-    expect(message).toContain("\r\nHello,\r\n");
-    expect(message).toContain("Your existing authenticator and unused recovery codes are unchanged.");
+    expect(mailAlternatives(message).text).toContain("Your authenticator app is the same as before, and so are any recovery codes you saved.");
   });
 
   it("refuses a mail-locale value outside the 37 accepted values", () => {

@@ -18,15 +18,9 @@ import { encrypt } from "@debateai/crypto";
 import { ConsumerRecoveryService } from "../../apps/api/src/consumer-recovery.js";
 import { EmailChangeService } from "../../apps/api/src/email-change.js";
 import { RecoveryEmailService } from "../../apps/api/src/recovery-email.js";
-import { mailAlternatives } from "../support/accountMail.js";
-
-// C16 (V-24): a non-ASCII Subject is RFC 2047 B-encoded and a non-ASCII body is base64. The helpers assert the encoded
-// form is on the wire, then return the text the pins compare against.
-const encodedSubject = (message: string): string => {
-  expect(message).toMatch(/\r\nSubject: =\?UTF-8\?B\?/);
-  const header = /\r\nSubject: ([^\r]*)\r\n/.exec(message)?.[1] ?? "";
-  return Buffer.concat([...header.matchAll(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g)].map(word => Buffer.from(word[1]!, "base64"))).toString("utf8");
-};
+import { mailAlternatives, mailSubject } from "../support/accountMail.js";
+import { awaitsTranslation } from "../support/mailKeysAwaitingTranslation.js";
+import { accountMailDress } from "../../apps/api/src/account-mail-dress.js";
 
 const catalogue = (locale: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(`packages/mail-templates/messages/${locale}/mail.json`), "utf8")) as Record<string, string>;
@@ -36,18 +30,23 @@ const subject = "auth.acc.verification-v1.subject";
 const recipient = "person@example.test";
 const expiresAt = new Date("2026-10-12T14:30:00Z");
 const url = new URL(`https://dezbatere.ro/verify-email#token=${"a".repeat(43)}`);
+// A sentence that is translated in every catalogue: the label of the button that confirms a new address.
+const translated = "auth.acc.email-change-confirm-v1.action";
 // The caller's copy for one display locale; an absent display is English (D4, V-8).
 const copyFor = (locale: string) => (key: string): string => copyOf(locale, key);
+// The frame every mail is drawn in and the company facts it prints, as the API's senders pass them.
+const dress = accountMailDress();
 const verification = (locale?: string, timeZone: string | null = null): AccountMailInput => ({
   template: "verification-v1", recipient, expiresAt, url,
   ...(locale === undefined ? {} : { display: { locale, timeZone } }),
-  copy: copyFor(locale ?? "en")
+  copy: copyFor(locale ?? "en"), ...dress
 } as AccountMailInput);
 
 describe("C12.1 copyOf: the account copy of one locale, with the English fallback", () => {
   it("returns the locale's own value for a present key, not the English one", () => {
+    expect(copyOf("ro", translated)).toBe(ro[translated]);
+    expect(copyOf("ro", translated)).not.toBe(en[translated]);
     expect(copyOf("ro", subject)).toBe(ro[subject]);
-    expect(copyOf("ro", subject)).not.toBe(en[subject]);
   });
 
   it("returns the English value for an unknown locale", () => {
@@ -64,15 +63,34 @@ describe("C12.2 account renderer: copy, lang, dir, Content-Language (R-07, R-30,
   it("takes the subject and paragraphs from the display locale's copy, not from English literals", () => {
     const mail = renderAccountEmail(verification("ro", "Europe/Bucharest"));
     expect(mail.subject).toBe(ro[subject]);
-    expect(mail.text).toContain(ro["auth.acc.verification-v1.p1"]!.replace("{recipient}", recipient));
-    expect(mail.text).not.toContain("Verify your email for Dialectical Engine");
+    expect(mail.text).toContain(ro["auth.acc.verification-v1.body"]!.replace("{recipient}", recipient));
+    // Every sentence comes from the copy it is handed: with each sentence marked, every line of the plain part is a
+    // marked sentence, the link, or the line that opens the footer.
+    for (const template of ["verification-v1", "email-change-confirm-v1"] as const) {
+      const link = template === "verification-v1" ? url : new URL(`https://dezbatere.ro/settings#email-change=confirm&token=${"a".repeat(43)}`);
+      const marked = renderAccountEmail({ template, recipient, expiresAt, url: link, copy: (key: string) => `<${key}>`, ...dress } as AccountMailInput);
+      const lines = marked.text.split("\r\n").filter((line) => line !== "");
+      expect(lines.filter((line) => !/^<[a-z][A-Za-z0-9.-]*>:?$/u.test(line) && line !== link.href && line !== "-- "), template).toEqual([]);
+    }
   });
 
-  it("renders Arabic copy with no English sentence in the plain or the HTML part", () => {
-    const mail = renderAccountEmail(verification("ar", "Asia/Riyadh"));
-    expect(mail.subject).toBe(copyOf("ar", subject));
-    expect(mail.text).not.toMatch(/Verify your email|This verification link|If you did not create/u);
-    expect(mail.html).not.toMatch(/Verify your email|This verification link|If you did not create/u);
+  it("renders Arabic copy: each sentence is the Arabic catalogue's, so only the ones awaiting translation are English", () => {
+    for (const template of ["verification-v1", "email-change-confirm-v1"] as const) {
+      const read: string[] = [];
+      const link = template === "verification-v1" ? url : new URL(`https://dezbatere.ro/settings#email-change=confirm&token=${"a".repeat(43)}`);
+      const mail = renderAccountEmail({ template, recipient, expiresAt, url: link, display: { locale: "ar", timeZone: "Asia/Riyadh" },
+        copy: (key: string) => { read.push(key); return copyOf("ar", key); }, ...dress } as AccountMailInput);
+      expect(mail.subject).toBe(copyOf("ar", `auth.acc.${template}.subject`));
+      const both = mail.text + mail.html;
+      const ownWords = read.filter((key) => !awaitsTranslation(key));
+      // The button's label of the second mail and the line under every button are translated already.
+      expect(ownWords, template).toContain("auth.acc.button");
+      if (template === "email-change-confirm-v1") expect(ownWords).toContain(translated);
+      for (const key of ownWords) {
+        expect(both, `${template} ${key}`).toContain(copyOf("ar", key));
+        expect(both, `${template} ${key}`).not.toContain(copyOf("en", key));
+      }
+    }
   });
 
   it.each([
@@ -104,16 +122,24 @@ describe("C12.2 account renderer: copy, lang, dir, Content-Language (R-07, R-30,
     const { copy: _copy, ...withoutCopy } = verification("ro");
     expect(() => renderAccountEmail(withoutCopy as AccountMailInput)).toThrow("MAIL_INPUT_INVALID");
   });
+
+  it("refuses a call with no frame or no company facts, since the template prints neither of its own", () => {
+    const { frame: _frame, ...withoutFrame } = verification("ro");
+    expect(() => renderAccountEmail(withoutFrame as AccountMailInput)).toThrow("MAIL_INPUT_INVALID");
+    const { company: _company, ...withoutCompany } = verification("ro");
+    expect(() => renderAccountEmail(withoutCompany as AccountMailInput)).toThrow("MAIL_INPUT_INVALID");
+  });
 });
 
-// Owner's answer to question 5 (5 Nov 2026) and its follow-up: every English writes the day first on the 24-hour clock,
-// so United States English now reads as plain and United Kingdom English do; other languages keep their own order.
+// Every English writes the day first, a comma, then the 24-hour time, as the pages do, so United States English reads
+// as plain and United Kingdom English do; other languages join their date and time their own way. The zone is in
+// brackets, written the same in every language.
 describe("C12.8 dates per entry (R-32, D-82, question 5): every English is day first, ro keeps its own form", () => {
   it.each([
-    ["en-GB", "12 October 2026 at 14:30 GMT+0 (UTC)"],
-    ["en-US", "12 October 2026 at 14:30 GMT+0 (UTC)"],
-    ["en", "12 October 2026 at 14:30 GMT+0 (UTC)"],
-    ["ro", "12 octombrie 2026 la 14:30 GMT+0 (UTC)"]
+    ["en-GB", "12 October 2026, 14:30 (UTC)"],
+    ["en-US", "12 October 2026, 14:30 (UTC)"],
+    ["en", "12 October 2026, 14:30 (UTC)"],
+    ["ro", "12 octombrie 2026 la 14:30 (UTC)"]
   ])("formats the expiry for %s as %s", (locale, expiry) => {
     expect(renderAccountEmail(verification(locale)).text).toContain(expiry);
   });
@@ -125,7 +151,7 @@ describe("C12.9 plain text carries no bidi control (R-33)", () => {
     for (const locale of ACCOUNT_MAIL_LOCALES) {
       const mail = renderAccountEmail({
         template: "security-recovery-code-used-v1", recipient, expiresAt,
-        display: { locale, timeZone: "Europe/Bucharest" }, copy: copyFor(locale)
+        display: { locale, timeZone: "Europe/Bucharest" }, copy: copyFor(locale), ...dress
       } as AccountMailInput);
       expect(mail.text, locale).not.toMatch(/[‪-‮⁦-⁩]/u);
     }
@@ -165,7 +191,7 @@ describe("C12.4 / C12.6 senders: the display locale's copy, lang and Content-Lan
   it("sends verification-v1 in the display locale", async () => {
     await new SendmailMailSender(sendOptions).sendVerification({ attemptId: "opaque", recipient: person, token, expiresAt, display: roDisplay });
     const message = await sentMail();
-    expect(encodedSubject(message)).toBe(ro["auth.acc.verification-v1.subject"]);
+    expect(mailSubject(message)).toBe(ro["auth.acc.verification-v1.subject"]);
     expect(message).toContain("Content-Language: ro\r\n");
     expect(mailAlternatives(message).html).toContain('<html lang="ro" dir="ltr">');
   });
@@ -181,12 +207,12 @@ describe("C12.4 / C12.6 senders: the display locale's copy, lang and Content-Lan
     await new SendmailSecurityNotificationSender(sendOptions).sendSecurityNotification({
       messageId, recipient: person, eventKind: "SCHEDULED", executeAt: expiresAt, display: roDisplay
     });
-    expect(encodedSubject(await sentMail())).toBe(ro["auth.acc.security-scheduled-v1.subject"]);
+    expect(mailSubject(await sentMail())).toBe(ro["auth.acc.security-scheduled-v1.subject"]);
   });
 
   it("sends the email-change confirmation and address-unavailable mails in the display locale", async () => {
     await new SendmailEmailChangeMailSender(sendOptions).sendEmailChange({ kind: "confirmation", recipient: person, token, expiresAt, display: roDisplay });
-    expect(encodedSubject(await sentMail())).toBe(ro["auth.acc.email-change-confirm-v1.subject"]);
+    expect(mailSubject(await sentMail())).toBe(ro["auth.acc.email-change-confirm-v1.subject"]);
     await rm(directory, { recursive: true, force: true });
     directory = await mkdtemp(join(tmpdir(), "c12-account-mail-"));
     process.env.DEBATEAI_DEV_MAIL_CAPTURE_DIR = directory;
@@ -196,13 +222,13 @@ describe("C12.4 / C12.6 senders: the display locale's copy, lang and Content-Lan
 
   it("sends the recovery-v1 confirmation in the display locale", async () => {
     await new SendmailRecoveryEmailMailSender(sendOptions).sendRecoveryEmail({ kind: "confirmation", recipient: person, token, expiresAt, display: roDisplay });
-    expect(encodedSubject(await sentMail())).toBe(ro["auth.acc.recovery-v1.subject"]);
+    expect(mailSubject(await sentMail())).toBe(ro["auth.acc.recovery-v1.subject"]);
   });
 
   it("sends the consumer-recovery-v1 proof and the security-recovery-code-used-v1 notice in the display locale", async () => {
     const consumer = new SendmailConsumerAccountSender({ ...sendOptions, publicAppUrl: "https://debate.test" });
     await consumer.sendRecovery({ recipient: person, token, expiresAt, display: roDisplay });
-    expect(encodedSubject(await sentMail())).toBe(ro["auth.acc.consumer-recovery-v1.subject"]);
+    expect(mailSubject(await sentMail())).toBe(ro["auth.acc.consumer-recovery-v1.subject"]);
     await rm(directory, { recursive: true, force: true });
     directory = await mkdtemp(join(tmpdir(), "c12-account-mail-"));
     process.env.DEBATEAI_DEV_MAIL_CAPTURE_DIR = directory;

@@ -6,23 +6,24 @@ import { copyOf } from "@debateai/mail-templates";
 import { AUTH_POLICY_REGISTER_ROWS, authPolicyFromRegisterRows } from "@debateai/register";
 import { EmailRecoveryNotificationWorker, renderEmailRecoveryMail, type EmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
 import { emailRecoveryNoticeAad } from "../../apps/api/src/email-mfa-recovery.js";
+import { mailAlternatives } from "../support/accountMail.js";
 
 /**
- * The mails of the Owner's permit for a locked-out account (migration 0188): the mailbox link with its cancel link, the
- * notice of the 72 hours, the finish link, and the two short endings. Each event carries only the fields it may, and
- * every link points at /recover/help with the token in the fragment, never in the path or the query.
+ * The team-help mails for a locked-out account (migration 0188): the mailbox link with its cancel link, the notice of
+ * the 72 hours, the finish link, and the two short endings. Each event carries only the fields it may, and every link
+ * points at /recover/help with the token in the fragment, never in the path or the query.
  */
 const options = { from: "noreply@example.test", publicAppUrl: "https://app.example.test" };
 const TOKEN = "T".repeat(43), CANCEL = "C".repeat(43), FINISH = "F".repeat(43);
 const NOT_BEFORE = new Date("2026-11-27T12:00:00.000Z"), EXPIRES = new Date("2026-12-04T12:00:00.000Z");
 const base = { flow: "recovery_permit", messageId: "11111111-1111-4111-8111-111111111111", recipient: "main@example.test", expiresAt: EXPIRES } as const;
 const render = (mail: Record<string, unknown>) => renderEmailRecoveryMail(mail as unknown as EmailRecoveryMail, options);
-/** The body as the reader sees it, whether it went out as plain text or as base64. */
-function body(message: string): string {
-  const split = message.indexOf("\r\n\r\n"), head = message.slice(0, split).split("\r\n"), raw = message.slice(split + 4);
-  return head.includes("Content-Transfer-Encoding: base64") ? Buffer.from(raw.replace(/\r\n/g, ""), "base64").toString("utf8") : raw;
-}
+/** The plain part as the reader sees it, and the HTML part. */
+const body = (message: string): string => mailAlternatives(message).text;
+const html = (message: string): string => mailAlternatives(message).html;
 const lines = (message: string) => body(message).split("\r\n");
+// The moments these mails print, as an English reader reads them.
+const EXPIRY = "4 December 2026, 12:00 (UTC)", WAIT_ENDS = "27 November 2026, 12:00 (UTC)";
 const copy = (key: string, values: Record<string, string> = {}) => Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(value), copyOf("en", key));
 const link = (kind: "token" | "cancel" | "finish", value: string) => `https://app.example.test/recover/help#${kind}=${value}`;
 
@@ -31,11 +32,14 @@ describe("each event's mail", () => {
     const text = render({ ...base, event: "PROOF", token: TOKEN, cancelToken: CANCEL });
     expect(text).toContain(`\r\nSubject: ${copy("auth.emr.permit.proof.subject")}\r\n`);
     expect(text).toMatch(/\r\nMessage-ID: <recovery-permit-11111111-1111-4111-8111-111111111111@app\.example\.test>\r\n/u);
+    expect(lines(text)).toContain(`${copy("auth.emr.permit.proof.action")}:`);
     expect(lines(text)).toContain(link("token", TOKEN));
+    expect(lines(text)).toContain(`${copy("auth.emr.permit.proof.cancel")}:`);
     expect(lines(text)).toContain(link("cancel", CANCEL));
-    expect(lines(text)).toContain(copy("auth.emr.permit.proof.p3", { expiry: EXPIRES.toISOString() }));
-    expect(lines(text)).toContain(copy("auth.emr.permit.proof.p5"));
-    expect(body(text)).not.toContain(FINISH);
+    expect(lines(text)).toContain(copy("auth.emr.permit.proof.validity", { expiry: EXPIRY }));
+    expect(lines(text)).toContain(copy("auth.emr.permit.proof.aside"));
+    expect(text).toContain(`\r\nX-Mail-Instant: ${EXPIRES.getTime()}\r\n`);
+    for (const part of [body(text), html(text)]) expect(part).not.toContain(FINISH);
   });
   it("the mailbox link is refused without its cancel link or without its link", () => {
     expect(() => render({ ...base, event: "PROOF", token: TOKEN })).toThrow("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
@@ -45,18 +49,22 @@ describe("each event's mail", () => {
   it("the notice of the wait names the instant nothing changes before, with the cancel link where the address may cancel", () => {
     const text = render({ ...base, event: "WAITING", notBefore: NOT_BEFORE, cancelToken: CANCEL });
     expect(text).toContain(`\r\nSubject: ${copy("auth.emr.permit.waiting.subject")}\r\n`);
-    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.p2", { notBefore: NOT_BEFORE.toISOString() }));
-    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.p4"));
+    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.safe", { notBefore: WAIT_ENDS }));
+    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.after"));
+    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.aside"));
+    expect(lines(text)).toContain(`${copy("auth.emr.permit.waiting.action")}:`);
     expect(lines(text)).toContain(link("cancel", CANCEL));
-    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.p6"));
+    expect(text).toContain(`\r\nX-Mail-Instant: ${NOT_BEFORE.getTime()}\r\n`);
     expect(body(text)).not.toContain("{notBefore}");
   });
   it("the notice of the wait for an address that may not cancel carries no link at all", () => {
     const text = render({ ...base, event: "WAITING", notBefore: NOT_BEFORE });
-    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.p2", { notBefore: NOT_BEFORE.toISOString() }));
-    expect(lines(text)).not.toContain(copy("auth.emr.permit.waiting.p4"));
+    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.safe", { notBefore: WAIT_ENDS }));
+    expect(lines(text)).not.toContain(copy("auth.emr.permit.waiting.aside"));
+    expect(lines(text)).toContain(copy("auth.emr.permit.waiting.asideNoLink"));
     expect(body(text)).not.toContain("https://");
     expect(body(text)).not.toContain("#");
+    expect(html(text)).not.toContain("href=");
   });
   it("the notice of the wait is refused without its instant", () => {
     expect(() => render({ ...base, event: "WAITING", cancelToken: CANCEL })).toThrow("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
@@ -66,17 +74,25 @@ describe("each event's mail", () => {
     const text = render({ ...base, event: "FINISH", finishToken: FINISH });
     expect(text).toContain(`\r\nSubject: ${copy("auth.emr.permit.finish.subject")}\r\n`);
     expect(lines(text)).toContain(link("finish", FINISH));
-    expect(lines(text)).toContain(copy("auth.emr.permit.finish.p3", { expiry: EXPIRES.toISOString() }));
-    expect(body(text)).not.toContain("#cancel=");
+    expect(lines(text)).toContain(copy("auth.emr.permit.finish.validity", { expiry: EXPIRY }));
+    expect(lines(text)).toContain(copy("auth.emr.permit.finish.aside"));
+    for (const part of [body(text), html(text)]) expect(part).not.toContain("#cancel=");
     expect(body(text).match(/https:\/\//gu)).toHaveLength(1);
+    // In the HTML the one link is the button's, written out once more under it.
+    expect(new Set([...html(text).matchAll(/https:\/\/[^"<\s]+/gu)].map((match) => match[0]))).toEqual(new Set([link("finish", FINISH)]));
     expect(() => render({ ...base, event: "FINISH" })).toThrow("EMAIL_RECOVERY_MAIL_INPUT_INVALID");
   });
-  it.each([["REFUSED", "refused"], ["CANCELLED", "cancelled"]] as const)("the %s mail is one statement with no link and no token", (event, name) => {
+  it.each([["REFUSED", "refused"], ["CANCELLED", "cancelled"]] as const)("the %s mail is a short ending with no link and no token", (event, name) => {
     const text = render({ ...base, event });
     expect(text).toContain(`\r\nSubject: ${copy(`auth.emr.permit.${name}.subject`)}\r\n`);
-    expect(lines(text)).toContain(copy(`auth.emr.permit.${name}.statement`));
+    expect(lines(text)).toContain(copy(`auth.emr.permit.${name}.body`));
     expect(body(text)).not.toContain("https://");
     expect(body(text)).not.toContain("#");
+    expect(html(text)).not.toContain("href=");
+    expect(text).not.toContain("X-Mail-Instant:");
+  });
+  it("the refusal says a person will look again, at the support address", () => {
+    expect(lines(render({ ...base, event: "REFUSED" }))).toContain("If you think we got it wrong, write to support@dezbatere.ro and a person will look again.");
   });
 });
 
@@ -107,9 +123,11 @@ describe("every language has every sentence", () => {
   };
   const english = permitKeys("en");
   it("English names each sentence the renderer reads", () => {
-    for (const event of ["proof", "waiting", "finish"]) expect(english.has(`auth.emr.permit.${event}.subject`)).toBe(true);
-    for (const key of ["auth.emr.permit.refused.statement", "auth.emr.permit.cancelled.statement", "auth.emr.permit.proof.p6", "auth.emr.permit.waiting.p6", "auth.emr.permit.finish.p5"])
-      expect(english.has(key), key).toBe(true);
+    for (const event of ["proof", "waiting", "finish", "refused", "cancelled"]) for (const slot of ["subject", "preheader", "headline"])
+      expect(english.has(`auth.emr.permit.${event}.${slot}`), `${event}.${slot}`).toBe(true);
+    for (const key of ["proof.body", "proof.yes", "proof.action", "proof.validity", "proof.aside", "proof.cancel", "waiting.body", "waiting.safe", "waiting.after",
+      "waiting.aside", "waiting.asideNoLink", "waiting.action", "finish.body", "finish.action", "finish.validity", "finish.aside", "refused.body", "refused.again", "cancelled.body"])
+      expect(english.has(`auth.emr.permit.${key}`), key).toBe(true);
   });
   it.each(readdirSync(root).filter((locale) => locale !== "en"))("%s has every auth.emr.permit key English has, each a sentence with the same placeholders", (locale) => {
     const keys = permitKeys(locale);
@@ -126,7 +144,7 @@ describe("the notice worker for this flow", () => {
   const USER = "22222222-2222-4222-8222-222222222222", CHANNEL = "33333333-3333-4333-8333-333333333333", KEY = Buffer.alloc(32, 9);
   const authPolicy = authPolicyFromRegisterRows(AUTH_POLICY_REGISTER_ROWS);
   type Event = "PROOF" | "WAITING" | "FINISH" | "REFUSED" | "CANCELLED";
-  /** One claimed notice, sealed under `sealedFor`'s address-bound AAD, through a worker of the Owner's permit. */
+  /** One claimed notice, sealed under `sealedFor`'s address-bound AAD, through a worker of the team-help flow. */
   async function deliver(event: Event, payload: Record<string, unknown>, extra: Record<string, unknown> = {}, sealedFor: "recovery_permit" | "mfa_recovery" = "recovery_permit") {
     const sent: EmailRecoveryMail[] = [], diagnostics: string[] = [];
     const notice = { noticeId: base.messageId, leaseId: "44444444-4444-4444-8444-444444444444", userId: USER, channelId: CHANNEL, event,

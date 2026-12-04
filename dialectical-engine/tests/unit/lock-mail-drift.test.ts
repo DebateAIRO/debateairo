@@ -1,11 +1,12 @@
 // The mail program's schema v2 checks every mail against the release's OWN producers, so it cannot drift from them the
 // way the frozen v4 copy did. This file first records that drift as a measured fact, then guards against it: every
-// account template, in every language, on both public origins; every reset, backup-email and authenticator-recovery
-// event on both origins; and the templated mail the API's own sender writes.
+// account template, in every language, on both public origins; every reset, recovery-email, authenticator-recovery and
+// team-help event on both origins; and the templated mail the API's own sender writes.
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mailAlternatives, withMailPart, withMailParts } from "../support/accountMail.js";
 import { renderPasswordResetMail } from "../../apps/api/src/password-reset-mail.js";
 import { renderEmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
 import { buildTemplatedMessage } from "../../apps/api/src/mail-mime.js";
@@ -58,18 +59,27 @@ function accountInput(template: string, origin: string, recipient: string, displ
 const accountMail = (template: string, origin: string, recipient: string, display?: { locale: string; timeZone: string | null }) =>
   Buffer.from(renderAccountMailMessage(accountInput(template, origin, recipient, display), FROM), "utf8");
 
+/** The current mail with the header lines v4 knows put back: its sender line, and no Reply-To. The parts stay. */
+const withV4Headers = (message: Buffer) => Buffer.from(message.toString("utf8")
+  .replace(`From: Dialectical Engine <${FROM}>\r\n`, `From: dezbatere.ro <${FROM}>\r\n`).replace(/\r\nReply-To: [^\r]*\r\n/u, "\r\n"), "utf8");
+
 describe("measured: the schema v1 path refuses the API's current account mail", () => {
   it("v4 refuses every current account mail even to an allow-listed address; v2 takes the same bytes", () => {
-    // The proving address may receive every account purpose under v4's own rule, so a refusal is the copy, not the address.
+    // The proving address may receive every account purpose under v4's own rule, so a refusal is the mail, not the address.
     const to = PROOF;
     for (const locale of ["en", "ro", "en-US"]) {
       const verification = accountMail("verification-v1", PREVIEW, to, { locale, timeZone: null });
       const notice = accountMail("security-method-changed-v1", PREVIEW, to, { locale, timeZone: null });
       const codeUsed = accountMail("security-recovery-code-used-v1", PREVIEW, to, { locale, timeZone: null });
-      expect(() => v4.ownedForwardingMessage(verification, fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_TEMPLATE_REFUSED$/);
-      expect(() => v4.ownedForwardingMessage(notice, fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_TEMPLATE_REFUSED$/);
+      // The sender line is the product's name now, which v4 does not know: every mail stops at its header check.
+      for (const message of [verification, notice, codeUsed]) {
+        expect(() => v4.ownedForwardingMessage(message, fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_HEADER_REFUSED$/);
+      }
+      // With v4's sender line back and no Reply-To, the header block passes and the copy is refused.
+      expect(() => v4.ownedForwardingMessage(withV4Headers(verification), fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_TEMPLATE_REFUSED$/);
+      expect(() => v4.ownedForwardingMessage(withV4Headers(notice), fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_TEMPLATE_REFUSED$/);
       // v4 does not know this template at all.
-      expect(() => v4.ownedForwardingMessage(codeUsed, fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_HEADER_REFUSED$/);
+      expect(() => v4.ownedForwardingMessage(withV4Headers(codeUsed), fixture.recipientPolicy), locale).toThrow(/^OWNED_PREVIEW_MAIL_HEADER_REFUSED$/);
       for (const message of [verification, notice, codeUsed]) {
         refused(() => mail.selectCanonicalMail(message, legacyOptions));
         expect(mail.selectSiteMail(message, siteOptions(PREVIEW, allowList))).toMatchObject({ family: "account", recipient: to });
@@ -77,14 +87,14 @@ describe("measured: the schema v1 path refuses the API's current account mail", 
     }
   });
 
-  it("the Content-Language header is one cause, not the only one: the API's HTML also writes dir", () => {
+  it("the sender line, Reply-To and Content-Language are causes, not the only ones: the API's HTML also writes dir", () => {
     const to = PROOF;
-    const message = accountMail("verification-v1", PREVIEW, to, { locale: "en", timeZone: null }).toString("utf8");
-    expect(message).toContain("\r\nContent-Language: en\r\n");
-    const html = Buffer.from(message.split("Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")[1]!.split("\r\n--")[0]!.replace(/\r\n/g, ""), "base64").toString("utf8");
-    expect(html).toContain('<html lang="en" dir="ltr">');
-    const withoutLanguage = Buffer.from(message.replace("Content-Language: en\r\n", ""), "utf8");
-    expect(() => v4.ownedForwardingMessage(withoutLanguage, fixture.recipientPolicy)).toThrow(/^OWNED_PREVIEW_MAIL_TEMPLATE_REFUSED$/);
+    const message = accountMail("verification-v1", PREVIEW, to, { locale: "en", timeZone: null });
+    expect(message.toString("utf8")).toContain("\r\nContent-Language: en\r\n");
+    expect(mailAlternatives(message.toString("utf8")).html).toContain('<html lang="en" dir="ltr">');
+    const v4Headers = Buffer.from(withV4Headers(message).toString("utf8").replace("Content-Language: en\r\n", ""), "utf8");
+    expect(v4Headers.toString("utf8")).not.toMatch(/\r\n(?:Reply-To|Content-Language): /u);
+    expect(() => v4.ownedForwardingMessage(v4Headers, fixture.recipientPolicy)).toThrow(/^OWNED_PREVIEW_MAIL_TEMPLATE_REFUSED$/);
   });
 });
 
@@ -129,19 +139,33 @@ describe("drift guard: account mail through the API's own composition", () => {
   });
 
   const swapped = (message: Buffer, from: string, to: string) => { const text = message.toString("utf8"); expect(text).toContain(from); return Buffer.from(text.replace(from, to), "utf8"); };
-  const plainPart = (message: Buffer) => message.toString("utf8").split("Content-Transfer-Encoding: base64\r\n\r\n")[1]!.split("\r\n--")[0]!;
-  const withPlain = (message: Buffer, change: (text: string) => string) => {
-    const encoded = plainPart(message), text = Buffer.from(encoded.replace(/\r\n/g, ""), "base64").toString("utf8");
-    return swapped(message, encoded, Buffer.from(change(text), "utf8").toString("base64").match(/.{1,76}/g)!.join("\r\n"));
-  };
+  const withPlain = (message: Buffer, change: (text: string) => string) => withMailPart(message, "plain", change);
+  const SENDER = `From: Dialectical Engine <${FROM}>`, REPLY_TO = "Reply-To: support@dezbatere.ro";
+  /** The message with its Reply-To line taken out and written again just before `before`. */
+  const replyToBefore = (message: Buffer, before: string) =>
+    swapped(swapped(message, `\r\n${REPLY_TO}\r\n`, "\r\n"), `\r\n${before}`, `\r\n${REPLY_TO}\r\n${before}`);
   it.each([
     ["a second recipient", (m: Buffer) => swapped(m, `To: ${PROOF}`, `To: ${PROOF}, other@example.com`)],
     ["a Bcc", (m: Buffer) => swapped(m, "MIME-Version: 1.0", "Bcc: other@example.com\r\nMIME-Version: 1.0")],
     ["an extra header", (m: Buffer) => swapped(m, "MIME-Version: 1.0", "X-Priority: 1\r\nMIME-Version: 1.0")],
-    ["another From", (m: Buffer) => swapped(m, "From: dezbatere.ro <noreply@dezbatere.ro>", "From: dezbatere.ro <billing@dezbatere.ro>")],
+    // The one sender line is the product's name before the fixed no-reply address.
+    ["another From", (m: Buffer) => swapped(m, SENDER, "From: Dialectical Engine <billing@dezbatere.ro>")],
+    ["the old sender line", (m: Buffer) => swapped(m, SENDER, `From: dezbatere.ro <${FROM}>`)],
+    ["a bare sender address", (m: Buffer) => swapped(m, SENDER, `From: ${FROM}`)],
+    ["a quoted display name", (m: Buffer) => swapped(m, SENDER, `From: "Dialectical Engine" <${FROM}>`)],
+    // A reply reaches the support address, named once, right after Subject.
+    ["a Reply-To to another address", (m: Buffer) => swapped(m, REPLY_TO, "Reply-To: x@example.com")],
+    ["a Reply-To to the office address", (m: Buffer) => swapped(m, REPLY_TO, "Reply-To: office@dezbatere.ro")],
+    ["no Reply-To", (m: Buffer) => swapped(m, `\r\n${REPLY_TO}\r\n`, "\r\n")],
+    ["a second Reply-To", (m: Buffer) => swapped(m, REPLY_TO, `${REPLY_TO}\r\nReply-To: x@example.com`)],
+    ["a Reply-To before Subject", (m: Buffer) => replyToBefore(m, "Subject: ")],
+    ["a Reply-To after the language line", (m: Buffer) => replyToBefore(m, "MIME-Version: 1.0")],
+    ["another boundary", (m: Buffer) => Buffer.from(m.toString("utf8").replaceAll("dialectical-account-v1", "dialectical-account-v2"), "utf8")],
     ["a folded line", (m: Buffer) => swapped(m, "\r\nMIME-Version: 1.0", "\r\n MIME-Version: 1.0")],
     ["a trailer", (m: Buffer) => Buffer.concat([m, Buffer.from("trailer\r\n")])],
     ["a link on another host", (m: Buffer) => withPlain(m, (t) => t.replace(`${PREVIEW}/verify-email#token=`, "https://evil.example/verify-email#token="))],
+    ["a link on another host in the HTML part only", (m: Buffer) => withMailPart(m, "html", (t) => t.replaceAll(`${PREVIEW}/verify-email#token=`, "https://evil.example/verify-email#token="))],
+    ["a link on another path", (m: Buffer) => withMailParts(m, (t) => t.replaceAll(`${PREVIEW}/verify-email#token=`, `${PREVIEW}/recover#token=`))],
     ["a second link", (m: Buffer) => withPlain(m, (t) => `${t}${PREVIEW}/verify-email#token=${"X".repeat(43)}\r\n`)],
     ["changed wording", (m: Buffer) => withPlain(m, (t) => t.replace("Dialectical Engine", "Dialectical Engine!"))],
     ["another template name", (m: Buffer) => swapped(m, "X-Account-Template: verification-v1", "X-Account-Template: recovery-v1")],
@@ -195,25 +219,40 @@ describe("drift guard: account mail through the API's own composition", () => {
   });
 });
 
-describe("reset, backup-email and authenticator-recovery mail on both origins", () => {
-  type Event = Readonly<{ flow: "reset" | "backup_email" | "mfa_recovery"; event: string; cancel?: boolean }>;
+describe("reset, recovery-email, authenticator-recovery and team-help mail on both origins", () => {
+  type Flow = "reset" | "backup_email" | "mfa_recovery" | "recovery_permit";
+  type Event = Readonly<{ flow: Flow; event: string; cancel?: boolean }>;
+  const NOT_BEFORE = new Date("2026-10-07T21:00:00Z");
+  // Every event each renderer writes, and the notices that go out with or without their cancel link.
   const EVENTS: Event[] = [
     ...["PROOF", "COMPLETED", "CANCELLED", "REFUSED"].map((event) => ({ flow: "reset" as const, event })),
     ...["PROOF", "VERIFIED"].map((event) => ({ flow: "backup_email" as const, event })),
     ...["PROOF", "COMPLETED", "CANCELLED", "REFUSED", "FINISH"].map((event) => ({ flow: "mfa_recovery" as const, event })),
-    ...[true, false].flatMap((cancel) => ["STARTED", "WAITING"].map((event) => ({ flow: "mfa_recovery" as const, event, cancel })))
+    ...[true, false].flatMap((cancel) => ["STARTED", "WAITING"].map((event) => ({ flow: "mfa_recovery" as const, event, cancel }))),
+    ...["PROOF", "FINISH", "REFUSED", "CANCELLED"].map((event) => ({ flow: "recovery_permit" as const, event })),
+    ...[true, false].map((cancel) => ({ flow: "recovery_permit" as const, event: "WAITING", cancel }))
   ];
+  const PATHS: Record<Flow, string> = { reset: "/reset-password", backup_email: "/verify-backup-email", mfa_recovery: "/recover-authenticator", recovery_permit: "/recover/help" };
+  const PREFIXES: Record<Flow, string> = { reset: "password-reset", backup_email: "backup-email", mfa_recovery: "mfa-recovery", recovery_permit: "recovery-permit" };
   function external({ flow, event, cancel = true }: Event, origin: string, recipient: string, mailLocale: string) {
+    const linked = flow === "mfa_recovery" || flow === "recovery_permit";
     const input = {
       messageId: ID, recipient, expiresAt: EXPIRES, mailLocale, event,
       ...(event === "PROOF" ? { token: TOKEN } : {}),
-      ...((flow === "reset" && event === "PROOF") || (flow === "mfa_recovery" && (event === "PROOF" || ((event === "STARTED" || event === "WAITING") && cancel))) ? { cancelToken: CANCEL } : {}),
-      ...(event === "WAITING" ? { notBefore: new Date("2026-10-07T21:00:00Z") } : {}),
+      ...((flow === "reset" || linked) && event === "PROOF") || (((flow === "mfa_recovery" && event === "STARTED") || (linked && event === "WAITING")) && cancel) ? { cancelToken: CANCEL } : {},
+      ...(event === "WAITING" ? { notBefore: NOT_BEFORE } : {}),
       ...(event === "FINISH" ? { finishToken: FINISH } : {})
     };
     const options = { from: FROM, publicAppUrl: origin };
     return Buffer.from(flow === "reset" ? renderPasswordResetMail(input as never, options) : renderEmailRecoveryMail({ ...input, flow } as never, options), "utf8");
   }
+  const linkedEvent = (item: Event) => item.event === "PROOF" || item.event === "FINISH" || ((item.event === "STARTED" || item.event === "WAITING") && item.cancel === true);
+  const timedEvent = (item: Event) => item.event === "PROOF" || item.event === "FINISH" || item.event === "WAITING";
+
+  it("covers the twenty-one mails the reset and recovery renderers write", () => {
+    expect(EVENTS).toHaveLength(21);
+    expect(new Set(EVENTS.map((item) => `${item.flow} ${item.event} ${item.cancel ?? ""}`)).size).toBe(21);
+  });
 
   for (const origin of ORIGINS) {
     it(`takes every event on ${origin}, in en, ro, en-US and ar, unchanged`, () => {
@@ -222,6 +261,20 @@ describe("reset, backup-email and authenticator-recovery mail on both origins", 
         const selected = mail.selectSiteMail(message, siteOptions(origin, open));
         expect(selected, `${item.flow} ${item.event} ${locale}`).toMatchObject({ family: "external", recipient: STRANGER });
         expect(selected.message.equals(message)).toBe(true);
+        // The moment the mail prints travels in its header exactly when it prints one.
+        expect(/\r\nX-Mail-Instant: \d+\r\n/u.test(message.toString("utf8")), `${item.flow} ${item.event}`).toBe(timedEvent(item));
+      }
+    });
+
+    it(`takes every event on ${origin} in every catalogue language, and in allow-list mode to an allowed address`, () => {
+      for (const item of EVENTS) {
+        for (const locale of accountTemplate.ACCOUNT_MAIL_LOCALES as string[]) {
+          const message = external(item, origin, STRANGER, locale);
+          expect(mail.selectSiteMail(message, siteOptions(origin, open)).message.equals(message), `${item.flow} ${item.event} ${locale}`).toBe(true);
+        }
+        const allowed = external(item, origin, PROOF, "en");
+        expect(mail.selectSiteMail(allowed, siteOptions(origin, allowList)), `${item.flow} ${item.event}`).toMatchObject({ family: "external", recipient: PROOF });
+        refused(() => mail.selectSiteMail(external(item, origin, STRANGER, "en"), siteOptions(origin, allowList)));
       }
     });
   }
@@ -234,14 +287,107 @@ describe("reset, backup-email and authenticator-recovery mail on both origins", 
       // With only the Message-ID host moved, a mail that carries a link still names the test name in it. A mail with no
       // link is then exactly what the main name's renderer writes, so it passes.
       const hostOnly = Buffer.from(message.toString("utf8").replace("@v3-preview.dezbatere.ro>", "@dezbatere.ro>"), "utf8");
-      const linked = item.event === "PROOF" || item.event === "FINISH" || item.cancel === true;
-      if (linked) refused(() => mail.selectSiteMail(hostOnly, siteOptions(MAIN, open)));
+      if (linkedEvent(item)) refused(() => mail.selectSiteMail(hostOnly, siteOptions(MAIN, open)));
       else expect(mail.selectSiteMail(hostOnly, siteOptions(MAIN, open)).family).toBe("external");
     }
-    const proof = external({ flow: "reset", event: "PROOF" }, MAIN, STRANGER, "en").toString("utf8");
-    const elsewhere = Buffer.from(proof.replace(`${MAIN}/reset-password#token=`, `${PREVIEW}/reset-password#token=`), "utf8");
+    const proof = external({ flow: "reset", event: "PROOF" }, MAIN, STRANGER, "en");
+    const elsewhere = withMailParts(proof, (text) => text.replaceAll(`${MAIN}/reset-password#token=`, `${PREVIEW}/reset-password#token=`));
     refused(() => mail.selectSiteMail(elsewhere, siteOptions(MAIN, open)));
   });
+
+  const swap = (message: Buffer, from: string, to: string) => { const text = message.toString("utf8"); expect(text).toContain(from); return Buffer.from(text.replace(from, to), "utf8"); };
+  const SENDER = `From: Dialectical Engine <${FROM}>`, REPLY_TO = "Reply-To: support@dezbatere.ro";
+  /** The message with its Reply-To line taken out and written again just before `before`. */
+  const replyToBefore = (message: Buffer, before: string) =>
+    swap(swap(message, `\r\n${REPLY_TO}\r\n`, "\r\n"), `\r\n${before}`, `\r\n${REPLY_TO}\r\n${before}`);
+  /** The X-Mail-Instant line replaced by `line`, or taken out when `line` is empty. */
+  const instant = (message: Buffer, line: string) => {
+    const text = message.toString("utf8"), found = /\r\nX-Mail-Instant: [^\r]*\r\n/u.exec(text)?.[0];
+    expect(found).toBeDefined();
+    return Buffer.from(text.replace(found!, line === "" ? "\r\n" : `\r\n${line}\r\n`), "utf8");
+  };
+  /** The mail as the old renderer wrote it: one plain-text part, base64, under a bare sender address. */
+  const singlePart = (message: Buffer) => {
+    const text = message.toString("utf8"), end = text.indexOf("\r\n\r\n");
+    const head = text.slice(0, end).split("\r\n").filter((line) => !/^(?:Reply-To|X-Mail-Instant|Content-Type): /u.test(line))
+      .map((line) => (line === SENDER ? `From: ${FROM}` : line));
+    const body = Buffer.from(mailAlternatives(text).text, "utf8").toString("base64").match(/.{1,76}/g)!.join("\r\n");
+    return Buffer.from([...head, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", body].join("\r\n"), "utf8");
+  };
+  const reset = (origin: string) => external({ flow: "reset", event: "PROOF" }, origin, PROOF, "en");
+  const waiting = (origin: string) => external({ flow: "mfa_recovery", event: "WAITING", cancel: true }, origin, PROOF, "en");
+  const completed = (origin: string) => external({ flow: "mfa_recovery", event: "COMPLETED" }, origin, PROOF, "en");
+  const permit = (origin: string) => external({ flow: "recovery_permit", event: "PROOF" }, origin, PROOF, "en");
+  const resetLink = (origin: string, kind: string, value: string) => `${origin}/reset-password#${kind}=${value}`;
+  /** A mail of another family given the team-help Message-ID, and its links moved to the team-help path. */
+  const asTeamHelp = (message: Buffer, flow: Flow) => {
+    const moved = linkedEventOf(message) ? withMailParts(message, (text) => text.replaceAll(PATHS[flow], PATHS.recovery_permit)) : message;
+    return swap(moved, `<${PREFIXES[flow]}-`, `<${PREFIXES.recovery_permit}-`);
+  };
+  const linkedEventOf = (message: Buffer) => /\r\nhttps:\/\//u.test(mailAlternatives(message.toString("utf8")).text);
+  const TAMPERS: ReadonlyArray<readonly [string, (origin: string) => Buffer]> = [
+    ["the old single-part plain-text shape", (o) => singlePart(reset(o))],
+    ["the old single-part shape of a wait notice", (o) => singlePart(waiting(o))],
+    // The one moment a mail prints is read from X-Mail-Instant: it must be the producer's, present exactly when the mail
+    // prints a moment, and digits only.
+    ["a changed X-Mail-Instant", (o) => instant(reset(o), `X-Mail-Instant: ${EXPIRES.getTime() + 86_400_000}`)],
+    ["a changed X-Mail-Instant on a wait notice", (o) => instant(waiting(o), `X-Mail-Instant: ${NOT_BEFORE.getTime() - 86_400_000}`)],
+    ["no X-Mail-Instant on a mail that prints its link's end", (o) => instant(reset(o), "")],
+    ["no X-Mail-Instant on a wait notice", (o) => instant(waiting(o), "")],
+    ["an X-Mail-Instant on a mail that prints no moment", (o) => swap(completed(o), "\r\nMIME-Version: 1.0", `\r\nX-Mail-Instant: ${EXPIRES.getTime()}\r\nMIME-Version: 1.0`)],
+    ...["abc", new Date(EXPIRES).toISOString(), `${EXPIRES.getTime()}.0`, `-${EXPIRES.getTime()}`, `0${EXPIRES.getTime()}`, `${EXPIRES.getTime()} `, "1".repeat(17)]
+      .map((value) => [`a non-numeric X-Mail-Instant (${value})`, (o: string) => instant(reset(o), `X-Mail-Instant: ${value}`)] as const),
+    // Only the producer's headers, each once.
+    ["an extra header", (o) => swap(reset(o), "MIME-Version: 1.0", "X-Priority: 1\r\nMIME-Version: 1.0")],
+    ["a Bcc", (o) => swap(reset(o), "MIME-Version: 1.0", "Bcc: other@example.com\r\nMIME-Version: 1.0")],
+    ["a Content-Transfer-Encoding on the message", (o) => swap(reset(o), "MIME-Version: 1.0", "Content-Transfer-Encoding: base64\r\nMIME-Version: 1.0")],
+    ["an account template header", (o) => swap(reset(o), "MIME-Version: 1.0", "X-Account-Template: verification-v1\r\nMIME-Version: 1.0")],
+    ["no Message-ID", (o) => Buffer.from(reset(o).toString("utf8").replace(/\r\nMessage-ID: [^\r]*\r\n/u, "\r\n"), "utf8")],
+    ["no Content-Language", (o) => swap(reset(o), "\r\nContent-Language: en\r\n", "\r\n")],
+    ["a second recipient", (o) => swap(reset(o), `To: ${PROOF}`, `To: ${PROOF}, other@example.com`)],
+    ["a folded line", (o) => swap(reset(o), "\r\nMIME-Version: 1.0", "\r\n MIME-Version: 1.0")],
+    ["a trailer", (o) => Buffer.concat([reset(o), Buffer.from("trailer\r\n")])],
+    ["another boundary", (o) => Buffer.from(reset(o).toString("utf8").replaceAll("dialectical-security-v1", "dialectical-security-v2"), "utf8")],
+    // The links are read from the plain part and both parts are compared byte for byte.
+    ["a link on another origin", (o) => withMailParts(reset(o), (text) => text.replaceAll(`${o}/reset-password#`, "https://evil.example/reset-password#"))],
+    ["a link on another origin in the HTML part only", (o) => withMailPart(reset(o), "html", (text) => text.replaceAll(`${o}/reset-password#token=`, "https://evil.example/reset-password#token="))],
+    ["a link on another path", (o) => withMailParts(reset(o), (text) => text.replaceAll(`${o}/reset-password#token=`, `${o}/recover-authenticator#token=`))],
+    ["a link with its token in the query", (o) => withMailParts(reset(o), (text) => text.replaceAll(`${o}/reset-password#token=`, `${o}/reset-password?token=`))],
+    ["a second token link", (o) => withMailPart(reset(o), "plain", (text) => text.replace(resetLink(o, "token", TOKEN), `${resetLink(o, "token", TOKEN)}\r\n${resetLink(o, "token", "X".repeat(43))}`))],
+    ["a second cancel link", (o) => withMailPart(reset(o), "plain", (text) => text.replace(resetLink(o, "cancel", CANCEL), `${resetLink(o, "cancel", CANCEL)}\r\n${resetLink(o, "cancel", CANCEL)}`))],
+    ["changed wording", (o) => withMailPart(reset(o), "plain", (text) => text.replace("the link alone can't change your password", "the link alone changes your password"))],
+    // The one sender line is the product's name before the fixed no-reply address.
+    ["a bare sender address", (o) => swap(reset(o), SENDER, `From: ${FROM}`)],
+    ["the old sender line", (o) => swap(reset(o), SENDER, `From: dezbatere.ro <${FROM}>`)],
+    ["a quoted display name", (o) => swap(reset(o), SENDER, `From: "Dialectical Engine" <${FROM}>`)],
+    ["another address under the name", (o) => swap(reset(o), SENDER, "From: Dialectical Engine <billing@dezbatere.ro>")],
+    // A reply reaches the support address, named once, where the producer writes it.
+    ["a Reply-To to another address", (o) => swap(reset(o), REPLY_TO, "Reply-To: x@example.com")],
+    ["a Reply-To to the office address", (o) => swap(reset(o), REPLY_TO, "Reply-To: office@dezbatere.ro")],
+    ["a Reply-To with a display name", (o) => swap(reset(o), REPLY_TO, "Reply-To: Support <support@dezbatere.ro>")],
+    ["no Reply-To", (o) => swap(reset(o), `\r\n${REPLY_TO}\r\n`, "\r\n")],
+    ["a second Reply-To", (o) => swap(reset(o), REPLY_TO, `${REPLY_TO}\r\nReply-To: x@example.com`)],
+    ["a Reply-To before Subject", (o) => replyToBefore(reset(o), "Subject: ")],
+    ["a Reply-To after the Message-ID", (o) => replyToBefore(reset(o), "Content-Language: ")],
+    // The team-help family has five events of its own; another family's mail under its name is none of them.
+    ["a team-help mail that says replacing the authenticator app started", (o) => asTeamHelp(external({ flow: "mfa_recovery", event: "STARTED", cancel: true }, o, PROOF, "en"), "mfa_recovery")],
+    ["a team-help mail that says the authenticator app was replaced", (o) => asTeamHelp(completed(o), "mfa_recovery")],
+    ["a team-help mail that says a recovery email is verified", (o) => asTeamHelp(external({ flow: "backup_email", event: "VERIFIED" }, o, PROOF, "en"), "backup_email")],
+    ["a team-help mail with the authenticator app's proof words", (o) => asTeamHelp(external({ flow: "mfa_recovery", event: "PROOF" }, o, PROOF, "en"), "mfa_recovery")],
+    ["a team-help mail with a finish link where it has a cancel link", (o) => withMailParts(permit(o), (text) => text.replaceAll("/recover/help#cancel=", "/recover/help#finish="))]
+  ];
+  for (const origin of ORIGINS) {
+    it(`admits the untouched mails the tampered ones are made from, on ${origin}`, () => {
+      for (const message of [reset(origin), waiting(origin), completed(origin), permit(origin)]) {
+        expect(mail.selectSiteMail(message, siteOptions(origin, allowList)).message.equals(message)).toBe(true);
+      }
+    });
+    it.each(TAMPERS)(`refuses %s on ${origin}, in both v2 modes`, (_name, make) => {
+      const message = make(origin);
+      refused(() => mail.selectSiteMail(message, siteOptions(origin, open)));
+      refused(() => mail.selectSiteMail(message, siteOptions(origin, allowList)));
+    });
+  }
 });
 
 describe("templated mail through the API's own sender", () => {

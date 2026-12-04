@@ -7,9 +7,9 @@ import { PostgresPasswordResetRepository } from "../../../packages/db/src/passwo
 import { authorizeOutboundMail, isOutboundMailAuthorizer, isSingleDeliverableRecipient, MailDeliveryError } from "./mail-channel.js";
 import type { OutboundMailAuthorizer } from "./outbound-mail-gate.js";
 import { passwordResetNoticeAad } from "./password-reset.js";
-import { copyOf } from "@debateai/mail-templates";
+import type { FrameBlock } from "@debateai/mail-templates";
+import { buildSecurityMailMessage, mailMoment, securityMailCopy } from "./security-mail-message.js";
 import { catalogLocaleOf, MAIL_LOCALE_VALUES } from "./mail-locale.js";
-import { encodeHeaderText, transferBody } from "./mail-mime.js";
 export type PasswordResetMail = Readonly<{
   messageId: string;
   event: "PROOF" | "COMPLETED" | "CANCELLED" | "REFUSED";
@@ -28,7 +28,7 @@ export function renderPasswordResetMail(mail: PasswordResetMail, options: Readon
   from: string;
   publicAppUrl: string;
 }>): string {
-  const origin = new URL(options.publicAppUrl), allowed = ["messageId", "event", "recipient", "expiresAt", "mailLocale", ...(mail.event === "PROOF" ? ["token", "cancelToken"] : [])], locale = mail.mailLocale ?? "en", copy = (key: string) => copyOf(locale, key);
+  const origin = new URL(options.publicAppUrl), allowed = ["messageId", "event", "recipient", "expiresAt", "mailLocale", ...(mail.event === "PROOF" ? ["token", "cancelToken"] : [])], locale = mail.mailLocale ?? "en";
   if (Object.keys(mail).some(k => !allowed.includes(k)) || !MAIL_LOCALE_VALUES.includes(locale) || origin.protocol !== "https:" || origin.username || origin.password || !/^noreply@[^@\s,;<>]+$/u.test(options.from) || !isSingleDeliverableRecipient(mail.recipient) || !/^[0-9a-f-]{36}$/i.test(mail.messageId) || !(mail.expiresAt instanceof Date) || !Number.isFinite(mail.expiresAt.getTime()))
     throw new MailDeliveryError("PASSWORD_RESET_MAIL_INPUT_INVALID");
   const link = (kind: "token" | "cancel", value: string) => {
@@ -38,23 +38,44 @@ export function renderPasswordResetMail(mail: PasswordResetMail, options: Readon
     url.hash = `${kind}=${value}`;
     return url.toString();
   };
-  let subject: string, body: string[];
+  const catalogue = catalogLocaleOf(locale), words = securityMailCopy(catalogue);
+  // The moment the mail prints, if any: only the proof mail names one, the end of its link.
+  let instant: Date | null = null, name: string, blocks: FrameBlock[];
   if (mail.event === "PROOF") {
     if (!mail.token || !mail.cancelToken)
       throw new MailDeliveryError("PASSWORD_RESET_MAIL_INPUT_INVALID");
-    subject = copy("auth.pwr.proof.subject");
-    body = [copy("auth.pwr.proof.p1"), copy("auth.pwr.proof.p2"), link("token", mail.token), "", copy("auth.pwr.proof.p3").replace("{expiry}", mail.expiresAt.toISOString()), copy("auth.pwr.proof.p4"), copy("auth.pwr.proof.p5"), "", copy("auth.pwr.proof.p6"), link("cancel", mail.cancelToken), copy("auth.pwr.proof.p7")];
+    name = "proof";
+    instant = mail.expiresAt;
+    blocks = [
+      words.paragraph("auth.pwr.proof.body"),
+      words.button("auth.pwr.proof.action", link("token", mail.token)),
+      words.small("auth.pwr.proof.validity", { expiry: mailMoment(mail.expiresAt, catalogue) }),
+      words.aside("mail.common.notAsked", "auth.pwr.proof.aside"),
+      words.link("auth.pwr.proof.cancel", link("cancel", mail.cancelToken))
+    ];
   }
-  else {
-    const keys = { COMPLETED: "completed", CANCELLED: "cancelled", REFUSED: "refused" };
-      if (!Object.hasOwn(keys, mail.event))
-      throw new MailDeliveryError("PASSWORD_RESET_MAIL_INPUT_INVALID");
-    subject = copy(`auth.pwr.${keys[mail.event]}.subject`);
-    body = [copy(`auth.pwr.${keys[mail.event]}.statement`)];
+  else if (mail.event === "COMPLETED") {
+    name = "completed";
+    blocks = [words.paragraph("auth.pwr.completed.body"), words.paragraph("auth.pwr.completed.next"), words.aside("mail.common.notYou", "auth.common.writeNow")];
   }
-  const text = [copy("auth.common.greeting"), "", ...body, "", copy("auth.common.signoff"), ""].join("\r\n");
-  const transfer = transferBody(text);
-  return [`From: ${options.from}`, `To: ${mail.recipient}`, `Subject: ${encodeHeaderText(subject)}`, `Content-Language: ${catalogLocaleOf(locale)}`, `Message-ID: <password-reset-${mail.messageId}@${origin.hostname}>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", ...(transfer.contentTransferEncoding === null ? [] : [`Content-Transfer-Encoding: ${transfer.contentTransferEncoding}`]), "", transfer.body].join("\r\n");
+  else if (mail.event === "CANCELLED") {
+    name = "cancelled";
+    blocks = [words.paragraph("auth.pwr.cancelled.body")];
+  }
+  else if (mail.event === "REFUSED") {
+    name = "refused";
+    blocks = [words.paragraph("auth.pwr.refused.body"), words.paragraph("auth.pwr.refused.next")];
+  }
+  else
+    throw new MailDeliveryError("PASSWORD_RESET_MAIL_INPUT_INVALID");
+  const subject = words.say(`auth.pwr.${name}.subject`);
+  return buildSecurityMailMessage({
+    from: options.from, to: mail.recipient, catalogue, messageId: `password-reset-${mail.messageId}@${origin.hostname}`, instant, copy: words,
+    subject, preheader: words.say(`auth.pwr.${name}.preheader`),
+    // Two of the four open with a sentence of their own; the others open with their subject.
+    headline: name === "proof" || name === "cancelled" ? words.say(`auth.pwr.${name}.headline`) : subject,
+    blocks
+  });
 }
 export class SendmailPasswordResetSender implements PasswordResetMailSender {
   constructor(private readonly options: Readonly<{

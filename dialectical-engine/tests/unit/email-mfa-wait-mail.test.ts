@@ -1,30 +1,40 @@
-// Owner ruling 2026-10-09: the two new authenticator-recovery mails — the 24-hour wait notice (every bound address,
-// cancel link where that address may cancel) and the finish link (the proving address, once the 24 hours are over).
+// The two later authenticator-recovery mails: the 24-hour wait notice (every bound address, with a cancel link where
+// that address may cancel) and the finish link (the proving address, once the 24 hours are over).
 import { describe, expect, it, vi } from "vitest";
 import { encrypt } from "@debateai/crypto";
 import { AUTH_POLICY_REGISTER_ROWS, authPolicyFromRegisterRows } from "@debateai/register";
 import { EmailRecoveryNotificationWorker, renderEmailRecoveryMail, type EmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
 import { emailRecoveryNoticeAad } from "../../apps/api/src/email-mfa-recovery.js";
+import { mailAlternatives } from "../support/accountMail.js";
 
 const options = { from: "noreply@example.test", publicAppUrl: "https://app.example.test" };
 const CANCEL = "C".repeat(43), FINISH = "F".repeat(43);
 const NOT_BEFORE = new Date("2026-10-10T12:00:00.000Z"), EXPIRES = new Date("2026-10-17T12:00:00.000Z");
 const base = { flow: "mfa_recovery", messageId: "11111111-1111-4111-8111-111111111111", recipient: "main@example.test", expiresAt: EXPIRES } as const;
 const body = (mail: Record<string, unknown>) => renderEmailRecoveryMail(mail as EmailRecoveryMail, options);
+// The two parts as a person reads them, and the header block as it is on the wire.
+const read = (mail: Record<string, unknown>) => {
+  const message = body(mail);
+  return { head: message.slice(0, message.indexOf("\r\n\r\n") + 2), ...mailAlternatives(message) };
+};
 
 describe("the 24-hour wait notice", () => {
   it("states when it finishes, that everything keeps working until then, and how to cancel", () => {
-    const text = body({ ...base, event: "WAITING", notBefore: NOT_BEFORE, cancelToken: CANCEL });
-    expect(text).toContain("Subject: Dialectical Engine authenticator recovery finishes in 24 hours\r\n");
-    expect(text).toContain(NOT_BEFORE.toISOString());
-    expect(text).toContain("your current authenticator, your recovery codes and your signed-in sessions keep working");
-    expect(text).toContain(`https://app.example.test/recover-authenticator#cancel=${CANCEL}\r\n`);
+    const { head, text, html } = read({ ...base, event: "WAITING", notBefore: NOT_BEFORE, cancelToken: CANCEL });
+    expect(head).toContain("\r\nSubject: Your authenticator app is about to be replaced\r\n");
+    expect(text.startsWith("A 24-hour safety wait has started\r\n")).toBe(true);
+    // The end of the wait as a person reads it; the instant itself travels in a header, for the mail program's check.
+    expect(text).toContain("To keep you safe, nothing is replaced before 10 October 2026, 12:00 (UTC).");
+    expect(head).toContain(`\r\nX-Mail-Instant: ${NOT_BEFORE.getTime()}\r\n`);
+    expect(text).toContain("Until then everything works as before: your current authenticator app, any recovery codes you saved, and the places you're signed in.");
+    expect(text).toContain(`\r\nhttps://app.example.test/recover-authenticator#cancel=${CANCEL}\r\n`);
+    expect(html).toContain(`href="https://app.example.test/recover-authenticator#cancel=${CANCEL}"`);
     expect(text).toContain("Settings, then Security");
   });
   it("leaves out the cancel link for an address that may not cancel but still points to Settings", () => {
-    const text = body({ ...base, event: "WAITING", notBefore: NOT_BEFORE });
-    expect(text).not.toContain("#cancel=");
-    expect(text).toContain("Settings, then Security");
+    const { text, html } = read({ ...base, event: "WAITING", notBefore: NOT_BEFORE });
+    for (const part of [text, html]) expect(part).not.toContain("#cancel=");
+    expect(text).toContain("Cancel it wherever you're signed in: open Settings, then Security.");
   });
   it.each([
     ["without its time", { ...base, event: "WAITING" }],
@@ -36,12 +46,12 @@ describe("the 24-hour wait notice", () => {
 
 describe("the finish link", () => {
   it("says the person can finish now, gives the link and its expiry, and asks for the current password", () => {
-    const text = body({ ...base, event: "FINISH", finishToken: FINISH });
-    expect(text).toContain("You can finish setting up your new authenticator now.");
-    expect(text).toContain(`https://app.example.test/recover-authenticator#finish=${FINISH}\r\n`);
-    expect(text).toContain(`This link expires at ${EXPIRES.toISOString()}.`);
-    expect(text).toContain("You will need your current password.");
-    expect(text).not.toContain("#cancel=");
+    const { head, text, html } = read({ ...base, event: "FINISH", finishToken: FINISH });
+    expect(text).toContain("You can set up your new authenticator app now.");
+    expect(text).toContain(`\r\nhttps://app.example.test/recover-authenticator#finish=${FINISH}\r\n`);
+    expect(text).toContain("The link works until 17 October 2026, 12:00 (UTC). You'll need your password.");
+    expect(head).toContain(`\r\nX-Mail-Instant: ${EXPIRES.getTime()}\r\n`);
+    for (const part of [text, html]) expect(part).not.toContain("#cancel=");
   });
   it.each([
     ["without its link", { ...base, event: "FINISH" }],
