@@ -234,8 +234,13 @@ export function startThreads(cfg) {
         }
       }
       for (let i = kicks.length - 1; i >= 0; i--) if (++kicks[i].age > 28) kicks.splice(i, 1);
-      // comets: a burst of bright, glowing streaks that shoot into the point that just landed
+      // comets: a burst of bright, glowing streaks that shoot into the point that just landed.
+      // The glow is a canvas shadow, and a shadow is drawn with plain blending whatever the theme's: under "lighter"
+      // (the dark theme) each glowing stroke cost the graphics process work that grows with the whole canvas, and on
+      // a 7 million pixel canvas the page fell from 120 frames a second to about 10 while comets flew. The script's
+      // own time does not show that cost, so keeping pace (below) never saw it.
       if (comets.length) {
+        ctx.globalCompositeOperation = "source-over";
         ctx.lineCap = "round";
         for (let i = comets.length - 1; i >= 0; i--) {
           const k = comets[i], f = k.f, dx = f.x - k.x, dy = f.y - k.y, d = Math.hypot(dx, dy) + .001;
@@ -250,6 +255,7 @@ export function startThreads(cfg) {
           if (d < 16 || k.age > k.life) { if (d < 16 && !k.f.rippled) { k.f.rippled = 1; ripples.push({ x: f.x, y: f.y, side: k.side, t0: t }); } comets.splice(i, 1); }
         }
         ctx.lineCap = "butt";
+        ctx.globalCompositeOperation = col.blend;
       }
       // Watermelon ripple: a 20px mark grows to 10x while it fades from .5 to 0 over 0.6s, ease-out
       for (let i = ripples.length - 1; i >= 0; i--) {
@@ -312,6 +318,9 @@ export function startThreads(cfg) {
       if (reduce) return;
       shimmerAt[side] = performance.now();
       const f = tg[side][i]; if (!f) return;
+      // Out of sight the engine rests, so a comet fired then would only wait: the hero's run plays to its end while
+      // nobody looks, and all 72 of its comets launched together when the visitor scrolled back (a frame of 0.8 s).
+      if (!seen) return;
       f.rippled = 0;
       for (let n = 0; n < 9; n++) {
         comets.push({ side, f, x: side ? W + 10 + Math.random() * 60 : -10 - Math.random() * 60, y: Math.min(H, Math.max(0, f.y + (Math.random() - .5) * H * .7)),
