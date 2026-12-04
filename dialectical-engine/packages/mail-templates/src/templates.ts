@@ -74,26 +74,51 @@ export function mailAttachmentFactsOf(
 }
 
 /**
- * A sentence that depends on a param: `then` when the test holds, `otherwise` when not (`null` shows nothing). P2-W4:
- * `otherwise` may itself be a condition, so one paragraph chooses among three sentences on two flags (O2's intro).
+ * A sentence that depends on a param: `then` when the test holds, `otherwise` when not (`null` shows nothing). Either
+ * side may itself be a condition, so one paragraph chooses among several sentences on two params.
  */
 export type MailParamCondition = Readonly<{
-  ifParam: string; test: MailParamTest; then: string; otherwise: string | MailParamCondition | null;
+  ifParam: string; test: MailParamTest; then: string | MailParamCondition; otherwise: string | MailParamCondition | null;
 }>;
 
 /**
- * A catalogue key, the owner summary's block, a sentence that depends on an attachment (`attached` when the message
- * carries it, `missing` otherwise; both use the same params), or a sentence that depends on a param.
+ * One sentence of a mail: a catalogue key, a sentence that depends on an attachment (`attached` when the message
+ * carries it, `missing` otherwise; both use the same params), or a sentence that depends on a param. A condition may
+ * choose no sentence at all, and whatever holds it is then left out of the mail.
+ */
+export type MailSentence =
+  | string
+  | Readonly<{ ifAttached: MailAttachmentFact; attached: string | null; missing: string | MailParamCondition | null }>
+  | MailParamCondition;
+
+/**
+ * One block of a mail, top to bottom. A bare sentence is a paragraph. The others name what the frame draws:
+ * `block` the owner summary's preformatted lines (a block param); `button` the mail's one action, on a url param,
+ * with its label's key; `link` a quieter second action; `code` a code the person types (a text param), shown large;
+ * `small` small print; `sign` the closing line; `aside` the grey "wasn't you?" box, its title's key and its body;
+ * `facts` rows of a label's key and a value. A button or link on an optional url param that was left out is not shown.
+ * A button also prints its full link in small type below it, for a mail program where buttons fail; `bare` leaves that
+ * line out, for a mail whose sentence above the button already prints the link.
  */
 export type MailParagraph =
-  | string
+  | MailSentence
   | Readonly<{ block: string }>
-  | Readonly<{ ifAttached: MailAttachmentFact; attached: string; missing: string | MailParamCondition }>
-  | MailParamCondition;
+  | Readonly<{ button: string; label: string | MailParamCondition; bare?: true }>
+  | Readonly<{ link: string; label: string }>
+  | Readonly<{ code: string }>
+  | Readonly<{ small: MailSentence }>
+  | Readonly<{ sign: MailSentence }>
+  | Readonly<{ aside: string; body: MailSentence }>
+  | Readonly<{ facts: ReadonlyArray<Readonly<{ label: string; value: MailSentence }>> }>;
 
 export type MailTemplateDefinition = Readonly<{
   catalogue: "mail" | "owner";
-  subject: string;
+  /** The subject's key; a condition when the news differs by case, and it must then always choose one. */
+  subject: string | MailParamCondition;
+  /** The line at the top of the mail, when it is not the subject itself. */
+  headline?: MailSentence;
+  /** The line an inbox shows after the subject. */
+  preheader?: MailSentence;
   paragraphs: ReadonlyArray<MailParagraph>;
   params: Readonly<Record<string, MailParamKind>>;
   /** 0157 (D6): a reply goes to the complaints route, SELLER_COMPANY.emails.authorities (office@), not to the noreply@ sender. */
@@ -103,7 +128,7 @@ export type MailTemplateDefinition = Readonly<{
 }>;
 
 /** Filled from SELLER_COMPANY (P6a's mirror of COMPANY, R3-4) by the renderer; a caller passing one is refused. */
-export const RESERVED_MAIL_PARAMS = Object.freeze(["merchantName", "merchantAddress", "merchantEmail"] as const);
+export const RESERVED_MAIL_PARAMS = Object.freeze(["merchantName", "merchantAddress", "merchantEmail", "merchantOfficeEmail", "brandName"] as const);
 
 const define = (template: MailTemplateDefinition): MailTemplateDefinition => Object.freeze(template);
 /**
@@ -136,15 +161,25 @@ const STATEMENT_GROUNDS = Object.freeze([["groundHold", "Hold"], ["groundUnlawfu
   ["groundReligious", "Religious"], ["groundPersonal", "Personal"], ["groundIllegal", "Illegal"]] as const);
 const statementParams = Object.freeze({ happened: "date", itemUrl: "url", statementUrl: "url", sourceReport: "flag", sourceEmail: "flag", sourceAuthority: "flag", sourceOwn: "flag",
   automatedDecision: "flag", automatedDetection: "flag", groundNone: "flag", noFacts: "flag", ...Object.fromEntries(STATEMENT_GROUNDS.map(([name]) => [name, "flag"])) } as Record<string, MailParamKind>);
+/** The sentence above this button prints the statement's link, so the button repeats none. */
+const STATEMENT_BUTTON = Object.freeze({ button: "statementUrl", label: "mail.statement.readButton", bare: true } as const);
 const statement = (kind: string, other = false): MailTemplateDefinition => define({
   catalogue: "mail", subject: `mail.statement.${kind}Subject`,
   paragraphs: [
     `mail.statement.${kind}`,
-    when("sourceReport", "mail.statement.sourceReport", when("sourceEmail", "mail.statement.sourceEmail", when("sourceAuthority", "mail.statement.sourceAuthority", when("sourceOwn", "mail.statement.sourceOwn")))),
-    when("automatedDecision", "mail.statement.automatedDecision", when("automatedDetection", "mail.statement.automatedDetection", "mail.statement.noAutomation")),
-    when("groundNone", "mail.statement.groundNone", other ? "mail.statement.groundIntroOther" : "mail.statement.groundIntro"),
-    ...STATEMENT_GROUNDS.map(([name, key]) => when(name, `mail.statement.ground${key}`)),
-    when("noFacts", "mail.statement.readFullNoFacts", "mail.statement.readFull"), "mail.statement.routes"
+    // Three of the statement's sentences answer how it started, who decided and under which rule, so they stand as
+    // labelled rows. The rule's label is the lead-in sentence itself, so its words (and "not for yours") are kept.
+    { facts: [
+      { label: "mail.statement.labelSource",
+        value: when("sourceReport", "mail.statement.sourceReport", when("sourceEmail", "mail.statement.sourceEmail", when("sourceAuthority", "mail.statement.sourceAuthority", when("sourceOwn", "mail.statement.sourceOwn")))) },
+      { label: "mail.statement.labelDecided",
+        value: when("automatedDecision", "mail.statement.automatedDecision", when("automatedDetection", "mail.statement.automatedDetection", "mail.statement.noAutomation")) },
+      { label: other ? "mail.statement.groundIntroOther" : "mail.statement.groundIntro", value: when("groundNone", "mail.statement.groundNone") },
+      ...STATEMENT_GROUNDS.map(([name, key]) => ({ label: other ? "mail.statement.groundIntroOther" : "mail.statement.groundIntro", value: when(name, `mail.statement.ground${key}`) }))
+    ] },
+    when("noFacts", "mail.statement.readFullNoFacts", "mail.statement.readFull"),
+    STATEMENT_BUTTON,
+    { small: "mail.statement.routes" }
   ],
   params: statementParams,
   replyTo: "authorities"
@@ -155,7 +190,7 @@ const statement = (kind: string, other = false): MailTemplateDefinition => defin
  */
 const statementBack = (kind: string): MailTemplateDefinition => define({
   catalogue: "mail", subject: `mail.statement.${kind}Subject`,
-  paragraphs: [`mail.statement.${kind}`, "mail.statement.readFullNoFacts"],
+  paragraphs: [`mail.statement.${kind}`, "mail.statement.readFullNoFacts", STATEMENT_BUTTON],
   params: { happened: "date", itemUrl: "url", statementUrl: "url" },
   replyTo: "authorities"
 });
@@ -166,16 +201,21 @@ const statementBack = (kind: string): MailTemplateDefinition => define({
  */
 const flagAnswer = (kind: string, aiFirst = false): MailTemplateDefinition => define({
   catalogue: "mail", subject: `mail.flagAnswer.${kind}Subject`,
-  paragraphs: aiFirst ? [`mail.flagAnswer.${kind}`, when("aiReadFirst", "mail.statement.automatedDetection"), "mail.flagAnswer.routes"] : [`mail.flagAnswer.${kind}`, "mail.flagAnswer.routes"],
+  paragraphs: aiFirst ? [`mail.flagAnswer.${kind}`, when("aiReadFirst", "mail.statement.automatedDetection"), { small: "mail.flagAnswer.routes" }] : [`mail.flagAnswer.${kind}`, { small: "mail.flagAnswer.routes" }],
   params: { happened: "date", itemUrl: "url" }, ...(aiFirst ? { optional: { aiReadFirst: "flag" } } : {}), replyTo: "authorities"
 });
-const retryOptional = Object.freeze({ confirmCard: "flag", bankAsked: "flag", endDate: "date" } as const);
+const retryOptional = Object.freeze({ confirmCard: "flag", bankAsked: "flag", endDate: "date", totalAmount: "amount" } as const);
 /**
- * W10 (P2-I21): the first M5 sentence is true in every case (B2: without the retry promise when there is none); then
- * the bank's check or its refusal, when there was one.
+ * The first sentence of a failed-payment mail is true in every case: what could not be taken, with the amount when
+ * the sender knows it, and that this card is not tried again when there is no retry. Then the bank's check or its
+ * refusal, only when a bank really answered.
  */
 const notTaken: ReadonlyArray<MailParagraph> = Object.freeze([
-  { ifParam: "endDate", test: "present", then: "mail.M5.notTakenNoRetry", otherwise: "mail.M5.notTaken" },
+  {
+    ifParam: "endDate", test: "present",
+    then: { ifParam: "totalAmount", test: "present", then: "mail.M5.notTakenNoRetryAmount", otherwise: "mail.M5.notTakenNoRetry" },
+    otherwise: { ifParam: "totalAmount", test: "present", then: "mail.M5.notTakenAmount", otherwise: "mail.M5.notTaken" }
+  },
   {
     ifParam: "confirmCard", test: "true", then: "mail.M5.confirmCard",
     otherwise: {
@@ -184,90 +224,118 @@ const notTaken: ReadonlyArray<MailParagraph> = Object.freeze([
     }
   }
 ]);
-/** B2: M5's last paragraph, the card request by `endDate` when the card is not tried again, else the retry date. */
-const lastM5 = (noRetry: string, retried: string): MailParagraph =>
-  Object.freeze({ ifParam: "endDate", test: "present", then: noRetry, otherwise: retried });
+/**
+ * The end of a failed-payment mail: the card request by `endDate` when the card is not tried again, else the retry
+ * date; then the one button, named for the case.
+ */
+const lastM5 = (noRetry: string, retried: string): ReadonlyArray<MailParagraph> => Object.freeze<MailParagraph[]>([
+  { ifParam: "endDate", test: "present", then: noRetry, otherwise: retried },
+  { button: "cardPageUrl", label: { ifParam: "endDate", test: "present", then: "mail.M5.addCardButton", otherwise: "mail.M5.otherCardButton" } }
+]);
+/** Each of the three mails has its own subject, so the last one never reads as a repeat of the first. */
+const failedPayment = (subject: string, noRetry: string, retried: string): MailTemplateDefinition => define({
+  catalogue: "mail", subject, headline: "mail.M5.subject", preheader: "mail.M5.preheader",
+  paragraphs: [...notTaken, ...lastM5(noRetry, retried)],
+  params: retry, optional: retryOptional
+});
 const charged = Object.freeze({ plan: "plan", totalAmount: "amount", chargeDate: "date" } as const);
 
 export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinition>> = Object.freeze({
   M1: define({
-    catalogue: "mail", subject: "mail.M1.subject",
+    catalogue: "mail", subject: "mail.M1.subject", headline: "mail.M1.headline", preheader: "mail.M1.preheader",
     paragraphs: [
-      "mail.M1.active", "mail.M1.price", "mail.M1.cancel",
-      // Spec §2.5.6: P9b sends withdrawalDays, and attaches the form, when the tax country is on the withdrawal
-      // list (policy.withdrawalCountries). Every country the site serves is on it since 10 November 2026, and the
-      // sentence says "Wherever you live" (owner's decision of 16 November 2026), so the paragraph goes out with
-      // every M1; the param stays optional because the list, not this template, decides.
+      { facts: [
+        { label: "mail.facts.plan", value: "mail.facts.planValue" },
+        { label: "mail.facts.price", value: "mail.M1.factPrice" },
+        { label: "mail.facts.renews", value: "mail.M1.factRenews" }
+      ] },
+      // Back to what the person paid for. Shown when the sender gives the site's address.
+      { button: "startUrl", label: "mail.M1.start" },
+      "mail.M1.cancel",
+      // The sender gives withdrawalDays, and attaches the model form, when the buyer's tax country is on the
+      // withdrawal list. The list, not this template, decides, so the three withdrawal sentences are optional.
       { ifParam: "withdrawalDays", test: "present", then: "mail.M1.withdrawal", otherwise: null },
-      // Spec §2.5.10: the accepted version's text is attached when its bytes still match; otherwise the email says
-      // only where the CURRENT Terms are, never that the current page is the version accepted.
-      { ifAttached: "TERMS_TEXT", attached: "mail.M1.termsAttached", missing: "mail.M1.termsCurrent" }
+      { ifParam: "withdrawalDays", test: "present", then: "mail.M1.withdrawalCost", otherwise: null },
+      { small: { ifParam: "withdrawalDays", test: "present", then: "mail.M1.formAttached", otherwise: null } },
+      // The accepted version's text is attached when its bytes still match; otherwise the mail says only where the
+      // current Terms are, never that the current page is the version accepted.
+      { small: { ifAttached: "TERMS_TEXT", attached: "mail.M1.termsAttached", missing: "mail.M1.termsCurrent" } }
     ],
     params: { plan: "plan", totalAmount: "amount", renewDate: "date", cancelPageUrl: "url", termsUrl: "url" },
-    optional: { withdrawalDays: "count" }
+    optional: { withdrawalDays: "count", startUrl: "url" }
   }),
+  // A receipt is looked up again later, so it reads as rows. An invoice that lives online gets a button; one that
+  // comes as a PDF is named as attached, or, when the PDF could not be had in time, as listed in Settings.
   M2_INVOICE_LINK: define({
-    catalogue: "mail", subject: "mail.M2.subject",
-    paragraphs: ["mail.M2.charged", "mail.M2.invoiceLink", "mail.M2.thanks"],
+    catalogue: "mail", subject: "mail.M2.subject", headline: "mail.M2.headline", preheader: "mail.M2.preheader",
+    paragraphs: [
+      { facts: [
+        { label: "mail.facts.plan", value: "mail.facts.planValue" },
+        { label: "mail.facts.paid", value: "mail.M2.factPaid" },
+        { label: "mail.facts.date", value: "mail.M2.factDate" }
+      ] },
+      { button: "invoiceUrl", label: "mail.M2.viewInvoice" },
+      { sign: "mail.common.closing" }
+    ],
     params: { ...charged, invoiceUrl: "url" }
   }),
   M2_INVOICE_ATTACHED: define({
-    catalogue: "mail", subject: "mail.M2.subject",
+    catalogue: "mail", subject: "mail.M2.subject", headline: "mail.M2.headline", preheader: "mail.M2.preheader",
     paragraphs: [
-      "mail.M2.charged",
-      { ifAttached: "INVOICE_PDF", attached: "mail.M2.invoiceAttached", missing: "mail.M2.invoiceInSettings" },
-      "mail.M2.thanks"
+      { facts: [
+        { label: "mail.facts.plan", value: "mail.facts.planValue" },
+        { label: "mail.facts.paid", value: "mail.M2.factPaid" },
+        { label: "mail.facts.date", value: "mail.M2.factDate" },
+        { label: "mail.facts.invoice", value: { ifAttached: "INVOICE_PDF", attached: "mail.M2.invoiceAttached", missing: "mail.M2.invoiceInSettings" } }
+      ] },
+      { sign: "mail.common.closing" }
     ],
     params: { ...charged, invoiceNumber: "text" }
   }),
   M3: define({
-    catalogue: "mail", subject: "mail.M3.subject",
+    catalogue: "mail", subject: "mail.M3.subject", preheader: "mail.M3.preheader",
     paragraphs: ["mail.M3.change", "mail.M3.cancel"],
     params: { plan: "plan", totalAmount: "amount", chargeDate: "date", cancelPageUrl: "url" }
   }),
   M4: define({
-    catalogue: "mail", subject: "mail.M4.subject",
+    catalogue: "mail", subject: "mail.M4.subject", headline: "mail.M4.headline", preheader: "mail.M4.preheader",
     paragraphs: ["mail.M4.reminder", "mail.M4.cancel"],
     params: { plan: "plan", totalAmount: "amount", renewDate: "date", cancelPageUrl: "url" }
   }),
-  M5A: define({
-    catalogue: "mail", subject: "mail.M5.subject", paragraphs: [...notTaken, lastM5("mail.M5.addCard", "mail.M5.retry")],
-    params: retry, optional: retryOptional
-  }),
-  M5B: define({
-    catalogue: "mail", subject: "mail.M5.subject", paragraphs: [...notTaken, lastM5("mail.M5.addCard", "mail.M5.secondTry")],
-    params: retry, optional: retryOptional
-  }),
-  M5C: define({
-    catalogue: "mail", subject: "mail.M5.subject", paragraphs: [...notTaken, lastM5("mail.M5.addCardLast", "mail.M5.lastTry")],
-    params: retry, optional: retryOptional
-  }),
+  M5A: failedPayment("mail.M5.subject", "mail.M5.addCard", "mail.M5.retry"),
+  M5B: failedPayment("mail.M5.subjectSecond", "mail.M5.addCard", "mail.M5.secondTry"),
+  M5C: failedPayment("mail.M5.subjectLast", "mail.M5.addCardLast", "mail.M5.lastTry"),
   M6: define({
-    catalogue: "mail", subject: "mail.M6.subject",
-    paragraphs: ["mail.M6.moved", "mail.M6.again"],
+    catalogue: "mail", subject: "mail.M6.subject", preheader: "mail.M6.preheader",
+    paragraphs: ["mail.M6.moved", "mail.M6.again", { button: "pricingUrl", label: "mail.M6.seePlans" }],
     params: { plan: "plan", pricingUrl: "url" }
   }),
   M7: define({
-    catalogue: "mail", subject: "mail.M7.subject",
+    catalogue: "mail", subject: "mail.M7.subject", preheader: when("canUndo", "mail.M7.preheader", "mail.M7.preheaderEnded"),
     paragraphs: [
-      // P12: a cancel that ends the plan at once (accessEndDate = today) has no "until" to promise and no undo to
-      // offer; the sender says so with canUndo "false". That is a cancel while a payment is failing, one after the
-      // paid month's end (ruling Q-1's quiet retry), or one inside the renewal's 5-minute lead, so "ended on" names
-      // no reason. P2-W10: a plan paused by a card dispute (SUSPENDED) can be cancelled too; its M7 carries the optional
-      // flag `paused` "true" (with canUndo "false"): it won't renew, its features stay paused while the dispute is open,
-      // and a dispute won gives them back until {accessEndDate}, its period end. Left out, M7 reads as before.
+      // A cancel that ends the plan at once (a payment was failing, the paid month was over, or the renewal was
+      // minutes away) has no "until" to promise and no undo to offer: the sender says so with canUndo "false", and
+      // "ended on" names no reason. A plan paused by a card dispute can be cancelled too (`paused` "true", with
+      // canUndo "false"): it won't renew, its features stay paused while the dispute is open, and a dispute won
+      // gives them back until {accessEndDate}.
       { ifParam: "paused", test: "true", then: "mail.M7.paused",
         otherwise: { ifParam: "canUndo", test: "true", then: "mail.M7.until", otherwise: "mail.M7.endedNow" } },
-      { ifParam: "canUndo", test: "true", then: "mail.M7.undo", otherwise: "mail.M7.again" }
+      { ifParam: "canUndo", test: "true", then: "mail.M7.undo", otherwise: "mail.M7.again" },
+      { button: "settingsUrl", label: "mail.M7.openSettings" },
+      { sign: "mail.common.closing" }
     ],
     params: { plan: "plan", accessEndDate: "date", settingsUrl: "url", canUndo: "flag" },
     optional: { paused: "flag" }
   }),
   M8: define({
-    catalogue: "mail", subject: "mail.M8.subject",
-    // P12d: a withdrawal whose used part covers the whole price refunds 0.00, and M8 then says nothing was due back.
-    // P2-M7: a withdrawal the owner settles at 0.00 and 0.00 (`settleOwnerWithdrawal`, the optional flag `ownerSettled`
-    // "true") usually had its money back already (a dashboard refund), so its M8 says only that nothing more is due.
+    // The subject carries the news the person waits for: money on its way, or, when none is due, that it is done.
+    catalogue: "mail",
+    subject: { ifParam: "refundAmount", test: "nonzero", then: "mail.M8.subjectRefund", otherwise: "mail.M8.subject" },
+    headline: "mail.M8.subject",
+    preheader: { ifParam: "refundAmount", test: "nonzero", then: "mail.M8.preheader", otherwise: null },
+    // A withdrawal whose used part covers the whole price refunds 0.00, and the mail then says nothing was due back.
+    // One the owner settles at 0.00 (`ownerSettled` "true") usually had its money back already, so it says only that
+    // nothing more is due.
     paragraphs: [{ ifParam: "refundAmount", test: "nonzero", then: "mail.M8.refunded",
       otherwise: { ifParam: "ownerSettled", test: "true", then: "mail.M8.nothingMoreDue", otherwise: "mail.M8.nothingDue" } }],
     params: { plan: "plan", refundAmount: "amount" },
@@ -282,11 +350,13 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   // email), or, without an amount, the owner's check (a refund was already made). startDate and buyerName are optional,
   // so a job queued without them, or a profile with no name, still reads whole.
   M8_RECEIVED: define({
-    catalogue: "mail", subject: "mail.M8_RECEIVED.subject",
+    catalogue: "mail", subject: "mail.M8_RECEIVED.subject", preheader: "mail.M8_RECEIVED.preheader",
     paragraphs: [
       "mail.M8_RECEIVED.received",
-      { ifParam: "startDate", test: "present", then: "mail.M8_RECEIVED.statement", otherwise: null },
-      { ifParam: "buyerName", test: "present", then: "mail.M8_RECEIVED.name", otherwise: null },
+      { facts: [
+        { label: "mail.M8_RECEIVED.statementLabel", value: { ifParam: "startDate", test: "present", then: "mail.M8_RECEIVED.statementValue", otherwise: null } },
+        { label: "mail.M8_RECEIVED.nameLabel", value: { ifParam: "buyerName", test: "present", then: "mail.M8_RECEIVED.nameValue", otherwise: null } }
+      ] },
       {
         ifParam: "refundAmount", test: "nonzero", then: "mail.M8_RECEIVED.refunding",
         otherwise: { ifParam: "refundAmount", test: "present", then: "mail.M8_RECEIVED.nothingDue", otherwise: "mail.M8_RECEIVED.ownerReview" }
@@ -296,8 +366,13 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     optional: { startDate: "date", buyerName: "text", refundAmount: "amount" }
   }),
   M9: define({
-    catalogue: "mail", subject: "mail.M9.subject",
-    paragraphs: ["mail.M9.link", "mail.M9.ignore"],
+    catalogue: "mail", subject: "mail.M9.subject", preheader: "mail.M9.validity",
+    paragraphs: [
+      "mail.M9.press",
+      { button: "cancelLinkUrl", label: "mail.M9.button" },
+      { small: "mail.M9.validity" },
+      { aside: "mail.common.notAsked", body: "mail.M9.ignore" }
+    ],
     params: { cancelLinkUrl: "url" }
   }),
   M10: define({
@@ -331,11 +406,11 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   // N17 (spec §2.15.3): ten days before a renewal of a plan with no usable card. `cardExpiring` "true": a card is held
   // but expires before the renewal; otherwise the last payment's card could not be kept (no token, or it was revoked).
   M12: define({
-    catalogue: "mail", subject: "mail.M12.subject",
+    catalogue: "mail", subject: "mail.M12.subject", headline: "mail.M12.headline", preheader: "mail.M12.preheader",
     paragraphs: [
-      "mail.M12.intro",
       { ifParam: "cardExpiring", test: "true", then: "mail.M12.expiring", otherwise: "mail.M12.missing" },
-      "mail.M12.action"
+      "mail.M12.action",
+      { button: "cardPageUrl", label: "mail.M12.button" }
     ],
     params: { plan: "plan", renewDate: "date", cardPageUrl: "url", cardExpiring: "flag" }
   }),
@@ -445,41 +520,56 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     paragraphs: ["owner.O4.intro", "owner.O2.charge", "owner.O4.received", "owner.O2.reason", "owner.O4.next", "owner.O4.listed"],
     params: { chargeRef: "text", receivedAt: "text", reasonCode: "text" }
   }),
-  // The report by email (0198): the person asked for it when they pressed "Write it". The PDF when the message carries it, else
-  // one sentence that says why only the link is there; the report page's link, and the public page's on a public debate; and the
-  // site's own words that an AI wrote it and it may be inaccurate. No words of the debate are in the mail's text.
+  // The report by email: the person asked for it when they pressed "Write it". It says the PDF is attached when the
+  // message carries it, else why only the link is there; then the button to the report's page; and, in small print,
+  // the site's own words that an AI wrote it and it may be inaccurate. No words of the debate are in the mail.
   REPORT_READY: define({
     catalogue: "mail", subject: "mail.reportReady.subject",
+    preheader: { ifAttached: "REPORT_PDF", attached: "mail.reportReady.preheader", missing: "mail.reportReady.preheaderLink" },
     paragraphs: [
-      "mail.reportReady.ready",
-      { ifAttached: "REPORT_PDF", attached: "mail.reportReady.attached",
+      { ifAttached: "REPORT_PDF", attached: "mail.reportReady.readyAttached", missing: "mail.reportReady.ready" },
+      { ifAttached: "REPORT_PDF", attached: null,
         missing: when("pdfLanguage", "mail.reportReady.noPdfLanguage", when("pdfTooLarge", "mail.reportReady.noPdfSize", "mail.reportReady.noPdf")) },
-      "mail.reportReady.linkLead",
-      Object.freeze({ ifParam: "publicUrl", test: "present", then: "mail.reportReady.publicLead", otherwise: null }),
-      "mail.reportReady.aiWritten",
-      "mail.reportReady.notAdvice",
-      "mail.reportReady.why"
+      { button: "reportUrl", label: "mail.reportReady.read" },
+      { small: "mail.reportReady.aiWritten" },
+      { small: "mail.reportReady.notAdvice" },
+      { small: "mail.reportReady.why" }
     ],
-    params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" },
-    optional: { publicUrl: "url" }
+    params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" }
   }),
-  // Sign in with an emailed code (0200): the six digits, to the account's sign-in address only. The code is never in the
-  // subject. No date: the mail names the 10 minutes, and the person's time zone is not known here.
+  // Sign in with an emailed code: the six digits, to the account's sign-in address only. The code is never in the
+  // subject (mail servers log subjects); it is in the preview line, so a phone's notification is enough to read it.
+  // No date: the mail names the 10 minutes, and the person's time zone is not known here.
   SIGN_IN_CODE: define({
-    catalogue: "mail", subject: "mail.signInCode.subject",
-    paragraphs: ["mail.signInCode.intro", "mail.signInCode.code", "mail.signInCode.validity", "mail.signInCode.notYou", "mail.signInCode.stop"],
+    catalogue: "mail", subject: "mail.signInCode.subject", headline: "mail.signInCode.headline", preheader: "mail.signInCode.preheader",
+    paragraphs: [
+      { code: "code" },
+      "mail.signInCode.type",
+      { small: "mail.signInCode.validity" },
+      { aside: "mail.common.notYou", body: "mail.signInCode.notYou" }
+    ],
     params: { code: "text" }
   }),
-  // An emailed code that confirms an everyday action (0201): the six digits, to the sign-in address only, never in the
-  // subject. It says "confirm what you are doing", never "sign in": the person is already signed in.
+  // An emailed code that confirms an everyday action: the six digits, to the sign-in address only, never in the
+  // subject. It says "confirm", never "sign in": the person is already signed in.
   CONFIRM_CODE: define({
-    catalogue: "mail", subject: "mail.confirmCode.subject",
-    paragraphs: ["mail.confirmCode.intro", "mail.confirmCode.code", "mail.confirmCode.validity", "mail.confirmCode.notYou"],
+    catalogue: "mail", subject: "mail.confirmCode.subject", headline: "mail.confirmCode.headline", preheader: "mail.confirmCode.preheader",
+    paragraphs: [
+      { code: "code" },
+      "mail.confirmCode.type",
+      { small: "mail.confirmCode.validity" },
+      { aside: "mail.common.notYou", body: "mail.confirmCode.notYou" }
+    ],
     params: { code: "text" }
   }),
   DATA_EXPORT: define({
-    catalogue: "mail", subject: "mail.export.subject",
-    paragraphs: ["mail.export.requested", "mail.export.linkLead", "mail.export.validity", "mail.export.notYou"],
+    catalogue: "mail", subject: "mail.export.subject", headline: "mail.export.headline", preheader: "mail.export.preheader",
+    paragraphs: [
+      "mail.export.requested",
+      { button: "downloadUrl", label: "mail.export.download" },
+      { small: "mail.export.validity" },
+      { aside: "mail.common.notAsked", body: "mail.export.notYou" }
+    ],
     params: { requested: "date", expires: "datetime", downloadUrl: "url" }
   }),
   // 0156: what left the public page and when, and where the Terms are; no reason, no staff name, no text of the debate (decision 33).

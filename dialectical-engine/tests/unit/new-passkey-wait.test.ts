@@ -364,11 +364,11 @@ describe('the confirmation code\'s mail', () => {
     expect(repository.finish.mock.calls.map((args) => (args as unknown[])[1])).toEqual([true, false]);
   });
 
-  it('says "confirm what you are doing", never "sign in", with the code in the body only', () => {
+  it('says "confirm", never "sign in" as what the code is for, with the code in the body only', () => {
     const mail = renderMail('CONFIRM_CODE', 'en', { code: '012345' });
-    expect(mail.subject).toBe('Your Dialectical Engine confirmation code');
+    expect(mail.subject).toBe('Your confirmation code');
     expect(mail.subject).not.toMatch(/\d/u);
-    expect(mail.text).toContain('To confirm what you are doing, type this code on the page that asked for it: 012345');
+    expect(mail.text.startsWith("Confirm it's you\n\n012345\n\nType it on the page that asked for it.\n\n")).toBe(true);
     expect(mail.text).toContain('publishing a debate, deleting a private debate or downloading a copy of your data, and nothing else');
     expect(mail.text).not.toMatch(/sign-in code|finish signing in/iu);
     expect(renderMail('CONFIRM_CODE', 'ro', { code: '012345' }).text).toContain('012345');

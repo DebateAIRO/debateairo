@@ -295,18 +295,39 @@ describe("templated mail through the API's own sender", () => {
     });
   }
 
-  it("keeps the moderation statement's one Reply-To, office@", async () => {
-    const message = await apiMail(MAIN, "a moderation statement with its Reply-To", STRANGER);
-    expect(message.toString("utf8")).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: office@dezbatere\.ro\r\n/u);
+  it("keeps the moderation statement's one Reply-To, office@, a user mail's support@, and none on an owner notice", async () => {
+    const statement = (await apiMail(MAIN, "a moderation statement with its Reply-To", STRANGER)).toString("utf8");
+    expect(statement).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: office@dezbatere\.ro\r\n/u);
+    const user = (await apiMail(MAIN, "a data export", STRANGER)).toString("utf8");
+    expect(user).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: support@dezbatere\.ro\r\n/u);
+    expect((await apiMail(MAIN, "an owner notice", STRANGER)).toString("utf8")).not.toContain("Reply-To");
+    for (const message of [statement, user]) expect(message.startsWith(`From: Dialectical Engine <${FROM}>\r\n`)).toBe(true);
   });
 
   const swap = (message: Buffer, from: string, to: string) => { const text = message.toString("utf8"); expect(text).toContain(from); return Buffer.from(text.replace(from, to), "utf8"); };
+  const SENDER = `From: Dialectical Engine <${FROM}>`;
+  /** The message with its Reply-To line taken out and written again just before `before`. */
+  const moveReplyTo = (message: Buffer, before: string) => {
+    const text = message.toString("utf8"); const line = /\r\n(Reply-To: [^\r]+)\r\n/u.exec(text)![1]!;
+    return swap(Buffer.from(text.replace(`\r\n${line}\r\n`, "\r\n"), "utf8"), `\r\n${before}`, `\r\n${line}\r\n${before}`);
+  };
   it.each([
     ["a second recipient", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), `To: ${STRANGER}`, `To: ${STRANGER}, other@example.com`)],
     ["a Bcc", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), "MIME-Version: 1.0", "Bcc: other@example.com\r\nMIME-Version: 1.0")],
     ["an extra header", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), "MIME-Version: 1.0", "X-Priority: 1\r\nMIME-Version: 1.0")],
-    ["another From", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), "From: noreply@dezbatere.ro", "From: billing@dezbatere.ro")],
+    // The one sender admitted is exactly the product's name before the fixed no-reply address.
+    ["a bare sender address", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: ${FROM}`)],
+    ["another display name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: dezbatere.ro <${FROM}>`)],
+    ["a quoted display name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: "Dialectical Engine" <${FROM}>`)],
+    ["another address under the name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, "From: Dialectical Engine <billing@dezbatere.ro>")],
+    // A Reply-To only as office@ or support@, once, right after Subject.
     ["another Reply-To", async () => swap(await apiMail(PREVIEW, "a moderation statement with its Reply-To", STRANGER), "Reply-To: office@dezbatere.ro", "Reply-To: x@example.com")],
+    ["a user mail's Reply-To to another address", async () => swap(await apiMail(PREVIEW, "a data export", STRANGER), "Reply-To: support@dezbatere.ro", "Reply-To: x@example.com")],
+    ["a Reply-To with a second address", async () => swap(await apiMail(PREVIEW, "a data export", STRANGER), "Reply-To: support@dezbatere.ro", "Reply-To: support@dezbatere.ro, x@example.com")],
+    ["a Reply-To added to an owner notice away from Subject", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), "MIME-Version: 1.0", "Reply-To: support@dezbatere.ro\r\nMIME-Version: 1.0")],
+    ["a Reply-To before Subject", async () => moveReplyTo(await apiMail(PREVIEW, "a data export", STRANGER), "Subject: ")],
+    ["a Reply-To after the language line", async () => moveReplyTo(await apiMail(PREVIEW, "a data export", STRANGER), "MIME-Version: 1.0")],
+    ["a second Reply-To", async () => swap(await apiMail(PREVIEW, "a data export", STRANGER), "Reply-To: support@dezbatere.ro", "Reply-To: support@dezbatere.ro\r\nReply-To: office@dezbatere.ro")],
     ["a folded line", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), "\r\nMIME-Version: 1.0", "\r\n MIME-Version: 1.0")],
     ["a trailer", async () => Buffer.concat([await apiMail(PREVIEW, "an owner notice", STRANGER), Buffer.from("trailer\r\n")])]
   ])("refuses templated mail with %s, in both v2 modes", async (_name, make) => {

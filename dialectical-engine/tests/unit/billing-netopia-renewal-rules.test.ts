@@ -103,9 +103,9 @@ describe("N11 M5 when the bank asks the person to confirm a renewal (mail.M5.con
     const declined = renderMail("M5C", "en", { ...base, bankDeclined: "true" }).text;
     expect(declined).toContain("Your bank refused the payment.");
     expect(declined).not.toContain("confirm this payment");
-    // B2 adds the optional `endDate` (a refusal not retried by itself); tests/unit/mail-templates-render.test.ts pins it.
-    // B1 adds `bankAsked` (AUTHENTICATION_REQUIRED not retried by itself); the same file pins it.
-    expect(MAIL_TEMPLATES.M5A.optional).toEqual({ confirmCard: "flag", bankAsked: "flag", endDate: "date" });
+    // The optional `endDate` (a refusal not retried by itself), `bankAsked` (AUTHENTICATION_REQUIRED not retried by
+    // itself) and `totalAmount` (the amount in the first sentence) are pinned in tests/unit/mail-templates-render.test.ts.
+    expect(MAIL_TEMPLATES.M5A.optional).toEqual({ confirmCard: "flag", bankAsked: "flag", endDate: "date", totalAmount: "amount" });
   });
 });
 

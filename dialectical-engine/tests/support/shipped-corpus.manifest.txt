@@ -1587,6 +1587,7 @@ packages/kernel/src/web-sentences.ts
 packages/ledger/src/index.ts
 packages/legal-manifest/src/index.ts
 packages/liveness/src/index.ts
+packages/mail-templates/src/frame.ts
 packages/mail-templates/src/index.ts
 packages/mail-templates/src/locales.ts
 packages/mail-templates/src/order-text.ts

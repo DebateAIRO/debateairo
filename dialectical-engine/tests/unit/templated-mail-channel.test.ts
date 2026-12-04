@@ -69,9 +69,12 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
       expect(files).toHaveLength(1);
       const message = readFileSync(join(root, "mail", files[0]!), "utf8");
       expect(message).toContain("To: person@example.test\r\n");
-      expect(message).toContain("Subject: Your Plus plan is active\r\n");
+      expect(message).toContain("Subject: Your Plus plan is active. Thank you\r\n");
+      // The inbox shows the product as the sender; replies reach the support address, not the no-reply one.
+      expect(message.startsWith("From: Dialectical Engine <noreply@localhost.test>\r\n")).toBe(true);
+      expect(message).toMatch(/\r\nSubject: [^\r]*\r\nReply-To: support@dezbatere\.ro\r\n/u);
       const [text, html, terms, form] = base64Parts(message);
-      expect(text).toContain("You pay $24.20 a month, tax included.");
+      expect(text).toContain("Price: $24.20 a month, tax included");
       expect(text).toContain("The Terms you accepted are attached.");
       expect(html).toContain('<a href="https://dezbatere.ro/cancel">');
       expect(terms).toBe("# Terms\n");
@@ -93,8 +96,9 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     const root = mkdtempSync(join(tmpdir(), "debateai-templated-mail-uk-"));
     process.env[CAPTURE_DIR] = join(root, "mail");
     try {
+      // M10's Ukrainian subject is translated (M1's waits for its translation and is English for now).
       await new TemplatedMailSender({ gate: testOutboundMailGate(), executable: CAPTURE, from: "noreply@localhost.test", timeoutMs: 10_000 })
-        .sendTemplated({ ...M1, locale: "uk" });
+        .sendTemplated({ ...M1, templateId: "M10", locale: "uk", params: { plan: "PRO" }, attachments: [] });
       const [file] = readdirSync(join(root, "mail")).filter((name) => name.endsWith(".eml"));
       expect(readFileSync(join(root, "mail", file!), "utf8")).toMatch(/\r\nSubject: =\?UTF-8\?B\?/);
     } finally {
@@ -132,8 +136,21 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     const memory = new MemoryTemplatedMailSender();
     await memory.sendTemplated(M1);
     expect(memory.messages).toHaveLength(1);
-    expect(memory.messages[0]!.raw).toContain("Subject: Your Plus plan is active\r\n");
+    expect(memory.messages[0]!.raw).toContain("Subject: Your Plus plan is active. Thank you\r\n");
     await expect(memory.sendTemplated({ ...M1, params: {} })).rejects.toBeInstanceOf(MailDeliveryError);
+  });
+
+  it("names one sender on every mail, and a reply address only on mails to a person", async () => {
+    const memory = new MemoryTemplatedMailSender();
+    await memory.sendTemplated(M1);
+    await memory.sendTemplated({ ...M1, templateId: "PUBLIC_FLAG_ANSWER_ACTED", params: { happened: "2026-11-05T09:30:00.000Z", itemUrl: "https://dezbatere.ro/public/debate/x" }, attachments: [] });
+    await memory.sendTemplated({ ...M1, templateId: "TEAM_LIMIT_CHANGED", params: {}, attachments: [] });
+    const [user, decision, team] = memory.messages.map((message) => message.raw.split("\r\n\r\n")[0]!);
+    for (const head of [user, decision, team]) expect(head).toMatch(/^From: Dialectical Engine <[^<>\s]+@[^<>\s]+>\r\n/u);
+    // A user mail is answered by support, a decision by the complaints address the Terms name; a team mail by nobody.
+    expect(user!.match(/^Reply-To: .*$/gmu)).toEqual(["Reply-To: support@dezbatere.ro"]);
+    expect(decision!.match(/^Reply-To: .*$/gmu)).toEqual(["Reply-To: office@dezbatere.ro"]);
+    expect(team).not.toContain("Reply-To");
   });
 
   it("both senders are P7's BillingMailPort, and the EMAIL job's message goes through unchanged", async () => {

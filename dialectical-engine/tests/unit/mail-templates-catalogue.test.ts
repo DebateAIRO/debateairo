@@ -3,39 +3,97 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  MAIL_LOCALES, MAIL_TEMPLATES, RESERVED_MAIL_PARAMS, type MailParagraph, type MailParamCondition
+  MAIL_LOCALES, MAIL_TEMPLATES, RESERVED_MAIL_PARAMS, type MailParamCondition, type MailSentence, type MailTemplateDefinition
 } from "@debateai/mail-templates";
 import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
 import { assertLocalizedCatalog, assertTranslationSample } from "../support/mailCatalogueContract.js";
+import { MAIL_KEYS_AWAITING_TRANSLATION, MAIL_KEYS_TRANSLATED_AHEAD } from "../support/mailKeysAwaitingTranslation.js";
 
 const MESSAGES = resolve("packages/mail-templates/messages");
 const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(join(MESSAGES, path), "utf8")) as Record<string, string>;
+/** Every param a sentence names: `{name}`, and the url behind worded link text, `[words]({name})`. */
 const placeholders = (value: string): string[] =>
   [...value.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map((match) => match[1]!);
+/** The params a sentence shows behind words, `[words]({name})`: each must be a url param. */
+const wordedLinks = (value: string): string[] =>
+  [...value.matchAll(/\[[^\]\n]+\]\(\{([A-Za-z][A-Za-z0-9_]*)\}\)/g)].map((match) => match[1]!);
 
-/**
- * Each param condition of a paragraph, a nested `otherwise` condition (P2-W4) as one of its own: `otherwise` is then
- * the sentence key or null that this condition itself shows when its test fails.
- */
-type FlatCondition = Readonly<{ ifParam: string; test: MailParamCondition["test"]; then: string; otherwise: string | null }>;
-function conditionsOf(paragraph: MailParagraph): FlatCondition[] {
-  if (typeof paragraph === "string" || !("ifParam" in paragraph)) return [];
-  const { otherwise } = paragraph;
-  const own = { ifParam: paragraph.ifParam, test: paragraph.test, then: paragraph.then,
-    otherwise: otherwise === null || typeof otherwise === "string" ? otherwise : null };
-  return [own, ...(otherwise === null || typeof otherwise === "string" ? [] : conditionsOf(otherwise))];
+/** A param test on the way to a sentence, and which side of it the sentence is on. */
+type Guard = Readonly<{ ifParam: string; test: MailParamCondition["test"]; holds: boolean }>;
+/** One catalogue key a mail may show, with the tests that must turn out as `guards` say for it to be shown. */
+type Leaf = Readonly<{ key: string; guards: readonly Guard[]; attachment: "attached" | "missing" | null }>;
+/** One param condition met on the walk; `missingSide` is true when it chooses why an attachment is not there. */
+type Condition = Readonly<{ ifParam: string; test: MailParamCondition["test"]; missingSide: boolean }>;
+type Walk = { leaves: Leaf[]; conditions: Condition[]; /** A branch that shows nothing at all. */ empty: boolean };
+
+/** Every sentence a condition may show, following a nested condition on either side. */
+function walkCondition(condition: MailParamCondition, guards: readonly Guard[], attachment: Leaf["attachment"], into: Walk): void {
+  into.conditions.push({ ifParam: condition.ifParam, test: condition.test, missingSide: attachment === "missing" });
+  for (const [side, holds] of [[condition.then, true], [condition.otherwise, false]] as const) {
+    const inner = [...guards, { ifParam: condition.ifParam, test: condition.test, holds }];
+    if (side === null) into.empty = true;
+    else if (typeof side === "string") into.leaves.push({ key: side, guards: inner, attachment });
+    else walkCondition(side, inner, attachment, into);
+  }
 }
 
-/**
- * The sentences an attachment's `missing` side may show: one key, or (why the file is not there) a param condition's sentences,
- * with the conditions themselves.
- */
-type AttachmentParagraph = Extract<MailParagraph, { ifAttached: unknown }>;
-function missingOf(paragraph: AttachmentParagraph): Readonly<{ keys: string[]; conditions: FlatCondition[] }> {
-  if (typeof paragraph.missing === "string") return { keys: [paragraph.missing], conditions: [] };
-  const conditions = conditionsOf(paragraph.missing);
-  return { keys: conditions.flatMap((condition) => [condition.then, ...(condition.otherwise === null ? [] : [condition.otherwise])]), conditions };
+/** Every sentence a `MailSentence` may show: a key, both sides of an attachment, and every side of a condition. */
+function walkSentence(sentence: MailSentence, into: Walk): void {
+  if (typeof sentence === "string") {
+    into.leaves.push({ key: sentence, guards: [], attachment: null });
+  } else if ("ifAttached" in sentence) {
+    if (sentence.attached === null) into.empty = true;
+    else into.leaves.push({ key: sentence.attached, guards: [], attachment: "attached" });
+    if (sentence.missing === null) into.empty = true;
+    else if (typeof sentence.missing === "string") into.leaves.push({ key: sentence.missing, guards: [], attachment: "missing" });
+    else walkCondition(sentence.missing, [], "missing", into);
+  } else {
+    walkCondition(sentence, [], null, into);
+  }
+}
+
+const walkOf = (sentence: MailSentence): Walk => {
+  const walk: Walk = { leaves: [], conditions: [], empty: false };
+  walkSentence(sentence, walk);
+  return walk;
+};
+
+/** A param a block of the mail shows by itself, not through a sentence: a button's or link's url, a code, a block. */
+type Shown = Readonly<{ param: string; kind: "url" | "text" | "block"; where: string }>;
+/** Where a mail's sentences sit: the subject, the headline, the preheader, and each block's sentences and labels. */
+type Place = Readonly<{ where: string; walk: Walk }>;
+
+/** The template's every sentence and every param it shows by itself, wherever it sits in the mail. */
+function partsOf(template: MailTemplateDefinition): Readonly<{ places: Place[]; shown: Shown[] }> {
+  const places: Place[] = [{ where: "subject", walk: walkOf(template.subject) }];
+  if (template.headline !== undefined) places.push({ where: "headline", walk: walkOf(template.headline) });
+  if (template.preheader !== undefined) places.push({ where: "preheader", walk: walkOf(template.preheader) });
+  const shown: Shown[] = [];
+  template.paragraphs.forEach((paragraph, index) => {
+    const where = `paragraph ${index}`;
+    if (typeof paragraph === "string" || "ifAttached" in paragraph || "ifParam" in paragraph) places.push({ where, walk: walkOf(paragraph) });
+    else if ("block" in paragraph) shown.push({ param: paragraph.block, kind: "block", where });
+    else if ("button" in paragraph) {
+      shown.push({ param: paragraph.button, kind: "url", where });
+      places.push({ where: `${where} button label`, walk: walkOf(paragraph.label) });
+    } else if ("link" in paragraph) {
+      shown.push({ param: paragraph.link, kind: "url", where });
+      places.push({ where: `${where} link label`, walk: walkOf(paragraph.label) });
+    } else if ("code" in paragraph) shown.push({ param: paragraph.code, kind: "text", where });
+    else if ("small" in paragraph) places.push({ where, walk: walkOf(paragraph.small) });
+    else if ("sign" in paragraph) places.push({ where, walk: walkOf(paragraph.sign) });
+    else if ("aside" in paragraph) {
+      places.push({ where: `${where} aside title`, walk: walkOf(paragraph.aside) });
+      places.push({ where: `${where} aside body`, walk: walkOf(paragraph.body) });
+    } else {
+      paragraph.facts.forEach((row, at) => {
+        places.push({ where: `${where} row ${at} label`, walk: walkOf(row.label) });
+        places.push({ where: `${where} row ${at} value`, walk: walkOf(row.value) });
+      });
+    }
+  });
+  return { places, shown };
 }
 
 describe("P17 mail catalogues", () => {
@@ -62,45 +120,66 @@ describe("P17 mail catalogues", () => {
     const reserved = new Set<string>(RESERVED_MAIL_PARAMS);
     for (const [id, template] of Object.entries(MAIL_TEMPLATES)) {
       const declared: Record<string, string> = { ...template.params, ...(template.optional ?? {}) };
-      // Every sentence a paragraph may show counts: both sides of an attachment or param condition.
-      const keys = [template.subject];
+      // Every sentence the mail may show counts, wherever it sits (subject, headline, preheader, a block, a button's
+      // label, a row of facts): both sides of an attachment and every side of a condition, nested ones too.
+      const { places, shown } = partsOf(template);
       const used = new Set<string>();
-      for (const paragraph of template.paragraphs) {
-        if (typeof paragraph === "string") keys.push(paragraph);
-        else if ("block" in paragraph) used.add(paragraph.block);
-        else if ("ifAttached" in paragraph) {
-          const missing = missingOf(paragraph);
-          keys.push(paragraph.attached, ...missing.keys);
-          for (const condition of missing.conditions) used.add(condition.ifParam);
-        }
-        else {
-          for (const condition of conditionsOf(paragraph)) {
-            used.add(condition.ifParam);
-            keys.push(condition.then, ...(condition.otherwise === null ? [] : [condition.otherwise]));
-          }
-        }
+      for (const part of shown) {
+        used.add(part.param);
+        // A button or a link needs an address, a code is a short text, and preformatted lines are a block param.
+        expect(declared[part.param], `${id} ${part.where} shows ${part.param}`).toBe(part.kind);
       }
-      for (const key of keys) {
-        expect(english[key], `${id}: ${key}`).toBeDefined();
-        for (const name of placeholders(english[key]!)) {
-          used.add(name);
-          // A flag only chooses a sentence; no sentence prints it.
-          expect(declared[name], `${id} ${key} prints {${name}}`).not.toBe("flag");
+      for (const { where, walk } of places) {
+        for (const condition of walk.conditions) used.add(condition.ifParam);
+        for (const { key } of walk.leaves) {
+          expect(english[key], `${id} ${where}: ${key}`).toBeDefined();
+          for (const name of placeholders(english[key]!)) {
+            used.add(name);
+            // A flag only chooses a sentence; no sentence prints it.
+            expect(declared[name], `${id} ${key} prints {${name}}`).not.toBe("flag");
+          }
+          // Only an address can stand behind words.
+          for (const name of wordedLinks(english[key]!)) expect(declared[name], `${id} ${key} links [..]({${name}})`).toBe("url");
         }
       }
       for (const name of used) {
         expect(Object.hasOwn(declared, name) || reserved.has(name), `${id} uses {${name}}`).toBe(true);
       }
       for (const name of Object.keys(declared)) expect(used.has(name), `${id} declares ${name}`).toBe(true);
-      for (const paragraph of template.paragraphs) {
-        if (typeof paragraph === "string" || !("ifAttached" in paragraph)) continue;
-        // Both sentences need the same params, so an email reads whole whichever one the attachments pick.
-        for (const key of missingOf(paragraph).keys) {
-          expect(placeholders(english[paragraph.attached]!).filter((name) => !reserved.has(name)).sort(), `${id} ${paragraph.attached}`)
-            .toEqual(placeholders(english[key]!).filter((name) => !reserved.has(name)).sort());
+      for (const { where, walk } of places) {
+        // Both sides of an attachment need the same params, so a mail reads whole whichever one the attachments pick.
+        const attached = walk.leaves.filter((leaf) => leaf.attachment === "attached");
+        const missing = walk.leaves.filter((leaf) => leaf.attachment === "missing");
+        for (const one of attached) {
+          for (const other of missing) {
+            expect(placeholders(english[one.key]!).filter((name) => !reserved.has(name)).sort(), `${id} ${where} ${one.key}`)
+              .toEqual(placeholders(english[other.key]!).filter((name) => !reserved.has(name)).sort());
+          }
         }
       }
     }
+  });
+
+  it("the walk above sees every kind of block, a nested condition on either side, and an empty side", () => {
+    // A guard on the walker itself: a template shape it skipped would let a param go unchecked.
+    const { places, shown } = partsOf(MAIL_TEMPLATES.M5A);
+    expect(shown).toEqual([{ param: "cardPageUrl", kind: "url", where: "paragraph 3" }]);
+    const keys = places.flatMap(({ walk }) => walk.leaves.map((leaf) => leaf.key));
+    // The `then` side of M5's first sentence is a condition of its own, and the button's label is one too.
+    expect(keys).toEqual(expect.arrayContaining([
+      "mail.M5.subject", "mail.M5.preheader", "mail.M5.notTakenNoRetryAmount", "mail.M5.notTakenNoRetry", "mail.M5.notTakenAmount",
+      "mail.M5.notTaken", "mail.M5.bankRefused", "mail.M5.addCardButton", "mail.M5.otherCardButton"
+    ]));
+    const amount = places.flatMap(({ walk }) => walk.leaves).find((leaf) => leaf.key === "mail.M5.notTakenNoRetryAmount")!;
+    expect(amount.guards).toEqual([
+      { ifParam: "endDate", test: "present", holds: true }, { ifParam: "totalAmount", test: "present", holds: true }
+    ]);
+    const report = partsOf(MAIL_TEMPLATES.REPORT_READY).places;
+    expect(report.some(({ walk }) => walk.empty && walk.leaves.some((leaf) => leaf.attachment === "missing"))).toBe(true);
+    const kinds = new Set(Object.values(MAIL_TEMPLATES).flatMap((template) => template.paragraphs.map((paragraph) =>
+      typeof paragraph === "string" ? "sentence" : Object.keys(paragraph).find((name) =>
+        ["block", "button", "link", "code", "small", "sign", "aside", "facts", "ifAttached", "ifParam"].includes(name)) ?? "unknown")));
+    expect([...kinds].sort()).toEqual(["aside", "block", "button", "code", "facts", "ifAttached", "ifParam", "sentence", "sign", "small"]);
   });
 
   it("reads an optional param only where it is present, and tests each param as its kind allows", () => {
@@ -110,42 +189,61 @@ describe("P17 mail catalogues", () => {
       const optional = new Set(Object.keys(template.optional ?? {}));
       const declared: Record<string, string> = { ...template.params, ...(template.optional ?? {}) };
       for (const name of optional) expect(Object.hasOwn(template.params, name), `${id} ${name} twice`).toBe(false);
-      for (const name of placeholders(english[template.subject] ?? "")) {
-        expect(optional.has(name), `${id} subject reads optional {${name}}`).toBe(false);
+      const { places, shown } = partsOf(template);
+      // A button or link on an optional address is left out with it; a code or a block has no such way out.
+      for (const part of shown) {
+        if (part.kind !== "url") expect(optional.has(part.param), `${id} ${part.where} needs ${part.param}`).toBe(false);
       }
-      for (const paragraph of template.paragraphs) {
-        if (typeof paragraph === "string") {
-          for (const name of placeholders(english[paragraph] ?? "")) {
-            expect(optional.has(name), `${id} ${paragraph} reads {${name}}`).toBe(false);
+      for (const { where, walk } of places) {
+        // A subject always says something, and never what a caller may leave out.
+        if (where === "subject") {
+          expect(walk.empty, `${id} subject may choose nothing`).toBe(false);
+          for (const { key } of walk.leaves) {
+            for (const name of placeholders(english[key] ?? "")) expect(optional.has(name), `${id} subject ${key} reads optional {${name}}`).toBe(false);
           }
-          continue;
         }
-        if ("block" in paragraph) continue;
-        if ("ifAttached" in paragraph) {
-          const missing = missingOf(paragraph);
-          for (const key of [paragraph.attached, ...missing.keys]) {
-            for (const name of placeholders(english[key]!)) expect(optional.has(name), `${id} ${key} reads {${name}}`).toBe(false);
+        for (const leaf of walk.leaves) {
+          for (const name of placeholders(english[leaf.key]!).filter((candidate) => optional.has(candidate))) {
+            // Only a sentence on the side of a test that holds only when that very param is present may read an
+            // optional param: a `present` test, or a `nonzero` test (an amount left out is never nonzero). The test
+            // may sit anywhere on the way to the sentence, as in a nested condition.
+            const guarded = leaf.guards.some((guard) => guard.holds && guard.ifParam === name
+              && (guard.test === "present" || guard.test === "nonzero"));
+            expect(guarded, `${id} ${where} ${leaf.key} reads {${name}}`).toBe(true);
           }
-          // Why the file is missing is told by flags alone.
-          for (const condition of missing.conditions) expect(condition.test === "true" && declared[condition.ifParam] === "flag", `${id}: ${condition.ifParam}`).toBe(true);
-          continue;
         }
-        for (const condition of conditionsOf(paragraph)) {
-          // Only the `then` sentence of a test that holds only when that very param is present may read an optional
-          // param: a `present` test, or a `nonzero` test (an amount left out is never nonzero).
-          for (const key of [condition.then, ...(condition.otherwise === null ? [] : [condition.otherwise])]) {
-            for (const name of placeholders(english[key]!).filter((candidate) => optional.has(candidate))) {
-              expect((condition.test === "present" || condition.test === "nonzero") && condition.ifParam === name
-                && key === condition.then, `${id} ${key} reads {${name}}`).toBe(true);
-            }
+        for (const condition of walk.conditions) {
+          // Why an attachment is missing is told by flags alone.
+          if (condition.missingSide) {
+            expect(condition.test === "true" && declared[condition.ifParam] === "flag", `${id} ${where}: ${condition.ifParam}`).toBe(true);
           }
           const kind = declared[condition.ifParam];
           const fits = condition.test === "present" ? optional.has(condition.ifParam)
             : condition.test === "true" ? kind === "flag" : kind === "amount";
-          expect(fits, `${id}: ${condition.test} on ${condition.ifParam} (${String(kind)})`).toBe(true);
+          expect(fits, `${id} ${where}: ${condition.test} on ${condition.ifParam} (${String(kind)})`).toBe(true);
         }
       }
     }
+  });
+
+  it("keeps every mail sentence awaiting translation as the English sentence in all 35 catalogues", () => {
+    // Rewritten sentences are English everywhere until they are translated before a release. A catalogue that
+    // translates one, or a key renamed or removed, fails here, so tests/support/mailKeysAwaitingTranslation.ts is
+    // never stale.
+    const english = read("en/mail.json");
+    const awaiting = [...MAIL_KEYS_AWAITING_TRANSLATION].filter((key) => key.startsWith("mail."));
+    expect(awaiting.length).toBe(MAIL_KEYS_AWAITING_TRANSLATION.size);
+    const differ: string[] = [];
+    for (const locale of MAIL_LOCALES) {
+      const catalogue = read(`${locale}/mail.json`);
+      for (const key of awaiting) {
+        if (english[key] === undefined) differ.push(`en:${key} missing`);
+        // A language recorded as ahead holds its own sentence; every other one holds the English.
+        else if ((MAIL_KEYS_TRANSLATED_AHEAD[key] ?? []).includes(locale) ? catalogue[key] === english[key] : catalogue[key] !== english[key]) differ.push(`${locale}:${key}`);
+      }
+    }
+    expect(differ).toEqual([]);
+    expect(MAIL_LOCALES).toHaveLength(35);
   });
 
   it("keeps the three order and invoice sentences exact in English and in parity in every locale", () => {
