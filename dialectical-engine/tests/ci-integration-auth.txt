@@ -187,3 +187,5 @@ tests/integration/session-browser-line-0203.test.ts
 tests/integration/own-list-totals-0204.test.ts
 # The publication check's record holds a refusal for personal details (0205): what the record now takes (the personal-details rule, code 3, alone on its ground on a BLOCK or an UNSURE; an UNSURE naming its rules), what each widened CHECK still refuses, and the record of every pair of answers the check can be given.
 tests/integration/hs-s02-check-record-database.test.ts
+# A refusal says why, and a public report's reservation (0206): the reason a Free debate was kept private, a dig's contribution and what it changed above itself kept off the page, and a report kept off the page, each from the check's codes and only to its own person (another person and a missing id read alike); the runner's reason kept with its refusal; the outcomes of a public page's reports; and who may call what.
+tests/integration/refusal-reasons-0206.test.ts

@@ -7,7 +7,7 @@ import {
 } from "@debateai/contract";
 import type { RunTotalsRows } from "@debateai/serve";
 import { pageCountsCopyOf, pageCountsIn, pageCountsOf } from "../../apps/api/src/public-page-counts.js";
-import { pathCopyOf, publicAnswerCopyOf, publicReportCopyOf, storedPublicCopyOf } from "../../apps/api/src/public-tree.js";
+import { mergedPublicDebate, pathCopyOf, publicAnswerCopyOf, publicReportCopyOf, storedPublicCopyOf } from "../../apps/api/src/public-tree.js";
 import { buildPublicDebateBody } from "../../apps/api/src/publications.js";
 import { fittedReportContent, type InvestigationReportContent } from "../../apps/runner/src/investigation-close.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
@@ -312,6 +312,23 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     const copy = publicReportCopyOf(sealedReport);
     expect(copy).not.toBeNull();
     expect(issuesOf(wayBackReport(copy))).toEqual([]);
+  });
+
+  // Migration 0206: a report's reservation is read beside its copy (identity.read_public_debate_report_outcomes), never written into it, and the
+  // way-back release reads the report rows (0150's identity.read_public_debate_reports) member by member, which 0206 does not change.
+  it("a report's reservation is read beside its copy, never stored in it: the copy parses as before, and only this code's page read says it", async () => {
+    const copy = publicReportCopyOf(sealedReport)!;
+    expect(copy).not.toHaveProperty("state");
+    expect(issuesOf(wayBackReport(copy))).toEqual([]);
+    const snapshot = { ...(await storedSnapshot() as object), author_pseudonym: "Quiet Heron" } as never;
+    const row = { ...reportCopyRow, requested_at: "2026-12-03T08:00:00.000Z", content: copy as never };
+    const read = (reportOutcomes?: readonly Readonly<{ report_version: number; outcome: "READY" | "READY_WITH_RESERVATION" }>[]) =>
+      mergedPublicDebate(snapshot, { updates: [], reports: [row], open: (content) => content, ...(reportOutcomes === undefined ? {} : { reportOutcomes }) }).reports?.[0];
+    expect(read([{ report_version: 3, outcome: "READY_WITH_RESERVATION" }])).toMatchObject({ report_version: 3, state: "READY_WITH_RESERVATION" });
+    expect(read([{ report_version: 3, outcome: "READY" }])).toMatchObject({ report_version: 3, state: "READY" });
+    // No outcome row (an older API, or a read that failed): the report reads as its copy says, with no reservation line.
+    expect(read()).not.toHaveProperty("state");
+    expect(read([{ report_version: 4, outcome: "READY_WITH_RESERVATION" }])).not.toHaveProperty("state");
   });
 
   it("a dig's own rewrite's copy, with its result, basis, what it settled, what is still open and its checked points: every member it picks parses", () => {

@@ -35,8 +35,11 @@ import {
   PostgresPublicationRepository,
   type AuthSourceContext,
   type PublicPageUpdateRead,
-  type PublicReportCopyRead
+  type PublicReportCopyRead,
+  type PublicReportOutcomeRead
 } from "@debateai/db";
+import type { PublicRefusalReason } from "@debateai/contract";
+import { reasonOfRecord } from "./refusal-reasons.js";
 import { NO_MAP_VIEWS, answerNodeIds, type MapViewReader } from "./map-views.js";
 import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
@@ -474,6 +477,8 @@ export type PublicationPublishResult =
 export type PublicPageReader = Readonly<{
   readUpdates(publicationRef: string): Promise<readonly PublicPageUpdateRead[]>;
   readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]>;
+  /** Migration 0206: the outcome of each report the page shows (its reservation). Absent, or a read that fails: the reports read as their copies say. */
+  readReportOutcomes?(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]>;
   /** Decision 33: what the review changed. Null: not public now. */
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
   isHeld?(publicationRef: string): Promise<boolean>;
@@ -520,7 +525,8 @@ export interface PublicationApplication {
   }>): Promise<boolean>;
   /**
    * Security review F2: `dig` (true) only for a dig, which is never published, so the page offers no Publish.
-   * `public_stage` KEPT_PRIVATE only for a private Free debate the publication check refused, which stays private for good.
+   * `public_stage` KEPT_PRIVATE only for a private Free debate the publication check refused, which stays private for good, with
+   * `public_stage_reason` beside it when the check's codes are known (migration 0206).
    * `may_publish` (true) only for the owner's own finished private debate that is not a dig and did not run on Free: where the page
    * offers "Make public".
    */
@@ -532,6 +538,7 @@ export interface PublicationApplication {
     public_ref: string | null;
     dig?: boolean;
     public_stage?: "KEPT_PRIVATE";
+    public_stage_reason?: PublicRefusalReason;
     may_publish?: boolean;
   }> | null>;
   /**
@@ -760,10 +767,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
     const reviewed = overlay.changed || overlay.corrections.length > 0;
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
     try {
-      const [updates, reports] = await Promise.all([this.publicPage.readUpdates(publicationRef), this.publicPage.readReports(publicationRef)]);
+      const page = this.publicPage;
+      const [updates, reports, reportOutcomes] = await Promise.all([page.readUpdates(publicationRef), page.readReports(publicationRef),
+        Promise.resolve().then(() => page.readReportOutcomes?.(publicationRef) ?? []).catch((error: unknown): readonly PublicReportOutcomeRead[] => {
+          // The page is served without the reservation lines (its reports read as their copies say), and the miss is told once, content-free.
+          console.error(JSON.stringify({ event: "api.publication.report_outcomes_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+          return [];
+        })]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
-      return mergedPublicDebate(snapshot, { updates, reports, overlay, open: (envelope) => opener.decrypt(envelope) });
+      return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       if (reviewed) return null;
@@ -824,6 +837,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     public_ref: string | null;
     dig?: boolean;
     public_stage?: "KEPT_PRIVATE";
+    public_stage_reason?: PublicRefusalReason;
     may_publish?: boolean;
   }> | null> {
     const visibility = await this.repository.readOwnedVisibility(
@@ -831,6 +845,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       input.authenticated.userId,
       input.authenticated.ownerRef
     );
+    const keptPrivate = visibility !== null && visibility.state === "PRIVATE" && visibility.keptPrivate === true;
+    // Migration 0206: why, from the codes of the check's record that kept it private, read with the same owner questions.
+    const reason = keptPrivate ? reasonOfRecord(visibility.keptPrivateRecord) : undefined;
     return visibility === null ? null : Object.freeze({
       state: visibility.state,
       public_ref: visibility.publicRef,
@@ -838,7 +855,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       ...(visibility.dig === true ? { dig: true } : {}),
       // Said only of a private Free debate the publication check refused (0189), so the owner's page can say it stays
       // private for good. Every other debate reads as before; the stages before the check are not sent.
-      ...(visibility.state === "PRIVATE" && visibility.keptPrivate === true ? { public_stage: "KEPT_PRIVATE" as const } : {}),
+      ...(keptPrivate ? { public_stage: "KEPT_PRIVATE" as const } : {}),
+      ...(reason === undefined ? {} : { public_stage_reason: reason }),
       // Said only where the owner's page offers "Make public"; every other debate reads as before.
       ...(visibility.state === "PRIVATE" && visibility.mayPublish === true ? { may_publish: true } : {})
     });

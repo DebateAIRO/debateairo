@@ -9,7 +9,7 @@ import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto
 import {
   DIG_PICK_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicTreeRunnerRepository, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, PUBLIC_REPORT_CARRIER_MARK, crossAccount, type StartRunInput, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
   type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicCardState, type PublicPageOwed, type PublicPageUpdateRead,
-  type PublicReportCopyRead, type WebSealed
+  type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import type { PoolClient } from "pg";
@@ -150,6 +150,12 @@ export function publicDebateOfStoredCopy(stored: unknown, author: string | null)
 /** The page as it reads now: the first snapshot, then each copy in order, each with its corrections. A copy that does not open is left out, whatever it was. */
 export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<{
   updates: readonly PublicPageUpdateRead[]; reports: readonly PublicReportCopyRead[]; overlay?: PublicReviewOverlay; open: (envelope: CryptoEnvelope) => unknown;
+  /**
+   * Migration 0206: the outcome the runner recorded for each report the page shows. A report's stored copy keeps no reservation (its shape is
+   * the one the release before reads strictly), so its `state` comes from here, at read time: READY_WITH_RESERVATION draws the reservation line
+   * on the report page and its PDF. A report with none here reads as the copy says (no line). Nothing of it is written into a copy.
+   */
+  reportOutcomes?: readonly PublicReportOutcomeRead[];
 }>): PublicDebate {
   const opened = (input.overlay?.corrections ?? []).map((correction) => {
     const text = input.open(correction.content);
@@ -220,7 +226,9 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     try { opened = correctedPiece(input.open(report.content), correctionsOf("REPORT", String(report.report_version))); } catch { continue; }
     const parsed = PublicReportVersionSchema.safeParse({ ...(isRecord(opened) ? opened : {}), report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer });
     if (parsed.success) {
-      reports.push(withWebChecked(parsed.data));
+      const outcome = input.reportOutcomes?.find((row) => row.report_version === report.report_version)?.outcome;
+      const state = parsed.data.state ?? (outcome === "READY" || outcome === "READY_WITH_RESERVATION" ? outcome : undefined);
+      reports.push(withWebChecked(state === undefined ? parsed.data : { ...parsed.data, state }));
       if (newestReport === null || report.report_version > newestReport.report_version) newestReport = report;
     }
   }

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { contractClient } from "@/lib/api";
 import { readAskRoom, type AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { refusalWhyKey } from "@/lib/v4/refusalWords";
+import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 import { v4RoomQuery } from "@/lib/v4/askConfig";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { replayHighlight } from "@/lib/v4/highlight";
@@ -505,7 +507,14 @@ export function V4ReportWait(props: V4ReportWaitProps) {
         locale={locale}
       >
         {stage.kind === "WAITING_DIGS" ? <WaitLine waiting={stage.waitingForDigs} dig={props.waitingDig ?? null} language={props.waitingDigLanguage ?? null} catalog={catalog} locale={locale} /> : null}
-        {stage.kind === "FAILED" ? <p className="sm t2 m4DebReportWaitLine">{t(catalog, "v4.investigation.failed")}</p> : null}
+        {stage.kind === "FAILED" && stage.keptOff !== undefined ? (
+          <div className="stack g4" data-report-kept-off="">
+            <p className="sm t2 m4DebReportWaitLine" data-refusal-why={refusalWhyKey(stage.keptOff.refusal)}>
+              {t(catalog, "v4.investigation.keptOff", { why: t(catalog, refusalWhyKey(stage.keptOff.refusal)) })}
+            </p>
+            <V4RefusalFacts catalog={catalog} />
+          </div>
+        ) : stage.kind === "FAILED" ? <p className="sm t2 m4DebReportWaitLine">{t(catalog, "v4.investigation.failed")}</p> : null}
         {stage.kind === "WRITING" && slow ? (
           <div className="row g8 m4DebReportWaitSlow" data-report-slow="">
             <p className="sm t2 m4DebReportWaitLine">{t(catalog, "v4.investigation.slow")}</p>
