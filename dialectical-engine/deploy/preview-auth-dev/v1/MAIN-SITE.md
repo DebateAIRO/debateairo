@@ -1461,7 +1461,127 @@ sign-ups" says (below).
 the website's sandbox, and nothing else tries it before real people do. If it fails, the site stays up: read the
 website's journal for `[STORY_REPORT_WORKER_ENDED]` or `[STORY_REPORT_RENDER_FAILED]`, and ask.
 
-**33. The step is proven on.** The upload is done. Go on with part 3.
+**33. CHECKTRIALLOOK, then your yes, then CHECKTRIAL: the two AI checks' newest rule, tried by the real AI.** Two AI
+checks gained a rule no real AI has judged with before: the check before a debate goes public refuses a private
+person's details, and the check before a debate starts refuses, for a question whose text will be public, details
+that could identify a person (and may offer the question without them). Before anyone else uses this release, and
+before you tell anyone the site is updated, the trial asks the real AI the made-up cases of both rules, through the
+Anthropic gate, exactly as this release's API asks it: the same prompts, the same model and settings, the same time
+limits, the same gate. Root runs it from the operator tools folder (`lc check-trial.mjs`), which the upload's tools-folder
+swap (SWAP, step 21) made this release's; the trial's own code comes from the new release's folder, after the release's
+checked files are proven unchanged, and runs as the API's own user. Of the API file it takes two lines: the gates'
+addresses and the register version, never a key. It changes nothing: no debate, no record, no row and no file; the only
+thing it reads from the database is the two checks' time limits.
+
+What it spends: 268 calls to Claude Haiku 5.5 through the Anthropic gate, one at a time (16 for the publication check,
+one per case; 252 for the question check: 42 questions, each asked three times as a question whose text will be public
+and three times as any other). The gate reserves, settles and caps each call in its own daily pot, as it does the
+site's. Before the step, your kit's pot check must find room for them on top of the day: the Anthropic gate's calls
+left today (`remaining_calls`) at least 268, and what is left of its pot (`remaining_usd`) at least 268 times its
+largest hold (`largest_reservation_usd`), both from the gate's own read-only answer. A check call holds and uses far
+less than the largest hold; the bound only makes sure. The trial itself refuses to start when either is short, and
+CHECKTRIALLOOK prints both without an amount: the calls left, and the most the trial could use as a share of what is
+left. A continued run (below) makes only its own calls, and CHECKTRIALLOOK says how many.
+
+1. CHECKTRIALLOOK, the ordinary way. It calls nothing. `SEL=''` stays empty for the first run; to continue a run, it
+   holds the flag that run's last line named (below).
+
+  ```sh
+  set -euo pipefail
+  . /root/preview-archive/rNN-names.sh
+  # CHECKTRIALLOOK: what the trial of the two AI checks will ask of the Anthropic gate, before your yes: its calls, and the most of today's pot they could use, as a share. Nothing is called; it reads only.
+  SEL=''   # empty for the first run; to continue: the --from=… or --cases=… flag the earlier run's last line named
+  [ -f "$L/check-trial.mjs" ] || { echo "CHECKTRIALLOOK_NOT_DONE: the operator tools folder does not carry the trial (the upload's SWAP first): ask"; exit 1; }
+  CX=0; OUT=$(lc check-trial.mjs "$LABEL" $SEL 2>&1) || CX=$?
+  printf '%s\n' "$OUT"
+  [ "$CX" = 21 ] && [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "CHECK TRIAL: NOT STARTED: nothing was called; run it again with --confirm, after the owner's yes" ] || { echo "CHECKTRIALLOOK_NOT_DONE: the trial will not start now (its last line above says why; nothing was called): ask"; exit 1; }
+  echo CHECKTRIALLOOK_DONE
+  exit 0
+  ```
+
+   Expect the trial's first lines (`calls: … in all, one at a time`, the time limits, `the gate now: active, window
+   open, <n> calls left today (the trial makes …)`, and `the gate's pot: … at most <x>% of what is left of today's
+   pot`), then its line `CHECK TRIAL: NOT STARTED: nothing was called; run it again with --confirm, after the owner's
+   yes`, then `CHECKTRIALLOOK_DONE`. With `CHECKTRIALLOOK_NOT_DONE`, the last line above it says why (the gate halted or
+   shut, too few calls or too little pot left today, a case the flag names that the trial does not have, a release
+   without the trial); nothing was called: ask.
+2. Your yes in the chat, for the calls CHECKTRIALLOOK printed: say the share it printed is fine (a share is no amount).
+3. CHECKTRIAL, as a detached run, with the same `SEL` as the look: it takes about 15 to 30 minutes, and a lost window
+   would stop it part-way. Keep its log: the next detached step sets it aside as `/root/ms-step-<time>.log`, and that log
+   is the only record of the rows (nothing is stored).
+
+  ```sh
+  set -euo pipefail
+  . /root/preview-archive/rNN-names.sh
+  # CHECKTRIAL: the trial of the two AI checks' newest rule through the Anthropic gate, the trial's code from the new release, as the API's user (detached run, after your yes). It spends the calls CHECKTRIALLOOK printed; it changes nothing.
+  SEL=''   # the same as CHECKTRIALLOOK's
+  [ -f "$L/check-trial.mjs" ] || { echo "CHECKTRIAL_NOT_DONE: the operator tools folder does not carry the trial (the upload's SWAP first): ask"; exit 1; }
+  CX=0; lc check-trial.mjs "$LABEL" $SEL --confirm || CX=$?
+  case "$CX" in
+    0) echo CHECKTRIAL_DONE;;
+    20) echo "CHECKTRIAL_NOT_DONE: the AI did not answer every case as the rule wants (the rows marked NO and the VERDICT lines above); nothing is undone: ask"; exit 1;;
+    22) echo "CHECKTRIAL_NOT_DONE: the trial stopped, or some calls got no answer (its last line above says why and names the flag that continues); nothing is undone: ask"; exit 1;;
+    21) echo "CHECKTRIAL_NOT_DONE: the trial did not start (its last line above says why); nothing was called: ask"; exit 1;;
+    23) echo "CHECKTRIAL_NOT_DONE: the trial ended without its own last line (the line above names how far it got); nothing is undone: ask"; exit 1;;
+    *) echo "CHECKTRIAL_NOT_DONE: the launcher itself failed, with no line of its own (exit $CX); whether the trial made calls is unknown: ask"; exit 1;;
+  esac
+  exit 0
+  ```
+
+**Stopping it.** As a detached run: `systemctl stop <the unit's name>` (the name its start line printed, `ms-step-…`).
+The stop reaches the trial too: it finishes the call in flight, waits for the gate's reply, prints its table so far and a
+`STOPPED` line, then ends. Never `kill -9` it: a call cut while the gate is answering halts the gate for the whole site.
+In an ordinary run, Ctrl-C does the same as the stop.
+
+**What a pass looks like.** Two tables, one row per case: its number, its language, what it is about, what the rule
+wants, and what the AI answered (for the question check, each of the three answers in each of the two forms, and the
+question without the details when the AI offered one), with `yes` at the end of every row. Then `VERDICT`, with
+`publication check: PASS` and `question check: PASS`: every case that must be refused was refused for personal details
+(for the doubtful ones, refused or unsure for personal details; a refusal under the other content rules alone is a miss),
+every case that must pass passed, a crisis or hate speech that also names a person kept its own subject, and a question
+asked in any other form never got the new subject. Then `CHECK TRIAL: PASS` and `CHECKTRIAL_DONE`. After a continued
+run, the trial passes only when the earlier run's rows are all `yes` too. The cases are made up: you may paste the rows
+and the VERDICT lines into the chat; never the gate's lines.
+
+**When a call gets no answer.** The vendor can be busy, or err without a bill, and the gate then lets the model cool off
+for a while. That call's case shows `no answer: …`, and the trial goes on; three calls in a row without an answer stop
+it. A run that ended with every answer right but some calls unanswered ends `CHECK TRIAL: NOT FINISHED: …; ask again the
+cases that got no answer: --cases=…`. Ask those again later: put that flag in `SEL` of both blocks (the look says how
+many calls; each case is 1 call for the publication check, 6 for the question check).
+
+**When it stops (`CHECK TRIAL: STOPPED`).** The gate will not serve more now (its day's pot or number of calls used up,
+its slots full for longer than it waits because the site is busy, halted or shut), or the AI gave no answer three times in
+a row, or you stopped it. Nothing more was sent, and nothing is undone; the table shows what was judged before it, and
+the line ends `to continue: --from=<part>:<n>-<lang>` (and, when earlier calls got no answer, `--cases=…`). Continue with
+that `--from=…` in `SEL` of both blocks: the cases before it are not asked again, and the new run's table holds only its
+own cases (the first run's log holds the rest). Run the `--cases=…` the same way afterwards, one flag per run. After a
+full pot or too many calls: continue another day, or after your kit raises the pot. After full slots: when no debate
+runs. After a halt, or no answer: ask.
+
+**On a fail (`CHECK TRIAL: FAIL`).** Nothing is rolled back: the site stays on the new release, the rule's wording is
+fixed in a following release, and this step runs again after it. Send the rows marked `NO` and the VERDICT lines, then
+decide with Claude whether to wait for that release before you tell anyone the site is updated. Meanwhile a person on
+the site meets what the table shows:
+- a case that must be refused passed (or was refused only under the other content rules): a question that names a
+  private person (or the asker's own address) starts, and its debate can go public with those details, by itself when it
+  is a Free debate (5.9), or is held back for another reason that names no personal details. A staff member can hide it
+  (Hide now), and the Report button works;
+- a case that must pass was refused: a person's ordinary question (about a public figure's work, their own illness, a
+  company) is refused for personal details, with a wording without them offered when the AI gave one, or a finished
+  debate stays private and its owner sees a refusal for personal details;
+- an ordering case lost its own subject: a question from someone in crisis that also names a friend gets the
+  personal-details refusal instead of the help numbers. This one is serious: wait for the fix before anyone else uses
+  the site;
+- the new subject named in any other form: that ask is refused as "the check is unavailable" (the person can try again,
+  and it may pass the next time).
+
+**When it ends without its last line (`CHECK TRIAL: ENDED WITHOUT ITS LAST LINE`).** The trial broke rather than judged,
+and its answer is not the AI's. The line names how far it got: `TRIAL_LOADER_FAILED` or `TRIAL_IMPORT_FAILED` (the
+release's code did not load; nothing was called), `TRIAL_SETUP_FAILED` (it broke before its first call; nothing was
+called), `TRIAL_FAILED_WHILE_CALLING` (it broke while calling; the rows above are what it judged), `TRIAL_TIMED_OUT` (it
+ran past six hours). Nothing is undone, and the rule's wording is not the cause: ask, with that line.
+
+**34. The step is proven on.** The upload is done. Go on with part 3.
 
 Later, on the Mac: the release guide's SB13c, so the next upload's SB4 finds the N-1 baseline on this release. Its pull
 request starts the N-1 check, which is expected to be red while drained steps are new (the check's own text says why).
@@ -3872,8 +3992,8 @@ become public. Claude runs nothing on the server.
 
 **Before you start.**
 - No upload is under way or being prepared: not from an upload's preparation (1.8, where SB1 copies the API file) to
-  its end (part 2, step 33). PRECHECK holds the old release's files to SB1's copies, and the way back starts the old
-  release from them. This holds for the upload that brought the running release too: until its step 33, its rbD-B
+  its end (part 2, step 34). PRECHECK holds the old release's files to SB1's copies, and the way back starts the old
+  release from them. This holds for the upload that brought the running release too: until its step 34, its rbD-B
   can still start the release before, from that release's own file, which has none of publishing's lines. PUBON
   refuses while a newer upload's names file is in `/root/preview-archive` (its preparation has begun); the rest of
   this rule no script can see, so keep it yourself.

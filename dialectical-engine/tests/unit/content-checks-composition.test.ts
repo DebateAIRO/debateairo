@@ -18,6 +18,7 @@ import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, ty
 import type { SupportModelTarget } from "../../apps/api/src/support/model.js";
 
 const main = readFileSync("apps/api/src/main.ts", "utf8");
+const fetches = readFileSync("apps/api/src/preview-gate-fetches.ts", "utf8");
 const SOCKET = "/run/debateai-v3-preview/anthropic-budget-v1.sock";
 const MARKER = /DEBATEAI-FENCE-([0-9a-f]{32})/u;
 const D = 60_000;
@@ -135,7 +136,9 @@ describe("the content checks' route, as main.ts composes it", () => {
 describe("main.ts wires the route, the times, the calls at once and the sweeps' turn", () => {
   it("takes the route from the env's preview gate part, with the guarded fetch whose gate ports half-close on an abort", () => {
     expect(main).toContain('const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null\n  : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });');
-    expect(main).toContain('const previewLanguageCheckFetch = previewGate === undefined ? undefined\n  : createPreviewGuardedFetch(createPreviewBudgetRpcPorts(previewGate, { onAbort: "HALF_CLOSE" }));');
+    expect(main).toContain("const previewGateFetches = previewGate === undefined ? undefined : createPreviewGateFetches(previewGate);");
+    expect(main).toContain("const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;");
+    expect(fetches).toContain('halfCloseFetch: createPreviewGuardedFetch(createPreviewBudgetRpcPorts(gate, { onAbort: "HALF_CLOSE" }))');
     expect(main.split("contentCheckRouteFor(").length - 1).toBe(1);
     expect(main.split("createPreviewPublicationJudgeTransport(").length - 1).toBe(1);
     expect(main.split("createPreviewSynthesisCheckTransport(").length - 1).toBe(1);
