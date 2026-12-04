@@ -57,13 +57,11 @@ function blocks(section: string): Block[] {
 const kindsOf = (code: string): string[] => blocks(section13(code)).map((block) => block.kind);
 
 describe("S01 copy parity over the 35 catalogue codes (R-34, R-42, R-45)", () => {
-  it("the catalogue holds the 35 codes and en holds the 193 auth keys, all but two waiting for translation", () => {
+  it("the catalogue holds the 35 codes and en holds the 193 auth keys, none of them waiting for translation", () => {
     expect(CODES).toHaveLength(35);
     expect(EN_AUTH_KEYS, "the account, reset and recovery mails were rewritten for the shared mail frame, in named slots: 143 keys became 193").toHaveLength(193);
-    // The rewritten sentences are English everywhere until the release's translation pass; the two the rewrite kept
-    // as they were are translated.
-    expect(EN_AUTH_KEYS.filter((key) => !awaitsTranslation(key))).toEqual(["auth.acc.button", "auth.acc.email-change-confirm-v1.action"]);
-    expect(EN_AUTH_KEYS.filter(awaitsTranslation)).toHaveLength(191);
+    // Nothing waits: the sentences rewritten for the shared mail frame are translated.
+    expect(EN_AUTH_KEYS.filter(awaitsTranslation)).toHaveLength(0);
   });
 
   // A key awaiting translation is in every catalogue, as the English sentence itself: a catalogue that translated one
@@ -80,7 +78,7 @@ describe("S01 copy parity over the 35 catalogue codes (R-34, R-42, R-45)", () =>
       }
     }
     expect(differ).toEqual([]);
-    expect(compared, "191 awaiting auth keys in each of the 35 catalogues").toBe(191 * 35);
+    expect(compared, "no auth key waits in any of the 35 catalogues").toBe(0);
   });
 
   it("the English §13 has the six-block shape the other locales must keep", () => {

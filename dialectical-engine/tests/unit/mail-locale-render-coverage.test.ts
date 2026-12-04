@@ -34,7 +34,7 @@ const EN = JSON.parse(readFileSync(join(MESSAGES, "en", "mail.json"), "utf8")) a
 const ALL_AUTH_KEYS = Object.keys(EN).filter((key) => key.startsWith("auth.")).sort();
 // Keys written in English first (tests/support/mailKeysAwaitingTranslation.ts) are walked by mail-locale-copy-parity.test.ts until they are translated.
 const AUTH_KEYS = ALL_AUTH_KEYS.filter((key) => !awaitsTranslation(key));
-// The two account sentences the rewrite for the shared frame kept as they were, and so the only translated ones.
+// Two sentences every reader must find in their own words: the line under a button, and the confirm button's label.
 const BUTTON_LINE = "auth.acc.button", CONFIRM_LABEL = "auth.acc.email-change-confirm-v1.action";
 const englishOf = (key: string): string => String(EN[key]);
 
@@ -204,15 +204,16 @@ function renderAll(code: string): Rendered[] {
 }
 
 describe("S01 render level: every R-25 mail in every catalogue code (R-28, B8, D-79)", () => {
-  it("the catalogue holds the 35 codes and en holds the 193 auth keys, two of them translated", () => {
+  it("the catalogue holds the 35 codes and en holds the 193 auth keys, none of them waiting for translation", () => {
     expect(CODES).toHaveLength(35);
     expect(ALL_AUTH_KEYS, "the account, reset and recovery mails were rewritten for the shared mail frame, in named slots: 143 keys became 193").toHaveLength(193);
-    expect(AUTH_KEYS, "every other auth sentence is listed as awaiting translation").toEqual([BUTTON_LINE, CONFIRM_LABEL]);
+    expect(AUTH_KEYS, "nothing waits: the rewritten mails are translated").toEqual(ALL_AUTH_KEYS);
   });
 
-  it("the English member runs are read from the translated auth keys (the list is not typed in), each key giving one", () => {
-    for (const key of AUTH_KEYS) expect(memberRuns(englishOf(key)).length, key).toBeGreaterThan(0);
-    expect(ENGLISH_MEMBERS.length).toBeGreaterThanOrEqual(AUTH_KEYS.length);
+  it("the English member runs are read from the auth keys (the list is not typed in)", () => {
+    // A one-word label ("Continue") gives no run; the key walk (mail-locale-coverage.test.ts) covers those.
+    for (const key of [BUTTON_LINE, CONFIRM_LABEL]) expect(memberRuns(englishOf(key)).length, key).toBeGreaterThan(0);
+    expect(ENGLISH_MEMBERS.length).toBeGreaterThan(150);
   });
 
   for (const code of CODES) {
