@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Ei lisättyä veroa ({country})",
   "billing.pricing.chooseCountry": "Valitse maasi yllä nähdäksesi hinnan sen veroineen.",
   "billing.pricing.enterPostalCode": "Anna postinumerosi yllä nähdäksesi hinnan veroinesi.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Maksulliset tilaukset eivät ole vielä saatavilla maassasi ({country}). Voit jatkaa maksuttoman tilauksen käyttöä.",
   "billing.pricing.showPrices": "Näytä hinnat",
   "billing.pricing.currencyNote": "Maksat laskutusmaasi valuutassa. Kassalla näet tarkan summan veroineen ennen kuin maksat.",
   "billing.pricing.allowanceFree": "Pieni kuukausikiintiö",

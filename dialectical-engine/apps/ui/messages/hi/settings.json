@@ -195,7 +195,7 @@
   "settings.security.regenerate": "नए रिकवरी कोड बनाएँ",
   "settings.security.lockoutReminder": "आपके पास अभी तक कोई रिकवरी कोड या पासकी नहीं है। अगर आपका फ़ोन खो जाए, तो इनसे आप तुरंत वापस अंदर आ सकते हैं।",
   "settings.security.lockoutReminderPasskey": "आपके पास अभी तक कोई रिकवरी कोड नहीं है। अगर आपकी पासकी खो जाए, तो सहेजा हुआ रिकवरी कोड ही आपके खाते में वापस आने का एकमात्र तरीका है।",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "आपके पास कोई रिकवरी कोड नहीं है। अगर वह फ़ोन खो जाए जिसमें आपकी पासकी और प्रमाणक ऐप हैं, तो रिकवरी कोड से आप तुरंत वापस अंदर आ सकते हैं।",
   "settings.security.lockoutReminderPasskeyEmail": "आपके पास अभी कोई रिकवरी कोड नहीं है। अगर आपकी पासकी खो जाए, तब भी आपका पासवर्ड और हमारे ईमेल किया गया कोड आपको अंदर आने देते हैं; सहेजे गए रिकवरी कोड ईमेल के बिना भी वापस आने का रास्ता हैं।",
   "settings.security.refreshFailed": "सुरक्षा जानकारी रीफ़्रेश नहीं हो सकी। पेज फिर से लोड करें।",
   "settings.security.pendingRecovery.title": "किसी ने आपका ऑथेंटिकेटर ऐप बदलना शुरू किया है",

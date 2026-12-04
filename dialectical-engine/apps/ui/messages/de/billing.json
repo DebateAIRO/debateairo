@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "keine Steuer aufgeschlagen ({country})",
   "billing.pricing.chooseCountry": "Wählen Sie oben Ihr Land, um den Preis mit seiner Steuer zu sehen.",
   "billing.pricing.enterPostalCode": "Geben Sie oben Ihre Postleitzahl ein, um den Preis mit Ihrer Steuer zu sehen.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Kostenpflichtige Tarife sind in Ihrem Land ({country}) noch nicht verfügbar. Sie können den kostenlosen Tarif weiter nutzen.",
   "billing.pricing.showPrices": "Preise anzeigen",
   "billing.pricing.currencyNote": "Sie zahlen in der Währung Ihres Rechnungslandes. Beim Bezahlvorgang sehen Sie den genauen Betrag inklusive Steuern, bevor Sie zahlen.",
   "billing.pricing.allowanceFree": "Ein kleines monatliches Kontingent",

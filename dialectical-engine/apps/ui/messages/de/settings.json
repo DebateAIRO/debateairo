@@ -195,7 +195,7 @@
   "settings.security.regenerate": "Neue Wiederherstellungscodes erstellen",
   "settings.security.lockoutReminder": "Sie haben noch keine Wiederherstellungscodes und keinen Passkey. Wenn Sie Ihr Telefon verlieren, kommen Sie damit sofort wieder in Ihr Konto.",
   "settings.security.lockoutReminderPasskey": "Sie haben noch keine Wiederherstellungscodes. Wenn Sie Ihren Passkey verlieren, ist ein gespeicherter Wiederherstellungscode der einzige Weg zurück in Ihr Konto.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Sie haben keine Wiederherstellungscodes. Wenn Sie das Telefon verlieren, auf dem Ihr Passkey und Ihre Authenticator-App sind, kommen Sie mit einem Wiederherstellungscode sofort wieder hinein.",
   "settings.security.lockoutReminderPasskeyEmail": "Sie haben noch keine Wiederherstellungscodes. Wenn Sie Ihren Passkey verlieren, kommen Sie mit Ihrem Passwort und einem Code, den wir Ihnen per E-Mail schicken, weiterhin hinein; gespeicherte Wiederherstellungscodes sind ein Weg zurück, auch ohne Ihre E-Mails.",
   "settings.security.refreshFailed": "Die Sicherheitsdetails konnten nicht aktualisiert werden. Lade die Seite neu.",
   "settings.security.pendingRecovery.title": "Jemand hat begonnen, Ihre Authenticator-App zu ersetzen",

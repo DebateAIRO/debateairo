@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Mokestis nepridedamas ({country})",
   "billing.pricing.chooseCountry": "Viršuje pasirinkite savo šalį, kad matytumėte kainą su jos mokesčiu.",
   "billing.pricing.enterPostalCode": "Viršuje įveskite savo pašto kodą, kad matytumėte kainą su jūsų mokesčiu.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Mokami planai jūsų šalyje ({country}) dar neprieinami. Galite toliau naudotis nemokamu planu.",
   "billing.pricing.showPrices": "Rodyti kainas",
   "billing.pricing.currencyNote": "Mokate savo atsiskaitymo šalies valiuta. Apmokėjimo metu prieš mokėdami matote tikslią sumą su mokesčiais.",
   "billing.pricing.allowanceFree": "Nedidelė mėnesio kvota",

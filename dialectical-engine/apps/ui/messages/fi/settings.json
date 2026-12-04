@@ -195,7 +195,7 @@
   "settings.security.regenerate": "Luo uudet palautuskoodit",
   "settings.security.lockoutReminder": "Sinulla ei ole vielä palautuskoodeja eikä pääsyavainta. Jos kadotat puhelimesi, pääset niiden avulla heti takaisin sisään.",
   "settings.security.lockoutReminderPasskey": "Sinulla ei ole vielä palautuskoodeja. Jos menetät pääsyavaimesi, tallennettu palautuskoodi on ainoa tapa päästä takaisin tilillesi.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Sinulla ei ole palautuskoodeja. Jos kadotat puhelimen, jossa ovat pääsyavaimesi ja todennussovelluksesi, palautuskoodilla pääset heti takaisin sisään.",
   "settings.security.lockoutReminderPasskeyEmail": "Sinulla ei ole vielä palautuskoodeja. Jos menetät pääsyavaimesi, pääset yhä sisään salasanallasi ja koodilla, jonka lähetämme sähköpostiisi. Tallennetut palautuskoodit ovat tie takaisin myös ilman sähköpostiasi.",
   "settings.security.refreshFailed": "Turvallisuustietoja ei voitu päivittää. Lataa sivu uudelleen.",
   "settings.security.pendingRecovery.title": "Joku on aloittanut todennussovelluksesi vaihtamisen",

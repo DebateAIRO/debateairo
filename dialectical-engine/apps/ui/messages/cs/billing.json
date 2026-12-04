@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Bez připočtené daně ({country})",
   "billing.pricing.chooseCountry": "Výše vyberte svou zemi a uvidíte cenu včetně její daně.",
   "billing.pricing.enterPostalCode": "Výše zadejte své PSČ a uvidíte cenu včetně vaší daně.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Placené plány zatím ve vaší zemi ({country}) nejsou k dispozici. Můžete dál používat plán Zdarma.",
   "billing.pricing.showPrices": "Zobrazit ceny",
   "billing.pricing.currencyNote": "Platíte v měně země vaší fakturační adresy. Při dokončení objednávky uvidíte přesnou částku včetně daně ještě před platbou.",
   "billing.pricing.allowanceFree": "Malá měsíční kvóta",

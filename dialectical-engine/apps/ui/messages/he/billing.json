@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "ללא תוספת מס ({country})",
   "billing.pricing.chooseCountry": "בחרו את המדינה שלכם למעלה כדי לראות את המחיר כולל המס שלה.",
   "billing.pricing.enterPostalCode": "הזינו את המיקוד שלכם למעלה כדי לראות את המחיר כולל המס שלכם.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "תוכניות בתשלום עדיין אינן זמינות במדינה שלכם ({country}). אפשר להמשיך להשתמש בתוכנית החינם.",
   "billing.pricing.showPrices": "הצגת מחירים",
   "billing.pricing.currencyNote": "התשלום הוא במטבע של מדינת החיוב שלכם. בקופה תראו את הסכום המדויק, כולל מס, לפני התשלום.",
   "billing.pricing.allowanceFree": "מכסה חודשית קטנה",

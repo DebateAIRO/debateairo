@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Tanpa tambahan pajak ({country})",
   "billing.pricing.chooseCountry": "Pilih negara Anda di atas untuk melihat harga beserta pajaknya.",
   "billing.pricing.enterPostalCode": "Masukkan kode pos Anda di atas untuk melihat harga beserta pajak Anda.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Paket berbayar belum tersedia di negara Anda ({country}). Anda tetap dapat menggunakan paket Gratis.",
   "billing.pricing.showPrices": "Tampilkan harga",
   "billing.pricing.currencyNote": "Anda membayar dalam mata uang negara penagihan Anda. Saat checkout, Anda melihat jumlah pastinya, termasuk pajak, sebelum membayar.",
   "billing.pricing.allowanceFree": "Kuota bulanan kecil",

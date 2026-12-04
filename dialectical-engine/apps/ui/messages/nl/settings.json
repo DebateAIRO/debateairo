@@ -195,7 +195,7 @@
   "settings.security.regenerate": "Nieuwe herstelcodes genereren",
   "settings.security.lockoutReminder": "U hebt nog geen herstelcodes of passkey. Als u uw telefoon kwijtraakt, komt u daarmee meteen weer binnen.",
   "settings.security.lockoutReminderPasskey": "U hebt nog geen herstelcodes. Als u uw passkey kwijtraakt, is een opgeslagen herstelcode de enige manier om weer in uw account te komen.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "U hebt geen herstelcodes. Als u de telefoon kwijtraakt waarop uw passkey en uw authenticator-app staan, komt u met een herstelcode meteen weer binnen.",
   "settings.security.lockoutReminderPasskeyEmail": "U hebt nog geen herstelcodes. Raakt u uw passkey kwijt, dan komt u nog steeds binnen met uw wachtwoord en een code die we u per e-mail sturen; opgeslagen herstelcodes zijn een weg terug, zelfs zonder uw e-mail.",
   "settings.security.refreshFailed": "De beveiligingsgegevens konden niet worden vernieuwd. Laad de pagina opnieuw.",
   "settings.security.pendingRecovery.title": "Iemand is begonnen uw authenticator-app te vervangen",

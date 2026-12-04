@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Vergi eklenmez ({country})",
   "billing.pricing.chooseCountry": "Vergisi dahil fiyatı görmek için yukarıdan ülkenizi seçin.",
   "billing.pricing.enterPostalCode": "Vergi dahil fiyatınızı görmek için yukarıya posta kodunuzu girin.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Ücretli planlar ülkenizde ({country}) henüz kullanılamıyor. Ücretsiz planı kullanmaya devam edebilirsiniz.",
   "billing.pricing.showPrices": "Fiyatları göster",
   "billing.pricing.currencyNote": "Fatura ülkenizin para biriminde ödeme yaparsınız. Ödeme adımında, ödemeden önce vergi dahil tam tutarı görürsünüz.",
   "billing.pricing.allowanceFree": "Küçük bir aylık kota",

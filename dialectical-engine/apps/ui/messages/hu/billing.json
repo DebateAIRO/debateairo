@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Nincs hozzáadott adó ({country})",
   "billing.pricing.chooseCountry": "Válassza ki fent az országát, hogy lássa az árat annak adójával.",
   "billing.pricing.enterPostalCode": "Adja meg fent az irányítószámát, hogy lássa az árat az Ön adójával.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "A fizetős csomagok az Ön országában ({country}) még nem érhetők el. Továbbra is használhatja az Ingyenes csomagot.",
   "billing.pricing.showPrices": "Árak megjelenítése",
   "billing.pricing.currencyNote": "A számlázási országa pénznemében fizet. A pénztárnál fizetés előtt látja a pontos összeget, adóval együtt.",
   "billing.pricing.allowanceFree": "Kis havi keret",

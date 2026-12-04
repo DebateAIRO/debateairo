@@ -26,7 +26,7 @@
   "billing.pricing.noTaxAdded": "Без дополнительного налога ({country})",
   "billing.pricing.chooseCountry": "Выберите свою страну выше, чтобы увидеть цену с её налогом.",
   "billing.pricing.enterPostalCode": "Введите свой почтовый индекс выше, чтобы увидеть цену с вашим налогом.",
-  "billing.pricing.countryClosed": "Paid plans aren't available in {country} yet. You can keep using the Free plan.",
+  "billing.pricing.countryClosed": "Платные тарифы пока недоступны в вашей стране ({country}). Вы можете и дальше пользоваться бесплатным тарифом.",
   "billing.pricing.showPrices": "Показать цены",
   "billing.pricing.currencyNote": "Вы платите в валюте страны, указанной в платёжном адресе. При оформлении заказа вы увидите точную сумму с налогом до оплаты.",
   "billing.pricing.allowanceFree": "Небольшая месячная квота",

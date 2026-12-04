@@ -196,7 +196,7 @@
   "settings.security.regenerate": "Generați coduri noi de recuperare",
   "settings.security.lockoutReminder": "Încă nu aveți coduri de recuperare sau o cheie de acces. Dacă vă pierdeți telefonul, acestea vă permit să reveniți imediat în contul dumneavoastră.",
   "settings.security.lockoutReminderPasskey": "Încă nu aveți coduri de recuperare. Dacă vă pierdeți cheia de acces, un cod de recuperare salvat este singura cale de a reveni în contul dumneavoastră.",
-  "settings.security.lockoutReminderBoth": "You have no recovery codes. If you lose the phone that holds your passkey and your authenticator app, a recovery code gets you back in straight away.",
+  "settings.security.lockoutReminderBoth": "Nu aveți coduri de recuperare. Dacă pierdeți telefonul pe care aveți cheia de acces și aplicația de autentificare, un cod de recuperare vă permite să reveniți imediat în cont.",
   "settings.security.lockoutReminderPasskeyEmail": "Încă nu aveți coduri de recuperare. Dacă vă pierdeți cheia de acces, parola și un cod pe care vi-l trimitem prin e-mail vă permit în continuare să intrați; codurile de recuperare salvate sunt o cale de întoarcere chiar și fără e-mail.",
   "settings.security.refreshFailed": "Detaliile de securitate nu au putut fi reîmprospătate. Reîncărcați pagina.",
   "settings.security.pendingRecovery.title": "Cineva a început înlocuirea aplicației dumneavoastră de autentificare",
