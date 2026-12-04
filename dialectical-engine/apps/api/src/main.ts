@@ -1,4 +1,4 @@
-import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, previewProbeControls, PREVIEW_GLM_DEADLINE_MS, providerCompaniesOfTargets, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
+import { previewProbeControls, PREVIEW_GLM_DEADLINE_MS, providerCompaniesOfTargets, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
 import { type QuestionLanguagePolicy } from "@debateai/register";
 import { questionLanguageSiteRoute } from "./question-language/boot.js";
 import { questionLanguageReferenceKeyFrom } from "./question-language/reference.js";
@@ -227,6 +227,7 @@ import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, sy
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createPreviewPublicationJudgeTransport } from "./publication-check/gate-transport.js";
+import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
 import { MapChoiceRepository } from "@debateai/map";
@@ -635,15 +636,16 @@ const declaredProviderTargets = boot.runSync("provider-targets", () => parseDecl
 const aiProviderCompanies = providerCompaniesOfTargets(declaredProviderTargets);
 // Addition D16: the guarded fetch reaches the gates through the env's gate part (one per process); each settings
 // version's rosters, roles and gate terms are the admission loader's (its stages "preview-line-up",
-// "preview-scorecard-conflict" and "preview-budget-gate").
-const previewFetch = previewGate === undefined ? undefined : createPreviewGuardedFetch(createPreviewBudgetRpcPorts(previewGate));
+// "preview-scorecard-conflict" and "preview-budget-gate"). The pair is built in one shared place
+// (preview-gate-fetches.ts), which the operator's trial of the two AI checks builds its own pair from too.
+const previewGateFetches = previewGate === undefined ? undefined : createPreviewGateFetches(previewGate);
+const previewFetch = previewGateFetches?.fetch;
 // NV-58: the fast language check gives up at its own short limit (policy.fastCheck.timeoutMs, 1-15 s), far inside the
 // gate's 1,200 s; its ports half-close on that abort, so a check the gate already sent is delivered and dropped,
 // never a lost paid reply that halts the team's gate. The content checks (publication-check/gate-transport.ts) take
 // it for the same reason: their limits too are far inside the gate's, and one still in the gate's queue is cancelled
 // before it is sent. Probes and every other caller keep `previewFetch`.
-const previewLanguageCheckFetch = previewGate === undefined ? undefined
-  : createPreviewGuardedFetch(createPreviewBudgetRpcPorts(previewGate, { onAbort: "HALF_CLOSE" }));
+const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;
 // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum and per-depth starting figures, sealed as
 // the optional costEstimateStartPolicy row. Hosted only (only the room estimates); absent = null = today's estimate (20
 // samples, the run's maximum while short); a malformed row refuses this boot (COST_ESTIMATE_START_POLICY_INVALID).
