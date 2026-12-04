@@ -29,8 +29,6 @@ const ALL_AUTH_KEYS = Object.keys(EN).filter((key) => key.startsWith("auth.")).s
 const AUTH_KEYS = ALL_AUTH_KEYS.filter((key) => !awaitsTranslation(key));
 const AUTH_KEY_COUNT = 193;
 const AUTH_KEY_COUNT_REASON = "the account, reset and recovery mails were rewritten for the shared mail frame, in named slots: 143 keys became 193";
-// The two account sentences the rewrite kept as they were, and so the only translated ones until the release's pass.
-const TRANSLATED_AUTH_KEYS = ["auth.acc.button", "auth.acc.email-change-confirm-v1.action"];
 const englishOf = (key: string): string => String(EN[key]);
 
 const R29 = ["Dialectical Engine", "DebateAI", "dezbatere.ro", "PLUS", "PRO", "MAX"] as const;
@@ -72,9 +70,9 @@ describe("S01 mail-locale key walk", () => {
     expect(CODES).toHaveLength(35);
   });
 
-  it("en holds the 193 auth keys, two of them translated", () => {
+  it("en holds the 193 auth keys, none of them waiting for translation", () => {
     expect(ALL_AUTH_KEYS, AUTH_KEY_COUNT_REASON).toHaveLength(AUTH_KEY_COUNT);
-    expect(AUTH_KEYS, "every other auth sentence is listed as awaiting translation").toEqual(TRANSLATED_AUTH_KEYS);
+    expect(AUTH_KEYS, "nothing waits: the rewritten mails are translated").toEqual(ALL_AUTH_KEYS);
   });
 
   for (const code of CODES) {
@@ -97,7 +95,7 @@ describe("S01 mail-locale key walk", () => {
 
     if (code !== "en") {
       it(`no English value is shipped after the R-29 strip (${code})`, () => {
-        expect(AUTH_KEYS, "the walk covers exactly the translated auth sentences").toEqual(TRANSLATED_AUTH_KEYS);
+        expect(AUTH_KEYS, "the walk covers every auth sentence").toHaveLength(AUTH_KEY_COUNT);
         const shipped = AUTH_KEYS.filter((key) => {
           const value = ownText(catalogue, key);
           return value !== null && shipsEnglish(englishOf(key), value);

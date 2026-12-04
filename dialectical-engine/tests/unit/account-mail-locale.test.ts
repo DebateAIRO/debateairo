@@ -19,7 +19,6 @@ import { ConsumerRecoveryService } from "../../apps/api/src/consumer-recovery.js
 import { EmailChangeService } from "../../apps/api/src/email-change.js";
 import { RecoveryEmailService } from "../../apps/api/src/recovery-email.js";
 import { mailAlternatives, mailSubject } from "../support/accountMail.js";
-import { awaitsTranslation } from "../support/mailKeysAwaitingTranslation.js";
 import { accountMailDress } from "../../apps/api/src/account-mail-dress.js";
 
 const catalogue = (locale: string): Record<string, string> =>
@@ -30,7 +29,7 @@ const subject = "auth.acc.verification-v1.subject";
 const recipient = "person@example.test";
 const expiresAt = new Date("2026-10-12T14:30:00Z");
 const url = new URL(`https://dezbatere.ro/verify-email#token=${"a".repeat(43)}`);
-// A sentence that is translated in every catalogue: the label of the button that confirms a new address.
+// The label of the button that confirms a new address.
 const translated = "auth.acc.email-change-confirm-v1.action";
 // The caller's copy for one display locale; an absent display is English (D4, V-8).
 const copyFor = (locale: string) => (key: string): string => copyOf(locale, key);
@@ -74,7 +73,7 @@ describe("C12.2 account renderer: copy, lang, dir, Content-Language (R-07, R-30,
     }
   });
 
-  it("renders Arabic copy: each sentence is the Arabic catalogue's, so only the ones awaiting translation are English", () => {
+  it("renders Arabic copy: each sentence is the Arabic catalogue's, none of them the English one", () => {
     for (const template of ["verification-v1", "email-change-confirm-v1"] as const) {
       const read: string[] = [];
       const link = template === "verification-v1" ? url : new URL(`https://dezbatere.ro/settings#email-change=confirm&token=${"a".repeat(43)}`);
@@ -82,8 +81,8 @@ describe("C12.2 account renderer: copy, lang, dir, Content-Language (R-07, R-30,
         copy: (key: string) => { read.push(key); return copyOf("ar", key); }, ...dress } as AccountMailInput);
       expect(mail.subject).toBe(copyOf("ar", `auth.acc.${template}.subject`));
       const both = mail.text + mail.html;
-      const ownWords = read.filter((key) => !awaitsTranslation(key));
-      // The button's label of the second mail and the line under every button are translated already.
+      // A sentence with a placeholder is printed with its value filled in; the others are in the mail as they stand.
+      const ownWords = read.filter((key) => !copyOf("en", key).includes("{"));
       expect(ownWords, template).toContain("auth.acc.button");
       if (template === "email-change-confirm-v1") expect(ownWords).toContain(translated);
       for (const key of ownWords) {
@@ -217,7 +216,7 @@ describe("C12.4 / C12.6 senders: the display locale's copy, lang and Content-Lan
     directory = await mkdtemp(join(tmpdir(), "c12-account-mail-"));
     process.env.DEBATEAI_DEV_MAIL_CAPTURE_DIR = directory;
     await new SendmailEmailChangeMailSender(sendOptions).sendEmailChange({ kind: "address-unavailable", recipient: person, display: roDisplay });
-    expect(await sentMail()).toContain(`Subject: ${ro["auth.acc.email-change-unavailable-v1.subject"]}\r\n`);
+    expect(mailSubject(await sentMail())).toBe(ro["auth.acc.email-change-unavailable-v1.subject"]);
   });
 
   it("sends the recovery-v1 confirmation in the display locale", async () => {
@@ -233,7 +232,7 @@ describe("C12.4 / C12.6 senders: the display locale's copy, lang and Content-Lan
     directory = await mkdtemp(join(tmpdir(), "c12-account-mail-"));
     process.env.DEBATEAI_DEV_MAIL_CAPTURE_DIR = directory;
     await consumer.sendConsumerSecurityNotice({ recipient: person, messageId, eventKind: "RECOVERY_CODE_USED", happenedAt: expiresAt, display: roDisplay });
-    expect(await sentMail()).toContain(`Subject: ${ro["auth.acc.security-recovery-code-used-v1.subject"]}\r\n`);
+    expect(mailSubject(await sentMail())).toBe(ro["auth.acc.security-recovery-code-used-v1.subject"]);
   });
 });
 
