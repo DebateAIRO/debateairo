@@ -99,7 +99,8 @@ test("every locale translates the footer and navigation labels", () => {
   // 28 -> 26: the office, codes, phone and e-mail lines move to /contact (owner, 29 Nov 2026); the Contact link and the
   // wordmark's line come in.
   // 26 -> 25: the landing page's closing line leaves the footer (owner, 29 Nov 2026: "the footer should be very small").
-  assert.equal(added.length, 25);
+  // 25 -> 26: the About link (owner, 4 Dec 2026).
+  assert.equal(added.length, 26);
   for (const locale of locales.filter((code) => code !== "en")) {
     const chrome = JSON.parse(source(`messages/${locale}/chrome.json`));
     for (const key of added) {

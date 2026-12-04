@@ -134,7 +134,8 @@ export function PaymentMarksGroup({ marks, netopiaLogo = null }: { marks: Paymen
  * person can report from the page the problem showed on: the `line` shape after its page links; the `full` shape at the
  * end of the PRODUCT column.
  *
- * The `full` shape's PRODUCT column is the design's (kit.fullFoot, build/landing/gen.js): Help (while support is
+ * The `full` shape's PRODUCT column is the design's (kit.fullFoot, build/landing/gen.js), with About us in front of it
+ * (owner, 4 Dec 2026; the `line` shape does not hold it, its one line has no room): Help (while support is
  * offered), Contact, Pricing (while billing is on, since the pricing page is "not found" otherwise) and Report a problem. Owner,
  * 28 Nov 2026: neither shape holds the language or the theme switch, which are the sticky top bar's at every width.
  *
@@ -212,6 +213,8 @@ export function SiteFooter(
           </div>
           <nav className="fNav" aria-label={t(catalog, "chrome.footer.product")}>
             <ul className="fList">
+              {/* Owner, 4 Dec 2026: the About page (/about) leads the list: who we are comes before how to reach us. */}
+              <li><a href="/about">{t(catalog, "chrome.footer.about")}</a></li>
               {helpShown ? <li><a href="/help">{t(catalog, "chrome.help")}</a></li> : null}
               <li><a href="/contact">{t(catalog, "chrome.footer.contact")}</a></li>
               {billingOn ? <li><a href="/pricing">{t(catalog, "chrome.footer.pricing")}</a></li> : null}

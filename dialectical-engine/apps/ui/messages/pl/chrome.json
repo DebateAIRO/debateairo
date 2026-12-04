@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Wykorzystanie Twojej puli według okresów",
   "chrome.lightOrDarkToDark": "Jasny lub ciemny: przełącz na ciemny",
   "chrome.lightOrDarkToLight": "Jasny lub ciemny: przełącz na jasny",
-  "chrome.footer.contact": "Kontakt"
+  "chrome.footer.contact": "Kontakt",
+  "chrome.footer.about": "O nas"
 }

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "अवधि के अनुसार आपका इस्तेमाल हुआ कोटा",
   "chrome.lightOrDarkToDark": "हल्का या गहरा: गहरे पर जाएँ",
   "chrome.lightOrDarkToLight": "हल्का या गहरा: हल्के पर जाएँ",
-  "chrome.footer.contact": "संपर्क"
+  "chrome.footer.contact": "संपर्क",
+  "chrome.footer.about": "हमारे बारे में"
 }

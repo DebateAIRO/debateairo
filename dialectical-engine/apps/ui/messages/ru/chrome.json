@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Использование вашей квоты по периодам",
   "chrome.lightOrDarkToDark": "Светлая или тёмная: переключить на тёмную",
   "chrome.lightOrDarkToLight": "Светлая или тёмная: переключить на светлую",
-  "chrome.footer.contact": "Контакты"
+  "chrome.footer.contact": "Контакты",
+  "chrome.footer.about": "О нас"
 }

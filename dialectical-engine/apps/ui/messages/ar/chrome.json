@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "المستخدم من حصتك، حسب الفترة",
   "chrome.lightOrDarkToDark": "فاتح أو داكن: التبديل إلى الداكن",
   "chrome.lightOrDarkToLight": "فاتح أو داكن: التبديل إلى الفاتح",
-  "chrome.footer.contact": "تواصل معنا"
+  "chrome.footer.contact": "تواصل معنا",
+  "chrome.footer.about": "من نحن"
 }

@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Az Ön felhasznált kerete időszakonként",
   "chrome.lightOrDarkToDark": "Világos vagy sötét: váltás sötétre",
   "chrome.lightOrDarkToLight": "Világos vagy sötét: váltás világosra",
-  "chrome.footer.contact": "Kapcsolat"
+  "chrome.footer.contact": "Kapcsolat",
+  "chrome.footer.about": "Rólunk"
 }

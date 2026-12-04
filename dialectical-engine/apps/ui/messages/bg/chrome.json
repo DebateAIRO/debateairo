@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Използваната от Вас квота по периоди",
   "chrome.lightOrDarkToDark": "Светъл или тъмен режим: превключване към тъмен",
   "chrome.lightOrDarkToLight": "Светъл или тъмен режим: превключване към светъл",
-  "chrome.footer.contact": "Контакти"
+  "chrome.footer.contact": "Контакти",
+  "chrome.footer.about": "За нас"
 }

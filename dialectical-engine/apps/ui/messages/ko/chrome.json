@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "기간별 할당량 사용량",
   "chrome.lightOrDarkToDark": "라이트 또는 다크: 다크로 전환",
   "chrome.lightOrDarkToLight": "라이트 또는 다크: 라이트로 전환",
-  "chrome.footer.contact": "연락처"
+  "chrome.footer.contact": "연락처",
+  "chrome.footer.about": "회사 소개"
 }

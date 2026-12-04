@@ -130,5 +130,6 @@
   "v4.header.quotaDetails": "Χρήση της ποσόστωσής σας, ανά περίοδο",
   "chrome.lightOrDarkToDark": "Φωτεινό ή σκοτεινό: αλλαγή σε σκοτεινό",
   "chrome.lightOrDarkToLight": "Φωτεινό ή σκοτεινό: αλλαγή σε φωτεινό",
-  "chrome.footer.contact": "Επικοινωνία"
+  "chrome.footer.contact": "Επικοινωνία",
+  "chrome.footer.about": "Σχετικά με εμάς"
 }
