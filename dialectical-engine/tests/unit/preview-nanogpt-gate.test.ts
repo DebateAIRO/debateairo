@@ -528,6 +528,31 @@ describe("NanoGPT's real replies are read, counted and charged right", () => {
     }
     expect(charges).toEqual([51, 655, 655, 11]);
   });
+  it("accepts a reply that came without NanoGPT's usage.cost and usage.currency, and charges it at the list price", async () => {
+    // As one real reply came on 2 December: every count, no cost and no currency. The gate prices such a reply from its
+    // counts; the app must take it too, and charge it what the list price says, never nothing.
+    const without = (value: Record<string, unknown>, names: readonly string[]) =>
+      Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)));
+    const real = JSON.parse(REAL_THINKING) as Record<string, unknown>;
+    const usage = without(real["usage"] as Record<string, unknown>, ["cost", "currency"]);
+    const reply = JSON.stringify({ ...without(real, ["x_nanogpt_pricing"]), usage });
+    expect(reply).not.toMatch(/"(cost|currency)"/u);
+    const { gateway, ledger } = lunaGateway(reply);
+    const { charged, envelope } = recordingEnvelope();
+    const result = await gateway.call({ ...AT_HIGH, costEnvelope: envelope });
+    expect(result).toMatchObject({ content: "$18.00, $36.00, $43.50", model: LUNA, reasoningTokens: 67, answerTokens: 20 });
+    expect(ledger.map(entry => entry.outcome)).toEqual(["OK"]);
+    expect(charged.map(observed => observed.usage)).toEqual([usage]);
+    const target = lunaTarget();
+    const price = previewTargetChargePrice(true, target, providerTargetPrice(target))!;
+    const counted = chargeableUsage(usage, { requestBytes: 1000, completionTokenCeiling: 32_768 })!;
+    const listMicros = chargeMicrosForUsage(price, counted);
+    // No vendor figure to take: the list-price figure, marked as the fallback for a missing figure.
+    expect(settledChargeForUsage(price, counted, usage)).toEqual({ chargeMicros: listMicros, listMicros, basis: "LIST_FALLBACK", fallback: "MISSING" });
+    // At least what the gate charges the same counts at NanoGPT's settlement prices (49 x 0.10 + 87 x 0.50 per million).
+    expect(listMicros).toBe(51);
+    expect(BigInt(listMicros) * 1000n >= 48_400n).toBe(true);
+  });
   it("names the cut-off reply a truncation, and still records and charges it", async () => {
     const { gateway, artifacts, ledger } = lunaGateway(REAL_CUT_OFF);
     const { charged, envelope } = recordingEnvelope();

@@ -331,6 +331,8 @@ class PhaseTests(GateTest):
             'today': '2026-10-08', 'daily_budget_usd': '5.50', 'today_spend_usd': '0.01',
             'remaining_today_usd': '5.49', 'today_posts': 1, 'max_paid_posts_per_day': 500, 'in_flight': 0,
             'today_unbilled_releases': 0, 'cooling': {}, 'today_booked_max': 0, 'today_booked_max_usd': '0',
+            'vendor_cost_unreported_streak': 0, 'today_vendor_cost_unreported': 0, 'undelivered_streak': 0,
+            'today_undelivered': 0, 'today_refused_or_lost': 0,
             'today_uncertain': 0, 'halts': [], 'halts_dropped': 0})
 
     def test_status_of_uninitialized_directory_refuses_without_creating_files(self):
@@ -813,7 +815,8 @@ class HaltTests(GateTest):
         gate.clock.set('2026-10-08T21:00:00+00:00')
         self.assertEqual(gate.call('op-2')['status'], 200)
 
-    def test_interrupted_reservation_found_at_serve_start_becomes_uncertain_and_halts(self):
+    def test_interrupted_reservation_found_at_serve_start_is_booked_at_its_reservation_and_counted(self):
+        # The gate's process died with the call out: its charge is unknown and its reservation bounds it.
         gate = self.gate().ready()
         go = bridge.read_go(gate.go_path)
         request = envelope(body(), 'op-1')
@@ -821,7 +824,14 @@ class HaltTests(GateTest):
         bridge.reserve_call(gate.private, go, file_sha(gate.go_path), request, reserved, row, HOST, PEER, gate.clock)
         self.assertEqual(gate.status()['in_flight'], 1)
         self.assertEqual(bridge.recover_interrupted(gate.private, now=gate.clock), {'interrupted': 1, 'unrecorded_uncertain': 0})
-        self.assert_halted(gate, 'interrupted_call_uncertain', 'uncertain')
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['in_flight'], status['halts']), ('active', None, 0, []))
+        self.assertEqual((status['today_refused_or_lost'], status['today_booked_max'], Decimal(status['today_spend_usd'])),
+                         (1, 1, RESERVED))
+        entry = gate.day('2026-10-08')['entries']['preview-test:' + SCOPE + ':op-1']
+        self.assertEqual((entry['state'], entry['reason'], Decimal(entry['held_usd'])),
+                         ('settled_reserved_max', 'interrupted_before_reconciliation', RESERVED))
+        self.assertEqual(gate.call('op-2')['status'], 200)
 
     def test_clean_serve_start_recovers_nothing_and_stays_active(self):
         gate = self.gate().ready()
@@ -901,30 +911,52 @@ class CrashRecoveryTests(GateTest):
     def restart(self, gate):
         return bridge.recover_interrupted(gate.private, now=gate.clock)
 
-    def test_death_between_any_two_settlement_writes_still_halts_after_restart(self):
+    def test_death_between_any_two_settlement_writes_is_recovered_after_restart(self):
+        # What serve start finds decides: a halt written before the death stands; a pending entry (died before its
+        # settlement reached the ledger) is booked at its reservation and counted as a lost call; a settled or booked entry
+        # still in flight counts as an answer not handed over; an uncertain one halts. One expected outcome per write the
+        # settlement makes (three with a halt write first, two without), so the death comes before each of them.
         def transport_failure():
             raise RuntimeError('synthetic')  # Uncertain (a connection failure would be booked instead).
         def timed_out():
             raise TimeoutError('deadline')
-        outcomes = {'uncertain': (transport_failure, 3),
-                    'booked_at_reservation': (timed_out, 2),  # No halt write: the ledger, then in flight.
-                    'overrun': (lambda: (200, provider_response(str(RESERVED + Decimal('0.01')))), 3),
-                    'non_200': (lambda: (500, provider_response('0.01')), 3),
-                    'settled_reply_lost': (lambda: (200, provider_response('0.01')), 2)}
-        for name, (outcome, writes) in outcomes.items():
-            for writes_before_death in range(writes):
+        booked, undelivered = ('booked', None), ('undelivered', None)
+        # A halt's first reason stands while the gate is halted (serve start adds interrupted_after_settlement to the history
+        # for an uncertain entry left in flight).
+        outcomes = {'uncertain': (transport_failure, [booked, ('halted', 'uncertain_charge'), ('halted', 'uncertain_charge')]),
+                    'booked_at_reservation': (timed_out, [booked, undelivered]),  # No halt write: the ledger, then in flight.
+                    'overrun': (lambda: (200, provider_response(str(RESERVED + Decimal('0.01')))),
+                                [booked, ('halted', 'charge_overrun'), ('halted', 'charge_overrun')]),
+                    'non_200': (lambda: (500, provider_response('0.01')),
+                                [booked, ('halted', 'provider_error_or_model_identity'), ('halted', 'provider_error_or_model_identity')]),
+                    'settled_reply_lost': (lambda: (200, provider_response('0.01')), [booked, undelivered])}
+        for name, (outcome, expected) in outcomes.items():
+            for writes_before_death, (kind, reason) in enumerate(expected):
                 with self.subTest(outcome=name, writes_before_death=writes_before_death):
                     gate = self.gate().ready()
                     self.die_during_settlement(gate, outcome, writes_before_death)
                     self.restart(gate)
                     status = gate.status()
-                    self.assertEqual((status['state'], status['in_flight']), ('halted', 0))
-                    self.assertIn(gate.day('2026-10-08')['entries'][self.ENTRY]['state'],
-                                  ('uncertain', 'settled', 'settled_reserved_max'))
-                    self.assertIn(self.ENTRY, [event.get('entry_id') for event in status['halts']])
+                    entry = gate.day('2026-10-08')['entries'][self.ENTRY]
+                    self.assertEqual(status['in_flight'], 0)
+                    self.assertIn(entry['state'], ('uncertain', 'settled', 'settled_reserved_max'))
+                    if kind == 'halted':
+                        self.assertEqual((status['state'], status['reason']), ('halted', reason))
+                        self.assertIn(self.ENTRY, [event.get('entry_id') for event in status['halts']])
+                    elif kind == 'booked':
+                        self.assertEqual((status['state'], status['today_refused_or_lost'], status['undelivered_streak']),
+                                         ('active', 1, 0))
+                        self.assertEqual((entry['state'], entry['reason'], Decimal(entry['held_usd'])),
+                                         ('settled_reserved_max', 'interrupted_before_reconciliation', RESERVED))
+                    else:
+                        self.assertEqual((status['state'], status['today_refused_or_lost'], status['undelivered_streak'],
+                                          status['today_undelivered']), ('active', 0, 1, 1))
 
-    def test_leftover_in_flight_entry_halts_at_serve_start_whatever_its_state(self):
-        for state in ('settled', 'uncertain'):
+    def test_leftover_in_flight_entry_at_serve_start_counts_a_recorded_charge_and_halts_on_an_uncertain_one(self):
+        # A settled or booked entry still in flight has its charge on the record: only its answer may be lost, so it
+        # counts as one answer not handed over. An uncertain one may have lost its halt: the gate halts.
+        for state, expected in (('settled', ('active', None)), ('settled_reserved_max', ('active', None)),
+                                ('uncertain', ('halted', 'interrupted_after_settlement'))):
             with self.subTest(state=state):
                 gate = self.gate().ready()
                 go = bridge.read_go(gate.go_path)
@@ -939,8 +971,9 @@ class CrashRecoveryTests(GateTest):
                 ledger_path.write_text(json.dumps(ledger))
                 self.assertEqual(self.restart(gate), {'interrupted': 1, 'unrecorded_uncertain': 0})
                 status = gate.status()
-                self.assertEqual((status['state'], status['reason'], status['in_flight']),
-                                 ('halted', 'interrupted_after_settlement', 0))
+                self.assertEqual((status['state'], status['reason'], status['in_flight']), (*expected, 0))
+                self.assertEqual((status['undelivered_streak'], status['today_undelivered']),
+                                 (0, 0) if state == 'uncertain' else (1, 1))
                 self.assertEqual(gate.day('2026-10-08')['entries'][self.ENTRY]['state'], state)
 
     def test_uncertain_entry_without_a_recorded_halt_halts_at_serve_start_once(self):
@@ -1203,7 +1236,9 @@ class IpcTests(GateTest):
         self.assertIsNone(gate.day('2026-10-08'))
         self.assertEqual(gate.status()['state'], 'active')
 
-    def test_lost_reply_after_a_settled_paid_call_halts(self):
+    def test_lost_reply_after_a_settled_paid_call_is_counted_not_halted(self):
+        # Its charge is on the record; only the answer is lost. UNDELIVERED_HALT_STREAK in a row halt (DeliveryTests,
+        # preview_budget_authority_v3_test.py).
         gate = self.gate().ready()
 
         def vanish(client):
@@ -1213,7 +1248,8 @@ class IpcTests(GateTest):
             return dispatch
         self.exchange(gate, vanish)
         status = gate.status()
-        self.assertEqual((status['state'], status['reason']), ('halted', 'ipc_or_delivery_failure'))
+        self.assertEqual((status['state'], status['reason'], status['halts']), ('active', None, []))
+        self.assertEqual((status['undelivered_streak'], status['today_undelivered']), (1, 1))
         entry = gate.day('2026-10-08')['entries']['preview-test:' + SCOPE + ':op-1']
         self.assertEqual((entry['state'], entry['held_usd']), ('settled', '0.01'))
 
@@ -1270,7 +1306,7 @@ class IpcTests(GateTest):
         self.assertEqual(json.loads(result['body'])['choices'][0]['message']['content'], lone)
         self.assertEqual(gate.status()['state'], 'active')
 
-    def test_lost_reply_whose_halt_cannot_be_written_trips_the_server(self):
+    def test_lost_reply_whose_count_and_halt_cannot_be_written_trips_the_server(self):
         gate = self.gate().ready()
 
         def vanish(client):
@@ -1284,7 +1320,10 @@ class IpcTests(GateTest):
             if args[1] == 'ipc_or_delivery_failure':
                 raise OSError('synthetic disk full')
             return real_halt(*args, **kwargs)
-        with patch.object(bridge, 'halt', halt_fails):
+
+        def count_fails(*_args, **_kwargs):
+            raise OSError('synthetic disk full')
+        with patch.object(bridge, 'halt', halt_fails), patch.object(bridge, 'record_undelivered', count_fails):
             self.exchange(gate, vanish)
         self.assertEqual(gate.status()['state'], 'active')
         dispatched = []
@@ -1434,10 +1473,10 @@ class UnsentCallTests(GateTest):
         entry = gate.day('2026-10-08')['entries'][self.ENTRY]
         self.assertEqual((entry['state'], Decimal(entry['held_usd']), entry['reason']), ('uncertain', RESERVED, 'release_failure'))
 
-    def test_death_during_the_release_fails_closed_or_drops_a_never_sent_hold(self):
-        for writes_before_death, expected in ((0, ('halted', 'interrupted_call_uncertain')),
-                                              (1, ('halted', 'interrupted_call_uncertain')),
-                                              (2, ('active', None))):
+    def test_death_during_the_release_books_or_drops_a_never_sent_hold(self):
+        # Dying before the release reached the ledger leaves a pending entry in flight: serve start books it at its
+        # reservation (the careful side: it may not have been sent at all) and counts one lost call.
+        for writes_before_death, expected in ((0, ('active', None)), (1, ('active', None)), (2, ('active', None))):
             with self.subTest(writes_before_death=writes_before_death):
                 gate = self.gate().ready()
                 real, written = bridge.helper.write_bytes, []
@@ -1461,6 +1500,11 @@ class UnsentCallTests(GateTest):
                 status = gate.status()
                 self.assertEqual((status['state'], status['reason']), expected)
                 self.assertEqual(status['in_flight'], 0)
+                entries = gate.day('2026-10-08')['entries']
+                if writes_before_death < 2:
+                    self.assertEqual((entries[self.ENTRY]['state'], status['today_refused_or_lost']), ('settled_reserved_max', 1))
+                else:
+                    self.assertEqual((entries, status['today_refused_or_lost']), ({}, 0))
 
     def test_ipc_does_not_halt_for_an_unsent_call(self):
         gate = self.gate().ready()
@@ -2000,7 +2044,7 @@ class BookedAtReservationTests(GateTest):
                 with self.assertRaisesRegex(SafetyError, '^LEDGER_ENTRY_(INVALID|UNDER_RESERVED)$'):
                     bridge.day_spend(ledger)
 
-    def test_serve_start_does_not_halt_on_a_finished_booking_but_does_on_an_interrupted_one(self):
+    def test_serve_start_halts_neither_on_a_finished_booking_nor_on_one_left_in_flight(self):
         gate = self.gate().ready()
         with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
             gate.call('op-1', dispatch=self.timed_out)
@@ -2010,8 +2054,11 @@ class BookedAtReservationTests(GateTest):
         control = json.loads(control_path.read_text())
         control['in_flight'][self.ENTRY] = '2026-10-08'  # Died after the ledger write, before in flight was cleared.
         control_path.write_text(json.dumps(control))
+        # Its charge is on the record; only its answer may be lost: one answer not handed over.
         self.assertEqual(bridge.recover_interrupted(gate.private, now=gate.clock), {'interrupted': 1, 'unrecorded_uncertain': 0})
-        self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'interrupted_after_settlement'))
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['in_flight'], status['undelivered_streak']),
+                         ('active', None, 0, 1))
 
     def test_a_cooling_trial_that_is_booked_frees_the_next_call_to_be_the_trial(self):
         gate = self.gate().ready()

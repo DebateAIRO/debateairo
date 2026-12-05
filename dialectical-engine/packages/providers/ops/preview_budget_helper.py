@@ -374,6 +374,22 @@ def names_any_key(value, names):
     return False
 
 
+# Refusals in the 400s that may be about the key (401, 403), the account's money (402), a proxy (407) or the request rate
+# (429): never counted as a plain refused request; each keeps its own path (a named halt, an unbilled release, or a halt).
+NOT_PLAIN_REFUSALS = frozenset({401, 402, 403, 407, 429})
+
+
+def refused_without_bill(status, response):
+    """True for a vendor's refusal of the request itself that names no bill: an int status from 400 to 499 other than
+    NOT_PLAIN_REFUSALS, and a JSON object with no billing key at any depth (BILLED_KEYS, a tokens_* or a *_tokens member:
+    the same evidence key_refused uses). Judged on the RAW reply. The gate books such a call at its reservation, which
+    bounds any bill, and carries on; the third in one day halts it (the core's REFUSED_OR_LOST_DAY_LIMIT)."""
+    return (type(status) is int and 400 <= status <= 499 and status not in NOT_PLAIN_REFUSALS and isinstance(response, dict)
+            and not names_any_key(response, BILLED_KEYS)
+            and not names_any_key_prefixed(response, 'tokens_')
+            and not names_any_key_suffixed(response, '_tokens'))
+
+
 # Owner answer M3 (2026-10-15): the members under which a reply may report what it cost, at any depth.
 REPORTED_COST_KEYS = ('estimated_cost', 'cost')
 
@@ -494,7 +510,10 @@ class DeepInfraProfile:
                                          reserve at moment for a request of that many bytes (None:
                                          any size, so the dearest prices the size could need)
       ceiling_prices(row) -> (in, out)   the highest prices the row can ever reserve at (worst cases)
-      account(response, row, moment) -> dict  usage and guard charge (see account_response's keys)
+      account(response, row, moment) -> dict  usage and guard charge (see account_response's keys). A settled
+                                         reply's accounting may carry vendor_cost_unreported: True (NanoGptProfile):
+                                         priced from its counts alone, the reply having carried no cost of its own;
+                                         the core halts after a run of them (VENDOR_COST_UNREPORTED_HALT_STREAK)
       cache_write_requested(body) -> bool  OPTIONAL (2026-10-12): True when an accepted request asks the
                                          vendor for a prompt-cache write. A profile without it never
                                          caches. Only when it says True does the core call
@@ -1557,9 +1576,10 @@ class BedrockProfile(DeepInfraProfile):
 
     Refusals that bill nothing: 429 (throttling), 503 (service unavailable) and 529 (overloaded), each a JSON object that
     carries an error or a message and no billing key anywhere. All three say Amazon is busy: the model cools off, the gate
-    never halts for them. Any other 4xx halts: root must look. A 401 or 403 (a wrong, deleted, unauthorised or expired
-    key) halts under its own name, provider_key_refused (key_refused); 400 and 404 under the general one. Any other 5xx
-    is booked at the reservation, as DeepInfra's are.
+    never halts for them. A 401 or 403 (a wrong, deleted, unauthorised or expired key) halts under its own name,
+    provider_key_refused (key_refused). Any other 4xx with no billing key anywhere, 400 and 404 among them, is booked at
+    the reservation by the core (refused_without_bill), and the third in a day halts; a 4xx that names a bill halts. Any
+    other 5xx is booked at the reservation, as DeepInfra's are.
 
     The reply must name the model by the row's own id (the inference profile's), as the app's gateway demands too; any
     other name halts. The probe shows which name Amazon really sends before anyone relies on it.
@@ -1762,20 +1782,26 @@ class NanoGptProfile(BedrockProfile):
     copy says nothing: the other one counts, and with neither the count is 0. prompt_tokens
     holds the plain, written and read tokens; input_tokens, when present, is the plain part alone. completion_tokens holds
     the reasoning tokens, so total_tokens, when present, is prompt + completion, and the reasoning is never more than the
-    completion. A citation or web-search count, an audio or prediction count above 0, a currency other than USD, a service
-    tier other than "default", or a member this profile does not know, makes the reply uncertain and the gate halts; the
-    ledger entry names the failed check.
+    completion. A citation or web-search count, an audio or prediction count above 0, a currency other than USD (on a
+    reply that carries a cost or a currency), a service tier other than "default", or a member this profile does not
+    know, makes the reply uncertain and the gate halts; the ledger entry names the failed check.
 
-    Cost: NanoGPT also reports what the call cost (usage.cost, and again in its own pricing note). The gate charges its
-    own sum at the list prices and records NanoGPT's figure beside it. When NanoGPT's figure is more than one nano-USD
-    above the gate's sum, the gate's prices are out of date and a call could cost more than it set aside: the reply is
-    uncertain (cost_above_list_price) and the gate halts. A reply without a cost, or with one that is not a plain amount,
-    halts too. Amounts are read through their text into Decimals, never added as floats.
+    Cost: NanoGPT also reports what the call cost (usage.cost with usage.currency, and again in its own pricing note). The
+    gate charges its own sum at the list prices and records NanoGPT's figure beside it. When NanoGPT's figure is more than
+    one nano-USD above the gate's sum, the gate's prices are out of date and a call could cost more than it set aside: the
+    reply is uncertain (cost_above_list_price) and the gate halts. A cost without a currency in US dollars, a currency
+    without a cost, or a cost that is not a plain amount halts too. Amounts are read through their text into Decimals,
+    never added as floats.
+    An untagged reply (untagged: neither usage.cost nor usage.currency, each absent or null), with every count understood
+    as above, is priced the same way. A cost it reports elsewhere (reported_costs, for example in the pricing note) is
+    checked exactly as usage.cost is. When it reports no cost anywhere, the gate charges its own sum and marks the
+    accounting vendor_cost_unreported: a real reply came without its cost once, and the list prices bound the bill as
+    long as they are current. The core halts after a run of such replies with no reply carrying its own cost in between.
 
-    Refusals: as BedrockProfile's (429, 503 and 529 unbilled and busy; 401 and 403 halt as provider_key_refused; 400
-    and 404 halt under the general name), plus 402: NanoGPT is prepaid, and a 402 says the credit is too low for the
-    call. It bills nothing, but no call can pass until the owner adds credit, so the gate halts under its own name,
-    provider_no_credit (no_credit).
+    Refusals: as BedrockProfile's (429, 503 and 529 unbilled and busy; 401 and 403 halt as provider_key_refused; 400,
+    404 and the other 4xx that name no bill are booked at the reservation by the core), plus 402: NanoGPT is prepaid, and
+    a 402 says the credit is too low for the call. It bills nothing, but no call can pass until the owner adds credit, so
+    the gate halts under its own name, provider_no_credit (no_credit).
     """
     name = 'nanogpt'
     host = 'api.nano-gpt.com'
@@ -1820,7 +1846,7 @@ class NanoGptProfile(BedrockProfile):
             return 'completion_tokens_details', None
         if any(top[name] != 0 for name in NANOGPT_UNPRICED_COUNTS):
             return 'search_counts', None
-        if usage.get('currency') != 'USD':
+        if not self.untagged(usage) and usage.get('currency') != 'USD':
             return 'currency', None
         # Presence is read from the reply itself: bedrock_split turns a null copy into 0, which would look like a count.
         inside = usage.get('prompt_tokens_details') or {}
@@ -1852,6 +1878,11 @@ class NanoGptProfile(BedrockProfile):
         return present[0] if present else 0
 
     @staticmethod
+    def untagged(usage):
+        """A usage without NanoGPT's own price tag: neither cost nor currency, each absent or null."""
+        return usage.get('cost') is None and usage.get('currency') is None
+
+    @staticmethod
     def reported_cost(response):
         """(None, the largest cost the reply reports anywhere) when usage.cost is a plain number and every other cost
         member is a plain amount; else (the name of the check it failed, None). Each amount is read through its text into a
@@ -1866,14 +1897,25 @@ class NanoGptProfile(BedrockProfile):
         return None, max(found)
 
     def account(self, response, row, moment):
-        """BedrockProfile's charge at this profile's list prices, checked against NanoGPT's own figure."""
+        """BedrockProfile's charge at this profile's list prices, checked against NanoGPT's own figure. An untagged reply
+        is checked against any cost it reports elsewhere; with none anywhere, it is charged the gate's own sum and marked
+        vendor_cost_unreported."""
         reason, counts = self.usage_check(response)
         if counts is None:
             return self.uncertain(reason, response)
-        reason, reported = self.reported_cost(response)
-        if reported is None:
-            return self.uncertain(reason, response)
+        if self.untagged(response['usage']):
+            found = reported_costs(response)
+            if found is None:
+                return self.uncertain('cost_unreadable', response)
+            reported = max(found) if found else None
+        else:
+            reason, reported = self.reported_cost(response)
+            if reported is None:
+                return self.uncertain(reason, response)
         accounting = super().account(response, row, moment)
+        if reported is None:
+            return {**accounting, 'vendor_cost_unreported': True,
+                    'cost_basis': 'NanoGPT list prices at the prompt-size step; the reply carried no cost of its own'}
         if reported - Decimal(accounting['guard_charge_usd']) > NANOGPT_COST_TOLERANCE_USD:
             return self.uncertain('cost_above_list_price', response)
         return {**accounting, 'provider_estimated_cost_usd': format(reported, 'f'),

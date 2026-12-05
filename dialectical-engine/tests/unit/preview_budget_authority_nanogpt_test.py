@@ -4,7 +4,9 @@ Offline only: temporary directories and fake dispatch functions. No real key, no
 a made-up value in NanoGPT's key shape, built from pieces so a secret scanner does not read it as one. The five answered
 replies and the two refusals are real NanoGPT replies (their long texts cut short; every member name and number kept).
 """
+import contextlib
 import hashlib
+import io
 import json
 import re
 import sys
@@ -138,6 +140,20 @@ def with_usage(answer=None, **members):
         else:
             value['usage'][name] = member
     return value
+
+
+def untagged(answer, note=False):
+    """A real reply without NanoGPT's price tag, as one came on 2 December: usage.cost and usage.currency removed, every
+    count kept. Without `note` its pricing note goes too, so it reports no cost anywhere."""
+    value = with_usage(answer, cost=None, currency=None)
+    if not note:
+        value.pop('x_nanogpt_pricing', None)
+    return value
+
+
+def wire(answer):
+    """As the gate's transport parses a reply: floats as Decimals."""
+    return json.loads(json.dumps(answer), parse_float=Decimal)
 
 
 def gate(**go_changes):
@@ -492,7 +508,176 @@ class AccountingTests(unittest.TestCase):
                 self.assertEqual(g.status()['state'], 'halted')
 
 
+class UntaggedReplyTests(unittest.TestCase):
+    """A NanoGPT answer with every count understood and no price tag (neither usage.cost nor usage.currency) is priced
+    from its counts at the list prices, delivered and marked vendor_cost_unreported; five in a row with no answer that
+    carried its own cost in between halt the gate. A cost it reports elsewhere is checked as usage.cost is."""
+
+    def journal(self, out, operation_id):
+        return [line for line in map(json.loads, filter(None, out.getvalue().splitlines()))
+                if line.get('event') == 'preview_provider_paid_post' and line.get('operation_id') == operation_id]
+
+    def test_an_untagged_real_reply_is_priced_from_its_counts_and_marked(self):
+        for name, (answer, _sum, expected) in REAL.items():
+            for label, value in (('removed', untagged(answer)), ('null', untagged(answer))):
+                if label == 'null':
+                    value['usage'].update(cost=None, currency=None)
+                with self.subTest(reply=name, members=label):
+                    accounting = NANOGPT.account(value, ROW, None)
+                    self.assertTrue(accounting['usage_valid'], accounting.get('invalid_reason'))
+                    self.assertEqual((Decimal(accounting['guard_charge_usd']), Decimal(accounting['configured_price_cost_usd'])),
+                                     (expected, expected))
+                    self.assertEqual((accounting['provider_estimated_cost_usd'], accounting['vendor_cost_unreported']), (None, True))
+                    self.assertIn('the reply carried no cost of its own', accounting['cost_basis'])
+        # The 2 December reply's shape: the 18 members of its usage outline (the counts and their two details objects),
+        # the service tier, the cache note, and no cost or currency.
+        shape = untagged(REAL['a long question written to the cache'][0])
+        members = list(bridge.helper.key_values(shape['usage']))
+        self.assertEqual((len(members), set(shape) >= {'service_tier', 'x_nanogpt_cache'}), (18, True))
+        self.assertFalse({'cost', 'currency'} & {key for key, _inner in members})
+        self.assertTrue(NANOGPT.account(shape, ROW, None)['vendor_cost_unreported'])
+
+    def test_an_untagged_reply_settles_is_delivered_and_the_gate_stays_active(self):
+        g = gate()
+        self.addCleanup(g.close)
+        with contextlib.redirect_stdout(io.StringIO()):
+            result, _sent = run(g, answer=wire(untagged(REAL['thinking high'][0])))
+        self.assertEqual(result['status'], 200)
+        self.assertEqual(json.loads(result['body'])['choices'][0]['message']['content'], '$18.00, $36.00, $43.50')
+        entry = entry_of(g)
+        self.assertEqual((entry['state'], Decimal(entry['held_usd'])), ('settled', Decimal('0.0000484')))
+        self.assertEqual((entry['accounting']['vendor_cost_unreported'], entry['accounting']['provider_estimated_cost_usd']),
+                         (True, None))
+        status = g.status()
+        self.assertEqual((status['state'], status['halts'], status['vendor_cost_unreported_streak'],
+                          status['today_vendor_cost_unreported']), ('active', [], 1, 1))
+
+    def test_five_in_a_row_halt_and_a_reply_with_its_own_cost_in_between_resets_the_streak(self):
+        g = gate()
+        self.addCleanup(g.close)
+        out = io.StringIO()
+        plain = wire(untagged(REAL['thinking high'][0]))
+        with contextlib.redirect_stdout(out):
+            for number in range(4):
+                run(g, answer=plain, operation_id='a-%d' % number)
+            self.assertEqual((g.status()['state'], g.status()['vendor_cost_unreported_streak']), ('active', 4))
+            run(g, answer=wire(reply()), operation_id='tagged')
+            self.assertEqual(g.status()['vendor_cost_unreported_streak'], 0)
+            for number in range(4):
+                run(g, answer=plain, operation_id='b-%d' % number)
+            self.assertEqual((g.status()['state'], g.status()['vendor_cost_unreported_streak']), ('active', 4))
+            # The fifth in a row is priced, recorded and delivered like the others; the gate halts after it.
+            result, _sent = run(g, answer=plain, operation_id='b-4')
+        self.assertEqual(result['status'], 200)
+        status = g.status()
+        self.assertEqual((status['state'], status['reason'], status['vendor_cost_unreported_streak'],
+                          status['today_vendor_cost_unreported']), ('halted', 'vendor_cost_unreported', 5, 9))
+        self.assertEqual(status['halts'], [{'reason': 'vendor_cost_unreported', 'at': '2026-10-08T09:00:00+00:00',
+                                            'entry_id': 'preview-test:' + SCOPE + ':b-4'}])
+        [line] = self.journal(out, 'b-4')
+        self.assertEqual((line['halt_reason'], line['authority'], line['status']), ('vendor_cost_unreported', 'halted', 'settled'))
+        self.assertIsNone(self.journal(out, 'b-3')[0]['halt_reason'])
+        with self.assertRaises(SafetyError) as refused:
+            run(g, answer=plain, operation_id='c-0')
+        self.assertEqual(str(refused.exception), 'AUTHORITY_HALTED')
+        g.activate()
+        self.assertEqual((g.status()['state'], g.status()['vendor_cost_unreported_streak']), ('active', 0))
+        self.assertEqual(bridge.VENDOR_COST_UNREPORTED_HALT_STREAK, 5)
+
+    def test_a_cost_without_currency_a_currency_without_cost_and_a_dearer_or_unreadable_cost_elsewhere_still_halt(self):
+        base = REAL['thinking high'][0]
+        listed = REAL['thinking high'][2]
+        dearer, unreadable = untagged(base, note=True), untagged(base, note=True)
+        dearer['x_nanogpt_pricing']['cost'] = float(listed * 2)
+        unreadable['x_nanogpt_pricing']['cost'] = {'usd': 1}
+        cost_null = with_usage(base)
+        cost_null['usage']['cost'] = None
+        currency_null = with_usage(base)
+        currency_null['usage']['currency'] = None
+        cases = {'currency': (with_usage(base, currency=None), 'currency'),
+                 'currency_null': (currency_null, 'currency'),
+                 'currency_not_usd_without_cost': (with_usage(base, cost=None, currency='EUR'), 'currency'),
+                 'cost_missing': (with_usage(base, cost=None), 'cost_missing'),
+                 'cost_null': (cost_null, 'cost_missing'),
+                 'cost_above_list_price': (dearer, 'cost_above_list_price'),
+                 'cost_unreadable': (unreadable, 'cost_unreadable'),
+                 'search_counts': (untagged(with_usage(base, citation_tokens=3)), 'search_counts'),
+                 'usage_unknown_field': (untagged(with_usage(base, speed='fast')), 'usage_unknown_field'),
+                 'service_tier': ({**untagged(base), 'service_tier': 'priority'}, 'service_tier')}
+        for name, (answer, check) in cases.items():
+            with self.subTest(name):
+                accounting = NANOGPT.account(answer, ROW, None)
+                self.assertEqual((accounting['usage_valid'], accounting['invalid_reason'], accounting['guard_charge_usd']),
+                                 (False, check, None))
+                self.assertNotIn('vendor_cost_unreported', accounting)
+                g = gate()
+                self.addCleanup(g.close)
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SafetyError):
+                    run(g, answer=wire(answer))
+                status = g.status()
+                self.assertEqual((status['state'], status['reason'], status['vendor_cost_unreported_streak']),
+                                 ('halted', 'uncertain_charge', 0))
+                self.assertEqual((entry_of(g)['state'], entry_of(g)['accounting']['invalid_reason']), ('uncertain', check))
+                self.assertEqual(len(status['halts']), 1)
+
+    def test_an_untagged_reply_whose_cost_elsewhere_passes_is_an_ordinary_settled_reply(self):
+        answer = untagged(REAL['a long question written to the cache'][0], note=True)
+        accounting = NANOGPT.account(answer, ROW, None)
+        self.assertEqual((accounting['usage_valid'], Decimal(accounting['guard_charge_usd']), accounting['provider_estimated_cost_usd']),
+                         (True, Decimal('0.000653675'), '0.0006536749999999999'))
+        self.assertNotIn('vendor_cost_unreported', accounting)
+        g = gate()
+        self.addCleanup(g.close)
+        with contextlib.redirect_stdout(io.StringIO()):
+            run(g, answer=wire(untagged(REAL['thinking high'][0])), operation_id='op-0')
+            self.assertEqual(g.status()['vendor_cost_unreported_streak'], 1)
+            run(g, answer=wire(answer))
+        status = g.status()
+        self.assertEqual((status['state'], status['vendor_cost_unreported_streak'], status['today_vendor_cost_unreported']),
+                         ('active', 0, 1))
+        self.assertNotIn('vendor_cost_unreported', entry_of(g)['accounting'])
+
+
 class RefusalTests(unittest.TestCase):
+    def test_nanogpts_real_refusals_are_booked_at_their_hold_and_the_third_in_a_day_halts(self):
+        # Both real refusals name no bill; the model id one names the unknown model only inside its details, never as the
+        # reply's own model. Each is booked at its whole hold; the gate carries on until the day's third.
+        g = gate()
+        self.addCleanup(g.close)
+        for number, (status, answer) in enumerate(((400, REFUSED_MODEL), (400, REFUSED_EFFORT), (404, REFUSED_MODEL)), 1):
+            with self.subTest(number=number):
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SafetyError) as booked:
+                    run(g, status=status, answer=wire(answer), operation_id='op-%d' % number)
+                self.assertEqual(str(booked.exception), 'PROVIDER_CHARGE_BOOKED_MAX')
+                entry = entry_of(g, 'op-%d' % number)
+                self.assertEqual((entry['state'], entry['reason'], entry['http_status'], entry['held_usd']),
+                                 (bridge.BOOKED_MAX, 'vendor_refused_request', status, entry['reserved_usd']))
+                self.assertEqual(entry['vendor_error']['type'], 'invalid_request_error')
+                now = g.status()
+                self.assertEqual((now['state'], now['today_refused_or_lost']), ('active' if number < 3 else 'halted', number))
+        self.assertEqual(g.status()['reason'], 'refused_or_lost_calls_limit')
+
+    def test_a_refusal_naming_usage_a_cost_or_another_model_still_halts_and_one_naming_this_model_is_booked(self):
+        cases = {'usage': (400, {**REFUSED_EFFORT, 'usage': {'prompt_tokens': 10}}),
+                 'cost': (400, {'error': {**REFUSED_EFFORT['error'], 'cost': 0.0001}}),
+                 'pricing_note_cost': (400, {**REFUSED_EFFORT, 'x_nanogpt_pricing': {'cost': 0}}),
+                 'another_model': (404, {**REFUSED_MODEL, 'model': 'openai/gpt-6-luna-mini'})}
+        for name, (status, answer) in cases.items():
+            with self.subTest(name):
+                g = gate()
+                self.addCleanup(g.close)
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SafetyError) as refused:
+                    run(g, status=status, answer=wire(answer))
+                self.assertEqual(str(refused.exception), 'NEW_CHARGE_UNCERTAIN')
+                now = g.status()
+                self.assertEqual((now['state'], now['reason'], now['today_refused_or_lost']), ('halted', 'uncertain_charge', 0))
+                self.assertEqual(entry_of(g)['state'], 'uncertain')
+        g = gate()
+        self.addCleanup(g.close)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SafetyError) as booked:
+            run(g, status=400, answer=wire({**REFUSED_EFFORT, 'model': LUNA}))
+        self.assertEqual((str(booked.exception), g.status()['state']), ('PROVIDER_CHARGE_BOOKED_MAX', 'active'))
+
     def test_busy_answers_bill_nothing_and_never_halt(self):
         for status in (429, 503, 529):
             with self.subTest(status=status):
@@ -513,11 +698,9 @@ class RefusalTests(unittest.TestCase):
         for status in (400, 401, 402, 403, 404, 500):
             self.assertFalse(NANOGPT.unbilled_refusal(status, RATE_LIMITED))
 
-    def test_a_refused_key_or_no_credit_halts_under_its_own_name_and_a_refused_request_under_the_general_one(self):
+    def test_a_refused_key_or_no_credit_halts_under_its_own_name(self):
         cases = ((401, REFUSED_KEY, 'provider_key_refused'), (403, REFUSED_KEY, 'provider_key_refused'),
-                 (402, NO_CREDIT_OLD, 'provider_no_credit'), (402, NO_CREDIT_NEW, 'provider_no_credit'),
-                 (400, REFUSED_MODEL, 'uncertain_charge'), (400, REFUSED_EFFORT, 'uncertain_charge'),
-                 (404, REFUSED_MODEL, 'uncertain_charge'))
+                 (402, NO_CREDIT_OLD, 'provider_no_credit'), (402, NO_CREDIT_NEW, 'provider_no_credit'))
         for status, answer, reason in cases:
             with self.subTest(status=status, reason=reason):
                 g = gate()
