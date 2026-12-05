@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX } from "react";
+import type { CSSProperties, JSX, ReactNode } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
 import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
@@ -8,6 +8,7 @@ import {
 } from "@/lib/billing/format";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { LandingPlaceForm } from "./LandingPlaceForm";
+import { PlansMotion } from "./PlansMotion";
 
 /*
  * The plans (build/landing/gen.js, Plans): the paid plan is one thing in three sizes, so it is one slab with a
@@ -122,9 +123,7 @@ export function LandingPricing({
     ? t(catalog, "home.pricingCopyChoose")
     : t(catalog, PRICING_COPY[tax], { price: lowestPaidPrice });
   const shown = plans !== null && plans.plans.length > 0 ? plans : null;
-  const paid = shown?.plans.filter((plan) => plan.plan_id !== "FREE") ?? [];
-  // The size picked when the page arrives: the middle one, as the design draws it.
-  const first = (paid.find((plan) => plan.plan_id === "PRO") ?? paid[0])?.plan_id.toLowerCase();
+  const first = shown === null ? undefined : firstSize(shown) || undefined;
   return (
     <section className="sec plans" id={PLANS_ID} data-plan={first} data-landing-section="pricing" aria-labelledby="plans-title">
       <div className="inr">
@@ -140,8 +139,40 @@ export function LandingPricing({
   );
 }
 
-/** The tray: the place the prices are for, the paid plan's three sizes on the slab, and Free under it. */
-function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string }): JSX.Element {
+/**
+ * The plans as the pricing page shows them (owner, 4 Dec 2026: the landing's plans there too): the same tray, ring and
+ * Max celebration, kept to the landing's styles by their root (.de) and played by the same motion. `placeForm` is the
+ * page's own place row (sign-up's region picker, PricingPlaceForm); `id` is where the page's links to the plans lead.
+ */
+export function PlansPanel({
+  plans, placeForm, id, freeHeading = "h2"
+}: { plans: LandingPlanCards; placeForm: ReactNode; id: string; freeHeading?: "h2" | "h3" }): JSX.Element | null {
+  if (plans.plans.length === 0) return null;
+  const first = firstSize(plans);
+  return (
+    <div className="de plansPanel" data-plans-root>
+      <div className="plans" id={id} data-plan={first}>
+        <PlansTray plans={plans} first={first} placeForm={placeForm} freeHeading={freeHeading} />
+      </div>
+      <PlansMotion />
+    </div>
+  );
+}
+
+/** The size picked when the page arrives: the middle one, as the design draws it. */
+function firstSize(plans: LandingPlanCards): string {
+  const paid = plans.plans.filter((plan) => plan.plan_id !== "FREE");
+  return (paid.find((plan) => plan.plan_id === "PRO") ?? paid[0])?.plan_id.toLowerCase() ?? "";
+}
+
+/**
+ * The tray: the place the prices are for, the paid plan's three sizes on the slab, and Free under it. `placeForm`, when
+ * given, stands in place of the landing's own place row.
+ */
+function PlansTray({
+  plans, first, placeForm, freeHeading = "h3"
+}: { plans: LandingPlanCards; first: string; placeForm?: ReactNode; freeHeading?: "h2" | "h3" }): JSX.Element {
+  const FreeHeading = freeHeading;
   const { catalog: billing, locale, currency, place } = plans;
   const priced = pricedTax({ place, tax: plans.tax });
   // The sentence in place of the price (a place closed for payment), or in place of the links (not invited to buy).
@@ -156,10 +187,12 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
       id: plan.plan_id.toLowerCase(), planId: plan.plan_id, name, fill: ringFill(plan.allowance_vs_plus),
       ring: ringWords(billing, locale, plan.allowance_vs_plus),
       amount: total === null ? null : formatMoney(locale, total, currency),
+      // Under the price in the size's own tile (as the cards said it before the redesign): our price and the tax apart,
+      // or that the place adds none.
+      tax: total === null || plans.tax == null
+        ? null : taxNote(billing, locale, currency, plans.tax, priced === "INCLUDED", total, plan.net_prices[currency]),
       // With no priced place every size says what the price still needs; never a figure before tax.
-      note: closed !== null ? closed : total === null || plans.tax == null
-        ? (priced === "UNPRICED" ? t(billing, unpricedReason(place.status)) : null)
-        : taxNote(billing, locale, currency, plans.tax, priced === "INCLUDED", total, plan.net_prices[currency]),
+      note: closed !== null ? closed : priced === "UNPRICED" ? t(billing, unpricedReason(place.status)) : null,
       quota: debatesText(billing, locale, plan.plan_id, plan.allowance_vs_plus),
       work: sizeWorkText(billing, locale, plan.allowance_vs_plus, free?.allowance_vs_plus)
     };
@@ -173,7 +206,7 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
   const postalInvalid = place.status === "POSTAL_CODE_INVALID";
   return (
     <div className="tray" data-rv="1" data-landing-plans>
-      <LandingPlaceForm
+      {placeForm ?? <LandingPlaceForm
         // A new answer is a new place: the form starts from it, never from the last page's pick.
         key={`${place.country ?? ""} ${place.postal_code ?? ""} ${place.status}`}
         words={{
@@ -183,7 +216,7 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
         countries={countries} country={place.country}
         postalCode={place.postal_code ?? (postalInvalid ? plans.typedPostalCode ?? "" : "")} postalInvalid={postalInvalid}
         action={`/#${PLANS_ID}`}
-      />
+      />}
       {sizes.length === 0 ? null : (
         // Each size hands the ring its multiple (--qr-plus, --qr-pro, --qr-max), as the plans list gives it.
         <div className="slab" data-pricing-cards style={Object.fromEntries(sizes.map((size) => [`--qr-${size.id}`, String(size.fill)])) as CSSProperties}>
@@ -200,6 +233,7 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
                   <>
                     <span className="tAmt"><Roll text={size.amount} /></span>
                     <span className="tPer">{perMonth}</span>
+                    {size.tax === null ? null : <span className="tTax">{size.tax}</span>}
                   </>
                 )}
               </label>
@@ -263,7 +297,7 @@ function PlansTray({ plans, first }: { plans: LandingPlanCards; first: string })
       {free === null ? null : (
         <article className="pFree" aria-labelledby="plan-free-name" data-plan="FREE">
           <div className="frHead">
-            <h3 className="pName" id="plan-free-name">{planName(billing, "FREE")}</h3>
+            <FreeHeading className="pName" id="plan-free-name">{planName(billing, "FREE")}</FreeHeading>
             <p className="frAmt">
               <Roll text={t(billing, "billing.pricing.perMonth", { price: formatMoney(locale, free.net_prices[currency], currency) })} />
             </p>
