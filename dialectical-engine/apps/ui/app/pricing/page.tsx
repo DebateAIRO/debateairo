@@ -2,9 +2,10 @@ import type { JSX } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { ContractHttpError, type BillingCurrency, type BillingPlansPlace, type BillingPlansTax } from "@debateai/contract";
-import { PricingCards, type PricingPlan } from "@/components/billing/PricingCards";
+import type { PricingPlan } from "@/components/billing/PricingCards";
 import { PlanComparison } from "@/components/billing/PlanComparison";
 import { PricingPlaceForm } from "@/components/billing/PricingPlaceForm";
+import { PlansPanel } from "@/components/landing/LandingPricing";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Note, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
@@ -15,6 +16,7 @@ import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
 import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
+import "@/app/design/screens/landing.css";
 
 type PlaceParams = Readonly<{ country?: string | string[]; postal_code?: string | string[] }>;
 
@@ -88,8 +90,8 @@ export default async function PricingPage({
   const priced = pricedTax(plans);
   const answer = (key: string): JSX.Element => <p className="t2">{t(billingCatalog, key)}</p>;
   // The design (45-plans.js Pricing, PricingTaxUnknown): the title and the lede, one question on Free and on a paid
-  // plan side by side, the plans tray (the place row, the
-  // slab of the three paid sizes, Free under it), the currency note, then the questions as folds beside their title.
+  // plan side by side, the plans tray as the landing draws it (the place row, the slab of the three paid sizes with the
+  // quota ring, Free under it), the currency note, then the questions as folds beside their title.
   return (
     <>
       <div className="main wide">
@@ -107,9 +109,13 @@ export default async function PricingPage({
                 catalog={billingCatalog} locale={locale} sizesHref="#pl-plans"
                 freeRatio={plans.plans.find((plan) => plan.plan_id === "FREE")?.allowance_vs_plus ?? null}
               />
-              <PricingCards
-                catalog={billingCatalog} locale={locale} currency={plans.currency} place={plans.place} tax={plans.tax}
-                plans={plans.plans} purchase={plans.purchase}
+              {/* Owner, 4 Dec 2026: the landing's plans here too (the ring, Max in gold), with this page's place row. */}
+              <PlansPanel
+                id="pl-plans"
+                plans={{
+                  catalog: billingCatalog, locale, currency: plans.currency, place: plans.place, tax: plans.tax,
+                  plans: plans.plans, purchase: plans.purchase
+                }}
                 placeForm={(
                   <PricingPlaceForm
                     // A new answer is a new place: the picker starts from it, never from the last page's pick.

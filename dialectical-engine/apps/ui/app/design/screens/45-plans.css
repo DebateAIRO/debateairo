@@ -3,11 +3,6 @@
    Cancel, CancelSent, CancelConfirm, CancelDone, Withdraw), copied exactly: its four css blocks (the plans page, the
    checkout, cancel, withdraw) one after the other. The cancel block's prefix is `.pcn-` here (the design says `.cn-`),
    because the public pages' module uses `.cn-` too. What the app adds is at the end, under its own heading. */
-.pl-plans{--pl-at:0;--pl-thumb:#FFFFFF;--pl-thumb-ink:#121826;--pl-thumb-2:#4A5468;--pl-hover:rgba(255,255,255,.11);--pl-roll:cubic-bezier(.3,1.3,.5,1)}
-/* the plans arrive once, one after the other; afterwards each part is free to answer the hand again */
-.pl-plans.rise > *{animation-fill-mode:backwards}
-@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .pl-plans{--pl-thumb:#EEF2F8;--pl-hover:rgba(255,255,255,.09)}}
-:root[data-mode="chamber"] .pl-plans{--pl-thumb:#EEF2F8;--pl-hover:rgba(255,255,255,.09)}
 .pl-head{margin-bottom:40px}
 .pl-place{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:10px 12px 10px}
 .pl-place label{font-size:.875rem;font-weight:500;line-height:1.45;color:var(--muted)}
@@ -17,73 +12,7 @@
 /* with no country yet the empty select is the corner-most thing in the tray, so it sits as far in on both sides and
    takes the tray's corner less that distance: 28 - 8 - 1 - 10 = 9 (phone 24 - 6 - 1 - 8 = 9) */
 .pl-place:has(.select.none){padding-inline:10px}
-/* three sizes to pick from. A light thumb lies under the one picked and slides to the next on a soft spring. */
-.pl-tiles{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
-/* the tiles are the first thing in the slab: 8px inside it on three sides, its radius less 8px (the corner formula) */
-.slab > .pl-tiles:first-child{margin:var(--nest-y) var(--nest-x) 0}
-.pl-thumb{position:absolute;left:0;top:0;width:calc((100% - 16px) / 3);height:100%;border-radius:var(--nest-r);background:var(--pl-thumb);box-shadow:0 18px 32px -20px rgba(0,0,0,.9);pointer-events:none;transform:translateX(calc(var(--pl-at) * (100% + 8px)));transition:transform .55s var(--pl-roll)}
-/* a size not picked answers the hand: it lifts, a light follows the pointer across it, and its ring shows the tick a press would set */
-.pl-tile{--mx:50%;--my:0px;position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name dot" "amt amt" "per per";align-content:start;column-gap:12px;padding:20px 22px 22px;border-radius:var(--nest-r);background-color:var(--slab-tile);color:var(--slab-ink);text-align:left;cursor:pointer;transition:transform .45s var(--spring),background-color .25s var(--ease),box-shadow .3s var(--ease),color .2s var(--ease) .06s}
-.pl-tile::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(280px circle at var(--mx) var(--my),rgba(255,255,255,.14),transparent 72%);opacity:0;pointer-events:none;transition:opacity .3s var(--ease)}
-.pl-tile:hover,.pl-tile.is-hot{transform:translateY(-3px);background-color:var(--pl-hover);box-shadow:inset 0 0 0 1px var(--slab-line),0 18px 30px -20px rgba(0,0,0,.9)}
-.pl-tile:hover::before,.pl-tile.is-hot::before{opacity:1}
-.pl-tile:active{transform:translateY(-1px) scale(.99);transition-duration:.12s}
-.pl-tIn{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-.pl-tile:has(.pl-tIn:focus-visible){outline:2px solid var(--slab-ink);outline-offset:3px}
-.pl-tile.bare{padding-bottom:20px}
-.pl-tName{grid-area:name;font-size:1.125rem;font-weight:600;line-height:1.5}
-.pl-tDot{grid-area:dot;align-self:center;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--slab-line);color:var(--slab-ink);transition:box-shadow .2s var(--ease),background-color .2s var(--ease)}
-.pl-tDot svg{width:12px;height:12px;opacity:0;transform:scale(.4);transition:opacity .2s var(--ease),transform .45s var(--spring)}
-.pl-tile:hover .pl-tDot,.pl-tile.is-hot .pl-tDot{box-shadow:inset 0 0 0 1.5px var(--slab-ink)}
-.pl-tile:hover .pl-tDot svg,.pl-tile.is-hot .pl-tDot svg{opacity:.55;transform:scale(.8)}
-.pl-tAmt{grid-area:amt;margin-top:14px;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:3rem;line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.pl-tPer{grid-area:per;font-size:.875rem;line-height:1.45;color:var(--slab-3);transition:color .2s var(--ease) .06s}
-/* the size picked sits on the thumb, in ink, with its tick set. It is chosen already, so it does not lift. */
-:is(.pl-plans:not(:has(.pl-tIn:checked)) .pl-tile.on,.pl-tile:has(.pl-tIn:checked)){transform:none;background-color:transparent;box-shadow:none;color:var(--pl-thumb-ink);cursor:default}
-:is(.pl-plans:not(:has(.pl-tIn:checked)) .pl-tile.on,.pl-tile:has(.pl-tIn:checked))::before{opacity:0}
-:is(.pl-plans:not(:has(.pl-tIn:checked)) .pl-tile.on,.pl-tile:has(.pl-tIn:checked)) .pl-tPer{color:var(--pl-thumb-2)}
-:is(.pl-plans:not(:has(.pl-tIn:checked)) .pl-tile.on,.pl-tile:has(.pl-tIn:checked)) .pl-tDot{background-color:var(--pl-thumb-ink);box-shadow:none;color:var(--pl-thumb)}
-:is(.pl-plans:not(:has(.pl-tIn:checked)) .pl-tile.on,.pl-tile:has(.pl-tIn:checked)) .pl-tDot svg{opacity:1;transform:none}
-/* what the size picked changes: the versions lie on top of each other, and the one picked rolls in */
-.pl-vs{display:grid;min-width:0}
-.pl-v{grid-area:1/1;min-width:0;opacity:0;visibility:hidden;transform:translateY(12px);transition:opacity .2s var(--ease),transform .5s var(--pl-roll),visibility 0s .2s}
-.pl-plans:has(.pl-tIn[value="PLUS"]:checked){--pl-at:0}
-.pl-plans:has(.pl-tIn[value="PLUS"]:checked) .pl-v-PLUS{opacity:1;visibility:visible;transform:none;transition-delay:.06s,.06s,0s}
-.pl-plans:has(.pl-tIn[value="PLUS"]:checked) .pl-meter i:nth-child(-n+1) b{opacity:1;transform:none}
-:is(.pl-plans:not(:has(.pl-tIn:checked)),.pl-plans:has(.pl-tIn[value="PRO"]:checked)){--pl-at:1}
-:is(.pl-plans:not(:has(.pl-tIn:checked)),.pl-plans:has(.pl-tIn[value="PRO"]:checked)) .pl-v-PRO{opacity:1;visibility:visible;transform:none;transition-delay:.06s,.06s,0s}
-:is(.pl-plans:not(:has(.pl-tIn:checked)),.pl-plans:has(.pl-tIn[value="PRO"]:checked)) .pl-meter i:nth-child(-n+3) b{opacity:1;transform:none}
-.pl-plans:has(.pl-tIn[value="MAX"]:checked){--pl-at:2}
-.pl-plans:has(.pl-tIn[value="MAX"]:checked) .pl-v-MAX{opacity:1;visibility:visible;transform:none;transition-delay:.06s,.06s,0s}
-.pl-plans:has(.pl-tIn[value="MAX"]:checked) .pl-meter i:nth-child(-n+15) b{opacity:1;transform:none}
-.pl-need{display:flex;gap:12px;margin-top:28px;font-size:1.125rem;line-height:1.5;color:var(--slab-ink)}
-.pl-need svg{width:20px;height:20px;margin-top:4px}
-.pl-stage{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:20px 56px;align-items:end;margin-top:36px}
-.pl-need + .pl-stage{margin-top:28px}
-.pl-q{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em}
-.pl-split{margin-top:8px;font-size:.875rem;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--slab-2)}
-/* the quota drawn in bars: one bar is one Plus quota. The filled ones rise in one after the other, once when the
-   page arrives and again whenever another size is picked. */
-.pl-meter{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:6px;height:64px}
-.pl-meter i{position:relative;overflow:hidden;border-radius:7px;background:var(--slab-tile);box-shadow:inset 0 0 0 1px var(--slab-line)}
-.pl-meter b{position:absolute;inset:0;background:var(--slab-ink);opacity:0;transform:scaleY(0);transform-origin:50% 100%;transition:transform .5s var(--ease),opacity .2s var(--ease);transition-delay:calc(var(--i) * 26ms);animation:pl-fill .6s var(--ease) backwards;animation-delay:calc(.5s + var(--i) * 70ms)}
-@keyframes pl-fill{from{opacity:0;transform:scaleY(0)}}
-.pl-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:20px 40px;margin-top:28px;padding-top:24px;border-top:1px dashed var(--slab-line)}
-.pl-feat{display:flex;gap:12px;max-width:54ch;color:var(--slab-2)}
-.pl-feat svg{width:14px;height:14px;margin-top:5px;color:var(--slab-ink)}
-.pl-gos{display:grid}
-.pl-gos .pl-v{display:grid}
-/* the button that buys: a sheen crosses it once under the pointer, as on the landing page */
-.pl-go{position:relative;overflow:hidden;min-width:208px}
-.pl-go::after{content:"";position:absolute;top:0;bottom:0;left:0;width:60%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
-.pl-go:hover::after{animation:pl-sheen .7s linear}
-@keyframes pl-sheen{to{transform:translateX(230%) skewX(-20deg)}}
-.pl-free{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:16px 40px;align-items:center}
-.pl-frHead{display:flex;align-items:center;gap:16px}
 .pl-faqH{display:flex;align-items:center;gap:16px;padding-top:8px}
-.pl-name{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
-.pl-frAmt{margin-top:6px;font-size:1.125rem;font-weight:700;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--ink)}
-.pl-frFeat{margin-top:4px;max-width:62ch}
 .pl-cur{margin-top:20px;max-width:72ch}
 .pl-faq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,720px);gap:24px 56px;align-items:start;margin-top:96px}
 /* the questions are folds: the question is the heading, said in the reading face; a closed answer is out of reach of the keyboard too */
@@ -128,10 +57,6 @@
 .pl-cmpPaid .pl-cmpSquares i{width:calc(var(--pl-sq) * var(--pl-sq-sides,3));height:calc(var(--pl-sq) * var(--pl-sq-sides,3));border-radius:9px}
 .pl-cmpPaid .pl-cmpMarks i,.pl-cmpPaid .pl-cmpSquares i{background:#7C9DFF}
 .pl-cmpTable .btn{display:inline-flex;margin-top:16px}
-.pl-work{margin-top:10px;max-width:40ch;line-height:1.45;color:var(--slab-ink)}
-.pl-work + .pl-split{margin-top:6px}
-@media (max-width:1179px){.pl-tAmt{font-size:2.25rem}}
-@media (max-width:1099px){.pl-stage{gap:20px 40px}.pl-free{grid-template-columns:minmax(0,220px) minmax(0,1fr) auto;gap:16px 28px}}
 @media (max-width:999px){.pl-faq{grid-template-columns:minmax(0,1fr);margin-top:72px}.pl-faqH{padding-top:0}}
 @media (max-width:759px){
   .pl-head{margin-bottom:28px}
@@ -140,28 +65,12 @@
   .pl-place .selWrap{flex:1 1 180px}
   .pl-place .select,.pl-place .select.none{min-width:0}
   .pl-place .select.none{border-radius:calc(24px - 6px - 1px - 8px)}
-  .pl-tiles{grid-template-columns:minmax(0,1fr)}
-  .pl-thumb{width:100%;height:calc((100% - 16px) / 3);transform:translateY(calc(var(--pl-at) * (100% + 8px)))}
-  .pl-tile{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"name name dot" "amt per per";align-items:end;padding:14px 16px 12px}
-  .pl-tile.bare{padding-bottom:14px}
-  .pl-tDot{align-self:center}
-  .pl-tAmt{margin-top:2px}
-  .pl-tPer{padding-bottom:9px;white-space:nowrap}
-  .pl-need{margin-top:22px;padding-inline:4px}
-  .pl-stage,.pl-need + .pl-stage{grid-template-columns:minmax(0,1fr);gap:18px;margin-top:26px;padding-inline:4px}
-  .pl-meter{height:44px;gap:4px}
-  .pl-meter i{border-radius:5px}
-  .pl-foot{margin-top:22px;padding:20px 4px 4px}
-  .pl-gos,.pl-go{width:100%}
-  .pl-free{grid-template-columns:minmax(0,1fr);gap:14px}
-  .pl-free .btn{justify-self:start}
   .pl-faq{margin-top:56px}
   .pl-faq .foldH{padding:16px 0}
 }
 @media (prefers-reduced-motion: reduce){
-  .pl-thumb,.pl-tile,.pl-tile::before,.pl-tDot svg,.pl-tPer,.pl-v,.pl-meter b,.pl-faq .foldH > span,.pl-faq .foldB{transition:none}
-  .pl-tile:hover,.pl-tile:active,.pl-faq .foldH:hover > span{transform:none}
-  .pl-meter b,.pl-go:hover::after{animation:none}
+  .pl-faq .foldH > span,.pl-faq .foldB{transition:none}
+  .pl-faq .foldH:hover > span{transform:none}
 }
 .co-col{display:flex;flex-direction:column;gap:24px;max-width:600px}
 .co-form{display:flex;flex-direction:column;gap:16px}
@@ -243,15 +152,6 @@
 .pl-place .pl-placeErr{flex-basis:100%}
 /* the sandbox note under the lede */
 .pl-test{max-width:68ch;margin-top:6px}
-/* an account not invited to buy: the sentence stands where the choose button was, level with the features line */
-.pl-foot .pl-need{margin-top:0;max-width:44ch}
-/* the quota bars come from each size's own multiple (the tray's --pl-n-PLUS, --pl-n-PRO, --pl-n-MAX), so they stay
-   true if the plans change; with the design's 1, 3 and 15 they fill exactly as the design's own rules above */
-#pl-plans{--pl-n:0}
-#pl-plans:has(.pl-tIn[value="PLUS"]:checked){--pl-n:var(--pl-n-PLUS,1)}
-#pl-plans:has(.pl-tIn[value="PRO"]:checked),#pl-plans:not(:has(.pl-tIn:checked)){--pl-n:var(--pl-n-PRO,3)}
-#pl-plans:has(.pl-tIn[value="MAX"]:checked){--pl-n:var(--pl-n-MAX,15)}
-#pl-plans .pl-meter b{opacity:clamp(0,calc(var(--pl-n) - var(--i)),1);transform:scaleY(clamp(0,calc(var(--pl-n) - var(--i)),1))}
 @media (max-width:759px){
   .pl-placeNone .regionTrigger{min-width:0}
   .pl-placeNone{padding:8px 8px 10px}
