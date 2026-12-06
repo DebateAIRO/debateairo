@@ -8,6 +8,7 @@ import { LibraryComposer } from "@/components/LibraryComposer";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { DebatesBuffer, PublicDebatesBuffer } from "@/components/DebatesBuffer";
+import { LibraryLists } from "@/components/LibraryLists";
 import { RemovalNoticeTake } from "@/components/CheckRemovalNotice";
 import { SynthesisHoldRefresher } from "@/components/SynthesisHoldRefresher";
 import { LandingPage } from "@/components/landing/LandingPage";
@@ -185,72 +186,57 @@ export default async function HomePage({
   // two values that message prints, as the composer's props ship to the browser.
   const newDebateCatalog = dailyLimitMessageCatalog(await loadNamespace(locale, "newDebate"));
   const roomCatalog = composerRoomCatalog(await loadNamespace(locale, "newDebate"),await loadNamespace(locale,"billing"));
-  let debates: DebateSummary[] = [];
-  let error: string | null = null;
-  let sessionConfirmed = false;
-  let published: Awaited<ReturnType<ContractClient["readPublicDebates"]>> = { items: [], total: 0 };
-  let publishedError: string | null = null;
-  try {
-    published = await createServerContractClient(fetch, undefined, userAgent, clientIp).readPublicDebates(50, 0);
-  } catch {
-    publishedError = t(catalog, "home.publishedUnavailable");
-  }
-  if (token === null) {
-    error = t(catalog, "home.signInToStart");
-  } else {
+  // The page's first reads go side by side, none waiting for another: the tab's list, the session's own list (which also
+  // confirms the session) and the age check. Each tab reads its own list only. On the public tab the person's list is
+  // asked for one row, since there it only confirms the session.
+  const settled = async <T,>(read: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
     try {
-      const page = await listDebatesPageServer(token, undefined, userAgent, clientIp);
-      // Laid out as "My questions" is: digs under their question's card, a dig on someone else's public page a card of its own.
-      debates = page.index === undefined ? page.summaries : homeListOf(page.summaries, page.index, await loadNamespace(locale, "v4"));
-      sessionConfirmed = true;
+      return { ok: true, value: await read() };
     } catch {
-      error = t(catalog, "home.sessionUnconfirmed");
+      return { ok: false };
     }
-  }
-  // Age gate (8k): a signed-in account created before the date-of-birth field answers its
-  // one-time check here, before anything else. A failed read falls through to the home page.
-  let ageCheckOwed = false;
-  if (sessionConfirmed) {
-    try {
-      ageCheckOwed = (await createServerContractClient(fetch, token, userAgent, clientIp)
-        .readAgeConfirmation()).status === "required";
-    } catch {
-      ageCheckOwed = false;
-    }
-  }
-  if (ageCheckOwed) {
+  };
+  const [publishedRead, ownRead, ageRead] = await Promise.all([
+    tab === "public"
+      ? settled(() => createServerContractClient(fetch, undefined, userAgent, clientIp).readPublicDebates(50, 0)) : null,
+    settled(() => tab === "yours"
+      ? listDebatesPageServer(token, undefined, userAgent, clientIp)
+      : listDebatesPageServer(token, undefined, userAgent, clientIp, 1)),
+    // Age gate (8k): a signed-in account created before the date-of-birth field answers its
+    // one-time check here, before anything else. A failed read falls through to the home page.
+    settled(() => createServerContractClient(fetch, token, userAgent, clientIp).readAgeConfirmation())
+  ]);
+  const published: Awaited<ReturnType<ContractClient["readPublicDebates"]>> =
+    publishedRead !== null && publishedRead.ok ? publishedRead.value : { items: [], total: 0 };
+  const publishedError = publishedRead !== null && !publishedRead.ok ? t(catalog, "home.publishedUnavailable") : null;
+  const sessionConfirmed = ownRead.ok;
+  const error = sessionConfirmed ? null : t(catalog, "home.sessionUnconfirmed");
+  // Laid out as "My questions" is: digs under their question's card, a dig on someone else's public page a card of its own.
+  const debates: DebateSummary[] = !ownRead.ok || tab !== "yours" ? []
+    : ownRead.value.index === undefined ? ownRead.value.summaries
+      : homeListOf(ownRead.value.summaries, ownRead.value.index, await loadNamespace(locale, "v4"));
+  if (sessionConfirmed && ageRead.ok && ageRead.value.status === "required") {
     const authCatalog = await loadNamespace(locale, "auth");
     const dobLocale = resolveDobLocale(locale, (await headers()).get("accept-language"));
     return <AgeConfirmationFlow catalog={authCatalog} dobLocale={dobLocale} />;
   }
-  // Paid plans L4 (spec 2026-09-29 §2.3.2, R3-2): sign-in lands here, so the blocking accept
-  // screen covers this page too — read only once the age check above is not owed. Ruling Q-10:
-  // a failed read counts as nothing owed, and the page renders exactly as it did before.
-  let legalGateCatalog: ReturnType<typeof legalGateMessageCatalog> | null = null;
-  if (sessionConfirmed) {
-    try {
-      const legal = await createServerContractClient(fetch, token, userAgent, clientIp).getLegalStatus(locale);
-      if (legal.must_accept.length > 0) {
-        legalGateCatalog = legalGateMessageCatalog(await loadNamespace(locale, "newDebate"));
-      }
-    } catch {
-      legalGateCatalog = null;
-    }
-  }
   // Upvotes (design of 26 Nov 2026, section 7.4): which rows of this page the account upvoted, asked once for the page of
   // rows, with the session; the list itself stays anonymous above. A row without a count comes from an API without the
   // vote routes, so nothing is asked about it. A failed read leaves every box unpressed.
-  let voted: ReadonlySet<string> = new Set();
   const refs = tab === "public" && sessionConfirmed
     ? published.items.filter((debate) => debate.vote_count !== undefined).map((debate) => debate.public_ref)
     : [];
-  if (refs.length > 0) {
-    try {
-      voted = new Set((await createServerContractClient(fetch, token, userAgent, clientIp).readOwnPublicVotes(refs)).voted);
-    } catch {
-      voted = new Set();
-    }
-  }
+  // Paid plans L4 (spec 2026-09-29 §2.3.2, R3-2): sign-in lands here, so the blocking accept
+  // screen covers this page too — read only once the age check above is not owed. Ruling Q-10:
+  // a failed read counts as nothing owed, and the page renders exactly as it did before.
+  // The legal status and the votes are asked side by side.
+  const [legalRead, votedRead] = await Promise.all([
+    sessionConfirmed ? settled(() => createServerContractClient(fetch, token, userAgent, clientIp).getLegalStatus(locale)) : null,
+    refs.length > 0 ? settled(() => createServerContractClient(fetch, token, userAgent, clientIp).readOwnPublicVotes(refs)) : null
+  ]);
+  const legalGateCatalog = legalRead !== null && legalRead.ok && legalRead.value.must_accept.length > 0
+    ? legalGateMessageCatalog(await loadNamespace(locale, "newDebate")) : null;
+  const voted: ReadonlySet<string> = new Set(votedRead !== null && votedRead.ok ? votedRead.value.voted : []);
 
   // V's ruling of 2026-09-20: the chip counts what is on screen. It used to
   // show the account-wide or corpus-wide aggregate, so a reader saw "41 TOTAL"
@@ -266,7 +252,8 @@ export default async function HomePage({
   // The public rows' "How sure" sentence is the page's own: its label and the v4.sure.* sentences. So is a row's totals line: the
   // v4.totals.* words the debate page says it in. A dig under a card says its pick and state as "My questions" does (v4.maps.dig*,
   // v4.state.*).
-  const cardWords = pickMessages(await loadNamespace(locale, "v4"), (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
+  const v4Catalog = await loadNamespace(locale, "v4");
+  const cardWords = pickMessages(v4Catalog, (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
     || key.startsWith("v4.totals.") || key.startsWith("v4.maps.dig") || key.startsWith("v4.state."));
 
   const home = (
@@ -300,39 +287,32 @@ export default async function HomePage({
         </div>
       </div>
 
-      <div className="lb-bar">
-        <div className="tabs" aria-label={t(catalog, "chrome.debateLibrary")}>
-          <Link aria-current={tab === "yours" ? "page" : undefined} href="/?tab=yours" className={tab === "yours" ? "tab on" : "tab"}>
-            {t(catalog, "home.yourDebates")}
-          </Link>
-          <Link aria-current={tab === "public" ? "page" : undefined} href="/?tab=public" className={tab === "public" ? "tab on" : "tab"}>
-            {t(catalog, "home.publicDebates")}
-          </Link>
-        </div>
-        <span className="sm mut" data-library-count="">{t(catalog, "home.totalCount", { count })}</span>
-      </div>
-
-      {tab === "yours" ? (
-        sessionConfirmed ? (
-          <>
-            <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
-            <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
-              checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} />
-          </>
+      {/* The tabs, the count and the list: a press on a tab answers at once, with the cards' outline until the list is there. */}
+      <LibraryLists tab={tab} label={t(catalog, "chrome.debateLibrary")} yoursLabel={t(catalog, "home.yourDebates")}
+        publicLabel={t(catalog, "home.publicDebates")} count={t(catalog, "home.totalCount", { count })}
+        loadingLabel={t(v4Catalog, "v4.common.loading")}>
+        {tab === "yours" ? (
+          sessionConfirmed ? (
+            <>
+              <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
+              <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}
+                checkingLabel={t(publicCatalog, "public.publication.checkingDebate")} />
+            </>
+          ) : (
+            <p className="t2">{t(catalog, "home.signInHint")}</p>
+          )
         ) : (
-          <p className="t2">{t(catalog, "home.signInHint")}</p>
-        )
-      ) : (
-        <>
-          {publishedError ? <div className="note bad lb-err"><WarnIcon /><div><p className="t2">{publishedError}</p></div></div> : null}
-          <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale}
-            cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
-          <div className="note tell lb-under">
-            <GlobeIcon />
-            <div><p className="t2">{t(catalog, "home.publicIndexingNotice")}</p></div>
-          </div>
-        </>
-      )}
+          <>
+            {publishedError ? <div className="note bad lb-err"><WarnIcon /><div><p className="t2">{publishedError}</p></div></div> : null}
+            <PublicDebatesBuffer debates={published.items} catalog={catalog} timeCatalog={timeCatalog} locale={locale}
+              cardWords={cardWords} votes={{ signedIn: sessionConfirmed, voted, signInHref: signInHref("/?tab=public") }} />
+            <div className="note tell lb-under">
+              <GlobeIcon />
+              <div><p className="t2">{t(catalog, "home.publicIndexingNotice")}</p></div>
+            </div>
+          </>
+        )}
+      </LibraryLists>
       {/* S01-R39: the notice is taken from the browser, which sends the CSRF pair a signed-in POST needs. It is taken on either tab:
           a signed-in person lands on the public debates, and a notice about their own debate must not wait for the other tab. */}
       {sessionConfirmed

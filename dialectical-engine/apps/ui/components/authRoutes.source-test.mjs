@@ -103,8 +103,9 @@ test("the project home confirms a real session before exposing its debate compos
   // The Turn 3 design replaced the "you're signed in" banner with the library
   // itself, so the session gate is now proven by the composer's own guard
   // rather than by that copy.
-  assert.match(home, /let sessionConfirmed = false/);
-  assert.match(home, /sessionConfirmed = true/);
+  // The session counts as confirmed only when the person's own list read answered (it runs beside the page's other reads).
+  assert.match(home, /const \[publishedRead, ownRead, ageRead\] = await Promise\.all\(\[[\s\S]*?listDebatesPageServer\(token, undefined, userAgent, clientIp\)/);
+  assert.match(home, /const sessionConfirmed = ownRead\.ok;/);
   // Task M8 (spec 2026-09-26 §14.4.7): the composer also reads the newDebate
   // catalogue, to say today's limit for new debates where the person typed.
   // Sensitive-data consent (V, 2026-09-29): it also records the interface locale with the consent.
