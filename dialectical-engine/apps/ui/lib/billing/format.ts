@@ -34,6 +34,46 @@ export function taxInPrice(total: string, net: string): string | null {
   return tax < 0 ? null : `${Math.trunc(tax / 100)}.${String(tax % 100).padStart(2, "0")}`;
 }
 
+/** No cents when the price has none ("100.00" as 100), two when it has ("52.50"). */
+const wholeDigits = (decimal: string): Intl.NumberFormatOptions => {
+  const digits = decimal.endsWith(".00") ? 0 : 2;
+  return { minimumFractionDigits: digits, maximumFractionDigits: digits };
+};
+
+/**
+ * A price in a plan's tile (owner, 6 Dec 2026): as formatMoney, without the cents when there are none ("RON 100",
+ * "RON 302.50"). Anything that is not a plain decimal price is shown as it came.
+ */
+export function formatPlanMoney(locale: string, decimal: string, currency: BillingCurrency): string {
+  return DECIMAL_PRICE.test(decimal)
+    ? formatNumber(locale, Number(decimal), { style: "currency", currency, ...wholeDigits(decimal) })
+    : decimal;
+}
+
+/**
+ * A paid size's figure where the place adds tax (owner, 6 Dec 2026: "RON 100 + 21 a month", the total in the line
+ * under it): our price and the tax in one amount, the tax written as a bare number right after our price's own number,
+ * so the currency stays where the reader's language puts it ("RON 100 + 21", "100 + 21 RON", "€20 + 3.80"). Null when
+ * either is not a plain decimal price.
+ */
+export function formatNetPlusTax(locale: string, net: string, tax: string, currency: BillingCurrency): string | null {
+  if (!DECIMAL_PRICE.test(net) || !DECIMAL_PRICE.test(tax)) return null;
+  const options: Intl.NumberFormatOptions = { style: "currency", currency, ...wholeDigits(net) };
+  let parts: Intl.NumberFormatPart[];
+  try {
+    parts = new Intl.NumberFormat(locale, options).formatToParts(Number(net));
+  } catch {
+    parts = new Intl.NumberFormat("en", options).formatToParts(Number(net));
+  }
+  const numeric = new Set<string>(["integer", "group", "decimal", "fraction"]);
+  let last = -1;
+  parts.forEach((part, index) => { if (numeric.has(part.type)) last = index; });
+  if (last < 0) return null;
+  const head = parts.slice(0, last + 1).map((part) => part.value).join("");
+  const tail = parts.slice(last + 1).map((part) => part.value).join("");
+  return `${head} + ${formatNumber(locale, Number(tax), wholeDigits(tax))}${tail}`;
+}
+
 /**
  * Terms §12: how a plans list's prices stand toward tax. INCLUDED: the place's tax is in the total (a card shows that
  * total, and under it our price and that tax apart); NONE: that place adds none, so they are final; UNPRICED: no place's

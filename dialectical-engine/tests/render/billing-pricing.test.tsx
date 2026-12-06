@@ -33,7 +33,7 @@ vi.mock("next/headers", async () => {
 });
 
 import PricingPage from "../../apps/ui/app/pricing/page.js";
-import { formatMoney } from "../../apps/ui/lib/billing/format.js";
+import { formatMoney, formatNetPlusTax, formatPlanMoney } from "../../apps/ui/lib/billing/format.js";
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
 import billingRomanian from "../../apps/ui/messages/ro/billing.json" with { type: "json" };
 
@@ -117,7 +117,7 @@ describe("P18 /pricing", () => {
     mocks.getBillingPlans.mockResolvedValue(ROMANIA);
     const document = await renderPricing();
     expect(mocks.client.mock.calls.at(-1)?.[1]).toBe(token);
-    expect(price(tile(document, "PLUS"))).toBe(`${formatMoney("en", "121.00", "RON")} a month`);
+    expect(price(tile(document, "PLUS"))).toBe(`${formatNetPlusTax("en", "100.00", "21.00", "RON")} a month`);
   });
 
   it("asks with no session when signed out, and when the cookie is not a session", async () => {
@@ -141,12 +141,12 @@ describe("P18 /pricing", () => {
     expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => [radio.value, radio.checked]))
       .toEqual([["plus", false], ["pro", true], ["max", false]]);
     const plus = tile(document, "PLUS")!;
-    // The total a month comes first, in the large price: the price the buyer pays, with the place's tax in it.
-    // With the size picked, smaller: our price and that tax apart, with the rate and the place.
-    expect(price(plus)).toBe("$21.25 a month");
-    expect(taxLine(document, "PLUS")?.textContent).toBe("$20.00 + $1.25 Sales tax (6.25%, United States)");
-    expect(price(tile(document, "PRO"))).toBe("$53.13 a month");
-    expect(taxLine(document, "PRO")?.textContent).toBe("$50.00 + $3.13 Sales tax (6.25%, United States)");
+    // The large figure is our price plus the place's tax (owner, 6 Dec 2026), and under it, smaller, the total a month
+    // the buyer pays with that tax named (Terms §12).
+    expect(price(plus)).toBe("$20 + 1.25 a month");
+    expect(taxLine(document, "PLUS")?.textContent).toBe("$21.25 in total, Sales tax included");
+    expect(price(tile(document, "PRO"))).toBe("$50 + 3.13 a month");
+    expect(taxLine(document, "PRO")?.textContent).toBe("$53.13 in total, Sales tax included");
     // A size says about how many debates fit in its month, how that month compares with a Free month (Free is written
     // as 0.05 of Plus, rounded down, so Plus is surely more than 16 times it), and how many fit in one day.
     expect(detailText(document, "PLUS")).toContain("About 12 researched debates a month");
@@ -218,32 +218,36 @@ describe("P18 /pricing", () => {
     mocks.getBillingPlans.mockResolvedValue(ROMANIA);
     const document = await renderPricing();
     const plus = tile(document, "PLUS")!;
-    expect(price(plus)).toBe(`${formatMoney("en", "121.00", "RON")} a month`);
-    expect(taxLine(document, "PLUS")?.textContent)
-      .toBe(`${formatMoney("en", "100.00", "RON")} + ${formatMoney("en", "21.00", "RON")} VAT (21%, Romania)`);
+    expect(price(plus)).toBe(`${formatNetPlusTax("en", "100.00", "21.00", "RON")} a month`);
+    expect(taxLine(document, "PLUS")?.textContent).toBe(`${formatPlanMoney("en", "121.00", "RON")} in total, VAT included`);
     expect(`${plus.textContent} ${detailText(document, "PLUS")}`).not.toContain("$");
-    expect(tile(document, "PRO")?.textContent).toContain(formatMoney("en", "302.50", "RON"));
+    expect(tile(document, "PRO")?.textContent).toContain(formatPlanMoney("en", "302.50", "RON"));
     expect(document.body.textContent).toContain(CURRENCY_NOTE);
     // The note follows the plans.
     expect(document.querySelector(".plansPanel")?.nextElementSibling?.textContent).toBe(CURRENCY_NOTE);
   });
 
-  it("shows every paid price as the total with the tax in it, and our price and that tax apart under it (Terms §12)", async () => {
+  it("shows every paid price as our price plus the tax, and the total with the tax in it under it (Terms §12)", async () => {
     mocks.getBillingPlans.mockResolvedValue(GERMANY);
     const document = await renderPricing();
     const plus = tile(document, "PLUS")!;
-    // The price the buyer pays comes first, in the large price.
-    expect(price(plus)).toBe("€23.80 a month");
-    // Under the price in the size's own tile, smaller: our price and the tax on it apart, with the rate and the country
-    // (as the cards said it before the redesign), and not a second time under the quota of the size picked.
+    // Our price plus the tax comes first, in the large figure (owner, 6 Dec 2026: "RON 100 + 21 a month"), the "+" a
+    // step quieter than the amounts.
+    expect(price(plus)).toBe("€20 + 3.80 a month");
+    expect(plus.querySelector(".tAmt .tPlus")?.textContent).toBe("+");
+    // Under it in the size's own tile, smaller: the price the buyer pays, with the tax named, and not a second time
+    // under the quota of the size picked.
     const split = taxLine(document, "PLUS");
     expect(split?.previousElementSibling?.className).toBe("tPer");
-    expect(split?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(split?.textContent).toBe("€23.80 in total, MwSt. included");
     expect(PAID.map((id) => sizeNote(document, id))).toEqual(["", "", ""]);
-    expect(price(tile(document, "PRO"))).toBe("€59.50 a month");
-    expect(taxLine(document, "PRO")?.textContent).toBe("€50.00 + €9.50 MwSt. (19%, Germany)");
-    expect(price(tile(document, "MAX"))).toBe("€238.00 a month");
-    expect(taxLine(document, "MAX")?.textContent).toBe("€200.00 + €38.00 MwSt. (19%, Germany)");
+    expect(price(tile(document, "PRO"))).toBe("€50 + 9.50 a month");
+    expect(taxLine(document, "PRO")?.textContent).toBe("€59.50 in total, MwSt. included");
+    expect(price(tile(document, "MAX"))).toBe("€200 + 38 a month");
+    expect(taxLine(document, "MAX")?.textContent).toBe("€238 in total, MwSt. included");
+    // The three figures share one size, the longest's (landing.css: .tAmt fits --amt-len characters in its tile).
+    expect(document.querySelector<HTMLElement>("[data-pricing-cards]")?.style.getPropertyValue("--amt-len"))
+      .toBe(String(Math.max(...["€20 + 3.80", "€50 + 9.50", "€200 + 38"].map((figure) => figure.length))));
     // The free plan has no tax line at all.
     const free = document.querySelector('[data-plan="FREE"]')!;
     expect(free.textContent).not.toMatch(/MwSt\.|No tax added|\+/u);
@@ -257,24 +261,22 @@ describe("P18 /pricing", () => {
     expect(document.querySelectorAll('[data-pricing-place] [name="country"]')).toHaveLength(1);
     expect(document.querySelector("#pricing-postal-code")).toBeNull();
     expect(document.querySelector("[data-pricing-place]")?.getAttribute("action")).toBe("/pricing");
-    // A fractional rate keeps its decimals, as the checkout's tax label does.
-    mocks.getBillingPlans.mockResolvedValue({ ...GERMANY, tax: { ...GERMANY.tax!, tax_rate_bp: 887.5 } });
-    expect(taxLine(await renderPricing(), "PLUS")?.textContent).toBe("€20.00 + €3.80 MwSt. (8.875%, Germany)");
     // A total that cannot be split (below its net: never one the API sends) is shown alone, and never the price
     // before tax.
     mocks.getBillingPlans.mockResolvedValue(answer("EUR", GERMANY.place, GERMANY.tax,
       { FREE: "0.00", PLUS: "19.00", PRO: "59.50", MAX: "238.00" }));
     const unsplitPage = await renderPricing();
-    expect(price(tile(unsplitPage, "PLUS"))).toBe("€19.00 a month");
+    expect(price(tile(unsplitPage, "PLUS"))).toBe("€19 a month");
     expect(taxLine(unsplitPage, "PLUS")).toBeNull();
-    expect(`${tile(unsplitPage, "PLUS")?.textContent} ${detailText(unsplitPage, "PLUS")}`).not.toContain("€20.00");
+    expect(`${tile(unsplitPage, "PLUS")?.textContent} ${detailText(unsplitPage, "PLUS")}`).not.toMatch(/€20|\+/u);
   });
 
   it("says no tax is added where the place adds none", async () => {
     mocks.getBillingPlans.mockResolvedValue(SWITZERLAND);
     const document = await renderPricing();
-    expect(price(tile(document, "PLUS"))).toBe("$20.00 a month");
+    expect(price(tile(document, "PLUS"))).toBe("$20 a month");
     expect(taxLine(document, "PLUS")?.textContent).toBe("No tax added (Switzerland)");
+    expect(tile(document, "PLUS")?.querySelector(".tPlus")).toBeNull();
     // No tax to show apart.
     expect(detailText(document, "PLUS")).not.toContain("+");
     expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxAnswerNoTax"]);
@@ -401,9 +403,10 @@ describe("P18 /pricing", () => {
     const document = await renderPricing();
     expect(document.querySelector("h1")?.textContent).not.toBe("Choose how much you debate");
     expect(document.body.textContent).toContain(billingRomanian["billing.pricing.currencyNote"]);
-    expect(price(tile(document, "PLUS"))).toBe(`${formatMoney("ro", "121.00", "RON")} pe lună`);
-    expect(taxLine(document, "PLUS")?.textContent)
-      .toBe(`${formatMoney("ro", "100.00", "RON")} + ${formatMoney("ro", "21.00", "RON")} VAT (21%, România)`);
+    // Romanian puts the currency last, so the tax follows our price's number: "100 + 21 RON".
+    expect(price(tile(document, "PLUS"))).toBe(`${formatNetPlusTax("ro", "100.00", "21.00", "RON")} pe lună`);
+    expect(price(tile(document, "PLUS"))?.startsWith("100 + 21")).toBe(true);
+    expect(taxLine(document, "PLUS")?.textContent).toBe(`${formatPlanMoney("ro", "121.00", "RON")} în total, cu VAT inclus`);
     expect(document.body.textContent).toContain(billingRomanian["billing.pricing.faqTaxAnswerIncluded"]);
     expect(document.querySelector('label[for="pricing-region-trigger"]')?.textContent).toBe(billingRomanian["billing.checkout.country"]);
   });
@@ -508,9 +511,9 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
     mocks.session = "s".repeat(43);
     mocks.getBillingPlans.mockResolvedValue({ ...GERMANY, purchase: "INVITED_ONLY" });
     const document = await renderPricing();
-    expect(price(tile(document, "PLUS"))).toBe("€23.80 a month");
-    expect(price(tile(document, "MAX"))).toBe("€238.00 a month");
-    expect(taxLine(document, "PLUS")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(price(tile(document, "PLUS"))).toBe("€20 + 3.80 a month");
+    expect(price(tile(document, "MAX"))).toBe("€200 + 38 a month");
+    expect(taxLine(document, "PLUS")?.textContent).toBe("€23.80 in total, MwSt. included");
     expect(sentences(document)).toEqual([billingEnglish["billing.checkout.invitedBuyersOnly"]]);
     expect(document.querySelector(".pFoot > .pNote")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
     expect(document.querySelector(".pGo")).toBeNull();
