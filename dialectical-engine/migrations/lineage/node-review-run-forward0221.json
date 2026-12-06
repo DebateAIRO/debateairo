@@ -1,0 +1,17 @@
+{
+  "version": "node-review-run-forward0221-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0220_stranger_restatement_subject.sql",
+    "manifestSha256": "5f795a1e9a863bf67b2b82ab46308e241941e84ecff23f0b1e90193855d76609",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0221_node_review_run.sql",
+    "sha256": "2210157bf3a141ddd352d24cad2fd26939f79f245939a82080b8e1c5c8cc23ab"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

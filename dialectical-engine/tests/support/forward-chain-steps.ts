@@ -112,7 +112,28 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0205_publication_check_personal_data.sql", "expand"],
   ["0206_refusal_reasons_and_report_reservation.sql", "expand"],
   ["0207_ai_cost.sql", "expand"],
-  ["0208_remembered_device.sql", "expand"]
+  ["0208_remembered_device.sql", "expand"],
+  ["0209_ledger_entry_run.sql", "expand, outside transaction"],
+  ["0210_run_progress_event_run.sql", "expand, outside transaction"],
+  ["0211_work_item_run.sql", "expand, outside transaction"],
+  ["0212_work_item_settled_artifact.sql", "expand, outside transaction"],
+  ["0213_answer_run.sql", "expand, outside transaction"],
+  ["0214_answer_work_item.sql", "expand, outside transaction"],
+  ["0215_abstention_answer.sql", "expand, outside transaction"],
+  ["0216_condition_mark_answer.sql", "expand, outside transaction"],
+  ["0217_served_number_answer.sql", "expand, outside transaction"],
+  ["0218_served_number_event_number.sql", "expand, outside transaction"],
+  ["0219_reduced_judgement_node.sql", "expand, outside transaction"],
+  ["0220_stranger_restatement_subject.sql", "expand, outside transaction"],
+  ["0221_node_review_run.sql", "expand, outside transaction"],
+  ["0222_propagation_run_run.sql", "expand, outside transaction"],
+  ["0223_value_hinge_run.sql", "expand, outside transaction"],
+  ["0224_reversal_point_hinge.sql", "expand, outside transaction"],
+  ["0225_run_row_activation_event_run.sql", "expand, outside transaction"],
+  ["0226_memory_link_source_run.sql", "expand, outside transaction"],
+  ["0227_memory_link_event_link.sql", "expand, outside transaction"],
+  ["0228_candidate_record_source_run.sql", "expand, outside transaction"],
+  ["0229_pull_record_link.sql", "expand, outside transaction"]
 ];
 
 /** Every step's file name, in chain order. */

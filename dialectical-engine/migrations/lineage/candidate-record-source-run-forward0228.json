@@ -1,0 +1,17 @@
+{
+  "version": "candidate-record-source-run-forward0228-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0227_memory_link_event_link.sql",
+    "manifestSha256": "0437b82207a93dd2f6783e1e73336ef309a7c2b3bd8acdf1c887e4660ce4eb5a",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0228_candidate_record_source_run.sql",
+    "sha256": "666b8a4880c2edf42a86d3c1bf23de336762f80a7d042e1b213d6ec7a5127dc1"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

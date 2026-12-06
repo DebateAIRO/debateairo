@@ -1,0 +1,17 @@
+{
+  "version": "served-number-answer-forward0217-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0216_condition_mark_answer.sql",
+    "manifestSha256": "c02f473595fd4c7316deabe3bac9e3171c4bb0f84fe9232675ed638cf779a64d",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0217_served_number_answer.sql",
+    "sha256": "3f2bbcd89727a681e76e839aa037e52f754a3477e7a27876b9f325227efc8119"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

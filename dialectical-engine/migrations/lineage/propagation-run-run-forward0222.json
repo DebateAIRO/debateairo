@@ -1,0 +1,17 @@
+{
+  "version": "propagation-run-run-forward0222-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0221_node_review_run.sql",
+    "manifestSha256": "aa1ec203ed3f288181089e4e3df1b0048518857eb62248146f4351ae2827952f",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0222_propagation_run_run.sql",
+    "sha256": "e2fca41fb2c2eaa507c5e1a7f9e3f0159d1ebdfe07fb43ccf3ad51cbdf61ee7b"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

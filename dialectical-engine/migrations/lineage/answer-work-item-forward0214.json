@@ -1,0 +1,17 @@
+{
+  "version": "answer-work-item-forward0214-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0213_answer_run.sql",
+    "manifestSha256": "d1bbef68da497e81b429f6dc361c36af8e6126efbb3875a6193839b6d308bccd",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0214_answer_work_item.sql",
+    "sha256": "43732652f7f9a1a9d0b77882c2bf6c985a7911a1bbfd5c3eabeda6c526d1f734"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

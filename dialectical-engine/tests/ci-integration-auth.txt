@@ -193,3 +193,5 @@ tests/integration/refusal-reasons-0206.test.ts
 tests/integration/ai-cost-0207.test.ts
 # Remember this device (0208): after a password and a second step a browser may be remembered for 30 days; on it the password alone signs in, and every way it ends (password, emailed codes off, Settings, sign out everywhere, its end).
 tests/integration/remembered-device-0208.test.ts
+# The indexes by debate (0209 to 0229): each index is there, valid and on its table, and a read by its first column is answered by a search of it, not by reading the whole table.
+tests/integration/debate-indexes-0209.test.ts

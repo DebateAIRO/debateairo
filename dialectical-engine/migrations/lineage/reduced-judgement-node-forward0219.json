@@ -1,0 +1,17 @@
+{
+  "version": "reduced-judgement-node-forward0219-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0218_served_number_event_number.sql",
+    "manifestSha256": "b7754b0b5412b4f897fbc1833a2a3072a44b607cb6a664d9e50990a89f8a2a68",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0219_reduced_judgement_node.sql",
+    "sha256": "9b4c84c741832a519dcb1ebdcdf9558b720a26963c8f3f6a6fd905b5cfc3ef2b"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "version": "reversal-point-hinge-forward0224-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0223_value_hinge_run.sql",
+    "manifestSha256": "f578bd4006a8720c1618785be836f8d1f8412c3262710853e267e48109bc245b",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0224_reversal_point_hinge.sql",
+    "sha256": "7535d55ad6c0088a6d61f415585713789e804232faa51b705f9c72e7acf30c2e"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "version": "stranger-restatement-subject-forward0220-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0219_reduced_judgement_node.sql",
+    "manifestSha256": "5739b53742cb5339cc1b27d7d2a38f5acb8186c5c710d4a2469f1f5465d2effe",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0220_stranger_restatement_subject.sql",
+    "sha256": "c425ce3d2379e2bbb7e609c1099b2926f125e42c99afff760853b22fedafab84"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}
