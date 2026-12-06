@@ -3945,6 +3945,13 @@
       "grants": [
         "EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)"
       ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0231_session_check_without_a_write.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)"
+      ]
     }
   ],
   "privilegeRevocations": [
