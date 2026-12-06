@@ -194,6 +194,19 @@ describe("readMapShelf", () => {
     expect(shelf.maps[0]!.digs.map((dig) => dig.runId)).toEqual([id(2)]);
   });
 
+  it("a list that says on every row whether it is a dig, open runs included, needs no dig-link read over several pages", async () => {
+    // As GET /v1/answers answers now: null on every debate in no investigation, the parent and its first place on a dig.
+    const questions: Item[] = Array.from({ length: 40 }, (_, at) => ({ run: id(at + 1), seq: 100 - at, extra: { dug_from: null } }));
+    const dig: Item = { run: id(200), seq: 150, line: "Is storage cheap enough?", extra: { dug_from: id(3), dig_path_first: false } };
+    const readAnswerIndex = answerList([dig, ...questions], [{ run: id(300), seq: 160, state: "RUNNING", extra: { dug_from: null } }]);
+    const readDigLinks = digLinks({});
+    const shelf = await readMapShelf(36, CATALOG, { client: client(readAnswerIndex, readDigLinks) });
+    expect(readDigLinks).not.toHaveBeenCalled();
+    expect(readAnswerIndex).toHaveBeenCalledTimes(2);
+    expect(shelf.maps.map((map) => map.runId)).toEqual([id(300), ...questions.slice(0, 35).map((question) => question.run)]);
+    expect(shelf.maps.find((map) => map.runId === id(3))!.digs.map((one) => one.runId)).toEqual([id(200)]);
+  });
+
   it("a dig is named by its picks: never by the path line a dig of picks names first, a whole path by its short label", () => {
     const parent = "Should countries build new nuclear power?";
     const path = { id: "n-nuclear", line: "Nuclear first: did not hold. Recent reactors in Europe ran years late." } as unknown as V4Path;
