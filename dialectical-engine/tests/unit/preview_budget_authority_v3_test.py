@@ -4338,7 +4338,8 @@ class StateTests(ReopenTest):
                {'reason': 'provider_unreachable', 'at': '2026-10-08 11:00:00+03:00', 'entry_id': 7, 'more': 'x'},
                {'reason': 'operator_stop', 'at': '2026-10-08T08:30:00+00:00', 'entry_id': ENTRY + 'op-1'}]
         edit_control(gate, halts=[*odd, *current],
-                     reopens=[{'at': '2026-10-08 11:00:00+03:00', 'reason': 'operator_stop', 'peer_uid': API},
+                     reopens=[{'at': '2026-10-08 11:00:00+03:00', 'reason': 'operator_stop', 'peer_uid': API,
+                               'entry_id': ENTRY + 'op-1'},
                               {'at': 'later', 'reason': 'operator_stop'}, {'at': '2026-10-08T08:10:00+00:00', 'reason': ''}])
         answer = self.state(gate)
         self.assertEqual(answer['halts'], [current[0],
