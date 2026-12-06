@@ -20,6 +20,7 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
 import { inventoryCopy } from "@/lib/legal/pages";
 import { loadLegalDocument } from "@/lib/legal/server";
+import { summarizeLegalDocument } from "@/lib/legal/summary";
 import { NONCE_REQUEST_HEADER } from "../content-security-policy.mjs";
 import "./design/tokens.css";
 import "./design/app.css";
@@ -108,10 +109,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     loadNamespace(locale, "consent"),
     // The storage card's eight rows read the legal catalogue's inventory strings (D-28).
     loadNamespace(locale, "legal"),
-    loadLegalDocument(locale, "privacy"),
-    loadLegalDocument(locale, "terms"),
+    // Only each document's summary reaches the page (its edition and headings); the text is fetched when a person
+    // opens it (components/consent/useLegalDocument.ts).
+    loadLegalDocument(locale, "privacy").then(summarizeLegalDocument),
+    loadLegalDocument(locale, "terms").then(summarizeLegalDocument),
     loadNamespace(locale, "auth")
   ]);
+  // "Loading…" (v4.common.loading), which the legal document dialog and the waiting cards say, is in chrome itself.
   const sharedCatalog = Object.freeze({ ...chrome, ...debateViews, ...support, ...home });
   const consent = Object.freeze({ ...consentNamespace, ...inventoryCopy(legalNamespace) });
 

@@ -1,0 +1,17 @@
+{
+  "version": "abstention-answer-forward0216-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0215_answer_work_item.sql",
+    "manifestSha256": "b50e8ea17c5b2dc38908d662ee471acd2cb4309c78113c426c84af0500aa4e5b",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0216_abstention_answer.sql",
+    "sha256": "124013062cdbfedea4293b9ae047055def1a03d3e0b04b13a0a4e368dc4a52e8"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

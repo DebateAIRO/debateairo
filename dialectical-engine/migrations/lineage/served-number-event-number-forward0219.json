@@ -1,0 +1,17 @@
+{
+  "version": "served-number-event-number-forward0219-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0218_served_number_answer.sql",
+    "manifestSha256": "14672d873a2f044d22ef230990777aba57e851bd424007e01d3dc5f8ab5749cc",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0219_served_number_event_number.sql",
+    "sha256": "3eee8f1ae3e690e741124c72a84d3ccaa2a6f9e16fd871eefcf799c00b67decf"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}
