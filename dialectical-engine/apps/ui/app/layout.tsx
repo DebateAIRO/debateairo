@@ -20,6 +20,7 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
 import { inventoryCopy } from "@/lib/legal/pages";
 import { loadLegalDocument } from "@/lib/legal/server";
+import { summarizeLegalDocument } from "@/lib/legal/summary";
 import { NONCE_REQUEST_HEADER } from "../content-security-policy.mjs";
 import "./design/tokens.css";
 import "./design/app.css";
@@ -98,7 +99,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const localeDefinition = getLocale(locale);
   // Started first, so the one-line footer's plans read (at most one a minute) runs beside the catalogue loads.
   const lineBilling = lineFooterBilling();
-  const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth] = await Promise.all([
+  const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth, v4] = await Promise.all([
     loadNamespace(locale, "chrome"),
     loadNamespace(locale, "debateViews"),
     loadNamespace(locale, "support"),
@@ -108,11 +109,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     loadNamespace(locale, "consent"),
     // The storage card's eight rows read the legal catalogue's inventory strings (D-28).
     loadNamespace(locale, "legal"),
-    loadLegalDocument(locale, "privacy"),
-    loadLegalDocument(locale, "terms"),
-    loadNamespace(locale, "auth")
+    // Only each document's summary reaches the page (its edition and headings); the text is fetched when a person
+    // opens it (components/consent/useLegalDocument.ts).
+    loadLegalDocument(locale, "privacy").then(summarizeLegalDocument),
+    loadLegalDocument(locale, "terms").then(summarizeLegalDocument),
+    loadNamespace(locale, "auth"),
+    loadNamespace(locale, "v4")
   ]);
-  const sharedCatalog = Object.freeze({ ...chrome, ...debateViews, ...support, ...home });
+  // The legal document dialog says "Loading…" while its text is fetched: that one string of the v4 catalogue rides along.
+  const sharedCatalog = Object.freeze({
+    ...chrome,
+    ...debateViews,
+    ...support,
+    ...home,
+    "v4.common.loading": t(v4, "v4.common.loading")
+  });
   const consent = Object.freeze({ ...consentNamespace, ...inventoryCopy(legalNamespace) });
 
   // F-08: the per-request nonce the middleware stamped on the request. Reading

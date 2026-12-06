@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { PrivacyPolicyModal } from "@/components/consent/PrivacyPolicyModal";
 import { TermsOfServiceModal } from "@/components/consent/TermsOfServiceModal";
-import { useLegalDocument } from "@/components/consent/useLegalDocument";
+import { useLegalDocumentSummary } from "@/components/consent/useLegalDocument";
 import { endSession } from "@/lib/endSession";
 import { focusIsLost } from "@/lib/focusGuard";
 import { CardGo, I, Tile } from "@/components/ui/kit";
@@ -31,9 +31,11 @@ type GateError = "failed" | "stale" | "signOutFailed";
  * sign-out and a link to /settings, which AuthGate never covers (legalGate={false}), so account
  * deletion, consent withdrawal and sign-out stay reachable without accepting anything.
  *
- * A STALE PAIR (final review M-3), handled as sign-up handles it (SignUpFlow): the documents ship
- * with the page, so the page is what reloads, and the screen offers that reload. Until it happens
- * the read marks are withdrawn, so "Accept and continue" cannot send the stale pair again.
+ * A STALE PAIR (final review M-3), handled as sign-up handles it (SignUpFlow): the documents' editions
+ * ship with the page, so the page is what reloads, and the screen offers that reload. Until it happens
+ * the read marks are withdrawn, so "Accept and continue" cannot send the stale pair again. The same
+ * happens before anything is sent when a document's text, fetched as it is opened, turns out to be
+ * another edition than the page names: what is accepted is always the edition whose text was shown.
  */
 export function LegalAcceptGate({
   catalog,
@@ -54,8 +56,9 @@ export function LegalAcceptGate({
   reloadPage?: () => void;
 }>) {
   const { locale, catalog: chrome } = useChromeI18n();
-  const terms = useLegalDocument("terms");
-  const privacy = useLegalDocument("privacy");
+  const terms = useLegalDocumentSummary("terms");
+  const privacy = useLegalDocumentSummary("privacy");
+  const textsChanged = terms.stale || privacy.stale;
   const [state, setState] = useState<GateState>("checking");
   const [required, setRequired] = useState<readonly Kind[]>([]);
   const [read, setRead] = useState<ReadonlySet<Kind>>(new Set());
@@ -89,6 +92,12 @@ export function LegalAcceptGate({
   }, [state]);
 
   useEffect(() => {
+    if (!textsChanged) return;
+    setRead(new Set());
+    setError("stale");
+  }, [textsChanged]);
+
+  useEffect(() => {
     let active = true;
     // Promise.resolve().then(...) turns a synchronous throw (a composition without the method)
     // into the same "read failed" path as a network error.
@@ -116,15 +125,21 @@ export function LegalAcceptGate({
   };
 
   async function acceptAll(): Promise<void> {
+    const documents = required.map((kind) => {
+      const summary = (kind === "TERMS" ? terms : privacy).summary;
+      return summary === null ? null : { kind, version: summary.version, sha256: summary.sha256 };
+    });
+    if (textsChanged || documents.some((document) => document === null)) {
+      setRead(new Set());
+      setError("stale");
+      return;
+    }
     setBusy(true);
     setError(null);
     let saved = false;
     try {
       await client.acceptLegal({
-        documents: required.map((kind) => {
-          const document = kind === "TERMS" ? terms : privacy;
-          return { kind, version: document.version, sha256: document.sha256 };
-        }),
+        documents: documents.filter((document) => document !== null),
         locale
       });
       saved = true;

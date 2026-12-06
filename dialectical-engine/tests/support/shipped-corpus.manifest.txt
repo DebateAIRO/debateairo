@@ -731,6 +731,7 @@ apps/ui/components/consent/CookieConsent.tsx
 apps/ui/components/consent/CookiePreferencesCard.tsx
 apps/ui/components/consent/CookieTile.tsx
 apps/ui/components/consent/LegalDocumentModal.tsx
+apps/ui/components/consent/LegalDocumentOnDemand.tsx
 apps/ui/components/consent/LegalDocumentsProvider.tsx
 apps/ui/components/consent/PrivacyPolicyModal.tsx
 apps/ui/components/consent/TermsOfServiceModal.tsx
@@ -1013,6 +1014,7 @@ apps/ui/lib/legal/sk/privacyPolicy.ts
 apps/ui/lib/legal/sk/termsOfService.ts
 apps/ui/lib/legal/sl/privacyPolicy.ts
 apps/ui/lib/legal/sl/termsOfService.ts
+apps/ui/lib/legal/summary.ts
 apps/ui/lib/legal/sv/privacyPolicy.ts
 apps/ui/lib/legal/sv/termsOfService.ts
 apps/ui/lib/legal/tr/privacyPolicy.ts
