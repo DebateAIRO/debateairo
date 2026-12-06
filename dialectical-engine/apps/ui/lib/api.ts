@@ -240,6 +240,56 @@ export function createSameOriginFetch(
   }) as typeof fetch;
 }
 
+/** The request settings a shared read may carry; a request with any other setting is always sent on its own. */
+const SHAREABLE_INIT_KEYS: ReadonlySet<string> = new Set(["method", "headers", "cache", "credentials", "mode", "redirect", "body", "signal"]);
+
+/**
+ * The key two reads share when they are the same read: the address, every header and the settings that change what is
+ * sent. Null for a request that is never shared: anything but a GET, one with a body or an AbortSignal (its caller may
+ * cancel it alone), an event stream (each reader needs its own live connection), or one with any other setting.
+ */
+function sharedReadKey(input: RequestInfo | URL, init: RequestInit | undefined): string | null {
+  if (input instanceof Request) return null;
+  if ((init?.method ?? "GET").toUpperCase() !== "GET") return null;
+  if (init?.body !== undefined && init.body !== null) return null;
+  if (init?.signal !== undefined && init.signal !== null) return null;
+  if (init !== undefined && Object.keys(init).some((key) => !SHAREABLE_INIT_KEYS.has(key))) return null;
+  const address = String(input);
+  const path = address.split(/[?#]/u)[0] ?? "";
+  if (path.endsWith("/events")) return null;
+  const headers = new Headers(init?.headers);
+  if ((headers.get("accept") ?? "").toLowerCase().includes("text/event-stream")) return null;
+  return JSON.stringify([
+    address, [...headers.entries()], init?.cache ?? null, init?.credentials ?? null, init?.mode ?? null, init?.redirect ?? null
+  ]);
+}
+
+/**
+ * Parts of one page often ask for the same thing at the same moment (the debate's run read for two different lines, the
+ * session for the header and the gate). While a GET is in flight, an identical GET joins it instead of going out again,
+ * and every caller gets its own copy of the answer to read. The entry is dropped as soon as the answer (or the failure)
+ * arrives, so a later read always goes to the server and nothing can be stale.
+ */
+export function shareInFlightGets(fetchImplementation: typeof fetch): typeof fetch {
+  const inFlight = new Map<string, Promise<Response>>();
+  return ((input, init) => {
+    const key = sharedReadKey(input, init);
+    if (key === null) return fetchImplementation(input, init);
+    let shared = inFlight.get(key);
+    if (shared === undefined) {
+      const sent = Promise.resolve().then(() => fetchImplementation(input, init));
+      shared = sent;
+      const forget = (): void => {
+        if (inFlight.get(key) === sent) inFlight.delete(key);
+      };
+      sent.then(forget, forget);
+      inFlight.set(key, sent);
+    }
+    // The shared answer itself is never read: each caller reads a copy of it, so no caller can use up another's body.
+    return shared.then((response) => response.clone());
+  }) as typeof fetch;
+}
+
 export function createBrowserContractClient(
   fetchImplementation: typeof fetch = fetch,
   apiBase: string = API_BASE
@@ -248,7 +298,7 @@ export function createBrowserContractClient(
   // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also shows the note.
   return withNewerVersionWatch(createContractClient(
     contractOrigin,
-    createSameOriginFetch(apiBase, fetchImplementation),
+    createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation)),
     { mode: "cookie" }
   ));
 }

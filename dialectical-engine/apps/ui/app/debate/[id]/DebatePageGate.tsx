@@ -2,7 +2,7 @@
 
 import type { Answer, AnswerFloor, DebateMapView } from "@debateai/contract";
 import DebatePageClient from "./DebatePageClient";
-import { AuthGate } from "@/components/AuthGate";
+import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import type { DebateDetail } from "@/lib/types";
 import type { LocaleCode } from "@/lib/i18n/locales";
@@ -31,7 +31,8 @@ export default function DebatePageGate({
   storyLocale,
   storyCatalog,
   initialFloor,
-  initialMapView = null
+  initialMapView = null,
+  serverChecks
 }: {
   id: string;
   initialDebate: DebateDetail | null;
@@ -57,10 +58,12 @@ export default function DebatePageGate({
   initialFloor: AnswerFloor | null;
   /** Debate shape P2c: the map view, from the server's read beside the answer; null when none was read. */
   initialMapView?: DebateMapView | null;
+  /** The gates' checks as the page's server answered them with the session cookie; absent: the gate checks itself. */
+  serverChecks?: ServerSessionChecks | undefined;
 }) {
   return (
     <>
-      <AuthGate catalog={newDebateCatalog}>
+      <AuthGate catalog={newDebateCatalog} serverChecks={serverChecks}>
       {() => (
         <DebatePageClient
           id={id}

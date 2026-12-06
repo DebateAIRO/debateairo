@@ -92,6 +92,32 @@ export function createServerContractClient(
 }
 
 /**
+ * The page gates' three checks (AuthGate, LegalAcceptGate), answered by the server with the session cookie, so the
+ * browser does not ask them again one after another. The session and the age check are read side by side; the legal
+ * status only once the age check is known not to be owed (as the home page reads them). Null when the server cannot
+ * confirm that the session is valid and the age check is not owed: the page's gates then check in the browser. A failed
+ * legal read is not "nothing to accept": `legalClear` is then false and the browser reads the status itself.
+ */
+export async function readSessionChecks(
+  client: Pick<ContractClient, "readSession" | "readAgeConfirmation" | "getLegalStatus">,
+  locale: string
+): Promise<Readonly<{ legalClear: boolean }> | null> {
+  const [session, age] = await Promise.all([settled(() => client.readSession()), settled(() => client.readAgeConfirmation())]);
+  if (!session.ok || !age.ok || age.value.status === "required") return null;
+  const legal = await settled(() => client.getLegalStatus(locale));
+  return Object.freeze({ legalClear: legal.ok && legal.value.must_accept.length === 0 });
+}
+
+/** One read's outcome, never a throw: a failed read on the server must never fail the page. */
+export async function settled<T>(read: () => Promise<T>): Promise<Readonly<{ ok: true; value: T }> | Readonly<{ ok: false }>> {
+  try {
+    return { ok: true, value: await read() };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
  * The home page's declared page size. This is a UI request parameter (how
  * many index rows one screen asks for), not a served data value; the page
  * renders "shown of total" honestly so truncation is never silent.

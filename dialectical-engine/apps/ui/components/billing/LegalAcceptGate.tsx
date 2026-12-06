@@ -41,7 +41,8 @@ export function LegalAcceptGate({
   client = contractClient,
   onSignedOut = () => window.location.assign("/login"),
   reloadPage = () => window.location.reload(),
-  checkingView
+  checkingView,
+  serverClear = false
 }: Readonly<{
   catalog?: MessageCatalog | undefined;
   children: ReactNode;
@@ -52,11 +53,16 @@ export function LegalAcceptGate({
   onSignedOut?: () => void;
   /** Reloads the page after LEGAL_DOCUMENT_STALE, as sign-up does; a prop so render tests stay in jsdom. */
   reloadPage?: () => void;
+  /**
+   * True when the page's server read the legal status with the session cookie and nothing was to be accepted: the page
+   * shows at once and the status is not read again here. False: the status is read here, as before.
+   */
+  serverClear?: boolean;
 }>) {
   const { locale, catalog: chrome } = useChromeI18n();
   const terms = useLegalDocument("terms");
   const privacy = useLegalDocument("privacy");
-  const [state, setState] = useState<GateState>("checking");
+  const [state, setState] = useState<GateState>(serverClear ? "clear" : "checking");
   const [required, setRequired] = useState<readonly Kind[]>([]);
   const [read, setRead] = useState<ReadonlySet<Kind>>(new Set());
   const [open, setOpen] = useState<Kind | null>(null);
@@ -89,6 +95,7 @@ export function LegalAcceptGate({
   }, [state]);
 
   useEffect(() => {
+    if (serverClear) return;
     let active = true;
     // Promise.resolve().then(...) turns a synchronous throw (a composition without the method)
     // into the same "read failed" path as a network error.
@@ -101,7 +108,7 @@ export function LegalAcceptGate({
       // LEGAL_REACCEPTANCE_REQUIRED refusal is the guard that cannot be skipped.
     }, () => { if (active) setState("clear"); });
     return () => { active = false; };
-  }, [client, locale]);
+  }, [client, locale, serverClear]);
 
   if (state === "clear") return <>{children}</>;
   if (state === "checking") {

@@ -7,7 +7,7 @@ import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import type { ContinueOutcome, QuestionShare } from "../../apps/ui/lib/v4/money.js";
 import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
-import type { DigTrail } from "../../apps/ui/lib/v4/load.js";
+import type { DigTrail, V4Load } from "../../apps/ui/lib/v4/load.js";
 import type { DigProgressRead } from "../../apps/ui/lib/v4/digProgress.js";
 import type { DigLink, DigView, ReadingLevel, SeenSnapshot } from "../../apps/ui/lib/v4/types.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
@@ -93,6 +93,8 @@ export const harness = {
   loadError: null as unknown,
   /** map-f6: the debate's read never answers (the page shows its outline). */
   loadPending: false,
+  /** How many times the page read the debate itself (its first read and its polls). */
+  loadV4Reads: 0,
   /** map-f6: the account's reading level (null: none kept); a promise that never settles keeps it unknown. */
   accountLevel: null as Promise<ReadingLevel | null> | null,
   /**
@@ -195,6 +197,7 @@ export function resetHarness(): void {
   harness.search = "";
   harness.loadError = null;
   harness.loadPending = false;
+  harness.loadV4Reads = 0;
   harness.accountLevel = null;
   harness.level = "background";
   harness.wholeShare = null;
@@ -241,6 +244,7 @@ export function loadMock(original: Record<string, unknown>) {
   return {
     ...original,
     loadV4: async (id: string) => {
+      harness.loadV4Reads += 1;
       if (harness.loadPending) return new Promise(() => undefined);
       if (harness.loadError !== null) throw harness.loadError;
       // Task 75c: the debate's own level comes with the run read, and loadV4 carries it to the served answer.
@@ -345,7 +349,7 @@ export async function advance(ms: number): Promise<void> {
  * as `?path=` names it; map-f6: `initialLevel` is the level the address carries.
  */
 export async function mountMap(width: MapWidth = 1600, runId: string = crypto.randomUUID(), initialPath: string | null = null,
-  initialLevel: ReadingLevel | null = "background"): Promise<string> {
+  initialLevel: ReadingLevel | null = "background", initialLoad: V4Load | null = null): Promise<string> {
   stubWidth(width);
   // The page reads (and writes) its question and picks in the address: each test starts from its own page address.
   const query = harness.search !== "" ? harness.search : initialPath === null ? "" : `?path=${encodeURIComponent(initialPath)}`;
@@ -357,7 +361,7 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   root = createRoot(host);
   await act(async () => root?.render(
     <V4DebateClient id={runId} initialPath={initialPath} initialLevel={initialLevel} catalog={CATALOG} homeCatalog={{}} newDebateCatalog={{}}
-      billingCatalog={{}} locale="en" crisisCountryHint={null} />
+      billingCatalog={{}} locale="en" crisisCountryHint={null} initialLoad={initialLoad} />
   ));
   await settle();
   return runId;
