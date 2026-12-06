@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "اسأل",
   "chrome.yourAccount": "حسابك",
+  "v4.common.loading": "جارٍ التحميل…",
   "v4.header.used.PERSON_DAY": "اليوم: استُخدم {percent}% من حصتك",
   "v4.header.used.PERSON_WEEK": "هذا الأسبوع: استُخدم {percent}% من حصتك",
   "v4.header.used.PERSON_MONTH": "هذا الشهر: استُخدم {percent}% من حصتك",

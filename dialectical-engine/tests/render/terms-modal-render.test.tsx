@@ -18,6 +18,7 @@ import {
 } from "../../apps/ui/components/consent/TermsOfServiceModal.js";
 import { TERMS_JUMP, TERMS_SECTIONS } from "../../apps/ui/lib/termsOfService.js";
 import { legalEffectiveDay } from "../support/legalText.js";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a

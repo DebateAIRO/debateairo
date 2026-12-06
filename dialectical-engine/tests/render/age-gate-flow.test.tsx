@@ -11,6 +11,7 @@ import { resolveDobLocale } from "../../apps/ui/lib/dob/dobLocale.js";
 import english from "../../apps/ui/messages/en/auth.json";
 import german from "../../apps/ui/messages/de/auth.json";
 import { pickRegion } from "../support/signupRegion.js";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a

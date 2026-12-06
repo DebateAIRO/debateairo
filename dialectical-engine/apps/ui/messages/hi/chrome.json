@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "पूछें",
   "chrome.yourAccount": "आपका खाता",
+  "v4.common.loading": "लोड हो रहा है…",
   "v4.header.used.PERSON_DAY": "आज: आपके कोटे का {percent}% इस्तेमाल हुआ",
   "v4.header.used.PERSON_WEEK": "इस सप्ताह: आपके कोटे का {percent}% इस्तेमाल हुआ",
   "v4.header.used.PERSON_MONTH": "इस महीने: आपके कोटे का {percent}% इस्तेमाल हुआ",

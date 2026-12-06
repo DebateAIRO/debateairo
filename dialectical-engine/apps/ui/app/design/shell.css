@@ -11,6 +11,10 @@
 /* a gate before the account can be used (the age check, the legal acceptance) shows no quota ring */
 .appShell:has([data-no-quota]) .topQuota{display:none}
 
+/* the wordmark and, beside it, the sign that another page is on its way (its place is kept, so nothing moves) */
+.topHome{display:inline-flex;align-items:center;gap:10px;min-width:0}
+.topWait{display:inline-flex;align-items:center;width:16px;height:16px;color:var(--muted)}
+
 /* "Ask a question" on a wide screen, "Ask" on a phone (kit.top) */
 .showS{display:none}
 @media (max-width:759px){.showS{display:inline}}

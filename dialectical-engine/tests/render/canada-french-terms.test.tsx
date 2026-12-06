@@ -44,6 +44,7 @@ import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { SocialCompleteFlow } from "../../apps/ui/components/auth/SocialCompleteFlow.js";
 import { LegalDocumentsProvider } from "../../apps/ui/components/consent/LegalDocumentsProvider.js";
+import { summarizeLegalDocument } from "../../apps/ui/lib/legal/summary.js";
 import { PrivacyPolicyModal } from "../../apps/ui/components/consent/PrivacyPolicyModal.js";
 import { TermsOfServiceModal } from "../../apps/ui/components/consent/TermsOfServiceModal.js";
 import { ConsentCatalogProvider } from "../../apps/ui/components/consent/useConsentCatalog.js";
@@ -174,7 +175,7 @@ type Page = (flow: ReactElement) => ReactElement;
 const germanPage: Page = (flow) => (
   <I18nProvider locale="de" catalog={{}}>
     <ConsentCatalogProvider catalog={consentEnglish}>
-      <LegalDocumentsProvider locale="de" privacy={PRIVACY_DE} terms={TERMS_DE}>{flow}</LegalDocumentsProvider>
+      <LegalDocumentsProvider locale="de" privacy={summarizeLegalDocument(PRIVACY_DE)} terms={summarizeLegalDocument(TERMS_DE)}>{flow}</LegalDocumentsProvider>
     </ConsentCatalogProvider>
   </I18nProvider>
 );

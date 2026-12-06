@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Задать вопрос",
   "chrome.yourAccount": "Ваша учётная запись",
+  "v4.common.loading": "Загрузка…",
   "v4.header.used.PERSON_DAY": "Сегодня: использовано {percent}% вашей квоты",
   "v4.header.used.PERSON_WEEK": "На этой неделе: использовано {percent}% вашей квоты",
   "v4.header.used.PERSON_MONTH": "В этом месяце: использовано {percent}% вашей квоты",

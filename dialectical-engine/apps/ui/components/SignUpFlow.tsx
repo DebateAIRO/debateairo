@@ -9,7 +9,7 @@ import { AuthAlert } from '@/components/auth/AuthParts';
 import { I } from '@/components/ui/kit';
 import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '@/components/DateOfBirthField';
 import { EmailPendingScreen } from '@/components/auth/EmailPendingScreen';
-import { ItalyApprovalBox } from '@/components/auth/ItalyApprovalBox';
+import { ItalyApprovalBox, NO_SECTIONS } from '@/components/auth/ItalyApprovalBox';
 import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
 import { PhoneField } from '@/components/auth/PhoneField';
 import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFieldMessage';
@@ -17,7 +17,7 @@ import { TurnstileChallenge } from '@/components/auth/TurnstileChallenge';
 import { canadaLegalLocale, canadaLegalSwitch, type CanadaLegalLocale } from '@/components/consent/canadaLegalLanguage';
 import { PrivacyPolicyModal } from '@/components/consent/PrivacyPolicyModal';
 import { TermsOfServiceModal } from '@/components/consent/TermsOfServiceModal';
-import { useLegalDocument } from '@/components/consent/useLegalDocument';
+import { useLegalDocumentSummary } from '@/components/consent/useLegalDocument';
 import { contractClient } from '@/lib/api';
 import { validateSignup, type SignupFieldErrors } from '@/lib/authFormValidation';
 import { dobErrorMessage, resolveDobLocale, type DobLocale } from '@/lib/dob/dobLocale';
@@ -148,8 +148,9 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
     const { locale } = useChromeI18n();
     const legalOverride = canadaLegalLocale(region.country, canadaChoice);
     const documentsLocale = legalOverride ?? catalogLocale(locale);
-    const termsDocument = useLegalDocument('terms', legalOverride);
-    const privacyDocument = useLegalDocument('privacy', legalOverride);
+    const { summary: termsDocument, stale: termsChanged } = useLegalDocumentSummary('terms', legalOverride);
+    const { summary: privacyDocument, stale: privacyChanged } = useLegalDocumentSummary('privacy', legalOverride);
+    const documentsChanged = termsChanged || privacyChanged;
     useEffect(() => {
         const next = new URLSearchParams(window.location.search).get('next');
         if (next !== null)
@@ -186,6 +187,20 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         setCanadaChoice(next);
         withdrawAcceptance();
     });
+    /* The pair on this page can no longer be accepted (the server said so, or a text fetched as it was opened is
+       another edition than the page names): the ticks go and the page offers the reload that brings the current pair. */
+    function documentsUpdated() {
+        withdrawAcceptance();
+        setDocumentsStale(true);
+        setError(t(catalog, "auth.signUp.documentsUpdated"));
+        focusAfterRefusal(() => reloadButton.current);
+    }
+    const showDocumentsUpdated = useRef(documentsUpdated);
+    showDocumentsUpdated.current = documentsUpdated;
+    useEffect(() => {
+        if (documentsChanged)
+            showDocumentsUpdated.current();
+    }, [documentsChanged]);
     async function submitRegistration(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (flight.current)
@@ -239,6 +254,11 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             focusAfterRefusal(() => alertBox.current);
             return;
         }
+        // Only the edition whose text was shown is ever sent.
+        if (termsDocument === null || privacyDocument === null || documentsChanged) {
+            documentsUpdated();
+            return;
+        }
         flight.current = true;
         setBusy(true);
         setError(null);
@@ -284,10 +304,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 return;
             }
             if (failure instanceof ContractHttpError && failure.serverCode === 'LEGAL_DOCUMENT_STALE') {
-                withdrawAcceptance();
-                setDocumentsStale(true);
-                setError(t(catalog, "auth.signUp.documentsUpdated"));
-                focusAfterRefusal(() => reloadButton.current);
+                documentsUpdated();
                 return;
             }
             const code = failure instanceof ContractHttpError ? failure.serverCode ?? '' : '';
@@ -380,7 +397,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
  <div className="say au-agree consentGroup">
  <div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onPrivacyRowClick}><input className="sr consentBox" name="privacy-accepted" type="checkbox" required disabled={busy} aria-labelledby={PRIVACY_CONSENT_TEXT_ID} ref={privacyInputRef} aria-invalid={!!errors.privacy} aria-describedby={[privacyAccepted ? '' : 'signup-privacy-how', errors.privacy ? 'signup-privacy-error' : ''].filter(Boolean).join(' ') || undefined} onChange={e => setPrivacyAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onPrivacyDocumentClick}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{privacyAccepted ? null : <p className="help" id="signup-privacy-how">{t(catalog, "auth.signUp.privacyHow")}</p>}<InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/></div></div>
  <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onTermsRowClick}><input className="sr consentBox" name="terms-accepted" type="checkbox" required disabled={busy} aria-labelledby={TERMS_CONSENT_TEXT_ID} ref={termsInputRef} aria-invalid={!!errors.terms} aria-describedby={[termsAccepted ? '' : 'signup-terms-how', errors.terms ? 'signup-terms-error' : ''].filter(Boolean).join(' ') || undefined} onChange={e => setTermsAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onTermsDocumentClick}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{termsAccepted ? null : <p className="help" id="signup-terms-how">{t(catalog, "auth.signUp.termsHow")}</p>}<InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/></div></div>
- {italyShown ? <ItalyApprovalBox idPrefix="signup" catalog={catalog} terms={termsDocument} checked={italyApproved} onChange={next => {
+ {italyShown ? <ItalyApprovalBox idPrefix="signup" catalog={catalog} terms={termsDocument ?? NO_SECTIONS} checked={italyApproved} onChange={next => {
             setItalyApproved(next);
             setItalyError(null);
         }} disabled={busy} error={italyError} inputRef={italyInputRef}/> : null}

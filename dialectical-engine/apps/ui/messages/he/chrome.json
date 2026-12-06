@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "שאלו",
   "chrome.yourAccount": "החשבון שלכם",
+  "v4.common.loading": "טוען…",
   "v4.header.used.PERSON_DAY": "היום: נוצלו {percent}% מהמכסה שלכם",
   "v4.header.used.PERSON_WEEK": "השבוע: נוצלו {percent}% מהמכסה שלכם",
   "v4.header.used.PERSON_MONTH": "החודש: נוצלו {percent}% מהמכסה שלכם",

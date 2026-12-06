@@ -9,6 +9,7 @@ import type { PaidPlanId } from "@/lib/billing/plans";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { COMPANY } from "@/lib/legal/pages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import billingEnglish from "@/messages/en/billing.json";
 import { ChargeStatusPoller } from "./ChargeStatusPoller";
 
@@ -202,6 +203,32 @@ function splitQuestion(text: string, locale: string): readonly [string, string] 
   return found === null ? [text, ""] : [found[1]!, found[2]!];
 }
 
+/**
+ * The plan card's outline while it is read: grey bars where its head, the plan's name, what it includes and its button
+ * will be (the design's `.sk`, standing still), and one "Loading…" a screen reader hears.
+ */
+function SubscriptionOutline() {
+  const { catalog } = useChromeI18n();
+  return (
+    <section className="st-sec st-says" data-subscription-outline="">
+      <p className="sr" role="status">{t(catalog, "v4.common.loading")}</p>
+      <div className="tray" aria-hidden="true">
+        <div className="trayTop st-head">
+          <div className="sk" style={{ height: 32, width: 32 }} />
+          <div className="sk" style={{ height: 22, width: 180 }} />
+        </div>
+        <div className="panel lg stack g24 st-planP">
+          <div className="stack g8">
+            <div className="sk" style={{ height: 28, width: 220 }} />
+            <div className="sk" style={{ height: 16, width: "min(460px,90%)" }} />
+          </div>
+          <div className="sk" style={{ height: 44, width: 180, borderRadius: 999 }} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function SubscriptionControls({
   catalog = billingEnglish,
   locale = "en",
@@ -235,6 +262,8 @@ export function SubscriptionControls({
   onPlan?: (state: Readonly<{ billing: boolean; card: boolean }>) => void;
 }>) {
   const [loaded, setLoaded] = useState<"LOADING" | "ABSENT" | "READY">("LOADING");
+  // A first read that failed leaves nothing on the page, as before: the outline is only for a read still on its way.
+  const [readFailed, setReadFailed] = useState(false);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   // null = not read yet: the invoices block shows only once a list has come back (never "No invoices yet." on a failure).
   const [invoices, setInvoices] = useState<readonly Invoice[] | null>(null);
@@ -284,6 +313,7 @@ export function SubscriptionControls({
         setLoaded("ABSENT");
         return null;
       }
+      setReadFailed(true);
       setMessage(t(catalog, "billing.subscription.actionFailed"));
       return null;
     }
@@ -325,7 +355,9 @@ export function SubscriptionControls({
     }
   }
 
-  // Nothing at all until the server says billing exists: local mode and billing-off Settings stay exactly as today.
+  // While the plan is read, a still outline of the card holds its place; nothing at all once the server says there is no
+  // billing (local mode and billing-off Settings stay exactly as today).
+  if (loaded === "LOADING" && !readFailed) return <SubscriptionOutline />;
   if (loaded !== "READY") return null;
   const live = subscription !== null && LIVE_STATUSES.has(subscription.status) ? subscription : null;
   const date = (iso: string | null): string => (iso === null ? "" : formatLongDate(locale, iso));

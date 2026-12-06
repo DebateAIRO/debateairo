@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "질문하기",
   "chrome.yourAccount": "내 계정",
+  "v4.common.loading": "불러오는 중…",
   "v4.header.used.PERSON_DAY": "오늘: 할당량의 {percent}% 사용",
   "v4.header.used.PERSON_WEEK": "이번 주: 할당량의 {percent}% 사용",
   "v4.header.used.PERSON_MONTH": "이번 달: 할당량의 {percent}% 사용",

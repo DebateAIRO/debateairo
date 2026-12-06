@@ -105,10 +105,12 @@ test("consent components contain no hard-coded user-visible English", () => {
 
   const policyModal = sources.get("components/consent/PrivacyPolicyModal.tsx");
   const legalModal = sources.get("components/consent/LegalDocumentModal.tsx");
-  // The optional locale is sign-up in Canada's French-first override (owner ruling 2026-11-02).
+  // The text is fetched when the modal opens; the optional locale (sign-up in Canada's French-first override) travels
+  // in props to the loader, which passes it to useLegalDocumentText.
+  assert.match(policyModal, /return <LegalDocumentOnDemand documentKey="privacy" \{\.\.\.props\} \/>;/);
   assert.match(
-    policyModal,
-    /return <LegalDocumentModal document=\{useLegalDocument\("privacy", props\.locale\)\} \{\.\.\.props\} \/>;/
+    sources.get("components/consent/LegalDocumentOnDemand.tsx"),
+    /useLegalDocumentText\(documentKey, props\.locale\)/
   );
   assert.match(legalModal, /t\(catalog, "consent\.policy\./);
   assert.doesNotMatch(policyModal, /\blabelKey\b/);
