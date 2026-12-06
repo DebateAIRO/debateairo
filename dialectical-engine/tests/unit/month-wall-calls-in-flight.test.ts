@@ -80,4 +80,11 @@ describe("the month wall with several calls of one debate in flight", () => {
   it("a month whose real use is at its limit: no call is sent", async () => {
     expect(await callsInFlight(guardAt(freeMonth.limitMicros), 1)).toEqual(["MONTH_WALL"]);
   });
+
+  it("one micro-unit below the limit: the calls go out while their maximums together stay inside the tolerance", async () => {
+    const room = freeMonth.finishOverflowMicros! + 1;
+    const fitting = Math.floor(room / CALL_MAXIMUM);
+    const outcomes = await callsInFlight(guardAt(freeMonth.limitMicros - 1), fitting + 1);
+    expect(outcomes).toEqual([...Array.from({ length: fitting }, () => "ADMITTED"), "MONTH_WALL"]);
+  });
 });

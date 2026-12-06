@@ -67,9 +67,26 @@ function fullSentence(room: AskRoom): RoomSentence | null {
 }
 
 /**
+ * A CLOSE room. The site's day and a team-given quota have their own sentence. A person's month that says whether the
+ * estimate fits (`month_fit`) gets one of two: it should fit, or it may need more than what is left, and then the
+ * debate pauses at the limit and can be continued from the month's reset, which the sentence names. Neither promises a
+ * full run: the month stops running work. Every other person window keeps P5.
+ */
+function closeSentence(room: AskRoom): RoomSentence {
+  const plain = (key: string): RoomSentence => Object.freeze({ key, at: null, upgrade: false, waitingRunRef: null });
+  if (room.scope === null || room.scope === "SITE_DAY") return plain("newDebate.room.siteClose");
+  if ("funding" in room) return plain("newDebate.room.internalClose");
+  if (room.scope === "PERSON_MONTH" && room.month_fit === "FITS") return plain("newDebate.room.personMonthCloseFits");
+  if (room.scope === "PERSON_MONTH" && room.month_fit === "MAY_PAUSE" && room.resets_at !== null) {
+    return Object.freeze({ key: "newDebate.room.personMonthCloseMayPause", at: room.resets_at, upgrade: false, waitingRunRef: null });
+  }
+  return plain("newDebate.room.personClose");
+}
+
+/**
  * Which sentence the ask page shows (budget spec §1.3, paid-plans spec §2.9):
  *  - FITS: nothing.
- *  - CLOSE: B (the site's day) or P5 (a person window).
+ *  - CLOSE: B (the site's day), P5 (a person window), or one of the month's two (`closeSentence`).
  *  - FULL: A (the site's day), or P1, P2, P3 or P4 (Free's month); on the
  *    highest plan, P1–P3 without the upgrade clause and without the link.
  *    When the person's own running debates are all that fill their windows
@@ -85,12 +102,7 @@ export function roomSentence(room: AskRoom | null): RoomSentence | null {
     case "FITS":
       return null;
     case "CLOSE":
-      return Object.freeze({
-        key: room.scope === null || room.scope === "SITE_DAY" ? "newDebate.room.siteClose" : "funding" in room ? "newDebate.room.internalClose" : "newDebate.room.personClose",
-        at: null,
-        upgrade: false,
-        waitingRunRef: null
-      });
+      return closeSentence(room);
     case "FULL":
       return fullSentence(room);
     case "ALREADY_WAITING":

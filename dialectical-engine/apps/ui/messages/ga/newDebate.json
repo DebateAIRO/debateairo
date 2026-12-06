@@ -127,6 +127,8 @@
   "newDebate.room.personMonthFullTopPlan": "Tá teorainn na míosa seo do do phlean sroichte agat. Is féidir leat ceist a chur fós: tosóidh do dhíospóireacht léi féin ar {time}.",
   "newDebate.room.freeMonthFull": "D’úsáid tú cuóta saor in aisce na míosa seo. Is féidir le do chéad díospóireacht eile tosú ar {time}, nó roghnaigh plean chun leanúint ar aghaidh anois.",
   "newDebate.room.personClose": "Tá tú gar do theorainn do phlean. Rithfear an díospóireacht seo ina hiomláine fós.",
+  "newDebate.room.personMonthCloseFits": "You're close to this month's limit. This debate should fit in what's left.",
+  "newDebate.room.personMonthCloseMayPause": "This debate may need more than what's left of this month. If it reaches the limit, it pauses and keeps everything done so far; you can continue it from {time}.",
   "newDebate.room.ownDebatesFull": "Tá do dhíospóireachtaí eile ag úsáid an chuid eile de do theorainn faoi láthair. Tosóidh an díospóireacht seo léi féin chomh luath agus a chríochnaíonn ceann acu.",
   "newDebate.room.upgradeLink": "Féach ar na pleananna",
   "newDebate.room.openWaiting": "Oscail an díospóireacht atá ag fanacht",

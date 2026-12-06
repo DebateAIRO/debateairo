@@ -320,6 +320,12 @@ export type AskRoomAnswer = Readonly<{
   digSharePercent?: number;
   reserve?: "KEPT";
   /**
+   * The money rule, on a CLOSE room named by the person's month: FITS when what the month has used plus the estimate of
+   * what is read for (a dig's with its web part and what follows it) stays within the month, MAY_PAUSE when it does not.
+   * The month is the wall for running work, so the page promises a full run to neither.
+   */
+  monthFit?: "FITS" | "MAY_PAUSE";
+  /**
    * V4 start step, Task 38: on a new question's read with a start (`RoomQuestion.start`), under the money rule and on
    * neither a dig nor an internal grant: entry i - 1 is a debate of i paths' estimate (its arguing and, with a web depth,
    * its web part) as a whole share of today (`wholeSharePercent`), for i from 1 to the widest choice.
@@ -542,6 +548,18 @@ function moneyRuleMembers(question: RoomQuestion, evaluation: RoomEvaluation, di
   return question.dig === undefined
     ? { startSharePercent: share, reserve: "KEPT" }
     : { digSharePercent: share, reserve: "KEPT" };
+}
+
+/**
+ * Whether the estimate of what a room read is for fits in what is left of the person's month, for a CLOSE room that
+ * month names. Under the money rule only: there the month is the wall, and a running debate pauses at it. Measured as
+ * the room is (used against the month's limit less the reserve kept inside it), with a dig's web part and what follows it.
+ */
+function monthFitOf(evaluation: RoomEvaluation, digPartsMicros: number): Pick<AskRoomAnswer, "monthFit"> {
+  if (!evaluation.moneyRule) return {};
+  const month = evaluation.personUses.find((use) => use.scope === "PERSON_MONTH");
+  if (month === undefined) return {};
+  return { monthFit: month.usedMicros + evaluation.estimateMicros + digPartsMicros <= month.limitMicros ? "FITS" : "MAY_PAUSE" };
 }
 
 /** What running work borrowed into one day or week window, and what that window is borrowing from the next. */
@@ -936,8 +954,9 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const planId = grant !== null || this.#options.entitlements === null || ownerRef === null ? null
       : (await this.#options.entitlements.current(ownerRef, now)).planId;
     const funding = grant === null ? {} : {funding: Object.freeze({kind:"INTERNAL" as const, expiresAt:grant.expiresAt})};
+    const digPartsMicros = grant === null ? await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question) : 0;
     const money = grant === null ? {
-      ...moneyRuleMembers(question, evaluation, await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question)),
+      ...moneyRuleMembers(question, evaluation, digPartsMicros),
       ...await this.#startShareByPaths(question, evaluation),
       ...await this.#digShareByPaths(question, evaluation),
       ...await this.#typicalShares(question, evaluation)
@@ -972,7 +991,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
           scope,
           resetsAt: evaluation.rooms.find((entry) => entry.scope === scope)?.resetsAt ?? null,
           waitingRunRef: null,
-          planId, ...funding, ...money
+          planId, ...funding, ...money,
+          ...(grant === null && scope === "PERSON_MONTH" ? monthFitOf(evaluation, digPartsMicros) : {})
         });
       }
       default:

@@ -5,7 +5,7 @@ import type { DigView } from "./types.js";
 /*
  * Owner review 3 Nov 2026 (wait-f2, wait-f5, map-f31, public-f16, public-f17): one pause, said once, everywhere a debate
  * or a dig stopped at the month wall shows. The server decides both facts: until when (`month_pause.until`) and whether
- * it may continue now (`month_pause.can_continue`, true once the person's new month has started). The page never works
+ * it may continue now (`month_pause.can_continue`, true whenever the person's month has room: at its reset, or earlier). The page never works
  * either out from the clock. The owner's answers of 5 Nov (question 19 A): before the reset a greyed "Continue on 1
  * December" (public-d4 A's words) stays where Continue will be, named by the pause's one sentence, the visible line that
  * says why (journey-f14), said once on a screen (wait-f5); pressing it sends nothing and only gives that sentence the
@@ -42,7 +42,7 @@ export function pauseDay(until: string, locale: string): string {
   return pauseDate(until, locale);
 }
 
-/** The pause's one sentence: before the reset, until when; after it, that the new month has started. */
+/** The pause's one sentence: while the month is full, until when; once it has room, that the debate can continue. */
 export function pauseSentence(pause: PauseState, catalog: MessageCatalog, locale: string): string {
   return pause.canContinue
     ? t(catalog, "v4.money.pausedReady")

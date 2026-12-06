@@ -127,6 +127,8 @@
   "newDebate.room.personMonthFullTopPlan": "Pasiekėte savo plano šio mėnesio ribą. Vis tiek galite klausti: jūsų debatai prasidės patys {time}.",
   "newDebate.room.freeMonthFull": "Išnaudojote šio mėnesio nemokamą kvotą. Kiti jūsų debatai galės prasidėti {time}, arba pasirinkite planą ir tęskite dabar.",
   "newDebate.room.personClose": "Artėjate prie savo plano ribos. Šie debatai vis tiek vyks iki galo.",
+  "newDebate.room.personMonthCloseFits": "You're close to this month's limit. This debate should fit in what's left.",
+  "newDebate.room.personMonthCloseMayPause": "This debate may need more than what's left of this month. If it reaches the limit, it pauses and keeps everything done so far; you can continue it from {time}.",
   "newDebate.room.ownDebatesFull": "Kiti jūsų debatai kol kas naudoja likusią jūsų ribos dalį. Šie debatai prasidės patys, kai tik vieni iš jų baigsis.",
   "newDebate.room.upgradeLink": "Peržiūrėti planus",
   "newDebate.room.openWaiting": "Atidaryti laukiančius debatus",

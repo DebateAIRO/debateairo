@@ -5573,6 +5573,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       ...(answer.startSharePercent === undefined ? {} : { start_share_percent: answer.startSharePercent }),
       ...(answer.digSharePercent === undefined ? {} : { dig_share_percent: answer.digSharePercent }),
       ...(answer.newStarts === undefined ? {} : { new_starts: answer.newStarts }),
+      ...(answer.monthFit === undefined ? {} : { month_fit: answer.monthFit }),
       // Debate shape P2c (Contract deviation 7): the same row the normalisation above reads. After P2b, main.ts hands
       // the API only an in-force row (`debateShapeInForce`); without one the member is never written, so the body is
       // today's byte for byte, and the page offers none of the three settings it would drop.
@@ -6083,7 +6084,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pause = await options.digModel.readPause(ownerRef, runId);
     if (pause?.state !== "PAUSED") return reply.send(run);
     const now = new Date();
-    const monthPause = monthPauseOf(pause, now, await options.monthRoom?.monthHasRoom(ownerRef, now) ?? false);
+    const monthPause = monthPauseOf(pause, await options.monthRoom?.monthHasRoom(ownerRef, now) ?? false);
     return reply.send(monthPause === null ? run : RunProjectionSchema.parse({ ...run, month_pause: monthPause }));
   });
   api.get<{ Params: { id: string } }>(
@@ -6372,7 +6373,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
   });
   // R22 W3-8 (the money rule): Continue on a debate paused at the month wall (./month-pause.ts): another account's debate
-  // is the closed 404, a press before the reset 409 RUN_PAUSED_UNTIL_RESET (nothing changed), a second press CONTINUING.
+  // is the closed 404, a press while the month has no room 409 RUN_PAUSED_UNTIL_RESET (nothing changed), a second press CONTINUING.
   api.post<{ Params: { id: string } }>("/v1/runs/:id/continue", credentialRoutePolicy("POST /v1/runs/{id}/continue"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.digModel === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
