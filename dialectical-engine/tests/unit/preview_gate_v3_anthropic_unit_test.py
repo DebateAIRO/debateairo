@@ -145,6 +145,7 @@ class GateUnitTests(unittest.TestCase):
         self.assertEqual((args.notice, args.unbilled_alert_at), ('anthropic-halted', 100))
         self.assertEqual(watcher.UNBILLED_KINDS[args.notice], 'anthropic-unbilled')
         self.assertEqual(str(watcher.unbilled_state_path(args.state)), '/var/lib/debateai-preview-anthropic-halt-watch/announced-unbilled.json')
+        self.assertEqual(str(watcher.reopened_state_path(args.state)), '/var/lib/debateai-preview-anthropic-halt-watch/announced-reopened.json')
         same = {'Description', 'ExecStart', 'StateDirectory', 'OnFailure'}
         self.assertEqual(without(CHECK_UNIT, same), without(DEEPINFRA_CHECK, same))
         for timer, v2 in ((HALT_TIMER, V2 / 'systemd/debateai-preview-gate-halt-watch.timer'),
@@ -174,7 +175,11 @@ class GateUnitTests(unittest.TestCase):
                          'debateai-preview-notice@anthropic-undelivered-2_2026_12_05.service')
         self.assertEqual(gate_watch.queue_notice('25h_uncertain_charge', run, 'anthropic-reminder'),
                          'debateai-preview-notice@anthropic-reminder-25h_uncertain_charge.service')
-        self.assertIn('anthropic-booked|anthropic-undelivered|anthropic-reminder)', (ROOT / 'deploy/preview-lifecycle/v1/alert.mjs').read_text())
+        # Its own notice when the website re-opens it.
+        self.assertEqual(gate_watch.REOPENED_KINDS['anthropic-halted'], 'anthropic-reopened')
+        self.assertEqual(gate_watch.queue_notice('1_2026_12_06', run, 'anthropic-reopened'),
+                         'debateai-preview-notice@anthropic-reopened-1_2026_12_06.service')
+        self.assertIn('anthropic-booked|anthropic-undelivered|anthropic-reminder|anthropic-reopened)', (ROOT / 'deploy/preview-lifecycle/v1/alert.mjs').read_text())
 
     def test_every_unit_hides_every_gate_state_it_does_not_need(self):
         """Each gate unit hides every OTHER gate's private folder (its key, ledgers) and GO; each halt

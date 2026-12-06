@@ -675,7 +675,8 @@ describe('spending-gate notices', () => {
     await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'bedrock-halted-uncertain_charge']), layout, deps: h.deps });
     const mail = h.sent[0]!;
     expect(mail).toContain('Subject: Preview: Amazon Bedrock spending gate stopped: uncertain_charge');
-    expect(mail).toContain('Check the reason first');
+    expect(mail.replace(/\s+/g, ' ')).toContain('One answer from Amazon Bedrock came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.');
+    expect(mail.replace(/\s+/g, ' ')).toContain('Before re-opening, check Amazon Bedrock\'s usage page for the minute of the halt (deploy/preview-gate/v3/README-bedrock.md, "Re-open after a halt").');
     expect(mail).not.toContain('Amazon refused the key');
     expect(mail).toContain(activate);
     expect(mail).toContain('systemctl status debateai-preview-bedrock-budget.service');
@@ -686,7 +687,9 @@ describe('spending-gate notices', () => {
     await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'bedrock-halted-provider_key_refused']), layout: keyLayout, deps: k.deps });
     const refused = k.sent[0]!.replace(/\s+/g, ' ');
     expect(refused).toContain('Subject: Preview: Amazon Bedrock spending gate stopped: provider_key_refused');
-    expect(refused).toContain('Amazon refused the key: it is wrong, was deleted, or has passed its end date. Put a new key in first');
+    expect(refused).toContain('Amazon refused the key: it is wrong, was deleted, or has passed its end date. Reason code: provider_key_refused.');
+    expect(refused).toContain('other models are not affected. Put a new key in first');
+    expect(refused).not.toContain('refused the gate\'s key');
     expect(refused).toContain('"A new key"');
     expect(refused).not.toContain('Check the reason first');
     expect(k.sent[0]!).toContain(activate);
@@ -724,7 +727,9 @@ describe('spending-gate notices', () => {
     };
     const mail = await mailOf('uncertain_charge');
     expect(mail).toContain('Subject: Preview: NanoGPT spending gate stopped: uncertain_charge');
-    expect(mail).toContain('Check the reason first');
+    expect(mail.replace(/\s+/g, ' ')).toContain('One answer from NanoGPT came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.');
+    expect(mail.replace(/\s+/g, ' ')).toContain('Before re-opening, check NanoGPT\'s usage page for the minute of the halt');
+    expect(mail).not.toContain('Check the reason first');
     expect(mail).not.toMatch(/run out of credit|refused the key/);
     expect(mail).toContain(activate);
     expect(mail).toContain('systemctl status debateai-preview-nanogpt-budget.service');
@@ -732,13 +737,15 @@ describe('spending-gate notices', () => {
     // NanoGPT is paid in advance: the halt for no credit says, in plain words, to add credit first and then re-open.
     const credit = (await mailOf('provider_no_credit')).replace(/\s+/g, ' ');
     expect(credit).toContain('Subject: Preview: NanoGPT spending gate stopped: provider_no_credit');
-    expect(credit).toContain('The NanoGPT account has run out of credit.');
+    expect(credit).toContain('The NanoGPT account has run out of credit. Reason code: provider_no_credit.');
+    expect(credit).not.toContain('says the account\'s prepaid credit has run out');
     expect(credit).toContain('First add credit in the NanoGPT account (deploy/preview-gate/v3/README-nanogpt.md, "Add credit").');
     expect(credit).toContain('Then re-open it with the one command below.');
     expect(credit).not.toContain('Check the reason first');
     expect(credit).not.toMatch(/\$|usd/i);
     const key = (await mailOf('provider_key_refused')).replace(/\s+/g, ' ');
-    expect(key).toContain('NanoGPT refused the key: it is wrong or was deleted. Put a new key in first');
+    expect(key).toContain('NanoGPT refused the key: it is wrong or was deleted. Reason code: provider_key_refused.');
+    expect(key).toContain('other models are not affected. Put a new key in first');
     expect(key).toContain('"A new key"');
     expect(key).not.toContain('run out of credit');
     for (const text of [credit, key]) expect(text).toContain(activate.trim());
@@ -973,7 +980,8 @@ describe('spending-gate notices', () => {
     it('vendor_cost_unreported: five answers without the vendor\'s cost figure, priced from token counts; check its usage page and prices', async () => {
       const mail = await mailOf('nanogpt-halted-vendor_cost_unreported');
       expect(mail).toContain('Subject: Preview: NanoGPT spending gate stopped: vendor_cost_unreported');
-      expect(mail).toContain('Five answers in a row came without NanoGPT\'s own cost figure. The gate priced each one from its token counts at list prices');
+      expect(mail).toContain('Five answers in a row came without NanoGPT\'s own cost figure. Reason code: vendor_cost_unreported.');
+    expect(mail).toContain('other models are not affected. The gate priced each one from its token counts at list prices');
       expect(mail).toContain('check NanoGPT\'s usage page and its current prices (deploy/preview-gate/v3/README-nanogpt.md, "Re-open after a halt")');
       expect(mail).toContain('Then re-open it with the one command below.');
       expect(mail).not.toContain('Check the reason first');
@@ -988,11 +996,171 @@ describe('spending-gate notices', () => {
         ['nanogpt-halted-refused_or_lost_calls_limit', 'NanoGPT', 'README-nanogpt.md'],
         ['google-halted-refused_or_lost_calls_limit', 'Google', 'README-google.md']] as const) {
         const mail = await mailOf(name);
-        expect(mail, name).toContain(`Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Each such call was counted at its full set-aside amount (the same request refused again counts once toward the three).`);
+        expect(mail, name).toContain(`Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Reason code: refused_or_lost_calls_limit.`);
+        expect(mail, name).toContain('Each such call was counted at its full set-aside amount (the same request refused again counts once toward the three).');
         expect(mail, name).toContain(`look at what ${vendor} refuses and, if the gate's process stopped, why it stopped (deploy/preview-gate/v3/${guide}, "Re-open after a halt")`);
         expect(mail, name).not.toContain('Check the reason first');
         expect(mail, name).not.toMatch(/\$|usd/i);
       }
+    });
+  });
+
+  // Every halt email says why in one plain sentence before its reason code, and links to the Gates tab of the Team page.
+  describe('plain reason and the link to the Team page', () => {
+    const page = 'https://dezbatere.ro/admin/team?tab=gates';
+    const general = 'The gate gave a reason this email has no plain sentence for.';
+    const gates = ['gate', 'anthropic', 'perplexity', 'bedrock', 'nanogpt'] as const;
+    const reopenable = ['provider_unreachable', 'provider_no_credit', 'operator_stop', 'refused_or_lost_calls_limit'];
+    const mailOf = async (name: string) => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a halt notice reads no journal'); } });
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', name]), layout, deps: h.deps });
+      return h.sent[0]!;
+    };
+    /** Every halt reason the gate's own code writes, read from its source, so a new one cannot go out without a sentence. */
+    const gateReasons = () => {
+      const text = readFileSync(new URL('../../packages/providers/ops/preview_budget_authority.py', import.meta.url), 'utf8');
+      const found = new Set<string>();
+      for (const m of text.matchAll(/\b_?halt\((?:control|private), '([a-z_]+)'(?: if [^\n]*? else '([a-z_]+)')?/g)) { found.add(m[1]!); if (m[2]) found.add(m[2]); }
+      for (const m of text.matchAll(/halt_reason = '([a-z_]+)'/g)) found.add(m[1]!);
+      for (const m of text.matchAll(/^[A-Z_]+_HALT = '([a-z_]+)'/gm)) found.add(m[1]!);
+      for (const m of text.matchAll(/'([a-z_]+)', (?:budget, now, slots\)|None, None\))/g)) found.add(m[1]!);
+      return [...found].sort();
+    };
+    // The sentences the owner reads, as the NanoGPT gate writes them.
+    const NANOGPT_WHY: Record<string, string> = {
+      uncertain_charge: 'One answer from NanoGPT came back in a form the gate could not put a price on, so its full set-aside amount was counted.',
+      charge_overrun: 'A call cost more than the gate had set aside for it, or today\'s spending went over the gate\'s daily limit.',
+      provider_error_or_model_identity: 'An answer from NanoGPT named another model than the one asked for, or it was priced but was not a normal answer.',
+      provider_key_refused: 'NanoGPT refused the key: it is wrong or was deleted.',
+      provider_no_credit: 'The NanoGPT account has run out of credit.',
+      provider_unreachable: 'Five calls in a row never reached NanoGPT, so nothing was charged for them.',
+      vendor_cost_unreported: 'Five answers in a row came without NanoGPT\'s own cost figure.',
+      refused_or_lost_calls_limit: 'Three times in one Bucharest day, NanoGPT refused a request without a bill in it, or the gate\'s process stopped while a call was out.',
+      ipc_or_delivery_failure: 'Five answers in a row could not be handed over to the site, or the gate\'s own code failed after it had set money aside for a call.',
+      settlement_failure: 'The gate could not write the outcome of a call into its own record.',
+      settlement_state_invalid: 'The gate\'s own record of a call does not add up.',
+      uncertain_entry_unrecorded: 'The gate\'s record holds a call whose charge is not known, and no earlier halt names it.',
+      interrupted_probe: 'A test call made on the server stopped before it was finished, with its call still out.',
+      interrupted_call_uncertain: 'A test call made on the server was cut off with its call still out, so its charge is not known.',
+      interrupted_after_settlement: 'The gate\'s process, or a test call made on the server, was cut off with a call out after the call\'s charge was worked out.',
+      open_window_expired: 'The gate\'s 31 days ended.',
+      operator_stop: 'Someone stopped the gate by hand on the server.'
+    };
+
+    it('the site\'s address is one constant beside the sender', () => {
+      expect(common.LAYOUT.siteOrigin).toBe('https://dezbatere.ro');
+      expect(common.LAYOUT.mailFrom).toBe('noreply@dezbatere.ro');
+    });
+
+    it('has one plain sentence for every halt reason the gate writes, said before the reason code', async () => {
+      expect(gateReasons()).toEqual(Object.keys(NANOGPT_WHY).sort());
+      for (const [reason, why] of Object.entries(NANOGPT_WHY)) {
+        const mail = (await mailOf(`nanogpt-halted-${reason}`)).replace(/\s+/g, ' ');
+        expect(mail, reason).toContain(`The preview's NanoGPT spending gate stopped taking paid GPT-6 Luna calls. ${why} Reason code: ${reason}.`);
+        expect(mail, reason).not.toMatch(/\$|usd/i);
+      }
+      // Every other gate has a sentence for each of them too, never the general one.
+      for (const kind of [...gates, 'google']) {
+        for (const reason of gateReasons()) {
+          const mail = (await mailOf(`${kind}-halted-${reason}`)).replace(/\s+/g, ' ');
+          expect(mail, `${kind} ${reason}`).not.toContain(general);
+          expect(mail, `${kind} ${reason}`).toMatch(new RegExp(`(calls|searches)\\. [^]+\\. Reason code: ${reason}\\.`));
+        }
+      }
+    });
+
+    it('says a code it does not know in a general sentence, still before the code', async () => {
+      const mail = (await mailOf('gate-halted-some_new_reason')).replace(/\s+/g, ' ');
+      expect(mail).toContain(`The preview spending gate stopped taking paid model calls. ${general} Reason code: some_new_reason.`);
+      expect(mail).toContain('Check the reason first (deploy/preview-gate/v3/README.md, "Re-open after a halt"');
+    });
+
+    it('uncertain_charge says to check the vendor\'s usage page for that minute before re-opening, on every gate', async () => {
+      for (const [kind, vendor] of [['gate', 'DeepInfra'], ['anthropic', 'Anthropic'], ['perplexity', 'Perplexity'], ['bedrock', 'Amazon Bedrock'], ['nanogpt', 'NanoGPT']] as const) {
+        const mail = (await mailOf(`${kind}-halted-uncertain_charge`)).replace(/\s+/g, ' ');
+        expect(mail, kind).toContain(`One answer from ${vendor} came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.`);
+        expect(mail, kind).toContain(`Before re-opening, check ${vendor}'s usage page for the minute of the halt`);
+      }
+    });
+
+    it('links to the Gates tab once, after the reason and before the command, saying whether the page may re-open this halt', async () => {
+      for (const kind of gates) {
+        for (const reason of [...gateReasons(), 'some_new_reason']) {
+          const mail = await mailOf(`${kind}-halted-${reason}`);
+          const lines = mail.split('\r\n');
+          const link = lines.filter(line => line.includes(page));
+          expect(link, `${kind} ${reason}`).toHaveLength(1);
+          expect(link[0]!.endsWith(`Team page: ${page}`), `${kind} ${reason}`).toBe(true);
+          expect(link[0], `${kind} ${reason}`).toContain(reopenable.includes(reason)
+            ? 'The gate\'s record is on the Team page. For this halt the page may offer a button that re-opens the gate with your passkey, instead of the command below.'
+            : 'The gate\'s record is on the Team page. For this halt the page has no re-open button: the gate is re-opened on the server, with the command below.');
+          const at = lines.indexOf(link[0]!);
+          expect(lines[at - 2], `${kind} ${reason}`).toContain(`Reason code: ${reason}.`);
+          expect(lines[at + 2], `${kind} ${reason}`).toBe('The one command (as root on the server):');
+        }
+      }
+    });
+
+    it('the parked Google gate keeps its halt email without the link: it is not on the page', async () => {
+      const mail = await mailOf('google-halted-provider_unreachable');
+      expect(mail).toContain('Five calls in a row never reached Google, so nothing was charged for them. Reason code: provider_unreachable.');
+      expect(mail).not.toContain('dezbatere.ro/admin');
+      expect(mail).not.toContain('Team page');
+    });
+
+    it('a reminder repeats the plain reason and the link', async () => {
+      const mail = await mailOf('nanogpt-reminder-25h_uncertain_charge');
+      const flat = mail.replace(/\s+/g, ' ');
+      expect(flat).toContain('This is a reminder: the gate below has been halted for 25 hours and has not been re-opened.');
+      expect(flat).toContain(`${NANOGPT_WHY.uncertain_charge} Reason code: uncertain_charge.`);
+      expect(mail).toContain(`For this halt the page has no re-open button: the gate is re-opened on the server, with the command below. Team page: ${page}`);
+      const operator = await mailOf('gate-reminder-2d_operator_stop');
+      expect(operator.replace(/\s+/g, ' ')).toContain('Someone stopped the gate by hand on the server. Reason code: operator_stop.');
+      expect(operator).toContain(`For this halt the page may offer a button that re-opens the gate with your passkey, instead of the command below. Team page: ${page}`);
+    });
+  });
+
+  // A re-open from the website's Team page: one email each time the day's count goes up.
+  describe('website re-open notice', () => {
+    const nanogpt = 'debateai-preview-notice@nanogpt-reopened-2_2026_12_06.service';
+    const mailOf = async (name: string) => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a re-open notice reads no journal'); } });
+      const args = alert.parseAlertArgs(['--notice', name]);
+      await expect(alert.runAlert({ ...args, layout, deps: h.deps })).resolves.toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT', unit: args.unit });
+      return h.sent[0]!;
+    };
+
+    it('takes only <count>_<YYYY>_<MM>_<DD> codes for each gate\'s re-opened kind, and none for Google', () => {
+      expect(alert.parseAlertArgs(['--notice', 'nanogpt-reopened-2_2026_12_06'])).toEqual({ unit: nanogpt, test: false, notice: { kind: 'nanogpt-reopened', code: '2_2026_12_06', unit: nanogpt } });
+      for (const kind of ['gate', 'anthropic', 'perplexity', 'bedrock']) {
+        expect(alert.parseAlertArgs(['--notice', `${kind}-reopened-1_2026_12_06`]), kind).toMatchObject({ notice: { kind: `${kind}-reopened`, code: '1_2026_12_06' } });
+      }
+      for (const name of ['nanogpt-reopened-0_2026_12_06', 'nanogpt-reopened-01_2026_12_06', 'nanogpt-reopened-1_2026_02_31', 'nanogpt-reopened-1',
+        'nanogpt-reopened-provider_unreachable', 'google-reopened-1_2026_12_06', 'nanogpt-reopened-']) {
+        expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+      }
+    });
+
+    it('says the gate was re-opened from the Team page, how many times of three, and what to do if it was not the owner', async () => {
+      const mail = await mailOf('nanogpt-reopened-2_2026_12_06');
+      const flat = mail.replace(/\s+/g, ' ');
+      expect(mail).toContain('Subject: Preview: NanoGPT gate re-opened from the Team page (2 of 3 today, 2026-12-06)');
+      expect(flat).toContain('The NanoGPT spending gate was re-opened from the Team page on the website, with the Owner\'s passkey, after a halt (2026-12-06, Bucharest day).');
+      expect(flat).toContain('It has been re-opened there 2 times today. The page allows 3 a day: after the third, it has no re-open button for this gate until the next day.');
+      expect(flat).toContain('If this was not you, stop the gate\'s service on the server (systemctl stop debateai-preview-nanogpt-budget.service; deploy/preview-gate/v3/README-nanogpt.md, "Emergency off", level 2): the page cannot undo that.');
+      expect(flat).toContain('today_web_reopens');
+      expect(mail).toContain(`The gate's record, with its re-opens from the website, is on the Team page: https://dezbatere.ro/admin/team?tab=gates`);
+      expect(mail).toContain('To see the gate (read-only, as root on the server):');
+      expect(mail).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1');
+      expect(mail).not.toContain(' activate ');
+      expect(mail).not.toMatch(/\$|usd|deepinfra|anthropic|perplexity|bedrock/i);
+      const once = (await mailOf('gate-reopened-1_2026_12_06')).replace(/\s+/g, ' ');
+      expect(once).toContain('Subject: Preview: DeepInfra gate re-opened from the Team page (1 of 3 today, 2026-12-06)');
+      expect(once).toContain('It has been re-opened there once today.');
+      expect(once).toContain('(systemctl stop debateai-preview-provider-budget.service; deploy/preview-gate/v3/README.md, "Emergency off", level 2)');
+      expect(once).toContain('/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3');
     });
   });
 });
