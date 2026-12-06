@@ -382,8 +382,8 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "3e5646b6b59827a8d7d79f041721eed7706a3d97d362073ffc839254269f74ee",
-  eyebrow: "利用規約 · v1.0 · 発効日 2026年12月4日",
+  sha256: "fd8b0c40ad2651afc7ee2f028c715d4e8f221fba91419a85de99c2bf48cf7ac4",
+  eyebrow: "利用規約 · v1.0 · 発効日 2026年12月7日",
   title: "お客様に同意いただく事項",
   lede: "お客様と DMS Merchandise Shop S.R.L. との間の契約を平易な言葉で説明します。全19条および附属書Aです。末尾までスクロールしてください。",
   endMarker: "利用規約末尾 · v1.0",

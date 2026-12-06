@@ -457,7 +457,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Khi thay đổi chính sách này, chúng tôi đăng phiên bản mới kèm bản tóm tắt những thay đổi và ngày hiệu lực mới, đồng thời lưu các phiên bản trước tại dezbatere.ro/privacy/versions. Đối với thay đổi bổ sung mục đích mới, chúng tôi thông báo cho bạn trước khi hoạt động xử lý mới bắt đầu, qua email và trong sản phẩm, đồng thời dành cho bạn thời gian phản đối. Thay đổi nhà cung cấp AI thì khác: chúng tôi có thể thêm, thay thế hoặc loại bỏ một nhà cung cấp AI cho một mục đích mà chính sách này đã mô tả (mục 5) mà không thông báo trước cho bạn. Thay đổi như vậy có hiệu lực vào ngày Sổ đăng ký Nhà cung cấp AI tại dezbatere.ro/providers thể hiện thay đổi đó, và Sổ đăng ký lưu giữ ngày của mọi thay đổi. Một loại bên nhận mới mà chính sách này không mô tả sẽ được thông báo giống như một mục đích mới. Khi mục đích mới phụ thuộc vào sự đồng ý của bạn — ví dụ nếu sau này chúng tôi muốn sử dụng nội dung để cải thiện mô hình — chúng tôi sẽ xin sự đồng ý đó một cách riêng biệt và cụ thể; chúng tôi không bao giờ coi việc chấp nhận Điều khoản cập nhật là sự đồng ý cho hoạt động xử lý mới. Đối với các nội dung làm rõ không làm thay đổi cách chúng tôi hành động, chúng tôi chỉ đăng phiên bản mới." },
-      { kind: "p", text: "Chính sách này được cập nhật lần cuối vào ngày 4 tháng 12 năm 2026." }
+      { kind: "p", text: "Chính sách này được cập nhật lần cuối vào ngày 7 tháng 12 năm 2026." }
     ]
   },
   {
@@ -522,8 +522,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "fb41af20d9f38bf30dedf84926a4f4e4bf75a93a1251750047e33fdae7d3fa4d",
-  eyebrow: "CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 4 THÁNG 12 NĂM 2026",
+  sha256: "2a0b0faa09c15232c34f48a5401e2fba96e90b2a7f88fd42a627bfc8ad2b0f60",
+  eyebrow: "CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 7 THÁNG 12 NĂM 2026",
   title: "Dữ liệu chúng tôi lưu trữ và lý do",
   lede: "Các quyền của bạn và nghĩa vụ của chúng tôi theo GDPR (EU) 2016/679, được trình bày bằng ngôn ngữ dễ hiểu. Mười bốn mục và Phụ lục B — cuộn đến cuối.",
   endMarker: "HẾT CHÍNH SÁCH · GDPR (EU) 2016/679 · v1.0",

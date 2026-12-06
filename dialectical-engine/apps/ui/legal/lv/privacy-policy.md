@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Īsumā
-eyebrow: PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 4. DECEMBRA
+eyebrow: PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 7. DECEMBRA
 title: Ko mēs glabājam un kāpēc
 lede: Jūsu tiesības un mūsu pienākumi saskaņā ar GDPR (EU) 2016/679, izklāstīti vienkāršā valodā. Četrpadsmit sadaļas un B pielikums — ritiniet līdz beigām.
 endMarker: POLITIKAS BEIGAS · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 SĪKDATNES
 -->
 
-**Version 1.0 · Effective 2026. gada 4. decembris · Iepriekšējās versijas: dezbatere.ro/privacy/versions · Pārzinis: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 2026. gada 7. decembris · Iepriekšējās versijas: dezbatere.ro/privacy/versions · Pārzinis: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Mēs vācam to, kas nepieciešams kontam, un to, ko ievadāt savās debatēs. Tas, ko rakstāt atbalsta asistentam, tiek nosūtīts tā MI modelim, lai tas varētu jums atbildēt, un mēs neko no tā neglabājam. Jūsu jautājumi tiek nosūtīti mūsu Reģistrā norādītajiem MI pakalpojumu sniedzējiem, galvenokārt DeepInfra, Amerikas Savienotajās Valstīs. DeepInfra un Anthropic noteikumi neļauj tiem apmācīt modeļus ar to, ko rakstāt. Viens modelis mūs sasniedz, izmantojot NanoGPT; 5. sadaļā norādīts, ko par to vēl neesam apstiprinājuši. Tīmekļa meklēšanas pakalpojumu sniedzējs saņem tikai īsās meklēšanas frāzes, ko uzraksta modeļi (5. sadaļa). Mūsu mitināšanas pakalpojumu sniedzējs OVHcloud glabā jūsu kontu un debates Londonā, Apvienotajā Karalistē; 5. sadaļā norādīts, uz kurieni jūsu dati tiek nosūtīti vēl. Bezmaksas plānā debates kļūst publiskas, kad tās ir pabeigtas, pēc MI pārbaudes; maksas plānā tās ir privātas, ja vien jūs tās nepublicējat. Dzēšot kontu, tiek iznīcinātas jūsu privāto datu atslēgas darbībā esošajā pakalpojumā, taču tas neizdzēš mūsu dublējumkopijas, un dažās no tām šīs atslēgas ir saglabātas (7. sadaļa); publiskas debates paliek publiskas, un no tām tiek noņemts jūsu pseidonīms. Varat ar mums sazināties, rakstot uz privacy@dezbatere.ro, un debatēs minētās personas var mums rakstīt arī bez konta.
 
@@ -279,7 +279,7 @@ Lai atteiktos no šiem elementiem, pārlūkprogrammas iestatījumos bloķējiet 
 
 Mainot šo politiku, mēs publicējam jauno versiju kopā ar izmaiņu kopsavilkumu un jaunu spēkā stāšanās datumu un saglabājam iepriekšējās versijas vietnē dezbatere.ro/privacy/versions. Par izmaiņām, ar kurām tiek pievienots jauns nolūks, mēs jūs informējam pa e-pastu un produktā pirms jaunās apstrādes sākšanas un dodam laiku iebilst. MI pakalpojumu sniedzēju maiņa ir citāda: mēs varam pievienot, aizstāt vai noņemt MI pakalpojumu sniedzēju nolūkam, ko šī politika jau apraksta (5. sadaļa), iepriekš jūs neinformējot. Šādas izmaiņas stājas spēkā dienā, kad MI pakalpojumu sniedzēju reģistrs vietnē dezbatere.ro/providers tās parāda, un Reģistrs saglabā katras izmaiņas datumu. Par jauna veida saņēmēju, ko šī politika neapraksta, tiek paziņots tāpat kā par jaunu nolūku. Ja jauns nolūks ir atkarīgs no jūsu piekrišanas — piemēram, ja mēs kādreiz vēlētos izmantot saturu modeļu uzlabošanai —, mēs šādu piekrišanu lūdzam atsevišķi un konkrēti; atjaunināto Noteikumu akceptēšanu mēs nekad neuzskatām par piekrišanu jaunai apstrādei. Ja precizējumi neko nemaina mūsu darbībās, mēs vienkārši publicējam jauno versiju.
 
-Šīs politikas pēdējās atjaunināšanas datums: 2026. gada 4. decembris.
+Šīs politikas pēdējās atjaunināšanas datums: 2026. gada 7. decembris.
 
 ## Annex B — Reģionālie privātuma noteikumi
 

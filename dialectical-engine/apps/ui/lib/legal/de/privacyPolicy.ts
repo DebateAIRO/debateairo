@@ -457,7 +457,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Wenn wir diese Datenschutzerklärung ändern, veröffentlichen wir die neue Fassung mit einer Zusammenfassung der Änderungen und einem neuen Gültigkeitsdatum und bewahren die früheren Fassungen unter dezbatere.ro/privacy/versions auf. Bei einer Änderung, durch die ein neuer Zweck hinzukommt, informieren wir Sie vor Beginn der neuen Verarbeitung per E-Mail und im Produkt und geben Ihnen Zeit zum Widerspruch. Ein Wechsel von KI-Anbietern ist anders: Wir können einen KI-Anbieter für einen Zweck, den diese Datenschutzerklärung bereits beschreibt (Abschnitt 5), hinzufügen, ersetzen oder entfernen, ohne Sie vorher zu informieren. Ein solcher Wechsel wird an dem Tag wirksam, an dem das Verzeichnis der KI-Anbieter unter dezbatere.ro/providers ihn ausweist, und das Verzeichnis bewahrt das Datum jedes Wechsels auf. Eine neue Art von Empfänger, die diese Datenschutzerklärung nicht beschreibt, wird wie ein neuer Zweck angekündigt. Hängt ein neuer Zweck von Ihrer Einwilligung ab – etwa wenn wir Inhalte jemals zur Verbesserung von Modellen nutzen wollten –, holen wir diese Einwilligung gesondert und eigens für diesen Zweck ein; die Annahme aktualisierter Nutzungsbedingungen behandeln wir niemals als Einwilligung in eine neue Verarbeitung. Bei Klarstellungen, die nichts an unserem Vorgehen ändern, veröffentlichen wir lediglich die neue Fassung." },
-      { kind: "p", text: "Diese Datenschutzerklärung wurde zuletzt am 4. Dezember 2026 aktualisiert." }
+      { kind: "p", text: "Diese Datenschutzerklärung wurde zuletzt am 7. Dezember 2026 aktualisiert." }
     ]
   },
   {
@@ -522,8 +522,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "6691a5b79d081441b01dcad0c4c5a89655e6d49e26424b34a32c1e3968ea0fee",
-  eyebrow: "DATENSCHUTZERKLÄRUNG · v1.0 · GÜLTIG AB 4. DEZEMBER 2026",
+  sha256: "1dd119be467b21a1214edfe9d4b92fa35ae41c48b169eb81d37bc00cf3c9e45a",
+  eyebrow: "DATENSCHUTZERKLÄRUNG · v1.0 · GÜLTIG AB 7. DEZEMBER 2026",
   title: "Was wir speichern und warum",
   lede: "DSGVO – GDPR (EU) 2016/679: Ihre Rechte und unsere Pflichten, verständlich formuliert. Vierzehn Abschnitte und Anhang B – scrollen Sie bis zum Ende.",
   endMarker: "ENDE DER DATENSCHUTZERKLÄRUNG · DSGVO – GDPR (EU) 2016/679 · v1.0",

@@ -457,7 +457,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "变更本政策时，我们会发布新版本，概述所作变更并载明新的生效日期，同时在 dezbatere.ro/privacy/versions 保留历史版本。如果变更新增目的，我们会在新处理活动开始之前，通过电子邮件和产品内通知告知您，并留出时间供您反对。AI 提供商的变更则不同：我们可能为本政策已说明的目的（第 5 节）新增、替换或移除 AI 提供商，而不事先通知您。此类变更自 dezbatere.ro/providers 上的《AI 提供商名录》显示该变更之日起生效，《名录》会保留每项变更的日期。本政策未说明的新类型接收方，将按新增目的的方式通知。如果新目的以您的同意为依据，例如我们将来希望使用内容改进模型，我们会另行并具体地征求该项同意；我们绝不会将接受更新后的《条款》视为同意新的处理活动。对于不会改变我们实际做法的澄清，我们只会发布新版本。" },
-      { kind: "p", text: "本政策最后更新于 2026 年 12 月 4 日。" }
+      { kind: "p", text: "本政策最后更新于 2026 年 12 月 7 日。" }
     ]
   },
   {
@@ -522,8 +522,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "77eda1481b105da75aa6d5e833562a75c0768d9116cecfcde0aab081516aaa55",
-  eyebrow: "隐私政策 · v1.0 · 生效日期 2026 年 12 月 4 日",
+  sha256: "2c9cddb5c8381978af8d95ff34390b8eaa63116c757c9f608831ea6307d15853",
+  eyebrow: "隐私政策 · v1.0 · 生效日期 2026 年 12 月 7 日",
   title: "我们存储哪些内容及其原因",
   lede: "以通俗语言说明您依据 GDPR (EU) 2016/679 享有的权利及我们承担的义务。共十四节及附件 B — 请滚动至末尾。",
   endMarker: "政策结束 · GDPR (EU) 2016/679 · v1.0",

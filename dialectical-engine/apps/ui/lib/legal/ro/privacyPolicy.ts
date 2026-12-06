@@ -457,7 +457,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Când modificăm această politică, publicăm noua versiune împreună cu un rezumat al modificărilor și o nouă dată de intrare în vigoare și păstrăm versiunile anterioare la dezbatere.ro/privacy/versions. Pentru o modificare care adaugă un scop nou, vă informăm prin e-mail și în produs înainte de începerea noii prelucrări și vă acordăm timp pentru a vă opune. O schimbare a furnizorilor de IA este diferită: putem adăuga, înlocui sau elimina un furnizor de IA pentru un scop pe care această politică îl descrie deja (secțiunea 5) fără să vă informăm în prealabil. O astfel de schimbare produce efecte din ziua în care Registrul furnizorilor de IA de la dezbatere.ro/providers o arată, iar Registrul păstrează data fiecărei schimbări. Un tip nou de destinatar pe care această politică nu îl descrie este anunțat la fel ca un scop nou. Dacă un scop nou depinde de consimțământul dumneavoastră — de exemplu, dacă am dori vreodată să folosim conținutul pentru îmbunătățirea modelelor — solicităm consimțământul separat și specific; nu considerăm niciodată acceptarea Termenilor actualizați drept consimțământ pentru o prelucrare nouă. Pentru clarificări care nu schimbă nimic din ceea ce facem, publicăm pur și simplu noua versiune." },
-      { kind: "p", text: "Această politică a fost actualizată ultima dată la 4 decembrie 2026." }
+      { kind: "p", text: "Această politică a fost actualizată ultima dată la 7 decembrie 2026." }
     ]
   },
   {
@@ -522,8 +522,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "be13f8fba78203600da7486717647619205da420343477a5fe1ac4b1cda7cee6",
-  eyebrow: "POLITICA DE CONFIDENȚIALITATE · v1.0 · ÎN VIGOARE DE LA 4 DECEMBRIE 2026",
+  sha256: "a7a8c2fc2a91cb453919233528c1b90081b26d2b48719b4d8a99dce18e781038",
+  eyebrow: "POLITICA DE CONFIDENȚIALITATE · v1.0 · ÎN VIGOARE DE LA 7 DECEMBRIE 2026",
   title: "Ce stocăm și de ce",
   lede: "Drepturile dumneavoastră și obligațiile noastre în temeiul GDPR (EU) 2016/679, într-un limbaj clar. Paisprezece secțiuni și Anexa B — derulați până la final.",
   endMarker: "SFÂRȘITUL POLITICII · GDPR (EU) 2016/679 · v1.0",

@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Kurz gesagt
-eyebrow: DATENSCHUTZERKLÄRUNG · v1.0 · GÜLTIG AB 4. DEZEMBER 2026
+eyebrow: DATENSCHUTZERKLÄRUNG · v1.0 · GÜLTIG AB 7. DEZEMBER 2026
 title: Was wir speichern und warum
 lede: DSGVO – GDPR (EU) 2016/679: Ihre Rechte und unsere Pflichten, verständlich formuliert. Vierzehn Abschnitte und Anhang B – scrollen Sie bis zum Ende.
 endMarker: ENDE DER DATENSCHUTZERKLÄRUNG · DSGVO – GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 4. Dezember 2026 · Frühere Fassungen unter dezbatere.ro/privacy/versions · Verantwortlicher: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. Dezember 2026 · Frühere Fassungen unter dezbatere.ro/privacy/versions · Verantwortlicher: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Wir erheben, was für ein Konto erforderlich ist und was Sie in Ihre Debatten eingeben. Was Sie dem Support-Assistenten schreiben, geht an dessen KI-Modell, damit es Ihnen antworten kann, und wir bewahren nichts davon auf. Ihre Fragen werden an die in unserem Verzeichnis aufgeführten KI-Anbieter übermittelt, hauptsächlich an DeepInfra in den Vereinigten Staaten. Die Bedingungen von DeepInfra und Anthropic erlauben es ihnen nicht, mit dem, was Sie schreiben, Modelle zu trainieren. Ein Modell erreicht uns über NanoGPT; Abschnitt 5 nennt, was wir dazu noch nicht bestätigt haben. Der Anbieter der Websuche erhält nur die kurzen Suchbegriffe, die die Modelle formulieren (Abschnitt 5). Unser Hostinganbieter OVHcloud speichert Ihr Konto und Ihre Debatten in London im Vereinigten Königreich; Abschnitt 5 nennt, wohin Ihre Daten sonst noch gelangen. Im kostenlosen Tarif sind Debatten nach Abschluss öffentlich, nach einer KI-Prüfung; im kostenpflichtigen Tarif sind sie privat, sofern Sie sie nicht veröffentlichen. Bei der Löschung Ihres Kontos werden die Schlüssel zu Ihren privaten Daten im laufenden Dienst vernichtet, unsere Sicherungen werden dadurch jedoch nicht gelöscht, und einige von ihnen enthalten diese Schlüssel (Abschnitt 7); öffentliche Debatten bleiben öffentlich, und Ihr Pseudonym wird aus ihnen entfernt. Sie erreichen uns unter privacy@dezbatere.ro; in einer Debatte genannte Personen können uns auch ohne Konto schreiben.
 
@@ -279,7 +279,7 @@ Um diese Elemente abzulehnen, blockieren oder löschen Sie Cookies und Websiteda
 
 Wenn wir diese Datenschutzerklärung ändern, veröffentlichen wir die neue Fassung mit einer Zusammenfassung der Änderungen und einem neuen Gültigkeitsdatum und bewahren die früheren Fassungen unter dezbatere.ro/privacy/versions auf. Bei einer Änderung, durch die ein neuer Zweck hinzukommt, informieren wir Sie vor Beginn der neuen Verarbeitung per E-Mail und im Produkt und geben Ihnen Zeit zum Widerspruch. Ein Wechsel von KI-Anbietern ist anders: Wir können einen KI-Anbieter für einen Zweck, den diese Datenschutzerklärung bereits beschreibt (Abschnitt 5), hinzufügen, ersetzen oder entfernen, ohne Sie vorher zu informieren. Ein solcher Wechsel wird an dem Tag wirksam, an dem das Verzeichnis der KI-Anbieter unter dezbatere.ro/providers ihn ausweist, und das Verzeichnis bewahrt das Datum jedes Wechsels auf. Eine neue Art von Empfänger, die diese Datenschutzerklärung nicht beschreibt, wird wie ein neuer Zweck angekündigt. Hängt ein neuer Zweck von Ihrer Einwilligung ab – etwa wenn wir Inhalte jemals zur Verbesserung von Modellen nutzen wollten –, holen wir diese Einwilligung gesondert und eigens für diesen Zweck ein; die Annahme aktualisierter Nutzungsbedingungen behandeln wir niemals als Einwilligung in eine neue Verarbeitung. Bei Klarstellungen, die nichts an unserem Vorgehen ändern, veröffentlichen wir lediglich die neue Fassung.
 
-Diese Datenschutzerklärung wurde zuletzt am 4. Dezember 2026 aktualisiert.
+Diese Datenschutzerklärung wurde zuletzt am 7. Dezember 2026 aktualisiert.
 
 ## Annex B — Regionale Datenschutzbestimmungen
 

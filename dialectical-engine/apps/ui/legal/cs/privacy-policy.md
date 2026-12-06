@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Stručně
-eyebrow: ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.0 · ÚČINNÉ OD 4. PROSINCE 2026
+eyebrow: ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.0 · ÚČINNÉ OD 7. PROSINCE 2026
 title: Co uchováváme a proč
 lede: Vaše práva a naše povinnosti podle GDPR (EU) 2016/679 srozumitelným jazykem. Čtrnáct oddílů a příloha B — přejděte až na konec.
 endMarker: KONEC ZÁSAD · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 SOUBORY COOKIE
 -->
 
-**Version 1.0 · Effective 4. prosince 2026 · Předchozí verze na dezbatere.ro/privacy/versions · Správce: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. prosince 2026 · Předchozí verze na dezbatere.ro/privacy/versions · Správce: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Shromažďujeme údaje nezbytné pro účet a to, co zadáte do svých debat. To, co napíšete asistentovi podpory, se předává jeho modelu AI, aby vám mohl odpovědět, a nic z toho neuchováváme. Vaše otázky jsou předávány poskytovatelům AI uvedeným v našem Registru, především poskytovateli DeepInfra, ve Spojených státech. Podmínky DeepInfra a Anthropic jim nedovolují trénovat modely na tom, co napíšete. Jeden model využíváme prostřednictvím služby NanoGPT; oddíl 5 uvádí, co jsme o něm zatím nepotvrdili. Poskytovatel vyhledávání na webu obdrží pouze krátké vyhledávací fráze, které napíší modely (oddíl 5). Náš poskytovatel hostingu, OVHcloud, uchovává váš účet a vaše debaty v Londýně ve Spojeném království; oddíl 5 uvádí, kam dále vaše údaje putují. V bezplatném tarifu jsou debaty po dokončení veřejné, po kontrole AI; v placeném tarifu jsou soukromé, dokud je nezveřejníte. Výmaz účtu zničí klíče k vašim soukromým údajům v ostrém provozu služby, ale nevymaže naše zálohy, z nichž některé tyto klíče obsahují (oddíl 7); veřejné debaty zůstanou veřejné a váš pseudonym se z nich odstraní. Můžete nás kontaktovat na privacy@dezbatere.ro a osoby uvedené v debatě se na nás mohou obrátit i bez účtu.
 
@@ -279,7 +279,7 @@ Chcete-li tyto položky odmítnout, zablokujte nebo smažte soubory cookie a dat
 
 Při změně těchto zásad zveřejníme novou verzi se shrnutím změn a novým datem účinnosti a předchozí verze ponecháme na dezbatere.ro/privacy/versions. O změně, která přidává nový účel, vás informujeme e-mailem a v produktu před zahájením nového zpracování a poskytneme vám čas vznést námitku. Změna poskytovatelů AI je jiná: poskytovatele AI můžeme přidat, nahradit nebo odebrat pro účel, který tyto zásady již popisují (oddíl 5), aniž bychom vás předem informovali. Taková změna nabývá účinnosti dnem, kdy ji zobrazí Registr poskytovatelů AI na adrese dezbatere.ro/providers, a Registr uchovává datum každé změny. Nový druh příjemce, kterého tyto zásady nepopisují, oznamujeme stejně jako nový účel. Pokud nový účel závisí na vašem souhlasu — například kdybychom někdy chtěli používat obsah ke zlepšování modelů — požádáme o tento souhlas samostatně a konkrétně; přijetí aktualizovaných Podmínek nikdy nepovažujeme za souhlas s novým zpracováním. Upřesnění, která nic nemění na našem postupu, pouze zveřejníme v nové verzi.
 
-Tyto zásady byly naposledy aktualizovány dne 4. prosince 2026.
+Tyto zásady byly naposledy aktualizovány dne 7. prosince 2026.
 
 ## Annex B — Regionální podmínky ochrany osobních údajů
 

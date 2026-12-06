@@ -457,7 +457,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Wanneer wij dit beleid wijzigen, publiceren wij de nieuwe versie met een samenvatting van de wijzigingen en een nieuwe ingangsdatum, en bewaren wij eerdere versies op dezbatere.ro/privacy/versions. Bij een wijziging die een nieuw doel toevoegt, informeren wij u per e-mail en in het product voordat de nieuwe verwerking begint en geven wij u tijd om bezwaar te maken. Een wijziging van AI-aanbieders is anders: wij kunnen een AI-aanbieder toevoegen, vervangen of verwijderen voor een doel dat dit beleid al beschrijft (hoofdstuk 5) zonder u dat vooraf te laten weten. Zo'n wijziging gaat in op de dag waarop het Register van AI-aanbieders op dezbatere.ro/providers haar toont, en het Register bewaart de datum van elke wijziging. Een nieuw soort ontvanger dat dit beleid niet beschrijft, wordt aangekondigd zoals een nieuw doel. Wanneer een nieuw doel afhankelijk is van uw toestemming — bijvoorbeeld als wij ooit inhoud zouden willen gebruiken om modellen te verbeteren — vragen wij die toestemming afzonderlijk en specifiek; wij beschouwen aanvaarding van bijgewerkte Voorwaarden nooit als toestemming voor nieuwe verwerking. Bij verduidelijkingen die niets veranderen aan wat wij doen, publiceren wij eenvoudigweg de nieuwe versie." },
-      { kind: "p", text: "Dit beleid is voor het laatst bijgewerkt op 4 december 2026." }
+      { kind: "p", text: "Dit beleid is voor het laatst bijgewerkt op 7 december 2026." }
     ]
   },
   {
@@ -522,8 +522,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "c2a582a6beb547285c9d6615666a8b2977a1712480eebaf2a05d3288da57e4e6",
-  eyebrow: "PRIVACYBELEID · v1.0 · VAN KRACHT OP 4 DECEMBER 2026",
+  sha256: "b43b7252c7b765cc17267cf70952e35cf5840fb436b4770d05e6efdc0bcd7151",
+  eyebrow: "PRIVACYBELEID · v1.0 · VAN KRACHT OP 7 DECEMBER 2026",
   title: "Wat wij opslaan en waarom",
   lede: "Uw rechten en onze verplichtingen krachtens de GDPR (EU) 2016/679, in begrijpelijke taal. Veertien hoofdstukken en Bijlage B — scrol tot het einde.",
   endMarker: "EINDE VAN HET BELEID · GDPR (EU) 2016/679 · v1.0",
