@@ -127,6 +127,8 @@
   "newDebate.room.personMonthFullTopPlan": "Ha alcanzado el límite de este mes de su plan. Aún puede preguntar: su debate empezará por sí solo el {time}.",
   "newDebate.room.freeMonthFull": "Ha usado la cuota gratuita de este mes. Su próximo debate puede empezar el {time}, o elija un plan para continuar ahora.",
   "newDebate.room.personClose": "Está cerca del límite de su plan. Este debate se realizará completo.",
+  "newDebate.room.personMonthCloseFits": "You're close to this month's limit. This debate should fit in what's left.",
+  "newDebate.room.personMonthCloseMayPause": "This debate may need more than what's left of this month. If it reaches the limit, it pauses and keeps everything done so far; you can continue it from {time}.",
   "newDebate.room.ownDebatesFull": "Sus otros debates están usando por ahora el resto de su límite. Este debate empezará por sí solo en cuanto termine uno de ellos.",
   "newDebate.room.upgradeLink": "Ver planes",
   "newDebate.room.openWaiting": "Abrir el debate en espera",

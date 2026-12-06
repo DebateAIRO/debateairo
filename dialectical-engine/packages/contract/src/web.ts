@@ -911,8 +911,9 @@ export const UsageBorrowsSchema = z.array(UsageBorrowSchema).max(20)
     { message: "each window and run is named once" });
 
 /**
- * Run read: the running debate reached the month wall, so its remaining planned AI calls and searches are paused until
- * the month resets (`until`). `can_continue` turns true once it has: the page then offers Continue.
+ * Run read: the running debate reached the month wall, so its remaining planned AI calls and searches are paused.
+ * `until` is that month's reset. `can_continue` is true whenever the person's month has room, which is at the reset at
+ * the latest and before it when the month gained room (a larger plan): the page then offers Continue.
  */
 export const MonthPauseSchema = z.object({
   until: z.iso.datetime(),
@@ -924,7 +925,7 @@ export type MonthPause = z.infer<typeof MonthPauseSchema>;
 export const RunContinueRequestSchema = z.object({}).strict();
 export const RunContinuedSchema = z.object({ state: z.literal("CONTINUING") }).strict();
 export type RunContinued = z.infer<typeof RunContinuedSchema>;
-/** Continue pressed before the month reset: refused, nothing changed. */
+/** Continue pressed while the month has no room: refused, nothing changed; `until` is the month's reset. */
 export const RUN_PAUSED_UNTIL_RESET = "RUN_PAUSED_UNTIL_RESET" as const;
 export const RunContinueRefusedSchema = z.object({
   error: z.literal(RUN_PAUSED_UNTIL_RESET),

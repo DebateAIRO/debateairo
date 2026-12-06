@@ -654,7 +654,7 @@ export interface ContractClient {
   /** How many AI calls the debate's paths made, and what for: counts only (./run-calls.ts). */
   readRunCalls(runId: string): Promise<RunCalls>;
   /**
-   * R22 W3-8 (the money rule): Continue on a debate paused at the month wall. Pressed before the month reset it is
+   * R22 W3-8 (the money rule): Continue on a debate paused at the month wall. Pressed while the month has no room it is
    * refused and nothing changes: the 409 RUN_PAUSED_UNTIL_RESET body is answered as data, with its `until`. V4 start step, Task 57f: the
    * same route continues the person's own FAILED debate where it stopped; a failed debate it cannot continue (409 RUN_NOT_CONTINUABLE) and
    * one with no room left for the rest (409 RUN_CONTINUE_NO_ROOM) are answered as data too, nothing changed.
