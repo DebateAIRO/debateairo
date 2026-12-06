@@ -17,6 +17,7 @@ import { V4AskGate, type V4Session } from "@/components/v4/V4AskGate";
 import { V4MoneyLines } from "@/components/v4/V4DigSuggest";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
+import { V4LevelTabs } from "@/components/v4/V4LevelTabs";
 import { unDot } from "./V4MapUndoNote";
 import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
@@ -2234,21 +2235,15 @@ function V4AskForm({
                   <legend className="label a4AskLegend">{t(catalog, "v4.ask.levelLegend")}</legend>
                   {/* ask-f15: one choice of three, native radios (arrow keys move and choose, in either writing direction), drawn as
                       the design's tabs. */}
-                  <div className="tabs a4AskLevelRow">
-                    {READING_LEVELS.map((option) => (
-                      <label key={option} className={option === level ? "tab on a4AskLevelChip" : "tab a4AskLevelChip"} data-checked={option === level}>
-                        <input
-                          type="radio"
-                          className="sr a4AskLevelInput"
-                          name={`${ids}-level`}
-                          value={option}
-                          checked={option === level}
-                          onChange={() => pickLevel(option)}
-                        />
-                        <span>{t(catalog, `v4.readingLevel.${option}`)}</span>
-                      </label>
-                    ))}
-                  </div>
+                  {/* Owner, 6 Dec 2026: one pill glides to the level picked, and Expert is gold with the pricing Max glint. */}
+                  <V4LevelTabs
+                    options={READING_LEVELS}
+                    value={level}
+                    name={`${ids}-level`}
+                    gold="expert"
+                    labelOf={(option) => t(catalog, `v4.readingLevel.${option}`)}
+                    onPick={pickLevel}
+                  />
                   {/* Task 75b (ask-d2): one changing sentence. */}
                   <p className="sm t2 a4AskSample" aria-live="polite">{t(catalog, SHOWS_KEYS[level])}</p>
                   {/* Task 75b (owner answer Q15, 5 Nov): the level belongs to this question; "What does it change?" opens the honest
