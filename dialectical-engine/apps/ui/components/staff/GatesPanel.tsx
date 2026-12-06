@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ContractHttpError, type GateName, type GateReopenRefusal, type GatesPage, type GateState } from "@debateai/contract";
+import { ContractHttpError, GateReopenRefusalSchema, type GateName, type GatesPage, type GateState } from "@debateai/contract";
 import { createGatesClient, type GatesClient } from "../../lib/gatesApi.js";
 import { holdsNoStaffSession } from "../../lib/api.js";
 import { focusIsLost, isFocusParked } from "../../lib/focusGuard.js";
@@ -11,8 +11,6 @@ import { AskBox, Btn, Hd, None, Outcome, Plain, Tag, Tray } from "./StaffParts";
 import { countLines, gateName, haltCheck, haltWhy, refusalLine } from "./gateWords";
 
 const K = "staff.gates";
-const REFUSALS: ReadonlySet<string> = new Set(["REOPEN_NOT_OFFERED", "REOPEN_NOT_HALTED", "REOPEN_HALT_CHANGED", "REOPEN_REASON_NOT_ALLOWED",
-  "REOPEN_GO_CHANGED", "REOPEN_WINDOW_ENDED", "REOPEN_DAY_LIMIT_REACHED", "REOPEN_SERVER_STOPPING"]);
 /** The API's other refusals of a re-open by name, each with its own plain sentence. Anything else is the general one. */
 const FAILURES: Readonly<Record<string, string>> = Object.freeze({
   GATE_DID_NOT_ANSWER: `${K}.reopen.noAnswer`,
@@ -24,7 +22,9 @@ type Message = Readonly<{ gate: GateName; text: string; good: boolean }>;
 function failureOf(catalog: MessageCatalog, failure: unknown, dayLimit: number): Readonly<{ text: string; untouched: boolean }> {
   if (failure instanceof Error && failure.message.startsWith("STAFF_WEBAUTHN_")) return { text: t(catalog, `${K}.reopen.nothingChanged`), untouched: true };
   const code = failure instanceof ContractHttpError ? failure.serverCode : null;
-  if (code !== null && REFUSALS.has(code)) return { text: refusalLine(catalog, code as GateReopenRefusal, dayLimit), untouched: false };
+  // The gate's own refusal, as the gate's /state names the same codes.
+  const refusal = GateReopenRefusalSchema.safeParse(code);
+  if (refusal.success) return { text: refusalLine(catalog, refusal.data, dayLimit), untouched: false };
   return { text: t(catalog, code !== null && FAILURES[code] !== undefined ? FAILURES[code] : `${K}.reopen.failed`), untouched: false };
 }
 const blockName = (gate: GateName) => `gate-${gate}`;
@@ -57,8 +57,11 @@ export function GatesPanel({ client, catalog = staffEnglish, locale = "en" }: { 
     let value: GatesPage;
     try {
       value = await api.read();
-    } catch {
-      if (current === reads.current) hide();
+    } catch (failure) {
+      // A refusal is the server saying this is not the Owner: the tab goes. A read the server could not finish, or that never
+      // reached it, keeps what is already shown (after a re-open the gates are read again, and that read may fail on its own).
+      const serverFault = failure instanceof ContractHttpError && (failure.status === 0 || failure.status >= 500);
+      if (current === reads.current && !serverFault) hide();
       return;
     }
     if (current === reads.current) setPage(value);

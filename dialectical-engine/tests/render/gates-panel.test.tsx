@@ -50,14 +50,17 @@ const AFTER = gate("anthropic", { counts: counts({ today_posts: 1 }), halts: REO
 
 type Call = Readonly<{ path: string; method: string; body: Record<string, unknown> | null; headers: Headers }>;
 /** A small API: `reopen` is what the re-open answers (a status and a body); `page` what every read returns (null: refused). */
-function server(page: unknown, options: { reopen?: readonly [number, unknown]; status?: number; authenticate?: () => Promise<typeof credential> } = {}) {
+function server(page: unknown, options: { reopen?: readonly [number, unknown]; status?: number; authenticate?: () => Promise<typeof credential>; laterRead?: number } = {}) {
   const calls: Call[] = [];
+  let read = 0;
   const fetchImplementation = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input).slice(String(input).indexOf("/v1/")), "http://localhost");
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : null;
     calls.push({ path: url.pathname, method, body, headers: new Headers(init?.headers) });
     if (url.pathname === "/v1/admin/gates" && method === "GET") {
+      // `laterRead`: the status every read after the first answers with.
+      if (read++ > 0 && options.laterRead !== undefined) return Response.json({ error: "STAFF_UNAVAILABLE" }, { status: options.laterRead });
       return page === null ? Response.json({ error: "STAFF_REQUEST_REFUSED" }, { status: options.status ?? 403 }) : Response.json(page);
     }
     if (url.pathname === "/v1/admin/webauthn/action/options") return Response.json({ challenge_handle: handle, options: { challenge: handle, rpId: "app.test", timeout: 300000, userVerification: "required", allowCredentials: [{ id: "aA", type: "public-key" }] } });
@@ -204,6 +207,22 @@ describe("the Gates tab", () => {
     await press(buttonIn(block("anthropic").querySelector<HTMLElement>("[data-gate-confirm]")!, S["staff.gates.reopen.confirm"]!));
     expect(block("anthropic").querySelector("[data-gate-said]")?.textContent).toBe("This page has already re-opened the gate 3 times today, the most it may.");
     expect(reads(api.calls)).toBe(2);
+  });
+
+  it("a read again after a refused re-open that the server could not finish keeps the page; a refusal of the read takes it away", async () => {
+    const failing = server(PAGE, { reopen: [409, { error: "REOPEN_HALT_CHANGED" }], laterRead: 503 });
+    await mount(failing);
+    await press(buttonIn(block("anthropic"), S["staff.gates.reopen.button"]!));
+    await press(buttonIn(block("anthropic").querySelector<HTMLElement>("[data-gate-confirm]")!, S["staff.gates.reopen.confirm"]!));
+    expect(reads(failing.calls)).toBe(2);
+    expect(block("anthropic").querySelector("[data-gate-said]")?.textContent).toBe(S["staff.gates.refusal.REOPEN_HALT_CHANGED"]);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    const refused = server(PAGE, { reopen: [409, { error: "REOPEN_HALT_CHANGED" }], laterRead: 403 });
+    await mount(refused);
+    await press(buttonIn(block("anthropic"), S["staff.gates.reopen.button"]!));
+    await press(buttonIn(block("anthropic").querySelector<HTMLElement>("[data-gate-confirm]")!, S["staff.gates.reopen.confirm"]!));
+    expect(host.innerHTML).toBe("");
   });
 
   it("a gate that did not answer the re-open says it may or may not have opened; locked team tools say so; a key never touched changes nothing", async () => {

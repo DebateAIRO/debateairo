@@ -5,7 +5,9 @@
 // the proof and writes the audit row BEFORE the gate is asked, and then answers the gate's new state, its REOPEN_* code, or
 // that it did not answer, without ever asking again. Made-up data; no amount of money anywhere.
 import { describe, expect, it } from "vitest";
-import { parsePreviewGateState, PreviewGateReopenRefusal, PREVIEW_GATE_UNREACHABLE, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { parsePreviewGateState, PREVIEW_GATE_REOPEN_REFUSALS, PreviewGateReopenRefusal, PREVIEW_GATE_UNREACHABLE, type PreviewGateState,
+  type PreviewGateStatePort } from "@debateai/providers";
+import { GateReopenRefusalSchema, GATE_NAMES } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { canonicalGateReopenBinding, gateReopenAuditReference, gateReopenBinding, GatesHttpError, registerGateRoutes, type GateReopenIntent,
   type GatesStaffService } from "../../apps/api/src/staff/gates.js";
@@ -211,6 +213,11 @@ describe("a re-open", () => {
     const here = world({ recordFails: Object.assign(new Error("STAFF_PROOF_INVALID"), { code: "42501" }) });
     await expect(here.reopen()).rejects.toThrow("STAFF_PROOF_INVALID");
     expect(here.events.map((event) => event[0])).toEqual(["authority", "state", "proof", "alert", "record"]);
+  });
+
+  it("the page knows every refusal code the port knows, and the gates in the tab's order", () => {
+    expect([...PREVIEW_GATE_REOPEN_REFUSALS]).toEqual(GateReopenRefusalSchema.options);
+    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"]);
   });
 
   it("refuses a body that is not exactly the re-open's", async () => {

@@ -44,6 +44,9 @@ describe("a gate's state", () => {
   it("refuses any answer that is not the gate's shape", () => {
     const good = halted("nanogpt");
     expect(parsePreviewGateState(good)).toBeDefined();
+    // An empty entry id names no entry; it never spoils the answer.
+    expect(parsePreviewGateState({ ...good, halts: [{ reason: "operator_stop", at: HALTED_AT, entry_id: "" }], halts_total: 1 })?.halts)
+      .toEqual([{ reason: "operator_stop", at: HALTED_AT, entryId: null }]);
     const broken: Readonly<Record<string, unknown>>[] = [
       { ...good, extra: 1 },
       Object.fromEntries(Object.entries(good).filter(([key]) => key !== "server_command")),
@@ -56,6 +59,7 @@ describe("a gate's state", () => {
       { ...good, reopen: { ...(good.reopen as object), refusal: "REOPEN_NOT_HALTED" } },
       { ...good, halt_entry: { model: "made-up/model", amount_usd: "0.1" } },
       { ...good, halts: [{ reason: "Provider Down", at: HALTED_AT }] },
+      { ...good, halts: [{ reason: "operator_stop", at: HALTED_AT, entry_id: 7 }] },
       { ...good, halts_total: 1 },
       { ...good, enabled_models: ["a", "a"] }
     ];

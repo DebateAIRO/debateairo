@@ -140,8 +140,9 @@ export function parsePreviewGateState(value: unknown): PreviewGateState | undefi
     const keys = Object.keys(halt).sort();
     const withEntry = keys.length === 3 && keys.join(",") === "at,entry_id,reason";
     if (!withEntry && keys.join(",") !== "at,reason") return undefined;
-    if (!reason(halt.reason) || !instant(halt.at) || (withEntry && !text(halt.entry_id, 512))) return undefined;
-    pastHalts.push(Object.freeze({ reason: halt.reason, at: halt.at, entryId: withEntry ? halt.entry_id as string : null }));
+    // The entry a past halt names is any text the gate keeps (the page never shows it); an empty one names none.
+    if (!reason(halt.reason) || !instant(halt.at) || (withEntry && (typeof halt.entry_id !== "string" || halt.entry_id.length > 512))) return undefined;
+    pastHalts.push(Object.freeze({ reason: halt.reason, at: halt.at, entryId: withEntry && halt.entry_id !== "" ? halt.entry_id as string : null }));
   }
   if (!count(value.halts_total) || value.halts_total < pastHalts.length) return undefined;
   const haltEntry = parseHaltEntry(value.halt_entry);
