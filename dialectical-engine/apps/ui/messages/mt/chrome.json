@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Staqsi",
   "chrome.yourAccount": "Il-kont tiegħek",
+  "v4.common.loading": "Qed jitgħabba…",
   "v4.header.used.PERSON_DAY": "Illum: użajt {percent}% mill-kwota tiegħek",
   "v4.header.used.PERSON_WEEK": "Din il-ġimgħa: użajt {percent}% mill-kwota tiegħek",
   "v4.header.used.PERSON_MONTH": "Dan ix-xahar: użajt {percent}% mill-kwota tiegħek",

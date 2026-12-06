@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { I, Tile } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -100,7 +101,7 @@ export function ReportBack({ catalog, href, backKey = "v4.report.backToMap" }: R
   if (href === null) return null;
   return (
     <Link className="rp-back" href={href} data-report-back="">
-      <Tile icon="map" kind="pair" size="sm" /><span>{t(catalog, backKey)}</span>
+      <Tile icon="map" kind="pair" size="sm" /><span>{t(catalog, backKey)}</span><PendingMark />
     </Link>
   );
 }

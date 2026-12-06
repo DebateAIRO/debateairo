@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import { migrate, PostgresPublicDebateUpvoteRepository, PostgresPublicDebateUpvoteSweepRepository, PostgresPublicationRepository, type Pool } from "@debateai/db";
 import { inAccountRequest, provisionRlsLogins, seedSessionAccount, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
+import { refreshPublicListing } from "../support/public-listing.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 const HASHER = Object.freeze({ hashSourceIp: async () => "33".repeat(32), hashUserAgent: async () => "44".repeat(32) }) as unknown as AuditContextHasher;
@@ -35,6 +36,8 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
     for (const [sql, values] of statements) await seed.query(sql, [...values]);
     await seed.query("COMMIT");
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+  // Replica mode switched 0232's trigger off: the public list is rebuilt from what was seeded.
+  await refreshPublicListing(database.pool);
 }
 const pubEnvelope = (ref: string) => ({ v: 1, keyId: `publication-snapshot:${ref}:v1`, nonce: "AAAA", tag: "AAAA", ct: "YQ==" });
 /** The debate made public under a new link, as the transition does: its snapshot and its PUBLISHED event. */

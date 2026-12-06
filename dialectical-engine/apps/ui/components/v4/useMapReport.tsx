@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { Answer, InvestigationReportVersion, PathsChangedSince } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
@@ -289,7 +290,7 @@ export function useMapReport(input: MapReportInput): MapReport {
   const olderLine: ReactNode = older && !writingNow && stage.kind !== "FAILED" ? (
     <p className="sm t2 row g8 m4DebReportOlder" data-report-older="">
       <span>{t(catalog, "v4.reportButton.older")}</span>
-      <Link className="link sm" href={href} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}</Link>
+      <Link className="link sm" href={href} data-report-read="">{t(catalog, "v4.reportButton.readOlder")}<PendingMark /></Link>
     </p>
   ) : null;
   const headerItem = (goodTime: boolean): ReactNode => {

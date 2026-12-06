@@ -518,9 +518,13 @@ const ALLOWED = new Map([
   // (tests/render/v4-header-quota.test.tsx pins both), so the chrome catalogue the bar hands the ring carries them; the
   // guard names a namespace by a key's prefix and cannot see that.
   ["components/TopBar.tsx|v4", "the ring's v4.header.* lines live in chrome.json too"],
-  // The legal document dialog says "Loading…" while its text is fetched. It is drawn under the layout's one
-  // I18nProvider, and the layout copies that one v4 line, v4.common.loading, into the shared catalogue (app/layout.tsx).
-  ["components/consent/LegalDocumentOnDemand.tsx|v4", "the layout copies v4.common.loading into the shared catalogue"]
+  // The one "Loading…" said while a page is on its way, a card is read or a legal text is fetched: v4.common.loading, copied
+  // into chrome.json in every language, equal to v4's, so the layout's shared catalogue (useChromeI18n) carries it wherever
+  // these are drawn.
+  ["components/ModerationNotices.tsx|v4", "v4.common.loading lives in chrome.json too"],
+  ["components/billing/SubscriptionControls.tsx|v4", "v4.common.loading lives in chrome.json too"],
+  ["components/billing/UsageBars.tsx|v4", "v4.common.loading lives in chrome.json too"],
+  ["components/consent/LegalDocumentOnDemand.tsx|v4", "v4.common.loading lives in chrome.json too"]
 ]);
 const allowedHits = new Set();
 const filtered = mismatches.filter((finding) => {

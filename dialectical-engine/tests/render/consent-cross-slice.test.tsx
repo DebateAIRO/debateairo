@@ -9,6 +9,7 @@ import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { CookieConsent } from "../../apps/ui/components/consent/CookieConsent.js";
 import { openSurfaceCount } from "../../apps/ui/components/consent/modalSemantics.js";
 import consentEnglish from "../../apps/ui/messages/en/consent.json" with { type: "json" };
+import "./legal-texts-loaded.js";
 
 const EN = consentEnglish as Record<string, string>;
 const WHAT_WE_STORE = EN["consent.bar.whatWeStore"]!;

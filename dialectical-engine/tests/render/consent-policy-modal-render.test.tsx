@@ -9,6 +9,7 @@ import {
 } from "../../apps/ui/components/consent/PrivacyPolicyModal.js";
 import { POLICY_JUMP, POLICY_SECTIONS } from "../../apps/ui/lib/privacyPolicy.js";
 import { legalEffectiveDay } from "../support/legalText.js";
+import "./legal-texts-loaded.js";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;

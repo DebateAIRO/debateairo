@@ -213,9 +213,10 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
       expect(brand.querySelector(".wm")!.textContent).toBe("Dialectical Engine");
       expect(brand.querySelector(".beta")!.textContent).toBe("Beta");
       expect(brand.getAttribute("href")).toBe(href);
-      // One row: the brand, then the bar's controls.
+      // One row: the brand (with, in a place kept beside it, the sign that another page is on its way), then the bar's controls.
       const row = page.querySelector("header.topbar > .topIn")!;
-      expect([...row.children].map((child) => child.className)).toEqual(["brand", "topNav"]);
+      expect([...row.children].map((child) => child.className)).toEqual(["topHome", "topNav"]);
+      expect([...row.children[0]!.children].map((child) => child.className)).toEqual(["brand", "topWait"]);
       // The bar's own links: signed in My questions and Help (no Library link: the wordmark leads there); signed out Pricing
       // and Help (and Log in, which a phone keeps). On a map page none of them is the current one.
       const links = [...row.querySelectorAll<HTMLAnchorElement>("nav.topNav a.topLink")];

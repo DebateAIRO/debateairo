@@ -15,6 +15,7 @@ const RESET_TIME_MARK = "\u0000";
 import { LibraryVote } from "@/components/LibraryVote";
 import { upvoteMessageCatalog } from "@/lib/upvoteWords";
 import { Beam, CardGo, Mix, Spot, State } from "@/components/ui/kit";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { shelfDigHref, shelfStateText, type ShelfState } from "@/lib/v4/mapShelf";
@@ -139,8 +140,8 @@ export function DebatesBuffer({
                     served row's own id is its answer's id; an open run's id is already the run). */}
                 <h2 className="q" dir="auto">
                   {shelf === undefined
-                    ? <Link className="cardLink" href={`/debates/${encodeURIComponent(debate.run_ref ?? debate.id)}`}>{debate.topic}</Link>
-                    : <Link className="cardLink" href={shelf.href} id={`own-${shelf.runRef}`} data-ai-generated={publicDig ? "true" : undefined}>{shelf.title}</Link>}
+                    ? <Link className="cardLink" href={`/debates/${encodeURIComponent(debate.run_ref ?? debate.id)}`}>{debate.topic}<PendingMark /></Link>
+                    : <Link className="cardLink" href={shelf.href} id={`own-${shelf.runRef}`} data-ai-generated={publicDig ? "true" : undefined}>{shelf.title}<PendingMark /></Link>}
                 </h2>
                 {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
                 {shelf !== undefined && shelf.kind === "PUBLIC_DIG" && shelf.mainQuestion !== null
@@ -167,6 +168,7 @@ export function DebatesBuffer({
                     <Link className="mq-dig" href={shelfDigHref(shelf.runRef, dig.openAt)} aria-describedby={`own-${shelf.runRef}`}>
                       <span className="mq-digT" dir="auto" data-ai-generated="true">
                         {t(cardWords, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
+                        <PendingMark />
                       </span>
                       <State kind={SHELF_STATE_KIND[dig.state]} data-state={dig.state}>{shelfStateText(dig.state, null, cardWords, locale, dig.pause)}</State>
                     </Link>
@@ -239,7 +241,7 @@ export function PublicDebatesBuffer({
           <div className="grow">
             <div className="lb-title">
               <h2 className="q" dir="auto" id={claimId}>
-                <Link className="cardLink" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}</Link>
+                <Link className="cardLink" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}<PendingMark /></Link>
               </h2>
               <Meta parts={[
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },

@@ -9,6 +9,7 @@ import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
 import english from "../../apps/ui/messages/en/auth.json";
 import romanian from "../../apps/ui/messages/ro/auth.json";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a

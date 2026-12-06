@@ -3945,6 +3945,20 @@
       "grants": [
         "EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)"
       ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0231_session_check_without_a_write.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0232_public_listing.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION serve.read_public_listing(integer,integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
@@ -788,14 +789,14 @@ function ReportBody({ id, locale, catalog }: Readonly<{
                 acts={(
                   <>
                     {/* map-f30: back to the debate's own page, where "Ask this again" is; report-f10: Ask a new question. */}
-                    <Link className="btn" href={mapHref}>{t(catalog, "v4.report.backToQuestion")}</Link>
+                    <Link className="btn" href={mapHref}>{t(catalog, "v4.report.backToQuestion")}<PendingMark /></Link>
                     <Link className="btn out" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
                   </>
                 )} />
             ) : null}
             {notReadyShown && load.kind === "NOT_READY" && !load.failed ? (
               <Says icon="clock" kind="pair" h="h-sec" tag="p" title={t(catalog, "v4.report.notReady")}
-                acts={<Link className="btn out" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>} />
+                acts={<Link className="btn out" href={mapHref}>{t(catalog, "v4.report.backToMap")}<PendingMark /></Link>} />
             ) : null}
           </div>
         </article>
@@ -1679,7 +1680,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
           {canKeepDigging ? (
             <p className="sm t2">
               {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}
-              <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
+              <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}<PendingMark /></Link>
             </p>
           ) : null}
           {/* A public debate's "Update my report": one plain line on what the press does. */}
