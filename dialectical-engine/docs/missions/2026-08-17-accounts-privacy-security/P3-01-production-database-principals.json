@@ -3938,6 +3938,13 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_remembered_devices(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0209_gate_reopen.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)"
+      ]
     }
   ],
   "privilegeRevocations": [

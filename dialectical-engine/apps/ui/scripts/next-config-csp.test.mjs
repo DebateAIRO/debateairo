@@ -36,6 +36,21 @@ test("proxied /api responses get the static deny-all policy the upstream cannot 
   assert.deepEqual(routes.map((route) => route.source), ["/:path*", "/api/:path*"]);
 });
 
+test("a build tells the browser to keep its hashed files; a development server says nothing of the kind", async () => {
+  const before = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = "production";
+    const built = await nextConfig.headers();
+    // Last, so its Cache-Control is the one a script file leaves with, after the site-wide "no-store".
+    assert.deepEqual(built.map((route) => route.source), ["/:path*", "/api/:path*", "/_next/static/:path*"]);
+    assert.deepEqual(built[2].headers, [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }]);
+    process.env.NODE_ENV = "development";
+    assert.deepEqual((await nextConfig.headers()).map((route) => route.source), ["/:path*", "/api/:path*"]);
+  } finally {
+    if (before === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = before;
+  }
+});
+
 test("dead export knob is gone, the framework fingerprint is off, the image optimizer is off", () => {
   assert.equal(nextConfig.output, undefined, "L3-F10: NEXT_OUTPUT_EXPORT could never build and silently dropped every header");
   assert.equal(nextConfig.poweredByHeader, false, "L3-F9");

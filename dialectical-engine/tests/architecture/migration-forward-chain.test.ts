@@ -2066,9 +2066,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains remember this device 0208 after 0207 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: two tables and seven functions, their owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0207_ai_cost.sql", "0208_remembered_device.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // Two tables and seven functions, their owner set by one reviewed DO block. Found by name: a gate re-opened from the Team page (0209) follows it.
+    const at = names.indexOf("0208_remembered_device.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0207_ai_cost.sql", "0208_remembered_device.sql", "0209_gate_reopen.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/remembered-device-forward0208.json")).toString("utf8"))).toEqual({
       version: "remembered-device-forward0208-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2109,11 +2110,64 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.read_data_export_remembered_devices(uuid,uuid)", "debateai_authorization_runtime", "debateai_data_export_worker",
       "REMEMBERED_DEVICE_OWNER_UNABLE", "tests/integration/remembered-device-0208.test.ts"
     ]) expect(section, needle).toContain(needle);
+    // The step after it (0209) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    expect(readme.replace(/\s+/gu, " ")).toContain(
+      "and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth");
+  });
+
+  it("chains a gate re-opened from the Team page 0209 after 0208 as an expand step of two functions and no table that keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: the body a re-open's proof binds and the Owner's one door, which uses the proof and writes the audit row.
+    expect(names.slice(-2)).toEqual(["0208_remembered_device.sql", "0209_gate_reopen.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/gate-reopen-forward0209.json")).toString("utf8"))).toEqual({
+      version: "gate-reopen-forward0209-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0208_remembered_device.sql", manifestSha256: sha256(await bytesOf("lineage/remembered-device-forward0208.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0209_gate_reopen.sql", sha256: sha256(await bytesOf("0209_gate_reopen.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/gate-reopen-forward0209.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Functions only: two new names, no table, nothing of billing, and one grant, to the API's billing role.
+    const FUNCTIONS = ["staff.gate_reopen_body(jsonb,uuid)", "staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bCREATE\s+(?:UNLOGGED\s+)?TABLE\b|\bALTER TABLE\b|\bCREATE\s+(?:UNIQUE\s+)?INDEX\b|\bCREATE TRIGGER\b|\bDROP\b|\bTRUNCATE\b/u);
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb) TO debateai_billing_runtime;"
+    ]);
+    // Neither name is any earlier step's, so the release before never meets them.
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/gate_reopen/u);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toEqual([]);
+    const loader = await readFile(new URL("migration-forward0209.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0208_remembered_device.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A gate re-opened from the Team page (0209)"));
+    expect(section.startsWith("## A gate re-opened from the Team page (0209)")).toBe(true);
+    for (const needle of ["0208", "0209_gate_reopen.sql", "gate-reopen-forward0209.json", "packages/db/src/migration-forward0209.ts",
+      "MIGRATION_FORWARD0209_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", ...FUNCTIONS, "TEAM_GRANT", "GATE_REOPEN", "gate-reopen:<gate>", "SECURITY_RESPONSE",
+      "debateai_billing_runtime", "debateai_staff_security_owner", "GATE_REOPEN_COMMAND_INVALID", "tests/integration/gate-reopen-0209.test.ts"
+    ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth. A step is added");
+      "and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0208: 0208, `remembered-device-forward0208.json`, and", "0131 to 0208 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0209: 0209, `gate-reopen-forward0209.json`, and", "0131 to 0209 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

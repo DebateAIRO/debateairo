@@ -229,6 +229,11 @@ async function assertFirstVisitLanguage(base, surface) {
   const asset = await getExactly(`${base}${chunk}`, { "accept-language": "ro" });
   assert.equal(asset.status, 200, `${surface} ${chunk}: served`);
   assert.doesNotMatch(asset.header("vary") ?? "", /accept-language/iu, `${surface} ${chunk}: a static file does not vary with the language`);
+  // Its name carries its content's hash, so a browser keeps it: a second page downloads no script again.
+  assert.equal(asset.header("cache-control"), "public, max-age=31536000, immutable", `${surface} ${chunk}: a built file is kept by the browser`);
+  const absent = await getExactly(`${base}/_next/static/chunks/s5-no-such-file.js`, {});
+  assert.equal(absent.status, 404, `${surface}: a script file the build does not have is not found`);
+  assert.match(absent.header("cache-control") ?? "", /(?:^|,\s*)no-store(?:,|$)/u, `${surface}: a missing script file is never kept`);
   // A file from public/ does go through the middleware, so it carries the same Vary as a page; like a page it is never
   // stored, so no cache keeps a copy of it per language either.
   const publicFile = await getExactly(`${base}/consumer-protection/anpc-sal.png`, { "accept-language": "ro" });
