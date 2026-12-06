@@ -47,6 +47,14 @@ alert: whenever that count is above the one last announced for the day, one noti
 debateai-preview-notice@<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>.service, recorded first in
 announced-undelivered.json next to the --state file. A status without the count (an older gate)
 is skipped quietly. The Google gate has none.
+
+Website re-open alert: the Owner can re-open some halts from the Team page of the website (with a
+passkey touch, at most three times a Bucharest day per gate). status's today_web_reopens counts
+them for the gate's Bucharest day. Exactly as for the undelivered alert: whenever that count is
+above the one last announced for the day, one notice,
+debateai-preview-notice@<gate>-reopened-<count>_<YYYY>_<MM>_<DD>.service, recorded first in
+announced-reopened.json next to the --state file. So a re-open the Owner did not make is seen at
+once. A status without the count (an older gate) is skipped quietly. The Google gate has none.
 One JSON line on stdout; exit 0, or 1 when status or the notice could not be run (the unit then
 fails, and its OnFailure= alert emails that the watcher itself is broken).
 """
@@ -109,6 +117,11 @@ UNDELIVERED_KINDS = {'gate-halted': 'gate-undelivered', 'anthropic-halted': 'ant
                      'perplexity-halted': 'perplexity-undelivered', 'bedrock-halted': 'bedrock-undelivered',
                      'nanogpt-halted': 'nanogpt-undelivered'}
 UNDELIVERED_STATE_NAME = 'announced-undelivered.json'
+# Each gate's own notice that the website re-opened it, by its halt kind. Google: none (it is not on the Team page).
+REOPENED_KINDS = {'gate-halted': 'gate-reopened', 'anthropic-halted': 'anthropic-reopened',
+                  'perplexity-halted': 'perplexity-reopened', 'bedrock-halted': 'bedrock-reopened',
+                  'nanogpt-halted': 'nanogpt-reopened'}
+REOPENED_STATE_NAME = 'announced-reopened.json'
 # Each gate's own reminder while it stays halted, by its halt kind. Google: none.
 REMINDER_KINDS = {'gate-halted': 'gate-reminder', 'anthropic-halted': 'anthropic-reminder',
                   'perplexity-halted': 'perplexity-reminder', 'bedrock-halted': 'bedrock-reminder',
@@ -174,7 +187,8 @@ def write_announced(path, value):
 
 def queue_notice(code, run=subprocess.run, kind='gate-halted'):
     if kind not in NOTICE_KINDS and not any(kind in table.values() for table in (UNBILLED_KINDS, BOOKED_KINDS,
-                                                                                    UNDELIVERED_KINDS, REMINDER_KINDS)):
+                                                                                    UNDELIVERED_KINDS, REMINDER_KINDS,
+                                                                                    REOPENED_KINDS)):
         raise WatchError('NOTICE_KIND_INVALID')
     unit = 'debateai-preview-notice@%s-%s.service' % (kind, code)
     try:
@@ -200,6 +214,11 @@ def booked_state_path(state_path):
 def undelivered_state_path(state_path):
     """The undelivered-answer marker: announced-undelivered.json in the --state file's own folder."""
     return Path(state_path).with_name(UNDELIVERED_STATE_NAME)
+
+
+def reopened_state_path(state_path):
+    """The website re-open marker: announced-reopened.json in the --state file's own folder."""
+    return Path(state_path).with_name(REOPENED_STATE_NAME)
 
 
 def unbilled_today(status, field='today_unbilled_releases'):
@@ -258,6 +277,12 @@ def watch_undelivered(status, state_path, run, kind):
                         'today_undelivered', 'undelivered')
 
 
+def watch_reopened(status, state_path, run, kind):
+    """Re-opens from the website's Team page today (today_web_reopens)."""
+    return watch_rising(status, reopened_state_path(state_path), run, REOPENED_KINDS.get(kind), 'today_web_reopens',
+                        'reopened')
+
+
 def marker_time(value, now):
     """A marker's whole Unix second, or None when it is missing, not a whole number, or later than now."""
     return value if type(value) is int and 0 <= value <= now else None
@@ -314,7 +339,7 @@ def watch_halt(status, state_path, run, kind, now):
 
 
 def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=UNBILLED_ALERT_DEFAULT, now=time.time):
-    """The four checks run on one status; a failure in one never skips the others. Any failure fails the run.
+    """The five checks run on one status; a failure in one never skips the others. Any failure fails the run.
     `now` gives the time in Unix seconds (tests pass their own clock)."""
     status = read_status(private, run)
     moment = int(now())
@@ -322,7 +347,8 @@ def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=
     for check in (lambda: watch_halt(status, state_path, run, kind, moment),
                   lambda: watch_unbilled(status, state_path, run, kind, alert_at),
                   lambda: watch_booked(status, state_path, run, kind),
-                  lambda: watch_undelivered(status, state_path, run, kind)):
+                  lambda: watch_undelivered(status, state_path, run, kind),
+                  lambda: watch_reopened(status, state_path, run, kind)):
         try:
             line.update(check())
         except WatchError as error:
@@ -353,8 +379,8 @@ def parse_args(argv=None):
 def main(argv=None, run=subprocess.run, now=time.time):
     args = parse_args(argv)
     try:
-        if args.state.name in (UNBILLED_STATE_NAME, BOOKED_STATE_NAME, UNDELIVERED_STATE_NAME):
-            raise WatchError('STATE_PATH_INVALID')  # The halt marker and the other three markers are four files.
+        if args.state.name in (UNBILLED_STATE_NAME, BOOKED_STATE_NAME, UNDELIVERED_STATE_NAME, REOPENED_STATE_NAME):
+            raise WatchError('STATE_PATH_INVALID')  # The halt marker and the other four markers are five files.
         print(json.dumps(watch(args.private, args.state, run, args.notice, args.unbilled_alert_at, now)))
         return 0
     except (WatchError, OSError) as error:

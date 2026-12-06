@@ -764,6 +764,108 @@ class UndeliveredAlertTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
+class ReopenedAlertTests(unittest.TestCase):
+    """A re-open from the website's Team page: the watcher emails once per rise of status's today_web_reopens for the
+    gate's Bucharest day, exactly as for the undelivered alert, so a re-open the Owner did not make is seen at once."""
+    PRIVATE = HaltWatchTests.PRIVATE
+    DAY = '2026-12-06'
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix='gate-reopened-watch-'))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.state = folder / 'announced-halt.json'
+        self.reopened = folder / 'announced-reopened.json'
+        self.undelivered = folder / 'announced-undelivered.json'
+        self.calls = []
+
+    def runner(self, status, notice_code=0):
+        def run(argv, **kwargs):
+            self.calls.append(argv)
+            if argv[0] == gate_watch.PYTHON:
+                return Completed(0, (json.dumps(status) + '\n').encode())
+            return Completed(notice_code)
+        return run
+
+    def status(self, count, today=DAY, **extra):
+        return {'state': 'active', 'reason': None, 'halted_at': None, 'today': today, 'today_unbilled_releases': 0,
+                'today_booked_max': 0, 'today_undelivered': 0, 'today_web_reopens': count,
+                'today_spend_usd': '0.4321', **extra}
+
+    def watch(self, status, *flags, notice_code=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.state), *flags],
+                                   run=self.runner(status, notice_code))
+        return code, json.loads(out.getvalue())
+
+    def notices(self):
+        return [argv[-1] for argv in self.calls if argv[0] == gate_watch.SYSTEMCTL]
+
+    def test_one_email_per_rise_of_the_day_count_never_a_halt_notice(self):
+        self.assertEqual(self.watch(self.status(0)), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertFalse(self.reopened.exists())
+        code, line = self.watch(self.status(1))
+        self.assertEqual((code, line['reopened'], line['reopened_notice']),
+                         (0, 'now', 'debateai-preview-notice@gate-reopened-1_2026_12_06.service'))
+        self.assertEqual(oct(os.stat(self.reopened).st_mode & 0o777), '0o600')
+        self.assertEqual(json.loads(self.reopened.read_text()), {'today': self.DAY, 'count': 1})
+        self.assertFalse(self.state.exists() or self.undelivered.exists())
+        self.assertEqual(self.watch(self.status(1))[1]['reopened'], 'before')
+        self.watch(self.status(3))
+        self.watch(self.status(3))
+        self.watch(self.status(1, today='2026-12-07'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-reopened-1_2026_12_06.service',
+                                          'debateai-preview-notice@gate-reopened-3_2026_12_06.service',
+                                          'debateai-preview-notice@gate-reopened-1_2026_12_07.service'])
+        self.assertNotIn('0.4321', json.dumps(self.calls))
+
+    def test_each_gate_gets_its_own_kind_and_google_none(self):
+        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt'):
+            with self.subTest(kind=kind):
+                self.reopened.unlink(missing_ok=True)
+                self.assertEqual(self.watch(self.status(2), '--notice', kind + '-halted')[1]['reopened_notice'],
+                                 'debateai-preview-notice@%s-reopened-2_2026_12_06.service' % kind)
+                self.assertEqual(gate_watch.queue_notice('2_2026_12_06', self.runner({}), kind + '-reopened'),
+                                 'debateai-preview-notice@%s-reopened-2_2026_12_06.service' % kind)
+        self.reopened.unlink()
+        self.calls.clear()
+        self.assertEqual(self.watch(self.status(2), '--notice', 'google-halted'), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertEqual(self.notices(), [])
+        with self.assertRaises(gate_watch.WatchError):
+            gate_watch.queue_notice('2_2026_12_06', self.runner({}), 'google-reopened')
+
+    def test_a_status_from_an_older_gate_or_a_bad_count_is_skipped_quietly(self):
+        older = {k: v for k, v in self.status(1).items() if k != 'today_web_reopens'}
+        bad = [older]
+        for count in ('1', True, -1, 1.0, None, [1], 10 ** 12):
+            bad.append(self.status(count))
+        for today in ('2026-02-31', None, '../2026-12-06'):
+            bad.append(self.status(1, today=today))
+        for status in bad:
+            with self.subTest(status=status):
+                self.assertEqual(self.watch(status), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertEqual(self.notices(), [])
+        self.assertFalse(self.reopened.exists())
+
+    def test_a_gate_halted_again_after_a_re_open_gets_both_emails_and_a_failure_is_not_retried(self):
+        halted = self.status(1, state='halted', reason='provider_unreachable', halted_at='2026-12-06T09:00:00+00:00')
+        code, line = self.watch(halted, notice_code=1)
+        self.assertEqual((code, line['error']), (1, 'NOTICE_NOT_QUEUED'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-halted-provider_unreachable.service',
+                                          'debateai-preview-notice@gate-reopened-1_2026_12_06.service'])
+        self.assertEqual(json.loads(self.reopened.read_text()), {'today': self.DAY, 'count': 1})  # Recorded first.
+        self.assertEqual(self.watch(halted)[0], 0)  # Not retried.
+        self.assertEqual(len(self.notices()), 2)
+
+    def test_its_marker_is_a_sibling_and_never_the_halt_marker_itself(self):
+        self.assertEqual(gate_watch.reopened_state_path(self.state), self.reopened)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.reopened)], run=self.runner(self.status(1)))
+        self.assertEqual((code, json.loads(out.getvalue())), (1, {'status': 'refused', 'error': 'STATE_PATH_INVALID'}))
+        self.assertEqual(self.calls, [])
+
+
 class UnitFileTests(unittest.TestCase):
     def test_exec_lines_are_isolated_python_with_the_v2_command_line_and_fresh_socket(self):
         gate = load(GATE, 'gate_for_unit_test')  # Import only: no helper runs, no phase starts.

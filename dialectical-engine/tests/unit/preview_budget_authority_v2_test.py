@@ -333,7 +333,7 @@ class PhaseTests(GateTest):
             'today_unbilled_releases': 0, 'cooling': {}, 'today_booked_max': 0, 'today_booked_max_usd': '0',
             'vendor_cost_unreported_streak': 0, 'today_vendor_cost_unreported': 0, 'undelivered_streak': 0,
             'today_undelivered': 0, 'today_refused_or_lost': 0,
-            'today_uncertain': 0, 'halts': [], 'halts_dropped': 0})
+            'today_uncertain': 0, 'halts': [], 'halts_dropped': 0, 'today_web_reopens': 0, 'reopens': []})
 
     def test_status_of_uninitialized_directory_refuses_without_creating_files(self):
         gate = self.gate()

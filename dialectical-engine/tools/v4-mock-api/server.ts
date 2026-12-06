@@ -61,6 +61,7 @@ import {
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff } from "./staff-seed.js";
+import { gatesPage } from "./gates-seed.js";
 import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
@@ -1474,6 +1475,8 @@ function startupCheck(): number {
   check("GET /v1/billing/subscription", C.BillingSubscriptionResponseSchema, billingSubscription());
   check("GET /v1/billing/invoices", C.BillingInvoicesResponseSchema, { invoices: [] });
   check("POST /v1/billing/subscription/withdraw", C.BillingWithdrawResponseSchema, { refund: "18.00", currency: "EUR" });
+  // The Owner's Gates tab (gates-seed.ts): the five example gates.
+  check("GET /v1/admin/gates", C.GatesPageSchema, gatesPage());
   for (const [country, postal] of [["DE", null], ["RO", null], ["US", "75201"], ["US", null], ["CA", "D1A 1A1"], ["JP", null], ["KR", null], ["US", "96801"]] as const) {
     check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country, postal), true));
   }

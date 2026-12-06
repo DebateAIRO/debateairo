@@ -875,6 +875,20 @@ export class MemoryRepository {
     });
   }
 
+  /**
+   * Whether the debate's disclosure says it builds on an earlier answer (readDisclosure's `matched`): its newest link is
+   * still linked. For a list row, which says only that: nothing of either debate is opened.
+   */
+  async readBuildsOnPrevious(runId: string): Promise<boolean> {
+    const link = await this.pool.query<{ state: "LINKED" | "UNLINKED" }>(
+      `SELECT event.state FROM memory.memory_link AS link
+       JOIN LATERAL (SELECT state FROM memory.memory_link_event WHERE memory_link_id=link.memory_link_id ORDER BY at_seq DESC LIMIT 1) AS event ON true
+       WHERE link.source_run_id=$1 ORDER BY link.at_seq DESC LIMIT 1`, [runId]
+    );
+    const state = link.rows[0]?.state;
+    return state !== undefined && state !== "UNLINKED";
+  }
+
   async unlinkForAnswer(answerId: string, ownership: RunOwnershipInput, actorRef: string): Promise<{ readonly memoryLinkId: string } | null> {
     const access = normalizeRunOwnership(ownership);
     const located = await this.pool.query<{ run_id: string }>(

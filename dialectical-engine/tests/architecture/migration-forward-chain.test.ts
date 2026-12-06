@@ -2066,9 +2066,9 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains remember this device 0208 after 0207 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // Two tables and seven functions, their owner set by one reviewed DO block. Found by name: the indexes by debate (0209 to 0229) follow it.
+    // Two tables and seven functions, their owner set by one reviewed DO block. Found by name: a gate re-opened from the Team page (0209) follows it.
     const at = names.indexOf("0208_remembered_device.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0207_ai_cost.sql", "0208_remembered_device.sql"]);
+    expect(names.slice(at - 1, at + 2)).toEqual(["0207_ai_cost.sql", "0208_remembered_device.sql", "0209_gate_reopen.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/remembered-device-forward0208.json")).toString("utf8"))).toEqual({
       version: "remembered-device-forward0208-v1",
@@ -2110,47 +2110,102 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "identity.read_data_export_remembered_devices(uuid,uuid)", "debateai_authorization_runtime", "debateai_data_export_worker",
       "REMEMBERED_DEVICE_OWNER_UNABLE", "tests/integration/remembered-device-0208.test.ts"
     ]) expect(section, needle).toContain(needle);
-    const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toContain(
-      "and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth,");
-    // The steps after it (0209 to 0229) moved the list's end and the step-before pointer on; their own test pins them now.
+    // The step after it (0209) moved the list's end and the step-before pointer on; that step's own test pins them now.
+    expect(readme.replace(/\s+/gu, " ")).toContain(
+      "and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth");
   });
 
-  it("chains the twenty-one indexes by debate 0209 to 0229 after 0208 as outside-transaction steps, and documents them", async () => {
+  it("chains a gate re-opened from the Team page 0209 after 0208 as an expand step of two functions and no table that keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The body a re-open's proof binds and the Owner's one door, which uses the proof and writes the audit row. Found by name: the
+    // indexes by debate (0210 to 0230) follow it.
+    const at = names.indexOf("0209_gate_reopen.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0208_remembered_device.sql", "0209_gate_reopen.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/gate-reopen-forward0209.json")).toString("utf8"))).toEqual({
+      version: "gate-reopen-forward0209-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0208_remembered_device.sql", manifestSha256: sha256(await bytesOf("lineage/remembered-device-forward0208.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0209_gate_reopen.sql", sha256: sha256(await bytesOf("0209_gate_reopen.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/gate-reopen-forward0209.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Functions only: two new names, no table, nothing of billing, and one grant, to the API's billing role.
+    const FUNCTIONS = ["staff.gate_reopen_body(jsonb,uuid)", "staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bCREATE\s+(?:UNLOGGED\s+)?TABLE\b|\bALTER TABLE\b|\bCREATE\s+(?:UNIQUE\s+)?INDEX\b|\bCREATE TRIGGER\b|\bDROP\b|\bTRUNCATE\b/u);
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb) TO debateai_billing_runtime;"
+    ]);
+    // Neither name is any earlier step's, so the release before never meets them.
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/gate_reopen/u);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toEqual([]);
+    const loader = await readFile(new URL("migration-forward0209.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0208_remembered_device.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A gate re-opened from the Team page (0209)"));
+    expect(section.startsWith("## A gate re-opened from the Team page (0209)")).toBe(true);
+    for (const needle of ["0208", "0209_gate_reopen.sql", "gate-reopen-forward0209.json", "packages/db/src/migration-forward0209.ts",
+      "MIGRATION_FORWARD0209_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", ...FUNCTIONS, "TEAM_GRANT", "GATE_REOPEN", "gate-reopen:<gate>", "SECURITY_RESPONSE",
+      "debateai_billing_runtime", "debateai_staff_security_owner", "GATE_REOPEN_COMMAND_INVALID", "tests/integration/gate-reopen-0209.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth,");
+    // The steps after it (0210 to 0230) moved the list's end and the step-before pointer on; their own test pins them now.
+  });
+
+  it("chains the twenty-one indexes by debate 0210 to 0230 after 0209 as outside-transaction steps, and documents them", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // Number, schema, table, index and its columns: one concurrent index a step, each on a table read by debate, answer or point.
     const indexes = [
-      ["0209", "ledger", "ledger_entry", "ledger_entry_run", "run_id, subject_item_id"],
-      ["0210", "core", "run_progress_event", "run_progress_event_run", "run_id, at_seq"],
-      ["0211", "core", "work_item", "work_item_run", "run_id"],
-      ["0212", "core", "work_item", "work_item_settled_artifact", "settled_artifact_ref"],
-      ["0213", "serve", "answer", "answer_run", "run_id"],
-      ["0214", "serve", "answer", "answer_work_item", "work_item_id"],
-      ["0215", "serve", "abstention", "abstention_answer", "answer_id"],
-      ["0216", "serve", "condition_mark", "condition_mark_answer", "answer_id, answer_version"],
-      ["0217", "serve", "served_number", "served_number_answer", "answer_id"],
-      ["0218", "serve", "served_number_event", "served_number_event_number", "served_number_id, at_seq"],
-      ["0219", "ledger", "reduced_judgement", "reduced_judgement_node", "node_id"],
-      ["0220", "core", "stranger_restatement", "stranger_restatement_subject", "subject_id"],
-      ["0221", "ledger", "node_review", "node_review_run", "run_id"],
-      ["0222", "ledger", "propagation_run", "propagation_run_run", "run_id"],
-      ["0223", "core", "value_hinge", "value_hinge_run", "run_id"],
-      ["0224", "core", "reversal_point", "reversal_point_hinge", "value_hinge_id"],
-      ["0225", "core", "run_row_activation_event", "run_row_activation_event_run", "run_id"],
-      ["0226", "memory", "memory_link", "memory_link_source_run", "source_run_id"],
-      ["0227", "memory", "memory_link_event", "memory_link_event_link", "memory_link_id, at_seq"],
-      ["0228", "memory", "candidate_record", "candidate_record_source_run", "source_run_id, at_seq"],
-      ["0229", "memory", "pull_record", "pull_record_link", "memory_link_id"]
+      ["0210", "ledger", "ledger_entry", "ledger_entry_run", "run_id, subject_item_id"],
+      ["0211", "core", "run_progress_event", "run_progress_event_run", "run_id, at_seq"],
+      ["0212", "core", "work_item", "work_item_run", "run_id"],
+      ["0213", "core", "work_item", "work_item_settled_artifact", "settled_artifact_ref"],
+      ["0214", "serve", "answer", "answer_run", "run_id"],
+      ["0215", "serve", "answer", "answer_work_item", "work_item_id"],
+      ["0216", "serve", "abstention", "abstention_answer", "answer_id"],
+      ["0217", "serve", "condition_mark", "condition_mark_answer", "answer_id, answer_version"],
+      ["0218", "serve", "served_number", "served_number_answer", "answer_id"],
+      ["0219", "serve", "served_number_event", "served_number_event_number", "served_number_id, at_seq"],
+      ["0220", "ledger", "reduced_judgement", "reduced_judgement_node", "node_id"],
+      ["0221", "core", "stranger_restatement", "stranger_restatement_subject", "subject_id"],
+      ["0222", "ledger", "node_review", "node_review_run", "run_id"],
+      ["0223", "ledger", "propagation_run", "propagation_run_run", "run_id"],
+      ["0224", "core", "value_hinge", "value_hinge_run", "run_id"],
+      ["0225", "core", "reversal_point", "reversal_point_hinge", "value_hinge_id"],
+      ["0226", "core", "run_row_activation_event", "run_row_activation_event_run", "run_id"],
+      ["0227", "memory", "memory_link", "memory_link_source_run", "source_run_id"],
+      ["0228", "memory", "memory_link_event", "memory_link_event_link", "memory_link_id, at_seq"],
+      ["0229", "memory", "candidate_record", "candidate_record_source_run", "source_run_id, at_seq"],
+      ["0230", "memory", "pull_record", "pull_record_link", "memory_link_id"]
     ] as const;
     const stemOf = (number: string, index: string): string => `${index.replaceAll("_", "-")}-forward${number}`;
     const fileOf = (number: string, index: string): string => `${number}_${index}.sql`;
     // The chain head.
     expect(names.slice(-indexes.length)).toEqual(indexes.map(([number, , , index]) => fileOf(number, index)));
-    const device = plan.forwardChain[names.indexOf("0208_remembered_device.sql")]!;
-    expect(names.indexOf("0208_remembered_device.sql")).toBe(names.length - indexes.length - 1);
-    let previous = device;
-    let previousManifest = "lineage/remembered-device-forward0208.json";
+    const before = plan.forwardChain[names.indexOf("0209_gate_reopen.sql")]!;
+    expect(names.indexOf("0209_gate_reopen.sql")).toBe(names.length - indexes.length - 1);
+    let previous = before;
+    let previousManifest = "lineage/gate-reopen-forward0209.json";
     for (const [number, schema, table, index, columns] of indexes) {
       const name = fileOf(number, index);
       const stem = stemOf(number, index);
@@ -2162,15 +2217,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       expect(JSON.parse((await bytesOf(`lineage/${stem}.json`)).toString("utf8")), name).toEqual({
         version: `${stem}-v1`,
         baseRecipeSha256: plan.recipeSha256,
-        previous: { name: previous.name, manifestSha256: sha256(await bytesOf(previousManifest)), verifierSha256: device.verifierSha256 },
+        previous: { name: previous.name, manifestSha256: sha256(await bytesOf(previousManifest)), verifierSha256: before.verifierSha256 },
         migration: { name, sha256: sha256(await bytesOf(name)) },
-        verifier: { path: device.verifierPath, sha256: device.verifierSha256 }
+        verifier: { path: before.verifierPath, sha256: before.verifierSha256 }
       });
       expect(step.manifestSha256, name).toBe(sha256(await bytesOf(`lineage/${stem}.json`)));
       expect(step.previousName, name).toBe(previous.name);
       expect(step.previousManifestSha256, name).toBe(previous.manifestSha256);
       expect(step.verifierPath, name).toBe("lineage/verify-effective-capabilities-130.sql");
-      expect(step.verifierSha256, name).toBe(device.verifierSha256);
+      expect(step.verifierSha256, name).toBe(before.verifierSha256);
       expect(step.replayVerifierSql, name).toBeUndefined();
       expect(step.amendsPostconditionsOf ?? [], name).toEqual([]);
       previous = step;
@@ -2181,23 +2236,23 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(new Set(indexes.map(([, schema, table, , columns]) => `${schema}.${table}(${columns})`)).size).toBe(indexes.length);
     const loaders = await readFile(new URL("migration-forward-debate-indexes.ts", DB_SOURCE), "utf8");
     indexes.forEach(([number, schema, table, index], place) => {
-      const before = place === 0 ? "0208_remembered_device.sql" : fileOf(indexes[place - 1]![0], indexes[place - 1]![3]);
+      const before = place === 0 ? "0209_gate_reopen.sql" : fileOf(indexes[place - 1]![0], indexes[place - 1]![3]);
       expect(loaders, number).toContain(`export const loadForward${number}=step('${number}','${schema}','${table}','${index}','${before}');`);
     });
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## Indexes by debate (0209-0229)"));
-    expect(section.startsWith("## Indexes by debate (0209-0229)")).toBe(true);
+    const section = readme.slice(readme.indexOf("## Indexes by debate (0210-0230)"));
+    expect(section.startsWith("## Indexes by debate (0210-0230)")).toBe(true);
     for (const needle of [...indexes.flatMap(([number, schema, , index]) => [fileOf(number, index), `${stemOf(number, index)}.json`, `\`${schema}.${index}\``, `MIGRATION_FORWARD${number}_`]),
       "packages/db/src/migration-forward-concurrent-index.ts", "packages/db/src/migration-forward-debate-indexes.ts",
       "-- n1: expand", "-- n1: outside-transaction", "-- n1: keeps-verifier", "replayVerifierSql", "previous.manifestSha256",
       "MIGRATION_OUTSIDE_TRANSACTION_INDEX_INVALID", "verify-effective-capabilities-130.sql", "renumber",
-      "tests/integration/debate-indexes-0209.test.ts"
+      "tests/integration/debate-indexes-0210.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and remember this device (0208, below) the ninety-eighth, and the indexes by debate (0209 to 0229, below) the ninety-ninth to the one hundred and nineteenth. A step is added");
+      "and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth. A step is added");
     // The step-before pointer names the last of them, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0229: 0229, `pull-record-link-forward0229.json`, and", "0131 to 0229 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0230: 0230, `pull-record-link-forward0230.json`, and", "0131 to 0230 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

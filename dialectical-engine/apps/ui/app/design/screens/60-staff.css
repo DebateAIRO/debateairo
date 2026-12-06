@@ -207,3 +207,6 @@
 .sf-step{padding:18px 0}
 .sf-step:first-child{padding-top:0}
 .sf-step:last-child{padding-bottom:0}
+/* a stopped gate's server command: the whole command wraps on a phone, and its Copy button goes under it when there is no room beside it */
+.sf-cmd{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border-radius:12px;background:var(--raised)}
+.sf-cmdT{flex:1 1 280px;min-width:0;font-family:Monaco,Menlo,Consolas,"Liberation Mono",monospace;font-size:.8125rem;line-height:1.5;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}

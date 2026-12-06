@@ -2098,6 +2098,29 @@ const NOT_A_READMISSION_ORPHAN = `AND NOT EXISTS (
                  AND failed.terminal_reason = 'RUN_SETUP_FAILED:READMISSION')
              AND NOT EXISTS (SELECT 1 FROM unstarted_readmission AS orphan WHERE orphan.run_id = run.run_id)`;
 
+/** One debate's key, loaded under the lease the reader holds (prepareLeasedContentEncryptionForRuns). */
+type LeasedRunCipher = Parameters<typeof decryptLeasedContentForRun>[0];
+
+/** The stored answer row a list row is read from (ServeRepository.readAnswerIndex): one version of one served debate. */
+type AnswerListHead = {
+  answer_id: string;
+  answer_version: number;
+  run_id: string;
+  question_line: string;
+  run_content_ciphertext: CryptoEnvelope | null;
+  composed_text_id: string | null;
+  composed_content_ciphertext: CryptoEnvelope | null;
+  segments: Answer["composed_text"] | null;
+  serve_state: Answer["serve_state"];
+  verdict_state: Answer["verdict_state"];
+  relevant_as_of: Date;
+  number_events: Array<{ status: "PRESENT" | "EVICTED"; reason: string | null; atSequence: number | string }>;
+};
+
+/** What the person's list says of one served debate: the fields of its page (Answer) a list row carries, and its models. */
+type AnswerListRow = Pick<Answer, "answer_id" | "answer_version" | "run_ref" | "question_line" | "verdict_state" | "abstention"
+  | "serve_state" | "staleness_state"> & { builds_on_previous: boolean; models: string[] };
+
 export class ServeRepository {
   readonly #liveness: LivenessRepository;
   readonly #memory: MemoryRepository;
@@ -3333,6 +3356,117 @@ export class ServeRepository {
   }
 
   /**
+   * One served debate as a list row reads it: the stored answer row of `version` (the newest when absent), with its question,
+   * its synthesis text and the events of its served numbers. The same row, the same ownership rule and the same joins as the
+   * debate's own page (readAnswerProjection), but nothing of the debate is opened here: no point, no source, no path. Null as
+   * there: no such answer, or not this person's.
+   */
+  async #readAnswerListHead(answerId: string, access: ReturnType<typeof normalizeRunOwnership>, version?: number): Promise<AnswerListHead | null> {
+    const answer = await this.pool.query<AnswerListHead>(
+      `SELECT answer.answer_id, answer.answer_version, answer.run_id,
+              run.question_line, run.content_ciphertext AS run_content_ciphertext,
+              composed.composed_text_id, composed.content_ciphertext AS composed_content_ciphertext, composed.segments,
+              answer.serve_state, answer.verdict_state, answer.relevant_as_of,
+              (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                        'status', event.status, 'reason', event.reason, 'atSequence', event.at_seq) ORDER BY event.at_seq), '[]'::jsonb)
+                 FROM serve.served_number AS number
+                 JOIN serve.served_number_event AS event ON event.served_number_id = number.served_number_id
+                WHERE number.answer_id = answer.answer_id AND number.answer_version = answer.answer_version) AS number_events
+       FROM serve.answer AS answer
+       JOIN core.run AS run ON run.run_id = answer.run_id
+       JOIN core.work_item AS work ON work.settled_artifact_ref = answer.answer_id
+       JOIN serve.fact_bundle AS facts ON facts.fact_bundle_id = answer.fact_bundle_id
+       LEFT JOIN serve.composed_text AS composed ON composed.composed_text_id = answer.composed_text_id
+       WHERE answer.answer_id = $1 AND core.run_is_owned_by(run.run_id,$2,$3)
+         AND ($4::integer IS NULL OR answer.answer_version = $4)
+       ORDER BY answer.answer_version DESC LIMIT 1`,
+      [answerId, access.ownerRef, access.legacyAskerId, version ?? null]
+    );
+    return answer.rows[0] ?? null;
+  }
+
+  /**
+   * What the debate's own page would say its serve state and synthesis text are, for the end check's comparison
+   * (synthesisTextOf): the page as it stands now ("CURRENT": a served number put out since leaves the parts only), or one
+   * version as it was sealed. The text is opened with the page's key for the debate.
+   */
+  #synthesisOfListHead(head: AnswerListHead, ciphers: ReadonlyMap<string, LeasedRunCipher>, readMode: "CURRENT" | "SEALED_VERSION"):
+    Pick<Answer, "serve_state" | "composed_text"> {
+    const events = head.number_events.map((event) => ({ status: event.status, reason: event.reason, atSequence: Number(event.atSequence) }));
+    const evicted = readMode === "CURRENT" && events.some((event) => event.status === "EVICTED");
+    const stored = { segments: head.segments ?? [] };
+    return {
+      serve_state: deriveAnswerServeState({ sealedServeState: head.serve_state, numberEvents: events, readMode }).serveState,
+      composed_text: evicted ? [] : head.composed_text_id === null ? stored.segments
+        : decryptLeasedContentForRun<{ segments: Answer["composed_text"] }>(
+          ciphers.get(head.run_id)!, "serve.composed_text", head.composed_text_id, head.composed_content_ciphertext, stored
+        ).segments
+    };
+  }
+
+  /**
+   * The list row of the newest version of one served debate: each field as the debate's own page says it (readAnswerProjection),
+   * read on its own. The question is opened with the page's key; whether the answer is stale, whether it builds on an earlier
+   * debate and which models made its points are read without opening anything.
+   */
+  async #answerListRowOf(head: AnswerListHead, ciphers: ReadonlyMap<string, LeasedRunCipher>): Promise<AnswerListRow> {
+    const events = head.number_events.map((event) => ({ status: event.status, reason: event.reason, atSequence: Number(event.atSequence) }));
+    const hasEviction = events.some((event) => event.status === "EVICTED");
+    const question = decryptLeasedContentForRun<{ questionLine: string }>(
+      ciphers.get(head.run_id)!, "core.run", head.run_id, head.run_content_ciphertext, { questionLine: head.question_line }
+    );
+    const staleness = await this.#liveness.readSubjectStaleness({
+      runId: head.run_id, subjectKind: "ANSWER", subjectRef: head.answer_id, relevantAsOf: head.relevant_as_of
+    });
+    const abstention = await this.pool.query<Answer["abstention"] extends infer T ? Exclude<T, null> : never>(
+      `SELECT kind, question_class, risk_tier, price, register_row_key,
+              register_version::integer, register_source_ref, unlock_condition, ledger_unknown_ref
+       FROM serve.abstention
+       WHERE answer_id = $1 AND answer_version = $2
+       ORDER BY at_seq LIMIT 1`,
+      [head.answer_id, head.answer_version]
+    );
+    return {
+      answer_id: head.answer_id,
+      answer_version: head.answer_version,
+      run_ref: head.run_id,
+      question_line: question.questionLine,
+      verdict_state: hasEviction ? null : head.verdict_state,
+      abstention: abstention.rows[0] ?? null,
+      serve_state: deriveAnswerServeState({ sealedServeState: head.serve_state, numberEvents: events, readMode: "CURRENT" }).serveState,
+      staleness_state: staleness.state,
+      builds_on_previous: await this.#memory.readBuildsOnPrevious(head.run_id),
+      models: await this.#readPointModels(head.run_id)
+    };
+  }
+
+  /**
+   * The models that made the debate's points, each once, in the order its page lists the points (readNodesForRun: the
+   * points with a judgement and a restatement, none set aside; a path debate path by path). Only who made each point is
+   * read, never its words.
+   */
+  async #readPointModels(runId: string): Promise<string[]> {
+    const made = await this.pool.query<{
+      node_id: string; maker: string | null; model_id: string | null; model_version: string | null;
+      provider: string | null; provider_ref: string | null;
+    }>(
+      `SELECT node.node_id::text AS node_id, artifact.maker, artifact.model_id, artifact.model_version,
+              artifact.provider, artifact.provider_ref
+       FROM core.node AS node
+       LEFT JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
+       WHERE node.run_id = $1 AND node.generation_status <> 'stale'
+         AND EXISTS (SELECT 1 FROM ledger.reduced_judgement AS judgement WHERE judgement.node_id = node.node_id)
+         AND EXISTS (SELECT 1 FROM core.stranger_restatement AS restatement
+                     WHERE restatement.subject_kind = 'node' AND restatement.subject_id = node.node_id)
+       ORDER BY node.created_at_seq`,
+      [runId]
+    );
+    const places = await this.#pathPlacesOf(runId);
+    const rows = places === null ? made.rows : inPathOrder(made.rows, (row) => row.node_id, places);
+    return [...new Set(rows.flatMap((row) => projectNodeMakerLineage(row)?.model_id ?? []))];
+  }
+
+  /**
    * The person's debates, newest first. Side-by-side C9 (spec 2026-10-21 §4): a run a re-admission superseded
    * (`core.run_supersession`, 0123) is left out of both lists and the count, so a question re-admitted from the
    * waiting line shows once, as its newest run.
@@ -3421,19 +3555,27 @@ export class ServeRepository {
       const answerRows = page.rows.filter((row): row is typeof row & { answer_id: string } => row.kind === "ANSWER" && row.answer_id !== null);
       const checkRepository = new SynthesisCheckRepository(this.pool);
       const reviewRepository = new PublicationReviewRepository(this.pool);
-      const answers = await Promise.all(answerRows.map(async (row) => {
-        const answer = await this.readAnswerProjection(row.answer_id, access);
-        if (answer === null) return { row, answer, synthesisFlag: null, publicationReview: null };
+      // Each listed debate's key is loaded once for the whole page, under the page's lease.
+      const ciphers = await prepareLeasedContentEncryptionForRuns(this.pool, answerRows.map((row) => row.run_ref));
+      const closeCiphers = async (): Promise<void> => { for (const cipher of ciphers.values()) await cipher.close(); };
+      const answers = await (async () => {
+      try {
+      const rows = await Promise.all(answerRows.map(async (row) => {
+        const head = await this.#readAnswerListHead(row.answer_id, access);
+        if (head === null) return { row, answer: null, synthesisFlag: null, publicationReview: null };
+        const answer = await this.#answerListRowOf(head, ciphers);
         const records = await checkRepository.readRecords({
           runId: answer.run_ref, answerId: answer.answer_id, maxVersion: answer.answer_version
         });
-        const origins = [...new Set(records.map((record) => record.synthesisOriginVersion))];
+        // A check made on an earlier version counts for this one only while the synthesis text is the same. The texts are
+        // opened only then: a check on the listed version itself needs none.
+        const origins = [...new Set(records.map((record) => record.synthesisOriginVersion))]
+          .filter((origin) => origin !== answer.answer_version);
+        const listedText = origins.length === 0 ? null : synthesisTextOf(this.#synthesisOfListHead(head, ciphers, "CURRENT"));
         const originTexts = new Map(await Promise.all(origins.map(async (origin) => {
-          const projection = origin === answer.answer_version
-            ? answer : await this.readAnswerProjection(answer.answer_id, access, origin);
-          return [origin, projection === null ? null : synthesisTextOf(projection)] as const;
+          const earlier = await this.#readAnswerListHead(answer.answer_id, access, origin);
+          return [origin, earlier === null ? null : synthesisTextOf(this.#synthesisOfListHead(earlier, ciphers, "SEALED_VERSION"))] as const;
         })));
-        const listedText = synthesisTextOf(answer);
         const verdict = verdictOfRecord(records, (origin) =>
           origin === answer.answer_version || originTexts.get(origin) === listedText
         );
@@ -3459,6 +3601,12 @@ export class ServeRepository {
           publicationReview
         };
       }));
+      await ciphers.values().next().value?.assertLive();
+      return rows;
+      } finally {
+        await closeCiphers();
+      }
+      })();
       const runRepository = new RunRepository(this.pool);
       const openRows = page.rows.filter((row) => row.kind === "OPEN_RUN");
       const openRuns = await Promise.all(openRows.map(async (row) => ({
@@ -3475,17 +3623,12 @@ export class ServeRepository {
           abstention: answer.abstention,
           serve_state: answer.serve_state,
           staleness_state: answer.staleness_state,
-          builds_on_previous: answer.builds_on_previous.value,
+          builds_on_previous: answer.builds_on_previous,
           synthesis_flag: synthesisFlag,
           publication_review: publicationReview,
           created_at_sequence: Number(row.created_at_sequence),
-          // DL3-F2: the row's own model lineage, derived here from the
-          // projection this query has already decrypted and read. The library
-          // page used to fetch each of these answers a second time, one full
-          // decrypting read per row, purely to colour a model dot.
-          models: [...new Set(answer.nodes.flatMap((node) =>
-            node.maker_lineage === null ? [] : [node.maker_lineage.model_id]
-          ))]
+          // DL3-F2: the row's own model lineage, so the library page reads no answer a second time.
+          models: answer.models
         }]),
         open_runs: openRuns.flatMap(({ row, projection }) => projection === null ? [] : [{
           run_ref: projection.runRef,

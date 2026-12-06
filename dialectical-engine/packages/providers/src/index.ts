@@ -3430,5 +3430,7 @@ export {
 } from "./anthropic-messages.js";
 export * from "./preview-models.js";
 export * from "./preview-remaining.js";
+// The gate's /state and /reopen, for the Owner's Gates tab on the Team page.
+export * from "./preview-gate-state.js";
 // Spec 2026-10-12 §4.2–§4.4: the owner's thinking-level table, the step names and the level lookup.
 export * from "./preview-thinking.js";

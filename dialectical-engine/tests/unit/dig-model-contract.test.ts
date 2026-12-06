@@ -361,6 +361,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // Whether a public debate is the signed-in person's own (GET /v1/account/own-public-debates/{id}): 239.
     // The Owner's AI cost: GET /v1/admin/ai-cost, GET /v1/admin/ai-cost/debate/{ref}.
     // Remember this device (0208): GET and DELETE /v1/auth/remembered-devices.
-    expect(contractInventory.routes).toHaveLength(243);
+    // The Owner's spending gates: GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen.
+    expect(contractInventory.routes).toHaveLength(245);
   });
 });
