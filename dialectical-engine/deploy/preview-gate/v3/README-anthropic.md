@@ -363,6 +363,7 @@ DeepInfra's share of the team total"). Proposed values:
 | `max_concurrent_calls` | `2` | See "2 calls at the same time" above. |
 | `max_final_writer_calls` | `1` | Length guidance LG-B (2026-10-15): Claude Haiku as a final writer may send up to 1 MiB and ask up to 128,000 tokens, held under its own cap of $1.00 (owner, 2026-10-15); one such call at a time. Without this member the gate refuses every final-writer request; the app of the LG-B release then keeps its final writers at the standard caps. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes (README.md, "Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Left out, no one may, and the page shows the re-open command instead of a button. |
 
 When the gate is opened (`activate`), it checks once more that the calls in flight, each setting
 aside the largest worst case it may hold, fit in the pot. Before LG-B: 2 x $0.24704 = $0.49408. Since
@@ -737,6 +738,14 @@ and `undelivered_streak` and `today_undelivered` (answers the app did not take; 
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1 --go /etc/debateai-v3-preview/provider-anthropic-go-v1.json
 ```
 
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids`, the Owner may re-open these four
+halts from the Gates tab instead, with a passkey touch: `provider_unreachable`, `provider_no_credit`, `operator_stop`
+and `refused_or_lost_calls_limit`. Do the checks above first, as for `activate`. The page offers its button only when
+the gate allows it (README.md, "Re-open from the Team page: installing this change": at most three times a Bucharest
+day, never when a halt of another kind came after the last `activate` or website re-open, never after the 31 days,
+never while the GO on disk is not the one last activated). For every other halt the page shows the reason and the
+command above. `status` shows the website's re-opens as `today_web_reopens` and `reopens`.
+
 **The halt watcher.** Every minute it asks this gate for `status` (read-only). Once per halt it
 queues one email to the owner with the reason code and this gate's own re-open command. It also
 emails once a day about many unbilled refusals, and once each time `today_booked_max` goes up (a
@@ -751,7 +760,10 @@ current GO, as README.md "Redeploy (2026-10-12)" step 4 shows), restart
 minutes), then `activate` (owner's yes) and run the halt watcher once by hand.
 
 **Emergency off.** Level 1 is instant (no new paid call starts; re-open with `activate`). Level 2
-stops the service (up to about 22 minutes, while calls in flight finish; `TimeoutStopSec=1300`).
+stops the service (up to about 22 minutes, while calls in flight finish; `TimeoutStopSec=1300`). Level 1 can be
+undone from the Team page on a gate whose GO names the API in `reopen_peer_uids`: a `stop` is one of the halts the
+page may re-open. Level 2 cannot be undone from the page: only root starts the service again. So if the website itself
+may be in the wrong hands, use level 2.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1

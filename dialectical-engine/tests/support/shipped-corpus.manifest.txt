@@ -233,6 +233,7 @@ apps/api/src/staff/account-email.ts
 apps/api/src/staff/ai-cost.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
+apps/api/src/staff/gates.ts
 apps/api/src/staff/internal-allowances.ts
 apps/api/src/staff/preview-buyers.ts
 apps/api/src/staff/public-review.ts
@@ -776,10 +777,12 @@ apps/ui/components/modeTransition.ts
 apps/ui/components/settings/SettingsFrame.tsx
 apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
+apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
 apps/ui/components/staff/aiCostWords.ts
 apps/ui/components/staff/failedStepWords.ts
+apps/ui/components/staff/gateWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
 apps/ui/components/support/HelpSupport.tsx
@@ -923,6 +926,7 @@ apps/ui/lib/endSession.ts
 apps/ui/lib/failedStepsApi.ts
 apps/ui/lib/focusGuard.ts
 apps/ui/lib/format.ts
+apps/ui/lib/gatesApi.ts
 apps/ui/lib/i18n/I18nProvider.tsx
 apps/ui/lib/i18n/acceptLanguage.ts
 apps/ui/lib/i18n/auth.test.mjs
@@ -1374,6 +1378,7 @@ packages/db/src/email-change.ts
 packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
 packages/db/src/erasure-page-memory.ts
+packages/db/src/gate-reopen.ts
 packages/db/src/identity.ts
 packages/db/src/index.ts
 packages/db/src/internal-allowance.ts
@@ -1482,6 +1487,7 @@ packages/db/src/migration-forward0205.ts
 packages/db/src/migration-forward0206.ts
 packages/db/src/migration-forward0207.ts
 packages/db/src/migration-forward0208.ts
+packages/db/src/migration-forward0209.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1672,6 +1678,7 @@ packages/providers/src/patch-follow-up.ts
 packages/providers/src/perplexity-search.ts
 packages/providers/src/preview-busy.ts
 packages/providers/src/preview-final-writer.ts
+packages/providers/src/preview-gate-state.ts
 packages/providers/src/preview-line-up.ts
 packages/providers/src/preview-models.ts
 packages/providers/src/preview-remaining.ts

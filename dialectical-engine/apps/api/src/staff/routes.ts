@@ -21,6 +21,7 @@ import { isPreviewBuyerIntent, PreviewBuyerHttpError, previewBuyerBinding, regis
 import { isRecoveryPermitIntent, RecoveryPermitHttpError, recoveryPermitBinding, registerRecoveryPermitRoutes, type RecoveryPermitIntent, type RecoveryPermitStaffService } from './recovery-permits.js';
 import { FailedStepsHttpError, registerFailedStepRoutes, type FailedStepsStaffService } from './failed-steps.js';
 import { AiCostHttpError, registerAiCostRoutes, type AiCostStaffService } from './ai-cost.js';
+import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
     { route: 'POST /v1/admin/prerequisites/step-up', auth: 'user', resource: 'staff-self', action: 'prerequisite' },
@@ -78,7 +79,10 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'POST /v1/admin/failed-steps/{dig}/retry', auth: 'staff', resource: 'staff-team', action: 'failed-steps-retry' },
     // The Owner's AI cost: a span of days and one debate. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before anything is read.
     { route: 'GET /v1/admin/ai-cost', auth: 'staff', resource: 'staff-team', action: 'ai-cost-read' },
-    { route: 'GET /v1/admin/ai-cost/debate/{ref}', auth: 'staff', resource: 'staff-team', action: 'ai-cost-debate-read' }
+    { route: 'GET /v1/admin/ai-cost/debate/{ref}', auth: 'staff', resource: 'staff-team', action: 'ai-cost-debate-read' },
+    // The Owner's spending gates: every gate's state, and a re-open with the key. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before any gate is asked.
+    { route: 'GET /v1/admin/gates', auth: 'staff', resource: 'staff-team', action: 'gates-read' },
+    { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' }
 ] as const);
 /** Explicit v2 composition only. No ready flags, command prepare/commit, or private content readers. */
 export interface StaffHttpApplication {
@@ -101,6 +105,8 @@ export interface StaffHttpApplication {
     failedSteps?: FailedStepsStaffService;
     /** The Owner's AI cost reads; absent, the routes answer 404. */
     aiCost?: AiCostStaffService;
+    /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
+    gates?: GatesStaffService;
     /** Early lock check before any key ceremony (not the authority: the alert producer and the DB guard
      * still check every mutation). Production passes the runtime's readiness; absent, only those run. */
     readiness?: Readonly<{ readIndependentAlertReadiness(): Promise<'READY' | 'UNAVAILABLE'> }>;
@@ -139,7 +145,7 @@ const ordinary = (base: AuthenticatedSession) => ({ userId: base.userId, ordinar
 const reason = (wire: z.infer<typeof contract.ReasonSchema>): Reason => ({ code: wire.code, ...(wire.ticket_ref === undefined ? {} : { ticketRef: wire.ticket_ref }) });
 const receipt = (value: SecurityReceipt) => ({ operation_id: value.operationId, outcome: value.outcome, recorded_at: value.recordedAt.toISOString() });
 /** Fixed field order + sorted sets make the proof independent of browser object/key ordering. */
-export function canonicalStaffActionBinding(intent: Exclude<contract.StaffActionIntent, PublicationReviewIntent | TeamLimitIntent | PublicReviewIntent | PublicFlagIntent | PreviewBuyerIntent | RecoveryPermitIntent>, auth: StaffAuthentication): ActionBinding {
+export function canonicalStaffActionBinding(intent: Exclude<contract.StaffActionIntent, PublicationReviewIntent | TeamLimitIntent | PublicReviewIntent | PublicFlagIntent | PreviewBuyerIntent | RecoveryPermitIntent | GateReopenIntent>, auth: StaffAuthentication): ActionBinding {
     if (intent.action === 'CREDENTIAL_REGISTER') {
         const body = { action: intent.action, target_id: auth.context.userId, expected_revision: auth.context.grantRevision, operation_id: intent.operation_id };
         return { action: intent.action, targetId: auth.context.userId, expectedRevision: auth.context.grantRevision,
@@ -181,6 +187,8 @@ function capability(intent: contract.FundedStaffActionIntent): StaffCapability |
     if (isPreviewBuyerIntent(intent)) return 'TEAM_GRANT';
     // 0188: both decisions on an ask are the Owner's TEAM_GRANT, the action their proof is made under.
     if (isRecoveryPermitIntent(intent)) return 'TEAM_GRANT';
+    // A gate's re-open is the Owner's TEAM_GRANT, the action its proof is made under.
+    if (isGateReopenIntent(intent)) return 'TEAM_GRANT';
     return intent.action === 'CREDENTIAL_REGISTER' ? null : intent.action;
 }
 export function registerStaffRoutes(api: FastifyInstance, application: StaffHttpApplication | undefined, routePolicy: RoutePolicy, transport: StaffRouteTransport): void {
@@ -259,6 +267,12 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
             if (authentication.context.designation !== 'OWNER') refuse();
             if (application!.recoveryPermits === undefined) throw new RecoveryPermitHttpError(404, 'NOT_FOUND');
             binding = await recoveryPermitBinding(application!.recoveryPermits, authentication, intent);
+        } else if (isGateReopenIntent(intent)) {
+            // The Owner first: the gates' state goes to nobody else. Then the gate is asked whether this halt may be re-opened now.
+            await application!.access.requireCapability(authentication, 'TEAM_GRANT');
+            if (authentication.context.designation !== 'OWNER') refuse();
+            if (application!.gates === undefined) throw new GatesHttpError(404, 'NOT_FOUND');
+            binding = await gateReopenBinding(application!.gates, authentication, intent);
         } else binding = canonicalStaffActionBinding(intent, authentication);
         await application!.access.assertCurrent(authentication);
         if (required !== null)
@@ -286,7 +300,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof GatesHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -432,6 +446,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
     registerFailedStepRoutes(route, () => application!.failedSteps, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerAiCostRoutes(route, () => application!.aiCost, () => application!.access, auth);
+    registerGateRoutes(route, () => application!.gates, () => application!.access, () => application!.intents, auth, actionAuthority);
     const reviewRef = (request: FastifyRequest): string => {
         const value = (request.params as { reviewRef?: unknown }).reviewRef;
         if (!contract.PublicationReviewQueueItemSchema.shape.review_ref.safeParse(value).success)

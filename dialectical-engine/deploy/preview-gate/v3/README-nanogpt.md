@@ -291,6 +291,7 @@ then.
 | `max_concurrent_calls` | the owner's figure, a whole number from 1 to 10 | How many Luna calls may run at once through NanoGPT. |
 | `max_final_writer_calls` | `1` | Luna may be seated as a final writer (a request of up to 1 MiB, an answer of up to 128,000 tokens); one such call at a time. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself at its next call, and you run `activate` again. While no call reaches it (no key yet), its `state` stays `active` with `window_open` false: then `stop`, then `activate`. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes (README.md, "Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Left out, no one may, and the page shows the re-open command instead of a button. |
 
 First see which pot fits (after step 1, with the caps file in place). Type the owner's number of calls at once after
 `CALLS_AT_ONCE=`. This only reads. It prints amounts on your screen only: never paste them into a chat, an issue or a
@@ -582,9 +583,19 @@ third halts) and `undelivered_streak` and `today_undelivered` (answers the app d
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 --go /etc/debateai-v3-preview/provider-nanogpt-go-v1.json
 ```
 
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids`, the Owner may re-open these four
+halts from the Gates tab instead, with a passkey touch: `provider_unreachable`, `provider_no_credit` (after "Add
+credit"), `operator_stop` and `refused_or_lost_calls_limit`. Do the checks above first, as for `activate`. The page
+offers its button only when the gate allows it (README.md, "Re-open from the Team page: installing this change": at
+most three times a Bucharest day, never when a halt of another kind came after the last `activate` or website
+re-open, never after the 31 days, never while the GO on disk is not the one last activated). For every other halt the
+page shows the reason and the command above. `status` shows the website's re-opens as `today_web_reopens` and
+`reopens`.
+
 **Add credit.** When the halt e-mail says `provider_no_credit`, or the balance is low:
 1. In the NanoGPT account, add credit.
-2. If the gate halted, re-open it ("Re-open after a halt", step 8). Nothing else changes: the key stays.
+2. If the gate halted, re-open it ("Re-open after a halt", step 8, or the Team page where its GO allows it). Nothing
+   else changes: the key stays.
 
 **The halt watcher.** Every minute it asks this gate for `status` (read-only). Once per halt it queues one e-mail to the
 owner with the reason code and this gate's own re-open command; for `provider_no_credit` and `provider_key_refused` the
@@ -593,7 +604,9 @@ e-mail says what to do first. It also e-mails once a day about many unbilled ref
 up.
 
 **Emergency off.** Level 1 is instant (no new paid call starts; re-open with `activate`). Level 2 stops the service (up
-to about 22 minutes, while calls in flight finish).
+to about 22 minutes, while calls in flight finish). Level 1 can be undone from the Team page on a gate whose GO names
+the API in `reopen_peer_uids`: a `stop` is one of the halts the page may re-open. Level 2 cannot be undone from the
+page: only root starts the service again. So if the website itself may be in the wrong hands, use level 2.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1
