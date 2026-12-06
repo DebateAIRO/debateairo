@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Dezbateri documentate: circa {count} pe lună",
   "billing.pricing.workVsFree": "De peste {times}× munca IA dintr-o lună în planul Gratuit.",
   "billing.pricing.debatesADay": "Circa {count} într-o singură zi.",
-  "billing.pricing.countsNote": "O dezbatere de aici are 5 căi și căutare pe web. Aprofundarea unui singur punct consumă cam un sfert dintr-o dezbatere. Cifrele sunt valori obișnuite din dezbateri încheiate: o întrebare care cere mai multe pagini citite consumă mai mult, una scurtă mai puțin.",
+  "billing.pricing.countsNote": "Cifrele pentru planurile cu plată sunt pentru o dezbatere cu 5 căi și căutare pe web. Un apel IA cu plată face cam de două ori munca unuia din planul Gratuit: modele IA mai puternice și pagini web de citit. Aprofundarea unui singur punct consumă cam un sfert dintr-o dezbatere. Cifrele sunt valori obișnuite din dezbateri încheiate: o întrebare care cere mai multe pagini citite consumă mai mult, una scurtă mai puțin.",
   "billing.pricing.freeFeatures": "3 modele IA de la 3 companii, alese cu grijă dintre cele cu cost redus, fără căutare pe web, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
   "billing.pricing.paidFeatures": "5+ modele IA de la companii diferite, căutare pe web cu link către fiecare pagină citată, 3, 5 sau 7 căi și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
   "billing.compare.title": "O întrebare, în planul Gratuit și într-un abonament plătit",

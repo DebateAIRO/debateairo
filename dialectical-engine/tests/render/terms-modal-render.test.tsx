@@ -236,7 +236,8 @@ describe("terms of service modal — rendered", () => {
     // 123 since section 9 gained its paragraph on upvotes (Terms 1.2).
     // 124 since section 9 gained its paragraph on the check before anything goes public (Terms 1.5).
     // 123 since the text started again at 1.0 and section 14's change history left (owner's decision of 4 December 2026).
-    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(123);
+    // 124 since section 8 gained its paragraph on the models and checks Anthropic serves.
+    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(124);
     expect(dialog().querySelectorAll(".lm-body ul.list > li").length + dialog().querySelectorAll(".lm-body tbody tr").length).toBe(14);
   });
 

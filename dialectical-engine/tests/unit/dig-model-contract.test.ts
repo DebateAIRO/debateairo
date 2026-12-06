@@ -362,6 +362,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The Owner's AI cost: GET /v1/admin/ai-cost, GET /v1/admin/ai-cost/debate/{ref}.
     // Remember this device (0208): GET and DELETE /v1/auth/remembered-devices.
     // The Owner's spending gates: GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen.
-    expect(contractInventory.routes).toHaveLength(245);
+    // The date-of-birth pre-check (POST /v1/auth/age-check) goes: sign-up asks the age with one box.
+    expect(contractInventory.routes).toHaveLength(244);
   });
 });

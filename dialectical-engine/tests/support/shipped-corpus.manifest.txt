@@ -608,7 +608,6 @@ apps/ui/app/withdraw/page.tsx
 apps/ui/components/AccountErasureControls.tsx
 apps/ui/components/AccountMenu.tsx
 apps/ui/components/AgeConfirmationFlow.tsx
-apps/ui/components/AgeRefusal.tsx
 apps/ui/components/AiNotice.tsx
 apps/ui/components/AlsoRaisedList.tsx
 apps/ui/components/AnswerHonestyDrawer.tsx
@@ -621,7 +620,6 @@ apps/ui/components/ChallengePopover.tsx
 apps/ui/components/CheckRemovalNotice.tsx
 apps/ui/components/CrisisSupport.tsx
 apps/ui/components/DataExportCard.tsx
-apps/ui/components/DateOfBirthField.tsx
 apps/ui/components/DebateCanvas.tsx
 apps/ui/components/DebateMap.tsx
 apps/ui/components/DebateOutline.tsx
@@ -692,6 +690,7 @@ apps/ui/components/Toast.tsx
 apps/ui/components/TopBar.tsx
 apps/ui/components/VerdictBanner.tsx
 apps/ui/components/accountNavigation.source-test.mjs
+apps/ui/components/auth/AgeConfirmBox.tsx
 apps/ui/components/auth/AuthParts.tsx
 apps/ui/components/auth/BotCheck.tsx
 apps/ui/components/auth/EmailCodeForm.tsx
@@ -923,7 +922,6 @@ apps/ui/lib/dataExportPending.ts
 apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
 apps/ui/lib/debateTreeUtils.ts
-apps/ui/lib/dob/dobLocale.ts
 apps/ui/lib/edgeUpgrade.test.mjs
 apps/ui/lib/endSession.ts
 apps/ui/lib/failedStepsApi.ts
@@ -1585,9 +1583,9 @@ packages/judgement/src/public-contribution-prompt.ts
 packages/judgement/src/public-report-check-prompt.ts
 packages/judgement/src/s04.ts
 packages/judgement/src/web-prompts.ts
+packages/kernel/src/age-gate.ts
 packages/kernel/src/argument-language.ts
 packages/kernel/src/backup-checker-key.ts
-packages/kernel/src/date-of-birth.ts
 packages/kernel/src/debate-roles.ts
 packages/kernel/src/engine-material.ts
 packages/kernel/src/engine.ts

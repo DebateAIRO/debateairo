@@ -69,7 +69,7 @@ describe("focus returns to the code after a rejected code", () => {
 
 describe("one announcement per submit", () => {
   it("sign-up: field errors are described, not shouted, and focus lands on the first", async () => {
-    const host = await render(<SignUpFlow client={{ register: vi.fn(), checkAge: vi.fn() }} />);
+    const host = await render(<SignUpFlow client={{ register: vi.fn() }} />);
     await act(async () => host.querySelector("form")!.requestSubmit());
     expect(host.querySelectorAll("[role=alert]").length).toBe(0);
     const email = host.querySelector<HTMLInputElement>("[name=email]")!;
@@ -148,7 +148,7 @@ describe("a failed submit is announced even when focus is already in the invalid
   });
 
   it("sign-up: the first error", async () => {
-    const host = await render(<SignUpFlow client={{ register: vi.fn(), checkAge: vi.fn() }} />);
+    const host = await render(<SignUpFlow client={{ register: vi.fn() }} />);
     await submitFrom(host.querySelector<HTMLInputElement>("[name=email]")!);
     await settle();
     expect(liveRegion(host.querySelector("form")!).textContent).toBe(auth["auth.invalidEmail"]);
@@ -182,7 +182,7 @@ describe("a failed submit is announced even when focus is already in the invalid
 });
 
 describe("onboarding consent boxes have visible labels", () => {
-  it("each checkbox is named by a visible label and opens its document", async () => {
+  it("each checkbox is named by a visible label and ticks with one click; the document's name opens it", async () => {
     const requirements = { status: "pending_mfa", country: "RO", age_confirmation_required: false, legal_acceptance_required: true, terms: { locale: "en", version: TERMS_OF_SERVICE.version, sha256: TERMS_OF_SERVICE.sha256, url: "/terms?lang=en" }, privacy: { locale: "en", version: PRIVACY_POLICY.version, sha256: PRIVACY_POLICY.sha256, url: "/privacy?lang=en" } };
     const client = { pendingOnboardingStatus: vi.fn().mockResolvedValue(requirements), completePendingOnboarding: vi.fn() };
     const host = await render(<OnboardingEvidence authority={{ kind: "pending", token }} locale="en" catalog={auth} client={client as never} onReady={vi.fn()} />);
@@ -192,8 +192,31 @@ describe("onboarding consent boxes have visible labels", () => {
     expect(names[0]).toContain("Privacy Policy");
     expect(names[1]).toContain("Terms of Service");
     await act(async () => boxes[0]!.click());
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(boxes[0]!.checked).toBe(false);
+    expect(document.querySelector('[role="dialog"]'), "ticking opens nothing").toBeNull();
+    expect(boxes[0]!.checked).toBe(true);
+    await act(async () => host.querySelector<HTMLElement>('.consentPolicyLink[data-document="terms"]')!.click());
+    expect(document.querySelector('[role="dialog"]'), "the name opens the document").not.toBeNull();
+    expect(boxes[1]!.checked, "and opening it ticks nothing").toBe(false);
+    expect(boxes[0]!.checked).toBe(true);
+  });
+
+  it("asks the age with an empty \"I am 18 or over.\" box when the check is owed, and sends it ticked", async () => {
+    const requirements = { status: "pending_mfa", country: "RO", age_confirmation_required: true, legal_acceptance_required: false, terms: { locale: "en", version: TERMS_OF_SERVICE.version, sha256: TERMS_OF_SERVICE.sha256, url: "/terms?lang=en" }, privacy: { locale: "en", version: PRIVACY_POLICY.version, sha256: PRIVACY_POLICY.sha256, url: "/privacy?lang=en" } };
+    const client = { pendingOnboardingStatus: vi.fn().mockResolvedValue(requirements), completePendingOnboarding: vi.fn().mockResolvedValue(undefined) };
+    const ready = vi.fn();
+    const host = await render(<OnboardingEvidence authority={{ kind: "pending", token }} locale="en" catalog={auth} client={client as never} onReady={ready} />);
+    const box = host.querySelector<HTMLInputElement>('input[name="age-confirmed"]')!;
+    expect(box.checked).toBe(false);
+    expect(host.querySelector(`label[for="${box.id}"]`)!.textContent).toBe("I am 18 or over.");
+    expect(host.querySelector('input[name^="dob-"]')).toBeNull();
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(client.completePendingOnboarding, "an empty box sends nothing").not.toHaveBeenCalled();
+    expect(host.querySelector("#onboarding-age-confirmed-error")!.textContent).toBe(auth["auth.age.required"]);
+    await act(async () => box.click());
+    await act(async () => host.querySelector("form")!.requestSubmit());
+    expect(client.completePendingOnboarding).toHaveBeenCalledTimes(1);
+    expect(client.completePendingOnboarding.mock.calls[0]![0]).toMatchObject({ age_confirmed: true, adult_affirmed: true });
+    expect(client.completePendingOnboarding.mock.calls[0]![0]).not.toHaveProperty("date_of_birth");
   });
 });
 
@@ -284,7 +307,7 @@ describe("credential fields carry the right autocomplete", () => {
     const code = host.querySelector("[name=code]")!;
     expect(code.getAttribute("autocomplete")).toBe("one-time-code");
     expect(code.getAttribute("inputmode")).toBe("numeric");
-    const signUp = await render(<SignUpFlow client={{ register: vi.fn(), checkAge: vi.fn() }} />);
+    const signUp = await render(<SignUpFlow client={{ register: vi.fn() }} />);
     expect(signUp.querySelector("[name=email]")?.getAttribute("autocomplete")).toMatch(/^(?:username|email)$/);
     expect(signUp.querySelector("[name=password]")?.getAttribute("autocomplete")).toBe("new-password");
   });

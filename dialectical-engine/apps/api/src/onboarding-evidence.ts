@@ -2,7 +2,7 @@ import { socialHash } from './social-providers/hashes.js';
 import { parseConsumerSecurityInput } from "./consumer-security.js";
 import { PendingOnboardingStatusRequestSchema, PendingOnboardingCompleteRequestSchema, RecoveryEvidenceStatusRequestSchema, RecoveryEvidenceCompleteRequestSchema, OnboardingRequirementsResponseSchema, type OnboardingRequirementsResponse } from '@debateai/contract';
 import { hashToken } from '@debateai/crypto';
-import { AGE_RULE_VERSION, MIN_AGE, dobFromIso, checkDob, meetsMinimumAge } from '@debateai/kernel';
+import { AGE_RULE_VERSION, MIN_AGE } from '@debateai/kernel';
 import { currentDocument } from '@debateai/legal-manifest';
 import type { AuthSourceContext, PostgresOnboardingEvidenceRepository, OnboardingAuthority, ConsumerLegalPair } from '@debateai/db';
 import type { ConsumerSessionProducer } from './sessions.js';
@@ -32,12 +32,8 @@ export class OnboardingEvidenceService implements OnboardingEvidenceApplication 
         if (documents === null)
             throw new AuthFlowError('LEGAL_DOCUMENT_STALE');
         const docs: ConsumerLegalPair[] = [{ kind: 'TERMS', ...documents.terms }, { kind: 'PRIVACY', ...documents.privacy }], authority = await this.authority(kind, bearer, source), req = await this.repository.requirements(authority, docs);
-        if (req.ageRequired) {
-            const parts = p.date_of_birth === undefined ? null : dobFromIso(p.date_of_birth);
-            if (parts === null || checkDob(parts).code !== 'ok' || !meetsMinimumAge(parts))
-                throw new AuthFlowError('AUTH_INPUT_INVALID');
-        }
-        else if (p.date_of_birth !== undefined)
+        // An age check still owed needs the ticked "I am 18 or over." box; one not owed must not carry it.
+        if (req.ageRequired ? p.age_confirmed !== true : p.age_confirmed !== undefined)
             throw new AuthFlowError('AUTH_INPUT_INVALID');
         await this.repository.complete({ ...authority, ageSnapshot: req.ageSnapshot, termsAccepted: true, privacyAcknowledged: true, adultAffirmed: true, ...(req.ageRequired ? { agePassed: true as const } : {}) }, docs, signUpAcceptanceRows({ recordsKey: this.recordsKey, documents, source }), source);
     }

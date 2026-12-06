@@ -63,7 +63,7 @@ describe("the band under a debate that looked nothing up", () => {
     expect(marks.getAttribute("aria-label")).toBe("18 marks beside 182 more: this debate's AI calls beside those of a paid plan");
     expect(host.textContent).toContain("nothing was looked up on the web");
     expect(host.textContent).toContain("5+ AIs, about 200 AI calls");
-    expect(host.textContent).toContain("White: the 18 AI calls of this debate's paths.");
+    expect(host.textContent).toContain("White: the 18 AI calls made on this debate's paths. The count at the top of the page is larger: it also includes the calls outside the paths, such as writing the answer.");
     const plans = host.querySelector<HTMLAnchorElement>("a.btn.cta")!;
     expect(plans.getAttribute("href")).toBe("/pricing");
     expect(plans.textContent).toBe("See the plans");

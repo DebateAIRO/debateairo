@@ -60,6 +60,9 @@
 .pd-paidMarks{display:flex;flex-wrap:wrap;gap:4px}
 .pd-paidMarks i{width:8px;height:8px;border-radius:2px;background:var(--slab-ink)}
 .pd-paidMarks i.more{background:#7C9DFF}
+/* What the four trust words mean, folded under the key: each meaning under its word. */
+.pd-wordsList{display:grid;gap:10px;margin:0;padding-bottom:12px}
+.pd-wordsList dd{margin:0}
 .pd-path{flex-direction:row;align-items:center;gap:10px 20px}
 .pd-path > h3{flex:1 1 0;min-width:0}
 .card button.pd-pathH{position:static;display:block;width:100%;padding:0;border:0;background:none;text-align:left;color:inherit}

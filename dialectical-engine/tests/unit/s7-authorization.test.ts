@@ -65,7 +65,6 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   ...['options','complete'].map(step=>({route:`POST /v1/auth/passkeys/enrollment/${step}`,auth:'public',origin:'trusted',session:'optional',resource:'identity',action:`passkey-enrollment-${step}`})),
   ...['options','complete'].map(step=>({route:`POST /v1/auth/passkeys/login/${step}`,auth:'public',origin:'trusted',resource:'identity',action:`passkey-login-${step}`})),
   ...['GET /v1/account/auth-methods','POST /v1/account/auth-methods/remove','POST /v1/account/recovery-codes/regenerate','GET /v1/account/mfa-recovery','POST /v1/account/mfa-recovery/cancel','POST /v1/auth/passkeys/step-up/options','POST /v1/auth/passkeys/step-up/complete','POST /v1/auth/passkeys/after-sign-in','POST /v1/account/email-codes/off','POST /v1/account/email-codes/on','GET /v1/account/new-passkeys','POST /v1/account/new-passkeys/trust','POST /v1/account/new-passkeys/remove'].map(route=>({route,auth:'user',resource:'session-self',action:'consumer-security'})),
-  { route: "POST /v1/auth/age-check", auth: "public", origin: "trusted", resource: "identity", action: "age-check" },
   { route: "POST /v1/auth/register", auth: "public", origin: "trusted", resource: "identity", action: "register" },
   { route: "POST /v1/auth/verify-email", auth: "public", origin: "trusted", resource: "identity", action: "verify-email" },
   { route: "POST /v1/auth/verify-email/password", auth: "public", origin: "trusted", resource: "identity", action: "verify-email" },
@@ -452,7 +451,8 @@ describe("S7 deny-by-default authorization", () => {
     // The Owner's AI cost (GET /v1/admin/ai-cost, GET /v1/admin/ai-cost/debate/{ref}): 241.
     // Remember this device (0208): how many are remembered, and forget them all: 243.
     // The Owner's spending gates (GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen): 245.
-    expect(contractInventory.routes).toHaveLength(245);
+    // Sign-up asks the age with one "I am 18 or over." box, so the date-of-birth pre-check (POST /v1/auth/age-check) goes: 244.
+    expect(contractInventory.routes).toHaveLength(244);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

@@ -143,7 +143,7 @@ describe("onboarding failures say what went wrong", () => {
   ])("a refused save (%s) says what happened", async (failure, expected) => {
     const client = { pendingOnboardingStatus: vi.fn().mockResolvedValue({ ...requirements, legal_acceptance_required: false, age_confirmation_required: true }), completePendingOnboarding: vi.fn().mockRejectedValue(failure) };
     const host = await render(<OnboardingEvidence authority={{ kind: "pending", token }} locale="en" catalog={auth} client={client as never} onReady={vi.fn()} />);
-    await input(host, "[name=dob-d]", "01"); await input(host, "[name=dob-m]", "01"); await input(host, "[name=dob-y]", "1990");
+    await act(async () => host.querySelector<HTMLInputElement>("[name=age-confirmed]")!.click());
     await act(async () => host.querySelector("form")!.requestSubmit());
     expect(client.completePendingOnboarding).toHaveBeenCalledOnce();
     expect(host.querySelector("[role=alert]")?.textContent).toContain(expected);

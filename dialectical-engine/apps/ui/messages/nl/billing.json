@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Ongeveer {count} onderbouwde debatten per maand",
   "billing.pricing.workVsFree": "Meer dan {times} keer het AI-werk van een Gratis-maand.",
   "billing.pricing.debatesADay": "Ongeveer {count} op één dag.",
-  "billing.pricing.countsNote": "Een debat heeft hier 5 paden en zoeken op het web. Eén punt verder uitdiepen kost ongeveer een kwart debat. De aantallen zijn gangbare cijfers van afgeronde debatten: een vraag waarvoor meer pagina’s gelezen moeten worden, kost meer, een korte vraag minder.",
+  "billing.pricing.countsNote": "De aantallen voor betaalde abonnementen gelden voor een debat met 5 paden en zoeken op het web. Een betaalde AI-aanroep doet ongeveer twee keer zoveel werk als een Gratis-aanroep: sterkere AI’s en webpagina’s om te lezen. Eén punt verder uitdiepen kost ongeveer een kwart debat. De aantallen zijn gangbare cijfers van afgeronde debatten: een vraag waarvoor meer pagina’s gelezen moeten worden, kost meer, een korte vraag minder.",
   "billing.pricing.freeFeatures": "3 AI’s van 3 bedrijven, zorgvuldig gekozen voordelige modellen, geen zoeken op het web, vaste instellingen. Gratis vragen en hun debatten zijn openbaar.",
   "billing.pricing.paidFeatures": "5+ AI’s van verschillende bedrijven, zoeken op het web met een link naar elke geciteerde pagina, 3, 5 of 7 paden, en per vraag een keuze tussen Snelle blik en Grondig",
   "billing.compare.title": "Eén vraag, met Gratis en met een betaald abonnement",

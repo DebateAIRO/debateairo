@@ -13,7 +13,7 @@ vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('../
 // Social sign-up: the form's own checks, region, date of birth and bot check are other tests' business.
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/authFormValidation', () => ({ validateSignup: () => ({}) }));
-vi.mock('@debateai/kernel', async (original) => ({ ...await original<typeof import('@debateai/kernel')>(), declaredRegionFromPick: () => ({ country: 'RO' }), dobToIso: () => '1990-01-01' }));
+vi.mock('@debateai/kernel', async (original) => ({ ...await original<typeof import('@debateai/kernel')>(), declaredRegionFromPick: () => ({ country: 'RO' }) }));
 vi.mock('@/components/auth/TurnstileChallenge', async () => { const { useEffect } = await import('react'); return { TurnstileChallenge: ({ onToken }: { onToken: (token: string) => void }) => { useEffect(() => onToken('proof'), []); return null; } }; });
 import EnrollMfaPage from '../../apps/ui/app/enroll-mfa/page';
 import { SocialCompleteFlow } from '../../apps/ui/components/auth/SocialCompleteFlow';

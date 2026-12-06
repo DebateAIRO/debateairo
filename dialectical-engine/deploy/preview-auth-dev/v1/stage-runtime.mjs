@@ -183,7 +183,7 @@ async function fullStageCases({apiRoot,uiRoot,apiBase,uiBase,captureRoot,environ
  // Both routes retain original source admission. Since PR #98 (apps/api/src/turnstile.ts) only a PASSED proof stays held:
  // a refused proof is released, so its replay is verified again and refused again; a passed proof's replay is refused
  // without reaching the socket.
- const unknown=`unknown-${artifact}@example.test`,resend={email:unknown,locale:'en',ui_locale:'en',time_zone:null},signup={...resend,password:'Synthetic refused signup 123!',phone:'+40 722 123 456',date_of_birth:'1990-01-01',country:'RO',terms:legal.currentDocument('TERMS','en'),privacy:legal.currentDocument('PRIVACY','en')};
+ const unknown=`unknown-${artifact}@example.test`,resend={email:unknown,locale:'en',ui_locale:'en',time_zone:null},signup={...resend,password:'Synthetic refused signup 123!',phone:'+40 722 123 456',age_confirmed:true,country:'RO',terms:legal.currentDocument('TERMS','en'),privacy:legal.currentDocument('PRIVACY','en')};
  for(const [token,status,route]of [['stage-expired',400,'resend'],['stage-host',400,'resend'],['stage-action',400,'resend'],['stage-replay',400,'signup'],['stage-malformed',503,'signup'],['stage-unavailable',503,'signup']]){
   const response=await request(route==='resend'?'/v1/auth/resend-verification':'/v1/auth/register',{...(route==='resend'?resend:signup),turnstile_token:token},status,{},true);
   check(response.body.error===(status===400?'TURNSTILE_REJECTED':'TURNSTILE_UNAVAILABLE'),'TURNSTILE_OUTCOME');
@@ -268,7 +268,7 @@ async function fullStageCases({apiRoot,uiRoot,apiBase,uiBase,captureRoot,environ
   if(account.passkey){const challenge=await request('/v1/auth/passkeys/login/options',{});await request('/v1/auth/passkeys/login/complete',{challenge_handle:challenge.body.challenge_handle,credential:fixture.stagePasskeyCredential(account.passkey,challenge.body.options.challenge,false)},401);}
   else await request('/v1/auth/login',{email:account.email,password:account.password},401);
   const status=await request('/v1/auth/recovery/enrollment/status',{recovery_capability:cap,locale:'en'});
-  const evidence=await request('/v1/auth/recovery/enrollment/complete-evidence',{recovery_capability:cap,locale:'en',terms:legal.currentDocument('TERMS','en'),privacy:legal.currentDocument('PRIVACY','en'),terms_accepted:true,privacy_acknowledged:true,adult_affirmed:true,...(status.body.age_confirmation_required?{date_of_birth:'1990-01-01'}:{})},204);check(evidence.cookies.length===0,'EVIDENCE_COOKIE');
+  const evidence=await request('/v1/auth/recovery/enrollment/complete-evidence',{recovery_capability:cap,locale:'en',terms:legal.currentDocument('TERMS','en'),privacy:legal.currentDocument('PRIVACY','en'),terms_accepted:true,privacy_acknowledged:true,adult_affirmed:true,...(status.body.age_confirmation_required?{age_confirmed:true}:{})},204);check(evidence.cookies.length===0,'EVIDENCE_COOKIE');
   const options=await request('/v1/auth/recovery/enrollment/options',{recovery_capability:cap,method});let credential;
   if(method==='passkey')credential={credential:fixture.stagePasskeyCredential(fixture.newStagePasskey(),options.body.options.challenge,true)};
   else{const fresh=crypto.decodeBase32(options.body.secret);try{credential={code:totp(fresh)};}finally{fresh.fill(0);}}

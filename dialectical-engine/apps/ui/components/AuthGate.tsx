@@ -57,7 +57,7 @@ export function AuthGate({
     let active = true;
     void validateSession().then(
       async () => {
-        // Age gate (8k): a session opened before the date-of-birth field still owes the
+        // Age gate: an account created before sign-up asked about age still owes the
         // one-time check, so the page waits behind "checking" while the interstitial loads.
         if (await ageConfirmationRequired()) {
           window.location.replace(ageConfirmationHref(`${window.location.pathname}${window.location.search}`));

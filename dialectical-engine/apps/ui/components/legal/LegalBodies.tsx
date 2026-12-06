@@ -7,6 +7,7 @@ import type { LegalDocument } from "@/lib/legalDocument";
 import {
   ADR_URL,
   COMPANY,
+  HOSTING_PROVIDER,
   isUnverified,
   LEGAL_BROWSER_STORAGE,
   LEGAL_COOKIES,
@@ -113,7 +114,8 @@ export function LegalNoticeBody({
     ["legal.notice.company.cui", COMPANY.cui],
     ["legal.notice.company.vat", vat],
     ["legal.notice.company.capital", COMPANY.shareCapital],
-    ["legal.notice.company.representative", COMPANY.representative]
+    ["legal.notice.company.representative", COMPANY.representative],
+    ["legal.notice.company.hosting", t(legalCatalog, "legal.notice.company.hostingValue", { name: HOSTING_PROVIDER })]
   ];
   const contactRows: ReadonlyArray<readonly [string, string, string]> = [
     ["legal.notice.contact.authorities", "legal.notice.contact.authoritiesFor", COMPANY.emails.authorities],
@@ -156,6 +158,7 @@ export function LegalNoticeBody({
               <bdi>{isUnverified(COMPANY.phone) ? COMPANY.phone : <a href={`tel:${COMPANY.phone.replace(/\s/g, "")}`}>{COMPANY.phone}</a>}</bdi>,
               "legal.notice.contact.phone"
             ] as const,
+            [t(legalCatalog, "legal.notice.contact.phoneHours"), t(legalCatalog, "legal.notice.contact.phoneHoursValue"), "legal.notice.contact.phoneHours"] as const,
             [t(legalCatalog, "legal.notice.contact.languages"), languageList(locale), "legal.notice.contact.languages"] as const
           ]}
         />

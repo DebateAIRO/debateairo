@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Unos {count} debates con investigación al mes",
   "billing.pricing.workVsFree": "Más de {times} veces el trabajo de IA de un mes Gratuito.",
   "billing.pricing.debatesADay": "Unos {count} en un mismo día.",
-  "billing.pricing.countsNote": "Aquí un debate tiene 5 caminos y búsqueda web. Profundizar en un punto consume más o menos un cuarto de debate. Las cifras son valores típicos de debates terminados: una pregunta que exige leer más páginas consume más, y una breve, menos.",
+  "billing.pricing.countsNote": "Las cifras de pago corresponden a un debate con 5 caminos y búsqueda web. Una llamada a IA de pago hace aproximadamente el doble de trabajo que una Gratuita: IA más potentes y páginas web que leer. Profundizar en un punto consume más o menos un cuarto de debate. Las cifras son valores típicos de debates terminados: una pregunta que exige leer más páginas consume más, y una breve, menos.",
   "billing.pricing.freeFeatures": "3 IA de 3 empresas, modelos de bajo coste elegidos con cuidado, sin búsqueda web, ajustes fijos. Las preguntas gratuitas y sus debates son públicos.",
   "billing.pricing.paidFeatures": "5+ IA de distintas empresas, búsqueda web con un enlace a cada página citada, 3, 5 o 7 caminos, y la elección de «Vistazo rápido» o «A fondo» para cada pregunta",
   "billing.compare.title": "Una pregunta, en el plan Gratuito y en un plan de pago",

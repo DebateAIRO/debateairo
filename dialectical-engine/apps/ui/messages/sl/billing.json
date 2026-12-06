@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Približno {count} raziskanih razprav na mesec",
   "billing.pricing.workVsFree": "Več kot {times}-krat več dela modelov UI kot v mesecu brezplačnega paketa.",
   "billing.pricing.debatesADay": "Približno {count} na posamezen dan.",
-  "billing.pricing.countsNote": "Razprava ima tukaj 5 poti in spletno iskanje. Poglobitev v eno točko porabi približno četrtino razprave. Števila so običajne vrednosti iz končanih razprav: vprašanje, pri katerem je treba prebrati več strani, porabi več, kratko pa manj.",
+  "billing.pricing.countsNote": "Števila za plačljive pakete veljajo za razpravo s 5 potmi in spletnim iskanjem. Plačljiv klic modela UI opravi približno dvakrat več dela kot klic v brezplačnem paketu: močnejši modeli UI in spletne strani za branje. Poglobitev v eno točko porabi približno četrtino razprave. Števila so običajne vrednosti iz končanih razprav: vprašanje, pri katerem je treba prebrati več strani, porabi več, kratko pa manj.",
   "billing.pricing.freeFeatures": "3 modeli UI iz 3 podjetij, skrbno izbrani modeli z nizkimi stroški, brez spletnega iskanja, fiksne nastavitve. Brezplačna vprašanja in njihove razprave so javna.",
   "billing.pricing.paidFeatures": "5+ modelov UI iz različnih podjetij, spletno iskanje s povezavo do vsake citirane strani, 3, 5 ali 7 poti in za vsako vprašanje izbira med »Hiter pregled« in »Temeljito«",
   "billing.compare.title": "Eno vprašanje v brezplačnem in v plačljivem paketu",

@@ -4,14 +4,12 @@ import { ContractHttpError, type ContractClient, type OnboardingRequirementsResp
 import { contractClient } from '@/lib/api';
 import { catalogLocale, type LocaleCode } from '@/lib/i18n/locales';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
-import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '@/components/DateOfBirthField';
-import { resolveDobLocale } from '@/lib/dob/dobLocale';
-import { checkDob, dobToIso, meetsMinimumAge, type DobParts, type DobErrorCode } from '@debateai/kernel';
 import { loadClientLegalDocument } from '@/components/consent/useLegalDocument';
 import { LegalDocumentModal } from '@/components/consent/LegalDocumentModal';
 import type { LegalDocument } from '@/lib/legalDocument';
 import { I } from '@/components/ui/kit';
 import { AuthAlert } from './AuthParts';
+import { AgeConfirmBox } from './AgeConfirmBox';
 export type EvidenceAuthority = {
     kind: 'pending' | 'recovery';
     token: string;
@@ -31,8 +29,9 @@ export function OnboardingEvidence({ authority, client = contractClient, locale,
     } | null>(null);
     const [open, setOpen] = useState<'terms' | 'privacy' | null>(null);
     const [accepted, setAccepted] = useState({ terms: false, privacy: false });
-    const [birth, setBirth] = useState<DobParts>(EMPTY_DOB);
-    const [birthError, setBirthError] = useState<DobErrorCode | null>(null);
+    // The required "I am 18 or over." box, asked only while the account still owes its age check; it starts empty.
+    const [ageConfirmed, setAgeConfirmed] = useState(false);
+    const [ageError, setAgeError] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [reload, setReload] = useState(0);
@@ -86,13 +85,10 @@ export function OnboardingEvidence({ authority, client = contractClient, locale,
     async function submit(form: HTMLFormElement) {
         if (!requirements || !documents || flight.current)
             return;
-        if (requirements.age_confirmation_required) {
-            const check = checkDob(birth);
-            setBirthError(check.code === 'ok' ? null : check.code);
-            if (check.code !== 'ok' || !meetsMinimumAge(birth)) {
-                form.querySelector<HTMLElement>(firstFlaggedDobSelector(birth, resolveDobLocale(locale).order))?.focus();
-                return;
-            }
+        if (requirements.age_confirmation_required && !ageConfirmed) {
+            setAgeError(t(catalog, "auth.age.required"));
+            form.querySelector<HTMLElement>('#onboarding-age-confirmed')?.focus();
+            return;
         }
         if (requirements.legal_acceptance_required && (!accepted.terms || !accepted.privacy)) {
             setError(t(catalog, "auth.onboarding.consentRequired"));
@@ -103,12 +99,12 @@ export function OnboardingEvidence({ authority, client = contractClient, locale,
         setBusy(true);
         setError(null);
         try {
-            const evidence = { locale: requirements.terms.locale, terms: { version: documents.terms.version, sha256: documents.terms.sha256 }, privacy: { version: documents.privacy.version, sha256: documents.privacy.sha256 }, terms_accepted: true as const, privacy_acknowledged: true as const, adult_affirmed: true as const, ...(requirements.age_confirmation_required ? { date_of_birth: dobToIso(birth) } : {}) };
+            const evidence = { locale: requirements.terms.locale, terms: { version: documents.terms.version, sha256: documents.terms.sha256 }, privacy: { version: documents.privacy.version, sha256: documents.privacy.sha256 }, terms_accepted: true as const, privacy_acknowledged: true as const, adult_affirmed: true as const, ...(requirements.age_confirmation_required ? { age_confirmed: true as const } : {}) };
             if (authority.kind === 'pending')
                 await client.completePendingOnboarding({ ...evidence, enrollment_token: authority.token });
             else
                 await client.completeRecoveryEvidence({ ...evidence, recovery_capability: authority.token });
-            setBirth(EMPTY_DOB);
+            setAgeConfirmed(false);
             ready.current();
         }
         catch (failure) {
@@ -124,25 +120,27 @@ export function OnboardingEvidence({ authority, client = contractClient, locale,
             setBusy(false);
         }
     }
-    /* Drawn with the sign-up form's parts (30-auth.js signUpForm): the date of birth, the two boxes on the orange tint, and
-       Continue; a failure is the alert with Try again. Its groups stay the page flow's own children. */
+    /* Drawn with the sign-up form's parts (30-auth.js signUpForm): the age box and the two document boxes on the orange
+       tint, and Continue; a failure is the alert with Try again. Its groups stay the page flow's own children. */
     return <section className="au-group">{error ? <><AuthAlert>{error}</AuthAlert><button ref={tryAgain} type="button" className="btn out wide authSecondary" onClick={() => setReload(n => n + 1)}>{t(catalog, "auth.onboarding.tryAgain")}</button></> : null}
  {!requirements || !documents ? <p className="t2" role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p> : <form className="au-form authForm" method="post" action="/enroll-mfa" noValidate onSubmit={e => {
                 e.preventDefault();
                 void submit(e.currentTarget);
             }}>
- {requirements.age_confirmation_required ? <DateOfBirthField catalog={catalog} locale={resolveDobLocale(locale)} value={birth} onChange={value => {
-                    setBirth(value);
-                    setBirthError(null);
-                }} error={birthError} minimumAgeMessage={t(catalog, "auth.dob.underAge")} disabled={busy}/> : null}
- {/* Each box has a visible label (auth UI repair, 2026-10-09). A box ticks only through its document's
-     "I have read it"; ticking an empty box opens the document, unticking a ticked one just unticks it. */}
- {requirements.legal_acceptance_required ? <div className="say au-agree consentGroup">{(['privacy', 'terms'] as const).map(name => <div className={accepted[name] ? "chk au-con on consentRow" : "chk au-con consentRow"} key={name}><input className="sr consentBox" id={`onboarding-${name}`} type="checkbox" checked={accepted[name]} disabled={busy} onChange={() => {
-                        if (accepted[name])
-                            setAccepted(x => ({ ...x, [name]: false }));
-                        else
-                            setOpen(name);
-                    }}/><span className="chkBox" aria-hidden="true" onClick={() => document.getElementById(`onboarding-${name}`)?.click()}><I.tick/></span><div className="stack g4"><label className="consentText" htmlFor={`onboarding-${name}`}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyAgreementPrefix" : "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" data-document={name} onClick={() => setOpen(name)}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyPolicy" : "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</label>{accepted[name] ? null : <p className="help">{t(catalog, name === 'privacy' ? "auth.signUp.privacyHow" : "auth.signUp.termsHow")}</p>}</div></div>)}</div> : null}
+ {/* One group on the orange tint: the age box while the age check is owed, then the two document boxes while they
+     are owed. Each box has a visible label and one click ticks or unticks it; a document's name opens it for whoever
+     wants to read it, and its "I have read it" ticks the box too. */}
+ {requirements.age_confirmation_required || requirements.legal_acceptance_required ? <div className="say au-agree consentGroup">{requirements.age_confirmation_required ? <AgeConfirmBox idPrefix="onboarding" catalog={catalog} checked={ageConfirmed} onChange={next => {
+                    setAgeConfirmed(next);
+                    setAgeError(null);
+                }} disabled={busy} error={ageError}/> : null}{requirements.legal_acceptance_required ? (['privacy', 'terms'] as const).map(name => <div className={accepted[name] ? "chk au-con on consentRow" : "chk au-con consentRow"} key={name}><input className="sr consentBox" id={`onboarding-${name}`} type="checkbox" checked={accepted[name]} disabled={busy} onChange={event => {
+                        const next = event.currentTarget.checked;
+                        setAccepted(x => ({ ...x, [name]: next }));
+                    }}/><span className="chkBox" aria-hidden="true" onClick={() => document.getElementById(`onboarding-${name}`)?.click()}><I.tick/></span><div className="stack g4"><label className="consentText" htmlFor={`onboarding-${name}`}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyAgreementPrefix" : "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" data-document={name} onClick={event => {
+                        // Inside the box's label: it opens the document and never ticks or unticks the box.
+                        event.preventDefault();
+                        setOpen(name);
+                    }}>{t(catalog, name === 'privacy' ? "auth.signUp.privacyPolicy" : "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</label></div></div>) : null}</div> : null}
  <button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></form>}
  {open && documents ? <LegalDocumentModal document={documents[open]} open mode="consent" onClose={() => setOpen(null)} onAcknowledge={() => {
                 setAccepted(x => ({ ...x, [open]: true }));

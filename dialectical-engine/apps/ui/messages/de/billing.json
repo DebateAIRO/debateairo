@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Etwa {count} recherchierte Debatten im Monat",
   "billing.pricing.workVsFree": "Mehr als {times}-mal so viel KI-Arbeit wie in einem kostenlosen Monat.",
   "billing.pricing.debatesADay": "Etwa {count} an einem einzigen Tag.",
-  "billing.pricing.countsNote": "Eine Debatte hat hier 5 Pfade und Websuche. Einen Punkt zu vertiefen verbraucht etwa ein Viertel einer Debatte. Die Zahlen sind typische Werte aus abgeschlossenen Debatten: Eine Frage, für die mehr Seiten gelesen werden müssen, verbraucht mehr, eine kurze weniger.",
+  "billing.pricing.countsNote": "Die Zahlen für bezahlte Tarife gelten für eine Debatte mit 5 Pfaden und Websuche. Ein bezahlter KI-Aufruf leistet etwa doppelt so viel Arbeit wie ein kostenloser: stärkere KI-Modelle und Webseiten zum Lesen. Einen Punkt zu vertiefen verbraucht etwa ein Viertel einer Debatte. Die Zahlen sind typische Werte aus abgeschlossenen Debatten: Eine Frage, für die mehr Seiten gelesen werden müssen, verbraucht mehr, eine kurze weniger.",
   "billing.pricing.freeFeatures": "3 KI-Modelle von 3 Unternehmen, sorgfältig ausgewählt und kostengünstig, keine Websuche, feste Einstellungen. Kostenlose Fragen und ihre Debatten sind öffentlich.",
   "billing.pricing.paidFeatures": "5+ KI-Modelle von verschiedenen Unternehmen, Websuche mit einem Link zu jeder zitierten Seite, 3, 5 oder 7 Pfade und für jede Frage die Wahl zwischen „Kurzer Blick“ und „Gründlich“",
   "billing.compare.title": "Eine Frage, im kostenlosen und in einem bezahlten Tarif",

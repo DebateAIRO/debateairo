@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Omkring {count} debatter med research om måneden",
   "billing.pricing.workVsFree": "Mere end {times} gange så meget AI-arbejde som en måned på Gratis.",
   "billing.pricing.debatesADay": "Omkring {count} på en enkelt dag.",
-  "billing.pricing.countsNote": "En debat her har 5 argumentstier og websøgning. At gå i dybden med ét punkt bruger omkring en fjerdedel af en debat. Tallene er typiske værdier fra færdige debatter: Et spørgsmål, der kræver, at flere sider læses, bruger mere, et kort spørgsmål mindre.",
+  "billing.pricing.countsNote": "Tallene for betalte abonnementer gælder en debat med 5 argumentstier og websøgning. Et betalt AI-kald udfører omkring dobbelt så meget arbejde som et på Gratis: stærkere AI'er og websider at læse. At gå i dybden med ét punkt bruger omkring en fjerdedel af en debat. Tallene er typiske værdier fra færdige debatter: Et spørgsmål, der kræver, at flere sider læses, bruger mere, et kort spørgsmål mindre.",
   "billing.pricing.freeFeatures": "3 AI'er fra 3 virksomheder, omhyggeligt udvalgte modeller med lave omkostninger, ingen websøgning, faste indstillinger. Gratis spørgsmål og deres debatter er offentlige.",
   "billing.pricing.paidFeatures": "5+ AI'er fra forskellige virksomheder, websøgning med et link til hver citeret side, 3, 5 eller 7 argumentstier og et valg mellem Hurtigt kig og Grundig for hvert spørgsmål",
   "billing.compare.title": "Ét spørgsmål, på Gratis og på en betalt plan",

@@ -247,34 +247,25 @@ describe("S2.2 the session-ending controls (SessionControls → finishSession)",
 });
 
 describe("S2.3 the age check (AgeConfirmationFlow, PLAN §2 row confirmAge, D-S04-19)", () => {
-  async function confirmWith(outcome: "allowed" | "refused", onConfirmed = vi.fn()): Promise<void> {
+  /* The check is the "I am 18 or over." box: it always passes and never ends a session, so the refusal case (M08) went
+     with the date of birth. */
+  async function confirmWith(onConfirmed = vi.fn()): Promise<void> {
     const client = {
       readAgeConfirmation: vi.fn(async () => ({ status: "required" as const })),
-      confirmAge: vi.fn(async () => ({ outcome }))
+      confirmAge: vi.fn(async () => ({ outcome: "allowed" as const }))
     };
     await act(async () => root!.render(
       <AgeConfirmationFlow client={client} onConfirmed={onConfirmed} onSignedOut={vi.fn()} />
     ));
-    await typeValue("dob-d", "14");
-    await typeValue("dob-m", "03");
-    await typeValue("dob-y", outcome === "refused" ? "2010" : "1998");
+    await act(async () => { document.querySelector<HTMLInputElement>('input[name="age-confirmed"]')!.click(); });
     await submitForm();
     expect(client.confirmAge).toHaveBeenCalledTimes(1);
     await quiet();
   }
 
-  it("M08 a refusal (every session of the account revoked) announces once and erases the key", async () => {
-    const onConfirmed = vi.fn();
-    await confirmWith("refused", onConfirmed);
-    expectOneAnnouncement();
-    expect(keyState()).toBe("erased");
-    expect(onConfirmed).not.toHaveBeenCalled();
-    expect(document.querySelector("form"), "the refusal screen replaced the form").toBeNull();
-  });
-
   it("M09 a pass (the session goes on) announces nothing and keeps the key", async () => {
     const onConfirmed = vi.fn();
-    await confirmWith("allowed", onConfirmed);
+    await confirmWith(onConfirmed);
     expectSilence();
     expect(keyState()).toBe("kept");
     expect(onConfirmed).toHaveBeenCalledTimes(1);
