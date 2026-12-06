@@ -801,7 +801,7 @@
   "v4.money.startsWait.PERSON_MONTH": "D’úsáid tú cuóta na míosa seo. Is féidir le ceisteanna agus tochailtí nua tosú ar {date}. Is féidir leat do thuarascáil a scríobh fós.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "D’úsáid tú cuóta na míosa seo. Is féidir le ceisteanna agus tochailtí nua tosú ar {date}.",
   "v4.money.paused": "Ar sos: tá cuóta na míosa seo ídithe. Is féidir leat leanúint ar aghaidh ó {date}.",
-  "v4.money.pausedReady": "Tá do mhí nua tosaithe.",
+  "v4.money.pausedReady": "Tá spás i do mhí arís.",
   "v4.pause.continuesOn": "Lean ar aghaidh ar {date}",
   "v4.pause.digCard": "Tochailt · ar sos go dtí {date}",
   "v4.pause.digCardReady": "Tochailt · réidh le leanúint ar aghaidh",

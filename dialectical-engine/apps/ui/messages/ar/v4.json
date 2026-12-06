@@ -817,7 +817,7 @@
   "v4.money.startsWait.PERSON_MONTH": "استخدمت حصة هذا الشهر. يمكن أن تبدأ الأسئلة والتعمّقات الجديدة في {date}. لا يزال بإمكانك كتابة تقريرك.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "استخدمت حصة هذا الشهر. يمكن أن تبدأ الأسئلة والتعمّقات الجديدة في {date}.",
   "v4.money.paused": "متوقف مؤقتًا: نفدت حصة هذا الشهر. يمكنك المتابعة اعتبارًا من {date}.",
-  "v4.money.pausedReady": "بدأ شهرك الجديد.",
+  "v4.money.pausedReady": "أصبح في شهرك متّسع من جديد.",
   "v4.pause.continuesOn": "تابِع في {date}",
   "v4.pause.digCard": "تعمّق · متوقف مؤقتًا حتى {date}",
   "v4.pause.digCardReady": "تعمّق · جاهز للمتابعة",

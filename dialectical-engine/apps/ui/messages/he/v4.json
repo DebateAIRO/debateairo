@@ -769,7 +769,7 @@
   "v4.money.startsWait.PERSON_MONTH": "ניצלתם את המכסה של החודש. שאלות והעמקות חדשות יוכלו להתחיל ב־{date}. עדיין אפשר לכתוב את הדוח שלכם.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "ניצלתם את המכסה של החודש. שאלות והעמקות חדשות יוכלו להתחיל ב־{date}.",
   "v4.money.paused": "מושהה: המכסה של החודש נוצלה. אפשר להמשיך מ־{date}.",
-  "v4.money.pausedReady": "החודש החדש שלכם התחיל.",
+  "v4.money.pausedReady": "יש שוב מקום בחודש שלכם.",
   "v4.pause.continuesOn": "המשך ב־{date}",
   "v4.pause.digCard": "העמקה · מושהית עד {date}",
   "v4.pause.digCardReady": "העמקה · מוכנה להמשך",

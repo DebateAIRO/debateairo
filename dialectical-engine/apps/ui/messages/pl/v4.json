@@ -775,7 +775,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Pula na ten miesiąc jest wykorzystana. Nowe pytania i pogłębienia mogą się rozpocząć {date}. Nadal możesz napisać swój raport.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Pula na ten miesiąc jest wykorzystana. Nowe pytania i pogłębienia mogą się rozpocząć {date}.",
   "v4.money.paused": "Wstrzymane: pula na ten miesiąc jest wyczerpana. Możesz kontynuować od {date}.",
-  "v4.money.pausedReady": "Twój nowy miesiąc się zaczął.",
+  "v4.money.pausedReady": "W puli na ten miesiąc znów jest miejsce.",
   "v4.pause.continuesOn": "Kontynuuj od {date}",
   "v4.pause.digCard": "Pogłębienie · wstrzymane do {date}",
   "v4.pause.digCardReady": "Pogłębienie · gotowe do wznowienia",

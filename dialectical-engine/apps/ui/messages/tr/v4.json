@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Bu ayki kotanızı kullandınız. Yeni sorular ve derinlemesine incelemeler {date} tarihinde başlayabilir. Raporunuzu yine de yazabilirsiniz.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Bu ayki kotanızı kullandınız. Yeni sorular ve derinlemesine incelemeler {date} tarihinde başlayabilir.",
   "v4.money.paused": "Duraklatıldı: bu ayki kotanız bitti. {date} tarihinden itibaren devam edebilirsiniz.",
-  "v4.money.pausedReady": "Yeni ayınız başladı.",
+  "v4.money.pausedReady": "Bu ayki kotanızda yeniden yer var.",
   "v4.pause.continuesOn": "{date} tarihinde devam et",
   "v4.pause.digCard": "Derinlemesine inceleme · {date} tarihine kadar duraklatıldı",
   "v4.pause.digCardReady": "Derinlemesine inceleme · devam etmeye hazır",
