@@ -159,6 +159,20 @@ const PreviewBuyerRemoveShape = { buyer_ref: z.uuid(), expected_revision: Revisi
  */
 const RecoveryPermitRevisionSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const RecoveryPermitDecisionShape = { request_ref: z.uuid(), expected_revision: RecoveryPermitRevisionSchema, operation_id: z.uuid() };
+/**
+ * The spending gates the site can have a socket for, in the order the Owner's "Gates" tab lists them. Each gate is a small
+ * service on the server that caps what one AI vendor (or the web search) may be paid.
+ */
+export const GATE_NAMES = Object.freeze(["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"] as const);
+export const GateNameSchema = z.enum(GATE_NAMES);
+export type GateName = z.infer<typeof GateNameSchema>;
+/** A moment as the gate writes it (ISO 8601 with its offset), passed on byte for byte: a re-open names the halt by it. */
+export const GateInstantSchema = z.string().min(20).max(40)
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u);
+/** A halt reason as the gate writes it: a short lower-case code. */
+export const GateHaltReasonSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
+/** The Owner's re-open of a halted gate: bound to the gate, the halt it means (its time and reason) and the operation. */
+const GateReopenShape = { gate: GateNameSchema, halted_at: GateInstantSchema, reason: GateHaltReasonSchema, operation_id: z.uuid() };
 export const StaffActionIntentSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("TEAM_INVITE"), target_user_id: z.uuid(), capabilities: DelegatedStaffCapabilitiesSchema, ...ActionMutationShape }).strict(),
     z.object({ action: z.literal("TEAM_GRANT"), target_staff_id: z.uuid(), capabilities: DelegatedStaffCapabilitiesSchema, ...ActionMutationShape }).strict(),
@@ -180,7 +194,9 @@ export const StaffActionIntentSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("PREVIEW_BUYER_REMOVE"), ...PreviewBuyerRemoveShape }).strict(),
     // 0188: both bound under the existing action TEAM_GRANT, which only the Owner holds; the decision and the ask are in the proof's body.
     z.object({ action: z.literal("RECOVERY_PERMIT_APPROVE"), ...RecoveryPermitDecisionShape }).strict(),
-    z.object({ action: z.literal("RECOVERY_PERMIT_REFUSE"), ...RecoveryPermitDecisionShape }).strict()
+    z.object({ action: z.literal("RECOVERY_PERMIT_REFUSE"), ...RecoveryPermitDecisionShape }).strict(),
+    // Bound under the existing action TEAM_GRANT, which only the Owner holds; the gate and the halt it means are in the proof's body.
+    z.object({ action: z.literal("GATE_REOPEN"), ...GateReopenShape }).strict()
 ]);
 export const StaffActionOptionsRequestSchema = z.object({ intent: StaffActionIntentSchema }).strict();
 export const StaffActionVerifyRequestSchema = z.object({ intent: StaffActionIntentSchema,
@@ -477,6 +493,62 @@ export const AiCostDebateSchema = z.object({
 }).strict();
 export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
 
+/**
+ * The Owner's "Gates" tab on the Team page: each spending gate as the gate itself answers (on or stopped, since when, why,
+ * today's counts, its past halts, whether the page may re-open it). Counts, codes and times only: no amount of money.
+ */
+const GateCountSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const GateDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+/** Why the gate would refuse a re-open from the page right now, in the gate's own words (the same check its re-open makes). */
+export const GateReopenRefusalSchema = z.enum(["REOPEN_NOT_OFFERED", "REOPEN_NOT_HALTED", "REOPEN_HALT_CHANGED", "REOPEN_REASON_NOT_ALLOWED",
+    "REOPEN_GO_CHANGED", "REOPEN_WINDOW_ENDED", "REOPEN_DAY_LIMIT_REACHED", "REOPEN_SERVER_STOPPING"]);
+export type GateReopenRefusal = z.infer<typeof GateReopenRefusalSchema>;
+/** The gate's counts for its Bucharest day (and the runs it is counting towards a halt), by the gate's own names. */
+export const GateCountsSchema = z.object({
+    today_posts: GateCountSchema, max_paid_posts_per_day: GateCountSchema, today_booked_max: GateCountSchema,
+    today_unbilled_releases: GateCountSchema, today_uncertain: GateCountSchema, today_refused_or_lost: GateCountSchema,
+    today_undelivered: GateCountSchema, undelivered_streak: GateCountSchema, today_vendor_cost_unreported: GateCountSchema,
+    vendor_cost_unreported_streak: GateCountSchema, unsent_streak: GateCountSchema, in_flight: GateCountSchema
+}).strict();
+export type GateCounts = z.infer<typeof GateCountsSchema>;
+/** The call the current halt names, when it names one: which model, how the gate left its record, the vendor's status, the failed check. */
+export const GateHaltEntrySchema = z.object({
+    model: z.string().min(1).max(200).nullable(), entry_state: z.string().min(1).max(64).nullable(), entry_reason: z.string().min(1).max(64).nullable(),
+    http_status: z.number().int().min(100).max(599).nullable(), invalid_reason: z.string().min(1).max(200).nullable(),
+    elapsed_seconds: z.number().min(0).max(86_400).nullable(), reserved_at: GateInstantSchema.nullable()
+}).strict();
+/** One gate that answered. */
+export const GateStateSchema = z.object({
+    gate: GateNameSchema, reachable: z.literal(true),
+    state: z.enum(["active", "initialized", "halted"]), reason: GateHaltReasonSchema.nullable(), halted_at: GateInstantSchema.nullable(),
+    activated_at: GateInstantSchema.nullable(), open_until_utc: GateInstantSchema.nullable(), window_open: z.boolean(),
+    today: GateDaySchema, enabled_models: z.array(z.string().min(1).max(200)).max(64),
+    counts: GateCountsSchema,
+    /** The newest halts first, at most 20; `halts_total` counts every halt the gate kept. */
+    halts: z.array(z.object({ reason: GateHaltReasonSchema, at: GateInstantSchema, entry_id: z.string().min(1).max(128).nullable() }).strict()).max(20),
+    halts_total: GateCountSchema,
+    halt_entry: GateHaltEntrySchema.nullable(),
+    reopen: z.object({ offered: z.boolean(), allowed_now: z.boolean(), refusal: GateReopenRefusalSchema.nullable(),
+        used_today: GateCountSchema, day_limit: z.number().int().min(1).max(100) }).strict(),
+    /** The page's re-opens, newest first, at most 10. */
+    reopens: z.array(z.object({ at: GateInstantSchema, reason: GateHaltReasonSchema }).strict()).max(10),
+    /** The command root runs on the server to open the gate again. */
+    server_command: z.string().min(1).max(2048)
+}).strict();
+export type GateState = z.infer<typeof GateStateSchema>;
+/** One gate the site has a socket for that did not answer in time, or answered something else. */
+export const GateUnreachableSchema = z.object({ gate: GateNameSchema, reachable: z.literal(false) }).strict();
+export const GateRowSchema = z.discriminatedUnion("reachable", [GateStateSchema, GateUnreachableSchema]);
+export type GateRow = z.infer<typeof GateRowSchema>;
+/** Every gate the site has a socket for, in GATE_NAMES order. */
+export const GatesPageSchema = z.object({ gates: z.array(GateRowSchema).max(GATE_NAMES.length) }).strict();
+export type GatesPage = z.infer<typeof GatesPageSchema>;
+export const GateParamsSchema = z.object({ gate: GateNameSchema }).strict();
+/** The Owner's re-open: the halt the page showed (its time and reason, as the gate wrote them), with the key's proof. */
+export const GateReopenRequestSchema = z.object({
+    proof_handle: OpaqueHandleSchema, operation_id: z.uuid(), halted_at: GateInstantSchema, reason: GateHaltReasonSchema
+}).strict();
+
 export const staffContractInventory = Object.freeze({
     policyVersion: 2 as const,
     routes: Object.freeze([
@@ -497,7 +569,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
-        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}"
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}",
+        "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -517,7 +590,8 @@ export const staffContractInventory = Object.freeze({
         PreviewBuyerRefParamsSchema, PreviewBuyersPageSchema,
         RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
         FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema,
-        AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema
+        AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema,
+        GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
     })
 });
 

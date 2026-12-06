@@ -553,7 +553,29 @@ export type GateConcurrency = {
   mostByModel: Record<string, number>;
 };
 
+/**
+ * One gate's `/state` answer as the real gate writes it (the Owner's Gates tab): an active gate with nothing counted, under
+ * its provider's name; `changes` replaces whole members. No amount of money, as the real answer carries none.
+ */
+export function stubGateState(provider: string, changes: Readonly<Record<string, unknown>> = {}): Readonly<Record<string, unknown>> {
+  return Object.freeze({
+    provider, state: "active", reason: null, halted_at: null, activated_at: "2026-12-01T08:00:00.000000+00:00",
+    open_until_utc: "2027-01-01T08:00:00.000000+00:00", window_open: true, today: "2026-12-06", enabled_models: ["made-up/model"],
+    counts: { today_posts: 0, max_paid_posts_per_day: 400, today_booked_max: 0, today_unbilled_releases: 0, today_uncertain: 0,
+      today_refused_or_lost: 0, today_undelivered: 0, undelivered_streak: 0, today_vendor_cost_unreported: 0, vendor_cost_unreported_streak: 0,
+      unsent_streak: 0, in_flight: 0 },
+    halts: [], halts_total: 0, halt_entry: null,
+    reopen: { offered: true, allowed_now: false, refusal: "REOPEN_NOT_HALTED", used_today: 0, day_limit: 3 }, reopens: [],
+    server_command: `/usr/bin/python3 -I /made/up/preview_budget_authority.py activate --private /made/up/${provider} --go /made/up/${provider}.json`,
+    ...changes
+  });
+}
+/** A `/state` or `/reopen` request as the gate saw it, with the JSON body it was sent. */
+export type GateStateRequest = Readonly<{ provider: GateProvider; path: "/state" | "/reopen"; body: unknown }>;
+
 export type PreviewGateStubs = Readonly<{
+  /** Every `/state` and `/reopen` request, in arrival order. */
+  gateRequests: readonly GateStateRequest[];
   /** The /complete requests in flight at once (they overlap only when `delayMs` holds them). */
   concurrency: Readonly<GateConcurrency>;
   /** Every /complete request, in the order it was ANSWERED, with how it was answered. */
@@ -573,7 +595,8 @@ export type PreviewGateStubs = Readonly<{
 /**
  * Both preview gates over real unix sockets, routed by URL as the gate routes them: `POST /complete` (one model call)
  * and `POST /remaining` (the read-only day figures, contract A §5, read on the same socket as on the preview:
- * createPreviewRemainingRpcPort). Any other path is a 404.
+ * createPreviewRemainingRpcPort), and the Owner's Gates tab's `POST /state` and `POST /reopen` (createPreviewGateStateRpcPort;
+ * `gateStates`, `reopenRefusals`, `silentGates`). Any other path is a 404.
  *  - `probeScripts`: a probe takes the next step of its model's script (OK once spent).
  *  - `refuseModels`: any request for these models is a billed vendor 500 (a test that must never call them fails by
  *    the record).
@@ -625,6 +648,16 @@ export async function startPreviewGateStubs(input: Readonly<{
    * held calls (`delayMs`) are in flight.
    */
   refuseOverConcurrency?: boolean;
+  /**
+   * The Owner's Gates tab: what each gate's `/state` answers first (default: `stubGateState(provider)`). A `/reopen` of the
+   * halt the state names answers the state re-opened (active, the day's re-opens one more, the re-open listed); a gate not
+   * halted refuses REOPEN_NOT_HALTED and another halt REOPEN_HALT_CHANGED, as the real gate does.
+   */
+  gateStates?: Readonly<Partial<Record<GateProvider, Readonly<Record<string, unknown>>>>>;
+  /** A gate that refuses every `/reopen` with this code (409 {"error": code}). */
+  reopenRefusals?: Readonly<Partial<Record<GateProvider, string>>>;
+  /** Gates that never answer `/state` or `/reopen`: the caller's own time limit ends the request. */
+  silentGates?: readonly GateProvider[];
 }>): Promise<PreviewGateStubs> {
   // Task 85: the final-writer room is a pair, as the real gate answers it.
   for (const [provider, figures] of Object.entries(input.remaining ?? {})) {
@@ -675,6 +708,12 @@ export async function startPreviewGateStubs(input: Readonly<{
   const requests: GateRecord[] = [];
   const arrivals: GateArrival[] = [];
   const remainingReads: GateRemainingRead[] = [];
+  const gateRequests: GateStateRequest[] = [];
+  // Each gate's /state as it stands now; a re-open the stand-in accepts moves it on.
+  const gateStateNow: Partial<Record<GateProvider, Readonly<Record<string, unknown>>>> = {};
+  const stateOf = (provider: GateProvider) => gateStateNow[provider] ?? input.gateStates?.[provider] ?? stubGateState(provider);
+  // Requests a silent gate holds: ended when the stand-ins close, so closing never waits on them.
+  const held: { destroy(): unknown }[] = [];
   const queues = new Map<string, ("OK" | "UNBILLED")[]>(Object.entries(input.probeScripts ?? {}).map(([model, steps]) => [model, [...steps]]));
   const halt: GateHalt = { unbilledReleases: 0, haltedAt: null, firstStoppedAt: null };
   // Gate v4's cool-off: each model's run of unbilled refusals with no OK in between, and the models cooling off.
@@ -728,6 +767,26 @@ export async function startPreviewGateStubs(input: Readonly<{
           let askedPot = false;
           try { askedPot = (JSON.parse(Buffer.concat(chunks).toString("utf8")) as { daily_pot?: unknown }).daily_pot === true; } catch { askedPot = false; }
           json(200, JSON.stringify(remainingAnswer(provider, state, askedPot)));
+          return;
+        }
+        if (request.url === "/state" || request.url === "/reopen") {
+          let sent: unknown = null;
+          try { sent = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown; } catch { sent = null; }
+          gateRequests.push(Object.freeze({ provider, path: request.url, body: sent }));
+          if (input.silentGates?.includes(provider) === true) { held.push(response); return; }
+          const now = stateOf(provider);
+          if (request.url === "/state") { json(200, JSON.stringify(now)); return; }
+          const refusal = input.reopenRefusals?.[provider];
+          if (refusal !== undefined) { json(409, JSON.stringify({ error: refusal })); return; }
+          if (now.state !== "halted") { json(409, JSON.stringify({ error: "REOPEN_NOT_HALTED" })); return; }
+          const asked = sent as { halted_at?: unknown; reason?: unknown } | null;
+          if (asked?.halted_at !== now.halted_at || asked?.reason !== now.reason) { json(409, JSON.stringify({ error: "REOPEN_HALT_CHANGED" })); return; }
+          const reopen = now.reopen as { used_today: number };
+          const reopened = Object.freeze({ ...now, state: "active", reason: null, window_open: true, halt_entry: null,
+            reopen: { ...reopen, allowed_now: false, refusal: "REOPEN_NOT_HALTED", used_today: reopen.used_today + 1 },
+            reopens: [{ at: "2026-12-06T12:00:00.000000+00:00", reason: now.reason }, ...(now.reopens as unknown[])].slice(0, 10) });
+          gateStateNow[provider] = reopened;
+          json(200, JSON.stringify(reopened));
           return;
         }
         if (request.url !== "/complete") { json(404, JSON.stringify({ error: "NOT_FOUND" })); return; }
@@ -844,6 +903,7 @@ export async function startPreviewGateStubs(input: Readonly<{
   };
   const sockets = Object.freeze({ deepinfra: await socketFor("deepinfra"), anthropic: await socketFor("anthropic") });
   return Object.freeze({
+    gateRequests,
     requests,
     arrivals,
     remainingReads,
@@ -852,6 +912,7 @@ export async function startPreviewGateStubs(input: Readonly<{
     concurrency,
     sockets,
     async close() {
+      for (const response of held.splice(0)) response.destroy();
       await Promise.all(servers.splice(0).map((server) => new Promise<void>((done) => server.close(() => done()))));
       await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
     }
