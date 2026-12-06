@@ -426,7 +426,7 @@ STATE_COUNTS = ('today_posts', 'max_paid_posts_per_day', 'today_booked_max', 'to
 # What /state tells of the ledger entry the current halt names: these seven facts only (halt_entry_facts).
 HALT_ENTRY_FACTS = ('model', 'entry_state', 'entry_reason', 'http_status', 'invalid_reason', 'elapsed_seconds',
                     'reserved_at')
-CHECK_NAME_PATTERN = re.compile(r'[a-z0-9_]{1,64}')  # A reason or a failed check's name, as the gate writes them.
+CHECK_NAME_PATTERN = re.compile(r'[a-z][a-z0-9_]{0,63}')  # A reason or a failed check's name, as the gate writes them.
 
 
 def sha_bytes(raw):
@@ -2236,18 +2236,35 @@ def _check_name(value):
 
 def halt_entry_facts(entry):
     """The seven facts /state tells of one ledger entry (HALT_ENTRY_FACTS), each of a fixed kind or None: the model, the
-    entry's state and reason, the HTTP status, the name of the check its accounting failed, the time the call took and
-    when it was reserved. Never an amount, a price, the reply's outline or any of its text."""
+    entry's state and reason, the HTTP status (100 to 599), the name of the check its accounting failed, the seconds the
+    call took (up to a day) and when it was reserved (as the gate writes times). Never an amount, a price, the reply's
+    outline or any of its text. A value of any other kind is None, so one odd record never spoils the whole answer."""
     accounting = entry.get('accounting') if isinstance(entry.get('accounting'), dict) else {}
-    model, status, elapsed, reserved_at = (entry.get('model'), entry.get('http_status'), entry.get('elapsed_seconds'),
-                                           entry.get('reserved_at'))
+    model, status, elapsed = entry.get('model'), entry.get('http_status'), entry.get('elapsed_seconds')
+    reserved_at = _moment_of(entry.get('reserved_at'))
     return {'model': model if isinstance(model, str) and MODEL_ID_PATTERN.fullmatch(model) else None,
             'entry_state': entry.get('state') if entry.get('state') in ENTRY_STATES else None,
             'entry_reason': _check_name(entry.get('reason')),
-            'http_status': status if _int_in(status, 100, 999) else None,
+            'http_status': status if _int_in(status, 100, 599) else None,
             'invalid_reason': _check_name(accounting.get('invalid_reason')),
-            'elapsed_seconds': elapsed if type(elapsed) in (int, float) and math.isfinite(elapsed) and elapsed >= 0 else None,
-            'reserved_at': reserved_at if _moment_of(reserved_at) is not None else None}
+            'elapsed_seconds': elapsed if type(elapsed) in (int, float) and 0 <= elapsed <= 86400 else None,
+            'reserved_at': iso(reserved_at) if reserved_at is not None else None}
+
+
+def shown_events(records, with_entry=False):
+    """The well-formed records of a list as /state shows them: a check-name reason, a readable time (written as the gate
+    writes times) and, with_entry (halt events), the entry it names. Anything else is left out of what is shown (a halt
+    still counts in halts_total)."""
+    shown = []
+    for record in records:
+        moment = _moment_of(record.get('at')) if isinstance(record, dict) else None
+        if moment is None or _check_name(record.get('reason')) is None:
+            continue
+        event = {'reason': record['reason'], 'at': iso(moment)}
+        if with_entry and isinstance(record.get('entry_id'), str):
+            event['entry_id'] = record['entry_id']
+        shown.append(event)
+    return shown
 
 
 def halt_entry_of(control, read_ledger):
@@ -2289,11 +2306,8 @@ def state_read(store, control, on_disk, moment, slots, host, platform, private, 
         blocks[uid] = {'offered': uid in offered, 'allowed_now': refusal is None, 'refusal': refusal,
                        'used_today': used, 'day_limit': WEB_REOPEN_DAY_LIMIT}
     halts = control.get('halts') if isinstance(control.get('halts'), list) else []
-    events = [{key: event[key] for key in ('reason', 'at', 'entry_id') if key in event}
-              for event in halts if isinstance(event, dict)]
-    records = control.get('reopens') if isinstance(control.get('reopens'), list) else []
-    reopens = [{'at': record['at'], 'reason': record['reason']} for record in records
-               if isinstance(record, dict) and isinstance(record.get('at'), str) and isinstance(record.get('reason'), str)]
+    events = shown_events(halts, with_entry=True)
+    reopens = shown_events(control.get('reopens') if isinstance(control.get('reopens'), list) else [])
     halted = control['state'] == 'halted'
     view = {'provider': control['provider'], 'state': control['state'], 'reason': control.get('reason'),
             'halted_at': control.get('halted_at') if halted else None,

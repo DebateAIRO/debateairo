@@ -3889,6 +3889,10 @@ class ReopenRefusalTests(ReopenTest):
         later(gate, 1)
         # By time both events are before the activate; by their place in the history the second came after the halt.
         self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        # The place counts from the FIRST event that names the current halt, however many repeat it later.
+        halts = gate.control()['halts']
+        edit_control(gate, halts=[*halts, dict(halts[0])])
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
 
     def test_events_before_the_last_website_reopen_are_not_judged_again(self):
         gate = self.reopen_gate()
@@ -3965,6 +3969,10 @@ class ReopenRefusalTests(ReopenTest):
         gate.clock.set('2026-10-15T08:59:59+00:00')
         edit_control(gate, active_host='another-host')
         self.assert_refused(gate, 'REOPEN_WINDOW_ENDED')
+        for open_until in (None, 'not a time', '2026-10-16T09:00:00'):  # No window that can be read: none at all.
+            with self.subTest(open_until=open_until):
+                edit_control(gate, active_host=HOST, open_until_utc=open_until)
+                self.assert_refused(gate, 'REOPEN_WINDOW_ENDED')
 
     def test_three_reopens_a_bucharest_day_and_the_count_starts_again_the_next_day(self):
         gate = self.reopen_gate()
@@ -4116,7 +4124,7 @@ class ReopenSuccessTests(ReopenTest):
         self.assertEqual((gate.status()['today_web_reopens'], gate.status()['reopens']), (0, []))
         answer = self.state(gate)
         self.assertEqual((answer['reopen']['used_today'], answer['reopens']), (0, []))
-        records = [{'at': '2026-10-01T09:%02d:00+00:00' % minute, 'reason': 'operator_stop',
+        records = [{'at': '2026-10-01T%02d:%02d:00+00:00' % (9 + minute // 60, minute % 60), 'reason': 'operator_stop',
                     'halted_at': '2026-10-01T09:00:00+00:00', 'peer_uid': API} for minute in range(64)]
         edit_control(gate, reopens=[*records, 'x', {'at': 1, 'reason': 'operator_stop'}])  # Ill-formed ones are not shown.
         shown = self.state(gate)['reopens']
@@ -4207,9 +4215,15 @@ class StateTests(ReopenTest):
         odd = {'model': 'a model with spaces', 'state': 'gone', 'reason': 'Free text: the reply said x', 'http_status': True,
                'elapsed_seconds': float('nan'), 'reserved_at': 'yesterday', 'accounting': {'invalid_reason': 'x' * 65}}
         self.assertEqual(bridge.halt_entry_facts(odd), dict.fromkeys(bridge.HALT_ENTRY_FACTS))
-        for status, elapsed in ((99, -1), (1000, '3'), ('200', True)):
-            facts = bridge.halt_entry_facts({'http_status': status, 'elapsed_seconds': elapsed, 'accounting': []})
-            self.assertEqual((facts['http_status'], facts['elapsed_seconds'], facts['invalid_reason']), (None, None, None))
+        for status, elapsed, check in ((99, -1, '1st_check'), (600, 86400.5, 'Currency'), ('200', True, ''),
+                                       (None, '3', None), (599, 86400, 'x' * 64)):
+            facts = bridge.halt_entry_facts({'http_status': status, 'elapsed_seconds': elapsed, 'accounting': {'invalid_reason': check}})
+            expected = (599, 86400, 'x' * 64) if status == 599 else (None, None, None)
+            self.assertEqual((facts['http_status'], facts['elapsed_seconds'], facts['invalid_reason']), expected)
+        self.assertIsNone(bridge.halt_entry_facts({'accounting': []})['invalid_reason'])
+        # A readable time is written as the gate writes times; one without its zone is none.
+        for text, shown in (('2026-10-08 12:00:00+03:00', '2026-10-08T09:00:00+00:00'), ('2026-10-08T09:00:00', None), (7, None)):
+            self.assertEqual(bridge.halt_entry_facts({'reserved_at': text})['reserved_at'], shown)
 
     def test_no_amount_anywhere_and_the_entry_has_only_its_seven_facts(self):
         def walk(value, path=()):
@@ -4282,6 +4296,30 @@ class StateTests(ReopenTest):
                 self.state(other)
                 self.assertEqual(days, ['2026-10-08'])
 
+    def test_the_entry_is_the_first_events_and_an_unreadable_halt_time_names_none(self):
+        gate = self.reopen_gate()
+        RefusedRequestTests.refuse(self, gate, 'op-0')  # Booked: settled_reserved_max, HTTP 400.
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', charge='1.00')  # Settled over its hold: the halt names op-1.
+        halts = gate.control()['halts']
+        # A later event that repeats the halt's reason and time (several halts written in one moment) does not move it.
+        edit_control(gate, halts=[*halts, {**halts[0], 'entry_id': ENTRY + 'op-0'}])
+        self.assertEqual((self.state(gate)['halt_entry']['entry_state'], self.state(gate)['halt_entry']['http_status']),
+                         ('settled', 200))
+        # A halt time that cannot be read: no day to look on, so no entry (and no failure).
+        edit_control(gate, halted_at='not a time', halts=[{**halts[0], 'at': 'not a time'}])
+        self.assertIsNone(self.state(gate)['halt_entry'])
+        # An active state never reads one, even from a file that still names a reason.
+        edit_control(gate, state='active', reason='charge_overrun', halted_at=halts[0]['at'], halts=halts)
+        days, real = [], bridge.TeamStore.ledger
+
+        def counted(store, day):
+            days.append(day)
+            return real(store, day)
+        with patch.object(bridge.TeamStore, 'ledger', counted):
+            self.assertIsNone(self.state(gate)['halt_entry'])
+        self.assertEqual(days, ['2026-10-08'])
+
     def test_the_newest_twenty_halts_newest_first_and_the_total(self):
         gate = self.reopen_gate()
         for number in range(25):
@@ -4290,6 +4328,29 @@ class StateTests(ReopenTest):
         edit_control(gate, halts_dropped=3)
         answer = self.state(gate)
         self.assertEqual((answer['halts'], answer['halts_total']), (halts[::-1][:20], 28))
+
+    def test_only_well_formed_events_and_reopens_are_shown_and_times_as_the_gate_writes_them(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        current = gate.control()['halts']
+        odd = [{'reason': 'operator_stop'}, {'reason': 'Not A Check', 'at': '2026-10-08T08:00:00+00:00'},
+               {'reason': 'charge_overrun', 'at': '2026-10-08T08:00:00'}, 'charge_overrun',
+               {'reason': 'provider_unreachable', 'at': '2026-10-08 11:00:00+03:00', 'entry_id': 7, 'more': 'x'},
+               {'reason': 'operator_stop', 'at': '2026-10-08T08:30:00+00:00', 'entry_id': ENTRY + 'op-1'}]
+        edit_control(gate, halts=[*odd, *current],
+                     reopens=[{'at': '2026-10-08 11:00:00+03:00', 'reason': 'operator_stop', 'peer_uid': API},
+                              {'at': 'later', 'reason': 'operator_stop'}, {'at': '2026-10-08T08:10:00+00:00', 'reason': ''}])
+        answer = self.state(gate)
+        self.assertEqual(answer['halts'], [current[0],
+                                           {'reason': 'operator_stop', 'at': '2026-10-08T08:30:00+00:00', 'entry_id': ENTRY + 'op-1'},
+                                           {'reason': 'provider_unreachable', 'at': '2026-10-08T08:00:00+00:00'}])
+        self.assertEqual(answer['halts_total'], 7)
+        self.assertEqual(answer['reopens'], [{'at': '2026-10-08T08:00:00+00:00', 'reason': 'operator_stop'}])
+        # What the app's reader takes: reasons that begin with a letter, times as the gate writes them.
+        instant = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$'
+        for event in answer['halts'] + answer['reopens']:
+            self.assertRegex(event['reason'], r'^[a-z][a-z0-9_]{0,63}$')
+            self.assertRegex(event['at'], instant)
 
     def test_only_exactly_the_scope_is_accepted_and_only_from_a_peer_the_go_on_disk_allows(self):
         gate = self.reopen_gate()
