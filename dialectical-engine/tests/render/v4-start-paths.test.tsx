@@ -149,7 +149,7 @@ beforeEach(() => {
   server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
   router.push.mockReset();
   carry.built = true;
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -275,7 +275,7 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
     const paths = (sent.startPaths as { paths: Array<{ combine_ref?: string }>; chosen_by: string }).paths;
     expect(paths.filter((path) => path.combine_ref === "cmb.sig")).toHaveLength(1);
     expect((sent.startPaths as { chosen_by: string }).chosen_by).toBe("PERSON");
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/v4\/debate\/11111111-1111-4111-8111-111111111111(?:\?|$)/u));
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/debates\/11111111-1111-4111-8111-111111111111(?:\?|$)/u));
   });
 
   it("no answer and no typing: the question alone with the check of Next", async () => {

@@ -82,7 +82,7 @@ beforeEach(() => {
   server.sessionReads = 0;
   server.emailReads = 0;
   server.usageReads = 0;
-  setPathname("/v4");
+  setPathname("/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -94,7 +94,7 @@ afterEach(async () => {
 });
 
 describe("WHOLE-14: the top bar's Log in and the ask page's step-1 buttons carry the same way back", () => {
-  for (const [address, initialLevel] of [["/v4?level=plain&topic=trams", "plain"], ["/v4?topic=trams", null]] as const) {
+  for (const [address, initialLevel] of [["/debates?level=plain&topic=trams", "plain"], ["/debates?topic=trams", null]] as const) {
     it(`${address} (level ${initialLevel ?? "not chosen"}): the bar's Log in is exactly each step-1 button's address`, async () => {
       window.history.replaceState(null, "", address);
       const page = await mount(initialLevel);
@@ -106,7 +106,7 @@ describe("WHOLE-14: the top bar's Log in and the ask page's step-1 buttons carry
       // The way back is this page, with the level only when the person chose one (R2REG-5).
       expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(address)}`);
       // The bar's Ask is this page: no second way to sign in from it.
-      expect(page.querySelector<HTMLAnchorElement>("header.topbar a.btn[aria-current='page']")!.getAttribute("href")).toBe("/v4");
+      expect(page.querySelector<HTMLAnchorElement>("header.topbar a.btn[aria-current='page']")!.getAttribute("href")).toBe("/debates");
       // A stranger: nothing of the account or the quota is read. The page uses its own session answer (the gate); the bar,
       // above every page, reads the session once for itself.
       expect(server.sessionReads).toBe(1);
@@ -118,7 +118,7 @@ describe("WHOLE-14: the top bar's Log in and the ask page's step-1 buttons carry
 
   it("ask-f16 with the wave-2 checks (W2L-1 / W2L-8): while the session is still checked, the bar holds neither the quota nor the account", async () => {
     gate.session = "CHECKING";
-    window.history.replaceState(null, "", "/v4?topic=trams");
+    window.history.replaceState(null, "", "/debates?topic=trams");
     const { contractClient } = await import("@/lib/api");
     const read = vi.spyOn(contractClient, "readSession").mockImplementation(() => new Promise(() => undefined));
     try {

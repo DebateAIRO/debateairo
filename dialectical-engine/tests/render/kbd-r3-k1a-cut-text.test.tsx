@@ -18,7 +18,7 @@ import { V4NotStarted } from "../../apps/ui/components/v4/V4NotStarted.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const read = (file: string): string => readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/v4", file), "utf8")
+const read = (file: string): string => readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/debates", file), "utf8")
   .replace(/\/\*[\s\S]*?\*\//g, "");
 const LONG = "Should a small town in the hills build a new road through the old forest when the people who live there disagree about the jobs, the noise, the animals and the cost of keeping it up for thirty years?";
 

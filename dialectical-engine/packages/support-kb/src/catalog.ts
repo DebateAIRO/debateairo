@@ -534,7 +534,7 @@ export const SUPPORT_CAPABILITIES: readonly SupportCapability[] = Object.freeze(
 
 export const SUPPORT_PAGE_ROUTES: readonly string[] = Object.freeze(
   // Knowing these stateful routes grants no model-selectable action or private account authority.
-  // V4 initial (2026-10-28): the /v4 preview pages are known here too, with no support action yet.
+  // V4 initial (2026-10-28): the V4 pages (at /debates since 6 Dec 2026, /v4 before) are known here too, with no support action yet.
   // 0157 (D1): the statements of reasons page, with no support action.
   // Owner, 29 Nov 2026: /contact, the company's facts and mailboxes, known here with no support action. A capability for
   // it would change the reviewed catalogue digest (reviews/manifest.json), which only a new catalogue review may do.
@@ -542,7 +542,7 @@ export const SUPPORT_PAGE_ROUTES: readonly string[] = Object.freeze(
   [...new Set([...SUPPORT_CAPABILITIES.map(({ route }) => route),
     "/contact", "/about",
     "/admin/invitation", "/admin/reviews", "/admin/team", "/social/complete", "/recover", "/settings/security", "/verify-recovery-email", "/reset-password", "/recover-authenticator", "/recover/help", "/verify-backup-email", "/export", "/settings/notices",
-    "/v4", "/v4/debate/[id]", "/v4/debate/[id]/report",
+    "/debates", "/debates/[id]", "/debates/[id]/report",
     // A public debate's full report, for every visitor: known here with no support action.
     "/public/debate/[id]/report"
   ])].sort(),

@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Kurz gesagt
-eyebrow: NUTZUNGSBEDINGUNGEN · v1.0 · GÜLTIG AB 4. DEZEMBER 2026
+eyebrow: NUTZUNGSBEDINGUNGEN · v1.0 · GÜLTIG AB 7. DEZEMBER 2026
 title: Womit Sie sich einverstanden erklären
 lede: Der Vertrag zwischen Ihnen und DMS Merchandise Shop S.R.L. in verständlicher Sprache. Neunzehn Abschnitte und Anhang A – scrollen Sie bis zum Ende.
 endMarker: ENDE DER NUTZUNGSBEDINGUNGEN · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 ANWENDBARES RECHT
 -->
 
-**Version 1.0 · Effective 4. Dezember 2026 · Frühere Fassungen unter dezbatere.ro/terms/versions · Sprache: Deutsch.**
+**Version 1.0 · Effective 7. Dezember 2026 · Frühere Fassungen unter dezbatere.ro/terms/versions · Sprache: Deutsch.**
 
 **In short.** Sie müssen mindestens 18 Jahre alt sein. Dialectical Engine erstellt Argumente mithilfe von KI-Modellen, und alles, was es erzeugt, kann falsch sein – es handelt sich nicht um Beratung. Im kostenlosen Tarif sind Ihre Debatten nach Abschluss öffentlich, nach einer KI-Prüfung; im kostenpflichtigen Tarif sind sie privat, sofern Sie sie nicht veröffentlichen. Sobald eine Debatte öffentlich ist, kann jede Person sie lesen, und sie bleibt öffentlich. Von Ihnen übermittelter Text wird an die in unserem Verzeichnis der KI-Anbieter aufgeführten KI-Anbieter gesendet, hauptsächlich an DeepInfra in den Vereinigten Staaten. Die Bedingungen von DeepInfra und Anthropic erlauben es ihnen nicht, damit Modelle zu trainieren. Ein Modell erreicht uns über NanoGPT; Abschnitt 8 nennt, was wir dazu noch nicht bestätigt haben. Der Anbieter der Websuche erhält nur die kurzen Suchbegriffe, die die Modelle formulieren (Abschnitt 8). Melden Sie rechtswidrige Inhalte unter support@dezbatere.ro, unabhängig davon, ob Sie ein Konto haben. Es gilt rumänisches Recht, Ihre örtlichen Verbraucherschutzrechte bleiben Ihnen jedoch erhalten.
 
@@ -42,13 +42,13 @@ Dialectical Engine wird von **DMS Merchandise Shop S.R.L.**, einem in Rumänien 
 | Meldung rechtswidriger Inhalte | support@dezbatere.ro – siehe Abschnitt 10 |
 | Kontaktstelle für Behörden | office@dezbatere.ro – Rumänisch und Englisch |
 | Entfernungsanordnungen für terroristische Inhalte (Verordnung (EU) 2021/784) | office@dezbatere.ro – unsere Kontaktstelle für diese Anordnungen; Rumänisch und Englisch; siehe Abschnitt 10 |
-| Vertreter in anderen Ländern | In Anhang A für die Regionen aufgeführt, in denen wir einen Vertreter bestellt haben |
+| Vertreter in anderen Ländern | Wir haben keinen bestellt. Wenn wir für eine Region einen bestellen, wird Anhang A ihn nennen |
 
 Diese Angaben werden auch dauerhaft auf der Website unter dezbatere.ro/legal angezeigt. Sie können stets einen Menschen erreichen und nicht nur unseren Assistenten; Abschnitt 10 erläutert, wie dies möglich ist.
 
 ## 2. Wo wir Dialectical Engine anbieten
 
-Wir bieten Dialectical Engine Personen an, die in der Europäischen Union (27 Staaten) und im Europäischen Wirtschaftsraum (Norwegen und Island), in der Republik Moldau, in den Vereinigten Staaten (außer Tennessee und Mississippi), in Kanada, Australien, Neuseeland, Singapur, Japan und Südkorea leben. Anderswo bieten wir den Dienst nicht an. Wenn Sie außerhalb dieser Länder leben, können Sie die Website möglicherweise aufrufen, aber wir richten den Dienst nicht an Sie, nehmen keine Zahlungen von Ihnen an, und diese Nutzungsbedingungen sowie unsere Datenschutzerklärung sind nicht an das Recht Ihres Landes angepasst. Anhang A legt fest, was in den einzelnen Regionen gilt, in denen wir den Dienst anbieten.
+Wir bieten Dialectical Engine Personen an, die in der Europäischen Union (27 Staaten), in Norwegen, in Island, in der Republik Moldau, in den Vereinigten Staaten (außer Tennessee und Mississippi), in Kanada, Australien, Neuseeland, Singapur, Japan und Südkorea leben. Anderswo bieten wir den Dienst nicht an. Wenn Sie außerhalb dieser Länder leben, können Sie die Website möglicherweise aufrufen, aber wir richten den Dienst nicht an Sie, nehmen keine Zahlungen von Ihnen an, und diese Nutzungsbedingungen sowie unsere Datenschutzerklärung sind nicht an das Recht Ihres Landes angepasst. Anhang A legt fest, was in den einzelnen Regionen gilt, in denen wir den Dienst anbieten.
 
 ## 3. Zustimmung zu diesen Nutzungsbedingungen
 
@@ -129,6 +129,8 @@ Wenn Sie nicht sicher sind, ob etwas erlaubt ist, fragen Sie uns, bevor Sie es v
 **Wie Ihre Inhalte KI-Anbieter erreichen.** Zur Durchführung einer Debatte senden wir Text an einen oder mehrere externe Modellanbieter. Ein Anbieter erhält Ihre Frage, die von Ihnen festgelegten Steuerungsanmerkungen und Aussagen, die das System während der Debatte zusammensetzt – ein Anbieter sieht also Text, der aus Ihren Eingaben abgeleitet und um sie herum aufgebaut wurde, nicht nur Ihre ursprünglichen Worte. Ihre E-Mail-Adresse, Ihre Kontokennungen, Ihre Sitzungsaufzeichnungen oder Ihre Zahlungsdaten erhält er niemals. Wenn eine Debatte abgeschlossen ist, senden wir außerdem deren Synthese an ein Modell, das sie auf vier Kategorien prüft – möglicher Terrorismus, Hassrede jeder Art, Neigungen zu Suizid oder zur Schädigung anderer Menschen sowie Herstellung von Waffen oder Drogen –, wie Abschnitt 9 erläutert. Sie sehen die abgeschlossene Debatte, sobald diese Prüfung geantwortet hat, spätestens zwei Minuten nach Abschluss der Debatte, es sei denn, die Prüfung löscht sie (Abschnitt 9). Bevor eine Debatte beginnt, senden wir außerdem deren Frage, ohne Angaben, die Sie identifizieren, an ein Modell, das prüft, ob die Debatte beginnen darf (Abschnitte 7 und 10). Bevor etwas öffentlich wird, senden wir außerdem den Text, der öffentlich würde, ohne Ihr Pseudonym an ein Modell, das ihn prüft (Abschnitt 9).
 
 **Was der Support-Chat sendet.** Der Support-Assistent ist ebenfalls ein KI-Modell. Wenn Sie ihm schreiben, senden wir Ihre Nachricht an einen externen Modellanbieter, Anthropic, damit dessen KI-Modell antworten kann, zusammen mit den Hilfeartikeln, auf die es seine Antwort stützt. Vor dem Senden maskieren wir alles, was wie ein Passwort, ein Einmalcode oder ein Schlüssel aussieht. Was Sie in den Chat schreiben, bewahren wir nicht auf, aber Anthropic kann es für den Zeitraum aufbewahren, der in unserem Verzeichnis der KI-Anbieter angegeben ist (unten). Ihre E-Mail-Adresse, Ihre Kontokennungen oder Ihre Zahlungsdaten fügen wir nicht bei, aber das Modell erhält alles andere, was Sie in den Chat schreiben – schreiben Sie dort also nichts, was es nicht lesen soll.
+
+**Debattenmodelle und unsere Prüfungen über Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Irland), das im Verzeichnis der KI-Anbieter aufgeführt ist, stellt einige der KI-Modelle bereit, die eine Debatte verfassen und bewerten und in Debatten, die im Web suchen, die Seiten lesen, die eine Suche gefunden hat. Anthropic führt außerdem die in diesem Abschnitt beschriebenen Prüfungen durch: die einer Frage, bevor eine Debatte beginnt, die der Synthese einer abgeschlossenen Debatte, die eines Textes, bevor er öffentlich wird, und die eines Berichts über eine öffentliche Debatte. Bevor eine Debatte beginnt, kann eines seiner Modelle Fragen vorschlagen, die Ihre Frage klarer machen, sowie Punkte, die es wert sind, untersucht zu werden. Nach seinen Bedingungen trainiert Anthropic keine Modelle mit dem Text. Es löscht den Text innerhalb von 30 Tagen und darf ihn nur in den Fällen länger aufbewahren, die das Verzeichnis nennt. Ihre E-Mail-Adresse, Ihre Kontokennungen, Ihre Sitzungsaufzeichnungen oder Ihre Zahlungsdaten erhält Anthropic niemals.
 
 **Debattenmodelle über DeepInfra.** Der größte Teil des Textes einer Debatte geht an **DeepInfra** (Deep Infra Inc., Vereinigte Staaten), das die meisten der KI-Modelle bereitstellt, die eine Debatte verfassen und bewerten, und im Verzeichnis der KI-Anbieter aufgeführt ist. DeepInfra betreibt diese Modelle auf eigenen Servern in den Vereinigten Staaten und speichert den Text nach seinen Bedingungen nicht und trainiert auch keine Modelle damit. Ihre E-Mail-Adresse, Ihre Kontokennungen, Ihre Sitzungsaufzeichnungen oder Ihre Zahlungsdaten erhält DeepInfra niemals.
 
@@ -223,7 +225,7 @@ Dialectical Engine bietet einen kostenlosen Tarif an. Drei kostenpflichtige Tari
 
 **Bevor Sie bezahlen**, zeigen wir Ihnen unmittelbar über der Zahlungsschaltfläche Folgendes: den Tarif; den Gesamtpreis einschließlich der anwendbaren Steuern; den Abrechnungszeitraum; den Hinweis, dass der Tarif bis zur Kündigung automatisch verlängert wird; das Enddatum eines etwaigen kostenlosen Testzeitraums und den anschließend berechneten Betrag; sowie die Kündigungsmöglichkeiten. Sie bestätigen die Verlängerungsbedingungen durch Markieren eines gesonderten Kästchens. Die Schaltfläche trägt die Aufschrift **Zahlungspflichtig bestellen** (auf Rumänisch *Abonați-vă și plătiți*). Wir senden Ihnen eine Bestätigung auf einem dauerhaften Datenträger, die dieselben Informationen, diese Nutzungsbedingungen und das Widerrufsformular enthält.
 
-**Erinnerungen.** Wir senden Ihnen mindestens 5 Tage vor der Umwandlung eines kostenlosen Testzeitraums in einen kostenpflichtigen Tarif eine E-Mail, bei fortlaufenden Tarifen mindestens einmal jährlich und zwischen 30 und 45 Tagen vor jeder Verlängerung einer Laufzeit von mindestens zwölf Monaten. Jede Erinnerung enthält den Preis, das Datum und einen Link zur Kündigung.
+**Erinnerungen.** Jeder kostenpflichtige Tarif läuft einen Monat und verlängert sich jeden Monat; derzeit bieten wir keinen kostenlosen Testzeitraum und keine längere Laufzeit an. Solange Ihr Tarif fortläuft, senden wir Ihnen mindestens einmal jährlich eine Erinnerung per E-Mail. Sollten wir jemals einen kostenlosen Testzeitraum oder eine Laufzeit von mindestens zwölf Monaten anbieten, senden wir Ihnen mindestens 5 Tage vor der Umwandlung eines Testzeitraums in einen kostenpflichtigen Tarif und zwischen 30 und 45 Tagen vor der Verlängerung einer solchen Laufzeit eine E-Mail. Jede Erinnerung enthält den Preis, das Datum und einen Link zur Kündigung.
 
 **Kündigung.** Sie können jederzeit unter **Einstellungen → Abonnement** mit einem Bestätigungsklick oder über die Kündigungsseite unter dezbatere.ro/cancel, für die keine Anmeldung erforderlich ist, kündigen. Die Kündigung wird zum Ende des laufenden Abrechnungszeitraums wirksam; bis dahin behalten Sie den Zugang. Wir werden die Kündigung nicht schwieriger gestalten als den Abschluss des Abonnements.
 
@@ -269,7 +271,7 @@ Wir teilen Ihnen im Voraus auf einem dauerhaften Datenträger mit, was sich wann
 
 ## 16. Geistiges Eigentum
 
-Der Dienst selbst – die Software, das System, die Bewertungsmethode, die Benutzeroberfläche, die Namen Dialectical Engine und DebateAIRO sowie unsere Logos – gehört uns oder unseren Lizenzgebern. Diese Nutzungsbedingungen gestatten Ihnen die Nutzung des Dienstes, übertragen Ihnen jedoch kein Eigentum daran.
+Der Dienst selbst – die Software, das System, die Bewertungsmethode, die Benutzeroberfläche, der Name Dialectical Engine, der Name DebateAIRO (unser Name für das Projekt, das ihn entwickelt) sowie unsere Logos – gehört uns oder unseren Lizenzgebern. Diese Nutzungsbedingungen gestatten Ihnen die Nutzung des Dienstes, übertragen Ihnen jedoch kein Eigentum daran.
 
 Sie dürfen veröffentlichte Debatten unter Nennung von Dialectical Engine und mit einem Link zur ursprünglichen Seite zitieren und verlinken. Das massenhafte Kopieren, die systematische Vervielfältigung des öffentlichen Bestands und die Verwendung veröffentlichter Debatten als Trainingsdaten sind ohne unsere schriftliche Vereinbarung unzulässig. Die Sammlung der öffentlichen Debatten als solche gehört uns: Wir haben die Rechte, die das Gesetz dem Hersteller einer Datenbank gewährt. Jede Debatte darin unterliegt weiterhin den Abschnitten 8 und 9.
 

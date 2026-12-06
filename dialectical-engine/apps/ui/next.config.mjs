@@ -44,6 +44,14 @@ const nextConfig = {
     ignoreBuildErrors: false,
     tsconfigPath: process.env.NEXT_TSCONFIG_PATH || "tsconfig.json"
   },
+  // 6 Dec 2026: the person's own debates moved from /v4 to /debates (a debate's page from /v4/debate/<id> to
+  // /debates/<id>). The old addresses stay alive for good, with their query: mailed report links and bookmarks carry them.
+  async redirects() {
+    return [
+      { source: "/v4", destination: "/debates", permanent: true },
+      { source: "/v4/debate/:path*", destination: "/debates/:path*", permanent: true }
+    ];
+  },
   async headers() {
     return [
       {

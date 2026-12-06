@@ -205,7 +205,7 @@ beforeEach(() => {
   loads.length = 0;
   documentClicks = [];
   document.addEventListener("click", recordClick);
-  window.history.replaceState({ __NA: true, tree: [1] }, "", "/v4");
+  window.history.replaceState({ __NA: true, tree: [1] }, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

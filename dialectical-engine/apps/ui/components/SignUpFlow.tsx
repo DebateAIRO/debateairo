@@ -1,13 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { ContractHttpError, type ContractClient } from '@debateai/contract';
-import { checkDob, declaredRegionFromPick, dobToIso, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY, meetsMinimumAge, type DobErrorCode, type DobParts } from '@debateai/kernel';
+import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '@debateai/kernel';
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '@/components/RegionField';
-import { AgeRefusal } from '@/components/AgeRefusal';
 import { AuthShell } from '@/components/AuthShell';
+import { AgeConfirmBox } from '@/components/auth/AgeConfirmBox';
 import { AuthAlert } from '@/components/auth/AuthParts';
 import { I } from '@/components/ui/kit';
-import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '@/components/DateOfBirthField';
 import { EmailPendingScreen } from '@/components/auth/EmailPendingScreen';
 import { ItalyApprovalBox, NO_SECTIONS } from '@/components/auth/ItalyApprovalBox';
 import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
@@ -20,66 +19,28 @@ import { TermsOfServiceModal } from '@/components/consent/TermsOfServiceModal';
 import { useLegalDocumentSummary } from '@/components/consent/useLegalDocument';
 import { contractClient } from '@/lib/api';
 import { validateSignup, type SignupFieldErrors } from '@/lib/authFormValidation';
-import { dobErrorMessage, resolveDobLocale, type DobLocale } from '@/lib/dob/dobLocale';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { catalogLocale } from '@/lib/i18n/locales';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import authEnglish from '@/messages/en/auth.json';
-type RegistrationClient = Pick<ContractClient, 'checkAge' | 'register'> & Partial<Pick<ContractClient, 'resendVerification' | 'authProviders' | 'beginSocialLogin'>>;
+type RegistrationClient = Pick<ContractClient, 'register'> & Partial<Pick<ContractClient, 'resendVerification' | 'authProviders' | 'beginSocialLogin'>>;
 const PRIVACY_CONSENT_TEXT_ID = 'signup-privacy-consent-text';
 const TERMS_CONSENT_TEXT_ID = 'signup-terms-consent-text';
-function gatedRowClick(inputRef: RefObject<HTMLInputElement | null>, accepted: boolean, open: () => void): (event: ReactMouseEvent<HTMLElement>) => void {
+/* A click anywhere on a consent row ticks or unticks its box, as a click on the box itself does. The row is a <div>,
+   not a <label>, so a click that did not land ON the input is driven through `.click()`, the path React's change
+   detection listens to; the `event.target !== input` guard also stops that click, which bubbles back through this
+   same handler, from toggling twice. */
+function rowClick(inputRef: RefObject<HTMLInputElement | null>): (event: ReactMouseEvent<HTMLElement>) => void {
     return (event) => {
         const input = inputRef.current;
-        if (input === null)
-            return;
-        /* THE PREDICATE READS THE REACT MIRROR, NEVER THE DOM. The pre-click activation steps
-           have ALREADY flipped `input.checked` by the time this runs, so `if (input.checked)`
-           takes the CHECKED branch on a bare click on an EMPTY box: the document would never open
-           and the box would tick — the one behaviour V's goal forbids. `accepted` is the
-           settled value (ARCH-REV-S02 r3 N12, measured). */
-        if (accepted) {
-            /* No preventDefault: the box unchecks directly, with no modal. A click that did not
-               originate ON the input toggles nothing natively — the row is a <div>, not a <label>
-               — so it is driven through `.click()`, the path React's change detection listens to.
-               The `event.target !== input` guard is also what stops that synthesised click, which
-               bubbles back through this same handler, from recursing. */
-            if (event.target !== input)
-                input.click();
-            return;
-        }
-        event.preventDefault();
-        /* The helper returns focus to whatever was focused when the surface opened, so focusing
-           the input HERE is what makes focus come back to it from every entry point. */
-        input.focus();
-        open();
-        /* THE TRACKER RESYNC, and it runs AFTER the dispatch, never inside it.
-           React's value tracker desynchronises across a cancelled click: the box is toggled
-           BEFORE dispatch, React's change extraction records `true`, and the canceled-activation
-           steps revert the DOM to `false` AFTER dispatch — leaving tracker `true` over DOM
-           `false`, so a later genuine change can go unannounced. A PLAIN instance assignment
-           re-syncs it (the prototype setter and a synthesised `.click()` are both measured NOT
-           to: probe code-rev-s02-c3c4-r1-recovery.test.tsx, R1 against R2/R3).
-           PLACEMENT IS LOAD-BEARING AND IS MEASURED. Assigning inside this handler leaves the
-           box CHECKED under jsdom 30.0.1, whose canceled-activation behaviour for a checkbox is
-           `this.checked = !this.checked` — a TOGGLE, not the spec's restore-to-pre-click-value
-           (jsdom/living/nodes/HTMLInputElement-impl.js:179-182) — so it inverts the `false` this
-           line writes. Measured that way round: `the box must stay unticked: expected true to be
-           false`. A microtask runs after the activation steps in every environment, and touches
-           only the tracker (the DOM value is already `false`), so no frame shows a ticked box. */
-        queueMicrotask(() => {
-            const box = inputRef.current;
-            if (box !== null)
-                box.checked = false;
-        });
+        if (input !== null && event.target !== input)
+            input.click();
     };
 }
-/* The Privacy Policy / Terms of Service button inside a consent sentence only ever opens its document (a11y
-   repair, 2026-10-15). Left to bubble, the row handler above would untick a ticked box with no word said; the
-   click never reaches the input (the row is a <div>, not a <label>), so it toggles nothing natively either. Ticking
-   still happens only through the document's own "I have read it". Focus goes to the input first, as the row does,
-   so closing the document returns focus to the box it is about. */
+/* The Privacy Policy / Terms of Service button inside a consent sentence only opens its document, for whoever wants to
+   read it; it never ticks or unticks the box. Left to bubble, the row handler above would toggle the box. Focus goes
+   to the input first, so closing the document returns focus to the box it is about. */
 function documentButtonClick(inputRef: RefObject<HTMLInputElement | null>, open: () => void): (event: ReactMouseEvent<HTMLButtonElement>) => void {
     return (event) => {
         event.stopPropagation();
@@ -88,12 +49,10 @@ function documentButtonClick(inputRef: RefObject<HTMLInputElement | null>, open:
         open();
     };
 }
-export function SignUpFlow({ turnstile, catalog = authEnglish, client = contractClient, dobLocale = resolveDobLocale('en'), refused: refusedOnArrival = false, reloadPage = () => window.location.reload() }: {
+export function SignUpFlow({ turnstile, catalog = authEnglish, client = contractClient, reloadPage = () => window.location.reload() }: {
     turnstile?: TurnstilePublicConfig;
     catalog?: MessageCatalog;
     client?: RegistrationClient;
-    dobLocale?: DobLocale;
-    refused?: boolean;
     reloadPage?: () => void;
 }) {
     const [email, setEmail] = useState('');
@@ -107,9 +66,8 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [loginHref, setLoginHref] = useState('/login');
-    const [dateOfBirth, setDateOfBirth] = useState<DobParts>(EMPTY_DOB);
-    const [dateOfBirthError, setDateOfBirthError] = useState<DobErrorCode | null>(null);
-    const [refused, setRefused] = useState(refusedOnArrival);
+    // The required "I am 18 or over." box: it starts empty and only the person ticks it.
+    const [ageConfirmed, setAgeConfirmed] = useState(false);
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
     const [termsAccepted, setTermsAccepted] = useState(false);
     const [policyOpen, setPolicyOpen] = useState(false);
@@ -141,6 +99,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
        sign-up. The request's `locale` names the language of the pair it sends; it drives only the legal check and
        the acceptance record, while emails and the account follow `ui_locale`. */
     const [canadaChoice, setCanadaChoice] = useState<CanadaLegalLocale>('fr');
+    const ageInputRef = useRef<HTMLInputElement | null>(null);
     const privacyInputRef = useRef<HTMLInputElement | null>(null);
     const termsInputRef = useRef<HTMLInputElement | null>(null);
     const flight = useRef(false);
@@ -206,17 +165,16 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         if (flight.current)
             return;
         const form = event.currentTarget;
-        /* Owner ruling V-18 (R17): no account without a region and both boxes ticked, and the Italy box too while it
-           is shown (italy-clause-approval S01). Create account stays
-           focusable (aria-disabled, a11y repair 2026-10-15), so a press made while one is missing — a click on it,
-           or Enter in a field, both of which name it (the form's only submit button) as the submitter — is answered
-           here and sends nothing: the hint is said, and focus goes to the first thing still missing. That is exactly
-           what the native `disabled` used to block; a submission with no submitter was never blocked by it, and it
-           still meets validateSignup's two boxes, the region check and the Italy box check below. */
-        if ((event.nativeEvent as SubmitEvent).submitter && (declaredRegion === null || !privacyAccepted || !termsAccepted || italyMissing)) {
+        /* No account without a region and the age box and both document boxes ticked, and the Italy box too while it
+           is shown. Create account stays focusable (aria-disabled), so a press made while one is missing — a click on
+           it, or Enter in a field, both of which name it (the form's only submit button) as the submitter — is
+           answered here and sends nothing: the hint is said, and focus goes to the first thing still missing. A
+           submission with no submitter still meets validateSignup's three boxes, the region check and the Italy box
+           check below. */
+        if ((event.nativeEvent as SubmitEvent).submitter && (declaredRegion === null || !ageConfirmed || !privacyAccepted || !termsAccepted || italyMissing)) {
             const missing = declaredRegion === null
                 ? form.querySelector<HTMLElement>(region.country === 'US' ? '#signup-region-state' : '#signup-region-trigger')
-                : !privacyAccepted ? privacyInputRef.current : !termsAccepted ? termsInputRef.current : italyInputRef.current;
+                : !ageConfirmed ? ageInputRef.current : !privacyAccepted ? privacyInputRef.current : !termsAccepted ? termsInputRef.current : italyInputRef.current;
             missing?.focus();
             announcer.announce(submitHint.join(' '));
             return;
@@ -228,19 +186,18 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         setEmail(submitted);
         setPhone(rawPhone);
         setPassword(rawPassword);
-        const checked = validateSignup({ email: submitted, phone: rawPhone, password: rawPassword, dateOfBirth, privacy: data.get('privacy-accepted') === 'on', terms: data.get('terms-accepted') === 'on' });
+        const checked = validateSignup({ email: submitted, phone: rawPhone, password: rawPassword, age: data.get('age-confirmed') === 'on', privacy: data.get('privacy-accepted') === 'on', terms: data.get('terms-accepted') === 'on' });
         setErrors(checked);
-        const dateCheck = checkDob(dateOfBirth);
-        setDateOfBirthError(dateCheck.code === 'ok' ? null : dateCheck.code);
         // A submission with no submitter also meets the Italy box: unticked, it says so under the box, last in focus order.
         const italyHint = t(catalog, "auth.signUp.italyApprovalHint");
         setItalyError(italyMissing ? italyHint : null);
         if (Object.keys(checked).length) {
-            const selector = checked.email ? '[name=email]' : checked.phone ? '[name=phone]' : checked.password ? '[name=password]' : checked.dateOfBirth ? firstFlaggedDobSelector(dateOfBirth, dobLocale.order) : checked.privacy ? '[name=privacy-accepted]' : '[name=terms-accepted]';
+            const selector = checked.email ? '[name=email]' : checked.phone ? '[name=phone]' : checked.password ? '[name=password]' : checked.age ? '[name=age-confirmed]' : checked.privacy ? '[name=privacy-accepted]' : '[name=terms-accepted]';
             form.querySelector<HTMLElement>(selector)?.focus();
-            // The first error, in the order focus takes; a date of birth says what its own field says.
-            const first = checked.email ?? checked.phone ?? checked.password ?? (checked.dateOfBirth === undefined ? checked.privacy ?? checked.terms : undefined);
-            announcer.announce(first !== undefined ? t(catalog, first) : dateCheck.code !== 'ok' ? dobErrorMessage(catalog, dateCheck.code, dobLocale.order) : t(catalog, "auth.dob.underAge"));
+            // The first error, in the order focus takes.
+            const first = checked.email ?? checked.phone ?? checked.password ?? checked.age ?? checked.privacy ?? checked.terms;
+            if (first !== undefined)
+                announcer.announce(t(catalog, first));
             return;
         }
         if (declaredRegion === null) return;
@@ -264,19 +221,12 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         setError(null);
         setDocumentsStale(false);
         try {
-            const isoDate = dobToIso(dateOfBirth);
-            const age = await client.checkAge(isoDate);
-            if (age.outcome === 'refused') {
-                setRefused(true);
-                return;
-            }
-            const acknowledgement = await client.register({ email: submitted, password: rawPassword, ...(rawPhone.trim() === '' ? {} : { phone: rawPhone }), country: declaredRegion.country, ...(declaredRegion.country === "US" ? { us_state: declaredRegion.usState! } : {}), date_of_birth: isoDate, terms: { version: termsDocument.version, sha256: termsDocument.sha256 }, privacy: { version: privacyDocument.version, sha256: privacyDocument.sha256 }, ...(italyShown && italyApproved ? { italy_approval: true as const } : {}), locale: documentsLocale, ui_locale: locale, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, turnstile_token: proof });
+            const acknowledgement = await client.register({ email: submitted, password: rawPassword, ...(rawPhone.trim() === '' ? {} : { phone: rawPhone }), country: declaredRegion.country, ...(declaredRegion.country === "US" ? { us_state: declaredRegion.usState! } : {}), age_confirmed: true, terms: { version: termsDocument.version, sha256: termsDocument.sha256 }, privacy: { version: privacyDocument.version, sha256: privacyDocument.sha256 }, ...(italyShown && italyApproved ? { italy_approval: true as const } : {}), locale: documentsLocale, ui_locale: locale, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, turnstile_token: proof });
             setEmail('');
             setPhone('');
             setRegion(EMPTY_REGION_PICK);
             setPassword('');
-            setDateOfBirth(EMPTY_DOB);
-            setDateOfBirthError(null);
+            setAgeConfirmed(false);
             setPrivacyAccepted(false);
             setTermsAccepted(false);
             setPolicyOpen(false);
@@ -289,10 +239,6 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setSubmittedEmail(submitted);
         }
         catch (failure) {
-            if (failure instanceof ContractHttpError && failure.serverCode === 'AUTH_AGE_REFUSED') {
-                setRefused(true);
-                return;
-            }
             if (failure instanceof ContractHttpError && failure.serverCode === ITALY_APPROVAL_REQUIRED) {
                 /* The IP leg, which only the server can see: the box appears unticked and stays shown whatever Region
                    says next, every field is kept, and focus goes to the box. The bot-check token was spent on this
@@ -327,10 +273,11 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setBusy(false);
         }
     }
-    const onPrivacyRowClick = gatedRowClick(privacyInputRef, privacyAccepted, () => setPolicyOpen(true));
-    const onTermsRowClick = gatedRowClick(termsInputRef, termsAccepted, () => setTermsOpen(true));
+    const onPrivacyRowClick = rowClick(privacyInputRef);
+    const onTermsRowClick = rowClick(termsInputRef);
     const onPrivacyDocumentClick = documentButtonClick(privacyInputRef, () => setPolicyOpen(true));
     const onTermsDocumentClick = documentButtonClick(termsInputRef, () => setTermsOpen(true));
+    // "I have read it" in an opened document ticks its box too, as one click on the box does.
     function acknowledgePolicy() {
         if (privacyInputRef.current)
             privacyInputRef.current.checked = true;
@@ -347,14 +294,12 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
     }
     const submitHint = [
         ...(declaredRegion === null ? [t(catalog, "auth.signUp.regionHint")] : []),
-        ...(!privacyAccepted || !termsAccepted ? [t(catalog, "auth.signUp.consentHint")] : []),
+        ...(!ageConfirmed || !privacyAccepted || !termsAccepted ? [t(catalog, "auth.signUp.consentHint")] : []),
         ...(italyMissing ? [t(catalog, "auth.signUp.italyApprovalHint")] : [])
     ];
-    if (refused)
-        return <AgeRefusal catalog={catalog} focusTitle={!refusedOnArrival}/>;
     if (submittedEmail !== null)
         return <EmailPendingScreen email={submittedEmail} retryAfterSeconds={retryAfterSeconds} client={{ resendVerification: client.resendVerification ?? contractClient.resendVerification }} catalog={catalog} locale={locale} turnstile={turnstile} onDifferentEmail={() => setSubmittedEmail(null)}/>;
-    const unavailable = declaredRegion === null || !privacyAccepted || !termsAccepted || italyMissing || (checkDob(dateOfBirth).code !== 'incomplete' && !meetsMinimumAge(dateOfBirth));
+    const unavailable = declaredRegion === null || !ageConfirmed || !privacyAccepted || !termsAccepted || italyMissing;
     /* The design's one form (30-auth.js signUpForm): the other ways in, a hairline, the fields, the boxes a person agrees
        to on the orange tint, the bot check and Create account with what is still missing, then the way to log in. The
        head says "Create an account"; the large sentence moved to the threads' side. */
@@ -386,17 +331,22 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 setItalyError(null);
             }
         }} disabled={busy}/>
- <div className="authField"><DateOfBirthField catalog={catalog} locale={dobLocale} value={dateOfBirth} error={dateOfBirthError} onChange={next => {
-            setDateOfBirth(next);
-            setDateOfBirthError(null);
-            edit('dateOfBirth');
-        }} disabled={busy} minimumAgeMessage={t(catalog, "auth.dob.underAge")}/></div>
  </div>
- {/* What a person is asked to agree to sits on the orange tint (30-auth.js consents): a click on an empty box opens the
-     document and only "I have read it" ticks it, so the reason is written under the box until it is ticked. */}
+ {/* What a person is asked to confirm and agree to sits on the orange tint (30-auth.js consents): the age box, then the
+     two document boxes. Each starts empty and one click ticks it; a document's name opens it for whoever wants to read it. */}
  <div className="say au-agree consentGroup">
- <div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onPrivacyRowClick}><input className="sr consentBox" name="privacy-accepted" type="checkbox" required disabled={busy} aria-labelledby={PRIVACY_CONSENT_TEXT_ID} ref={privacyInputRef} aria-invalid={!!errors.privacy} aria-describedby={[privacyAccepted ? '' : 'signup-privacy-how', errors.privacy ? 'signup-privacy-error' : ''].filter(Boolean).join(' ') || undefined} onChange={e => setPrivacyAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onPrivacyDocumentClick}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{privacyAccepted ? null : <p className="help" id="signup-privacy-how">{t(catalog, "auth.signUp.privacyHow")}</p>}<InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/></div></div>
- <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onTermsRowClick}><input className="sr consentBox" name="terms-accepted" type="checkbox" required disabled={busy} aria-labelledby={TERMS_CONSENT_TEXT_ID} ref={termsInputRef} aria-invalid={!!errors.terms} aria-describedby={[termsAccepted ? '' : 'signup-terms-how', errors.terms ? 'signup-terms-error' : ''].filter(Boolean).join(' ') || undefined} onChange={e => setTermsAccepted(e.currentTarget.checked && !e.nativeEvent.defaultPrevented)}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onTermsDocumentClick}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{termsAccepted ? null : <p className="help" id="signup-terms-how">{t(catalog, "auth.signUp.termsHow")}</p>}<InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/></div></div>
+ <AgeConfirmBox idPrefix="signup" catalog={catalog} checked={ageConfirmed} onChange={next => {
+            setAgeConfirmed(next);
+            edit('age');
+        }} disabled={busy} error={fieldError('age') ?? null} inputRef={ageInputRef}/>
+ <div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onPrivacyRowClick}><input className="sr consentBox" name="privacy-accepted" type="checkbox" required disabled={busy} aria-labelledby={PRIVACY_CONSENT_TEXT_ID} ref={privacyInputRef} aria-invalid={!!errors.privacy} aria-describedby={errors.privacy ? 'signup-privacy-error' : undefined} onChange={e => {
+            setPrivacyAccepted(e.currentTarget.checked);
+            edit('privacy');
+        }}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onPrivacyDocumentClick}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/></div></div>
+ <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onTermsRowClick}><input className="sr consentBox" name="terms-accepted" type="checkbox" required disabled={busy} aria-labelledby={TERMS_CONSENT_TEXT_ID} ref={termsInputRef} aria-invalid={!!errors.terms} aria-describedby={errors.terms ? 'signup-terms-error' : undefined} onChange={e => {
+            setTermsAccepted(e.currentTarget.checked);
+            edit('terms');
+        }}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onTermsDocumentClick}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/></div></div>
  {italyShown ? <ItalyApprovalBox idPrefix="signup" catalog={catalog} terms={termsDocument ?? NO_SECTIONS} checked={italyApproved} onChange={next => {
             setItalyApproved(next);
             setItalyError(null);
@@ -407,10 +357,9 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 setProof(null);
                 setError(t(catalog, "auth.pending.proofUnavailable"));
             }}/> : null}
- {/* Owner ruling V-18 (R17) keeps Create account unavailable until a region is chosen and both boxes are
-     ticked, and the Italy approval box too while it is shown; the hint says which of those is still missing (auth
-     UI repair, 2026-10-09). It is aria-disabled, not disabled, so Tab still reaches it and its hint (a11y repair,
-     2026-10-15); submitRegistration refuses the press. */}
+ {/* Create account stays unavailable until a region is chosen and the age box and both document boxes are ticked,
+     and the Italy approval box too while it is shown; the hint says which of those is still missing. It is
+     aria-disabled, not disabled, so Tab still reaches it and its hint; submitRegistration refuses the press. */}
  <button className="btn wide authPrimary" type="submit" aria-describedby={submitHint.length ? 'signup-submit-hint' : undefined} disabled={busy} aria-disabled={unavailable || undefined}>{busy ? t(catalog, "auth.signUp.creating") : t(catalog, "auth.signUp.createAccount")}</button>
  {submitHint.length ? <p className="sm t2" id="signup-submit-hint">{submitHint.join(' ')}</p> : null}
  </div>
@@ -418,11 +367,9 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
  {announcer.region}
  </form>
  {policyOpen ? <PrivacyPolicyModal open mode="consent" locale={legalOverride} languageSwitch={languageSwitch} onClose={() => {
-                setPrivacyAccepted(privacyInputRef.current?.checked ?? false);
                 setPolicyOpen(false);
             }} onAcknowledge={acknowledgePolicy}/> : null}
  {termsOpen ? <TermsOfServiceModal open mode="consent" locale={legalOverride} languageSwitch={languageSwitch} onClose={() => {
-                setTermsAccepted(termsInputRef.current?.checked ?? false);
                 setTermsOpen(false);
             }} onAcknowledge={acknowledgeTerms}/> : null}
  </AuthShell>;

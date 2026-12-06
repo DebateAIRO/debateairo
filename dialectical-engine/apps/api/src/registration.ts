@@ -54,8 +54,8 @@ export interface RegisterInput {
    */
   readonly phone?: string | null;
   /**
-   * True only when the API's age gate found a date of birth of at least MIN_AGE; the
-   * date itself never reaches this service. Registration records that result.
+   * True only when the API's age gate found the ticked "I am 18 or over." box (MIN_AGE).
+   * Registration records that result.
    */
   readonly adultAffirmed: boolean;
 }

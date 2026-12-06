@@ -5,7 +5,7 @@ import {announceSessionChange} from "../support/sessionChange";
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ContractClient, LocaleCode, CatalogLocaleCode, StepUpResponse, SocialStepUpStatusResponse, SocialLoginStatusResponse, AuthenticationResponse } from '@debateai/contract';
-import { dobToIso, declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY, type DobParts } from '@debateai/kernel';
+import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '@debateai/kernel';
 import { contractClient } from '@/lib/api';
 import { createConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
@@ -26,9 +26,8 @@ import { useStepFocus } from './timedStep';
 import { PhoneField } from './PhoneField';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
 import { ItalyApprovalBox, NO_SECTIONS } from './ItalyApprovalBox';
+import { AgeConfirmBox } from './AgeConfirmBox';
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '../RegionField';
-import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '../DateOfBirthField';
-import { dobErrorMessage, resolveDobLocale } from '@/lib/dob/dobLocale';
 import { AuthScreen, AuthAlert, Choice, Statement, withoutArrow } from './AuthParts';
 import { I } from '@/components/ui/kit';
 import authEnglish from '@/messages/en/auth.json';
@@ -73,7 +72,8 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     const [phone, setPhone] = useState('');
     const [region, setRegion] = useState<RegionPick>(EMPTY_REGION_PICK);
     const declaredRegion = declaredRegionFromPick(region.country, region.usState);
-    const [birth, setBirth] = useState<DobParts>(EMPTY_DOB);
+    // The required "I am 18 or over." box: it starts empty and only the person ticks it.
+    const [ageConfirmed, setAgeConfirmed] = useState(false);
     const [errors, setErrors] = useState<SignupFieldErrors>({});
     // Set by a submit made with no region (or a US pick with no state); any region edit clears it (a11y repair, 2026-10-15).
     const [regionMissing, setRegionMissing] = useState(false);
@@ -299,7 +299,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         const rawPhone = String(data.get('phone') ?? '');
         setEmail(address);
         setPhone(rawPhone);
-        const checked = validateSignup({ email: address, phone: rawPhone, dateOfBirth: birth, privacy: data.get('privacy') === 'on', terms: data.get('terms') === 'on' });
+        const checked = validateSignup({ email: address, phone: rawPhone, age: data.get('age-confirmed') === 'on', privacy: data.get('privacy') === 'on', terms: data.get('terms') === 'on' });
         setErrors(checked);
         // No region is an error like any other (a11y repair, 2026-10-15): said, shown under the picker, and focused in page order.
         const noRegion = declaredRegion === null;
@@ -308,10 +308,11 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         setItalyError(italyMissing ? t(catalog, "auth.signUp.italyApprovalHint") : null);
         if (Object.keys(checked).length || noRegion || italyMissing) {
             const regionControl = region.country === 'US' ? '#signup-region-state' : '#signup-region-trigger';
-            form.querySelector<HTMLElement>(checked.email ? '[name=email]' : checked.phone ? '[name=phone]' : noRegion ? regionControl : checked.dateOfBirth ? firstFlaggedDobSelector(birth, resolveDobLocale(uiLocale).order) : checked.privacy ? '[name=privacy]' : checked.terms ? '[name=terms]' : '[name=italy-approval]')?.focus();
-            // The first error, in the order focus takes; the date of birth says what its own field says.
-            const first = checked.email ?? checked.phone ?? (noRegion ? "auth.signUp.regionHint" : undefined) ?? (checked.dateOfBirth === undefined ? checked.privacy ?? checked.terms ?? (italyMissing ? "auth.signUp.italyApprovalHint" : undefined) : undefined);
-            signupAnnouncer.announce(first !== undefined ? t(catalog, first) : dobErrorMessage(catalog, 'incomplete', resolveDobLocale(uiLocale).order));
+            form.querySelector<HTMLElement>(checked.email ? '[name=email]' : checked.phone ? '[name=phone]' : noRegion ? regionControl : checked.age ? '[name=age-confirmed]' : checked.privacy ? '[name=privacy]' : checked.terms ? '[name=terms]' : '[name=italy-approval]')?.focus();
+            // The first error, in the order focus takes.
+            const first = checked.email ?? checked.phone ?? (noRegion ? "auth.signUp.regionHint" : undefined) ?? checked.age ?? checked.privacy ?? checked.terms ?? (italyMissing ? "auth.signUp.italyApprovalHint" : undefined);
+            if (first !== undefined)
+                signupAnnouncer.announce(t(catalog, first));
             return;
         }
         if (declaredRegion === null) return;
@@ -331,11 +332,11 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         const ownedToken = token;
         const ownedKind = kind;
         try {
-            const response = await client.completeSocialSignup({ continuation_token: ownedToken, email: address, ...(rawPhone.trim() === '' ? {} : { phone: rawPhone }), country: declaredRegion.country, ...(declaredRegion.country === "US" ? { us_state: declaredRegion.usState! } : {}), date_of_birth: dobToIso(birth), terms: { version: termsDocument.version, sha256: termsDocument.sha256 }, privacy: { version: privacyDocument.version, sha256: privacyDocument.sha256 }, ...(italyShown && italyApproved ? { italy_approval: true as const } : {}), locale: documentsLocale, ui_locale: chrome.locale, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, turnstile_token: proof });
+            const response = await client.completeSocialSignup({ continuation_token: ownedToken, email: address, ...(rawPhone.trim() === '' ? {} : { phone: rawPhone }), country: declaredRegion.country, ...(declaredRegion.country === "US" ? { us_state: declaredRegion.usState! } : {}), age_confirmed: true, terms: { version: termsDocument.version, sha256: termsDocument.sha256 }, privacy: { version: privacyDocument.version, sha256: privacyDocument.sha256 }, ...(italyShown && italyApproved ? { italy_approval: true as const } : {}), locale: documentsLocale, ui_locale: chrome.locale, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, turnstile_token: proof });
             if (!owns(owner, ownedToken, ownedKind))
                 return;
             startup.current = null;
-            setBirth(EMPTY_DOB);
+            setAgeConfirmed(false);
             setRegion(EMPTY_REGION_PICK);
             setPhone('');
             setPrivacyAccepted(false);
@@ -511,10 +512,14 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                     setItalyError(null);
                 }
             }} disabled={busy} errorId={regionMissing ? "social-region-error" : undefined}/><InlineFieldMessage id="social-region-error" message={regionMissing ? t(catalog, "auth.signUp.regionHint") : null}/></div>
- <DateOfBirthField catalog={catalog} locale={resolveDobLocale(uiLocale)} value={birth} onChange={setBirth} error={errors.dateOfBirth ? 'incomplete' : null} disabled={busy} minimumAgeMessage={t(catalog, "auth.dob.underAge")}/>
  </div>
- <div className="say au-agree consentGroup"><div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-privacy" name="privacy" type="checkbox" checked={privacyAccepted} disabled={busy} aria-labelledby="social-privacy-label" aria-invalid={!!errors.privacy} aria-describedby={[privacyAccepted ? '' : 'social-privacy-how', errors.privacy ? 'social-privacy-error' : ''].filter(Boolean).join(' ') || undefined} onChange={() => privacyAccepted ? setPrivacyAccepted(false) : setPolicyOpen(true)}/><label className="chkBox" htmlFor="social-privacy" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-privacy-label">{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setPolicyOpen(true)}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{privacyAccepted ? null : <p className="help" id="social-privacy-how">{t(catalog, "auth.signUp.privacyHow")}</p>}<InlineFieldMessage id="social-privacy-error" message={fieldError('privacy')}/></div></div>
- <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-terms" name="terms" type="checkbox" checked={termsAccepted} disabled={busy} aria-labelledby="social-terms-label" aria-invalid={!!errors.terms} aria-describedby={[termsAccepted ? '' : 'social-terms-how', errors.terms ? 'social-terms-error' : ''].filter(Boolean).join(' ') || undefined} onChange={() => termsAccepted ? setTermsAccepted(false) : setTermsOpen(true)}/><label className="chkBox" htmlFor="social-terms" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-terms-label">{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setTermsOpen(true)}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{termsAccepted ? null : <p className="help" id="social-terms-how">{t(catalog, "auth.signUp.termsHow")}</p>}<InlineFieldMessage id="social-terms-error" message={fieldError('terms')}/></div></div>
+ {/* The age box, then the two document boxes: each starts empty and one click ticks it; a document's name opens it
+     for whoever wants to read it, and its "I have read it" ticks the box too. */}
+ <div className="say au-agree consentGroup"><AgeConfirmBox idPrefix="social" catalog={catalog} checked={ageConfirmed} onChange={next => {
+                setAgeConfirmed(next);
+                setErrors(current => ({ ...current, age: undefined }));
+            }} disabled={busy} error={fieldError('age') ?? null}/><div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-privacy" name="privacy" type="checkbox" checked={privacyAccepted} disabled={busy} aria-labelledby="social-privacy-label" aria-invalid={!!errors.privacy} aria-describedby={errors.privacy ? 'social-privacy-error' : undefined} onChange={e => setPrivacyAccepted(e.currentTarget.checked)}/><label className="chkBox" htmlFor="social-privacy" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-privacy-label">{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setPolicyOpen(true)}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="social-privacy-error" message={fieldError('privacy')}/></div></div>
+ <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-terms" name="terms" type="checkbox" checked={termsAccepted} disabled={busy} aria-labelledby="social-terms-label" aria-invalid={!!errors.terms} aria-describedby={errors.terms ? 'social-terms-error' : undefined} onChange={e => setTermsAccepted(e.currentTarget.checked)}/><label className="chkBox" htmlFor="social-terms" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-terms-label">{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setTermsOpen(true)}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="social-terms-error" message={fieldError('terms')}/></div></div>
  {italyShown ? <ItalyApprovalBox idPrefix="social" catalog={catalog} terms={termsDocument ?? NO_SECTIONS} checked={italyApproved} onChange={next => {
                 setItalyApproved(next);
                 setItalyError(null);

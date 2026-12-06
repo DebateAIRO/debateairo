@@ -59,7 +59,7 @@ async function mount(node: React.ReactNode): Promise<HTMLElement> {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());

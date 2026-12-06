@@ -26,14 +26,14 @@
 .ab-signAv .ab-av + .ab-av{margin-inline-start:-12px}
 .ab-aSide{position:sticky;top:24px;display:flex;flex-direction:column;gap:16px}
 .ab-short{display:flex;flex-direction:column;gap:18px}
-/* how we got here: four steps on one thread that runs from blue to orange (a true sequence, so the list is ordered) */
-.ab-line{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+/* how we got here: three steps on one thread that runs from blue to orange (a true sequence, so the list is ordered) */
+.ab-line{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .ab-line::before{content:"";position:absolute;left:0;right:0;top:5px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--pro) 0 48%,var(--con) 52% 100%)}
 [dir="rtl"] .ab-line::before{background:linear-gradient(270deg,var(--pro) 0 48%,var(--con) 52% 100%)}
 .ab-line li{position:relative;display:flex;flex-direction:column;gap:4px;padding:32px 0 0;padding-inline-end:28px}
 .ab-line li::before{content:"";position:absolute;inset-inline-start:0;top:0;width:12px;height:12px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--bg)}
-/* the team, a quiet list in two columns */
-.ab-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px}
+/* the team, a quiet list of three side by side */
+.ab-people{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 56px}
 .ab-person{display:flex;align-items:flex-start;gap:16px;padding:18px 0;border-top:1px solid var(--line)}
 .ab-person > div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .ab-end{margin-top:80px}

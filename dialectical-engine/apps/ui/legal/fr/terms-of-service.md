@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: En bref
-eyebrow: CONDITIONS D’UTILISATION · v1.0 · PRISE D’EFFET 4 DÉCEMBRE 2026
+eyebrow: CONDITIONS D’UTILISATION · v1.0 · PRISE D’EFFET 7 DÉCEMBRE 2026
 title: Ce que vous acceptez
 lede: Le contrat entre vous et DMS Merchandise Shop S.R.L., en termes clairs. Dix-neuf sections et l’annexe A — faites défiler jusqu’à la fin.
 endMarker: FIN DES CONDITIONS · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 DROIT APPLICABLE
 -->
 
-**Version 1.0 · Effective 4 décembre 2026 · Versions précédentes sur dezbatere.ro/terms/versions · Langue : français.**
+**Version 1.0 · Effective 7 décembre 2026 · Versions précédentes sur dezbatere.ro/terms/versions · Langue : français.**
 
 **In short.** Vous devez avoir au moins 18 ans. Dialectical Engine construit des arguments à l’aide de modèles d’IA et tout ce qu’il génère peut être erroné — il ne s’agit pas d’un conseil. Sur la formule gratuite, vos débats deviennent publics une fois terminés, après une vérification par IA ; sur une formule payante, ils restent privés, sauf si vous les publiez. Un débat public peut être lu par tous, et il reste public. Le texte que vous soumettez est transmis aux fournisseurs d’IA inscrits dans notre Registre des fournisseurs, principalement DeepInfra, aux États-Unis. Les conditions de DeepInfra et d’Anthropic ne leur permettent pas d’entraîner des modèles dessus. Un modèle nous parvient via NanoGPT ; la section 8 précise ce que nous n’avons pas encore confirmé à son sujet. Le fournisseur de recherche sur le web ne reçoit que les courtes expressions de recherche que rédigent les modèles (section 8). Signalez tout contenu illicite à support@dezbatere.ro, que vous ayez ou non un compte. Le droit roumain s’applique, mais les protections locales dont vous bénéficiez en tant que consommateur demeurent acquises.
 
@@ -42,13 +42,13 @@ Dialectical Engine est exploité par **DMS Merchandise Shop S.R.L.**, une socié
 | Signalement de contenu illicite | support@dezbatere.ro — voir la section 10 |
 | Point de contact pour les autorités | office@dezbatere.ro — roumain et anglais |
 | Injonctions de retrait de contenus à caractère terroriste (règlement (UE) 2021/784) | office@dezbatere.ro — notre point de contact pour ces injonctions ; roumain et anglais ; voir la section 10 |
-| Représentants dans d’autres pays | Indiqués dans l’annexe A pour les régions dans lesquelles nous en avons désigné un |
+| Représentants dans d’autres pays | Nous n’en avons désigné aucun. Si nous en désignons un pour une région, l’annexe A l’indiquera |
 
 Ces informations sont également affichées en permanence sur le site à l’adresse dezbatere.ro/legal. Vous pouvez toujours joindre une personne, et pas seulement notre assistant d’aide ; la section 10 explique comment procéder.
 
 ## 2. Pays dans lesquels nous proposons Dialectical Engine
 
-Nous proposons Dialectical Engine aux personnes qui résident dans l’Union européenne (27 pays) et l’Espace économique européen (Norvège et Islande), en Moldavie, aux États-Unis (Tennessee et Mississippi exceptés), au Canada, en Australie, en Nouvelle-Zélande, à Singapour, au Japon et en Corée du Sud. Nous ne le proposons pas ailleurs. Si vous résidez en dehors de ces pays, il se peut que vous puissiez accéder au site, mais nous ne dirigeons pas le service vers vous, nous n’acceptons aucun paiement de votre part et les présentes Conditions ainsi que notre Politique de confidentialité ne sont pas adaptées au droit de votre pays. L’annexe A précise ce qui s’applique dans chaque région que nous desservons.
+Nous proposons Dialectical Engine aux personnes qui résident dans l’Union européenne (27 pays), en Norvège, en Islande, en Moldavie, aux États-Unis (Tennessee et Mississippi exceptés), au Canada, en Australie, en Nouvelle-Zélande, à Singapour, au Japon et en Corée du Sud. Nous ne le proposons pas ailleurs. Si vous résidez en dehors de ces pays, il se peut que vous puissiez accéder au site, mais nous ne dirigeons pas le service vers vous, nous n’acceptons aucun paiement de votre part et les présentes Conditions ainsi que notre Politique de confidentialité ne sont pas adaptées au droit de votre pays. L’annexe A précise ce qui s’applique dans chaque région que nous desservons.
 
 ## 3. Acceptation des présentes Conditions
 
@@ -129,6 +129,8 @@ Si vous ne savez pas si une utilisation est autorisée, interrogez-nous avant de
 **Comment votre contenu parvient aux fournisseurs d’IA.** Pour exécuter un débat, nous envoyons du texte à un ou plusieurs fournisseurs externes de modèles. Un fournisseur reçoit votre question, les annotations d’orientation que vous définissez et les énoncés composés par le moteur au cours du débat ; il voit donc du texte dérivé de ce que vous avez saisi et construit autour de celui-ci, et non uniquement vos mots d’origine. Il ne reçoit jamais votre adresse e-mail, les identifiants de votre compte, vos enregistrements de session ni vos informations de paiement. Lorsqu’un débat se termine, nous envoyons aussi sa synthèse à un modèle qui la vérifie au regard de quatre catégories — terrorisme éventuel, discours de haine de toute nature, tendances au suicide ou à nuire à autrui et fabrication d’armes ou de drogues —, comme l’explique la section 9. Vous voyez le débat terminé une fois que cette vérification a répondu, au plus tard deux minutes après la fin du débat, sauf si la vérification le supprime (section 9). Avant le début d’un débat, nous envoyons aussi sa question, sans rien qui vous identifie, à un modèle qui vérifie si le débat peut commencer (sections 7 et 10). Avant que quoi que ce soit ne devienne public, nous envoyons aussi le texte qui deviendrait public, sans votre pseudonyme, à un modèle qui le vérifie (section 9).
 
 **Ce qu’envoie le chat d’aide.** L’assistant d’aide est lui aussi un modèle d’IA. Lorsque vous lui écrivez, nous envoyons votre message à un fournisseur externe de modèles, Anthropic, pour que son modèle d’IA puisse répondre, avec les articles d’aide sur lesquels il fonde sa réponse. Avant l’envoi, nous masquons tout ce qui ressemble à un mot de passe, à un code à usage unique ou à une clé. Nous ne conservons pas ce que vous écrivez dans le chat, mais Anthropic peut le conserver pendant la durée indiquée dans notre Registre des fournisseurs d’IA (ci-dessous). Nous n’y joignons ni votre adresse e-mail, ni les identifiants de votre compte, ni vos informations de paiement, mais le modèle reçoit tout ce que vous écrivez d’autre dans le chat : n’y écrivez donc rien que vous ne voudriez pas qu’il lise.
+
+**Modèles de débat et nos vérifications via Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Irlande), qui figure dans le Registre des fournisseurs, fournit certains des modèles d’IA qui rédigent et évaluent un débat et, dans les débats qui font des recherches sur le web, lisent les pages trouvées par une recherche. Anthropic effectue aussi les vérifications décrites dans cette section : celle d’une question avant le début d’un débat, celle de la synthèse d’un débat terminé, celle d’un texte avant qu’il ne devienne public et celle d’un rapport sur un débat public. Avant le début d’un débat, l’un de ses modèles peut suggérer des questions qui rendent la vôtre plus claire et des points qui méritent d’être examinés. Selon ses conditions, Anthropic n’entraîne pas de modèles sur le texte. Il supprime le texte dans un délai de 30 jours et ne peut le conserver plus longtemps que dans les cas indiqués dans le Registre. Anthropic ne reçoit jamais votre adresse e-mail, les identifiants de votre compte, vos enregistrements de session ni vos informations de paiement.
 
 **Modèles de débat via DeepInfra.** La plus grande partie du texte d’un débat est envoyée à **DeepInfra** (Deep Infra Inc., États-Unis), qui fournit la plupart des modèles d’IA qui rédigent et évaluent un débat et qui figure dans le Registre des fournisseurs. DeepInfra exécute ces modèles sur ses propres serveurs aux États-Unis et, selon ses conditions, ne conserve pas le texte et n’entraîne pas de modèles dessus. DeepInfra ne reçoit jamais votre adresse e-mail, les identifiants de votre compte, vos enregistrements de session ni vos informations de paiement.
 
@@ -223,7 +225,7 @@ Dialectical Engine propose une formule gratuite. Trois formules payantes, **Plus
 
 **Avant votre paiement**, nous affichons, directement au-dessus du bouton de paiement : la formule ; le prix total, taxes applicables comprises ; la période de facturation ; le fait que la formule se renouvelle automatiquement jusqu’à sa résiliation ; la date de fin de tout essai gratuit et le montant qui vous sera alors facturé ; et la manière de résilier. Vous confirmez les conditions de renouvellement en cochant une case distincte. Le bouton porte la mention **S’abonner et payer** (en roumain, *Abonați-vă și plătiți*). Nous vous envoyons sur un support durable une confirmation contenant les mêmes informations, les présentes Conditions et le formulaire de rétractation.
 
-**Rappels.** Nous vous envoyons un e-mail au moins 5 jours avant la conversion d’un essai gratuit en formule payante ; au moins une fois par an pour les formules continues ; et entre 30 et 45 jours avant tout renouvellement d’une durée de douze mois ou plus. Chaque rappel indique le prix, la date et un lien de résiliation.
+**Rappels.** Chaque formule payante dure un mois et se renouvelle chaque mois ; à ce jour, nous ne proposons ni essai gratuit ni durée plus longue. Tant que votre formule se poursuit, nous vous envoyons un rappel par e-mail au moins une fois par an. Si nous proposons un jour un essai gratuit ou une durée de douze mois ou plus, nous vous enverrons un e-mail au moins 5 jours avant la conversion d’un essai en formule payante, et entre 30 et 45 jours avant le renouvellement d’une telle durée. Chaque rappel indique le prix, la date et un lien de résiliation.
 
 **Résiliation.** Résiliez à tout moment depuis **Paramètres → Abonnement**, en un seul clic de confirmation, ou par la page de résiliation disponible à l’adresse dezbatere.ro/cancel, qui ne nécessite pas de vous connecter. La résiliation prend effet à la fin de la période de facturation en cours et vous conservez l’accès jusqu’à cette date. Nous ne rendrons pas la résiliation plus difficile que l’abonnement.
 
@@ -269,7 +271,7 @@ Nous vous informons à l’avance, sur un support durable, de la modification et
 
 ## 16. Propriété intellectuelle
 
-Le service lui-même — le logiciel, le moteur, la méthode de notation, l’interface, les noms Dialectical Engine et DebateAIRO et nos logos — nous appartient ou appartient à nos concédants. Les présentes Conditions vous autorisent à utiliser le service, mais ne vous en confèrent pas la propriété.
+Le service lui-même — le logiciel, le moteur, la méthode de notation, l’interface, le nom Dialectical Engine, le nom DebateAIRO (notre nom pour le projet qui le développe) et nos logos — nous appartient ou appartient à nos concédants. Les présentes Conditions vous autorisent à utiliser le service, mais ne vous en confèrent pas la propriété.
 
 Vous pouvez citer des débats publiés et créer des liens vers ceux-ci en mentionnant Dialectical Engine et en ajoutant un lien vers la page d’origine. La copie en masse, la reproduction systématique du corpus public et l’utilisation de débats publiés comme données d’entraînement ne sont pas autorisées sans notre accord écrit. La collection des débats publics, en tant que collection, nous appartient : nous détenons les droits que la loi confère au producteur d’une base de données. Chaque débat qui en fait partie reste soumis aux sections 8 et 9.
 

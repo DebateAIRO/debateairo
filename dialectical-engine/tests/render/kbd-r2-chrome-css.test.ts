@@ -21,7 +21,6 @@ const app = sheet("app.css");
 const base = sheet("base.css");
 const consent = sheet("screens/70-consent.css");
 const map = sheet("screens/12-map.css");
-const gates = sheet("screens/25-gates.css");
 
 function declarations(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -72,14 +71,5 @@ describe("sign-in and sign-up fields", () => {
       expect(contrastRatio(ring, tokenValue(window, "--surface", mode)), `${mode}: on the field and the card`).toBeGreaterThanOrEqual(3);
       expect(contrastRatio(ring, tokenValue(window, "--bg", mode)), `${mode}: on the page`).toBeGreaterThanOrEqual(3);
     }
-  });
-
-  it("the age check's year grid opens over the page, clipped by nothing it sits in", () => {
-    // Round 4 (D2): the date grid's last row was cut off by the card. The grid is the kit's popover (.pop, absolute,
-    // raised) in a plain panel (.panel) in the page column (.main): none of them clips.
-    expect(declarations(app, ".pop")).toMatch(/position:absolute;z-index:45;/);
-    expect(declarations(gates, ".gt-dobPop")).toContain("top:calc(100% + 6px)");
-    for (const selector of [".panel", ".main", ".main.slim"]) expect(declarations(app, selector), selector).not.toMatch(/overflow/);
-    for (const selector of [".gt-dob", ".gt-dobRow"]) expect(declarations(gates, selector), selector).not.toMatch(/overflow/);
   });
 });

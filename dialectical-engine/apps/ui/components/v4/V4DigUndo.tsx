@@ -29,7 +29,7 @@ import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
  *    dig…", then "Started 14:31 · You can leave this page." with [See it] unless the person is already on the dig, or the
  *    plain reason it was refused; after Undo, "Cancelled. Nothing was used." for 4 seconds.
  *  - The panel of the place being dug: "Your dig starts in a few seconds. You can still undo it. [Undo]".
- *  - The site-wide holder (app/v4/layout.tsx) draws the notes on every V4 page that does not draw them in its own bottom
+ *  - The site-wide holder (app/debates/layout.tsx) draws the notes on every V4 page that does not draw them in its own bottom
  *    stack (the map page does), so the note travels with the person.
  *  - The report page: "Your dig on “…” starts in a few seconds. Your report will wait for it." (ruling F7).
  * Only the words of a first pick the AIs wrote are marked as AI text: the person's own view and their own wording of a
@@ -110,8 +110,8 @@ function noteState(entry: DigUndoEntry): V4UndoNoteState {
  * page has no debate of the person's above it: its own page (public-d2's "Open it").
  */
 function mapHrefOf(entry: DigUndoEntry, childRunId: string): string {
-  if (entry.publicRef !== undefined) return `/v4/debate/${encodeURIComponent(childRunId)}`;
-  const base = `/v4/debate/${encodeURIComponent(entry.parentRunId)}`;
+  if (entry.publicRef !== undefined) return `/debates/${encodeURIComponent(childRunId)}`;
+  const base = `/debates/${encodeURIComponent(entry.parentRunId)}`;
   const group = digGroupOf(entry.dig.target);
   return group === "root" ? base : `${base}?path=${encodeURIComponent(group)}`;
 }
@@ -239,7 +239,7 @@ function useNarrow(): boolean {
 }
 
 /**
- * dig-d3 A: the site-wide holder, in app/v4/layout.tsx. On a V4 page that does not draw the notes itself (the report,
+ * dig-d3 A: the site-wide holder, in app/debates/layout.tsx. On a V4 page that does not draw the notes itself (the report,
  * the ask page, a page loading), the waiting digs keep their note and their Undo, bottom-left on a computer.
  */
 export function V4DigUndoHost(props: Readonly<{ catalog: MessageCatalog; locale: string }>) {

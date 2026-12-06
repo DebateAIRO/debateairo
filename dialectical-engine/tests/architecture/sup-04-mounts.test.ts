@@ -39,18 +39,18 @@ describe("SUP-04 widget mount boundary", () => {
       "apps/ui/app/debate/[id]/DebatePageGate.tsx",
       // S01-R39: a deleted debate's notice shows on this address's 404 (taken from the browser), beside the chat.
       "apps/ui/app/debate/[id]/not-found.tsx",
+      // The redesign (owner, 28 Nov 2026: "the support agent widget is missing"): the new product pages, the ask page and
+      // "My questions", the map and the report, carry it too. Still per page, never in the root layout or a zone route.
+      "apps/ui/app/debates/[id]/page.tsx",
+      "apps/ui/app/debates/[id]/report/page.tsx",
+      "apps/ui/app/debates/page.tsx",
       "apps/ui/app/new/NewDebatePageClient.tsx",
       // The library (the signed-in home); round two of the redesign (30 Nov 2026) took it off the signed-out landing,
       // where the design draws none (the import stays for the signed-in branch).
       "apps/ui/app/page.tsx",
       "apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx",
       // A public debate's full report is a product page like the owner's report, so it carries the widget too.
-      "apps/ui/app/public/debate/[id]/report/page.tsx",
-      // The redesign (owner, 28 Nov 2026: "the support agent widget is missing"): the new product pages, the ask page and
-      // "My questions", the map and the report, carry it too. Still per page, never in the root layout or a zone route.
-      "apps/ui/app/v4/debate/[id]/page.tsx",
-      "apps/ui/app/v4/debate/[id]/report/page.tsx",
-      "apps/ui/app/v4/page.tsx"
+      "apps/ui/app/public/debate/[id]/report/page.tsx"
     ]);
   });
 

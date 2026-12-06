@@ -194,13 +194,11 @@ const emailFlow: Flow = {
   boxes: { privacy: "privacy-accepted", terms: "terms-accepted" },
   async mount(page = englishPage) {
     const register = vi.fn().mockResolvedValue(ACCEPTED);
-    await render(page(<SignUpFlow turnstile={TURNSTILE} client={{ checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" }), register }}/>));
+    await render(page(<SignUpFlow turnstile={TURNSTILE} client={{ register }}/>));
     return register;
   },
   async fill() {
-    await type("dob-d", "01");
-    await type("dob-m", "01");
-    await type("dob-y", "1990");
+    await click(field("age-confirmed"));
     await type("email", "person@example.test");
     await type("password", "Correct horse 7!");
   },
@@ -218,8 +216,7 @@ const socialFlow: Flow = {
     const completeSocialSignup = vi.fn().mockResolvedValue(ACCEPTED);
     const client = {
       socialSignupStatus: vi.fn().mockResolvedValue({ provider: "google", email: "person@example.test", name: "Person", expires_at: new Date(Date.now() + 300_000).toISOString() }),
-      completeSocialSignup,
-      checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" })
+      completeSocialSignup
     };
     await render(page(<SocialCompleteFlow client={client as unknown as ContractClient} turnstile={TURNSTILE}/>));
     await settle();
@@ -227,9 +224,7 @@ const socialFlow: Flow = {
     return completeSocialSignup;
   },
   async fill() {
-    await type("dob-d", "01");
-    await type("dob-m", "01");
-    await type("dob-y", "1990");
+    await click(field("age-confirmed"));
   },
   async submit() {
     await click(document.querySelector<HTMLButtonElement>('form.authForm button[type="submit"]')!);

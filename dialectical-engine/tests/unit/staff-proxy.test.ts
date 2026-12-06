@@ -25,10 +25,10 @@ async function proxy(cookie: string) {
     }), context);
 }
 describe("private staff proxy transport", () => {
-    it("forwards exactly four auth cookies, existing age refusal and exact CSRF headers", async () => {
+    it("forwards exactly four auth cookies and exact CSRF headers, and no old age lockout", async () => {
         const expected = authNames.map((name, i) => `${name}=${String.fromCharCode(97 + i).repeat(43)}`).join("; ");
         await proxy(`unrelated=drop; ${expected}; __Host-debateai-age-refusal=refused`);
-        expect(forwarded.get("cookie")).toBe(`${expected}; __Host-debateai-age-refusal=refused`);
+        expect(forwarded.get("cookie")).toBe(expected);
         expect(forwarded.get("x-staff-csrf-token")).toBe("d".repeat(43));
         expect(forwarded.get("x-csrf-token")).toBe("c".repeat(43));
         expect(forwarded.get("x-staff-token")).toBeNull();

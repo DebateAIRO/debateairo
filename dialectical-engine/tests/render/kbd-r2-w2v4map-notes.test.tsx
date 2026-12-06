@@ -202,7 +202,7 @@ afterEach(() => {
 describe("V4B-F3: the phone's \"Good time to write your report\" ×", () => {
   it("the line goes; focus is held in the stack's top, and Tab goes on to the bar's Map button", async () => {
     const view = mount(
-      <V4BottomStack phone notes={null} tray={null} goodTime reportHref="/v4/debate/x/report" job={{ kind: "none" }} catalog={CATALOG} />
+      <V4BottomStack phone notes={null} tray={null} goodTime reportHref="/debates/x/report" job={{ kind: "none" }} catalog={CATALOG} />
     );
     await press(view.querySelector<HTMLElement>(".m4StackGoodClose")!);
     expect(view.querySelector(".m4StackGoodTime")).toBeNull();

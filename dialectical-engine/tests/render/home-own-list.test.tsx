@@ -87,11 +87,11 @@ describe("the home page's 'Your debates' lays out the person's digs as 'My quest
     expect(host.querySelectorAll("[data-library-row]")).toHaveLength(3);
     expect(host.textContent).not.toContain("Look deeper into this part of the answer");
     const card = cardOf(host, "Should my town close the centre to cars?");
-    expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/v4/debate/${QUESTION}`);
+    expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/debates/${QUESTION}`);
     const digs = [...card.querySelectorAll<HTMLAnchorElement>("[data-library-digs] a.mq-dig")];
     expect(digs.map((dig) => [flat(dig.querySelector(".mq-digT")), dig.getAttribute("href")])).toEqual([
-      ["Dig: Shops lose trade.", `/v4/debate/${QUESTION}?dig=${OWN_DIG}`],
-      ["Dig: Buses fill up.", `/v4/debate/${QUESTION}?dig=${OWN_DIG}`]
+      ["Dig: Shops lose trade.", `/debates/${QUESTION}?dig=${OWN_DIG}`],
+      ["Dig: Buses fill up.", `/debates/${QUESTION}?dig=${OWN_DIG}`]
     ]);
     // A screen reader hears the question each dig belongs to.
     for (const dig of digs) expect(host.querySelector(`[id="${dig.getAttribute("aria-describedby")}"]`)!.textContent).toBe("Should my town close the centre to cars?");

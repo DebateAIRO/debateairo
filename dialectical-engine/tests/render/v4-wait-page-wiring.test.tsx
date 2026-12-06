@@ -135,7 +135,7 @@ describe("question 12 B on the screen itself: the failed screen draws no classic
     const failed = { ...running(runId), state: "FAILED", terminal_reason: "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM" } as RunProjection;
     // The screen must have drawn itself (so an empty box cannot pass), and still hold no classic-view link.
     const failedBox = await draw(
-      <V4FailedScreen run={failed} askAgainHref="/v4?again=1" askHref="/v4" dig={null} catalog={CATALOG} homeCatalog={HOME} />
+      <V4FailedScreen run={failed} askAgainHref="/debates?again=1" askHref="/debates" dig={null} catalog={CATALOG} homeCatalog={HOME} />
     );
     expect(failedBox.querySelector(".m4DebFailed")).not.toBeNull();
     expect(classicIn(failedBox)).toEqual([]);

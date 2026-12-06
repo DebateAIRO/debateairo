@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Pe scurt
-eyebrow: TERMENII SERVICIULUI · v1.0 · ÎN VIGOARE DE LA 4 DECEMBRIE 2026
+eyebrow: TERMENII SERVICIULUI · v1.0 · ÎN VIGOARE DE LA 7 DECEMBRIE 2026
 title: Ce acceptați
 lede: Contractul dintre dumneavoastră și DMS Merchandise Shop S.R.L., într-un limbaj clar. Nouăsprezece secțiuni și Anexa A — derulați până la final.
 endMarker: SFÂRȘITUL TERMENILOR · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 LEGEA APLICABILĂ
 -->
 
-**Version 1.0 · Effective 4 decembrie 2026 · Versiunile anterioare la dezbatere.ro/terms/versions · Limba: română.**
+**Version 1.0 · Effective 7 decembrie 2026 · Versiunile anterioare la dezbatere.ro/terms/versions · Limba: română.**
 
 **In short.** Trebuie să aveți cel puțin 18 ani. Dialectical Engine construiește argumente cu modele de inteligență artificială, iar tot ceea ce generează poate fi greșit — nu constituie consultanță. Pe planul gratuit, dezbaterile dumneavoastră sunt publice după ce se încheie, în urma unei verificări cu IA; pe un plan cu plată, sunt private dacă nu le publicați. Odată publică, o dezbatere poate fi citită de oricine și rămâne publică. Textul pe care îl transmiteți este trimis furnizorilor de IA enumerați în Registrul furnizorilor de IA, în principal DeepInfra, în Statele Unite. Condițiile DeepInfra și Anthropic nu le permit să antreneze modele pe baza lui. Un model ajunge la noi prin NanoGPT; secțiunea 8 arată ce nu am confirmat încă în privința acestuia. Furnizorul de căutare pe web primește numai expresiile scurte de căutare pe care le scriu modelele (secțiunea 8). Raportați conținutul ilegal la support@dezbatere.ro, indiferent dacă aveți sau nu un cont. Se aplică legea română, însă protecția locală a consumatorilor de care beneficiați se menține.
 
@@ -42,13 +42,13 @@ Dialectical Engine este operat de **DMS Merchandise Shop S.R.L.**, societate în
 | Raportarea conținutului ilegal | support@dezbatere.ro — consultați secțiunea 10 |
 | Punct de contact pentru autorități | office@dezbatere.ro — română și engleză |
 | Ordine de eliminare a conținutului cu caracter terorist (Regulamentul (UE) 2021/784) | office@dezbatere.ro — punctul nostru de contact pentru aceste ordine; română și engleză; consultați secțiunea 10 |
-| Reprezentanți în alte țări | Enumerați în Anexa A pentru regiunile în care am desemnat un reprezentant |
+| Reprezentanți în alte țări | Nu am desemnat niciun reprezentant. Dacă desemnăm unul pentru o regiune, Anexa A îl va numi |
 
 Aceste date sunt afișate permanent și pe site, la dezbatere.ro/legal. Puteți contacta întotdeauna o persoană, nu doar asistentul nostru; secțiunea 10 explică modalitatea.
 
 ## 2. Unde oferim Dialectical Engine
 
-Oferim Dialectical Engine persoanelor care locuiesc în Uniunea Europeană (27 de state) și în Spațiul Economic European (Norvegia și Islanda), în Moldova, Statele Unite (cu excepția statelor Tennessee și Mississippi), Canada, Australia, Noua Zeelandă, Singapore, Japonia și Coreea de Sud. Nu îl oferim în alte locuri. Dacă locuiți în afara acelor țări, este posibil să puteți accesa site-ul, însă serviciul nu vă este destinat, nu acceptăm plăți de la dumneavoastră, iar acești Termeni și Politica noastră de confidențialitate nu sunt adaptați legislației țării dumneavoastră. Anexa A stabilește ce se aplică în fiecare regiune pe care o deservim.
+Oferim Dialectical Engine persoanelor care locuiesc în Uniunea Europeană (27 de state), în Norvegia, în Islanda, în Moldova, Statele Unite (cu excepția statelor Tennessee și Mississippi), Canada, Australia, Noua Zeelandă, Singapore, Japonia și Coreea de Sud. Nu îl oferim în alte locuri. Dacă locuiți în afara acelor țări, este posibil să puteți accesa site-ul, însă serviciul nu vă este destinat, nu acceptăm plăți de la dumneavoastră, iar acești Termeni și Politica noastră de confidențialitate nu sunt adaptați legislației țării dumneavoastră. Anexa A stabilește ce se aplică în fiecare regiune pe care o deservim.
 
 ## 3. Acceptarea acestor Termeni
 
@@ -129,6 +129,8 @@ Dacă nu sunteți sigur dacă un anumit conținut este permis, întrebați-ne î
 **Cum ajunge conținutul dumneavoastră la furnizorii de IA.** Pentru a derula o dezbatere, trimitem text către unul sau mai mulți furnizori externi de modele. Un furnizor primește întrebarea dumneavoastră, adnotările de orientare pe care le stabiliți și enunțurile pe care motorul le compune pe parcursul dezbaterii — astfel, furnizorul vede text derivat din și construit în jurul a ceea ce ați introdus, nu doar cuvintele dumneavoastră originale. Acesta nu primește niciodată adresa dumneavoastră de e-mail, identificatorii contului, înregistrările sesiunilor sau datele de plată. Când o dezbatere se încheie, trimitem și sinteza acesteia unui model care o verifică pentru patru categorii — posibil terorism, discurs de ură de orice fel, tendințe de sinucidere sau de a face rău altor persoane și fabricarea de arme sau droguri —, așa cum explică secțiunea 9. Vedeți dezbaterea încheiată după ce acea verificare a răspuns, cel mult două minute după încheierea dezbaterii, cu excepția cazului în care verificarea o șterge (secțiunea 9). Înainte de începerea unei dezbateri, trimitem de asemenea întrebarea acesteia, fără nimic care să vă identifice, unui model care verifică dacă dezbaterea poate începe (secțiunile 7 și 10). Înainte ca ceva să devină public, trimitem de asemenea textul care ar deveni public, fără pseudonimul dumneavoastră, unui model care îl verifică (secțiunea 9).
 
 **Ce trimite chatul de asistență.** Asistentul de suport este și el un model de IA. Când îi scrieți, trimitem mesajul dumneavoastră către un furnizor extern de modele, Anthropic, pentru ca modelul său de IA să poată răspunde, împreună cu articolele de ajutor pe care își sprijină răspunsul. Înainte de trimitere, mascăm tot ce seamănă cu o parolă, un cod de unică folosință sau o cheie. Nu păstrăm ceea ce scrieți în chat, dar Anthropic îl poate păstra pe perioada indicată în Registrul nostru al furnizorilor de IA (mai jos). Nu atașăm adresa dumneavoastră de e-mail, identificatorii contului sau datele de plată, dar modelul primește orice altceva scrieți în chat, așa că nu scrieți acolo nimic din ce nu ați vrea să citească.
+
+**Modelele de dezbatere și verificările noastre prin Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Irlanda), care este inclus în Registrul furnizorilor de IA, pune la dispoziție o parte dintre modelele de IA care scriu și evaluează o dezbatere și, în dezbaterile care caută pe web, citesc paginile găsite de o căutare. Tot Anthropic efectuează verificările descrise în această secțiune: a întrebării înainte de începerea unei dezbateri, a sintezei unei dezbateri încheiate, a unui text înainte ca acesta să devină public și a unui raport despre o dezbatere publică. Înainte de începerea unei dezbateri, unul dintre modelele Anthropic poate sugera întrebări care fac întrebarea dumneavoastră mai clară, precum și aspecte care merită analizate. În baza condițiilor sale, Anthropic nu antrenează modele pe baza textului. Șterge textul în termen de 30 de zile și îl poate păstra mai mult timp numai în cazurile indicate în Registru. Anthropic nu primește niciodată adresa dumneavoastră de e-mail, identificatorii contului, înregistrările sesiunilor sau datele de plată.
 
 **Modelele de dezbatere prin DeepInfra.** Cea mai mare parte a textului unei dezbateri ajunge la **DeepInfra** (Deep Infra Inc., Statele Unite), care pune la dispoziție majoritatea modelelor de IA care scriu și evaluează o dezbatere și care este inclus în Registrul furnizorilor de IA. DeepInfra rulează aceste modele pe propriile servere din Statele Unite și, în baza condițiilor sale, nu stochează textul și nu antrenează modele pe baza lui. DeepInfra nu primește niciodată adresa dumneavoastră de e-mail, identificatorii contului, înregistrările sesiunilor sau datele de plată.
 
@@ -223,7 +225,7 @@ Dialectical Engine oferă un plan gratuit. Sunt disponibile trei planuri cu plat
 
 **Înainte de a plăti**, vă afișăm, direct deasupra butonului de plată: planul; prețul total, inclusiv taxele aplicabile; perioada de facturare; faptul că planul se reînnoiește automat până la anulare; data la care se încheie orice perioadă de încercare gratuită și suma care vă va fi percepută ulterior; precum și modalitatea de anulare. Confirmați condițiile de reînnoire bifând o casetă separată. Butonul are textul **Abonați-vă și plătiți**. Vă trimitem, pe un suport durabil, o confirmare care conține aceleași informații, acești Termeni și formularul de retragere.
 
-**Mementouri.** Vă trimitem un e-mail cu cel puțin 5 zile înainte ca o perioadă de încercare gratuită să se transforme într-un plan cu plată; cel puțin o dată pe an pentru planurile care continuă; și cu 30 până la 45 de zile înainte de orice reînnoire a unui termen de douăsprezece luni sau mai mult. Fiecare memento include prețul, data și un link de anulare.
+**Mementouri.** Fiecare plan cu plată durează o lună și se reînnoiește în fiecare lună; în prezent nu oferim nicio perioadă de încercare gratuită și niciun termen mai lung. Cât timp planul dumneavoastră continuă, vă trimitem un memento prin e-mail cel puțin o dată pe an. Dacă vom oferi vreodată o perioadă de încercare gratuită sau un termen de douăsprezece luni sau mai mult, vă vom trimite un e-mail cu cel puțin 5 zile înainte ca o perioadă de încercare să se transforme într-un plan cu plată și cu 30 până la 45 de zile înainte de reînnoirea unui astfel de termen. Fiecare memento include prețul, data și un link de anulare.
 
 **Anularea.** Anulați oricând din **Setări → Abonament**, printr-un singur clic de confirmare, sau prin pagina de anulare de la dezbatere.ro/cancel, care nu vă impune să vă autentificați. Anularea produce efecte la sfârșitul perioadei curente de facturare, iar până atunci vă păstrați accesul. Nu vom face anularea mai dificilă decât a fost abonarea.
 
@@ -269,7 +271,7 @@ Vă informăm în avans, pe un suport durabil, ce se modifică și când. Dacă 
 
 ## 16. Proprietatea intelectuală
 
-Serviciul în sine — software-ul, motorul, metoda de punctare, interfața, denumirile Dialectical Engine și DebateAIRO și siglele noastre — ne aparține nouă sau licențiatorilor noștri. Acești Termeni vă acordă permisiunea de a utiliza serviciul, nu dreptul de proprietate asupra acestuia.
+Serviciul în sine — software-ul, motorul, metoda de punctare, interfața, denumirea Dialectical Engine, denumirea DebateAIRO (numele nostru pentru proiectul care îl construiește) și siglele noastre — ne aparține nouă sau licențiatorilor noștri. Acești Termeni vă acordă permisiunea de a utiliza serviciul, nu dreptul de proprietate asupra acestuia.
 
 Puteți cita dezbateri publicate și puteți include linkuri către acestea, cu atribuirea către Dialectical Engine și un link către pagina originală. Copierea în masă, reproducerea sistematică a corpusului public și utilizarea dezbaterilor publicate ca date de antrenament nu sunt permise fără acordul nostru scris. Colecția de dezbateri publice, în calitatea sa de colecție, ne aparține: deținem drepturile pe care legea le conferă fabricantului unei baze de date. Fiecare dezbatere din ea rămâne supusă secțiunilor 8 și 9.
 

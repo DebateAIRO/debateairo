@@ -2,8 +2,8 @@ import { AgeConfirmationStatusSchema } from "@debateai/contract";
 import { safeReturnPath } from "@/lib/returnPath";
 
 /**
- * Where the one-time date-of-birth interstitial for existing accounts shows (design document
- * Turn 8 · 8k): the home page renders it in place of itself while the check is owed.
+ * Where the one-time age check for existing accounts shows: the home page renders it in
+ * place of itself while the check is owed.
  */
 export const AGE_CONFIRMATION_PATH = "/";
 

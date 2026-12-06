@@ -85,15 +85,15 @@ function heldSession(): (ok: boolean) => Promise<void> {
   };
 }
 
-const DEBATE = "/v4/debate/11111111-1111-4111-8111-111111111111?path=n-renew&level=plain";
+const DEBATE = "/debates/11111111-1111-4111-8111-111111111111?path=n-renew&level=plain";
 
 describe("AuthGate sends a signed-out visitor to sign in with the way back", () => {
   it.each([
-    ["/v4", "/login?next=%2Fv4"],
-    ["/v4?topic=Why%20now%3F&level=plain", `/login?next=${encodeURIComponent("/v4?topic=Why%20now%3F&level=plain")}`],
+    ["/debates", "/login?next=%2Fdebates"],
+    ["/debates?topic=Why%20now%3F&level=plain", `/login?next=${encodeURIComponent("/debates?topic=Why%20now%3F&level=plain")}`],
     ["/settings", "/login?next=%2Fsettings"],
     // public-f13: a V4 debate's map is on the return list too; the classic debate page is not, so it gets the plain page.
-    ["/v4/debate/11111111-1111-4111-8111-111111111111", "/login?next=%2Fv4%2Fdebate%2F11111111-1111-4111-8111-111111111111"],
+    ["/debates/11111111-1111-4111-8111-111111111111", "/login?next=%2Fdebates%2F11111111-1111-4111-8111-111111111111"],
     ["/debate/11111111-1111-4111-8111-111111111111", "/login"]
   ])("from %s to %s, by the redirect and by the link shown meanwhile", async (address, href) => {
     const host = await signedOutAt(address);
@@ -105,7 +105,7 @@ describe("AuthGate sends a signed-out visitor to sign in with the way back", () 
   it("shows the page and sends nobody away once the session is valid", async () => {
     state.validate.mockResolvedValue(undefined);
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ status: "not_required" }), { status: 200 }));
-    const host = await signedOutAt("/v4");
+    const host = await signedOutAt("/debates");
     expect(state.replace).not.toHaveBeenCalled();
     expect(host.textContent).toContain("the page");
   });

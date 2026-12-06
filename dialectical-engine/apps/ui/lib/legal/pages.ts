@@ -93,6 +93,12 @@ export const COMPANY: Company = Object.freeze({
   languages: Object.freeze<LocaleCode[]>(["ro", "en"])
 });
 
+/**
+ * The company whose servers store and run the service, as the Privacy Policy names it (section 5). The company details
+ * page shows it, so a reader finds who hosts the site without opening the policy.
+ */
+export const HOSTING_PROVIDER = "OVHcloud";
+
 /** True for a fact still waiting for the owner or counsel (it carries the R4 brackets). */
 export const isUnverified = (value: string): boolean => value.includes("[");
 
@@ -117,15 +123,12 @@ export type LegalInventoryItem = Readonly<{
 
 /**
  * The cookies the product sets, all strictly necessary. The session and CSRF names are the
- * API's (`apps/api/src/index.ts`, 14-day idle Max-Age), the age-refusal cookie is set by the API
- * when an age check is refused (`AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS`, 30 days, in
- * `packages/contract`), and the locale cookie is written by the language switcher
+ * API's (`apps/api/src/index.ts`, 14-day idle Max-Age), and the locale cookie is written by the language switcher
  * (`lib/i18n/localeChoice.ts`, Max-Age one year).
  */
 export const LEGAL_COOKIES: readonly LegalInventoryItem[] = Object.freeze([
   { name: "__Host-debateai-session", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.session.purpose", lifeKey: "legal.cookies.session.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-csrf", kindKey: "legal.cookies.csrf.kind", purposeKey: "legal.cookies.csrf.purpose", lifeKey: "legal.cookies.csrf.life", recipientKey: "legal.cookies.recipient.server" },
-  { name: "__Host-debateai-age-refusal", kindKey: "legal.cookies.ageRefusal.kind", purposeKey: "legal.cookies.ageRefusal.purpose", lifeKey: "legal.cookies.ageRefusal.life", recipientKey: "legal.cookies.recipient.server" },
   { name: LOCALE_COOKIE, kindKey: "legal.cookies.locale.kind", purposeKey: "legal.cookies.locale.purpose", lifeKey: "legal.cookies.locale.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-staff", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.staff.purpose", lifeKey: "legal.cookies.staff.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-staff-csrf", kindKey: "legal.cookies.csrf.kind", purposeKey: "legal.cookies.csrf.purpose", lifeKey: "legal.cookies.staff.life", recipientKey: "legal.cookies.recipient.server" },

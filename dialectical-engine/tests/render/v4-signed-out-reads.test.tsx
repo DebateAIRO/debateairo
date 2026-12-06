@@ -112,7 +112,7 @@ beforeEach(() => {
   server.signedIn = false;
   server.sessionBroken = null;
   server.calls.length = 0;
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());

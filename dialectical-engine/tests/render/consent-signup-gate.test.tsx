@@ -1,24 +1,14 @@
 // @vitest-environment jsdom
 
 /**
- * S02-C4 — the create-account gate: R17's onChange mirror and the button's
- * `disabled`, computed from both mirrors.
- *
- * Steps pinned here: S02-S25 (case 1), S02-S26 (case 2), S02-S27 (case 3),
- * S02-S30 (case 6). R17's cases 4 and 5 are NOT here: both expect the button
- * ENABLED, and after S02-C7 the modal's acknowledgement is the only route that
- * ticks `privacy-accepted`, so they live in `consent-signup-modal.test.tsx`
- * (PLAN §Cluster S02-C7; ARCH-REV-S02-r2 B3; V-DECISIONS V-18).
+ * S02-C4 — the create-account gate: the boxes' onChange mirrors and the button's
+ * `disabled`, computed from the region and all three boxes: "I am 18 or over.", the
+ * Privacy Policy and the Terms of Service. Each box ticks with one click, no document opened.
  *
  * THE ONE IDIOM for every assertion about the BUTTON is
  * `field(name).click()` wrapped in `await act(async () => { … })`.
  * `field(x).checked = true` fires no React change event and can never move this
- * button; `dispatchEvent(new Event("change"|"click", …))` are measured dead
- * (SPEC.md R17 hook; probe b2-idiom-matrix.mjs). `.click()` TOGGLES.
- *
- * Every case here expects `disabled === true`, and each is invariant under C7:
- * at this stage a click on the privacy box toggles it natively, after C7 it opens
- * the modal instead — both routes leave the box unticked, so the expectation holds.
+ * button. `.click()` TOGGLES.
  */
 
 import { act } from "react";
@@ -49,33 +39,18 @@ function createAccountButton(): HTMLButtonElement {
   return button!;
 }
 
-/** Type into a controlled text input the way React sees it (prototype setter + `input`). */
-async function type(name: string, value: string): Promise<void> {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(name), value);
-    field(name).dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-/* Age gate replaced the 18+ box (Turn 8): an adult date of birth, entered as typed. */
-async function fillAdultDateOfBirth(): Promise<void> {
-  await type("dob-d", "01");
-  await type("dob-m", "01");
-  await type("dob-y", "1990");
-}
-
 async function mount(): Promise<void> {
-  /* A fresh fake per mount (mount runs in beforeEach), so `checkAge` is reset like `register`. */
-  const client = {
-    register: vi.fn(),
-    checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" })
-  };
+  const client = { register: vi.fn() };
   await act(async () =>
     root!.render(<SignUpFlow client={client} />)
   );
 }
 
-describe("create-account gate on both consent boxes", () => {
+async function tick(name: string): Promise<void> {
+  await act(async () => { field(name).click(); });
+}
+
+describe("create-account gate on the three boxes", () => {
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const container = document.createElement("div");
@@ -93,42 +68,44 @@ describe("create-account gate on both consent boxes", () => {
   });
 
   /* S02-S25 — R17 case 1. */
-  it("keeps Create account disabled with neither box ticked", () => {
+  it("keeps Create account disabled with no box ticked", () => {
     expect(isLocked(createAccountButton())).toBe(true);
   });
 
-  /* S02-S26 — R17 case 2. Rewritten: the age gate replaced the 18+ box (Turn 8), so the
-     button's gate is privacy + terms only, and a valid date of birth does not stand in for it. */
-  it("keeps Create account disabled with only a valid adult date of birth filled", async () => {
-    await fillAdultDateOfBirth();
+  /* S02-S26 — R17 case 2: the age box alone does not open the gate, and no date of birth is asked. */
+  it("keeps Create account disabled with only the age box ticked", async () => {
+    await tick("age-confirmed");
 
-    expect(document.querySelector('input[name="adult-affirmed"]'), "the 18+ box is gone").toBeNull();
-    expect(field("dob-y").value).toBe("1990");
+    expect(document.querySelectorAll('input[name^="dob-"]'), "no date of birth is asked").toHaveLength(0);
+    expect(field("age-confirmed").checked).toBe(true);
     expect(isLocked(createAccountButton())).toBe(true);
   });
 
-  /* S02-S27 — R17 case 3. The untouched-sibling check moved from the 18+ box (replaced by the
-     age gate, Turn 8) to the terms box. */
+  /* S02-S27 — R17 case 3: one click ticks the privacy box, with no document opened, and leaves its sibling alone. */
   it("keeps Create account disabled with only the privacy box ticked", async () => {
-    await act(async () => { field("privacy-accepted").click(); });
-    const acknowledgement = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-      .find((button) => button.textContent === "I have read it");
-    expect(acknowledgement).toBeDefined();
-    await act(async () => { acknowledgement!.click(); });
+    await tick("privacy-accepted");
 
+    expect(document.querySelector('[role="dialog"]'), "no document opens").toBeNull();
     expect(field("privacy-accepted").checked).toBe(true);
     expect(field("terms-accepted").checked).toBe(false);
     expect(isLocked(createAccountButton())).toBe(true);
   });
 
-  /* S02-S30 — R17 case 6: the pin that goes RED if a seat makes the inputs
-     controlled. The click on the OTHER box is what forces a React re-render;
-     the surviving `.checked` is the discriminating assertion. The assigned box is now the
-     terms box: the age gate replaced the 18+ box (Turn 8). */
+  it("keeps Create account disabled with both document boxes ticked and the age box empty, and opens it once the age box is ticked", async () => {
+    await tick("privacy-accepted");
+    await tick("terms-accepted");
+    expect(isLocked(createAccountButton()), "the age box is still empty").toBe(true);
+
+    await tick("age-confirmed");
+    expect(isLocked(createAccountButton()), "all three ticked").toBe(false);
+  });
+
+  /* S02-S30 — R17 case 6: the document boxes stay uncontrolled. The click on the OTHER box is what forces a React
+     re-render; the surviving `.checked` is the discriminating assertion. */
   it("keeps an assigned box ticked across a re-render and the button disabled", async () => {
     field("terms-accepted").checked = true;
 
-    await act(async () => { field("privacy-accepted").click(); });
+    await tick("privacy-accepted");
 
     expect(isLocked(createAccountButton())).toBe(true);
     expect(field("terms-accepted").checked).toBe(true);

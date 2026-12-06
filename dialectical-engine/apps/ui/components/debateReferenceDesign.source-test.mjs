@@ -25,7 +25,7 @@ test("Turn 3 library shares one row anatomy and carries real public model metada
   // card (.cardLink::after), and draws nothing of its own. No inline style on either.
   assert.match(library, /<li key=\{debate\.id\} className="card lb-card" data-library-row=""/);
   assert.match(library, /<article className="card side lb-pub" data-library-row="">\{words\}<\/article>/);
-  assert.match(library, /<Link className="cardLink" href=\{`\/v4\/debate\//);
+  assert.match(library, /<Link className="cardLink" href=\{`\/debates\//);
   assert.match(library, /<Link className="cardLink" href=\{`\/public\/debate\//);
   assert.doesNotMatch(library, /className="(?:card|cardLink)[^"]*"[^>]*style=/);
   assert.match(kit, /\.card\{[^}]*padding:20px 22px;border:1px solid var\(--line\);border-radius:var\(--in,20px\);background-color:var\(--surface\);/);

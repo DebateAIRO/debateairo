@@ -365,7 +365,7 @@ export function useDigUndo(): readonly DigUndoEntry[] {
 
 /**
  * journey-d3 / dig-f16: a page that draws the dig notes in its own bottom stack claims them, so the site-wide holder
- * (app/v4/layout.tsx) does not draw them a second time.
+ * (app/debates/layout.tsx) does not draw them a second time.
  */
 export function useClaimDigNotes(active: boolean): void {
   useEffect(() => {

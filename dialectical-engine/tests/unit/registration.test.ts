@@ -1482,7 +1482,7 @@ const AUTH_ROUTE_REQUESTS = Object.freeze([
     payload: {
       ...canonicalSignup,
       email: "alice@example.test", password: "correct horse battery staple",
-      phone: "+40722123456", country: "RO", date_of_birth: "1990-01-01"
+      phone: "+40722123456", country: "RO", age_confirmed: true
     }
   }),
   Object.freeze({

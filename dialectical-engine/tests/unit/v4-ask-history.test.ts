@@ -59,9 +59,9 @@ describe("the ask page's history entry (answer Q3)", () => {
     expect(stepTwoAddress("")).toBe("?step=2");
     expect(stepTwoAddress("?topic=Should+Romania+build&again=run-0")).toBe("?step=2");
     expect(stepTwoAddress("?level=expert&topic=Should+Romania+build")).toBe("?step=2&level=expert");
-    expect(stepOneAddress("/v4", "?step=2")).toBe("/v4");
-    expect(stepOneAddress("/v4", "?step=2&level=plain")).toBe("/v4?level=plain");
-    expect(stepOneAddress("/v4", "")).toBe("/v4");
+    expect(stepOneAddress("/debates", "?step=2")).toBe("/debates");
+    expect(stepOneAddress("/debates", "?step=2&level=plain")).toBe("/debates?level=plain");
+    expect(stepOneAddress("/debates", "")).toBe("/debates");
   });
 
   it("no storage call in askHistory.ts or V4AskClient.tsx: only this tab's history entry (the v4-storage guard's rule)", () => {

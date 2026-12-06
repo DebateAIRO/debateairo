@@ -250,7 +250,7 @@ describe("machine-readable marks: AI text marked, the person's question never", 
     const signIn = html(<V4SignInAgain questionLine="Should we do the thing?" signInHref="/login" catalog={v4English} />);
     expect(signIn.textContent).toContain("Should we do the thing?");
     expect(signIn.querySelector('[data-ai-generated="true"]')).toBeNull();
-    const wait = html(<V4WaitCard state={{ kind: "LOOKING" }} question="Should we do the thing?" back={{ href: "/v4/debate/p", question: "The earlier question?" }}
+    const wait = html(<V4WaitCard state={{ kind: "LOOKING" }} question="Should we do the thing?" back={{ href: "/debates/p", question: "The earlier question?" }}
       catalog={v4English} locale="en" />);
     expect(wait.textContent).toContain("The earlier question?");
     expect(wait.querySelector(".m4WaitQuestion")?.textContent).toBe("Should we do the thing?");

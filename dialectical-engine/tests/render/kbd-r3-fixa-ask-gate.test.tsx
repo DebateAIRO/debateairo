@@ -74,7 +74,7 @@ async function mount(): Promise<void> {
   await act(async () => root!.render(
     <V4AskGate catalog={{}} locale="en">{(session) => (
       <div className="v4Root">
-        <header><a id="brand" href="/v4">Brand</a></header>
+        <header><a id="brand" href="/debates">Brand</a></header>
         <div id="page-content" tabIndex={-1}>
           <h1>Ask</h1>
           <textarea id="question" aria-label="Your question" data-session={session} />

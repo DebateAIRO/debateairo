@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Īsumā
-eyebrow: PAKALPOJUMA NOTEIKUMI · v1.0 · SPĒKĀ NO 2026. GADA 4. DECEMBRA
+eyebrow: PAKALPOJUMA NOTEIKUMI · v1.0 · SPĒKĀ NO 2026. GADA 7. DECEMBRA
 title: Kam jūs piekrītat
 lede: Līgums starp jums un DMS Merchandise Shop S.R.L., izklāstīts vienkāršā valodā. Deviņpadsmit sadaļas un A pielikums — ritiniet līdz beigām.
 endMarker: NOTEIKUMU BEIGAS · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 PIEMĒROJAMIE TIESĪBU AKTI
 -->
 
-**Version 1.0 · Effective 2026. gada 4. decembris · Iepriekšējās versijas vietnē dezbatere.ro/terms/versions · Valoda: latviešu.**
+**Version 1.0 · Effective 2026. gada 7. decembris · Iepriekšējās versijas vietnē dezbatere.ro/terms/versions · Valoda: latviešu.**
 
 **In short.** Jums jābūt vismaz 18 gadus vecam. Dialectical Engine veido argumentus ar MI modeļiem, un viss, ko tas ģenerē, var būt nepareizs — tā nav konsultācija. Bezmaksas plānā jūsu debates kļūst publiskas, kad tās ir pabeigtas, pēc MI pārbaudes; maksas plānā tās ir privātas, ja vien tās nepublicējat. Kad debates ir publiskas, ikviens tās var lasīt, un tās paliek publiskas. Jūsu iesniegtais teksts tiek nosūtīts mūsu Pakalpojumu sniedzēju reģistrā norādītajiem MI pakalpojumu sniedzējiem, galvenokārt DeepInfra, Amerikas Savienotajās Valstīs. DeepInfra un Anthropic noteikumi neļauj tiem ar to apmācīt modeļus. Viens modelis mūs sasniedz, izmantojot NanoGPT; 8. sadaļā norādīts, ko par to vēl neesam apstiprinājuši. Tīmekļa meklēšanas pakalpojumu sniedzējs saņem tikai īsās meklēšanas frāzes, ko uzraksta modeļi (8. sadaļa). Par nelikumīgu saturu ziņojiet uz support@dezbatere.ro neatkarīgi no tā, vai jums ir konts. Piemēro Rumānijas tiesību aktus, taču jums joprojām ir vietējā patērētāju aizsardzība.
 
@@ -42,13 +42,13 @@ Dialectical Engine darbību nodrošina **DMS Merchandise Shop S.R.L.**, Rumānij
 | Ziņošana par nelikumīgu saturu | support@dezbatere.ro — skatiet 10. sadaļu |
 | Iestāžu kontaktpunkts | office@dezbatere.ro — rumāņu un angļu valodā |
 | Teroristiska satura izņemšanas rīkojumi (Regula (ES) 2021/784) | office@dezbatere.ro — mūsu kontaktpunkts šiem rīkojumiem; rumāņu un angļu valodā; skatiet 10. sadaļu |
-| Pārstāvji citās valstīs | Norādīti A pielikumā attiecībā uz reģioniem, kuros esam tādus iecēluši |
+| Pārstāvji citās valstīs | Mēs neesam iecēluši nevienu. Ja iecelsim pārstāvi kādam reģionam, tas būs norādīts A pielikumā |
 
 Šī informācija ir arī pastāvīgi redzama vietnē dezbatere.ro/legal. Jūs vienmēr varat sazināties ar cilvēku, ne tikai ar mūsu asistentu; 10. sadaļā paskaidrots, kā to izdarīt.
 
 ## 2. Kur mēs piedāvājam Dialectical Engine
 
-Mēs piedāvājam Dialectical Engine personām, kuras dzīvo Eiropas Savienībā (27 valstis) un Eiropas Ekonomikas zonā (Norvēģijā un Islandē), Moldovā, Amerikas Savienotajās Valstīs (izņemot Tenesī un Misisipi), Kanādā, Austrālijā, Jaunzēlandē, Singapūrā, Japānā un Dienvidkorejā. Citviet mēs to nepiedāvājam. Ja dzīvojat ārpus šīm valstīm, iespējams, varat piekļūt vietnei, taču mēs nevēršam pakalpojumu uz jums, nepieņemam no jums maksājumus, un šie Noteikumi un mūsu Privātuma politika nav pielāgoti jūsu valsts tiesību aktiem. A pielikumā noteikts, kas attiecas uz katru mūsu apkalpoto reģionu.
+Mēs piedāvājam Dialectical Engine personām, kuras dzīvo Eiropas Savienībā (27 valstis), Norvēģijā, Islandē, Moldovā, Amerikas Savienotajās Valstīs (izņemot Tenesī un Misisipi), Kanādā, Austrālijā, Jaunzēlandē, Singapūrā, Japānā un Dienvidkorejā. Citviet mēs to nepiedāvājam. Ja dzīvojat ārpus šīm valstīm, iespējams, varat piekļūt vietnei, taču mēs nevēršam pakalpojumu uz jums, nepieņemam no jums maksājumus, un šie Noteikumi un mūsu Privātuma politika nav pielāgoti jūsu valsts tiesību aktiem. A pielikumā noteikts, kas attiecas uz katru mūsu apkalpoto reģionu.
 
 ## 3. Piekrišana šiem Noteikumiem
 
@@ -129,6 +129,8 @@ Ja neesat pārliecināts, vai kaut kas ir atļauts, pirms publicēšanas jautāj
 **Kā jūsu saturs nonāk pie MI pakalpojumu sniedzējiem.** Lai īstenotu debates, mēs nosūtām tekstu vienam vai vairākiem ārējiem modeļu pakalpojumu sniedzējiem. Pakalpojumu sniedzējs saņem jūsu jautājumu, jūsu iestatītās vadības piezīmes un apgalvojumus, ko dzinējs debašu laikā izveido, — tādēļ pakalpojumu sniedzējs redz tekstu, kas atvasināts no jūsu ievadītā un veidots ap to, ne tikai jūsu sākotnējos vārdus. Tas nekad nesaņem jūsu e-pasta adresi, konta identifikatorus, sesiju ierakstus vai maksājumu informāciju. Kad debates noslēdzas, mēs arī nosūtām to sintēzi modelim, kas to pārbauda pēc četrām kategorijām — iespējams terorisms, jebkāda veida naida runa, tieksmes uz pašnāvību vai kaitējuma nodarīšanu citiem cilvēkiem un ieroču vai narkotiku izgatavošana —, kā paskaidrots 9. sadaļā. Noslēgtās debates redzat tikai tad, kad šī pārbaude ir atbildējusi, ne vēlāk kā divas minūtes pēc debašu noslēgšanās, ja vien pārbaude tās neizdzēš (9. sadaļa). Pirms debašu sākuma mēs arī nosūtām to jautājumu, bez nekā, kas jūs identificētu, modelim, kas pārbauda, vai debates drīkst sākties (7. un 10. sadaļa). Pirms kaut kas kļūst publisks, mēs tekstu, kas kļūtu publisks, bez jūsu pseidonīma nosūtām arī modelim, kas to pārbauda (9. sadaļa).
 
 **Ko nosūta atbalsta tērzēšana.** Arī atbalsta asistents ir MI modelis. Kad jūs tam rakstāt, mēs nosūtām jūsu ziņojumu ārējam modeļu pakalpojumu sniedzējam Anthropic, lai tā MI modelis varētu atbildēt, kopā ar palīdzības rakstiem, uz kuriem tas balsta atbildi. Pirms nosūtīšanas mēs maskējam visu, kas izskatās pēc paroles, vienreizēja koda vai atslēgas. Mēs neglabājam to, ko rakstāt tērzēšanā, taču Anthropic to var glabāt mūsu MI pakalpojumu sniedzēju reģistrā (turpmāk) norādīto laiku. Mēs nepievienojam jūsu e-pasta adresi, konta identifikatorus vai maksājumu informāciju, taču modelis saņem visu pārējo, ko ierakstāt tērzēšanā, tāpēc nerakstiet tur neko, ko nevēlaties, lai tas izlasītu.
+
+**Debašu modeļi un mūsu pārbaudes, izmantojot Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Īrija), kas ir iekļauts MI pakalpojumu sniedzēju reģistrā, nodrošina daļu no tiem MI modeļiem, kuri raksta un vērtē debates un debatēs, kurās tiek meklēts tīmeklī, lasa meklēšanā atrastās lapas. Tas veic arī šajā sadaļā aprakstītās pārbaudes: jautājuma pārbaudi pirms debašu sākuma, noslēgto debašu sintēzes pārbaudi, teksta pārbaudi, pirms tas kļūst publisks, un ziņojuma par publisku debati pārbaudi. Pirms debašu sākuma kāds no tā modeļiem var ieteikt jautājumus, kas padara jūsu jautājumu skaidrāku, un aspektus, kurus vērts izpētīt. Saskaņā ar saviem noteikumiem Anthropic ar tekstu modeļus neapmāca. Tas izdzēš tekstu 30 dienu laikā un var to glabāt ilgāk tikai Reģistrā norādītajos gadījumos. Anthropic nekad nesaņem jūsu e-pasta adresi, konta identifikatorus, sesiju ierakstus vai maksājumu informāciju.
 
 **Debašu modeļi, izmantojot DeepInfra.** Lielākā daļa debašu teksta tiek nosūtīta **DeepInfra** (Deep Infra Inc., Amerikas Savienotās Valstis), kas nodrošina lielāko daļu to MI modeļu, kuri raksta un vērtē debates, un kas ir iekļauts MI pakalpojumu sniedzēju reģistrā. DeepInfra šos modeļus darbina savos serveros Amerikas Savienotajās Valstīs un, saskaņā ar saviem noteikumiem, tekstu neglabā un ar to modeļus neapmāca. DeepInfra nekad nesaņem jūsu e-pasta adresi, konta identifikatorus, sesiju ierakstus vai maksājumu informāciju.
 
@@ -223,7 +225,7 @@ Dialectical Engine piedāvā bezmaksas plānu. Ir pieejami trīs maksas plāni, 
 
 **Pirms maksājuma veikšanas** tieši virs maksājuma pogas mēs parādām: plānu; kopējo cenu ar piemērojamiem nodokļiem; norēķinu periodu; to, ka plāns tiek automātiski atjaunots līdz atcelšanai; datumu, kad beidzas bezmaksas izmēģinājums, un pēc tam iekasējamo summu; un atcelšanas kārtību. Jūs apstiprināt atjaunošanas noteikumus, atzīmējot atsevišķu izvēles rūtiņu. Uz pogas ir teksts **Abonēt un maksāt** (rumāņu valodā *Abonați-vă și plătiți*). Mēs nosūtām jums apstiprinājumu pastāvīgā informācijas nesējā, kurā ietverta tā pati informācija, šie Noteikumi un atteikuma veidlapa.
 
-**Atgādinājumi.** Mēs jums nosūtām e-pasta ziņojumu vismaz 5 dienas pirms bezmaksas izmēģinājuma pārvēršanas maksas plānā; vismaz reizi gadā attiecībā uz plāniem, kas turpinās; un 30 līdz 45 dienas pirms jebkādas divpadsmit mēnešu vai ilgāka termiņa atjaunošanas. Katrā atgādinājumā ir norādīti cena, datums un atcelšanas saite.
+**Atgādinājumi.** Katrs maksas plāns ir spēkā vienu mēnesi un tiek atjaunots katru mēnesi; pašlaik mēs nepiedāvājam ne bezmaksas izmēģinājumu, ne ilgāku termiņu. Kamēr jūsu plāns turpinās, mēs vismaz reizi gadā nosūtām jums atgādinājumu pa e-pastu. Ja mēs kādreiz piedāvāsim bezmaksas izmēģinājumu vai divpadsmit mēnešu vai ilgāku termiņu, mēs jums nosūtīsim e-pasta ziņojumu vismaz 5 dienas pirms izmēģinājuma pārvēršanas maksas plānā un 30 līdz 45 dienas pirms šāda termiņa atjaunošanas. Katrā atgādinājumā ir norādīti cena, datums un atcelšanas saite.
 
 **Atcelšana.** Abonementu varat atcelt jebkurā laikā sadaļā **Iestatījumi → Abonements** ar vienu apstiprinājuma klikšķi vai atcelšanas lapā dezbatere.ro/cancel, kurā nav jāpierakstās. Atcelšana stājas spēkā pašreizējā norēķinu perioda beigās, un līdz tam jūs saglabājat piekļuvi. Mēs nepadarīsim atcelšanu sarežģītāku par abonēšanu.
 
@@ -269,7 +271,7 @@ Mēs pastāvīgā informācijas nesējā iepriekš paziņojam, kas un kad mainī
 
 ## 16. Intelektuālais īpašums
 
-Pats pakalpojums — programmatūra, dzinējs, vērtēšanas metode, saskarne, nosaukumi Dialectical Engine un DebateAIRO un mūsu logotipi — pieder mums vai mūsu licences devējiem. Šie Noteikumi piešķir jums atļauju lietot pakalpojumu, nevis īpašumtiesības uz to.
+Pats pakalpojums — programmatūra, dzinējs, vērtēšanas metode, saskarne, nosaukums Dialectical Engine, nosaukums DebateAIRO (mūsu nosaukums projektam, kas to veido) un mūsu logotipi — pieder mums vai mūsu licences devējiem. Šie Noteikumi piešķir jums atļauju lietot pakalpojumu, nevis īpašumtiesības uz to.
 
 Jūs drīkstat citēt publicētas debates un ievietot saites uz tām, norādot Dialectical Engine kā avotu un pievienojot saiti uz sākotnējo lapu. Publiskā kopuma masveida kopēšana, sistemātiska reproducēšana un publicēto debašu izmantošana kā apmācības dati bez mūsu rakstiskas vienošanās nav atļautas. Publisko debašu krājums kā krājums pieder mums: mums ir tiesības, ko likums piešķir datubāzes izgatavotājam. Uz katru tajā iekļauto debati joprojām attiecas 8. un 9. sadaļa.
 

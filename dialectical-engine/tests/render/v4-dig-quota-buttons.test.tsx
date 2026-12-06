@@ -171,7 +171,7 @@ describe("journey-f8: a changed share in grey for 2 seconds", () => {
     document.body.append(host);
     const root = createRoot(host);
     const bar = (share: number, place: string) => (
-      <V4BottomStack phone notes={null} tray={null} goodTime={false} reportHref="/v4/report" catalog={CATALOG}
+      <V4BottomStack phone notes={null} tray={null} goodTime={false} reportHref="/debates/report" catalog={CATALOG}
         job={{ kind: "dig", label: `Dig · ${share}%`, onDig: () => undefined, share, place }} />
     );
     await act(async () => root.render(bar(6, "path:n-mix")));

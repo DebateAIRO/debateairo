@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** The ask page's own cut (`app/v4/page.tsx`): a longer topic is cut, never refused. */
+/** The ask page's own cut (`app/debates/page.tsx`): a longer topic is cut, never refused. */
 const TOPIC_MAX = 4000;
 
 /** The first topic (a repeated param keeps its first value), cut at TOPIC_MAX; "" when there is none. */
@@ -15,7 +15,7 @@ function topicOf(value: string | string[] | undefined): string {
 
 /*
  * V4 start step, Task 78 (spec 2026-11-03 §4.5 "The classic view"): the owner ruled that V4 replaces V3, so the classic
- * ask page redirects to the V4 ask page. A topic handed in by a link (`/new?topic=…`) goes along as `/v4?topic=…`, which
+ * ask page redirects to the V4 ask page. A topic handed in by a link (`/new?topic=…`) goes along as `/debates?topic=…`, which
  * pre-fills the question there. The classic page's client (NewDebatePageClient) stays in the tree; old debates' classic
  * pages still open.
  */
@@ -25,5 +25,5 @@ export default async function NewDebatePage({
   searchParams?: Promise<{ topic?: string | string[] }>;
 }): Promise<never> {
   const topic = topicOf((await searchParams).topic);
-  redirect(topic === "" ? "/v4" : `/v4?topic=${encodeURIComponent(topic)}`);
+  redirect(topic === "" ? "/debates" : `/debates?topic=${encodeURIComponent(topic)}`);
 }

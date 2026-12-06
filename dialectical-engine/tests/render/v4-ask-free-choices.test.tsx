@@ -64,7 +64,7 @@ afterEach(async () => {
   clarify.consent = true;
   vi.useRealTimers();
   // Task 76c: the page keeps its words in this tab's history entry (answer Q3); each case starts on a fresh entry.
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 
 /** The page at its D2 step, for a question long enough to go on. */

@@ -87,7 +87,7 @@ export const harness = {
   loadAnswer: vi.fn(),
   /** W4-4: "Add to researched"'s press. */
   addToResearched: vi.fn<(runId: string, pathId: string, pageRef: string) => Promise<"READING" | "WAITS_FOR_RESET" | "TRY_AGAIN">>(),
-  /** V4 screen review: the page's address after `/v4/debate/<id>` when it is mounted ("?path=…&pick=…"; "" none). */
+  /** V4 screen review: the page's address after `/debates/<id>` when it is mounted ("?path=…&pick=…"; "" none). */
   search: "",
   /** wait-f1: what reading the debate throws (null: it reads as above). */
   loadError: null as unknown,
@@ -353,7 +353,7 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   stubWidth(width);
   // The page reads (and writes) its question and picks in the address: each test starts from its own page address.
   const query = harness.search !== "" ? harness.search : initialPath === null ? "" : `?path=${encodeURIComponent(initialPath)}`;
-  window.history.replaceState(null, "", `/v4/debate/${runId}${query}`);
+  window.history.replaceState(null, "", `/debates/${runId}${query}`);
   const { V4DebateClient } = await import("../../apps/ui/components/v4/V4DebateClient.js");
   host = document.createElement("div");
   startBriefsAsTheyShow(host);

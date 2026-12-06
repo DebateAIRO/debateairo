@@ -196,7 +196,7 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
     expect(box()!.querySelector(".m4ChangedSinceLead")!.textContent).toBe(CATALOG["v4.rewrite.changedSinceYourReport"]);
     // The way to a newer report is the report button's (one button): the box carries no link, and the older state shows under the question.
     expect(box()!.querySelector("a")).toBeNull();
-    expect(page().querySelector("[data-report-older] a[data-report-read]")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(page().querySelector("[data-report-older] a[data-report-read]")!.getAttribute("href")).toBe(`/debates/${runId}/report`);
     // Item 21 (the start step's hand-over, 9 Nov): the box names that path, though its rewrite (10:02) is older than version 2 (10:08):
     // the names come from the same read as the server's count, which is cut at the newest rewrite the version read.
     expect([...box()!.querySelectorAll(".m4ChangedSinceList li")].map((item) => item.textContent)).toEqual(["Wait for a cheaper tram"]);
@@ -283,7 +283,7 @@ describe("the map's level for a debate asked without one is Plain words (wiring 
 // ── The map's links into the report page ────────────────────────────────────────────────────────────────────────────
 describe("the map's links into the report page carry no ?level= (owner, 5 Nov; the report page reads the debate's level)", () => {
   const reportLinks = (): string[] =>
-    [...page().querySelectorAll<HTMLAnchorElement>("a[href^='/v4/debate/'][href*='/report']")].map((link) => link.getAttribute("href") ?? "");
+    [...page().querySelectorAll<HTMLAnchorElement>("a[href^='/debates/'][href*='/report']")].map((link) => link.getAttribute("href") ?? "");
 
   for (const width of [1600, 800, 375] as const satisfies readonly MapWidth[]) {
     it(`at ${String(width)} px, on a debate asked at Expert, every link into the report is the bare report address`, async () => {
@@ -298,7 +298,7 @@ describe("the map's links into the report page carry no ?level= (owner, 5 Nov; t
       await mountMap(width, runId);
       const links = reportLinks();
       expect(links.length).toBeGreaterThan(0);
-      expect(new Set(links)).toEqual(new Set([`/v4/debate/${runId}/report`]));
+      expect(new Set(links)).toEqual(new Set([`/debates/${runId}/report`]));
     });
   }
 });

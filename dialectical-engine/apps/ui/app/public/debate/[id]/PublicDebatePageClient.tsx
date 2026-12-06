@@ -168,7 +168,7 @@ function AskYourOwn({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
         <h2 className="q big" id="pd-askT" data-quiet="">{t(catalog, "v4.public.askYourOwn")}</h2>
         <p className="lead read" data-quiet="">{t(catalog, "v4.ask.promise")}</p>
       </div>
-      <div className="pd-askGo"><a className="btn cta lg" href={`/login?next=${encodeURIComponent("/v4")}`} data-flow-focus="">{t(catalog, "v4.maps.ask")}</a></div>
+      <div className="pd-askGo"><a className="btn cta lg" href={`/login?next=${encodeURIComponent("/debates")}`} data-flow-focus="">{t(catalog, "v4.maps.ask")}</a></div>
     </ThreadsHost>
   );
 }

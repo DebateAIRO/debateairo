@@ -112,7 +112,7 @@ export function alreadyWaitingShown(room: AskRoom | null): boolean {
 
 /**
  * Where "Open the waiting debate" leads (V4 review ask-f11, read-f4, public-f21). The notice is shared by the classic
- * pages (/new, the home composer) and the V4 pages, so it reads the address it sits on: on a V4 page (/v4 and below) the
+ * pages (/new, the home composer) and the V4 pages, so it reads the address it sits on: on a V4 page (/debates and below) the
  * link opens the waiting debate's V4 map; anywhere else, the classic debate page as before. V4 start step, Task 75d (owner,
  * 5 Nov): the map shows the waiting debate at the level it was asked at, so the link carries no `?level=`, whatever the address
  * says. `address` is the path with its query ("" while it is unknown, e.g. on the server).
@@ -121,7 +121,7 @@ export function waitingDebateHref(runRef: string, address: string): string {
   const run = encodeURIComponent(runRef);
   const queryAt = address.indexOf("?");
   const path = queryAt === -1 ? address : address.slice(0, queryAt);
-  return path === "/v4" || path.startsWith("/v4/") ? `/v4/debate/${run}` : `/debate/${run}`;
+  return path === "/debates" || path.startsWith("/debates/") ? `/debates/${run}` : `/debate/${run}`;
 }
 
 /** The address, read from window.location and re-read on Back/Forward. */

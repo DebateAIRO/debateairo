@@ -47,7 +47,7 @@ const AUTHORITY: SocialSignupAuthority = Object.freeze({
 });
 const BASE = Object.freeze({
   email: "alice@example.test",
-  date_of_birth: "1990-01-01",
+  age_confirmed: true,
   terms: currentDocument("TERMS", "en")!,
   privacy: currentDocument("PRIVACY", "en")!,
   locale: "en",
@@ -307,9 +307,9 @@ describe.each(SURFACES)("Italy clause approval on %s (P16, P17)", (surface) => {
     expect([country.statusCode, country.json()]).toEqual([403, { error: "COUNTRY_SIGNUP_UNAVAILABLE" }]);
     const state = await f.post(surface, "151.1.1.1", bodyFor(surface, { country: "US", us_state: "TN" }));
     expect([state.statusCode, state.json()]).toEqual([403, { error: "STATE_SIGNUP_UNAVAILABLE" }]);
-    const age = await f.post(surface, "151.1.1.1", bodyFor(surface, ITALY, { date_of_birth: "2020-01-01" }));
-    expect(age.statusCode).toBe(403);
-    expect(age.json()).toMatchObject({ error: "AUTH_AGE_REFUSED" });
+    const age = await f.post(surface, "151.1.1.1", bodyFor(surface, ITALY, { age_confirmed: false }));
+    expect(age.statusCode).toBe(400);
+    expect(age.json()).toMatchObject({ error: "AUTH_INPUT_INVALID" });
     const stale = await f.post(surface, "151.1.1.1", bodyFor(surface, ITALY, {
       terms: { ...currentDocument("TERMS", "en")!, sha256: "0".repeat(64) }
     }));

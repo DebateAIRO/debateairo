@@ -117,7 +117,7 @@ describe("a debate that cannot be shown", () => {
     // The redesign: the note is the statement card in the page's column under the site's bar (the layout's), its ways on its buttons.
     expect(page.querySelector(".main.narrow")?.contains(note)).toBe(true);
     const ways = [...note.querySelectorAll(".saysA a")].map((link) => [link.textContent, link.getAttribute("href")]);
-    expect(ways).toEqual([["See other public debates", "/?tab=public"], ["Ask your own question", "/v4"]]);
+    expect(ways).toEqual([["See other public debates", "/?tab=public"], ["Ask your own question", "/debates"]]);
     expect(page.querySelector('meta[name="robots"]')!.getAttribute("content")).toBe("noindex");
     // Nothing of the debate is shown.
     expect(html).not.toContain(REF);
@@ -133,7 +133,7 @@ describe("a debate that cannot be shown", () => {
     const page = new DOMParser().parseFromString(html, "text/html");
     const note = page.querySelector(`[data-public-note=${kind}]`)!;
     const ways = [...note.querySelectorAll(".saysA a")].map((link) => [link.textContent, link.getAttribute("href")]);
-    expect(ways).toEqual([["Ask your own question", "/v4"]]);
+    expect(ways).toEqual([["Ask your own question", "/debates"]]);
     expect(html).not.toContain("/?tab=public");
   });
 });

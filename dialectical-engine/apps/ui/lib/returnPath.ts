@@ -1,18 +1,18 @@
-export const RETURN_PATH_ALLOW_LIST = ["/new", "/", "/v4", "/settings", "/settings/security", "/account", "/checkout", "/checkout/return", "/settings/card", "/export"] as const;
+export const RETURN_PATH_ALLOW_LIST = ["/new", "/", "/debates", "/settings", "/settings/security", "/account", "/checkout", "/checkout/return", "/settings/card", "/export"] as const;
 
 /**
  * V4 review ask-f1: sign-in with no (or no safe) way back lands on the new ask page. Every step a new account goes
  * through returns here when it has nothing else: the mailed email-check link carries no way back, so after the email
- * check and the security set-up the person arrives at /v4, not at the old new-debate page.
+ * check and the security set-up the person arrives at /debates, not at the old new-debate page.
  */
-export const DEFAULT_RETURN_PATH = "/v4";
+export const DEFAULT_RETURN_PATH = "/debates";
 
 const PUBLIC_DEBATE_PREFIX = "/public/debate/";
 const PUBLIC_DEBATE_PATH = /^\/public\/debate\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 /** public-f13: a V4 debate's map, or its report, so a signed-out link to one comes back to it after sign-in. */
-const V4_DEBATE_PREFIX = "/v4/debate/";
+const V4_DEBATE_PREFIX = "/debates/";
 const V4_DEBATE_REPORT = "/report";
-const V4_DEBATE_PATH = /^\/v4\/debate\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(\/report)?$/;
+const V4_DEBATE_PATH = /^\/debates\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(\/report)?$/;
 
 /**
  * The same-origin path to return to after sign-in, or DEFAULT_RETURN_PATH. The accepted value
@@ -39,7 +39,7 @@ export function safeReturnPath(raw: string | null | undefined): string {
 /**
  * V4 review ask-f1: the sign-in page with the way back to `here` (a path with its query), when sign-in may return there;
  * otherwise the plain sign-in page, which returns to DEFAULT_RETURN_PATH. The query is kept, so a question handed in by
- * a link (`/v4?topic=…`) and the reading level come back too. The fragment is never passed on.
+ * a link (`/debates?topic=…`) and the reading level come back too. The fragment is never passed on.
  */
 export function signInHref(here: string): string {
   const target = here.split("#", 1)[0]!;
@@ -48,7 +48,7 @@ export function signInHref(here: string): string {
 
 /**
  * OAuth callbacks accept only exact route constants; query and fragment suffixes are excluded. The list is the
- * database's own (social_flow_next_path_check, migration 0102) and the contract's BeginSocialLoginRequestSchema: /v4 is
+ * database's own (social_flow_next_path_check, migration 0102) and the contract's BeginSocialLoginRequestSchema: /debates is
  * not on it yet, so an outside sign-in from the new page still comes back to /new until a migration widens it.
  */
 export function safeSocialReturnPath(raw:string|null|undefined): "/new"|"/"|"/settings"|"/settings/security"|"/account" {return (["/new", "/", "/settings", "/settings/security", "/account"] as const).find(path=>path===raw)??"/new";}

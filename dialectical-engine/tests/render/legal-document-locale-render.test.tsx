@@ -227,7 +227,7 @@ describe("legal documents follow the interface locale", () => {
 function RegionalCatalogProbe({ locale }: { locale: LocaleCode }) {
   const catalog = useSelectedAuthCatalog(locale);
   const privacy = useLegalDocumentSummary("privacy").summary;
-  return <p data-hash={privacy?.sha256}>{catalog["auth.dob.incomplete"]}</p>;
+  return <p data-hash={privacy?.sha256}>{catalog["auth.age.confirm"]}</p>;
 }
 
 describe("regional English legal and auth hooks", () => {
@@ -245,7 +245,7 @@ describe("regional English legal and auth hooks", () => {
         <RegionalCatalogProbe locale={locale} />
       </LegalDocumentsProvider>
     </I18nProvider>);
-    expect(container.querySelector("p")?.textContent).toBe("Enter the day, month and year.");
+    expect(container.querySelector("p")?.textContent).toBe("I am 18 or over.");
     expect(container.querySelector("p")?.getAttribute("data-hash")).toBe("0".repeat(64));
   });
 });

@@ -147,7 +147,7 @@ beforeEach(() => {
   consent.answers = [];
   consent.asked = 0;
   router.push.mockReset();
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

@@ -231,10 +231,10 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
   it("the bottom stack says whether it shows \"Write my report\": the bar's own button, the slim line, or the strip grown from the bar", async () => {
     const shown: boolean[] = [];
     const stack = (job: V4BarJob, extra: Partial<Parameters<typeof V4BottomStack>[0]> = {}) => (
-      <V4BottomStack phone notes={null} tray={null} goodTime={false} reportHref="/v4/debate/r/report" job={job}
+      <V4BottomStack phone notes={null} tray={null} goodTime={false} reportHref="/debates/r/report" job={job}
         onReportShown={(value) => shown.push(value)} catalog={CATALOG} {...extra} />
     );
-    await mount(stack({ kind: "report", href: "/v4/debate/r/report" }));
+    await mount(stack({ kind: "report", href: "/debates/r/report" }));
     expect(shown.at(-1)).toBe(true);
     await mount(stack({ kind: "none" }));
     expect(shown.at(-1)).toBe(false);
@@ -247,7 +247,7 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
     await mount(stack({ kind: "none" }, { strip: <div data-report-strip="bottom" /> }));
     expect(shown.at(-1)).toBe(true);
     // A computer has no pinned bar: it never shows it at the bottom.
-    await mount(stack({ kind: "report", href: "/v4/debate/r/report" }, { phone: false }));
+    await mount(stack({ kind: "report", href: "/debates/r/report" }, { phone: false }));
     expect(shown.at(-1)).toBe(false);
   });
 
@@ -255,7 +255,7 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
     const shown: boolean[] = [];
     const box = document.body.appendChild(document.createElement("input"));
     try {
-      await mount(<V4BottomStack phone notes={null} tray={null} goodTime reportHref="/v4/debate/r/report" job={{ kind: "report", href: "/v4/debate/r/report" }}
+      await mount(<V4BottomStack phone notes={null} tray={null} goodTime reportHref="/debates/r/report" job={{ kind: "report", href: "/debates/r/report" }}
         onReportShown={(value) => shown.push(value)} catalog={CATALOG} />);
       expect(shown.at(-1)).toBe(true);
       // A text box takes focus on a phone (dig-f16: its keyboard is open): the stack is hidden, so the bottom shows nothing.
@@ -279,7 +279,7 @@ describe("question 18 A: one \"Write my report\" on a phone's screen", () => {
     function Page() {
       useLayoutEffect(() => { order.push("page layout"); });
       return (
-        <V4BottomStack phone notes={null} tray={null} goodTime={false} reportHref="/v4/debate/r/report" job={{ kind: "report", href: "/v4/debate/r/report" }}
+        <V4BottomStack phone notes={null} tray={null} goodTime={false} reportHref="/debates/r/report" job={{ kind: "report", href: "/debates/r/report" }}
           onReportShown={(value) => order.push(`shown ${String(value)}`)} catalog={CATALOG} />
       );
     }

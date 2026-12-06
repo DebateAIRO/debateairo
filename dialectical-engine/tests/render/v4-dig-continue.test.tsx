@@ -230,7 +230,7 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
     const report = [...page().querySelectorAll<HTMLAnchorElement>("a")]
       .filter((link) => [CATALOG["v4.public.report.write"], CATALOG["v4.rail.writeReport"]].includes(link.textContent?.trim() ?? ""));
     expect(report.length).toBeGreaterThan(0);
-    expect(report[0]!.getAttribute("href")).toMatch(new RegExp(`^/v4/debate/${runId}/report`, "u"));
+    expect(report[0]!.getAttribute("href")).toMatch(new RegExp(`^/debates/${runId}/report`, "u"));
     expect(stopped.press).not.toHaveBeenCalled();
     expect(harness.submit).not.toHaveBeenCalled();
   });

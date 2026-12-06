@@ -58,7 +58,7 @@ async function type(name: string, value: string) {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-async function fillBirth() { await type("dob-d", "01"); await type("dob-m", "01"); await type("dob-y", "1990"); }
+async function tickAgeBox() { await act(async () => { document.querySelector<HTMLInputElement>("[name=age-confirmed]")!.click(); }); }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent === label)!;
 /** The first control after `from` in page order: where the next Tab goes. */
 function nextTabStop(from: Element): Element | undefined {
@@ -78,7 +78,7 @@ it("AUTH-7: Continue on the age step of /enroll-mfa parks focus on the card, who
   pressByKeyboard(button(auth["auth.continue"]));
   await settled();
   expect(document.activeElement).not.toBe(document.body);
-  await fillBirth();
+  await tickAgeBox();
   pressByKeyboard(button(auth["auth.continue"]));
   await settled();
   expect(api.completePendingOnboarding).toHaveBeenCalledOnce();
@@ -98,7 +98,7 @@ const evidence = () => <OnboardingEvidence authority={{ kind: "pending", token: 
 it("AUTH-8: a save that failed gives focus back to Continue, which tries again", async () => {
   api.completePendingOnboarding.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 500, "boom", "UPSTREAM"));
   await mount(evidence());
-  await fillBirth();
+  await tickAgeBox();
   pressByKeyboard(button(auth["auth.continue"]));
   await settled();
   expect(document.querySelector("[role=alert]")?.textContent).toBe(auth["auth.onboarding.saveFailed"]);
@@ -109,7 +109,7 @@ it("AUTH-8: a save that failed gives focus back to Continue, which tries again",
 it("AUTH-8: documents updated meanwhile send focus to Try again, which loads the current ones", async () => {
   api.completePendingOnboarding.mockRejectedValue(new ContractHttpError("UNPROCESSABLE", 409, "LEGAL_DOCUMENT_STALE", "LEGAL_DOCUMENT_STALE"));
   await mount(evidence());
-  await fillBirth();
+  await tickAgeBox();
   pressByKeyboard(button(auth["auth.continue"]));
   await settled();
   expect(document.querySelector("[role=alert]")?.textContent).toBe(auth["auth.signUp.documentsUpdated"]);
@@ -131,5 +131,5 @@ it("AUTH-8: Try again parks focus on the step, which says it is loading and then
   await act(async () => release());
   await settled();
   expect(step.querySelector("form")).not.toBeNull();
-  expect(nextTabStop(document.activeElement!)).toBe(document.querySelector("[name=dob-d]"));
+  expect(nextTabStop(document.activeElement!)).toBe(document.querySelector("[name=age-confirmed]"));
 });

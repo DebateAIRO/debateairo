@@ -113,24 +113,15 @@ async function click(element: HTMLElement): Promise<void> {
   await settle();
 }
 
-/** Privacy and Terms tick only through their document's own "I have read it", once its text has been fetched. */
+/** Privacy and Terms tick with one click on their box, no document opened. */
 async function acknowledge(name: "privacy" | "terms"): Promise<void> {
   await click(field(name));
-  const read = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-    .find((candidate) => candidate.textContent === "I have read it");
-  for (let round = 0; round < 200 && read() === undefined; round += 1) {
-    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
-  }
-  const button = read();
-  expect(button, `missing the ${name} acknowledgement`).toBeDefined();
-  await click(button!);
+  expect(document.querySelector('[role="dialog"]'), "no document opens").toBeNull();
   expect(field(name).checked, `${name} ticked`).toBe(true);
 }
 
 async function fillValid(country: string): Promise<void> {
-  await type("dob-d", "01");
-  await type("dob-m", "01");
-  await type("dob-y", "1990");
+  await click(field("age-confirmed"));
   await pickRegion(country);
   await settle();
   await acknowledge("privacy");
@@ -140,8 +131,7 @@ async function fillValid(country: string): Promise<void> {
 function stubs(completeSocialSignup: Mock = vi.fn().mockResolvedValue(PENDING)) {
   return {
     socialSignupStatus: vi.fn().mockResolvedValue({ provider: "google", email: "person@example.test", name: "Person", expires_at: new Date(Date.now() + 300_000).toISOString() }),
-    completeSocialSignup,
-    checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" })
+    completeSocialSignup
   };
 }
 
@@ -185,10 +175,12 @@ describe("the Italy approval box on social sign-up completion (S01-C6, P22)", ()
     const box = italyBox();
     expect(box.checked).toBe(false);
     expect({ client: calls(), network: network.mock.calls.length }).toEqual(before);
+    // The age box, Privacy, Terms, then the Italy box last.
     const rows = [...document.querySelectorAll(".consentGroup > .consentRow")];
-    expect(rows).toHaveLength(3);
-    expect(rows[1]!.contains(field("terms"))).toBe(true);
-    expect(rows[2]!.contains(box)).toBe(true);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]!.contains(field("age-confirmed"))).toBe(true);
+    expect(rows[2]!.contains(field("terms"))).toBe(true);
+    expect(rows[3]!.contains(box)).toBe(true);
   });
 
   it("T2 picking France shows no box", async () => {
@@ -270,7 +262,7 @@ describe("the Italy approval box on social sign-up completion (S01-C6, P22)", ()
     expect(document.activeElement).toBe(italyBox());
     expect(field("email").value).toBe("person@example.test");
     expect(document.querySelector("#signup-region-value")!.textContent).toBe(region);
-    expect([field("dob-d").value, field("dob-m").value, field("dob-y").value]).toEqual(["01", "01", "1990"]);
+    expect(field("age-confirmed").checked).toBe(true);
     expect(field("privacy").checked).toBe(true);
     expect(field("terms").checked).toBe(true);
     // Shown and unticked: Continue again sends nothing.

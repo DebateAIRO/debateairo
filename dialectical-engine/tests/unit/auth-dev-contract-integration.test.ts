@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CompleteSocialSignupRequestSchema, RegisterRequestSchema, SessionSchema, StepUpAuthorizationRequestSchema, StepUpResponseSchema } from '@debateai/contract';
-const signup = { email:'integration@example.test',password:'Synthetic-password1!',phone:'+40700000000',date_of_birth:'1990-01-01',terms:{version:'1.0',sha256:'a'.repeat(64)},privacy:{version:'1.0',sha256:'b'.repeat(64)},locale:'en',ui_locale:'en-GB',time_zone:'Europe/Bucharest',turnstile_token:'synthetic-proof' };
+const signup = { email:'integration@example.test',password:'Synthetic-password1!',phone:'+40700000000',age_confirmed:true,terms:{version:'1.0',sha256:'a'.repeat(64)},privacy:{version:'1.0',sha256:'b'.repeat(64)},locale:'en',ui_locale:'en-GB',time_zone:'Europe/Bucharest',turnstile_token:'synthetic-proof' };
 describe('combined auth and Dev public contracts',()=>{
  it('retains an optional phone and display metadata while requiring a valid declared signup region',()=>{
   expect(RegisterRequestSchema.safeParse({...signup,country:'RO'}).success).toBe(true);

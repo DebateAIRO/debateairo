@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Ringkasnya
-eyebrow: KETENTUAN LAYANAN · v1.0 · BERLAKU 4 DESEMBER 2026
+eyebrow: KETENTUAN LAYANAN · v1.0 · BERLAKU 7 DESEMBER 2026
 title: Hal yang Anda setujui
 lede: Kontrak antara Anda dan DMS Merchandise Shop S.R.L., dalam bahasa yang mudah dipahami. Sembilan belas bagian dan Lampiran A — gulir hingga akhir.
 endMarker: AKHIR KETENTUAN · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 HUKUM YANG BERLAKU
 -->
 
-**Version 1.0 · Effective 4 Desember 2026 · Versi sebelumnya di dezbatere.ro/terms/versions · Bahasa: Indonesia.**
+**Version 1.0 · Effective 7 Desember 2026 · Versi sebelumnya di dezbatere.ro/terms/versions · Bahasa: Indonesia.**
 
 **In short.** Anda harus berusia 18 tahun atau lebih. Dialectical Engine menyusun argumen dengan model AI dan segala sesuatu yang dihasilkannya mungkin salah — ini bukan nasihat. Di paket Gratis, debat Anda menjadi publik setelah selesai, setelah pemeriksaan AI; di paket berbayar, debat bersifat privat kecuali Anda memublikasikannya. Setelah publik, siapa pun dapat membaca debat itu, dan debat itu tetap publik. Teks yang Anda kirim diteruskan kepada penyedia AI yang tercantum dalam Daftar Penyedia kami, terutama DeepInfra, di Amerika Serikat. Ketentuan DeepInfra dan Anthropic tidak mengizinkan mereka melatih model dengan teks itu. Satu model sampai kepada kami melalui NanoGPT; bagian 8 menjelaskan apa yang belum kami konfirmasi tentangnya. Penyedia pencarian web hanya menerima frasa pencarian singkat yang ditulis model (bagian 8). Laporkan konten ilegal ke support@dezbatere.ro, baik Anda memiliki akun maupun tidak. Hukum Rumania berlaku, tetapi perlindungan konsumen setempat Anda tetap berlaku bagi Anda.
 
@@ -42,13 +42,13 @@ Dialectical Engine dioperasikan oleh **DMS Merchandise Shop S.R.L.**, sebuah per
 | Pelaporan konten ilegal | support@dezbatere.ro — lihat bagian 10 |
 | Titik kontak untuk otoritas | office@dezbatere.ro — bahasa Rumania dan Inggris |
 | Perintah penghapusan untuk konten terorisme (Peraturan (UE) 2021/784) | office@dezbatere.ro — titik kontak kami untuk perintah ini; bahasa Rumania dan Inggris; lihat bagian 10 |
-| Perwakilan di negara lain | Tercantum dalam Lampiran A untuk wilayah tempat kami telah menunjuk perwakilan |
+| Perwakilan di negara lain | Kami belum menunjuk perwakilan mana pun. Jika kami menunjuk perwakilan untuk suatu wilayah, Lampiran A akan menyebutkannya |
 
 Rincian ini juga ditampilkan secara permanen di situs pada dezbatere.ro/legal. Anda selalu dapat menghubungi seseorang, bukan hanya asisten kami; bagian 10 menjelaskan caranya.
 
 ## 2. Tempat kami menawarkan Dialectical Engine
 
-Kami menawarkan Dialectical Engine kepada orang yang tinggal di Uni Eropa (27 negara) dan Wilayah Ekonomi Eropa (Norwegia dan Islandia), Moldova, Amerika Serikat (kecuali Tennessee dan Mississippi), Kanada, Australia, Selandia Baru, Singapura, Jepang, dan Korea Selatan. Kami tidak menawarkannya di tempat lain. Jika Anda tinggal di luar negara-negara tersebut, Anda mungkin dapat mengakses situs, tetapi kami tidak mengarahkan layanan kepada Anda, tidak menerima pembayaran dari Anda, dan Ketentuan ini serta Kebijakan Privasi kami tidak disesuaikan dengan hukum negara Anda. Lampiran A menetapkan hal-hal yang berlaku di setiap wilayah yang kami layani.
+Kami menawarkan Dialectical Engine kepada orang yang tinggal di Uni Eropa (27 negara), Norwegia, Islandia, Moldova, Amerika Serikat (kecuali Tennessee dan Mississippi), Kanada, Australia, Selandia Baru, Singapura, Jepang, dan Korea Selatan. Kami tidak menawarkannya di tempat lain. Jika Anda tinggal di luar negara-negara tersebut, Anda mungkin dapat mengakses situs, tetapi kami tidak mengarahkan layanan kepada Anda, tidak menerima pembayaran dari Anda, dan Ketentuan ini serta Kebijakan Privasi kami tidak disesuaikan dengan hukum negara Anda. Lampiran A menetapkan hal-hal yang berlaku di setiap wilayah yang kami layani.
 
 ## 3. Menerima Ketentuan ini
 
@@ -129,6 +129,8 @@ Jika Anda tidak yakin apakah sesuatu diperbolehkan, tanyakan kepada kami sebelum
 **Cara konten Anda diteruskan kepada penyedia AI.** Untuk menjalankan debat, kami mengirim teks kepada satu atau lebih penyedia model eksternal. Yang diterima penyedia adalah pertanyaan Anda, anotasi pengarahan yang Anda tetapkan, dan pernyataan yang disusun mesin selama debat — sehingga penyedia melihat teks yang diturunkan dari dan dibangun seputar hal yang Anda ketik, bukan hanya kata-kata asli Anda. Penyedia tidak pernah menerima alamat email, pengenal akun, catatan sesi, atau rincian pembayaran Anda. Ketika suatu debat selesai, kami juga mengirim sintesisnya kepada model yang memeriksanya untuk empat kategori (kemungkinan terorisme, ujaran kebencian dalam bentuk apa pun, kecenderungan bunuh diri atau menyakiti orang lain, dan pembuatan senjata atau narkoba), sebagaimana dijelaskan bagian 9. Anda melihat debat yang telah selesai setelah pemeriksaan itu menjawab, paling lama dua menit setelah debat selesai, kecuali pemeriksaan menghapusnya (bagian 9). Sebelum debat dimulai, kami juga mengirim pertanyaannya, tanpa sesuatu pun yang mengidentifikasi Anda, kepada model yang memeriksa apakah debat boleh dimulai (bagian 7 dan 10). Sebelum apa pun menjadi publik, kami juga mengirim teks yang akan menjadi publik, tanpa nama samaran Anda, kepada model yang memeriksanya (bagian 9).
 
 **Apa yang dikirim oleh obrolan dukungan.** Asisten dukungan juga merupakan model AI. Saat Anda menulis kepadanya, kami mengirim pesan Anda kepada penyedia model eksternal, Anthropic, agar model AI-nya dapat menjawab, bersama artikel bantuan yang menjadi dasar jawabannya. Sebelum mengirim, kami menyamarkan apa pun yang tampak seperti kata sandi, kode sekali pakai, atau kunci. Kami tidak menyimpan apa yang Anda tulis di obrolan, tetapi Anthropic dapat menyimpannya selama periode yang dinyatakan dalam Daftar Penyedia AI kami (di bawah). Kami tidak melampirkan alamat email, pengenal akun, atau rincian pembayaran Anda, tetapi model menerima semua hal lain yang Anda ketik di obrolan, jadi jangan menulis apa pun di sana yang tidak Anda inginkan untuk dibacanya.
+
+**Model debat dan pemeriksaan kami melalui Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Irlandia), yang tercantum dalam Daftar Penyedia, menyediakan sebagian model AI yang menulis dan menilai debat dan, dalam debat yang mencari di web, membaca halaman yang ditemukan oleh suatu pencarian. Anthropic juga menjalankan pemeriksaan yang dijelaskan bagian ini: atas pertanyaan sebelum debat dimulai, atas sintesis debat yang telah selesai, atas teks sebelum menjadi publik, dan atas laporan tentang debat publik. Sebelum debat dimulai, salah satu modelnya dapat menyarankan pertanyaan yang membuat pertanyaan Anda lebih jelas serta hal-hal yang layak ditelusuri. Berdasarkan ketentuannya, Anthropic tidak melatih model dengan teks tersebut. Anthropic menghapus teks tersebut dalam waktu 30 hari, dan dapat menyimpannya lebih lama hanya dalam kasus yang disebutkan dalam Daftar Penyedia. Anthropic tidak pernah menerima alamat email, pengenal akun, catatan sesi, atau rincian pembayaran Anda.
 
 **Model debat melalui DeepInfra.** Sebagian besar teks debat dikirim ke **DeepInfra** (Deep Infra Inc., Amerika Serikat), yang menyediakan sebagian besar model AI yang menulis dan menilai debat dan tercantum dalam Daftar Penyedia. DeepInfra menjalankan model-model ini di server miliknya sendiri di Amerika Serikat dan, berdasarkan ketentuannya, tidak menyimpan teks tersebut maupun melatih model dengannya. DeepInfra tidak pernah menerima alamat email, pengenal akun, catatan sesi, atau rincian pembayaran Anda.
 
@@ -223,7 +225,7 @@ Dialectical Engine menawarkan paket gratis. Tiga paket berbayar, **Plus**, **Pro
 
 **Sebelum Anda membayar**, tepat di atas tombol pembayaran kami menampilkan: paket; harga total termasuk pajak yang berlaku; periode penagihan; bahwa paket diperpanjang secara otomatis hingga dibatalkan; tanggal berakhirnya uji coba gratis dan jumlah yang selanjutnya akan ditagihkan kepada Anda; serta cara membatalkan. Anda mengonfirmasi ketentuan perpanjangan dengan mencentang kotak terpisah. Tombol tersebut bertuliskan **Berlangganan dan bayar** (dalam bahasa Rumania, *Abonați-vă și plătiți*). Kami mengirimkan kepada Anda konfirmasi pada media tahan lama yang memuat informasi yang sama, Ketentuan ini, dan formulir penarikan diri.
 
-**Pengingat.** Kami mengirim email kepada Anda sekurang-kurangnya 5 hari sebelum uji coba gratis berubah menjadi paket berbayar; setidaknya sekali setahun untuk paket berkelanjutan; dan antara 30 hingga 45 hari sebelum perpanjangan masa dua belas bulan atau lebih. Setiap pengingat mencantumkan harga, tanggal, dan tautan pembatalan.
+**Pengingat.** Setiap paket berbayar berlaku selama satu bulan dan diperpanjang setiap bulan; saat ini kami tidak menawarkan uji coba gratis maupun masa yang lebih panjang. Selama paket Anda berlanjut, kami mengirim pengingat melalui email kepada Anda setidaknya sekali setahun. Jika suatu saat kami menawarkan uji coba gratis atau masa dua belas bulan atau lebih, kami akan mengirim email kepada Anda sekurang-kurangnya 5 hari sebelum uji coba berubah menjadi paket berbayar, dan antara 30 hingga 45 hari sebelum masa tersebut diperpanjang. Setiap pengingat mencantumkan harga, tanggal, dan tautan pembatalan.
 
 **Pembatalan.** Batalkan kapan saja dari **Pengaturan → Langganan** dengan satu kali klik konfirmasi, atau melalui halaman pembatalan di dezbatere.ro/cancel, yang tidak mengharuskan Anda masuk. Pembatalan berlaku pada akhir periode penagihan berjalan, dan Anda tetap memiliki akses hingga saat itu. Kami tidak akan mempersulit pembatalan dibandingkan proses berlangganan.
 
@@ -269,7 +271,7 @@ Kami memberi tahu Anda terlebih dahulu, pada media tahan lama, mengenai hal yang
 
 ## 16. Kekayaan intelektual
 
-Layanan itu sendiri — perangkat lunak, mesin, metode penilaian, antarmuka, nama Dialectical Engine dan DebateAIRO, serta logo kami — merupakan milik kami atau pemberi lisensi kami. Ketentuan ini memberi Anda izin untuk menggunakan layanan, bukan kepemilikan atasnya.
+Layanan itu sendiri — perangkat lunak, mesin, metode penilaian, antarmuka, nama Dialectical Engine, nama DebateAIRO (nama kami untuk proyek yang membangunnya), serta logo kami — merupakan milik kami atau pemberi lisensi kami. Ketentuan ini memberi Anda izin untuk menggunakan layanan, bukan kepemilikan atasnya.
 
 Anda dapat mengutip dan menautkan debat yang dipublikasikan dengan atribusi kepada Dialectical Engine dan tautan ke halaman aslinya. Penyalinan massal, reproduksi sistematis korpus publik, dan penggunaan debat yang dipublikasikan sebagai data pelatihan tidak diizinkan tanpa persetujuan tertulis kami. Kumpulan debat publik, sebagai suatu kumpulan, adalah milik kami: kami memegang hak yang diberikan hukum kepada pembuat basis data. Setiap debat di dalamnya tetap tunduk pada bagian 8 dan 9.
 

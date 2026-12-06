@@ -35,7 +35,7 @@ export function LandingChrome({ catalog, pricingHref = "#pricing" }: { catalog: 
           {/* The landing renders only without a session cookie, so the visitor is signed out. */}
           <AccountMenu catalog={catalog} authenticated={false} signInHref="/login" signInClassName="hideS" />
           {/* On a phone "Ask", as the app's top bar says it (kit.top), so the bar keeps the language and the theme. */}
-          <a className="navCta" href="/login?next=%2Fv4">
+          <a className="navCta" href="/login?next=%2Fdebates">
             <span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span>
           </a>
         </nav>

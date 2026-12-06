@@ -393,7 +393,7 @@ describe("\"Write my report\" is always there", () => {
       const runId = await mountMap(width);
       const links = reportLinks();
       expect(links.length).toBeGreaterThan(0);
-      expect(links[0]!.getAttribute("href")).toMatch(new RegExp(`^/v4/debate/${runId}/report`, "u"));
+      expect(links[0]!.getAttribute("href")).toMatch(new RegExp(`^/debates/${runId}/report`, "u"));
       // The owner's answer 18 A (5 Nov): one on a phone's screen, never the top bar's and the bottom bar's together.
       if (width === 375) expect(shownWriteReport()).toHaveLength(1);
     });

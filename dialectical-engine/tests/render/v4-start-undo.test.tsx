@@ -148,7 +148,7 @@ beforeEach(() => {
   consent.answers = [];
   consent.asked = 0;
   router.push.mockReset();
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -296,7 +296,7 @@ describe("the Undo window", () => {
     expect(lane()!.startCheck).toEqual({ ref: "chk.sig" });
     expect((lane()!.startPaths as { chosen_by: string; paths: unknown[] }).chosen_by).toBe("PERSON");
     expect((lane()!.startPaths as { paths: unknown[] }).paths).toEqual(TOP_FIVE);
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/v4\/debate\/11111111-1111-4111-8111-111111111111(?:\?|$)/u));
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/debates\/11111111-1111-4111-8111-111111111111(?:\?|$)/u));
   });
 
   it("Free: the note names this month's share", async () => {

@@ -56,7 +56,7 @@ function pressEnter(link: HTMLAnchorElement): boolean {
 
 const OwnHeaderPage = () => (
   <div className="v4Root">
-    <header className="v4Hdr"><a href="/v4">Brand</a><button type="button">Account</button></header>
+    <header className="v4Hdr"><a href="/debates">Brand</a><button type="button">Account</button></header>
     <div id="page-content" tabIndex={-1} className="a4AskMain"><h1>Ask</h1><textarea aria-label="Question" /></div>
   </div>
 );

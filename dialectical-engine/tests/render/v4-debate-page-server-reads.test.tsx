@@ -44,7 +44,7 @@ vi.mock("next/headers", () => ({
 vi.mock("@/components/v4/V4DebateClient", () => ({ V4DebateClient: () => null }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
 
-import V4DebatePage from "../../apps/ui/app/v4/debate/[id]/page.js";
+import V4DebatePage from "../../apps/ui/app/debates/[id]/page.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const ANSWER = { answer_id: "a-1", answer_version: 1, run_ref: RUN_ID } as const;
