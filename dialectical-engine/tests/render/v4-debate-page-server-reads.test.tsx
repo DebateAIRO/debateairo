@@ -89,6 +89,9 @@ describe("the map page's server reads", () => {
     expect(mocks.client.readSession).toHaveBeenCalledTimes(1);
     expect(mocks.client.readAgeConfirmation).toHaveBeenCalledTimes(1);
     expect(mocks.client.readRun).toHaveBeenCalledWith(RUN_ID);
+    // The answer is asked beside the run, before the run has said it is settled.
+    expect(mocks.client.readRunAnswer).toHaveBeenCalledWith(RUN_ID);
+    expect(mocks.client.readRunAnswer).toHaveBeenCalledTimes(1);
     // The legal status waits for the age check's answer.
     expect(mocks.client.getLegalStatus).not.toHaveBeenCalled();
     session.resolve({ user: "someone" });
@@ -120,6 +123,10 @@ describe("the map page's server reads", () => {
   it("hands over nothing for a running debate or a failed read", async () => {
     mocks.client.readRun.mockResolvedValue({ state: "RUNNING" });
     expect((await render()).initialLoad).toBeNull();
+    // A running debate has no answer yet: the read beside the run fails, and that failure is dropped unread.
+    mocks.client.readRunAnswer.mockRejectedValue(new Error("NOT_FOUND"));
+    expect((await render()).initialLoad).toBeNull();
+    mocks.client.readRunAnswer.mockResolvedValue(ANSWER);
     mocks.client.readRun.mockRejectedValue(new Error("offline"));
     expect((await render()).initialLoad).toBeNull();
   });

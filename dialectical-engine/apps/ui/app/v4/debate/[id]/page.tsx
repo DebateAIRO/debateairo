@@ -32,7 +32,7 @@ type FirstScreen = Readonly<{ checks: ServerSessionChecks | null; load: V4Load |
 /**
  * What the browser would otherwise ask first, one request after another: the page gates' checks (session, age, legal) and
  * the debate's first read (its run, its answer and the answer's story, as the map's own first read does). Read here with
- * the session cookie, side by side. Only a finished debate's read is handed over: a running one is followed by the page's
+ * the session cookie, side by side, the answer beside the run. Only a finished debate's read is handed over: a running one is followed by the page's
  * own polling, as before. Nothing here can fail the page: a failed read hands over nothing and the browser asks itself.
  */
 async function readFirstScreen(id: string, token: string | null, locale: string, headerStore: Headers): Promise<FirstScreen> {
@@ -43,7 +43,7 @@ async function readFirstScreen(id: string, token: string | null, locale: string,
   } catch {
     return { checks: null, load: null };
   }
-  const [checks, load] = await Promise.all([readSessionChecks(client, locale), settled(() => loadV4(id, client))]);
+  const [checks, load] = await Promise.all([readSessionChecks(client, locale), settled(() => loadV4(id, client, { answerBeside: true }))]);
   return { checks, load: load.ok && load.value.kind === "SERVED" && load.value.runId === id ? load.value : null };
 }
 
