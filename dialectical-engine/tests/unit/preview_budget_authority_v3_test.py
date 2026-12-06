@@ -3632,5 +3632,858 @@ class SoftCountStateTests(GateTest):
                          (0, 0, {'day': '2026-10-08', 'count': 0}))
 
 
+# The website's re-open (POST /reopen) and the Owner page's read (POST /state). In the fixture the API is PEER; the
+# runner is another allowed peer, which the GO never names for re-opening.
+API, RUNNER = PEER, 77
+REOPEN_GO = {'allowed_peer_uids': [API, RUNNER], 'reopen_peer_uids': [API]}
+STATE_KEYS = ['provider', 'state', 'reason', 'halted_at', 'activated_at', 'open_until_utc', 'window_open', 'today',
+              'enabled_models', 'counts', 'halts', 'halts_total', 'halt_entry', 'reopen', 'reopens', 'server_command']
+# What a re-open may change in the control file; everything else stays byte for byte.
+REOPEN_WRITES = {'state', 'reason', 'last_halt_reason', 'unsent_streak', 'undelivered_streak', 'vendor_cost_unreported_streak',
+                 'refused_or_lost', 'web_reopens', 'reopens'}
+
+
+def page_exchange(gate, path, data, uid=API, state=None, reopen=None):
+    """One POST /state or /reopen through the real IPC handler, whose serve-start allow-list is the API and the runner.
+    Returns (status line, reply)."""
+    server_side, client_side = socket.socketpair()
+    payload = json.dumps(data).encode()
+    client_side.sendall(b'POST ' + path.encode() + b' HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: '
+                        + str(len(payload)).encode() + b'\r\n\r\n' + payload)
+    handler = bridge.make_handler(gate.private, [API, RUNNER], no_network, gate.slots, peer_uid_of=lambda _c: uid,
+                                  now=gate.clock, state=state, reopen=reopen)
+    thread = threading.Thread(target=handler, args=(server_side, '', types.SimpleNamespace()))
+    thread.start()
+    thread.join(10)
+    server_side.close()
+    raw = b''
+    while True:
+        chunk = client_side.recv(65536)
+        if not chunk:
+            break
+        raw += chunk
+    client_side.close()
+    head, _, reply = raw.partition(b'\r\n\r\n')
+    return head.split(b'\r\n')[0], json.loads(reply)
+
+
+def edit_control(gate, **changes):
+    """Writes the control file with these members changed (REMOVE-like: None as a value is written as null)."""
+    path = gate.private / 'team-control.json'
+    control = json.loads(path.read_text())
+    control.update(changes)
+    path.write_text(json.dumps(control))
+    return control
+
+
+class ReopenTest(GateTest):
+    def reopen_gate(self, **go_changes):
+        return self.gate(**{**REOPEN_GO, **go_changes}).ready()
+
+    @staticmethod
+    def halt(gate, reason='operator_stop', entry_id=None, seconds=60):
+        later(gate, seconds)
+        return bridge.halt(gate.private, reason, now=gate.clock, entry_id=entry_id)
+
+    @staticmethod
+    def state(gate, uid=API, slots=Ellipsis):
+        snapshot = bridge.state_snapshot(gate.private, gate.go_path, gate.slots if slots is Ellipsis else slots, gate.clock,
+                                         HOST, 'linux')
+        return bridge.state_answer(snapshot, {'scope_id': SCOPE}, uid)
+
+    @staticmethod
+    def reopen(gate, uid=API, slots=Ellipsis, halted_at=None, reason=None, host=HOST, platform='linux'):
+        control = gate.control()
+        request = {'scope_id': SCOPE, 'halted_at': control['halted_at'] if halted_at is None else halted_at,
+                   'reason': control['reason'] if reason is None else reason}
+        return bridge.reopen_gate(gate.private, gate.go_path, request, uid, gate.slots if slots is Ellipsis else slots,
+                                  now=gate.clock, host=host, platform=platform)
+
+    def reopened_lines(self):
+        return [line for line in map(json.loads, filter(None, self.out.getvalue().splitlines()))
+                if line.get('event') == 'preview_provider_gate_reopened']
+
+    def assert_refused(self, gate, code, uid=API, slots=Ellipsis, **request):
+        """The re-open is refused with exactly this code and writes nothing; /state, on the same state, names the same
+        code (except a wrongly named halt: /state always judges the current one)."""
+        if code != 'REOPEN_HALT_CHANGED':
+            block = self.state(gate, uid, slots)['reopen']
+            self.assertEqual((block['allowed_now'], block['refusal']), (False, code))
+        before, lines = gate.snapshot(), len(self.reopened_lines())
+        with self.refused(code):
+            self.reopen(gate, uid, slots, **request)
+        self.assertEqual(gate.snapshot(), before)
+        self.assertEqual(len(self.reopened_lines()), lines)
+
+
+class ReopenGoTests(ReopenTest):
+    def test_the_member_is_a_non_empty_list_of_distinct_whole_numbers_each_an_allowed_peer(self):
+        for uids in ([API], [RUNNER], [API, RUNNER], [RUNNER, API]):
+            with self.subTest(uids=uids):
+                gate = self.gate(allowed_peer_uids=[API, RUNNER], reopen_peer_uids=uids)
+                self.assertEqual(bridge.load_go(gate.go_path)[0]['reopen_peer_uids'], uids)
+        for uids in ([], [7], [API, 7], [API, API], ['42'], [42.0], [True], [None], [-1], [[API]], None, API, {'42': 42}, '42'):
+            with self.subTest(uids=uids):
+                gate = self.gate(allowed_peer_uids=[API, RUNNER], reopen_peer_uids=uids)
+                with self.refused('ROOT_GO_INVALID'):
+                    bridge.load_go(gate.go_path)
+                with self.refused('ROOT_GO_INVALID'):
+                    gate.init()
+        # A bool or a float equal to an allowed uid is still not a uid.
+        for uids in ([True], [1.0]):
+            with self.subTest(uids=uids), self.refused('ROOT_GO_INVALID'):
+                bridge.load_go(self.gate(allowed_peer_uids=[1, API], reopen_peer_uids=uids).go_path)
+        self.assertEqual(bridge.load_go(self.gate(allowed_peer_uids=[1, API], reopen_peer_uids=[1]).go_path)[0]['reopen_peer_uids'], [1])
+
+    def test_a_go_without_the_member_is_served_as_before_and_no_peer_may_reopen(self):
+        gate = self.gate(allowed_peer_uids=[API, RUNNER]).ready()
+        self.assertNotIn('reopen_peer_uids', gate.go)
+        self.assertEqual(gate.call('op-1')['status'], 200)
+        bridge.stop_authority(gate.private, now=gate.clock)
+        for uid in (API, RUNNER):
+            with self.subTest(uid=uid):
+                self.assertEqual(self.state(gate, uid)['reopen'], {'offered': False, 'allowed_now': False,
+                                                                   'refusal': 'REOPEN_NOT_OFFERED', 'used_today': 0,
+                                                                   'day_limit': 3})
+                self.assert_refused(gate, 'REOPEN_NOT_OFFERED', uid)
+        gate.activate()
+        self.assertEqual(gate.call('op-2')['status'], 200)
+
+
+class ReopenRefusalTests(ReopenTest):
+    def test_not_offered_to_a_peer_the_go_on_disk_does_not_name_nor_under_a_go_that_does_not_load(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        # The runner may ask /state (it is an allowed peer) but is not named for re-opening.
+        self.assertEqual(self.state(gate, RUNNER)['reopen']['offered'], False)
+        self.assert_refused(gate, 'REOPEN_NOT_OFFERED', RUNNER)
+        self.assertEqual(self.state(gate, API)['reopen'], {'offered': True, 'allowed_now': True, 'refusal': None,
+                                                           'used_today': 0, 'day_limit': 3})
+        original = gate.go_path.read_text()
+        gate.go_path.write_text('{')
+        before = gate.snapshot()
+        with self.refused('REOPEN_NOT_OFFERED'):
+            self.reopen(gate)
+        with self.refused('IPC_REQUEST_REFUSED'):
+            self.state(gate)  # As /remaining: no GO on disk, no peer.
+        self.assertEqual(gate.snapshot(), before)
+        gate.go_path.write_text(original)
+        self.assertEqual(self.reopen(gate)['state'], 'active')
+
+    def test_a_peer_uid_that_is_not_a_whole_number_is_never_named(self):
+        gate = self.gate(allowed_peer_uids=[1, API], reopen_peer_uids=[1]).ready()
+        self.halt(gate)
+        control, on_disk = gate.control(), bridge.load_go(gate.go_path)
+        self.assertIsNone(bridge.reopen_refusal(control, on_disk, 1, gate.clock(), gate.slots, HOST, 'linux'))
+        for uid in (True, 1.0, '1', None):
+            with self.subTest(uid=uid):
+                self.assertEqual(bridge.reopen_refusal(control, on_disk, uid, gate.clock(), gate.slots, HOST, 'linux'),
+                                 'REOPEN_NOT_OFFERED')
+
+    def test_not_halted(self):
+        gate = self.reopen_gate()
+        self.assert_refused(gate, 'REOPEN_NOT_HALTED', halted_at='2026-10-08T09:00:00+00:00', reason='operator_stop')
+        fresh = self.gate(**REOPEN_GO)
+        fresh.init()
+        self.assert_refused(fresh, 'REOPEN_NOT_HALTED', halted_at='2026-10-08T09:00:00+00:00', reason='operator_stop')
+
+    def test_a_stale_or_wrong_halt_is_refused(self):
+        gate = self.reopen_gate()
+        first = self.halt(gate)
+        later(gate, 60)
+        gate.activate()  # Root re-opened it; then it halted again: the page's older read names the first halt.
+        second = self.halt(gate, 'provider_unreachable')
+        self.assert_refused(gate, 'REOPEN_HALT_CHANGED', halted_at=first['halted_at'], reason=first['reason'])
+        self.assert_refused(gate, 'REOPEN_HALT_CHANGED', reason='operator_stop')  # The right time, another reason.
+        self.assert_refused(gate, 'REOPEN_HALT_CHANGED', halted_at=first['halted_at'])  # The right reason, another time.
+        self.assert_refused(gate, 'REOPEN_HALT_CHANGED', halted_at=second['halted_at'].replace('+00:00', 'Z'))  # Text, exactly.
+        self.assertEqual(self.reopen(gate, halted_at=second['halted_at'], reason='provider_unreachable')['state'], 'active')
+
+    def test_a_halt_where_money_may_be_in_doubt_is_refused(self):
+        gate = self.reopen_gate()
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', charge='1.00')
+        self.assertEqual(gate.status()['reason'], 'charge_overrun')
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        for reason in ('uncertain_charge', 'provider_error_or_model_identity', 'open_window_expired', 'settlement_failure',
+                       'settlement_state_invalid', 'ipc_or_delivery_failure', 'vendor_cost_unreported', 'provider_key_refused',
+                       'interrupted_probe', 'interrupted_call_uncertain', 'interrupted_after_settlement',
+                       'uncertain_entry_unrecorded', 'unbilled_release_ceiling', 'a_reason_not_known_yet'):
+            with self.subTest(reason=reason):
+                gate = self.reopen_gate()
+                self.halt(gate, reason)
+                self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        self.assertEqual(bridge.REOPENABLE_REASONS, frozenset({'provider_unreachable', 'provider_no_credit', 'operator_stop',
+                                                               'refused_or_lost_calls_limit'}))
+
+    def test_a_later_money_halt_behind_an_allowed_first_reason_is_refused_until_root_activates(self):
+        gate = self.reopen_gate()
+
+        def stopped_while_on_its_way(_sent, _key):
+            bridge.stop_authority(gate.private, now=gate.clock)  # The owner stops the gate while this call runs ...
+            later(gate, 1)
+            return 200, provider_response('1.00')  # ... and it settles over its hold.
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', dispatch=stopped_while_on_its_way)
+        status = gate.status()
+        self.assertEqual((status['reason'], [event['reason'] for event in status['halts']]),
+                         ('operator_stop', ['operator_stop', 'charge_overrun']))
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        later(gate, 60)
+        gate.activate()  # Root looked: the money halt before this activate is not judged again.
+        self.halt(gate)
+        self.assertEqual(self.reopen(gate)['state'], 'active')
+
+    def test_a_history_that_cannot_show_everything_refuses(self):
+        cases = {'dropped_events': {'halts_dropped': 1}, 'dropped_as_false': {'halts_dropped': False},
+                 'dropped_as_a_float': {'halts_dropped': 0.0}, 'dropped_as_text': {'halts_dropped': '0'},
+                 'dropped_as_null': {'halts_dropped': None}, 'history_without_the_current_halt': {'halts': []},
+                 'history_an_object': {'halts': {}}, 'history_null': {'halts': None},
+                 'something_not_an_event': {'halts': ['charge_overrun']}}
+        for name, changes in cases.items():
+            with self.subTest(name):
+                gate = self.reopen_gate()
+                self.halt(gate)
+                halts = gate.control()['halts']
+                if name == 'something_not_an_event':
+                    changes = {'halts': ['charge_overrun', *halts]}
+                edit_control(gate, **changes)
+                self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        gate = self.reopen_gate()
+        self.halt(gate)
+        control = gate.control()
+        del control['halts_dropped']  # A file without the member reads 0.
+        (gate.private / 'team-control.json').write_text(json.dumps(control))
+        self.assertIsNone(self.state(gate)['reopen']['refusal'])
+
+    def test_by_time_an_unreadable_time_is_recent_and_with_no_mark_every_event_counts(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        halts = gate.control()['halts']
+        edit_control(gate, halts=[{'reason': 'charge_overrun', 'at': 'not a time'}, *halts])
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        # The same event, readable and before the last activate, is not judged.
+        edit_control(gate, halts=[{'reason': 'charge_overrun', 'at': '2026-10-08T08:00:00+00:00'}, *halts])
+        self.assertIsNone(self.state(gate)['reopen']['refusal'])
+        # A time without its zone cannot be compared: it counts as recent too.
+        edit_control(gate, halts=[{'reason': 'charge_overrun', 'at': '2026-10-08T08:00:00'}, *halts])
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        # An event at the very time of the last activate counts (the careful side of a tie).
+        edit_control(gate, halts=[{'reason': 'charge_overrun', 'at': '2026-10-08T09:00:00+00:00'}, *halts])
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        # A recent event whose reason is not text is not one where no money is in doubt.
+        edit_control(gate, halts=[{'reason': ['operator_stop'], 'at': '2026-10-08T09:00:30+00:00'}, *halts])
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+        # Without a time of the last activate, and no website re-open, every event counts.
+        edit_control(gate, halts=[{'reason': 'charge_overrun', 'at': '2026-10-08T08:00:00+00:00'}, *halts])
+        self.assertIsNone(self.state(gate)['reopen']['refusal'])
+        edit_control(gate, activated_at=None)
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+
+    def test_a_clock_stepped_back_cannot_hide_a_later_money_halt(self):
+        gate = self.reopen_gate()  # Activated at 09:00.
+        gate.clock.set('2026-10-08T08:00:00+00:00')  # The server's clock steps back an hour.
+        bridge.stop_authority(gate.private, now=gate.clock)
+        later(gate, 1)
+        bridge.halt(gate.private, 'charge_overrun', now=gate.clock, entry_id=ENTRY + 'op-1')  # Written after the stop.
+        later(gate, 1)
+        # By time both events are before the activate; by their place in the history the second came after the halt.
+        self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+
+    def test_events_before_the_last_website_reopen_are_not_judged_again(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        self.reopen(gate)  # 09:01.
+        halts = gate.control()['halts']
+        # A history holding another kind of event between the activate (09:00) and that re-open, then a new stop.
+        edit_control(gate, halts=[{'reason': 'charge_overrun', 'at': '2026-10-08T09:00:30+00:00'}, *halts])
+        self.halt(gate)
+        self.assertIsNone(self.state(gate)['reopen']['refusal'])
+        # The latest re-open on record is the mark, wherever it sits in the list.
+        saved = gate.control()['reopens']
+        edit_control(gate, reopens=[*saved, {**saved[0], 'at': '2026-10-08T08:00:00+00:00'}])
+        self.assertIsNone(self.state(gate)['reopen']['refusal'])
+        edit_control(gate, reopens=saved)
+        # Only a re-open record whose time reads moves the mark: without one, the event counts again.
+        for records in ([], [{'at': 'not a time', 'reason': 'operator_stop'}], ['x'], {'at': '2026-10-08T09:01:00+00:00'}):
+            with self.subTest(records=records):
+                saved = gate.control()['reopens']
+                edit_control(gate, reopens=records)
+                self.assert_refused(gate, 'REOPEN_REASON_NOT_ALLOWED')
+                edit_control(gate, reopens=saved)
+
+    def test_a_go_edited_on_disk_refuses_until_root_activates(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        gate.write_go(**REOPEN_GO, daily_budget_usd='4.40')  # Written by root, not activated yet.
+        self.assert_refused(gate, 'REOPEN_GO_CHANGED')
+        gate.activate()
+        self.halt(gate)
+        self.assertEqual(self.reopen(gate)['state'], 'active')
+
+    def test_adding_only_the_member_is_a_go_change_too(self):
+        gate = self.gate(allowed_peer_uids=[API, RUNNER]).ready()
+        self.halt(gate)
+        self.assert_refused(gate, 'REOPEN_NOT_OFFERED')
+        gate.write_go(**REOPEN_GO)  # The owner's yes: the one member added, nothing else.
+        self.assert_refused(gate, 'REOPEN_GO_CHANGED')
+        gate.activate()
+        self.halt(gate)
+        self.assertEqual(self.reopen(gate)['state'], 'active')
+
+    def test_the_go_must_name_this_state_on_this_host_on_linux(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        for kwargs in ({'host': 'another-host'}, {'platform': 'darwin'}):
+            with self.subTest(kwargs=kwargs):
+                before = gate.snapshot()
+                with self.refused('REOPEN_GO_CHANGED'):
+                    self.reopen(gate, **kwargs)
+                self.assertEqual(gate.snapshot(), before)
+        control, on_disk, moment = gate.control(), bridge.load_go(gate.go_path), gate.clock()
+
+        def judge(changed):
+            return bridge.reopen_refusal({**control, **changed}, on_disk, API, moment, gate.slots, HOST, 'linux')
+        self.assertIsNone(judge({}))
+        for name, value in (('go_sha256', '0' * 64), ('target_host', 'another-host'), ('scope_id', 'another-scope'),
+                            ('provider', 'anthropic')):
+            with self.subTest(name=name):
+                self.assertEqual(judge({name: value}), 'REOPEN_GO_CHANGED')
+
+    def test_the_window_root_opened_is_never_moved(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        gate.clock.set('2026-10-15T08:59:59+00:00')
+        self.assertIsNone(self.state(gate)['reopen']['refusal'])
+        gate.clock.set('2026-10-15T09:00:00+00:00')  # open_until_utc itself.
+        self.assert_refused(gate, 'REOPEN_WINDOW_ENDED')
+        # A gate root never opened (stopped after init), or opened on another host, has no window here.
+        fresh = self.gate(**REOPEN_GO)
+        fresh.init()
+        bridge.stop_authority(fresh.private, now=fresh.clock)
+        self.assert_refused(fresh, 'REOPEN_WINDOW_ENDED')
+        gate.clock.set('2026-10-15T08:59:59+00:00')
+        edit_control(gate, active_host='another-host')
+        self.assert_refused(gate, 'REOPEN_WINDOW_ENDED')
+
+    def test_three_reopens_a_bucharest_day_and_the_count_starts_again_the_next_day(self):
+        gate = self.reopen_gate()
+        for number in range(1, 4):
+            self.halt(gate)
+            answer = self.reopen(gate)
+            self.assertEqual((answer['state'], answer['reopen']['used_today']), ('active', number))
+            self.assertEqual(gate.status()['today_web_reopens'], number)
+        self.halt(gate)
+        self.assert_refused(gate, 'REOPEN_DAY_LIMIT_REACHED')
+        self.assertEqual(self.state(gate)['reopen']['used_today'], 3)
+        gate.clock.set(NEXT_DAY)  # Midnight in Bucharest.
+        block = self.state(gate)['reopen']
+        self.assertEqual((block['allowed_now'], block['used_today']), (True, 0))
+        self.assertEqual(self.reopen(gate)['reopen']['used_today'], 1)
+        self.assertEqual(gate.control()['web_reopens'], {'day': '2026-10-09', 'count': 1})
+        self.assertEqual((len(gate.control()['reopens']), bridge.WEB_REOPEN_DAY_LIMIT), (4, 3))
+
+    def test_a_day_record_of_another_shape_counts_as_the_limit_reached(self):
+        for record in ({'day': '2026-10-08'}, {'day': '2026-10-08', 'count': -1}, {'day': '8 Oct', 'count': 0},
+                       {'day': '2026-10-08', 'count': '1'}, {'day': '2026-10-08', 'count': True},
+                       {'day': '2026-10-08', 'count': 0, 'more': 1}, {'day': 20261008, 'count': 0}, [], None, 'x'):
+            with self.subTest(record=record):
+                gate = self.reopen_gate()
+                self.halt(gate)
+                edit_control(gate, web_reopens=record)
+                self.assert_refused(gate, 'REOPEN_DAY_LIMIT_REACHED')
+                self.assertEqual(gate.status()['today_web_reopens'], 3)
+        gate = self.reopen_gate()
+        self.halt(gate)
+        edit_control(gate, web_reopens={'day': '2026-10-07', 'count': 3})  # Yesterday's: today starts at 0.
+        self.assertEqual(self.reopen(gate)['reopen']['used_today'], 1)
+
+    def test_a_server_that_does_not_serve_refuses(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        tripped = bridge.CallSlots(4)
+        tripped.trip()
+        for name, slots in (('tripped_or_stopping', tripped), ('awaiting_a_restart', bridge.CallSlots(8)),
+                            ('final_writer_slots_differ', bridge.CallSlots(4, 1)), ('no_server', None)):
+            with self.subTest(name):
+                self.assert_refused(gate, 'REOPEN_SERVER_STOPPING', slots=slots)
+        self.assertEqual(self.reopen(gate, slots=bridge.CallSlots(4))['state'], 'active')
+
+    def test_a_request_of_another_shape_is_the_opaque_refusal_and_writes_nothing(self):
+        gate = self.reopen_gate()
+        halted = self.halt(gate)
+        good = {'scope_id': SCOPE, 'halted_at': halted['halted_at'], 'reason': halted['reason']}
+        before = gate.snapshot()
+        for data in ({**good, 'scope_id': 'another-scope'}, {**good, 'extra': 1}, {'scope_id': SCOPE},
+                     {**good, 'halted_at': None}, {**good, 'reason': 7}, [good], None):
+            with self.subTest(data=data), self.refused('REOPEN_REQUEST_INVALID'):
+                bridge.reopen_gate(gate.private, gate.go_path, data, API, gate.slots, now=gate.clock, host=HOST,
+                                   platform='linux')
+        self.assertEqual(gate.snapshot(), before)
+        self.assertEqual(json.loads(bridge.reopen_refusal_body(SafetyError('REOPEN_REQUEST_INVALID'))),
+                         {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'})
+        for code in sorted(bridge.REOPEN_REFUSALS):
+            self.assertEqual(json.loads(bridge.reopen_refusal_body(SafetyError(code))), {'error': code})
+        for other in (SafetyError('AUTHORITY_HALTED'), SafetyError('STATE_MISSING'), OSError('REOPEN_NOT_HALTED')):
+            self.assertEqual(json.loads(bridge.reopen_refusal_body(other)), {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'})
+
+
+class ReopenSuccessTests(ReopenTest):
+    def assert_reopened(self, gate, reason):
+        """A re-open of a gate halted for reason, with every streak and today's refused-or-lost count above 0: what it
+        writes, what it leaves, its journal line and its answer."""
+        control = gate.control()
+        edit_control(gate, unsent_streak=max(2, control.get('unsent_streak', 0)), undelivered_streak=3,
+                     vendor_cost_unreported_streak=4,
+                     refused_or_lost={'day': '2026-10-08', 'count': max(2, bridge.day_count(control, 'refused_or_lost',
+                                                                                           '2026-10-08'))})
+        before = gate.control()
+        ledgers = {name: data for name, data in gate.snapshot().items() if name.startswith('team-ledger-')}
+        self.assertEqual((before['state'], before['reason']), ('halted', reason))
+        later(gate, 30)
+        answer = self.reopen(gate)
+        after = gate.control()
+        self.assertEqual((after['state'], after['reason'], after['last_halt_reason']), ('active', None, reason))
+        self.assertEqual((after['unsent_streak'], after['undelivered_streak'], after['vendor_cost_unreported_streak'],
+                          after['refused_or_lost']), (0, 0, 0, {'day': '2026-10-08', 'count': 0}))
+        for name in ('activated_at', 'open_until_utc', 'activations', 'limits', 'go_sha256', 'halted_at', 'halts',
+                     'enabled_models', 'active_host', 'in_flight', 'cooling'):
+            self.assertEqual(after.get(name), before.get(name), name)
+        changed = {name for name in set(before) | set(after) if before.get(name) != after.get(name)}
+        self.assertLessEqual(changed, REOPEN_WRITES)
+        moment = gate.clock().isoformat()
+        self.assertEqual(after['web_reopens'], {'day': '2026-10-08', 'count': 1})
+        self.assertEqual(after['reopens'], [{'at': moment, 'reason': reason, 'halted_at': before['halted_at'],
+                                             'peer_uid': API}])
+        self.assertEqual({name: data for name, data in gate.snapshot().items() if name.startswith('team-ledger-')},
+                         ledgers)  # No ledger is touched.
+        self.assertEqual(self.reopened_lines(), [{'event': 'preview_provider_gate_reopened', 'provider': 'deepinfra',
+                                                  'reason': reason, 'halted_at': before['halted_at'], 'peer_uid': API,
+                                                  'today_web_reopens': 1}])
+        self.assertEqual(answer, self.state(gate))  # The /state answer, read after the write.
+        self.assertEqual((answer['state'], answer['halted_at'], answer['window_open'], answer['reopens']),
+                         ('active', None, True, [{'at': moment, 'reason': reason}]))
+        self.assertEqual(answer['reopen'], {'offered': True, 'allowed_now': False, 'refusal': 'REOPEN_NOT_HALTED',
+                                            'used_today': 1, 'day_limit': 3})
+        status = gate.status()
+        self.assertEqual((status['today_web_reopens'], status['reopens']), (1, after['reopens']))
+        self.assertEqual(gate.call('after-reopen')['status'], 200)  # The gate serves calls again.
+        self.assertEqual(gate.status()['state'], 'active')
+
+    def test_after_provider_unreachable(self):
+        gate = self.reopen_gate()
+        for number in range(1, 6):
+            with self.refused('PROVIDER_NOT_REACHED'):
+                gate.call('nr-%d' % number, dispatch=unreached)
+        self.assertEqual(gate.status()['unsent_streak'], 5)
+        self.assert_reopened(gate, 'provider_unreachable')
+
+    def test_after_provider_no_credit(self):
+        gate = self.reopen_gate()
+        gate.call('op-1')
+        self.halt(gate, 'provider_no_credit', ENTRY + 'op-1')
+        self.assert_reopened(gate, 'provider_no_credit')
+
+    def test_after_operator_stop(self):
+        gate = self.reopen_gate()
+        bridge.stop_authority(gate.private, now=gate.clock)
+        self.assert_reopened(gate, 'operator_stop')
+
+    def test_after_refused_or_lost_calls_limit(self):
+        gate = self.reopen_gate()
+        for number in range(1, 4):
+            RefusedRequestTests.refuse(self, gate, 'r-%d' % number)
+        self.assertEqual(gate.status()['today_refused_or_lost'], 3)
+        self.assert_reopened(gate, 'refused_or_lost_calls_limit')
+
+    def test_root_activate_leaves_the_websites_count_and_records_as_they_are(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        self.reopen(gate)
+        before = gate.control()
+        self.halt(gate)
+        gate.activate()
+        after = gate.control()
+        self.assertEqual((after['state'], after['web_reopens'], after['reopens']),
+                         ('active', before['web_reopens'], before['reopens']))
+        self.assertEqual(gate.status()['today_web_reopens'], 1)
+
+    def test_a_control_file_from_before_reads_zero_and_empty_and_at_most_64_records_are_kept(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        self.assertNotIn('web_reopens', gate.control())  # Neither init nor activate writes them.
+        self.assertNotIn('reopens', gate.control())
+        self.assertEqual((gate.status()['today_web_reopens'], gate.status()['reopens']), (0, []))
+        answer = self.state(gate)
+        self.assertEqual((answer['reopen']['used_today'], answer['reopens']), (0, []))
+        records = [{'at': '2026-10-01T09:%02d:00+00:00' % minute, 'reason': 'operator_stop',
+                    'halted_at': '2026-10-01T09:00:00+00:00', 'peer_uid': API} for minute in range(64)]
+        edit_control(gate, reopens=[*records, 'x', {'at': 1, 'reason': 'operator_stop'}])  # Ill-formed ones are not shown.
+        shown = self.state(gate)['reopens']
+        self.assertEqual(shown, [{'at': record['at'], 'reason': 'operator_stop'} for record in records[::-1][:10]])
+        self.reopen(gate)  # 66 kept records and the new one: the newest 64 stay.
+        kept = gate.control()['reopens']
+        self.assertEqual((len(kept), kept[0], kept[-1]['at']), (64, records[3], gate.clock().isoformat()))
+
+
+class StateTests(ReopenTest):
+    def test_the_answer_has_exactly_the_contract_shape(self):
+        gate = self.reopen_gate()
+        gate.call('op-1')
+        answer = self.state(gate)
+        self.assertEqual(list(answer), STATE_KEYS)
+        self.assertEqual(answer, {
+            'provider': 'deepinfra', 'state': 'active', 'reason': None, 'halted_at': None,
+            'activated_at': '2026-10-08T09:00:00+00:00', 'open_until_utc': '2026-10-15T09:00:00+00:00',
+            'window_open': True, 'today': '2026-10-08', 'enabled_models': [MODEL],
+            'counts': {'today_posts': 1, 'max_paid_posts_per_day': 500, 'today_booked_max': 0, 'today_unbilled_releases': 0,
+                       'today_uncertain': 0, 'today_refused_or_lost': 0, 'today_undelivered': 0, 'undelivered_streak': 0,
+                       'today_vendor_cost_unreported': 0, 'vendor_cost_unreported_streak': 0, 'unsent_streak': 0,
+                       'in_flight': 0},
+            'halts': [], 'halts_total': 0, 'halt_entry': None,
+            'reopen': {'offered': True, 'allowed_now': False, 'refusal': 'REOPEN_NOT_HALTED', 'used_today': 0,
+                       'day_limit': 3},
+            'reopens': [],
+            'server_command': '/usr/bin/python3 -I %s activate --private %s --go %s' % (SOURCE, gate.private, gate.go_path)})
+        # The counts are status's own.
+        status = gate.status()
+        self.assertEqual(answer['counts'], {name: status[name] for name in bridge.STATE_COUNTS})
+        # window_open means what it means in /remaining.
+        for slots in (gate.slots, bridge.CallSlots(8), None):
+            remaining = bridge.remaining_report(gate.private, gate.go_path, {'scope_id': SCOPE}, slots=slots, now=gate.clock)
+            self.assertEqual(self.state(gate, slots=slots)['window_open'], remaining['window_open'])
+        gate.write_go(**REOPEN_GO, daily_budget_usd='4.40')
+        self.assertEqual(self.state(gate)['window_open'], False)
+
+    def test_a_halted_gate_names_its_halt_the_entrys_facts_and_roots_command(self):
+        gate = self.reopen_gate()
+        with self.refused('NEW_CHARGE_UNCERTAIN'):
+            gate.call('op-1', dispatch=lambda _s, _k: (401, wire({'error': {'message': 'Invalid key sk-abc'}})))
+        answer = self.state(gate)
+        self.assertEqual((answer['state'], answer['reason'], answer['halted_at'], answer['window_open']),
+                         ('halted', 'uncertain_charge', '2026-10-08T09:00:00+00:00', False))
+        self.assertEqual((answer['halts'], answer['halts_total']),
+                         ([{'reason': 'uncertain_charge', 'at': '2026-10-08T09:00:00+00:00', 'entry_id': ENTRY + 'op-1'}], 1))
+        entry, recorded = answer['halt_entry'], entry_of(gate, 'op-1')
+        self.assertEqual(list(entry), list(bridge.HALT_ENTRY_FACTS))
+        self.assertEqual({name: value for name, value in entry.items() if name != 'elapsed_seconds'},
+                         {'model': MODEL, 'entry_state': 'uncertain', 'entry_reason': 'usage_or_cost_unreported',
+                          'http_status': 401, 'invalid_reason': None, 'reserved_at': '2026-10-08T09:00:00+00:00'})
+        self.assertEqual(entry['elapsed_seconds'], recorded['elapsed_seconds'])
+        # A profile that names the check its accounting failed (NanoGPT, Anthropic, Bedrock): its name, nothing more.
+        path = gate.private / 'team-ledger-2026-10-08.json'
+        ledger = json.loads(path.read_text())
+        ledger['entries'][ENTRY + 'op-1']['accounting'].update(invalid_reason='currency', reply_shape={'usage': 'object'})
+        path.write_text(json.dumps(ledger))
+        answer = self.state(gate)
+        self.assertEqual(answer['halt_entry']['invalid_reason'], 'currency')
+        self.assertNotIn('reply_shape', json.dumps(answer))
+        self.assertEqual(answer['reopen'], {'offered': True, 'allowed_now': False, 'refusal': 'REOPEN_REASON_NOT_ALLOWED',
+                                            'used_today': 0, 'day_limit': 3})
+        self.assertIn(' activate --private %s --go %s' % (gate.private, gate.go_path), answer['server_command'])
+        # A halt that names no entry has none to tell.
+        gate = self.reopen_gate()
+        self.halt(gate)
+        self.assertIsNone(self.state(gate)['halt_entry'])
+        # The current halt is the event that stopped the gate, not an older one of the same time (a frozen clock here:
+        # an overrun, root's activate and a stop in the same instant).
+        gate = self.reopen_gate()
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', charge='1.00')
+        gate.activate()
+        bridge.stop_authority(gate.private, now=gate.clock)
+        answer = self.state(gate)
+        self.assertEqual((answer['reason'], answer['halt_entry'], [event['reason'] for event in answer['halts']]),
+                         ('operator_stop', None, ['operator_stop', 'charge_overrun']))
+        self.assertEqual(answer['reopen']['refusal'], 'REOPEN_REASON_NOT_ALLOWED')  # And the tie counts: careful side.
+
+    def test_the_entry_facts_are_of_fixed_kinds_only(self):
+        entry = {'model': MODEL, 'state': 'settled', 'reason': 'usage_or_cost_unreported', 'http_status': 200,
+                 'elapsed_seconds': 3.5, 'reserved_at': '2026-10-08T09:00:00+00:00', 'held_usd': '0.5',
+                 'accounting': {'invalid_reason': 'currency', 'reply_shape': {'usage': 'object'}, 'guard_charge_usd': '1'}}
+        self.assertEqual(bridge.halt_entry_facts(entry), {
+            'model': MODEL, 'entry_state': 'settled', 'entry_reason': 'usage_or_cost_unreported', 'http_status': 200,
+            'invalid_reason': 'currency', 'elapsed_seconds': 3.5, 'reserved_at': '2026-10-08T09:00:00+00:00'})
+        odd = {'model': 'a model with spaces', 'state': 'gone', 'reason': 'Free text: the reply said x', 'http_status': True,
+               'elapsed_seconds': float('nan'), 'reserved_at': 'yesterday', 'accounting': {'invalid_reason': 'x' * 65}}
+        self.assertEqual(bridge.halt_entry_facts(odd), dict.fromkeys(bridge.HALT_ENTRY_FACTS))
+        for status, elapsed in ((99, -1), (1000, '3'), ('200', True)):
+            facts = bridge.halt_entry_facts({'http_status': status, 'elapsed_seconds': elapsed, 'accounting': []})
+            self.assertEqual((facts['http_status'], facts['elapsed_seconds'], facts['invalid_reason']), (None, None, None))
+
+    def test_no_amount_anywhere_and_the_entry_has_only_its_seven_facts(self):
+        def walk(value, path=()):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if any(word in key.lower() for word in ('usd', 'cost', 'price')):
+                        # The two counts of answers priced from their counts alone are counts, not amounts.
+                        self.assertTrue(path == ('counts',) and key in ('today_vendor_cost_unreported',
+                                                                         'vendor_cost_unreported_streak')
+                                        and type(item) is int, path + (key,))
+                    walk(item, path + (key,))
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item, path)
+        cases = {}
+        gate = self.reopen_gate()
+        gate.call('op-0', charge='0.0123456')
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', charge='1.2345678')
+        cases['charge_overrun'] = (gate, ('0.0123456', '1.2345678', '5.50', str(RESERVED)))
+        gate = self.reopen_gate()
+        for number in range(1, 4):
+            RefusedRequestTests.refuse(self, gate, 'r-%d' % number)
+        cases['refused_or_lost_calls_limit'] = (gate, ('Invalid value for reasoning_effort', 'bad_effort', str(RESERVED)))
+        gate = self.reopen_gate()
+        with self.refused('NEW_CHARGE_UNCERTAIN'):
+            gate.call('op-1', dispatch=lambda _s, _k: (401, wire({'error': {'message': 'Invalid key sk-abc'}})))
+        cases['uncertain_charge'] = (gate, ('Invalid key', 'reply_shape', str(RESERVED)))
+        for name, (gate, never) in cases.items():
+            with self.subTest(name):
+                answer = self.state(gate)
+                self.assertEqual((answer['state'], answer['reason']), ('halted', name))
+                walk(answer)
+                self.assertEqual(list(answer['halt_entry']), list(bridge.HALT_ENTRY_FACTS))
+                text = json.dumps(answer)
+                for word in never:
+                    self.assertNotIn(word, text)
+        self.assertEqual(len(bridge.HALT_ENTRY_FACTS), 7)
+
+    def test_the_entry_is_looked_for_on_the_halt_day_then_the_day_before_only(self):
+        gate = self.reopen_gate()
+        gate.clock.set('2026-10-08T20:59:00+00:00')  # 23:59 in Bucharest.
+
+        def after_midnight(_sent, _key):
+            gate.clock.set(NEXT_DAY)
+            return 200, provider_response('1.00')
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', dispatch=after_midnight)  # Reserved on 8 October, halted on 9 October.
+        gate.clock.set('2026-10-10T09:00:00+00:00')
+        days, real = [], bridge.TeamStore.ledger
+
+        def counted(store, day):
+            days.append(day)
+            return real(store, day)
+        with patch.object(bridge.TeamStore, 'ledger', counted):
+            answer = self.state(gate)
+            self.assertEqual(days, ['2026-10-10', '2026-10-09', '2026-10-08'])  # Today's counts, then two for the entry.
+            self.assertEqual((answer['halt_entry']['model'], answer['halt_entry']['entry_state']), (MODEL, 'settled'))
+            days.clear()
+            # An entry on neither day: none, after the same two reads.
+            edit_control(gate, halts=[{**gate.control()['halts'][0], 'entry_id': ENTRY + 'elsewhere'}])
+            self.assertIsNone(self.state(gate)['halt_entry'])
+            self.assertEqual(days, ['2026-10-10', '2026-10-09', '2026-10-08'])
+            # Not halted, or halted without an entry: only today's ledger.
+            for halted in (False, True):
+                other = self.reopen_gate()
+                if halted:
+                    self.halt(other)
+                days.clear()
+                self.state(other)
+                self.assertEqual(days, ['2026-10-08'])
+
+    def test_the_newest_twenty_halts_newest_first_and_the_total(self):
+        gate = self.reopen_gate()
+        for number in range(25):
+            self.halt(gate, 'operator_stop', seconds=1)
+        halts = gate.control()['halts']
+        edit_control(gate, halts_dropped=3)
+        answer = self.state(gate)
+        self.assertEqual((answer['halts'], answer['halts_total']), (halts[::-1][:20], 28))
+
+    def test_only_exactly_the_scope_is_accepted_and_only_from_a_peer_the_go_on_disk_allows(self):
+        gate = self.reopen_gate()
+        answers = bridge.StateAnswers(gate.private, gate.go_path, gate.slots, now=gate.clock, host=HOST, platform='linux')
+        for data in ({'scope_id': 'other-scope'}, {}, {'scope_id': SCOPE, 'x': 1}, {'scope_id': 7}, [SCOPE], SCOPE, None,
+                     {'scope_id': SCOPE, 'daily_pot': True}):
+            with self.subTest(data=data), self.refused('STATE_REQUEST_INVALID'):
+                answers(data, API)
+        self.assertEqual(answers({'scope_id': SCOPE}, RUNNER)['reopen']['refusal'], 'REOPEN_NOT_OFFERED')
+        for uid in (7, None, True):
+            with self.subTest(uid=uid), self.refused('IPC_REQUEST_REFUSED'):
+                self.state(gate, uid)
+        gate.write_go(allowed_peer_uids=[API], reopen_peer_uids=[API])  # The runner taken off, not activated yet.
+        with self.refused('IPC_REQUEST_REFUSED'):
+            self.state(gate, RUNNER)
+        self.assertEqual(self.state(gate, API)['window_open'], False)
+
+    def test_it_never_writes_creates_or_reads_the_key(self):
+        gate = self.reopen_gate()
+        with self.refused('SETTLED_INTO_HALT'):
+            gate.call('op-1', charge='1.00')
+        before = gate.snapshot()
+        opened, real_open = [], os.open
+
+        def recording_open(path, flags, *args, **kwargs):
+            opened.append((os.path.basename(str(path)), flags))
+            return real_open(path, flags, *args, **kwargs)
+        with patch.object(os, 'open', recording_open), patch.object(bridge.helper, 'read_key', no_network), \
+                patch.object(bridge.helper, 'write_bytes', no_network):
+            self.assertEqual(self.state(gate)['halt_entry']['model'], MODEL)
+            gate.clock.set('2026-10-09T09:00:00+00:00')  # A new day: its ledger is not created either.
+            self.state(gate)
+        self.assertEqual(gate.snapshot(), before)
+        self.assertTrue(opened)
+        for name, flags in opened:
+            self.assertEqual(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC), 0, name)
+            self.assertNotEqual(name, 'api-key.txt')
+
+    def test_serve_reads_the_state_at_most_once_a_second_and_a_written_reopen_reads_again(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        clock, reads = [100.0], []
+        real = bridge.state_snapshot
+
+        def counted(*args):
+            reads.append(clock[0])
+            return real(*args)
+        state = bridge.StateAnswers(gate.private, gate.go_path, gate.slots, clock=lambda: clock[0], now=gate.clock,
+                                    host=HOST, platform='linux')
+        reopen = bridge.ReopenAnswers(gate.private, gate.go_path, gate.slots, state, now=gate.clock, host=HOST,
+                                      platform='linux')
+        with patch.object(bridge, 'state_snapshot', counted):
+            first = [state({'scope_id': SCOPE}, API) for _ in range(20)]
+            for data in ({'scope_id': 'other-scope'}, {}, {'scope_id': SCOPE, 'x': 1}):
+                with self.subTest(data=data), self.refused('STATE_REQUEST_INVALID'):
+                    state(data, API)
+            self.assertEqual(reads, [100.0])
+            request = {'scope_id': SCOPE, 'halted_at': first[0]['halted_at'], 'reason': first[0]['reason']}
+            with self.refused('REOPEN_NOT_OFFERED'):
+                reopen(request, RUNNER)  # Refused: nothing written, the cached read stays.
+            self.assertEqual((state({'scope_id': SCOPE}, API)['state'], reads), ('halted', [100.0]))
+            self.assertEqual(reopen(request, API)['state'], 'active')
+            self.assertEqual((state({'scope_id': SCOPE}, API)['state'], reads), ('active', [100.0, 100.0]))
+            self.halt(gate)
+            clock[0] = 100.9
+            self.assertEqual(state({'scope_id': SCOPE}, API)['state'], 'active')  # Still the cached read.
+            clock[0] = 101.0
+            self.assertEqual(state({'scope_id': SCOPE}, API)['state'], 'halted')
+            self.assertEqual(reads, [100.0, 100.0, 101.0])
+            broken = bridge.StateAnswers(self.gate().private, gate.go_path, gate.slots, clock=lambda: clock[0],
+                                         host=HOST, platform='linux')
+            for _ in range(3):
+                with self.refused('STATE_UNAVAILABLE'):
+                    broken({'scope_id': SCOPE}, API)  # No state there: refused, and the refusal is reused too.
+            self.assertEqual(reads, [100.0, 100.0, 101.0, 101.0])
+        self.assertEqual(bridge.REMAINING_MIN_SECONDS, 1.0)
+
+
+class PageIpcTests(ReopenTest):
+    def answers(self, gate):
+        state = bridge.StateAnswers(gate.private, gate.go_path, gate.slots, min_seconds=0, now=gate.clock, host=HOST,
+                                    platform='linux')
+        return {'state': state, 'reopen': bridge.ReopenAnswers(gate.private, gate.go_path, gate.slots, state,
+                                                               now=gate.clock, host=HOST, platform='linux')}
+
+    def test_state_and_reopen_through_the_real_handler(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        paths = self.answers(gate)
+        before = gate.snapshot()
+        line, answer = page_exchange(gate, '/state', {'scope_id': SCOPE}, **paths)
+        self.assertEqual((line, answer), (b'HTTP/1.0 200 OK', self.state(gate)))
+        line, runner = page_exchange(gate, '/state', {'scope_id': SCOPE}, uid=RUNNER, **paths)
+        self.assertEqual((line, runner['reopen']['offered'], runner['reopen']['refusal']),
+                         (b'HTTP/1.0 200 OK', False, 'REOPEN_NOT_OFFERED'))
+        stopped = (b'HTTP/1.0 409 Conflict', {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'})
+        for kwargs in ({'uid': 7}, {'data': {'scope_id': 'other-scope'}}, {'data': {'scope_id': SCOPE, 'x': 1}},
+                       {'data': {'scope_id': 'x' * 5000}}, {'state': None}):
+            with self.subTest(path='/state', kwargs=kwargs):
+                data = kwargs.pop('data', {'scope_id': SCOPE})
+                self.assertEqual(page_exchange(gate, '/state', data, **{**paths, **kwargs}), stopped)
+        request = {'scope_id': SCOPE, 'halted_at': answer['halted_at'], 'reason': answer['reason']}
+        # A refusal of the re-open reaches the caller as its own code; every other failure is the opaque stop.
+        self.assertEqual(page_exchange(gate, '/reopen', request, uid=RUNNER, **paths),
+                         (b'HTTP/1.0 409 Conflict', {'error': 'REOPEN_NOT_OFFERED'}))
+        self.assertEqual(page_exchange(gate, '/reopen', {**request, 'reason': 'provider_unreachable'}, **paths),
+                         (b'HTTP/1.0 409 Conflict', {'error': 'REOPEN_HALT_CHANGED'}))
+        for kwargs in ({'uid': 7}, {'data': {**request, 'scope_id': 'other-scope'}}, {'data': {**request, 'x': 1}},
+                       {'data': {**request, 'halted_at': 1}}, {'data': {**request, 'reason': 'x' * 5000}},
+                       {'reopen': None}):
+            with self.subTest(path='/reopen', kwargs=kwargs):
+                data = kwargs.pop('data', request)
+                self.assertEqual(page_exchange(gate, '/reopen', data, **{**paths, **kwargs}), stopped)
+        for failure in (SafetyError('ledger_lock_timeout'), OSError('synthetic'), RuntimeError('synthetic')):
+            with self.subTest(failure=failure), patch.object(bridge.helper, 'lock', side_effect=failure):
+                self.assertEqual(page_exchange(gate, '/reopen', request, **paths), stopped)
+        # None of that wrote anything, halted the gate again or tripped the server.
+        self.assertEqual(gate.snapshot(), before)
+        self.assertFalse(gate.slots.tripped)
+        self.assertEqual([event['reason'] for event in gate.status()['halts']], ['operator_stop'])
+        self.assertEqual(self.reopened_lines(), [])
+        line, reopened = page_exchange(gate, '/reopen', request, **paths)
+        self.assertEqual((line, reopened['state']), (b'HTTP/1.0 200 OK', 'active'))
+        self.assertEqual(reopened, self.state(gate))
+        self.assertEqual(page_exchange(gate, '/reopen', request, **paths),
+                         (b'HTTP/1.0 409 Conflict', {'error': 'REOPEN_NOT_HALTED'}))
+        self.assertEqual(gate.call('op-1')['status'], 200)
+
+    def test_state_and_reopen_agree_on_every_case(self):
+        def halted(**changes):
+            gate = self.reopen_gate(**changes)
+            self.halt(gate)
+            return gate
+
+        def overrun():
+            gate = self.reopen_gate()
+            with self.refused('SETTLED_INTO_HALT'):
+                gate.call('op-1', charge='1.00')
+            return gate
+
+        def go_changed():
+            gate = halted()
+            gate.write_go(**REOPEN_GO, daily_budget_usd='4.40')
+            return gate
+
+        def window_ended():
+            gate = halted()
+            gate.clock.set('2026-10-16T09:00:00+00:00')
+            return gate
+
+        def day_limit():
+            gate = halted()
+            edit_control(gate, web_reopens={'day': '2026-10-08', 'count': 3})
+            return gate
+        tripped = bridge.CallSlots(4)
+        tripped.trip()
+        cases = [(None, halted, API, Ellipsis), ('REOPEN_NOT_OFFERED', halted, RUNNER, Ellipsis),
+                 ('REOPEN_NOT_HALTED', self.reopen_gate, API, Ellipsis), ('REOPEN_REASON_NOT_ALLOWED', overrun, API, Ellipsis),
+                 ('REOPEN_GO_CHANGED', go_changed, API, Ellipsis), ('REOPEN_WINDOW_ENDED', window_ended, API, Ellipsis),
+                 ('REOPEN_DAY_LIMIT_REACHED', day_limit, API, Ellipsis), ('REOPEN_SERVER_STOPPING', halted, API, tripped)]
+        self.assertEqual({code for code, *_ in cases} - {None} | {'REOPEN_HALT_CHANGED'}, bridge.REOPEN_REFUSALS)
+        for code, build, uid, slots in cases:
+            with self.subTest(code=code):
+                gate = build()
+                block = self.state(gate, uid, slots)['reopen']
+                self.assertEqual((block['allowed_now'], block['refusal']), (code is None, code))
+                answer = self.state(gate, uid, slots)
+                request = {'halted_at': answer['halted_at'] or '2026-10-08T09:00:00+00:00',
+                           'reason': answer['reason'] or 'operator_stop'}
+                if code is None:
+                    self.assertEqual(self.reopen(gate, uid, slots, **request)['state'], 'active')
+                else:
+                    with self.refused(code):
+                        self.reopen(gate, uid, slots, **request)
+
+    def test_both_paths_ask_the_one_judge(self):
+        gate = self.reopen_gate()
+        self.halt(gate)
+        with patch.object(bridge, 'reopen_refusal', return_value='REOPEN_WINDOW_ENDED') as judge:
+            self.assertEqual(self.state(gate)['reopen']['refusal'], 'REOPEN_WINDOW_ENDED')
+            with self.refused('REOPEN_WINDOW_ENDED'):
+                self.reopen(gate)
+        self.assertEqual(judge.call_args_list[-1].args[7], (gate.control()['halted_at'], 'operator_stop'))
+        with patch.object(bridge, 'reopen_refusal', return_value=None):
+            self.assertTrue(self.state(gate)['reopen']['allowed_now'])
+
+    def test_serve_wires_state_and_reopen_to_the_same_socket_and_uid_list(self):
+        source = SOURCE.read_text()
+        for text in ("if self.path == '/state':\n                self.answer_unreserved(state, refusal_body)",
+                     "if self.path == '/reopen':\n                self.answer_unreserved(reopen, reopen_refusal_body)",
+                     'state = StateAnswers(private, go_path, slots)\n', 'state=state,\n',
+                     'reopen=ReopenAnswers(private, go_path, slots, state),\n'):
+            self.assertIn(text, source)
+
+
 if __name__ == '__main__':
     unittest.main()
