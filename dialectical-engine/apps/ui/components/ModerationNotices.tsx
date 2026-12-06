@@ -60,11 +60,11 @@ function NoticesOutline() {
     <div data-notices-outline="">
       <p className="sr" role="status">{t(catalog, "v4.common.loading")}</p>
       <div className="stack g12" aria-hidden="true">
-        {[0, 1].map((at) => (
-          <div className="tray row g12 nowrap" key={at}>
+        {["70%", "55%"].map((width) => (
+          <div className="tray row g12 nowrap" key={width}>
             <div className="sk" style={{ height: 32, width: 32, flex: "none" }} />
             <div className="stack g8 grow">
-              <div className="sk" style={{ height: 18, width: at === 0 ? "70%" : "55%" }} />
+              <div className="sk" style={{ height: 18, width }} />
               <div className="sk" style={{ height: 12, width: 120 }} />
             </div>
           </div>
