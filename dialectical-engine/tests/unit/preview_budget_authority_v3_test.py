@@ -1520,11 +1520,13 @@ class UnbilledLedgerTests(GateTest):
         with self.assertRaisesRegex(SafetyError, '^LEDGER_ENTRY_INVALID$'):
             bridge.day_spend(broken)
 
-    def test_death_during_the_release_fails_closed_or_drops_a_complete_record(self):
+    def test_death_during_the_release_books_the_hold_or_drops_a_complete_record(self):
+        # Dying before the release reached the ledger leaves a pending entry in flight: serve start books it at its
+        # reservation (the careful side) and counts one lost call; after it, the $0 record is complete.
         class Crash(BaseException):
             pass
-        for writes_before_death, expected, state in ((0, ('halted', 'interrupted_call_uncertain'), 'uncertain'),
-                                                     (1, ('halted', 'interrupted_call_uncertain'), 'uncertain'),
+        for writes_before_death, expected, state in ((0, ('active', None), 'settled_reserved_max'),
+                                                     (1, ('active', None), 'settled_reserved_max'),
                                                      (2, ('active', None), 'released_unbilled')):
             with self.subTest(writes_before_death=writes_before_death):
                 gate = self.gate().ready()
@@ -1549,6 +1551,7 @@ class UnbilledLedgerTests(GateTest):
                 status = gate.status()
                 self.assertEqual(((status['state'], status['reason']), status['in_flight']), (expected, 0))
                 self.assertEqual(entry_of(gate, 'op-1')['state'], state)
+                self.assertEqual(status['today_refused_or_lost'], 1 if state == 'settled_reserved_max' else 0)
 
     def test_the_mechanism_is_the_profile_hook_for_any_provider(self):
         # PR B routes its own proved-unbilled replies through profile.unbilled_refusal: same entry. Review
@@ -1938,10 +1941,10 @@ class UnsentBurstTests(GateTest):
 class HaltedRefusalTests(GateTest):
     """AUTHORITY_HALTED: the state check found the gate halted before anything was reserved."""
 
-    def complete(self, gate, operation_id, dispatch):
+    def complete(self, gate, operation_id, dispatch, value=None):
         """One POST /complete through the real IPC handler; returns (status line, reply)."""
         server_side, client_side = socket.socketpair()
-        data = json.dumps(envelope(body(), operation_id)).encode()
+        data = json.dumps(envelope(body() if value is None else value, operation_id)).encode()
         client_side.sendall(b'POST /complete HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: '
                             + str(len(data)).encode() + b'\r\n\r\n' + data)
 
@@ -2081,13 +2084,22 @@ class ServerErrorBookedTests(GateTest):
                                  ('settled_reserved_max', 'charge_unreported', 503, RESERVED))
                 self.assertEqual((gate.status()['state'], gate.status()['today_booked_max']), ('active', 1))
 
-    def test_a_client_error_or_a_status_outside_2xx_and_5xx_without_usage_still_halts(self):
-        for status in (400, 401, 402, 403, 404, 408, 413, 422, 499, 600):
+    def test_a_key_billing_or_proxy_error_or_a_status_outside_2xx_4xx_and_5xx_without_usage_still_halts(self):
+        for status in (401, 402, 403, 407, 600):
             with self.subTest(status=status):
                 gate = self.gate().ready()
                 with self.refused('NEW_CHARGE_UNCERTAIN'):
                     gate.call('op-1', dispatch=self.answering(status, self.SERVER_ERROR))
                 self.assert_halted_uncertain(gate)
+        # Any other 4xx without a billing field is a refused request: booked at its reservation (RefusedRequestTests).
+        for status in (400, 404, 408, 413, 422, 499):
+            with self.subTest(status=status):
+                gate = self.gate().ready()
+                with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
+                    gate.call('op-1', dispatch=self.answering(status, self.SERVER_ERROR))
+                self.assertEqual((entry_of(gate, 'op-1')['state'], entry_of(gate, 'op-1')['reason']),
+                                 ('settled_reserved_max', 'vendor_refused_request'))
+                self.assertEqual(gate.status()['state'], 'active')
 
     def test_only_the_deepinfra_profile_books_a_server_error(self):
         self.assertTrue(DEEPINFRA.bookable_server_error(500, dict(self.SERVER_ERROR)))
@@ -2218,12 +2230,13 @@ class UnreportedChargeBookedTests(GateTest):
                                                                                                'tokens_input': 10}}),
                 ('tokens_member_text', 503, {'error': {'message': 'x'}, 'inference_status': {'tokens_generated': '12'}}),
                 ('tokens_member_float', 503, {'error': {'message': 'x'}, 'inference_status': {'tokens_generated': 12.0}}),
-                # Ruling R2 (2026-10-16): a 4xx without usage is not a paid post; a broken key needs root.
-                ('400', 400, {'error': {'message': 'bad request'}}),
+                # Ruling R2 (2026-10-16): a 4xx is never booked as unreported; a broken key needs root. A 4xx that names
+                # no bill is booked as a refused request instead (RefusedRequestTests); one that names a bill halts.
+                ('400_naming_usage', 400, {'error': {'message': 'bad request'}, 'usage': {}}),
                 ('401', 401, {'error': {'message': 'invalid key'}}),
                 ('402', 402, {'error': {'message': 'payment required'}}),
                 ('403', 403, {'error': {'message': 'forbidden'}}),
-                ('422', 422, {'error': {'message': 'unprocessable'}})):
+                ('422_naming_a_cost', 422, {'error': {'message': 'unprocessable', 'cost': 0}})):
             with self.subTest(name):
                 gate = self.gate().ready()
                 with self.refused('NEW_CHARGE_UNCERTAIN'):
@@ -3129,6 +3142,494 @@ class VendorRefusalFactsTests(GateTest):
             gate.call('op-4', dispatch=with_headers(429, self.RATE_LIMITED, {'retry_after': '30', 'rate_limit_header_names': []}))
         record = gate.control()['cooling'][MODEL]
         self.assertEqual((record['window_seconds'], record['until_utc']), (120, '2026-10-08T09:07:01+00:00'))
+
+
+ENTRY = 'preview-test:' + SCOPE + ':'
+NEXT_DAY = '2026-10-08T21:00:00+00:00'  # Midnight in Bucharest: 9 October begins.
+
+
+def ipc_call(gate, operation_id, dispatch, deliveries=None, vanish=False):
+    """One POST /complete through the real IPC handler, with `deliveries` shared between calls as serve shares it. vanish:
+    the caller hangs up while the call runs, so the gate cannot hand the answer over. Returns (status line, reply), or
+    (b'', None) when the caller had hung up."""
+    server_side, client_side = socket.socketpair()
+    data = json.dumps(envelope(body(), operation_id)).encode()
+    client_side.sendall(b'POST /complete HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: '
+                        + str(len(data)).encode() + b'\r\n\r\n' + data)
+
+    def sending(sent, key):
+        if vanish:
+            client_side.close()
+        return dispatch(sent, key)
+
+    def execute(request, peer_uid, cancelled, on_reserved):
+        return bridge.execute_request(gate.private, gate.go_path, request, peer_uid=peer_uid, slots=gate.slots,
+                                      dispatch=sending, key_loader=lambda _: KEY, host=HOST, platform='linux',
+                                      now=gate.clock, cancelled=cancelled, on_reserved=on_reserved)
+    handler = bridge.make_handler(gate.private, [PEER], execute, gate.slots, peer_uid_of=lambda _connection: PEER,
+                                  now=gate.clock, deliveries=deliveries)
+    thread = threading.Thread(target=handler, args=(server_side, '', types.SimpleNamespace()))
+    thread.start()
+    thread.join(10)
+    server_side.close()
+    if vanish:
+        return b'', None
+    raw = b''
+    while True:
+        chunk = client_side.recv(65536)
+        if not chunk:
+            break
+        raw += chunk
+    client_side.close()
+    head, _, reply = raw.partition(b'\r\n\r\n')
+    return head.split(b'\r\n')[0], json.loads(reply)
+
+
+def answered(_sent, _key):
+    return 200, provider_response('0.01')
+
+
+def leave_in_flight(gate, operation_id, state=None, probe=False):
+    """What a process that died at this point leaves: one call reserved as serve reserves it and still in flight, its
+    ledger entry in `state` (pending when None). A probe's (probe=True) is reserved as probe() reserves it."""
+    go = bridge.read_go(gate.go_path)
+    request = envelope(body(model=DEEPSEEK) if probe else body(), operation_id)
+    _, reserved, row, prices = bridge.validate_request(request, go, probe=probe)
+    entry_id, day = bridge.reserve_call(gate.private, go, file_sha(gate.go_path), request, reserved, row, HOST,
+                                        0 if probe else PEER, gate.clock, probe, prices)
+    if state is not None:
+        path = gate.private / ('team-ledger-' + day + '.json')
+        ledger = json.loads(path.read_text())
+        entry = ledger['entries'][entry_id]
+        entry.update(state=state, held_usd='0.01' if state == 'settled' else entry['reserved_usd'])
+        path.write_text(json.dumps(ledger))
+    return entry_id
+
+
+class RefusedRequestTests(GateTest):
+    """A vendor's refusal of the request itself (a 4xx other than 401, 402, 403, 407 and 429) that names no bill and no
+    other model is booked at its reservation (settled_reserved_max, reason vendor_refused_request): the reservation bounds
+    whatever it billed, and the gate carries on. The third such call, or lost call, in one Bucharest day halts it
+    (refused_or_lost_calls_limit). Every other refusal halts as before."""
+    REFUSED = {'error': {'message': 'Invalid value for reasoning_effort', 'type': 'invalid_request_error', 'code': 'bad_effort'}}
+    complete = HaltedRefusalTests.complete
+
+    @staticmethod
+    def request_of(operation_id):
+        """A request of its own for this operation, as long as the default one (so it reserves the same amount)."""
+        return body(messages=[{'role': 'user', 'content': 'Offline synth ' + hashlib.sha256(operation_id.encode()).hexdigest()[:8]}])
+
+    def refuse(self, gate, operation_id, status=400, reply=None, same_request=False):
+        """One refused request, booked (other test classes borrow this). Each operation sends a request of its own unless
+        same_request: the same request refused again counts once in the day's count."""
+        reply = RefusedRequestTests.REFUSED if reply is None else reply
+        with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
+            gate.call(operation_id, dispatch=lambda _s, _k: (status, wire(reply)),
+                      value=None if same_request else RefusedRequestTests.request_of(operation_id))
+
+    def test_a_400_and_a_404_without_a_billing_key_are_booked_and_the_caller_sees_the_booked_code(self):
+        gate = self.gate().ready()
+        for number, status in ((1, 400), (2, 404)):
+            line, reply = self.complete(gate, 'op-%d' % number, lambda _s, _k, status=status: (status, wire(self.REFUSED)),
+                                        value=self.request_of('op-%d' % number))
+            self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'PROVIDER_CHARGE_BOOKED_MAX'}))
+            entry = entry_of(gate, 'op-%d' % number)
+            self.assertEqual((entry['state'], entry['reason'], entry['http_status'], Decimal(entry['held_usd'])),
+                             ('settled_reserved_max', 'vendor_refused_request', status, RESERVED))
+            self.assertEqual((entry['vendor_error']['type'], entry['vendor_error']['code']), ('invalid_request_error', 'bad_effort'))
+            [line] = journal(self.out, 'op-%d' % number)
+            self.assertEqual({name: line[name] for name in ('status', 'alert', 'reason', 'http_status', 'authority')},
+                             {'status': 'settled_reserved_max', 'alert': 'charge_booked_at_reservation',
+                              'reason': 'vendor_refused_request', 'http_status': status, 'authority': 'active'})
+            self.assertNotIn('halt_reason', line)
+        status = gate.status()
+        self.assertEqual((status['state'], status['halts'], status['today_refused_or_lost'], status['today_booked_max']),
+                         ('active', [], 2, 2))
+        self.assertEqual(Decimal(status['today_spend_usd']), 2 * RESERVED)
+        # A booking: neither the unsent streak nor the model's cool-off moves.
+        control = gate.control()
+        self.assertEqual((control.get('unsent_streak', 0), control.get('cooling', {})), (0, {}))
+        self.assertNotIn('ipc_or_delivery_failure', self.out.getvalue())
+        self.assertEqual(gate.call('op-3')['status'], 200)
+
+    def test_other_refusals_without_a_bill_are_booked_too(self):
+        cases = {'413': (413, self.REFUSED), '422_detail_list': (422, {'detail': [{'loc': ['body'], 'msg': 'x'}]}),
+                 '400_not_json': (400, {'_invalid_json': True}), '400_empty': (400, {}),
+                 '400_naming_this_calls_own_model': (400, {**self.REFUSED, 'model': MODEL})}
+        for name, (status, reply) in cases.items():
+            with self.subTest(name):
+                gate = self.gate().ready()
+                self.refuse(gate, 'op-1', status, reply)
+                self.assertEqual((entry_of(gate, 'op-1')['reason'], gate.status()['state']), ('vendor_refused_request', 'active'))
+
+    def test_the_third_in_one_bucharest_day_halts_and_a_new_day_starts_the_count_again(self):
+        gate = self.gate().ready()
+        self.refuse(gate, 'op-1')
+        self.refuse(gate, 'op-2', 404)
+        self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 2))
+        gate.clock.set(NEXT_DAY)
+        self.assertEqual(gate.status()['today_refused_or_lost'], 0)
+        self.refuse(gate, 'op-3')
+        self.refuse(gate, 'op-4')
+        self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 2))
+        self.refuse(gate, 'op-5')  # The caller still sees the booking; the gate halts after it.
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['today_refused_or_lost']),
+                         ('halted', 'refused_or_lost_calls_limit', 3))
+        self.assertEqual(status['halts'], [{'reason': 'refused_or_lost_calls_limit', 'at': NEXT_DAY, 'entry_id': ENTRY + 'op-5'}])
+        self.assertEqual(entry_of(gate, 'op-5', '2026-10-09')['state'], 'settled_reserved_max')
+        [line] = journal(self.out, 'op-5')
+        self.assertEqual((line['halt_reason'], line['authority']), ('refused_or_lost_calls_limit', 'halted'))
+        with self.refused('AUTHORITY_HALTED'):
+            gate.call('op-6')
+        self.assertEqual(bridge.REFUSED_OR_LOST_DAY_LIMIT, 3)
+
+    def test_the_same_request_refused_again_is_booked_each_time_and_counted_once(self):
+        gate = self.gate().ready()
+        for number in range(1, 5):
+            self.refuse(gate, 'same-%d' % number, 400 if number % 2 else 404, same_request=True)
+            self.assertEqual(entry_of(gate, 'same-%d' % number)['state'], 'settled_reserved_max')
+        status = gate.status()
+        self.assertEqual((status['state'], status['halts'], status['today_refused_or_lost'], status['today_booked_max']),
+                         ('active', [], 1, 4))
+        self.assertEqual(Decimal(status['today_spend_usd']), 4 * RESERVED)  # Each send still counts its whole hold.
+        # Other requests count one each: with the repeated one, the second of them is the day's third.
+        self.refuse(gate, 'other-1')
+        self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 2))
+        self.refuse(gate, 'other-2')
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['today_refused_or_lost']),
+                         ('halted', 'refused_or_lost_calls_limit', 3))
+
+    def test_a_request_refused_on_another_day_or_one_that_was_answered_does_not_hide_a_refusal(self):
+        gate = self.gate().ready()
+        self.assertEqual(gate.call('answered')['status'], 200)  # The default request, answered: not a refusal.
+        self.refuse(gate, 'op-1', same_request=True)
+        self.assertEqual(gate.status()['today_refused_or_lost'], 1)
+        gate.clock.set(NEXT_DAY)
+        self.refuse(gate, 'op-2', same_request=True)  # The same request, on the next day's record: counted again.
+        self.assertEqual(gate.status()['today_refused_or_lost'], 1)
+        self.assertEqual(gate.control()['refused_or_lost'], {'day': '2026-10-09', 'count': 1})
+
+    def test_activate_sets_the_count_back_to_zero(self):
+        gate = self.gate().ready()
+        for number in range(1, 4):
+            self.refuse(gate, 'op-%d' % number)
+        self.assertEqual(gate.status()['reason'], 'refused_or_lost_calls_limit')
+        gate.activate()
+        self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 0))
+        self.assertEqual(gate.control()['refused_or_lost'], {'day': '2026-10-08', 'count': 0})
+        self.refuse(gate, 'op-4')
+        self.refuse(gate, 'op-5')
+        self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 2))
+        self.refuse(gate, 'op-6')
+        self.assertEqual(gate.status()['state'], 'halted')
+
+    def test_a_key_billing_proxy_or_rate_refusal_and_one_naming_a_bill_or_another_model_still_halt(self):
+        cases = {'401': (401, self.REFUSED), '402': (402, self.REFUSED), '403': (403, self.REFUSED), '407': (407, self.REFUSED),
+                 # DeepInfra's own 429 (with an error) is an unbilled refusal; one without an error is not, and halts.
+                 '429_without_an_error': (429, {'detail': 'slow down'}),
+                 '400_naming_usage': (400, {**self.REFUSED, 'usage': {'prompt_tokens': 10}}),
+                 '400_naming_choices': (400, {**self.REFUSED, 'choices': []}),
+                 '400_naming_a_cost_deep_down': (400, {'error': {'message': 'x', 'detail': {'estimated_cost': 0}}}),
+                 '400_naming_inference_status': (400, {**self.REFUSED, 'inference_status': {}}),
+                 '400_tokens_prefixed': (400, {'error': {'message': 'x', 'tokens_input': 3}}),
+                 '400_tokens_suffixed': (400, {'error': {'message': 'x', 'prompt_tokens': 3}}),
+                 '404_naming_another_model': (404, {**self.REFUSED, 'model': 'other/model'})}
+        for name, (status, reply) in cases.items():
+            with self.subTest(name):
+                gate = self.gate().ready()
+                with self.refused('NEW_CHARGE_UNCERTAIN'):
+                    gate.call('op-1', dispatch=lambda _s, _k, s=status, r=reply: (s, wire(r)))
+                report = gate.status()
+                self.assertEqual((report['state'], report['reason'], report['today_refused_or_lost'], report['today_booked_max']),
+                                 ('halted', 'uncertain_charge', 0, 0))
+                self.assertEqual((entry_of(gate, 'op-1')['state'], entry_of(gate, 'op-1')['reason']),
+                                 ('uncertain', 'usage_or_cost_unreported'))
+
+    def test_refused_without_bill_reads_only_a_4xx_object_with_no_billing_key(self):
+        refused = bridge.helper.refused_without_bill
+        for status in (400, 404, 405, 408, 409, 413, 422, 451, 499):
+            self.assertIs(refused(status, {'error': {'message': 'x'}}), True, status)
+        self.assertIs(refused(400, {}), True)
+        for status in (401, 402, 403, 407, 429, 399, 500, 200, 600, True, '400', 400.0, None):
+            self.assertIs(refused(status, {'error': {'message': 'x'}}), False, status)
+        for reply in ([], 'text', None, {'usage': None}, {'error': {'choices': []}}, {'a': [{'estimated_cost': 0}]},
+                      {'cost': None}, {'inference_status': 1}, {'meta': {'tokens_used': 1}}, {'x': [{'cached_tokens': 0}]}):
+            self.assertIs(refused(400, reply), False, reply)
+        self.assertEqual(bridge.helper.NOT_PLAIN_REFUSALS, frozenset({401, 402, 403, 407, 429}))
+
+    def test_a_failure_while_judging_a_refusal_keeps_the_halt(self):
+        gate = self.gate().ready()
+        with patch.object(bridge.helper, 'refused_without_bill', side_effect=RuntimeError('synthetic')), \
+                self.refused('NEW_CHARGE_UNCERTAIN'):
+            gate.call('op-1', dispatch=lambda _s, _k: (400, wire(self.REFUSED)))
+        self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'uncertain_charge'))
+        self.assertEqual(entry_of(gate, 'op-1')['state'], 'uncertain')
+
+    def test_a_probe_refused_without_a_bill_is_booked_and_still_prints_what_it_measured(self):
+        gate = self.gate().ready()
+        summary = ProbeTests.probe(self, gate, DEEPSEEK, dispatch=lambda _s, _k: (400, wire(self.REFUSED)))
+        self.assertEqual((summary['entry_state'], summary['http_status'], summary['halt_reason'], summary['authority']),
+                         ('settled_reserved_max', 400, None, 'active'))
+        self.assertEqual(summary['reply_excerpt'], 'Invalid value for reasoning_effort')
+        self.assertEqual(gate.status()['today_refused_or_lost'], 1)
+
+
+class DeliveryTests(GateTest):
+    """An answer that was priced and recorded never halts the gate by itself. The IPC handler writes no second halt
+    after the call's own settlement recorded one (OutcomeRecorded); an answer it cannot hand over is counted, and
+    UNDELIVERED_HALT_STREAK in a row with no delivered answer in between halt (ipc_or_delivery_failure). The gate's own
+    faults after a reservation (a settlement that cannot be written, anything unexpected) still halt."""
+    complete = HaltedRefusalTests.complete
+
+    def test_no_second_halt_after_the_calls_own_settlement_recorded_its_halt(self):
+        def transport_fault(_sent, _key):
+            raise RuntimeError('synthetic')
+        over = str(RESERVED + Decimal('0.000000001'))
+        cases = {'uncertain_reply': (lambda _s, _k: (200, wire({'model': MODEL, 'usage': {'estimated_cost': over}})),
+                                     'uncertain_charge', 'NEW_CHARGE_UNCERTAIN'),
+                 'uncertain_transport': (transport_fault, 'uncertain_charge', 'NEW_CHARGE_UNCERTAIN'),
+                 'charge_overrun': (lambda _s, _k: (200, provider_response('1.00')), 'charge_overrun', 'SETTLED_INTO_HALT'),
+                 'another_model': (lambda _s, _k: (200, provider_response('0.01', 'other/model')),
+                                   'provider_error_or_model_identity', 'SETTLED_INTO_HALT')}
+        for name, (dispatch, reason, code) in cases.items():
+            with self.subTest(name):
+                gate = self.gate().ready()
+                with self.assertRaisesRegex(bridge.OutcomeRecorded, '^' + code + '$'):
+                    gate.call('op-0', dispatch=dispatch)
+                gate.activate()
+                line, reply = self.complete(gate, 'op-1', dispatch)
+                self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'}))
+                halts = gate.status()['halts']
+                self.assertEqual([(event['reason'], event.get('entry_id')) for event in halts[1:]], [(reason, ENTRY + 'op-1')])
+        # A hold that could not be released is settled uncertain, with its halt: no second one either.
+        gate = self.gate().ready()
+        with patch.object(bridge, 'release_unsent', side_effect=SafetyError('ledger_lock_timeout')):
+            line, reply = self.complete(gate, 'op-1', unreached)
+        self.assertEqual(reply, {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'})
+        self.assertEqual([(event['reason'], event['entry_id']) for event in gate.status()['halts']],
+                         [('uncertain_charge', ENTRY + 'op-1')])
+
+    def test_a_settlement_that_cannot_be_written_still_halts_through_the_handler(self):
+        gate = self.gate().ready()
+        with patch.object(bridge, 'record_settlement', side_effect=OSError('synthetic disk full')):
+            line, reply = self.complete(gate, 'op-1', answered)
+        self.assertEqual(reply, {'error': 'PREVIEW_TEST_AUTHORITY_STOPPED'})
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason']), ('halted', 'settlement_failure'))
+        self.assertEqual([(event['reason'], event['entry_id']) for event in status['halts']],
+                         [('settlement_failure', ENTRY + 'op-1'), ('ipc_or_delivery_failure', ENTRY + 'op-1')])
+
+    def test_an_answer_not_handed_over_is_counted_and_a_delivered_one_resets_the_streak(self):
+        gate = self.gate().ready()
+        deliveries = bridge.Deliveries(gate.private, gate.clock)
+        self.assertEqual(ipc_call(gate, 'op-1', answered, deliveries, vanish=True), (b'', None))
+        status = gate.status()
+        self.assertEqual((status['state'], status['halts'], status['undelivered_streak'], status['today_undelivered']),
+                         ('active', [], 1, 1))
+        self.assertEqual(entry_of(gate, 'op-1')['state'], 'settled')  # Its charge is on the record.
+        lines = [json.loads(text) for text in self.out.getvalue().splitlines() if '"preview_provider_answer_undelivered"' in text]
+        self.assertEqual(lines, [{'event': 'preview_provider_answer_undelivered', 'entry_id': ENTRY + 'op-1',
+                                  'undelivered_streak': 1, 'today_undelivered': 1, 'authority': 'active'}])
+        line, reply = ipc_call(gate, 'op-2', answered, deliveries)
+        self.assertEqual((line, reply['status']), (b'HTTP/1.0 200 OK', 200))
+        status = gate.status()
+        self.assertEqual((status['state'], status['undelivered_streak'], status['today_undelivered']), ('active', 0, 1))
+
+    def test_the_fifth_answer_not_handed_over_in_a_row_halts_and_names_its_entry(self):
+        gate = self.gate().ready()
+        deliveries = bridge.Deliveries(gate.private, gate.clock)
+        for number in range(1, 5):
+            ipc_call(gate, 'a-%d' % number, answered, deliveries, vanish=True)
+        self.assertEqual((gate.status()['state'], gate.status()['undelivered_streak']), ('active', 4))
+        ipc_call(gate, 'ok', answered, deliveries)  # Delivered: the streak starts again.
+        for number in range(1, 5):
+            ipc_call(gate, 'b-%d' % number, answered, deliveries, vanish=True)
+        self.assertEqual((gate.status()['state'], gate.status()['undelivered_streak']), ('active', 4))
+        ipc_call(gate, 'b-5', answered, deliveries, vanish=True)
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['undelivered_streak'], status['today_undelivered']),
+                         ('halted', 'ipc_or_delivery_failure', 5, 9))
+        self.assertEqual([(event['reason'], event['entry_id']) for event in status['halts']],
+                         [('ipc_or_delivery_failure', ENTRY + 'b-5')])
+        self.assertEqual(bridge.UNDELIVERED_HALT_STREAK, 5)
+
+    def test_a_delivered_answer_writes_the_reset_only_after_an_answer_was_lost(self):
+        gate = self.gate().ready()
+        deliveries, resets = bridge.Deliveries(gate.private, gate.clock), []
+        real = bridge.reset_undelivered
+
+        def counted(private):
+            resets.append(private)
+            return real(private)
+        with patch.object(bridge, 'reset_undelivered', counted):
+            ipc_call(gate, 'op-1', answered, deliveries)
+            self.assertEqual(resets, [])  # No control-file write is added to an ordinary call.
+            ipc_call(gate, 'op-2', answered, deliveries, vanish=True)
+            ipc_call(gate, 'op-3', answered, deliveries)
+            ipc_call(gate, 'op-4', answered, deliveries)
+        self.assertEqual(resets, [gate.private])
+        self.assertEqual(gate.status()['undelivered_streak'], 0)
+
+    def test_a_failed_reset_is_ignored_and_tried_again_at_the_next_delivered_answer(self):
+        gate = self.gate().ready()
+        deliveries = bridge.Deliveries(gate.private, gate.clock)
+        ipc_call(gate, 'op-1', answered, deliveries, vanish=True)
+        with patch.object(bridge, 'reset_undelivered', side_effect=OSError('synthetic disk full')):
+            line, reply = ipc_call(gate, 'op-2', answered, deliveries)
+        self.assertEqual((line, reply['status']), (b'HTTP/1.0 200 OK', 200))
+        self.assertEqual((gate.status()['state'], gate.status()['undelivered_streak']), ('active', 1))
+        ipc_call(gate, 'op-3', answered, deliveries)
+        self.assertEqual(gate.status()['undelivered_streak'], 0)
+
+    def test_an_answer_whose_count_cannot_be_written_halts_as_before(self):
+        gate = self.gate().ready()
+        with patch.object(bridge, 'record_undelivered', side_effect=OSError('synthetic disk full')):
+            ipc_call(gate, 'op-1', answered, vanish=True)
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason']), ('halted', 'ipc_or_delivery_failure'))
+        self.assertEqual([event['entry_id'] for event in status['halts']], [ENTRY + 'op-1'])
+
+    def test_the_day_count_starts_again_each_bucharest_day_and_activate_resets_only_the_streak(self):
+        gate = self.gate().ready()
+        deliveries = bridge.Deliveries(gate.private, gate.clock)
+        ipc_call(gate, 'op-1', answered, deliveries, vanish=True)
+        gate.clock.set(NEXT_DAY)
+        self.assertEqual((gate.status()['undelivered_streak'], gate.status()['today_undelivered']), (1, 0))
+        ipc_call(gate, 'op-2', answered, deliveries, vanish=True)
+        self.assertEqual((gate.status()['undelivered_streak'], gate.status()['today_undelivered']), (2, 1))
+        bridge.stop_authority(gate.private, now=gate.clock)
+        gate.activate()
+        self.assertEqual((gate.status()['undelivered_streak'], gate.status()['today_undelivered']), (0, 1))
+
+    def test_serve_start_reads_the_stored_streak_so_the_first_delivered_answer_resets_it(self):
+        gate = self.gate().ready()
+        self.assertEqual(bridge.stored_undelivered_streak(gate.private), 0)
+        ipc_call(gate, 'op-1', answered, bridge.Deliveries(gate.private, gate.clock), vanish=True)
+        self.assertEqual(bridge.stored_undelivered_streak(gate.private), 1)
+        # A new server (a restart): it knows a reset may be due only from the stored streak.
+        restarted = bridge.Deliveries(gate.private, gate.clock, pending=bridge.stored_undelivered_streak(gate.private) > 0)
+        ipc_call(gate, 'op-2', answered, restarted)
+        self.assertEqual(gate.status()['undelivered_streak'], 0)
+        source = SOURCE.read_text()
+        self.assertIn('deliveries = Deliveries(private, pending=stored_undelivered_streak(private) > 0)', source)
+        self.assertIn('deliveries=deliveries,\n', source)
+
+
+class RecoveryTests(GateTest):
+    """Serve start (recover_interrupted): an answer that may be lost is counted, a call the gate's process lost with its
+    call out is booked at its reservation, and anything else interrupted halts, as before."""
+
+    def restart(self, gate):
+        return bridge.recover_interrupted(gate.private, now=gate.clock)
+
+    def test_settled_or_booked_entries_left_in_flight_are_counted_and_the_fifth_in_a_row_halts(self):
+        gate = self.gate().ready()
+        for number in range(1, 5):
+            leave_in_flight(gate, 'op-%d' % number, 'settled' if number % 2 else 'settled_reserved_max')
+        self.assertEqual(self.restart(gate), {'interrupted': 4, 'unrecorded_uncertain': 0})
+        status = gate.status()
+        self.assertEqual((status['state'], status['in_flight'], status['undelivered_streak'], status['today_undelivered']),
+                         ('active', 0, 4, 4))
+        leave_in_flight(gate, 'op-5', 'settled')
+        self.restart(gate)
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['undelivered_streak']), ('halted', 'ipc_or_delivery_failure', 5))
+        self.assertEqual([(event['reason'], event['entry_id']) for event in status['halts']],
+                         [('ipc_or_delivery_failure', ENTRY + 'op-5')])
+
+    def test_several_pending_calls_are_booked_at_their_reservation_and_one_start_counts_once(self):
+        gate = self.gate().ready()
+        for number in range(1, 4):
+            leave_in_flight(gate, 'op-%d' % number)
+        self.assertEqual(self.restart(gate), {'interrupted': 3, 'unrecorded_uncertain': 0})
+        status = gate.status()
+        self.assertEqual((status['state'], status['halts'], status['in_flight'], status['today_refused_or_lost'],
+                          status['today_booked_max']), ('active', [], 0, 1, 3))
+        for number in range(1, 4):
+            entry = entry_of(gate, 'op-%d' % number)
+            self.assertEqual((entry['state'], entry['reason'], Decimal(entry['held_usd']), entry['reconciled_at']),
+                             ('settled_reserved_max', 'interrupted_before_reconciliation', RESERVED, '2026-10-08T09:00:00+00:00'))
+        self.assertEqual(Decimal(status['today_spend_usd']), 3 * RESERVED)
+
+    def test_a_start_that_brings_the_days_third_refused_or_lost_event_halts(self):
+        gate = self.gate().ready()
+        for number in (1, 2):
+            RefusedRequestTests.refuse(self, gate, 'r-%d' % number)
+        leave_in_flight(gate, 'op-1')
+        self.restart(gate)
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['today_refused_or_lost']),
+                         ('halted', 'refused_or_lost_calls_limit', 3))
+        self.assertEqual(status['halts'][0]['entry_id'], ENTRY + 'op-1')
+        self.assertEqual(entry_of(gate, 'op-1')['state'], 'settled_reserved_max')
+
+    def test_a_probes_entry_left_in_flight_still_halts(self):
+        for state, reason, after in ((None, 'interrupted_call_uncertain', 'uncertain'),
+                                     ('settled', 'interrupted_after_settlement', 'settled')):
+            with self.subTest(state=state):
+                gate = self.gate().ready()
+                entry_id = leave_in_flight(gate, 'probe-1', state, probe=True)
+                self.restart(gate)
+                status = gate.status()
+                self.assertEqual((status['state'], status['reason'], status['in_flight'], status['today_refused_or_lost'],
+                                  status['undelivered_streak']), ('halted', reason, 0, 0, 0))
+                self.assertEqual(gate.day('2026-10-08')['entries'][entry_id]['state'], after)
+
+    def test_the_counts_are_written_before_the_ledgers_so_a_death_repeats_the_recovery(self):
+        class Crash(BaseException):
+            pass
+        gate = self.gate().ready()
+        leave_in_flight(gate, 'op-1')
+        real, written = bridge.helper.write_bytes, []
+
+        def dying(dir_fd, name, data):
+            if written:
+                raise Crash()
+            written.append(name)
+            return real(dir_fd, name, data)
+        with patch.object(bridge.helper, 'write_bytes', dying), self.assertRaises(Crash):
+            self.restart(gate)
+        self.assertEqual(written, ['team-control.json'])
+        self.assertEqual((entry_of(gate, 'op-1')['state'], gate.status()['in_flight'], gate.status()['today_refused_or_lost']),
+                         ('pending', 1, 1))
+        self.restart(gate)  # The repeat counts again: the careful side.
+        status = gate.status()
+        self.assertEqual((status['state'], status['in_flight'], status['today_refused_or_lost']), ('active', 0, 2))
+        self.assertEqual(entry_of(gate, 'op-1')['state'], 'settled_reserved_max')
+
+
+class SoftCountStateTests(GateTest):
+    def test_a_control_file_written_before_the_soft_counts_reads_them_as_zeros(self):
+        gate = self.gate().ready()
+        gate.call('op-1')
+        path = gate.private / 'team-control.json'
+        control = json.loads(path.read_text())
+        for name in ('vendor_cost_unreported_streak', 'undelivered_streak', 'undelivered', 'refused_or_lost'):
+            control.pop(name, None)
+        path.write_text(json.dumps(control))
+        names = ('vendor_cost_unreported_streak', 'today_vendor_cost_unreported', 'undelivered_streak', 'today_undelivered',
+                 'today_refused_or_lost')
+        self.assertEqual({name: gate.status()[name] for name in names}, dict.fromkeys(names, 0))
+        # Any other shape reads as 0 too: status and stop never refuse for it.
+        path.write_text(json.dumps({**control, 'vendor_cost_unreported_streak': True, 'undelivered_streak': '3',
+                                    'undelivered': {'day': '2026-10-08', 'count': -1}, 'refused_or_lost': [1]}))
+        self.assertEqual({name: gate.status()[name] for name in names}, dict.fromkeys(names, 0))
+        # And each count grows from 0 on such a file.
+        RefusedRequestTests.refuse(self, gate, 'op-2')
+        ipc_call(gate, 'op-3', answered, vanish=True)
+        status = gate.status()
+        self.assertEqual((status['state'], status['today_refused_or_lost'], status['undelivered_streak'], status['today_undelivered']),
+                         ('active', 1, 1, 1))
+
+    def test_activate_writes_each_count_back_to_zero(self):
+        gate = self.gate().ready()
+        bridge.stop_authority(gate.private, now=gate.clock)
+        gate.activate()
+        control = gate.control()
+        self.assertEqual((control['vendor_cost_unreported_streak'], control['undelivered_streak'], control['refused_or_lost']),
+                         (0, 0, {'day': '2026-10-08', 'count': 0}))
 
 
 if __name__ == '__main__':

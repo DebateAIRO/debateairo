@@ -383,13 +383,31 @@ class RefusalTests(PerplexityTest):
             with self.subTest(status=status, reply=reply):
                 self.assertFalse(PERPLEXITY.unbilled_refusal(status, reply))
 
-    def test_key_billing_and_other_client_errors_halt_with_the_hold_kept(self):
-        for status in (401, 402, 403, 404):
+    def test_key_and_billing_errors_halt_with_the_hold_kept_and_another_refusal_without_a_bill_is_booked(self):
+        for status in (401, 402, 403):
             with self.subTest(status=status):
                 gate = self.ready()
                 with self.refused('NEW_CHARGE_UNCERTAIN'):
                     self.call(gate, reply={'error': {'message': 'synthetic', 'type': 'x', 'code': status}}, status=status)
                 self.assert_uncertain_halt(gate)
+        # A 404 (or any other 4xx but 401, 402, 403, 407 and 429) that names no bill: booked at its one search's price, and
+        # the gate carries on; the third in a day halts (refused_or_lost_calls_limit).
+        gate = self.ready()
+        for n in range(1, 4):
+            with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
+                # A search of its own each time: the same search refused again would count once.
+                self.call(gate, 'op-%d' % n, reply={'error': {'message': 'synthetic', 'type': 'x', 'code': 404}}, status=404,
+                          value=request(query='nurse net salary Germany 202%d' % n))
+            entry = entry_of(gate, 'op-%d' % n)
+            self.assertEqual((entry['state'], Decimal(entry['held_usd']), entry['reason'], entry['http_status']),
+                             (bridge.BOOKED_MAX, PRICE, 'vendor_refused_request', 404))
+            self.assertEqual(gate.status()['state'], 'active' if n < 3 else 'halted')
+        self.assertEqual((gate.status()['reason'], gate.status()['today_refused_or_lost']), ('refused_or_lost_calls_limit', 3))
+        # One that names a cost still halts.
+        gate = self.ready()
+        with self.refused('NEW_CHARGE_UNCERTAIN'):
+            self.call(gate, reply={'error': {'message': 'synthetic', 'cost': 0.001}}, status=404)
+        self.assert_uncertain_halt(gate)
 
     def test_a_server_error_without_results_is_booked_at_its_price_and_the_gate_stays_active(self):
         for status in (500, 502, 503, 504):

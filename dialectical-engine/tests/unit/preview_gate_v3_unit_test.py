@@ -221,6 +221,13 @@ class UnitFileTests(unittest.TestCase):
         args = gate_watch.parse_args(start[3:])
         self.assertEqual((args.notice, args.unbilled_alert_at), ('gate-halted', 100))
         self.assertEqual(gate_watch.unbilled_state_path(args.state).parent, Path(args.state).parent)
+        # Its undelivered-answer marker sits beside the halt marker, in the unit's own StateDirectory; its own
+        # undelivered and reminder notices, which the alert knows.
+        self.assertEqual(str(gate_watch.undelivered_state_path(args.state)),
+                         '/var/lib/debateai-preview-gate-watch/announced-undelivered.json')
+        self.assertEqual((gate_watch.UNDELIVERED_KINDS['gate-halted'], gate_watch.REMINDER_KINDS['gate-halted']),
+                         ('gate-undelivered', 'gate-reminder'))
+        self.assertIn('gate-booked|gate-undelivered|gate-reminder|', ALERT.read_text())
         hidden = ' '.join(values(HALT_UNIT, 'InaccessiblePaths')).split()
         self.assertIn('-' + PRIVATE + '/api-key.txt', hidden)
         self.assertIn('-' + V2_PRIVATE, hidden)

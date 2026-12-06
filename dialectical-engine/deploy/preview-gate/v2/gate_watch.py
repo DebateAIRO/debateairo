@@ -1,13 +1,23 @@
 #!/usr/bin/env python3
-"""Emails the owner once per halt of the spending gate (run every minute by a timer).
+"""Emails the owner when the spending gate halts, and reminds while it stays halted (run every minute by a timer).
 
 It asks the gate itself for `status` (read-only: a shared lock, nothing written; the key file is
 hidden from this unit). If the gate is halted and this halt (its halted_at and reason) has not
 been announced yet, it records the halt first and then queues one notice,
 debateai-preview-notice@<kind>-<reason>.service, without waiting for it
 (`systemctl start --no-block`). So the halt itself is never blocked or slowed by mail, and each
-halt is announced at most once: a failed notice is not retried. A halt that is re-opened within
+notice is queued at most once: a failed notice is not retried. A halt that is re-opened within
 the same minute may go unannounced; status still lists every halt.
+
+Reminder while halted: the halt marker (the --state file) also keeps first_notice_at and
+last_notice_at, whole Unix seconds. While the gate stays halted with the same halted_at and
+reason, a reminder is queued one hour after the first notice, then every 24 hours:
+debateai-preview-notice@<gate>-reminder-<span>_<reason>.service, where <span> is how long the gate
+has been halted (from its halted_at): whole hours below two days (1h, 25h), whole days after
+(2d, 3d). As with the first notice, the new last_notice_at is written before the reminder is
+queued. A marker without those two times (written before reminders existed) is taken as first
+announced at this run, so a halt announced long ago gets its first reminder an hour later, never
+a burst. The parked Google gate has no reminder.
 
 Daily unbilled alert (2026-10-12 ruling: alert, never halt): in the same run, whether or not the
 gate is halted, it reads status's today_unbilled_releases (calls the vendor refused without billing
@@ -29,6 +39,14 @@ debateai-preview-notice@<gate>-booked-<count>_<YYYY>_<MM>_<DD>.service: one emai
 recorded first, in announced-booked.json next to the --state file (same folder, 0600, atomic), so a
 failed notice is not retried. A status without the count (an older gate) or with a bad count or day
 is skipped quietly. The Google gate has no booked notice.
+
+Undelivered alert: an answer the gate priced and recorded, but whose caller was gone when it came
+back (for example the API or the runner restarted while the call was out), does not halt the gate.
+status's today_undelivered counts them for the gate's Bucharest day. Exactly as for the booked
+alert: whenever that count is above the one last announced for the day, one notice,
+debateai-preview-notice@<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>.service, recorded first in
+announced-undelivered.json next to the --state file. A status without the count (an older gate)
+is skipped quietly. The Google gate has none.
 One JSON line on stdout; exit 0, or 1 when status or the notice could not be run (the unit then
 fails, and its OnFailure= alert emails that the watcher itself is broken).
 """
@@ -38,7 +56,8 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date
+import time
+from datetime import date, datetime
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -85,6 +104,20 @@ BOOKED_KINDS = {'gate-halted': 'gate-booked', 'anthropic-halted': 'anthropic-boo
                 'perplexity-halted': 'perplexity-booked', 'bedrock-halted': 'bedrock-booked',
                 'nanogpt-halted': 'nanogpt-booked'}
 BOOKED_STATE_NAME = 'announced-booked.json'
+# Each gate's own undelivered-answer notice, by its halt kind. Google: none.
+UNDELIVERED_KINDS = {'gate-halted': 'gate-undelivered', 'anthropic-halted': 'anthropic-undelivered',
+                     'perplexity-halted': 'perplexity-undelivered', 'bedrock-halted': 'bedrock-undelivered',
+                     'nanogpt-halted': 'nanogpt-undelivered'}
+UNDELIVERED_STATE_NAME = 'announced-undelivered.json'
+# Each gate's own reminder while it stays halted, by its halt kind. Google: none.
+REMINDER_KINDS = {'gate-halted': 'gate-reminder', 'anthropic-halted': 'anthropic-reminder',
+                  'perplexity-halted': 'perplexity-reminder', 'bedrock-halted': 'bedrock-reminder',
+                  'nanogpt-halted': 'nanogpt-reminder'}
+FIRST_REMINDER_SECONDS = 3600
+LATER_REMINDER_SECONDS = 24 * 3600
+# A notice code is at most 64 characters (alert.mjs takes no more); a reminder's span is at most 6 ('9999d_').
+CODE_MAX = 64
+SPAN_DAYS_MAX = 9999
 
 
 def read_status(private, run=subprocess.run):
@@ -140,7 +173,8 @@ def write_announced(path, value):
 
 
 def queue_notice(code, run=subprocess.run, kind='gate-halted'):
-    if kind not in NOTICE_KINDS and kind not in UNBILLED_KINDS.values() and kind not in BOOKED_KINDS.values():
+    if kind not in NOTICE_KINDS and not any(kind in table.values() for table in (UNBILLED_KINDS, BOOKED_KINDS,
+                                                                                    UNDELIVERED_KINDS, REMINDER_KINDS)):
         raise WatchError('NOTICE_KIND_INVALID')
     unit = 'debateai-preview-notice@%s-%s.service' % (kind, code)
     try:
@@ -161,6 +195,11 @@ def unbilled_state_path(state_path):
 def booked_state_path(state_path):
     """The booked-at-maximum marker: announced-booked.json in the --state file's own folder."""
     return Path(state_path).with_name(BOOKED_STATE_NAME)
+
+
+def undelivered_state_path(state_path):
+    """The undelivered-answer marker: announced-undelivered.json in the --state file's own folder."""
+    return Path(state_path).with_name(UNDELIVERED_STATE_NAME)
 
 
 def unbilled_today(status, field='today_unbilled_releases'):
@@ -192,44 +231,98 @@ def watch_unbilled(status, state_path, run, kind, alert_at):
     return {'unbilled': 'now', 'today': today, 'unbilled_notice': queue_notice(code, run, unbilled_kind)}
 
 
-def watch_booked(status, state_path, run, kind):
-    """One notice whenever today's count of calls booked at their reservation is above the count last
-    announced for that day. Recorded first: a failed notice is not retried for that count."""
-    booked_kind = BOOKED_KINDS.get(kind)
-    found = unbilled_today(status, 'today_booked_max') if booked_kind else None
+def watch_rising(status, path, run, notice_kind, field, name):
+    """One notice whenever today's count in `field` is above the count last announced for that day.
+    Recorded first: a failed notice is not retried for that count."""
+    found = unbilled_today(status, field) if notice_kind else None
     if found is None or found[0] < 1:
         return {}
     count, today = found
-    path = booked_state_path(state_path)
     announced = read_announced(path)
     if (isinstance(announced, dict) and announced.get('today') == today and type(announced.get('count')) is int
             and announced['count'] >= count):
-        return {'booked': 'before', 'today': today}
+        return {name: 'before', 'today': today}
     write_announced(path, {'today': today, 'count': count})
     code = '%d_%s' % (count, today.replace('-', '_'))
-    return {'booked': 'now', 'today': today, 'booked_notice': queue_notice(code, run, booked_kind)}
+    return {name: 'now', 'today': today, name + '_notice': queue_notice(code, run, notice_kind)}
 
 
-def watch_halt(status, state_path, run, kind):
+def watch_booked(status, state_path, run, kind):
+    """Calls booked at their full reservation today (today_booked_max)."""
+    return watch_rising(status, booked_state_path(state_path), run, BOOKED_KINDS.get(kind), 'today_booked_max', 'booked')
+
+
+def watch_undelivered(status, state_path, run, kind):
+    """Answers priced and recorded today whose caller was gone (today_undelivered)."""
+    return watch_rising(status, undelivered_state_path(state_path), run, UNDELIVERED_KINDS.get(kind),
+                        'today_undelivered', 'undelivered')
+
+
+def marker_time(value, now):
+    """A marker's whole Unix second, or None when it is missing, not a whole number, or later than now."""
+    return value if type(value) is int and 0 <= value <= now else None
+
+
+def halted_seconds(halted_at, first, now):
+    """How long the gate has been halted: from its own halted_at when that reads as a past moment with a
+    time zone, else from the first notice."""
+    try:
+        since = datetime.fromisoformat(halted_at)
+        since = int(since.timestamp()) if since.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        since = None
+    if since is None or not 0 <= since <= now:
+        since = first
+    return now - since
+
+
+def reminder_code(seconds, reason):
+    """'<span>_<reason>': whole hours below two days (at least 1h), whole days after. A reason too long to fit
+    in one notice code is written as 'unknown', as an unreadable reason is."""
+    hours = max(1, seconds // 3600)
+    span = '%dh' % hours if hours < 48 else '%dd' % min(hours // 24, SPAN_DAYS_MAX)
+    code = '%s_%s' % (span, reason)
+    return code if len(code) <= CODE_MAX else '%s_unknown' % span
+
+
+def watch_halt(status, state_path, run, kind, now):
     if status['state'] != 'halted':
         return {'status': 'ok', 'state': status['state']}
     reason = status.get('reason')
     code = reason if isinstance(reason, str) and REASON.fullmatch(reason) else 'unknown'
     halted_at = status.get('halted_at') if isinstance(status.get('halted_at'), str) else None
     halt = {'halted_at': halted_at, 'reason': code}
-    if read_announced(state_path) == halt:
-        return {'status': 'halted', 'reason': code, 'announced': 'before'}
-    write_announced(state_path, halt)  # Recorded first: at most one notice per halt.
-    return {'status': 'halted', 'reason': code, 'announced': 'now', 'notice': queue_notice(code, run, kind)}
+    announced = read_announced(state_path)
+    if not (isinstance(announced, dict) and announced.get('reason') == code and announced.get('halted_at') == halted_at):
+        write_announced(state_path, {**halt, 'first_notice_at': now, 'last_notice_at': now})  # Recorded first.
+        return {'status': 'halted', 'reason': code, 'announced': 'now', 'notice': queue_notice(code, run, kind)}
+    line = {'status': 'halted', 'reason': code, 'announced': 'before'}
+    first, last = marker_time(announced.get('first_notice_at'), now), marker_time(announced.get('last_notice_at'), now)
+    if first is None or last is None or last < first:
+        # A marker written before reminders existed (or with times that cannot be right): this run counts as the
+        # first notice, so the first reminder comes an hour from now, never several at once.
+        write_announced(state_path, {**halt, 'first_notice_at': now, 'last_notice_at': now})
+        return line
+    reminder_kind = REMINDER_KINDS.get(kind)
+    due = last + (FIRST_REMINDER_SECONDS if last == first else LATER_REMINDER_SECONDS)
+    if reminder_kind is None or now < due:
+        return line
+    write_announced(state_path, {**halt, 'first_notice_at': first, 'last_notice_at': now})  # Recorded first.
+    code = reminder_code(halted_seconds(halted_at, first, now), code)
+    line.update(reminder='now', reminder_notice=queue_notice(code, run, reminder_kind))
+    return line
 
 
-def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=UNBILLED_ALERT_DEFAULT):
-    """The three checks run on one status; a failure in one never skips the others. Any failure fails the run."""
+def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=UNBILLED_ALERT_DEFAULT, now=time.time):
+    """The four checks run on one status; a failure in one never skips the others. Any failure fails the run.
+    `now` gives the time in Unix seconds (tests pass their own clock)."""
     status = read_status(private, run)
+    moment = int(now())
     line, errors = {}, []
-    for check in (lambda: watch_halt(status, state_path, run, kind),
+    for check in (lambda: watch_halt(status, state_path, run, kind, moment),
                   lambda: watch_unbilled(status, state_path, run, kind, alert_at),
-                  lambda: watch_booked(status, state_path, run, kind)):
+                  lambda: watch_booked(status, state_path, run, kind),
+                  lambda: watch_undelivered(status, state_path, run, kind)):
         try:
             line.update(check())
         except WatchError as error:
@@ -257,12 +350,12 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def main(argv=None, run=subprocess.run):
+def main(argv=None, run=subprocess.run, now=time.time):
     args = parse_args(argv)
     try:
-        if args.state.name in (UNBILLED_STATE_NAME, BOOKED_STATE_NAME):
-            raise WatchError('STATE_PATH_INVALID')  # The halt marker and the other two markers are three files.
-        print(json.dumps(watch(args.private, args.state, run, args.notice, args.unbilled_alert_at)))
+        if args.state.name in (UNBILLED_STATE_NAME, BOOKED_STATE_NAME, UNDELIVERED_STATE_NAME):
+            raise WatchError('STATE_PATH_INVALID')  # The halt marker and the other three markers are four files.
+        print(json.dumps(watch(args.private, args.state, run, args.notice, args.unbilled_alert_at, now)))
         return 0
     except (WatchError, OSError) as error:
         print(json.dumps({'status': 'refused', 'error': str(error) if isinstance(error, WatchError) else 'STATE_UNWRITABLE'}))
