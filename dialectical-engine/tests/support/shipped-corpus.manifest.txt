@@ -758,6 +758,7 @@ apps/ui/components/landing/LandingPricing.tsx
 apps/ui/components/landing/LandingSample.tsx
 apps/ui/components/landing/LandingThemeToggle.tsx
 apps/ui/components/landing/LandingTwice.tsx
+apps/ui/components/landing/PlansMotion.tsx
 apps/ui/components/landing/cards.ts
 apps/ui/components/landing/motion.d.mts
 apps/ui/components/landing/motion.mjs

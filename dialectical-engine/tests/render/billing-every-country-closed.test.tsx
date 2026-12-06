@@ -85,17 +85,18 @@ describe("NETOPIA's check: billing on with every country closed for payment, on 
 
   it("billing on with every country closed: /pricing shows the four plans, and says in place of the paid prices and buttons that paid plans aren't available in the visitor's country", async () => {
     const document = await page(() => PricingPage({}));
-    // The design (45-plans.js Pricing): the three paid sizes on one slab, each with its own quota line, then Free under
-    // it. The country is closed for payment, so one sentence on the slab says so where the price would be.
-    expect([...document.querySelectorAll("[data-plan]")].map((card) => card.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX", "FREE"]);
-    expect([...document.querySelectorAll(".pl-need")].map((line) => line.textContent))
+    // The landing's plans (owner, 4 Dec 2026): the three paid sizes on one slab, each with its own quota line, then Free
+    // under it. The country is closed for payment, so the size picked says so where the price would be (each says the same).
+    expect([...document.querySelectorAll("[data-landing-plans] [data-plan]")].map((card) => card.getAttribute("data-plan")))
+      .toEqual(["PLUS", "PRO", "MAX", "FREE"]);
+    expect([...new Set([...document.querySelectorAll(".pNote")].map((line) => line.textContent).filter((line) => line !== ""))])
       .toEqual(["Paid plans aren't available in Germany yet. You can keep using the Free plan."]);
-    for (const id of ["PLUS", "PRO", "MAX"]) {
-      expect(document.querySelector(`.pl-tile[data-plan="${id}"] .pl-tAmt`), id).toBeNull();
-      expect(document.querySelector(`.pl-v-${id} .pl-split`), id).toBeNull();
-      expect(document.querySelector(`.pl-v-${id} a.pl-go`), id).toBeNull();
+    for (const id of ["plus", "pro", "max"]) {
+      expect(document.querySelector(`.tile-${id} .tAmt`), id).toBeNull();
+      expect(document.querySelector(`.tile-${id} .tTax`), id).toBeNull();
+      expect(document.querySelector(`a.go.pv-${id}`), id).toBeNull();
       // Each size still says how many debates fit in its month.
-      expect(document.querySelector(`.pl-v-${id} .pl-q`)?.textContent, id).toMatch(/researched debates a month/u);
+      expect(document.querySelector(`.pv-${id}.pQ`)?.textContent, id).toMatch(/researched debates a month/u);
     }
     expect(document.querySelector("[data-pricing-cards]")?.textContent).not.toMatch(/\$23\.80|\$59\.50|\$238\.00|MwSt\./u);
     expect(document.querySelector('a[href^="/checkout"]')).toBeNull();

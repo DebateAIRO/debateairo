@@ -609,10 +609,12 @@ describe("T9-C4 landing content", () => {
       ["€23.80", "a month"], ["€59.50", "a month"], ["€238.00", "a month"]
     ]);
     expect(plans?.querySelector('[data-plan="FREE"] .frAmt')?.textContent).toBe("€0.00 a month");
-    // Under it, in the small note style: our price and the tax apart, with the rate and the country.
-    expect(["plus", "pro", "max"].map((id) => plans?.querySelector(`.pv-${id}.pNote`)?.textContent)).toEqual([
+    // Under it, in each size's own tile (owner, 4 Dec 2026: back in the cards, as before the redesign): our price and
+    // the tax apart, with the rate and the country. The size picked does not say it a second time under its quota.
+    expect(sizes.map((size) => size.querySelector(".tTax")?.textContent)).toEqual([
       "€20.00 + €3.80 MwSt. (19%, Germany)", "€50.00 + €9.50 MwSt. (19%, Germany)", "€200.00 + €38.00 MwSt. (19%, Germany)"
     ]);
+    expect(["plus", "pro", "max"].map((id) => plans?.querySelector(`.pv-${id}.pNote`)?.textContent)).toEqual(["", "", ""]);
     expect(plans?.textContent).not.toMatch(/plus tax/u);
     // Each size is a choice named by its plan, and each leads to its own checkout.
     expect(sizes.map((size) => [size.querySelector('input[type="radio"]') !== null, size.querySelector(".tName")?.textContent]))
@@ -702,7 +704,7 @@ describe("T9-C4 landing content", () => {
     const chosen = (await renderRoute(null, { country: "DE" })).querySelector("[data-landing-plans]");
     expect(routeMocks.getBillingPlans).toHaveBeenCalledWith({ country: "DE" });
     expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€23.80");
-    expect(chosen?.querySelector(".pv-plus.pNote")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tTax')?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
     expect(chosen?.querySelector("form[data-pricing-place]")?.getAttribute("action")).toBe("/#pricing");
     routeMocks.getBillingPlans.mockClear();
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
@@ -764,7 +766,7 @@ describe("T9-C4 landing content", () => {
 
     const invited = await section({ ...GERMANY_PLANS, purchase: "INVITED_ONLY" });
     expect(invited?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€23.80");
-    expect(invited?.querySelector(".pv-plus.pNote")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(invited?.querySelector('.tile[data-plan="PLUS"] .tTax')?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
     expect(invited?.querySelector(".pFoot > .pNote")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
     expect(invited?.querySelectorAll("a.go")).toHaveLength(0);
     expect(checkoutLinks(invited)).toEqual([]);
