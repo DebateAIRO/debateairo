@@ -3,11 +3,17 @@ import type { JSX, RefObject } from 'react';
 import { ITALY_APPROVAL_CLAUSES } from '@debateai/kernel';
 import { I } from '@/components/ui/kit';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
-import type { LegalDocument } from '@/lib/legalDocument';
+import type { LegalSection } from '@/lib/legalDocument';
 import { InlineFieldMessage } from './InlineFieldMessage';
 
+/** The Terms headings the box needs: the page's summary of the Terms carries them, so no text is fetched for the box. */
+export type TermsHeadings = Readonly<{ sections: readonly Pick<LegalSection, 'no' | 'title'>[] }>;
+
+/** No headings yet: a language whose Terms the page was not served is still being fetched. */
+export const NO_SECTIONS: TermsHeadings = Object.freeze({ sections: Object.freeze([]) });
+
 /** The clauses the box approves, in order, each titled by its own Terms heading in the document the form shows. */
-export function italyClauseItems(document: LegalDocument): ReadonlyArray<Readonly<{ number: number; title: string }>> {
+export function italyClauseItems(document: TermsHeadings): ReadonlyArray<Readonly<{ number: number; title: string }>> {
     return ITALY_APPROVAL_CLAUSES.map(number => ({
         number,
         title: document.sections.find(section => section.no === String(number).padStart(2, '0'))?.title ?? ''
@@ -36,7 +42,7 @@ function clauseCells(catalog: MessageCatalog, number: number, title: string): Re
 export function ItalyApprovalBox({ idPrefix, catalog, terms, checked, onChange, disabled, error, inputRef }: Readonly<{
     idPrefix: 'signup' | 'social';
     catalog: MessageCatalog;
-    terms: LegalDocument;
+    terms: TermsHeadings;
     checked: boolean;
     onChange: (checked: boolean) => void;
     disabled: boolean;

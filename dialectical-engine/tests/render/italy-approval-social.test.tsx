@@ -42,6 +42,7 @@ import { ITALY_APPROVAL_CLAUSES } from "@debateai/kernel";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { SocialCompleteFlow } from "../../apps/ui/components/auth/SocialCompleteFlow.js";
 import { LegalDocumentsProvider } from "../../apps/ui/components/consent/LegalDocumentsProvider.js";
+import { summarizeLegalDocument } from "../../apps/ui/lib/legal/summary.js";
 import { ConsentCatalogProvider } from "../../apps/ui/components/consent/useConsentCatalog.js";
 import type { LocaleCode } from "../../apps/ui/lib/i18n/locales.js";
 import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
@@ -112,11 +113,15 @@ async function click(element: HTMLElement): Promise<void> {
   await settle();
 }
 
-/** Privacy and Terms tick only through their document's own "I have read it". */
+/** Privacy and Terms tick only through their document's own "I have read it", once its text has been fetched. */
 async function acknowledge(name: "privacy" | "terms"): Promise<void> {
   await click(field(name));
-  const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+  const read = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
     .find((candidate) => candidate.textContent === "I have read it");
+  for (let round = 0; round < 200 && read() === undefined; round += 1) {
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+  }
+  const button = read();
   expect(button, `missing the ${name} acknowledgement`).toBeDefined();
   await click(button!);
   expect(field(name).checked, `${name} ticked`).toBe(true);
@@ -311,7 +316,7 @@ describe("the Italy approval box on social sign-up completion (S01-C6, P22)", ()
     await mount(
       <I18nProvider locale="it" catalog={{}}>
         <ConsentCatalogProvider catalog={consentEnglish}>
-          <LegalDocumentsProvider locale="it" privacy={PRIVACY_IT} terms={TERMS_IT}>
+          <LegalDocumentsProvider locale="it" privacy={summarizeLegalDocument(PRIVACY_IT)} terms={summarizeLegalDocument(TERMS_IT)}>
             {flow(client)}
           </LegalDocumentsProvider>
         </ConsentCatalogProvider>

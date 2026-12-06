@@ -34,7 +34,12 @@ vi.mock("@/lib/i18n/I18nProvider", () => ({
 
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { useSelectedAuthCatalog } from "../../apps/ui/components/AuthShell.js";
-import { useLegalDocument } from "../../apps/ui/components/consent/useLegalDocument.js";
+import {
+  forgetLegalDocuments,
+  rememberLegalDocument,
+  useLegalDocumentSummary
+} from "../../apps/ui/components/consent/useLegalDocument.js";
+import { summarizeLegalDocument } from "../../apps/ui/lib/legal/summary.js";
 import { LegalDocumentsProvider } from "../../apps/ui/components/consent/LegalDocumentsProvider.js";
 import { PrivacyPolicyModal } from "../../apps/ui/components/consent/PrivacyPolicyModal.js";
 import { TermsOfServiceModal } from "../../apps/ui/components/consent/TermsOfServiceModal.js";
@@ -93,6 +98,19 @@ async function render(children: ReactNode): Promise<void> {
   });
 }
 
+/** A text the browser has not fetched yet arrives after real module loading: wait for it, in act(). */
+async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let round = 0; round < 200; round += 1) {
+    if (condition()) return;
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+// The page is served summaries; the texts these tests show are put in the tab's store as if they had been fetched.
+const privacySummary = summarizeLegalDocument(localizedPrivacy);
+const termsSummary = summarizeLegalDocument(localizedTerms);
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
@@ -106,17 +124,19 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  forgetLegalDocuments();
 });
 
 describe("legal documents follow the interface locale", () => {
-  it("renders the provider's Japanese section title and jump label", async () => {
+  it("renders the Japanese text's section title and jump label", async () => {
+    rememberLegalDocument("ja", localizedPrivacy);
     await render(
       <I18nProvider locale="ja" catalog={consentEnglish}>
         <ConsentCatalogProvider catalog={consentJapanese}>
           <LegalDocumentsProvider
             locale="ja"
-            privacy={localizedPrivacy}
-            terms={localizedTerms}
+            privacy={privacySummary}
+            terms={termsSummary}
           >
             <PrivacyPolicyModal open mode="read" onClose={vi.fn()} />
           </LegalDocumentsProvider>
@@ -137,26 +157,27 @@ describe("legal documents follow the interface locale", () => {
     expect(dialog.querySelector(".lm-body")?.getAttribute("aria-label")).toBe("プライバシー本文");
   });
 
-  it("falls back to English when no legal-document provider is present", async () => {
+  it("fetches the English text when no legal-document provider is present", async () => {
     await render(
       <I18nProvider locale="en" catalog={consentEnglish}>
         <PrivacyPolicyModal open mode="read" onClose={vi.fn()} />
       </I18nProvider>
     );
 
-    expect(container.textContent).toContain("In short");
+    await until(() => container.textContent!.includes("In short"), "the English policy");
     expect(container.textContent).toContain("CONTROLLER");
   });
 
   it("inherits RTL direction without setting dir on the dialog", async () => {
+    rememberLegalDocument("ja", localizedTerms);
     await render(
       <div dir="rtl">
         <I18nProvider locale="ja" catalog={consentEnglish}>
           <ConsentCatalogProvider catalog={consentJapanese}>
             <LegalDocumentsProvider
               locale="ja"
-              privacy={localizedPrivacy}
-              terms={localizedTerms}
+              privacy={privacySummary}
+              terms={termsSummary}
             >
               <TermsOfServiceModal open mode="read" onClose={vi.fn()} />
             </LegalDocumentsProvider>
@@ -174,11 +195,12 @@ describe("legal documents follow the interface locale", () => {
       ["ar", consentArabic, PRIVACY_AR, "read"],
       ["he", consentHebrew, PRIVACY_HE, "consent"]
     ] as const) {
+      rememberLegalDocument(locale, privacy);
       await render(
         <div dir="rtl">
           <I18nProvider locale={locale} catalog={consentEnglish}>
             <ConsentCatalogProvider catalog={consent}>
-              <LegalDocumentsProvider locale={locale} privacy={privacy} terms={localizedTerms}>
+              <LegalDocumentsProvider locale={locale} privacy={summarizeLegalDocument(privacy)} terms={termsSummary}>
                 <PrivacyPolicyModal open mode={mode} onClose={vi.fn()} />
               </LegalDocumentsProvider>
             </ConsentCatalogProvider>
@@ -204,8 +226,8 @@ describe("legal documents follow the interface locale", () => {
 
 function RegionalCatalogProbe({ locale }: { locale: LocaleCode }) {
   const catalog = useSelectedAuthCatalog(locale);
-  const privacy = useLegalDocument("privacy");
-  return <p data-hash={privacy.sha256}>{catalog["auth.dob.incomplete"]}</p>;
+  const privacy = useLegalDocumentSummary("privacy").summary;
+  return <p data-hash={privacy?.sha256}>{catalog["auth.dob.incomplete"]}</p>;
 }
 
 describe("regional English legal and auth hooks", () => {
@@ -213,13 +235,13 @@ describe("regional English legal and auth hooks", () => {
     await render(<I18nProvider locale={locale} catalog={consentEnglish}>
       <PrivacyPolicyModal open mode="read" onClose={vi.fn()} />
     </I18nProvider>);
-    expect(container.textContent).toContain("In short");
+    await until(() => container.textContent!.includes("In short"), "the English policy");
     expect(container.textContent).toContain("CONTROLLER");
   });
 
   it.each(["en-US", "en-GB"] as const)("uses the %s catalog alias and supplied base-English legal evidence", async (locale) => {
     await render(<I18nProvider locale={locale} catalog={consentEnglish}>
-      <LegalDocumentsProvider locale="en" privacy={localizedPrivacy} terms={localizedTerms}>
+      <LegalDocumentsProvider locale="en" privacy={privacySummary} terms={termsSummary}>
         <RegionalCatalogProbe locale={locale} />
       </LegalDocumentsProvider>
     </I18nProvider>);
