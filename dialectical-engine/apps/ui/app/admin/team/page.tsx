@@ -7,6 +7,7 @@ import { RecoveryPermitsPanel } from "../../../components/RecoveryPermitsPanel";
 import { PublicReviewPanel } from "../../../components/PublicReviewPanel";
 import { FailedStepsPanel } from "../../../components/staff/FailedStepsPanel";
 import { AiCostPanel } from "../../../components/staff/AiCostPanel";
+import { GatesPanel } from "../../../components/staff/GatesPanel";
 import { staffWords } from "../../../components/staff/staffWords";
 import { TeamTab } from "../../../components/staff/TeamNav";
 import { isLocale, LOCALE_COOKIE } from "../../../lib/i18n/locales";
@@ -33,6 +34,7 @@ export default async function TeamPage() {
     return <StaffAccessPanel locale={locale} catalog={catalog}>
       <TeamTab id="spending"><TeamLimitPanel locale={locale} catalog={catalog}/><TeamAllowancePanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="cost" label={t(catalog, "staff.aiCost.tab")}><AiCostPanel locale={locale} catalog={catalog}/></TeamTab>
+      <TeamTab id="gates" label={t(catalog, "staff.gates.tab")}><GatesPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="buyers"><PreviewBuyersPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="recovery"><RecoveryPermitsPanel locale={locale} catalog={catalog}/></TeamTab>
       <TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>
