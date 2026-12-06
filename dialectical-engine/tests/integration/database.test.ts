@@ -4511,6 +4511,20 @@ describe("apps/runner — legal command lifecycle", () => {
         provider_ref: "provider:test-layer"
       });
 
+      // The person's list says this debate's row as its own page does, models included, without opening the debate.
+      const listRowOf = async (page: NonNullable<typeof projection>) => {
+        const row = (await new ServeRepository(database.pool).readAnswerIndex("asker:happy-path", 128, 0)).items
+          .find((item) => item.answer_id === page.answer_id);
+        expect(row).toEqual(expect.objectContaining({
+          run_ref: page.run_ref, answer_version: page.answer_version, question_line: page.question_line,
+          verdict_state: page.verdict_state, abstention: page.abstention, serve_state: page.serve_state,
+          staleness_state: page.staleness_state, builds_on_previous: page.builds_on_previous.value,
+          models: [...new Set(page.nodes.flatMap((node) => node.maker_lineage === null ? [] : [node.maker_lineage.model_id]))]
+        }));
+        return row;
+      };
+      expect((await listRowOf(projection!))?.models).toEqual(["test-layer/model"]);
+
       const nodeId = projection?.nodes[0]?.node_id;
       if (nodeId === undefined) throw new Error("TEST_EXPECTED_NODE");
       expect(projection).toMatchObject({ staleness_state: "FRESH" });
@@ -4532,6 +4546,7 @@ describe("apps/runner — legal command lifecycle", () => {
         .readAnswerProjection(result.answerId, "asker:happy-path");
       expect(staleFirstRead).toMatchObject({ staleness_state: "STALE" });
       expect(staleFirstRead?.badges).toContain("STALE");
+      expect((await listRowOf(staleFirstRead!))?.staleness_state).toBe("STALE");
       expect(staleSecondRead).toMatchObject({ staleness_state: "STALE" });
       const streamEvent = await database.pool.query<{ kind: string; value_json: unknown }>(
         `SELECT kind, value_json FROM core.run_progress_event

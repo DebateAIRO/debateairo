@@ -5414,6 +5414,21 @@ describe("S6 content encryption on disposable PostgreSQL", () => {
         answer_id:terminal.answerId,run_ref:runId
       })])
     });
+    // The person's list reads this debate without opening it (its question is the one thing decrypted), and its row
+    // still says each field exactly as the debate's own page does.
+    const listed = (await serve.readAnswerIndex({ ownerRef,legacyAskerId:null },100,0)).items
+      .find((item) => item.answer_id === terminal.answerId);
+    expect(listed).toEqual(expect.objectContaining({
+      answer_version:projection!.answer_version,
+      question_line:runQuestion,
+      verdict_state:projection!.verdict_state,
+      abstention:projection!.abstention,
+      serve_state:projection!.serve_state,
+      staleness_state:projection!.staleness_state,
+      builds_on_previous:projection!.builds_on_previous.value,
+      models:[...new Set(projection!.nodes.flatMap((node) =>
+        node.maker_lineage === null ? [] : [node.maker_lineage.model_id]))]
+    }));
 
     await database.pool.query("CHECKPOINT");
     const dataDirectory = (await database.pool.query<{ data_directory: string }>(

@@ -642,6 +642,7 @@ apps/ui/components/InvestigationDrawer.tsx
 apps/ui/components/KnownPasswordRecoveryLink.tsx
 apps/ui/components/LanguageSwitcher.tsx
 apps/ui/components/LibraryComposer.tsx
+apps/ui/components/LibraryLists.tsx
 apps/ui/components/LibraryVote.tsx
 apps/ui/components/LoginFlow.tsx
 apps/ui/components/MfaRecoveryCatalog.tsx
