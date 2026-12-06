@@ -1941,10 +1941,10 @@ class UnsentBurstTests(GateTest):
 class HaltedRefusalTests(GateTest):
     """AUTHORITY_HALTED: the state check found the gate halted before anything was reserved."""
 
-    def complete(self, gate, operation_id, dispatch):
+    def complete(self, gate, operation_id, dispatch, value=None):
         """One POST /complete through the real IPC handler; returns (status line, reply)."""
         server_side, client_side = socket.socketpair()
-        data = json.dumps(envelope(body(), operation_id)).encode()
+        data = json.dumps(envelope(body() if value is None else value, operation_id)).encode()
         client_side.sendall(b'POST /complete HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: '
                             + str(len(data)).encode() + b'\r\n\r\n' + data)
 
@@ -3214,16 +3214,24 @@ class RefusedRequestTests(GateTest):
     REFUSED = {'error': {'message': 'Invalid value for reasoning_effort', 'type': 'invalid_request_error', 'code': 'bad_effort'}}
     complete = HaltedRefusalTests.complete
 
-    def refuse(self, gate, operation_id, status=400, reply=None):
-        """One refused request, booked (other test classes borrow this)."""
+    @staticmethod
+    def request_of(operation_id):
+        """A request of its own for this operation, as long as the default one (so it reserves the same amount)."""
+        return body(messages=[{'role': 'user', 'content': 'Offline synth ' + hashlib.sha256(operation_id.encode()).hexdigest()[:8]}])
+
+    def refuse(self, gate, operation_id, status=400, reply=None, same_request=False):
+        """One refused request, booked (other test classes borrow this). Each operation sends a request of its own unless
+        same_request: the same request refused again counts once in the day's count."""
         reply = RefusedRequestTests.REFUSED if reply is None else reply
         with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
-            gate.call(operation_id, dispatch=lambda _s, _k: (status, wire(reply)))
+            gate.call(operation_id, dispatch=lambda _s, _k: (status, wire(reply)),
+                      value=None if same_request else RefusedRequestTests.request_of(operation_id))
 
     def test_a_400_and_a_404_without_a_billing_key_are_booked_and_the_caller_sees_the_booked_code(self):
         gate = self.gate().ready()
         for number, status in ((1, 400), (2, 404)):
-            line, reply = self.complete(gate, 'op-%d' % number, lambda _s, _k, status=status: (status, wire(self.REFUSED)))
+            line, reply = self.complete(gate, 'op-%d' % number, lambda _s, _k, status=status: (status, wire(self.REFUSED)),
+                                        value=self.request_of('op-%d' % number))
             self.assertEqual((line, reply), (b'HTTP/1.0 409 Conflict', {'error': 'PROVIDER_CHARGE_BOOKED_MAX'}))
             entry = entry_of(gate, 'op-%d' % number)
             self.assertEqual((entry['state'], entry['reason'], entry['http_status'], Decimal(entry['held_usd'])),
@@ -3275,6 +3283,33 @@ class RefusedRequestTests(GateTest):
         with self.refused('AUTHORITY_HALTED'):
             gate.call('op-6')
         self.assertEqual(bridge.REFUSED_OR_LOST_DAY_LIMIT, 3)
+
+    def test_the_same_request_refused_again_is_booked_each_time_and_counted_once(self):
+        gate = self.gate().ready()
+        for number in range(1, 5):
+            self.refuse(gate, 'same-%d' % number, 400 if number % 2 else 404, same_request=True)
+            self.assertEqual(entry_of(gate, 'same-%d' % number)['state'], 'settled_reserved_max')
+        status = gate.status()
+        self.assertEqual((status['state'], status['halts'], status['today_refused_or_lost'], status['today_booked_max']),
+                         ('active', [], 1, 4))
+        self.assertEqual(Decimal(status['today_spend_usd']), 4 * RESERVED)  # Each send still counts its whole hold.
+        # Other requests count one each: with the repeated one, the second of them is the day's third.
+        self.refuse(gate, 'other-1')
+        self.assertEqual((gate.status()['state'], gate.status()['today_refused_or_lost']), ('active', 2))
+        self.refuse(gate, 'other-2')
+        status = gate.status()
+        self.assertEqual((status['state'], status['reason'], status['today_refused_or_lost']),
+                         ('halted', 'refused_or_lost_calls_limit', 3))
+
+    def test_a_request_refused_on_another_day_or_one_that_was_answered_does_not_hide_a_refusal(self):
+        gate = self.gate().ready()
+        self.assertEqual(gate.call('answered')['status'], 200)  # The default request, answered: not a refusal.
+        self.refuse(gate, 'op-1', same_request=True)
+        self.assertEqual(gate.status()['today_refused_or_lost'], 1)
+        gate.clock.set(NEXT_DAY)
+        self.refuse(gate, 'op-2', same_request=True)  # The same request, on the next day's record: counted again.
+        self.assertEqual(gate.status()['today_refused_or_lost'], 1)
+        self.assertEqual(gate.control()['refused_or_lost'], {'day': '2026-10-09', 'count': 1})
 
     def test_activate_sets_the_count_back_to_zero(self):
         gate = self.gate().ready()

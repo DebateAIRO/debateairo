@@ -98,7 +98,8 @@ One reviewed model:
   403, 407 and 429, with no token count, cost or answer anywhere in it and no other model's name, is charged the most
   the call could cost (`settled_reserved_max`, reason `vendor_refused_request`, with its `http_status` and NanoGPT's
   short error text in `vendor_error`). That call alone fails (`PROVIDER_CHARGE_BOOKED_MAX`) and the gate keeps working.
-  The third such call in one Bucharest day, counted together with the calls a restart found lost, halts the gate
+  The same request refused again that day is charged again and counted once. The third such request in one Bucharest
+  day, counted together with the calls a restart found lost, halts the gate
   (`refused_or_lost_calls_limit`): the same request is likely being refused again and again, and root must look. A
   refusal that does name a bill or another model halts at once (`uncertain_charge`).
 - **An answer the app did not take is counted, not a halt.** Once the gate has charged and recorded an answer, losing

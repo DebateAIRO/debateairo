@@ -359,7 +359,9 @@ sums for this GO:
     `PROVIDER_CHARGE_BOOKED_MAX`, and the owner gets the email for a booked call. When the gate's
     service stops with a call out (a crash, a kill, a failed write), the next start charges each
     such call what was set aside the same way (reason `interrupted_before_reconciliation`); one
-    start counts once, however many calls it finds. The third of these in one Bucharest day halts
+    start counts once, however many calls it finds. The same request refused again that day is
+    charged again and counted once (the app asks some calls a second time, and one refused request
+    should not use up the day's count by itself). The third of these in one Bucharest day halts
     the gate (`refused_or_lost_calls_limit`): a request refused once is likely refused again.
     `status`: `today_refused_or_lost`.
   - **An answer the app did not take.** The gate charged and recorded the answer but could not hand

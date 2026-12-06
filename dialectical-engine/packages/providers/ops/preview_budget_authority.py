@@ -123,7 +123,8 @@ settlement or a halt that cannot be written.
 The soft counts: three things the gate counts and carries on from, halting only when they pile up. Each lives in the
 control file (a file written before a count existed reads it as 0), activate sets each streak and the day's count of
 refused or lost calls back to 0, and status shows them.
-- Refused or lost calls (REFUSED_OR_LOST_DAY_LIMIT): each booking of a refused request (above), and each serve start
+- Refused or lost calls (REFUSED_OR_LOST_DAY_LIMIT): each booking of a refused request (above; the same request refused
+  again that day is booked again and counted once: refused_before), and each serve start
   that found calls the gate's process lost with their call out (pending entries in flight: booked at their reservation,
   reason 'interrupted_before_reconciliation'; one start counts once however many it found), adds one to the Bucharest
   day's count ('refused_or_lost'); the third in a day halts (refused_or_lost_calls_limit). status: today_refused_or_lost.
@@ -285,6 +286,8 @@ UNDELIVERED_HALT_STREAK = 5
 # Calls booked at their reservation because the vendor refused the request without a bill (vendor_refused_request),
 # and serve starts that found calls the gate's process lost: the third of them in one Bucharest day halts the gate
 # (refused_or_lost_calls_limit). Each still counts its full reservation in the day's pot.
+# The same request refused again on the same day counts once: a caller that asks again gets the same refusal, and one
+# refused request should not use up the day's count by itself.
 REFUSED_OR_LOST_DAY_LIMIT = 3
 REFUSED_REQUEST_REASON = 'vendor_refused_request'
 LOST_CALL_REASON = 'interrupted_before_reconciliation'
@@ -1061,6 +1064,16 @@ def note_undelivered(control, day):
     return control['undelivered_streak']
 
 
+def refused_before(ledger, entry_id, entry):
+    """Whether this day's ledger already holds another call booked as a refused request with this entry's exact request
+    (the same request_sha256). A caller that sends a refused request again gets the same refusal: each send is booked at
+    its reservation, and the day's count of refused or lost calls grows once for that request."""
+    request = entry.get('request_sha256')
+    return isinstance(request, str) and any(
+        other_id != entry_id and other.get('reason') == REFUSED_REQUEST_REASON and other.get('request_sha256') == request
+        for other_id, other in ledger['entries'].items())
+
+
 def vendor_cost_unreported(entry):
     """Whether a ledger entry is a settled reply priced from its counts alone (its accounting's vendor_cost_unreported)."""
     accounting = entry.get('accounting') if isinstance(entry, dict) else None
@@ -1402,7 +1415,8 @@ def record_settlement(private, entry_id, day, changes, halt_reason, budget, now)
     """Lock, settle the entry on its reservation day (or halt), unlock.
 
     Besides the given halt, it halts when the day's spend is above the pot (charge_overrun), when a booking of a refused
-    request brings the day's refused or lost calls to REFUSED_OR_LOST_DAY_LIMIT (refused_or_lost_calls_limit), and when a
+    request (one not already refused that day) brings the day's refused or lost calls to REFUSED_OR_LOST_DAY_LIMIT
+    (refused_or_lost_calls_limit), and when a
     settled reply priced from its counts alone brings that streak to VENDOR_COST_UNREPORTED_HALT_STREAK
     (vendor_cost_unreported); the first that applies names the halt, which the returned outcome names too.
 
@@ -1434,7 +1448,7 @@ def record_settlement(private, entry_id, day, changes, halt_reason, budget, now)
         elif entry['state'] == BOOKED_MAX:
             # No answer: the streak and the model's cool-off stay as they are; a trial proves nothing.
             clear_trial(control, entry.get('model'), entry_id)
-            if entry.get('reason') == REFUSED_REQUEST_REASON:
+            if entry.get('reason') == REFUSED_REQUEST_REASON and not refused_before(ledger, entry_id, entry):
                 refused = grow_day_count(control, 'refused_or_lost', bucharest_day(moment))
         if halt_reason is None and day_spend(ledger) > budget:
             halt_reason = 'charge_overrun'

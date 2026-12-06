@@ -862,7 +862,7 @@ describe('spending-gate notices', () => {
       const mail = h.sent[0]!.replace(/\s+/g, ' ');
       expect(mail).toContain('or NanoGPT refused the request (an HTTP 400-family answer) with no bill in it, or the gate\'s process stopped while the call was out');
       expect(mail).toContain('Nothing was halted: this is only a warning.');
-      expect(mail).toContain('the third time in one Bucharest day that a request is refused this way or the gate\'s process stops with a call out, the gate halts (refused_or_lost_calls_limit)');
+      expect(mail).toContain('the third time in one Bucharest day that a request is refused this way or the gate\'s process stops with a call out, the gate halts (refused_or_lost_calls_limit); the same request refused again counts once.');
       expect(mail).not.toMatch(/\$|usd/i);
     });
   });
@@ -988,7 +988,7 @@ describe('spending-gate notices', () => {
         ['nanogpt-halted-refused_or_lost_calls_limit', 'NanoGPT', 'README-nanogpt.md'],
         ['google-halted-refused_or_lost_calls_limit', 'Google', 'README-google.md']] as const) {
         const mail = await mailOf(name);
-        expect(mail, name).toContain(`Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Each such call was counted at its full set-aside amount.`);
+        expect(mail, name).toContain(`Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Each such call was counted at its full set-aside amount (the same request refused again counts once toward the three).`);
         expect(mail, name).toContain(`look at what ${vendor} refuses and, if the gate's process stopped, why it stopped (deploy/preview-gate/v3/${guide}, "Re-open after a halt")`);
         expect(mail, name).not.toContain('Check the reason first');
         expect(mail, name).not.toMatch(/\$|usd/i);

@@ -395,7 +395,9 @@ class RefusalTests(PerplexityTest):
         gate = self.ready()
         for n in range(1, 4):
             with self.refused('PROVIDER_CHARGE_BOOKED_MAX'):
-                self.call(gate, 'op-%d' % n, reply={'error': {'message': 'synthetic', 'type': 'x', 'code': 404}}, status=404)
+                # A search of its own each time: the same search refused again would count once.
+                self.call(gate, 'op-%d' % n, reply={'error': {'message': 'synthetic', 'type': 'x', 'code': 404}}, status=404,
+                          value=request(query='nurse net salary Germany 202%d' % n))
             entry = entry_of(gate, 'op-%d' % n)
             self.assertEqual((entry['state'], Decimal(entry['held_usd']), entry['reason'], entry['http_status']),
                              (bridge.BOOKED_MAX, PRICE, 'vendor_refused_request', 404))

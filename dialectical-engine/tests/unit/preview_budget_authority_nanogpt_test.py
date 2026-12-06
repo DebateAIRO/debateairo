@@ -647,7 +647,9 @@ class RefusalTests(unittest.TestCase):
         for number, (status, answer) in enumerate(((400, REFUSED_MODEL), (400, REFUSED_EFFORT), (404, REFUSED_MODEL)), 1):
             with self.subTest(number=number):
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SafetyError) as booked:
-                    run(g, status=status, answer=wire(answer), operation_id='op-%d' % number)
+                    # A request of its own each time: the same request refused again would count once.
+                    run(g, request(messages=[{'role': 'user', 'content': 'Offline synthetic test %d' % number}]),
+                        status=status, answer=wire(answer), operation_id='op-%d' % number)
                 self.assertEqual(str(booked.exception), 'PROVIDER_CHARGE_BOOKED_MAX')
                 entry = entry_of(g, 'op-%d' % number)
                 self.assertEqual((entry['state'], entry['reason'], entry['http_status'], entry['held_usd']),
