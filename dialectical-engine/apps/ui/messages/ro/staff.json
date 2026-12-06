@@ -686,5 +686,7 @@
   "staff.gates.pastHalts": "Earlier stops ({count} in all)",
   "staff.gates.pastHalt": "{date}: {why}",
   "staff.gates.pastReopens": "Re-opened from this page ({count})",
-  "staff.gates.pastReopen": "{date}, after: {why}"
+  "staff.gates.pastReopen": "{date}, after: {why}",
+  "staff.gates.stoppedCount.one": "{count} stopped",
+  "staff.gates.stoppedCount.other": "{count} stopped"
 }

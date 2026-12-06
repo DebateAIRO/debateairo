@@ -118,6 +118,8 @@ describe("the Gates tab", () => {
     expect(on.querySelector("[data-gate-command]")).toBeNull();
     // The tab says how many gates are stopped, as the other groups say what waits.
     expect(host.querySelector("[data-gates-panel]")?.getAttribute("data-tab-count")).toBe("2");
+    // In the gates' own words: a stopped gate waits on nobody's request.
+    expect(host.querySelector("[data-gates-panel]")?.getAttribute("data-tab-count-label")).toBe("2 stopped");
   });
 
   it("a gate that did not answer says that and nothing else", async () => {

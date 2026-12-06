@@ -147,7 +147,7 @@ export function GatesPanel({ client, catalog = staffEnglish, locale = "en" }: { 
   const locked = busy || pending !== null;
 
   return <Tray id="gates" icon="shield" kind={stopped > 0 ? "ask" : ""} count={stopped} title={t(catalog, `${K}.title`)} hint={t(catalog, `${K}.hint`)} busy={busy}
-    attrs={{ "data-gates-panel": "" }}>
+    attrs={{ "data-gates-panel": "", ...(stopped > 0 ? { "data-tab-count-label": t(catalog, `${K}.stoppedCount.${stopped === 1 ? "one" : "other"}`, { count: stopped }) } : {}) }}>
     {page.gates.length === 0 ? <None data-gates-empty="">{t(catalog, `${K}.empty`)}</None> : <div className="sf-contents" data-gates-list>
       {page.gates.map((row) => {
         const name = gateName(catalog, row.gate);

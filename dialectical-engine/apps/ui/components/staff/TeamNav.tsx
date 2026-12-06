@@ -5,7 +5,9 @@
  * a time. Each tab is a `TeamTab` on the page, in the page's order; a tab is listed only while what it holds draws
  * something, because each group shows only when the server lets this account read it. The chosen tab is kept in the
  * address (`?tab=members`), so a reload or a shared link opens the same one. A group that has something waiting on a
- * staff member says how many on its tab (`data-tab-count` on the group, from what the page has already read).
+ * staff member says how many on its tab (`data-tab-count` on the group, from what the page has already read). The number
+ * is read out as "N waiting" unless the group gives its own words for it (`data-tab-count-label`, already worded: the
+ * gates say "N stopped", since a stopped gate waits on nobody's request).
  *
  * Before the key is verified there are no tabs: the page is the one narrow column it always was, and only the access
  * tab's box is shown in it (the verification). The other groups stay mounted but hidden until the key is verified: after a
@@ -58,7 +60,7 @@ export function TeamTab({ id, label, children }: { id: string; label?: string; c
   );
 }
 
-type Listed = Readonly<{ id: string; label: string | null; count: number }>;
+type Listed = Readonly<{ id: string; label: string | null; count: number; countLabel: string | null }>;
 export type TeamTabsState = Readonly<{ listed: readonly Listed[]; selected: string | null; select: (id: string) => void }>;
 
 function wantedInAddress(): string | null {
@@ -86,13 +88,16 @@ export function useTeamTabs(column: RefObject<HTMLElement | null>): TeamTabsStat
       const next = [...host.querySelectorAll<HTMLElement>("[data-team-tab]")].filter((tab) => tab.childElementCount > 0).map((tab) => ({
         id: tab.dataset.teamTab ?? "",
         label: tab.dataset.teamTabLabel ?? null,
-        count: [...tab.querySelectorAll<HTMLElement>("[data-tab-count]")].reduce((sum, group) => sum + (Number(group.dataset.tabCount) || 0), 0)
+        count: [...tab.querySelectorAll<HTMLElement>("[data-tab-count]")].reduce((sum, group) => sum + (Number(group.dataset.tabCount) || 0), 0),
+        // A group's own words for its number count only when it is the tab's one counting group: they name that number.
+        countLabel: ((groups) => groups.length === 1 ? groups[0]!.dataset.tabCountLabel || null : null)(
+          [...tab.querySelectorAll<HTMLElement>("[data-tab-count]")].filter((group) => (Number(group.dataset.tabCount) || 0) > 0))
       }));
-      setListed((current) => current.length === next.length && current.every((tab, index) => tab.id === next[index]!.id && tab.label === next[index]!.label && tab.count === next[index]!.count) ? current : next);
+      setListed((current) => current.length === next.length && current.every((tab, index) => tab.id === next[index]!.id && tab.label === next[index]!.label && tab.count === next[index]!.count && tab.countLabel === next[index]!.countLabel) ? current : next);
     };
     read();
     const watch = new MutationObserver(read);
-    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-tab-count", "data-team-tab-label"] });
+    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-tab-count", "data-tab-count-label", "data-team-tab-label"] });
     return () => watch.disconnect();
   }, [column]);
   const select = useCallback((id: string) => {
@@ -181,7 +186,7 @@ export function TeamNav({ tabs, catalog, links }: { tabs: TeamTabsState; catalog
             <a key={tab.id} id={`sf-tab-${tab.id}-tab`} role="tab" href={`?${PARAM}=${encodeURIComponent(tab.id)}`} aria-selected={on} aria-controls={`sf-tab-${tab.id}`}
               tabIndex={on ? 0 : -1} className={on ? "on" : undefined} onClick={(event) => click(event, tab.id)}>
               <span>{name(tab)}</span>
-              {tab.count > 0 ? <><span className="tag ask sf-count" aria-hidden="true">{tab.count}</span>{" "}<span className="sr">{t(catalog, "staff.tabs.waiting", { count: tab.count })}</span></> : null}
+              {tab.count > 0 ? <><span className="tag ask sf-count" aria-hidden="true">{tab.count}</span>{" "}<span className="sr">{tab.countLabel ?? t(catalog, "staff.tabs.waiting", { count: tab.count })}</span></> : null}
             </a>
           );
         })}

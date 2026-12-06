@@ -227,6 +227,22 @@ describe("the Team page's tabs", () => {
     expect(recovery.querySelector(".sr")?.textContent).toBe(S["staff.tabs.waiting"]!.replace("{count}", "2"));
     expect(tab(host, "spending").querySelector(".sf-count")).toBeNull();
   });
+
+  it("a group may word its own number (the gates say \"stopped\"); two counting groups in one tab keep the general words", async () => {
+    const host = await page();
+    await verify(host);
+    const group = host.querySelector<HTMLElement>("#sf-tab-recovery [data-tab-count]")!;
+    await act(async () => { group.setAttribute("data-tab-count-label", "2 stopped"); await settle(); });
+    const recovery = tab(host, "recovery");
+    expect(recovery.querySelector(".sf-count")?.textContent).toBe("2");
+    expect(recovery.querySelector(".sr")?.textContent).toBe("2 stopped");
+    // A second counting group in the same tab: the sum is no longer that group's number, so the general words stand.
+    const second = document.createElement("div");
+    second.setAttribute("data-tab-count", "1");
+    await act(async () => { group.parentElement!.append(second); await settle(); });
+    expect(recovery.querySelector(".sf-count")?.textContent).toBe("3");
+    expect(recovery.querySelector(".sr")?.textContent).toBe(S["staff.tabs.waiting"]!.replace("{count}", "3"));
+  });
 });
 
 describe("the Team page's own list of tabs", () => {
