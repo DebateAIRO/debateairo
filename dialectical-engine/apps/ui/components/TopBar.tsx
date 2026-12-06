@@ -18,12 +18,14 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ModeToggle, currentMode, switchMode } from "@/components/ModeToggle";
 import { ReportProblemLink } from "@/components/BetaNotice";
-import { I, Tile } from "@/components/ui/kit";
+import { I, Spinner, Tile } from "@/components/ui/kit";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { V4QuotaPill } from "@/components/v4/V4QuotaPill";
 import { allMapsHref } from "@/components/v4/V4MapShelf";
 import { contractClient } from "@/lib/api";
 import { useRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
+import { endNavigationPending, keepPress, useNavigationPending, watchLinkPresses } from "@/lib/navigationPending";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { safeReturnPath } from "@/lib/returnPath";
 
@@ -70,7 +72,31 @@ export function useTopBarLeaveGuard(guard: LeaveGuard | undefined): void {
     return () => { if (leaveGuard === run) leaveGuard = null; };
   }, [wanted]);
 }
-const guardLeave: LeaveGuard = (event) => leaveGuard?.(event);
+const guardLeave: LeaveGuard = (event) => {
+  leaveGuard?.(event);
+  // The page kept the press (it asks first): nothing is on its way, so the press shows no sign.
+  if (event.defaultPrevented) keepPress(event.nativeEvent);
+};
+
+/**
+ * The top bar's sign that another page of the site is on its way: the small spinner in a place kept beside the wordmark,
+ * so nothing moves when it shows, and one hidden "Loading…" a screen reader hears once. It also installs the one listener
+ * that marks a pressed link, and ends the wait when the address the page shows changes.
+ */
+export function NavigationPendingSign({ catalog }: Readonly<{ catalog: MessageCatalog }>): JSX.Element {
+  const pending = useNavigationPending();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const address = `${pathname ?? ""}?${search?.toString() ?? ""}`;
+  useEffect(() => watchLinkPresses(), []);
+  useEffect(() => { endNavigationPending(); }, [address]);
+  return (
+    <span className="topWait" data-navigation-pending={pending ? "" : undefined}>
+      {pending ? <Spinner /> : null}
+      <span className="sr" role="status">{pending ? t(catalog, "v4.common.loading") : ""}</span>
+    </span>
+  );
+}
 
 export type SessionState = "CHECKING" | "IN" | "OUT";
 
@@ -236,7 +262,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const wayBack = safeReturnPath(`${pathname ?? ""}${query === "" ? "" : `?${query}`}`);
 
   const link = (name: Place, href: string, text: string): JSX.Element => (
-    <a className={`topLink${place === name ? " on" : ""}`} href={href} aria-current={place === name ? "page" : undefined}>{text}</a>
+    <Link className={`topLink${place === name ? " on" : ""}`} href={href} aria-current={place === name ? "page" : undefined}>{text}<PendingMark /></Link>
   );
   // "Ask a question", and on a phone "Ask" (kit.top: Ask<span class="hideS"> a question</span>), as two whole phrases so
   // every language keeps its own word order.
@@ -244,15 +270,18 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
     <span><span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span></span>
   );
   const ask = place === "ask"
-    ? <Link className="btn out sm" href="/v4" aria-current="page" onClick={guardLeave}>{askWords}</Link>
+    ? <Link className="btn out sm" href="/v4" aria-current="page" onClick={guardLeave}>{askWords}<PendingMark /></Link>
     : signedIn
-      ? <Link className="btn cta sm" href="/v4" onClick={guardLeave}>{askWords}</Link>
+      ? <Link className="btn cta sm" href="/v4" onClick={guardLeave}>{askWords}<PendingMark /></Link>
       : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/v4")}`}>{askWords}</a>;
 
   return (
     <header className="topbar" data-session={session.toLowerCase()}>
       <div className="topIn">
-        <BrandMark href="/" homeNavigationAvailable={!recoveryAcknowledgementPending} onClick={guardLeave} />
+        <span className="topHome">
+          <BrandMark href="/" homeNavigationAvailable={!recoveryAcknowledgementPending} onClick={guardLeave} />
+          <NavigationPendingSign catalog={catalog} />
+        </span>
         <nav className="topNav" aria-label={t(catalog, "chrome.navLabel")}>
           {session === "CHECKING" ? null : signedIn ? (
             <>

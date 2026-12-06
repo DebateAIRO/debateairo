@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Küsige",
   "chrome.yourAccount": "Teie konto",
+  "v4.common.loading": "Laadimine…",
   "v4.header.used.PERSON_DAY": "Täna: kasutatud {percent}% teie kvoodist",
   "v4.header.used.PERSON_WEEK": "Sel nädalal: kasutatud {percent}% teie kvoodist",
   "v4.header.used.PERSON_MONTH": "Sel kuul: kasutatud {percent}% teie kvoodist",

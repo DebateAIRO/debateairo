@@ -6,7 +6,7 @@ import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { COOKIE_SESSION_MARKER, validateSession } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInHrefFor, currentReturnPath } from "@/lib/signInWayBack";
-import { Says } from "@/components/ui/kit";
+import { Says, Spinner } from "@/components/ui/kit";
 
 const SESSION_MARKER = COOKIE_SESSION_MARKER;
 
@@ -91,7 +91,8 @@ export function AuthGate({
   if (checking) {
     return checkingView !== undefined
       ? <>{checkingView}</>
-      : <div className="main slim"><p className="t2">{t(catalog, "newDebate.checkingSession")}</p></div>;
+      // The session check's words with the small spinner beside them, as one status line read out once.
+      : <div className="main slim"><p className="t2 row g8" role="status"><Spinner /><span>{t(catalog, "newDebate.checkingSession")}</span></p></div>;
   }
   if (authenticated) {
     // Paid plans L4: only reached once the session AND the age gate's one-time check have cleared.

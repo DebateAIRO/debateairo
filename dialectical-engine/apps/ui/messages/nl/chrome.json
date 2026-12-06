@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Vraag stellen",
   "chrome.yourAccount": "Uw account",
+  "v4.common.loading": "Laden…",
   "v4.header.used.PERSON_DAY": "Vandaag: {percent}% van uw quotum gebruikt",
   "v4.header.used.PERSON_WEEK": "Deze week: {percent}% van uw quotum gebruikt",
   "v4.header.used.PERSON_MONTH": "Deze maand: {percent}% van uw quotum gebruikt",

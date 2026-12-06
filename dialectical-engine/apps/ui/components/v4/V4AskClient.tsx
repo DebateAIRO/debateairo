@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useGo, markNavigationPending } from "@/lib/navigationPending";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
   askQuestionMaxBytes, detectCrisis, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
@@ -530,7 +530,8 @@ function V4AskForm({
   /** Task 76e: step 2 as kept, restored when the page opens; null: none. */
   kept: V4StartKept | null;
 }>) {
-  const router = useRouter();
+  // The map opens as the page's own navigation, so the top bar's sign shows while it is on its way.
+  const go = useGo();
   // V4 start step, Task 75d (owner, 5 Nov, second round): the level belongs to this question. Its choice always starts on Plain
   // words (the D1 prototype's), for every question and every visit: the account remembers no level and the address names none.
   // A chip changes it (so every sample can be compared, UI-2/TIME-4); "Ask this again" starts it on the failed debate's own level.
@@ -1258,7 +1259,7 @@ function V4AskForm({
             window.history.replaceState(withAskHistory(window.history.state, { step: "started", runId: outcome.runId }), "", "/v4");
           }
           // Task 75d: no level in the map's address; the map shows the debate at the level it was asked at (its run read).
-          router.push(`/v4/debate/${encodeURIComponent(outcome.runId)}`);
+          go.push(`/v4/debate/${encodeURIComponent(outcome.runId)}`);
           return; // the map stays until the map page takes over
         }
         case "REFUSED": {
@@ -1359,7 +1360,7 @@ function V4AskForm({
   function continuesStopped(): boolean {
     if (againRunId === null || again?.continuable !== true || !sameStoppedWords(trimmed, againQuestion)) return false;
     handOffContinue(againRunId, Date.now());
-    router.push(`/v4/debate/${encodeURIComponent(againRunId)}`);
+    go.push(`/v4/debate/${encodeURIComponent(againRunId)}`);
     return true;
   }
 
@@ -1981,6 +1982,8 @@ function V4AskForm({
     setLeaveAsking(false);
     if (link === null) return;
     leaving.current = true;
+    // The page loads afresh: the top bar's sign shows until it does.
+    markNavigationPending();
     loadPage(link.href);
   }
   // Task 76c (read-f2): back on step 1 with the words read and a list held, one line under Next says the paths wait for them.

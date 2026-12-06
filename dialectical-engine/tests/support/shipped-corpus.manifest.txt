@@ -791,6 +791,7 @@ apps/ui/components/support/conversation.ts
 apps/ui/components/support/http.ts
 apps/ui/components/support/sessionChange.ts
 apps/ui/components/support/supportConversation.test.mjs
+apps/ui/components/ui/PendingMark.tsx
 apps/ui/components/ui/ThreadsCanvas.tsx
 apps/ui/components/ui/kit.tsx
 apps/ui/components/ui/live.tsx
@@ -1031,6 +1032,7 @@ apps/ui/lib/modelCompany.ts
 apps/ui/lib/modelStrength.test.mjs
 apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
+apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/index.ts
 apps/ui/lib/observability/logger.ts
 apps/ui/lib/observability/suspiciousScoring.ts

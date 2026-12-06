@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Fråga",
   "chrome.yourAccount": "Ditt konto",
+  "v4.common.loading": "Laddar…",
   "v4.header.used.PERSON_DAY": "I dag: {percent} % av din kvot använd",
   "v4.header.used.PERSON_WEEK": "Den här veckan: {percent} % av din kvot använd",
   "v4.header.used.PERSON_MONTH": "Den här månaden: {percent} % av din kvot använd",

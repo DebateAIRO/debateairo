@@ -7,6 +7,7 @@ import { SettingsNav, SettingsPage, type SettingsNavLabels } from "@/components/
 import { Facts, I, Note, Says, Tile, type FactItem, type IconName } from "@/components/ui/kit";
 import { formatDateAndTime, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { LocaleCode } from "@/lib/i18n/locales";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import publicEnglish from "@/messages/en/public.json";
 import newDebateEnglish from "@/messages/en/newDebate.json";
 import settingsEnglish from "@/messages/en/settings.json";
@@ -46,6 +47,30 @@ export function ModerationNoticesPageClient({ catalog = publicEnglish, newDebate
         </SettingsPage>
       )}
     </AuthGate>
+  );
+}
+
+/**
+ * The list's outline while the statements are read: two grey, still surfaces where a statement's head and date will be,
+ * and one "Loading…" a screen reader hears.
+ */
+function NoticesOutline() {
+  const { catalog } = useChromeI18n();
+  return (
+    <div data-notices-outline="">
+      <p className="sr" role="status">{t(catalog, "v4.common.loading")}</p>
+      <div className="stack g12" aria-hidden="true">
+        {[0, 1].map((at) => (
+          <div className="tray row g12 nowrap" key={at}>
+            <div className="sk" style={{ height: 32, width: 32, flex: "none" }} />
+            <div className="stack g8 grow">
+              <div className="sk" style={{ height: 18, width: at === 0 ? "70%" : "55%" }} />
+              <div className="sk" style={{ height: 12, width: 120 }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -91,7 +116,7 @@ export function ModerationNotices({ catalog, locale, client = contractClient }: 
       <div className="note bad" role="alert"><I.warn /><div><p className="t2">{t(catalog, "public.moderation.unavailable")}</p></div></div>
     );
   }
-  if (statements === null) return null;
+  if (statements === null) return <NoticesOutline />;
   if (statements.length === 0) {
     return <Says icon="doc" kind="tell" title={t(catalog, "public.moderation.empty")} h="h-sec" tag="p" cls="st-one" role="status" />;
   }

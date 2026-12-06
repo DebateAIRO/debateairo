@@ -344,6 +344,9 @@ svg{flex:none}
 .ic{width:18px;height:18px}
 .spin{width:16px;height:16px;animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+/* the spinner a pressed link or button shows while the page it opens is on its way (in a button, the button's own gap and colour) */
+.busyMark{display:inline-flex;align-items:center;margin-inline-start:6px;color:var(--muted);vertical-align:middle}
+.btn .busyMark{margin:0;color:inherit}
 
 /* ---------- threads behind a part of a screen: the host holds a canvas.flow, and data-quiet marks the words ---------- */
 .flowHost{position:relative;overflow:hidden}

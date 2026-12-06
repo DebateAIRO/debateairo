@@ -152,8 +152,14 @@ afterEach(async () => {
 describe("the home composer says today's limit where the person typed (§14.4.7)", () => {
   it("forwards the typed home question to the complete first-party flow without submitting an incomplete ask",async()=>{
     const container=await startFromHome("en");expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(mocks.push).toHaveBeenCalledWith(`/new?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
     expect(container.querySelector<HTMLTextAreaElement>("#library-claim")?.value).toBe("Cities should ban cars downtown");
+    // While the ask page is on its way, Start stays busy with the spinner, and a second press opens nothing more.
+    const start = container.querySelector<HTMLButtonElement>("[data-library-start]")!;
+    expect(start.getAttribute("aria-busy")).toBe("true");
+    expect(start.querySelector("[data-pending-mark] svg.spin")).not.toBeNull();
+    await act(async () => start.click());
+    expect(mocks.push).toHaveBeenCalledTimes(1);
   });
   it.each([['en',DAY_EN],['ro',DAY_RO]] as const)("reports the daily refusal in %s at the owning /new submission",async(locale,message)=>{
     mocks.createDebate.mockRejectedValue(dayRefusal());const container=await startFromNew(locale);
@@ -165,7 +171,7 @@ describe("the home composer says today's limit where the person typed (§14.4.7)
     expect(container.querySelector('.error')).toBeNull();expect(mocks.push).toHaveBeenCalledWith('/debate/run-next-day?starting=1');
   });
 
-  it("still hands every other failure to /new, as before", async () => {
+  it("still hands every other failure on to the ask page (where /new led), as before", async () => {
     for (const failure of [
       new Error("ASK_FIELD_REQUIRED: risk_tier must be supplied explicitly; the UI invents no ask values."),
       new ContractHttpError("RATE_LIMITED", 429, "ADMISSION_RATE_LIMITED: x", "ADMISSION_RATE_LIMITED"),
@@ -174,7 +180,7 @@ describe("the home composer says today's limit where the person typed (§14.4.7)
       mocks.push.mockReset();
       mocks.validateSession.mockReset().mockRejectedValue(failure);
       const container = await startFromHome("en");
-      expect(mocks.push, String(failure)).toHaveBeenCalledWith(`/new?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
+      expect(mocks.push, String(failure)).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
       expect(container.querySelector("[data-library-error]")).toBeNull();
       await act(async () => root!.unmount());
       root = null;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CardGo, Mix, State, Tile } from "@/components/ui/kit";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -112,6 +113,7 @@ function DigLine({ dig, questionRunId, questionId, catalog, locale }: Readonly<{
         <span className="stack g4">
           <span className="sm t2 a4ShelfDigText" dir="auto" data-ai-generated="true">
             {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
+            <PendingMark />
           </span>
           <ShelfStateLine state={dig.state} startedAt={null} pause={dig.pause} catalog={catalog} locale={locale} />
         </span>
@@ -138,6 +140,7 @@ function MapCard({ map, catalog, locale, digsMax }: Readonly<{
         <Link className="q grow ak-q2 cardLink a4ShelfCard a4ShelfQuestion" href={shelfCardHref(map)} dir="auto" id={questionId}
           data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
           {map.question}
+          <PendingMark />
         </Link>
         <CardGo />
       </span>
@@ -193,7 +196,7 @@ export function V4MapShelf({ load, catalog, locale }: Readonly<{
     <section className="stack g12 a4Shelf" aria-labelledby={headingId}>
       <div className="row between">
         <h2 id={headingId} className="h-sec ak-head a4ShelfTitle"><Tile icon="map" kind="pair" size="sm" />{t(catalog, "v4.maps.title")}</h2>
-        <Link className="link sm a4ShelfAll" href={allMapsHref()}>{t(catalog, "v4.maps.all")}</Link>
+        <Link className="link sm a4ShelfAll" href={allMapsHref()}>{t(catalog, "v4.maps.all")}<PendingMark /></Link>
       </div>
       <MapList maps={load.read.maps} catalog={catalog} locale={locale} digsMax={SHELF_DIGS_MAX} />
     </section>

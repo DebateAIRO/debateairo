@@ -13,7 +13,9 @@ import { setPathname } from "next/navigation";
 vi.mock("../../apps/ui/node_modules/next/link.js", () => ({
   default: ({ children, ...props }: { children: ReactNode; href: string }) => (
     <a data-client-navigation="next/link" {...props}>{children}</a>
-  )
+  ),
+  // The pressed link's spinner (components/ui/PendingMark.tsx) reads its link's state: no page is on its way here.
+  useLinkStatus: () => ({ pending: false })
 }));
 vi.mock("@/lib/api", () => ({ contractClient: { readSession: async () => ({ session_id: "synthetic-authenticated" }) } }));
 

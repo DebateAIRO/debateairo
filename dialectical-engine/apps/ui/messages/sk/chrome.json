@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Opýtať sa",
   "chrome.yourAccount": "Váš účet",
+  "v4.common.loading": "Načítava sa…",
   "v4.header.used.PERSON_DAY": "Dnes: využili ste {percent} % kvóty",
   "v4.header.used.PERSON_WEEK": "Tento týždeň: využili ste {percent} % kvóty",
   "v4.header.used.PERSON_MONTH": "Tento mesiac: využili ste {percent} % kvóty",

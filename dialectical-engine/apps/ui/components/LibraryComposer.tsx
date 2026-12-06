@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useGo } from "@/lib/navigationPending";
 import { useCallback, useRef, useState } from "react";
 import { contractClient, validateSession } from "@/lib/api";
 import { RoomNotice } from "@/components/billing/RoomNotice";
@@ -10,10 +10,19 @@ import { classifyRequestFailure, requestFailureMessage } from "@/lib/v3/requestF
 import { useSensitiveDataConsent } from "@/components/SensitiveDataConsent";
 import { isCrisisSupportRefusal, useCrisisSupport } from "@/components/CrisisSupport";
 import { I, Tile } from "@/components/ui/kit";
+import { BusyMark } from "@/components/ui/PendingMark";
 
 /* The composer asks with /new's Free defaults; the room depends on the ask's settings. */
 const COMPOSER_ROOM_QUERY: AskRoomQuery = Object.freeze({ plan_tier: "free", composition_budget_tier: "low", depth: 2 });
 const NO_ROOM_CATALOG: MessageCatalog = Object.freeze({});
+
+/**
+ * The ask page with the question filled in. `/new?topic=…` only sends the browser on to this same address (app/new/page.tsx),
+ * so the composer goes straight there and the page arrives one step sooner; the ask page cuts a long question as /new did.
+ */
+function askAddress(topic: string): string {
+  return `/v4?topic=${encodeURIComponent(topic.trim())}`;
+}
 
 /* The claim field rests at one line and grows with what is typed. */
 function grow(field: HTMLTextAreaElement | null): void {
@@ -40,7 +49,7 @@ export function LibraryComposer({
   /** The edge's country, so the crisis screen shows that country's helplines first. */
   crisisCountryHint?: string | null;
 }) {
-  const router = useRouter();
+  const go = useGo();
   const [topic, setTopic] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +69,7 @@ export function LibraryComposer({
   const ready = topic.trim().length > 6 || crisis.flags(topic);
 
   async function start() {
-    if (busy) return;
+    if (busy || go.pending) return;
     // V, 2026-09-30: a question that reads as a person in crisis gets help numbers, never a
     // debate — and before anything else, the length rule and the consent screen included.
     if (crisis.offerIfCrisis(topic)) return;
@@ -77,8 +86,8 @@ export function LibraryComposer({
         setBusy(false);
         return;
       }
-      // /new owns complete ask provenance and account completion. Keep the question.
-      router.push(`/new?topic=${encodeURIComponent(topic.trim())}`);
+      // The ask page takes the question from here, filled in.
+      go.push(askAddress(topic));
       return;
     } catch (exc) {
       if (isCrisisSupportRefusal(exc)) {
@@ -104,16 +113,18 @@ export function LibraryComposer({
         claimField.current?.focus();
         return;
       }
-      // Anything else falls through to the authenticated /new flow.
+      // Anything else goes on to the ask page, which checks the session and the ask itself.
     }
-    router.push(`/new?topic=${encodeURIComponent(topic.trim())}`);
+    go.push(askAddress(topic));
     setBusy(false);
   }
 
   // The redesign (build/app/screens/20-lists-report.js, the library's box): the box wears the crest and the two lights,
   // the question is typed on its first line, the hint and Next sit under it. Next keeps its real `disabled` and wears the
   // design's switched-off look. What the box has to say (the room, today's limit, a declined consent) follows it.
-  const off = !ready || busy || (room?.room === "ALREADY_WAITING" && !crisis.flags(topic));
+  // While the ask page is on its way the button stays busy, with the spinner, and a second press does nothing.
+  const working = busy || go.pending;
+  const off = !ready || working || (room?.room === "ALREADY_WAITING" && !crisis.flags(topic));
   return (
     <>
       <section className="lb-comp lit crest" data-support-primary-control id="start-a-debate" aria-label={t(catalog, "home.startDebateLabel")}>
@@ -139,8 +150,8 @@ export function LibraryComposer({
         />
         <div className="lb-foot">
           <span className="lb-hint"><Tile icon="map" kind="tell" size="sm" /><span className="sm t2">{t(catalog, "home.composerHint")}</span></span>
-          <button type="button" className={off ? "btn off" : "btn"} data-library-start="" onClick={start} disabled={off} aria-busy={busy ? "true" : undefined}>
-            {t(catalog, busy ? "home.starting" : "home.startDebate")}
+          <button type="button" className={off ? "btn off" : "btn"} data-library-start="" onClick={start} disabled={off} aria-busy={working ? "true" : undefined}>
+            {t(catalog, working ? "home.starting" : "home.startDebate")}<BusyMark on={working} />
           </button>
         </div>
       </section>

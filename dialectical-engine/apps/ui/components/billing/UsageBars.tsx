@@ -6,6 +6,7 @@ import { exhaustive } from "@debateai/kernel";
 import { contractClient } from "@/lib/api";
 import { readBillingUsage, type BillingUsage } from "@/lib/billing/usage";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { RESET_TIME_MARK, ResetSentence } from "./ResetSentence";
 import { commaParts } from "@/components/settings/SettingsFrame";
 
@@ -59,11 +60,15 @@ export function UsageBars({
   embedded?: boolean;
 }) {
   const [usage, setUsage] = useState<BillingUsage | null>(null);
+  // Whether the reading has come back (with or without a usage to show): until then a still outline holds the place.
+  const [read, setRead] = useState(false);
+  const { catalog: chrome } = useChromeI18n();
   useEffect(() => {
     let active = true;
     void readBillingUsage(client).then((value) => {
       if (!active) return;
       setUsage(value);
+      setRead(true);
       if (value !== null) onPlan?.(value.plan_id);
       onFunding?.(value !== null && "funding" in value ? value.funding : null);
     });
@@ -72,6 +77,27 @@ export function UsageBars({
   const windows = windowsOf(usage);
   const internal = usage !== null && "funding" in usage ? usage.funding : null;
   const month = windows.find((window) => window.scope === (internal === null ? "PERSON_MONTH" : "PERSON_GRANT"));
+  if (!read) {
+    // The outline of the usage block: a small heading and three meters, grey and still, and one "Loading…" read out.
+    const outline = (
+      <div className="stack g12 st-usage" data-usage-outline="">
+        <p className="sr" role="status">{t(chrome, "v4.common.loading")}</p>
+        <div className="stack g12" aria-hidden="true">
+          <div className="sk" style={{ height: 14, width: 140 }} />
+          <div className="grid3 st-uses">
+            {SCOPES.slice(0, 3).map((scope) => (
+              <div className="stack g8" key={scope}>
+                <div className="sk" style={{ height: 16, width: "60%" }} />
+                <div className="sk" style={{ height: 8, width: "100%" }} />
+                <div className="sk" style={{ height: 12, width: "80%" }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+    return embedded ? outline : <section className="panel lg st-sec">{outline}</section>;
+  }
   if (month === undefined) return null;
   const day = windows.find((window) => window.scope === "PERSON_DAY");
   const week = windows.find((window) => window.scope === "PERSON_WEEK");
