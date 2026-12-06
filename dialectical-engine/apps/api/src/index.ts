@@ -5770,7 +5770,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return found;
   };
 
-  api.get<{ Querystring: { limit?: string; offset?: string } }>("/v1/answers", routePolicy("GET /v1/answers"), async (request, reply) => {
+  api.get<{ Querystring: { limit?: string; offset?: string; dig_links?: string } }>("/v1/answers", routePolicy("GET /v1/answers"), async (request, reply) => {
     const limit = Number(request.query.limit);
     const offset = Number(request.query.offset);
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_OWNER_PRIVATE_HISTORY_SCAN
@@ -5806,8 +5806,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Each row says whether it is a dig made on someone else's public page, with its pick, and while it is on that page, the page and path.
     const publicDigs = await publicDigsOfRows(request, runRefs, facts);
     // The rows the list's read left without a parent, and that are no public dig, ask the account's dig links. A run the list's read did
-    // not find is not the account's (when that read was made), so its dig links are not asked.
-    const linksAsked = runRefs.filter((runRef) => {
+    // not find is not the account's (when that read was made), so its dig links are not asked. Only a list that places digs under their
+    // questions asks for this (`dig_links=1`): any other reader of the list is spared a read per row.
+    const linksAsked = request.query.dig_links !== "1" ? [] : runRefs.filter((runRef) => {
       const known = facts.get(runRef.toLowerCase());
       if (publicDigs?.has(runRef) === true) return false;
       return known === undefined ? !factsRead : known.dugFrom === undefined;

@@ -101,7 +101,8 @@ describe("readMapShelf", () => {
     const shelf = await readMapShelf(5, CATALOG, { client: client(readAnswerIndex, readDigLinks) });
     expect(shelf.maps.map((map) => map.question)).toEqual(["Real question 1?", "Real question 2?", "Real question 3?", "Real question 4?", "Real question 5?"]);
     expect(readAnswerIndex).toHaveBeenCalledTimes(2);
-    expect(readAnswerIndex.mock.calls[1]).toEqual([32, 32]);
+    // The second page, asked as the first: with every row saying whether it is a dig.
+    expect(readAnswerIndex.mock.calls[1]).toEqual([32, 32, { digLinks: true }]);
     expect(shelf.maps.every((map) => map.state === "READY")).toBe(true);
     // Every dig hangs under the question it came from, newest first, in the person's words, and opens that question's map at the dig.
     expect(shelf.maps[0]!.digs).toHaveLength(30);
