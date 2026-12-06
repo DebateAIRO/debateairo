@@ -514,8 +514,8 @@ export type GateCounts = z.infer<typeof GateCountsSchema>;
 /** The call the current halt names, when it names one: which model, how the gate left its record, the vendor's status, the failed check. */
 export const GateHaltEntrySchema = z.object({
     model: z.string().min(1).max(200).nullable(), entry_state: z.string().min(1).max(64).nullable(), entry_reason: z.string().min(1).max(64).nullable(),
-    http_status: z.number().int().min(100).max(599).nullable(), invalid_reason: z.string().min(1).max(200).nullable(),
-    elapsed_seconds: z.number().min(0).max(86_400).nullable(), reserved_at: GateInstantSchema.nullable()
+    http_status: z.number().int().min(100).max(999).nullable(), invalid_reason: z.string().min(1).max(200).nullable(),
+    elapsed_seconds: z.number().min(0).max(10_000_000).nullable(), reserved_at: GateInstantSchema.nullable()
 }).strict();
 /** One gate that answered. */
 export const GateStateSchema = z.object({
@@ -525,7 +525,7 @@ export const GateStateSchema = z.object({
     today: GateDaySchema, enabled_models: z.array(z.string().min(1).max(200)).max(64),
     counts: GateCountsSchema,
     /** The newest halts first, at most 20; `halts_total` counts every halt the gate kept. */
-    halts: z.array(z.object({ reason: GateHaltReasonSchema, at: GateInstantSchema, entry_id: z.string().min(1).max(128).nullable() }).strict()).max(20),
+    halts: z.array(z.object({ reason: GateHaltReasonSchema, at: GateInstantSchema, entry_id: z.string().min(1).max(512).nullable() }).strict()).max(20),
     halts_total: GateCountSchema,
     halt_entry: GateHaltEntrySchema.nullable(),
     reopen: z.object({ offered: z.boolean(), allowed_now: z.boolean(), refusal: GateReopenRefusalSchema.nullable(),

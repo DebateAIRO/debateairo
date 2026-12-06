@@ -111,9 +111,9 @@ function parseHaltEntry(value: unknown): PreviewGateHaltEntry | null | undefined
   if (model !== null && !text(model, 200)) return undefined;
   if (entryState !== null && !text(entryState, 64)) return undefined;
   if (entryReason !== null && !text(entryReason, 64)) return undefined;
-  if (httpStatus !== null && (typeof httpStatus !== "number" || !Number.isInteger(httpStatus) || httpStatus < 100 || httpStatus > 599)) return undefined;
+  if (httpStatus !== null && (typeof httpStatus !== "number" || !Number.isInteger(httpStatus) || httpStatus < 100 || httpStatus > 999)) return undefined;
   if (invalidReason !== null && !text(invalidReason, 200)) return undefined;
-  if (elapsedSeconds !== null && (typeof elapsedSeconds !== "number" || !Number.isFinite(elapsedSeconds) || elapsedSeconds < 0 || elapsedSeconds > 86_400)) return undefined;
+  if (elapsedSeconds !== null && (typeof elapsedSeconds !== "number" || !Number.isFinite(elapsedSeconds) || elapsedSeconds < 0 || elapsedSeconds > 10_000_000)) return undefined;
   if (!optionalInstant(reservedAt)) return undefined;
   return Object.freeze({ model: model as string | null, entryState: entryState as string | null, entryReason: entryReason as string | null,
     httpStatus: httpStatus as number | null, invalidReason: invalidReason as string | null, elapsedSeconds: elapsedSeconds as number | null, reservedAt });
@@ -140,7 +140,7 @@ export function parsePreviewGateState(value: unknown): PreviewGateState | undefi
     const keys = Object.keys(halt).sort();
     const withEntry = keys.length === 3 && keys.join(",") === "at,entry_id,reason";
     if (!withEntry && keys.join(",") !== "at,reason") return undefined;
-    if (!reason(halt.reason) || !instant(halt.at) || (withEntry && !text(halt.entry_id, 128))) return undefined;
+    if (!reason(halt.reason) || !instant(halt.at) || (withEntry && !text(halt.entry_id, 512))) return undefined;
     pastHalts.push(Object.freeze({ reason: halt.reason, at: halt.at, entryId: withEntry ? halt.entry_id as string : null }));
   }
   if (!count(value.halts_total) || value.halts_total < pastHalts.length) return undefined;
