@@ -46,6 +46,7 @@ import { ITALY_APPROVAL_CLAUSES } from "@debateai/kernel";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { LegalDocumentsProvider } from "../../apps/ui/components/consent/LegalDocumentsProvider.js";
+import { summarizeLegalDocument } from "../../apps/ui/lib/legal/summary.js";
 import { ConsentCatalogProvider } from "../../apps/ui/components/consent/useConsentCatalog.js";
 import type { LocaleCode } from "../../apps/ui/lib/i18n/locales.js";
 import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
@@ -114,11 +115,15 @@ async function click(element: HTMLElement): Promise<void> {
   await settle();
 }
 
-/** Privacy and Terms tick only through their document's own "I have read it". */
+/** Privacy and Terms tick only through their document's own "I have read it", once its text has been fetched. */
 async function acknowledge(name: "privacy-accepted" | "terms-accepted"): Promise<void> {
   await click(field(name));
-  const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+  const read = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
     .find((candidate) => candidate.textContent === "I have read it");
+  for (let round = 0; round < 200 && read() === undefined; round += 1) {
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+  }
+  const button = read();
   expect(button, `missing the ${name} acknowledgement`).toBeDefined();
   await click(button!);
   expect(field(name).checked, `${name} ticked`).toBe(true);
@@ -324,7 +329,7 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     await mount(
       <I18nProvider locale="it" catalog={{}}>
         <ConsentCatalogProvider catalog={consentEnglish}>
-          <LegalDocumentsProvider locale="it" privacy={PRIVACY_IT} terms={TERMS_IT}>
+          <LegalDocumentsProvider locale="it" privacy={summarizeLegalDocument(PRIVACY_IT)} terms={summarizeLegalDocument(TERMS_IT)}>
             <SignUpFlow turnstile={TURNSTILE} client={stub}/>
           </LegalDocumentsProvider>
         </ConsentCatalogProvider>
@@ -346,6 +351,35 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
       italy_approval: true,
       terms: { version: TERMS_IT.version, sha256: TERMS_IT.sha256 }
     });
+  });
+
+  it("a Terms text fetched as another edition than the page names is never accepted: the page asks for a reload", async () => {
+    const stub = client();
+    const reloadPage = vi.fn();
+    // The page was rendered before a release that changed the Terms: its summary names an older edition.
+    const older = { ...summarizeLegalDocument(TERMS_IT), sha256: "0".repeat(64) };
+    await mount(
+      <I18nProvider locale="it" catalog={{}}>
+        <ConsentCatalogProvider catalog={consentEnglish}>
+          <LegalDocumentsProvider locale="it" privacy={summarizeLegalDocument(PRIVACY_IT)} terms={older}>
+            <SignUpFlow turnstile={TURNSTILE} client={stub} reloadPage={reloadPage}/>
+          </LegalDocumentsProvider>
+        </ConsentCatalogProvider>
+      </I18nProvider>
+    );
+    await click(field("terms-accepted"));
+    const reload = () => [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((candidate) => candidate.textContent === english["auth.signUp.reloadDocuments"]);
+    for (let round = 0; round < 200 && reload() === undefined; round += 1) {
+      await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    }
+    // The text was not offered for consent: no dialog, no tick, the "updated" notice and the reload in its place.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(field("terms-accepted").checked).toBe(false);
+    expect(document.body.textContent).toContain(english["auth.signUp.documentsUpdated"]);
+    await click(reload()!);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    expect(stub.register).not.toHaveBeenCalled();
   });
 
   it("T8 the box's accessible name is its label's text", async () => {
