@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "U hebt het quotum van deze maand gebruikt. Nieuwe vragen en verdiepingen kunnen starten op {date}. Uw rapport kunt u nog wel schrijven.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "U hebt het quotum van deze maand gebruikt. Nieuwe vragen en verdiepingen kunnen starten op {date}.",
   "v4.money.paused": "Gepauzeerd: het quotum van deze maand is op. U kunt verdergaan vanaf {date}.",
-  "v4.money.pausedReady": "Uw nieuwe maand is begonnen.",
+  "v4.money.pausedReady": "Er is weer ruimte in uw maandquotum.",
   "v4.pause.continuesOn": "Verdergaan op {date}",
   "v4.pause.digCard": "Verdieping · gepauzeerd tot {date}",
   "v4.pause.digCardReady": "Verdieping · klaar om verder te gaan",

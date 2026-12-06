@@ -742,7 +742,7 @@
   "v4.money.startsWait.PERSON_MONTH": "您已用完本月的额度。新问题和深挖可于 {date} 开始。您仍然可以撰写报告。",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "您已用完本月的额度。新问题和深挖可于 {date} 开始。",
   "v4.money.paused": "已暂停：本月的额度已用完。您可以从 {date} 起继续。",
-  "v4.money.pausedReady": "您的新一个月已经开始。",
+  "v4.money.pausedReady": "您本月的额度又有余量了。",
   "v4.pause.continuesOn": "于 {date} 继续",
   "v4.pause.digCard": "深挖 · 已暂停至 {date}",
   "v4.pause.digCardReady": "深挖 · 可以继续",

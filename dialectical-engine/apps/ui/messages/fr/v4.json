@@ -769,7 +769,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Vous avez épuisé votre quota du mois. Les nouvelles questions et les approfondissements pourront démarrer le {date}. Vous pouvez encore rédiger votre rapport.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Vous avez épuisé votre quota du mois. Les nouvelles questions et les approfondissements pourront démarrer le {date}.",
   "v4.money.paused": "En pause : le quota de ce mois-ci est épuisé. Vous pourrez reprendre à partir du {date}.",
-  "v4.money.pausedReady": "Votre nouveau mois a commencé.",
+  "v4.money.pausedReady": "Votre mois a de nouveau de la marge.",
   "v4.pause.continuesOn": "Reprendre le {date}",
   "v4.pause.digCard": "Approfondissement · en pause jusqu’au {date}",
   "v4.pause.digCardReady": "Approfondissement · prêt à reprendre",

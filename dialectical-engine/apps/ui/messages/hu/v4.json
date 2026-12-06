@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Elfogyott a havi kerete. Új kérdések és vizsgálatok ekkor indulhatnak: {date}. A jelentését továbbra is megírhatja.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Elfogyott a havi kerete. Új kérdések és vizsgálatok ekkor indulhatnak: {date}.",
   "v4.money.paused": "Szüneteltetve: a havi keret elfogyott. {date} napjától folytathatja.",
-  "v4.money.pausedReady": "Elkezdődött az új hónapja.",
+  "v4.money.pausedReady": "A havi keretében ismét van hely.",
   "v4.pause.continuesOn": "Folytatás ekkor: {date}",
   "v4.pause.digCard": "Vizsgálat · szüneteltetve eddig: {date}",
   "v4.pause.digCardReady": "Vizsgálat · készen áll a folytatásra",

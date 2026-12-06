@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Olet käyttänyt tämän kuukauden kiintiön. Uudet kysymykset ja syväluotaukset voivat alkaa {date}. Voit yhä kirjoittaa raporttisi.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Olet käyttänyt tämän kuukauden kiintiön. Uudet kysymykset ja syväluotaukset voivat alkaa {date}.",
   "v4.money.paused": "Keskeytetty: tämän kuukauden kiintiö on käytetty loppuun. Voit jatkaa {date} alkaen.",
-  "v4.money.pausedReady": "Uusi kuukausijaksosi on alkanut.",
+  "v4.money.pausedReady": "Kuukausijaksossasi on taas tilaa.",
   "v4.pause.continuesOn": "Jatka {date} alkaen",
   "v4.pause.digCard": "Syväluotaus · keskeytetty {date} asti",
   "v4.pause.digCardReady": "Syväluotaus · valmis jatkamaan",

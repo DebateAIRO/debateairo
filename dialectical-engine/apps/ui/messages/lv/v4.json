@@ -764,7 +764,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Jūs esat izmantojuši šī mēneša kvotu. Jauni jautājumi un iedziļināšanās varēs sākties {date}. Pārskatu joprojām varat uzrakstīt.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Jūs esat izmantojuši šī mēneša kvotu. Jauni jautājumi un iedziļināšanās varēs sākties {date}.",
   "v4.money.paused": "Apturēts: šī mēneša kvota ir izlietota. Varēsiet turpināt no {date}.",
-  "v4.money.pausedReady": "Jūsu jaunais mēnesis ir sācies.",
+  "v4.money.pausedReady": "Jūsu mēneša kvotā atkal ir vieta.",
   "v4.pause.continuesOn": "Turpināt {date}",
   "v4.pause.digCard": "Iedziļināšanās · apturēta līdz {date}",
   "v4.pause.digCardReady": "Iedziļināšanās · var turpināt",

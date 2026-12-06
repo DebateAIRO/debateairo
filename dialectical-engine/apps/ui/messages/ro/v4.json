@@ -769,7 +769,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Ați folosit cota acestei luni. Întrebările și aprofundările noi pot porni pe {date}. Vă puteți scrie în continuare raportul.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Ați folosit cota acestei luni. Întrebările și aprofundările noi pot porni pe {date}.",
   "v4.money.paused": "În pauză: cota acestei luni este epuizată. Puteți continua din {date}.",
-  "v4.money.pausedReady": "A început luna nouă.",
+  "v4.money.pausedReady": "Aveți din nou cotă disponibilă în această lună.",
   "v4.pause.continuesOn": "Continuați pe {date}",
   "v4.pause.digCard": "Aprofundare · în pauză până pe {date}",
   "v4.pause.digCardReady": "Aprofundare · gata de continuare",
