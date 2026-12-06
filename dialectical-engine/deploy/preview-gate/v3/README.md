@@ -1136,11 +1136,20 @@ and NanoGPT they are in their own READMEs' "Names"), in the steps of "Redeploy (
 5. Restart the gate's service and check that it is `active` (its step 5).
 6. Re-open with `activate` (its step 6; owner's yes): the gate refuses calls under a GO it was not activated with.
 
-The emails' texts are in `deploy/preview-lifecycle/v1/alert.mjs` (step 9 of the install copies it). Copy the new
-`alert.mjs` first and each gate's `gate_watch.py` after it: an older `alert.mjs` drops a notice name it does not know
-without a sound. While a gate stays halted, its watcher now sends a reminder one hour after the halt email and then once
-a day until the gate is re-opened; the reminder says how long the gate has been halted and repeats the reason code and
-the re-open command.
+The emails' texts are in `deploy/preview-lifecycle/v1/alert.mjs` (step 9 of the install copies it), and the site's
+address for their link is in `common.mjs` beside it (`siteOrigin`). Copy `common.mjs` and `alert.mjs` from the release
+into `$L` first and each gate's `gate_watch.py` after them: an older `alert.mjs` drops a notice name it does not know
+without a sound, and with an older `common.mjs` the link has no address. `common.mjs` is shared with the release tools in
+`$L`, so take it from the same reviewed release. The check:
+
+```sh
+grep -qF "siteOrigin: 'https://dezbatere.ro'" $L/common.mjs && grep -qF 'has no plain sentence for' $L/alert.mjs && echo EMAIL_FILES_CURRENT
+```
+
+While a gate stays halted, its watcher sends a reminder one hour after the halt email and then once a day until the
+gate is re-opened. The halt email and each reminder say why in one plain sentence before the reason code, and link to
+the Team page's Gates tab, saying whether the page may re-open this halt with the Owner's passkey or only the command
+re-opens it.
 
 Then run each gate's halt watcher once by hand (`systemctl start` its halt-watch service, then read its journal): it must
 print `"status": "ok"`. The watcher needs no gate stop of its own. Restart the runner only after every gate is `active`
@@ -1202,7 +1211,9 @@ copy folder back with them, as "Redeploy (2026-10-12)" says: the older code refu
 (`ROOT_GO_INVALID`), and the copy of step 1 was taken before the member was added.
 
 Each website re-open writes one journal line (`preview_provider_gate_reopened`, with the reason and the asking uid)
-and shows in `status`: `today_web_reopens` and `reopens` (Daily operations).
+and shows in `status`: `today_web_reopens` and `reopens` (Daily operations). The halt watcher emails the owner each
+time `today_web_reopens` goes up, with the day's count out of three (its marker is `announced-reopened.json` beside the
+halt marker).
 
 ## Daily operations
 
@@ -1270,7 +1281,8 @@ command above.
 `activate`). Level 2 stops the service (up to about 22 minutes: a call already running may take
 its whole 20 minutes; `TimeoutStopSec=1300`). Level 1 can be undone from the Team page on a gate whose GO names the
 API in `reopen_peer_uids`: a `stop` is one of the halts the page may re-open. Level 2 cannot be undone from the page:
-only root starts the service again. So if the website itself may be in the wrong hands, use level 2.
+only root starts the service again. So if the website itself may be in the wrong hands, use level 2. Each re-open from
+the Team page emails the owner; if it was not the owner, level 2 is the answer.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3
