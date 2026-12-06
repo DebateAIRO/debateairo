@@ -2200,10 +2200,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ] as const;
     const stemOf = (number: string, index: string): string => `${index.replaceAll("_", "-")}-forward${number}`;
     const fileOf = (number: string, index: string): string => `${number}_${index}.sql`;
-    // The chain head.
-    expect(names.slice(-indexes.length)).toEqual(indexes.map(([number, , , index]) => fileOf(number, index)));
+    // Found by name: a session checked without a write (0231) follows them.
+    const first = names.indexOf(fileOf(indexes[0][0], indexes[0][3]));
+    expect(names.slice(first, first + indexes.length + 1)).toEqual([...indexes.map(([number, , , index]) => fileOf(number, index)), "0231_session_check_without_a_write.sql"]);
     const before = plan.forwardChain[names.indexOf("0209_gate_reopen.sql")]!;
-    expect(names.indexOf("0209_gate_reopen.sql")).toBe(names.length - indexes.length - 1);
+    expect(names.indexOf("0209_gate_reopen.sql")).toBe(first - 1);
     let previous = before;
     let previousManifest = "lineage/gate-reopen-forward0209.json";
     for (const [number, schema, table, index, columns] of indexes) {
@@ -2250,9 +2251,70 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth. A step is added");
-    // The step-before pointer names the last of them, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0230: 0230, `pull-record-link-forward0230.json`, and", "0131 to 0230 keep 0130's"]) expect(flat, needle).toContain(needle);
+      "and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth,");
+    // The step after them (0231) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains a session checked without a write 0231 after 0230 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: one function of the API's authorization login beside the lookup it supersedes, its owner set by one reviewed DO block.
+    expect(names.slice(-2)).toEqual(["0230_pull_record_link.sql", "0231_session_check_without_a_write.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/session-check-without-a-write-forward0231.json")).toString("utf8"))).toEqual({
+      version: "session-check-without-a-write-forward0231-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0230_pull_record_link.sql", manifestSha256: sha256(await bytesOf("lineage/pull-record-link-forward0230.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0231_session_check_without_a_write.sql", sha256: sha256(await bytesOf("0231_session_check_without_a_write.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/session-check-without-a-write-forward0231.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // One new function, its owner, its revoke and its grant; nothing of billing.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements.match(/^(?:CREATE|ALTER|REVOKE|GRANT|DROP|INSERT|UPDATE|DELETE|DO)\b.*$/gmu)).toEqual([
+      "CREATE OR REPLACE FUNCTION identity.authenticate_session_t9_v3(",
+      "DO $session_check_without_a_write_owner$",
+      "REVOKE ALL ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)",
+      "GRANT EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz) TO debateai_authorization_runtime;"
+    ]);
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // The quick answer writes nothing and takes no lock; everything else is v2's.
+    const body = statements.slice(statements.indexOf("AS $$"), statements.indexOf("$$;"));
+    expect(body).not.toMatch(/\bUPDATE\b|\bINSERT\b|\bDELETE\b|\bFOR UPDATE\b|\bFOR SHARE\b|lock_account_t9_internal|advisory/u);
+    expect(body).toContain("c_seen_within CONSTANT interval := interval '60 seconds';");
+    expect(body).toContain("RETURN QUERY SELECT * FROM identity.authenticate_session_t9_v2(p_token_hash,p_occurred_at,p_idle_expires_at);");
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/authenticate_session_t9_v3/u);
+    const lines = step.sql.split("\n");
+    const reviewed = lines.findIndex((line) => line.startsWith("-- n1: reviewed "));
+    expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    expect(lines[reviewed + 1]).toBe("DO $session_check_without_a_write_owner$");
+    const loader = await readFile(new URL("migration-forward0231.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0230_pull_record_link.sql";');
+    expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)"];');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A session checked without a write (0231)"));
+    expect(section.startsWith("## A session checked without a write (0231)")).toBe(true);
+    for (const needle of ["0230", "0231_session_check_without_a_write.sql", "session-check-without-a-write-forward0231.json",
+      "packages/db/src/migration-forward0231.ts", "MIGRATION_FORWARD0231_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)", "identity.authenticate_session_t9_v2", "identity.lock_account_t9_internal",
+      "c_seen_within", "debateai_authorization_runtime", "SESSION_CHECK_OWNER_UNABLE", "tests/integration/session-check-0231.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first. A step is added");
+    // The step-before pointer names this step, its manifest and the verifier it keeps.
+    for (const needle of ["(after 0231: 0231, `session-check-without-a-write-forward0231.json`, and", "0131 to 0231 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

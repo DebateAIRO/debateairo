@@ -2014,6 +2014,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0209_gate_reopen.sql",
   "grants": ["EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)"]
+},
+// 0231: a session checked without a write. The session lookup that reads its checks without a lock, on the API's authorization
+// login, the only login the lookup before it was granted to.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0231_session_check_without_a_write.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3151,6 +3158,26 @@ it("discloses exactly 0209's grant: the Owner's door that re-opens a gate, to th
   expect(actual).toEqual(declared);
   // One function of the API's billing role (as 0188's door), no table grant, and the body is granted to nobody.
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0231's grant: the session lookup without a write, to the API's authorization role alone", async () => {
+  const SOURCE = "migrations/0231_session_check_without_a_write.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0209: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // One function, the authorization role's alone (as the lookup before it): no runtime, no billing role, no table grant.
+  expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz) TO debateai_authorization_runtime;"]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

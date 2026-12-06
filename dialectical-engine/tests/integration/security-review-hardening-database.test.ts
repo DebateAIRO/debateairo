@@ -2251,6 +2251,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0203's two beside them, gated as they are by the session token's hash they are handed, without the browser line.
     "identity.authenticate_account_erasure_status_session_v2(text,timestamp with time zone)",
     "identity.authenticate_session_t9_v2(text,timestamp with time zone,timestamp with time zone)",
+    // 0231's beside them, gated as they are by the session token's hash it is handed; what it cannot answer from the stored row it hands to v2.
+    "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",

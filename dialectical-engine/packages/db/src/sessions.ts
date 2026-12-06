@@ -395,8 +395,10 @@ export class PostgresSessionRepository {
   }
 
   /**
-   * The session of a signed-in request (0203): its token's hash, not revoked, its idle and absolute ends ahead, the account
-   * active; the idle end slides forward. The browser's User-Agent line is not compared: it changes on its own (a phone's
+   * The session of a signed-in request (0231): its token's hash, not revoked, its idle and absolute ends ahead, the account
+   * active and not held, checked on every request. The idle end slides forward and the last use moves at most once a minute:
+   * a session used within the minute is answered from its stored row, without a lock or a write, so the many requests of one
+   * page do not wait for one another. The browser's User-Agent line is not compared: it changes on its own (a phone's
    * "Desktop site", a browser update), and a session must not end for that.
    */
   async authenticateSession(input: Readonly<{
@@ -409,7 +411,7 @@ export class PostgresSessionRepository {
       session_id: string; user_id: string; owner_ref: string; csrf_token_hash: string;
       created_at: Date; last_seen_at: Date; idle_expires_at: Date;
       absolute_expires_at: Date; last_mfa_at: Date;
-    }>("SELECT * FROM identity.authenticate_session_t9_v2($1,$2,$3)", [
+    }>("SELECT * FROM identity.authenticate_session_t9_v3($1,$2,$3)", [
       input.tokenHash,input.occurredAt,input.idleExpiresAt
     ]);
     const row = result.rows[0];
