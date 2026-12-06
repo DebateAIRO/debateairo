@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Hỏi",
   "chrome.yourAccount": "Tài khoản của bạn",
+  "v4.common.loading": "Đang tải…",
   "v4.header.used.PERSON_DAY": "Hôm nay: đã dùng {percent}% hạn mức của bạn",
   "v4.header.used.PERSON_WEEK": "Tuần này: đã dùng {percent}% hạn mức của bạn",
   "v4.header.used.PERSON_MONTH": "Tháng này: đã dùng {percent}% hạn mức của bạn",

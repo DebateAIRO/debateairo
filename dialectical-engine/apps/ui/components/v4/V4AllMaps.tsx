@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
 import { Beam, CardGo, Mix, Says, State, Tile, cx } from "@/components/ui/kit";
+import { BusyMark, PendingMark } from "@/components/ui/PendingMark";
 import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { contractClient } from "@/lib/api";
 import { focusIsLost } from "@/lib/focusGuard";
+import { useGo } from "@/lib/navigationPending";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shelfCardHref, shelfDigHref, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfState } from "@/lib/v4/mapShelf";
 import { pickUpHref } from "@/lib/v4/savedQuestion";
@@ -77,6 +78,7 @@ function DigLine({ dig, questionRunId, questionId, catalog, locale }: Readonly<{
       <Link className="mq-dig" href={shelfDigHref(questionRunId, dig.openAt)} aria-describedby={questionId}>
         <span className="mq-digT" dir="auto" data-ai-generated="true">
           {t(catalog, dig.more ? "v4.maps.digMore" : "v4.maps.dig", { pick: dig.pick })}
+          <PendingMark />
         </span>
         <StateLine state={dig.state} startedAt={null} pause={dig.pause} catalog={catalog} locale={locale} />
       </Link>
@@ -99,7 +101,7 @@ function QuestionCard({ map, lead, catalog, locale }: Readonly<{ map: ShelfMap; 
         {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
             card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
         <h2 className="q" dir="auto">
-          <Link className="cardLink" href={shelfCardHref(map)} id={questionId} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}</Link>
+          <Link className="cardLink" href={shelfCardHref(map)} id={questionId} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}<PendingMark /></Link>
         </h2>
         {map.changed ? <span className="tag ink mq-new">{t(catalog, "v4.maps.new")}</span> : null}
         <CardGo />
@@ -140,11 +142,13 @@ function dayOf(iso: string, locale: string): string {
  * it was last saved, Pick up and Delete; the newest 5, then "Show all (n)" shows the rest in the same place (focus goes to the
  * first question it showed). Pick up and Delete stay buttons: Pick up goes to the ask page, Delete waits out its Undo note.
  */
-function NotStarted({ items, locale, catalog, onPickUp, onDelete }: Readonly<{
+function NotStarted({ items, locale, catalog, onPickUp, pickingUp, onDelete }: Readonly<{
   items: readonly SavedQuestionSummary[];
   locale: string;
   catalog: MessageCatalog;
   onPickUp(id: string): void;
+  /** The question whose Pick up is opening the ask page (its button shows the spinner); null: none. */
+  pickingUp: string | null;
   onDelete(item: SavedQuestionSummary): void;
 }>) {
   const ids = useId();
@@ -170,8 +174,8 @@ function NotStarted({ items, locale, catalog, onPickUp, onDelete }: Readonly<{
             <div className="mq-acts">
               <span className="sm mut">{dayOf(item.saved_at, locale)}</span>
               <span className="row g8 nowrap">
-                <button type="button" className="btn out sm" data-saved-pick-up="" aria-describedby={`${ids}-q${at}`} onClick={() => onPickUp(item.id)}>
-                  {t(catalog, "v4.saved.pickUp")}
+                <button type="button" className="btn out sm" data-saved-pick-up="" aria-describedby={`${ids}-q${at}`} aria-busy={pickingUp === item.id ? "true" : undefined} onClick={() => onPickUp(item.id)}>
+                  {t(catalog, "v4.saved.pickUp")}<BusyMark on={pickingUp === item.id} />
                 </button>
                 <button type="button" className="btn quiet sm" data-saved-delete="" aria-describedby={`${ids}-q${at}`} onClick={() => onDelete(item)}>
                   {t(catalog, "v4.saved.delete")}
@@ -196,7 +200,8 @@ function NotStarted({ items, locale, catalog, onPickUp, onDelete }: Readonly<{
 function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; locale: string }>) {
   const [want, setWant] = useState(ALL_MAPS_STEP);
   const { load, busy, retry } = useMapShelf({ enabled: true, want, catalog });
-  const router = useRouter();
+  const go = useGo();
+  const [picked, setPicked] = useState<string | null>(null);
   const main = useRef<HTMLDivElement>(null);
   const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>(".mq-card .cardLink") ?? [])];
   // Keyboard audit 2026-11-12 (V4A-12): "Show more" is off while it reads (and goes when nothing more is left); once the
@@ -234,7 +239,11 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
   const notStarted = useMemo(() => saved.filter((one) => !waiting.some((held) => held.item.id === one.id)), [saved, waiting]);
   const maps = load.status === "READ" ? load.read.maps : [];
   const tray = (
-    <NotStarted items={notStarted} locale={locale} catalog={catalog} onPickUp={(id) => router.push(pickUpHref(id))} onDelete={deleteSaved} />
+    <NotStarted items={notStarted} locale={locale} catalog={catalog} onPickUp={(id) => {
+      if (go.pending) return;
+      setPicked(id);
+      go.push(pickUpHref(id));
+    }} pickingUp={go.pending ? picked : null} onDelete={deleteSaved} />
   );
   const list = (
     <div className="stack g24">
@@ -248,7 +257,7 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
       {load.status === "READ" && maps.length === 0 ? (
         <div className="rise">
           <Says icon="chat" kind="ask" h="h-sec" title={t(catalog, "v4.maps.empty")}
-            acts={<Link className="btn cta" href="/v4">{t(catalog, "v4.maps.ask")}</Link>} />
+            acts={<Link className="btn cta" href="/v4">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
         </div>
       ) : null}
       {maps.length > 0 ? (

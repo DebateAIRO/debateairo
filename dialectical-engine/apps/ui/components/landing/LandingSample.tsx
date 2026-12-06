@@ -1,6 +1,8 @@
+import Link from "next/link";
 import type { JSX } from "react";
 import type { PublicDebateSummary } from "@debateai/contract";
 import { VoteArrow } from "@/components/ui/kit";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { V4Totals } from "@/components/v4/V4Totals";
@@ -41,7 +43,7 @@ export function LandingSample({ catalog, locale = "en", top = [], priceLineId }:
                   <li key={debate.public_ref} className={`topItem${i === 0 ? " topLead" : ""}`}>
                     <span className="topN" aria-hidden="true">{i + 1}</span>
                     <div className="topBody">
-                      <a className="topQ" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}</a>
+                      <Link className="topQ" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}<PendingMark /></Link>
                       <p className="topMeta">
                         {chip === null
                           ? <span className="tw t-check">{t(catalog, "home.verdictUnavailable")}</span>

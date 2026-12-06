@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Kérdezés",
   "chrome.yourAccount": "Az Ön fiókja",
+  "v4.common.loading": "Betöltés…",
   "v4.header.used.PERSON_DAY": "Ma: az Ön keretének {percent}%-át használta fel",
   "v4.header.used.PERSON_WEEK": "Ezen a héten: az Ön keretének {percent}%-át használta fel",
   "v4.header.used.PERSON_MONTH": "Ebben a hónapban: az Ön keretének {percent}%-át használta fel",

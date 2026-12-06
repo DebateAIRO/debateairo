@@ -212,11 +212,11 @@ describe("crisis check on the home composer", () => {
     expect(mocks.createDebate).not.toHaveBeenCalled();
   });
 
-  it("preserves a policy question about suicide in the complete /new flow", async () => {
+  it("preserves a policy question about suicide for the ask page", async () => {
     await startFromHome(POLICY);
     expect(crisisDialog()).toBeNull();
     expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(mocks.push).toHaveBeenCalledWith(`/new?topic=${encodeURIComponent(POLICY)}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent(POLICY)}`);
   });
 
   it("shows the screen on /new when the API refuses the ask as a crisis", async () => {

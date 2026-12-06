@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Soru sor",
   "chrome.yourAccount": "Hesabınız",
+  "v4.common.loading": "Yükleniyor…",
   "v4.header.used.PERSON_DAY": "Bugün: kotanızın %{percent} kadarı kullanıldı",
   "v4.header.used.PERSON_WEEK": "Bu hafta: kotanızın %{percent} kadarı kullanıldı",
   "v4.header.used.PERSON_MONTH": "Bu ay: kotanızın %{percent} kadarı kullanıldı",

@@ -107,16 +107,22 @@ async function upgradeAndPay(): Promise<void> {
   await settle();
 }
 describe("P20 SubscriptionControls (S1)", () => {
-  it("renders nothing while it asks, and nothing at all when billing is off, after ONE request", async () => {
+  it("shows only a still outline while it asks, and nothing at all when billing is off, after ONE request", async () => {
     client.getBillingSubscription.mockReturnValue(new Promise(() => undefined));
     await act(async () => {
       root.render(<SubscriptionControls catalog={billingEnglish} locale="en" client={client as unknown as SubscriptionClient} now={() => NOW}
       renewalConsent={CONSENT} goToPayment={goToPayment} />);
     });
-    // Local mode and billing-off Settings must look exactly as today: no card, not even a "Checking…" line.
-    expect(container.innerHTML).toBe("");
+    // While the plan is read: grey bars where the card will be and one hidden "Loading…", but no billing word or heading,
+    // since the answer may yet be that there is no billing.
+    const outline = container.querySelector("[data-subscription-outline]");
+    expect(outline).not.toBeNull();
+    expect(container.querySelector("h2, h3, a, button")).toBeNull();
+    expect(container.textContent).toBe("Loading…");
+    expect(container.querySelector('[role="status"].sr')?.textContent).toBe("Loading…");
     act(() => root.unmount());
     root = createRoot(container);
+    // Local mode and billing-off Settings must look exactly as today once the answer is in: no card, not even a "Checking…" line.
     client.getBillingSubscription.mockReset();
     client.getBillingSubscription.mockRejectedValue(new ContractHttpError("NOT_FOUND", 404, "Not found"));
     await render();

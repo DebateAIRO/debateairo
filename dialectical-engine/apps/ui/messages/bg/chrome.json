@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Задайте въпрос",
   "chrome.yourAccount": "Вашият профил",
+  "v4.common.loading": "Зарежда се…",
   "v4.header.used.PERSON_DAY": "Днес: използвани са {percent}% от квотата Ви",
   "v4.header.used.PERSON_WEEK": "Тази седмица: използвани са {percent}% от квотата Ви",
   "v4.header.used.PERSON_MONTH": "Този месец: използвани са {percent}% от квотата Ви",

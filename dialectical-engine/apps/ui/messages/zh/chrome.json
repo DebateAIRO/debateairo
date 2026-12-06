@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "提问",
   "chrome.yourAccount": "您的账户",
+  "v4.common.loading": "正在加载…",
   "v4.header.used.PERSON_DAY": "今天：已使用 {percent}% 的额度",
   "v4.header.used.PERSON_WEEK": "本周：已使用 {percent}% 的额度",
   "v4.header.used.PERSON_MONTH": "本月：已使用 {percent}% 的额度",

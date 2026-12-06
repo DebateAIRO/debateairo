@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Kysy",
   "chrome.yourAccount": "Tilisi",
+  "v4.common.loading": "Ladataan…",
   "v4.header.used.PERSON_DAY": "Tänään: {percent} % kiintiöstäsi käytetty",
   "v4.header.used.PERSON_WEEK": "Tällä viikolla: {percent} % kiintiöstäsi käytetty",
   "v4.header.used.PERSON_MONTH": "Tässä kuussa: {percent} % kiintiöstäsi käytetty",

@@ -49,6 +49,7 @@ import { PRIVACY_POLICY } from "../../apps/ui/lib/privacyPolicy.js";
 import { TERMS_OF_SERVICE } from "../../apps/ui/lib/termsOfService.js";
 import newDebateEnglish from "../../apps/ui/messages/en/newDebate.json" with { type: "json" };
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import "./legal-texts-loaded.js";
 
 // These pages are only shown to a signed-in person: each test starts in a browser that holds a session's cookies.
 beforeEach(() => holdSessionCookies().drop);
