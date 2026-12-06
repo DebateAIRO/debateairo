@@ -227,12 +227,28 @@ describe("the Team page's tabs", () => {
     expect(recovery.querySelector(".sr")?.textContent).toBe(S["staff.tabs.waiting"]!.replace("{count}", "2"));
     expect(tab(host, "spending").querySelector(".sf-count")).toBeNull();
   });
+
+  it("a group may word its own number (the gates say \"stopped\"); two counting groups in one tab keep the general words", async () => {
+    const host = await page();
+    await verify(host);
+    const group = host.querySelector<HTMLElement>("#sf-tab-recovery [data-tab-count]")!;
+    await act(async () => { group.setAttribute("data-tab-count-label", "2 stopped"); await settle(); });
+    const recovery = tab(host, "recovery");
+    expect(recovery.querySelector(".sf-count")?.textContent).toBe("2");
+    expect(recovery.querySelector(".sr")?.textContent).toBe("2 stopped");
+    // A second counting group in the same tab: the sum is no longer that group's number, so the general words stand.
+    const second = document.createElement("div");
+    second.setAttribute("data-tab-count", "1");
+    await act(async () => { group.parentElement!.append(second); await settle(); });
+    expect(recovery.querySelector(".sf-count")?.textContent).toBe("3");
+    expect(recovery.querySelector(".sr")?.textContent).toBe(S["staff.tabs.waiting"]!.replace("{count}", "3"));
+  });
 });
 
 describe("the Team page's own list of tabs", () => {
   it("adds the Owner's Failed steps as its own tab after Account recovery, named by its catalogue title", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
-    expect([...source.matchAll(/<TeamTab id="([a-z]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "buyers", "recovery", "failed", "public"]);
+    expect([...source.matchAll(/<TeamTab id="([a-z]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "gates", "buyers", "recovery", "failed", "public"]);
     expect(source).toContain('<TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.failedSteps.title"]).toBe("Failed steps");
   });
@@ -241,6 +257,12 @@ describe("the Team page's own list of tabs", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
     expect(source).toContain('<TeamTab id="cost" label={t(catalog, "staff.aiCost.tab")}><AiCostPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.aiCost.tab"]).toBe("AI cost");
+  });
+
+  it("adds the Owner's spending gates as their own tab right after AI cost, named by its catalogue title", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
+    expect(source).toContain('<TeamTab id="gates" label={t(catalog, "staff.gates.tab")}><GatesPanel locale={locale} catalog={catalog}/></TeamTab>');
+    expect(S["staff.gates.tab"]).toBe("Gates");
   });
 });
 

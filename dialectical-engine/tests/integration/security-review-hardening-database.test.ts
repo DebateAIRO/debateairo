@@ -2334,6 +2334,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.preview_buyer_act(jsonb,uuid,jsonb,jsonb,jsonb)",
     // 0188: the one door of the Owner's permit for a locked-out account, gated by the Owner's hardware-key proof it is handed.
     "staff.recovery_permit_act(jsonb,uuid,jsonb,jsonb,jsonb)",
+    // 0209: the Owner's one door that re-opens a spending gate, gated by the Owner's hardware-key proof it is handed.
+    "staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)",
     "staff.public_flag_close(jsonb,uuid,jsonb,uuid,text,uuid,jsonb)", "staff.public_flag_dismiss(jsonb,uuid,jsonb,uuid,uuid,jsonb)",
     // 0174: 0150's door without a ground is no longer the runtime's; only 0172's door with the law is.
     "staff.public_review_act_grounded(jsonb,uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text)",

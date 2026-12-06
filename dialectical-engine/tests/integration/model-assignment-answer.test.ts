@@ -69,7 +69,7 @@ describe("A21 · the served answer carries the run's pinned model assignment", (
     expect(Object.hasOwn(answer!, "model_assignment")).toBe(false);
   });
 
-  it("serves a run whose pinned row does not parse without the key, keeps it on the owner's index, and reports it by name", async () => {
+  it("serves a run whose pinned row does not parse without the key and reports it by name, and keeps it on the owner's index", async () => {
     const runId = await createRun("unparseable");
     // The db writer checks only "an object" and the strength, so this pin reaches the table.
     await insertRunRoleAssignment(database.pool, {
@@ -89,7 +89,9 @@ describe("A21 · the served answer carries the run's pinned model assignment", (
       operatorLog.mockClear();
       const index = await serve.readAnswerIndex(ASKER, 128, 0);
       expect(index.items).toContainEqual(expect.objectContaining({ answer_id: answerId, run_ref: runId }));
-      expect(operatorLog.mock.calls).toEqual([[expectedLine]]);
+      // The list does not read a debate's assignment (it opens no debate), so it has nothing to report: the line is the
+      // debate's own page's.
+      expect(operatorLog.mock.calls).toEqual([]);
     } finally {
       operatorLog.mockRestore();
     }

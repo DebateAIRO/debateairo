@@ -128,6 +128,12 @@
 .lb-ask > .note{font-size:.875rem}
 /* the composer's busy press keeps its words (Starting) */
 .lb-foot .btn[aria-busy="true"]{opacity:.7}
+/* a list on its way (a press on a tab): the spinner where the count was, and the cards' outline, standing still */
+.lb-busy{display:inline-flex;align-items:center;color:var(--muted)}
+.lb-wait .lb-card{min-height:148px;gap:10px}
+.lb-wait .sk{display:block}
+.lb-wait .sk:nth-child(3){margin-top:6px}
+.lb-wait .sk:last-child{margin-top:auto}
 /* a public debate whose card has no upvote box (an API before the upvotes) */
 .lb-pub:not(:has(> .vote)) > .grow{padding-inline-start:0}
 /* my questions: Show all under the tray's questions */

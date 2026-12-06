@@ -14,7 +14,8 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
-  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema } from "./index.js";
+  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema,
+  GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema } from "./index.js";
 
 const endpointSchemas = {
   ...passwordResetContractSchemas,
@@ -40,7 +41,9 @@ const endpointSchemas = {
   // Upvotes on public debates: the three vote routes.
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
   // Whether a public debate is the signed-in person's own.
-  OwnPublicDebateSchema
+  OwnPublicDebateSchema,
+  // The Owner's Gates tab: every gate's state, and a re-open of one.
+  GatesPageSchema, GateStateSchema, GateReopenRequestSchema
 };
 type EndpointSchemaName = keyof typeof endpointSchemas;
 const reference = (name: EndpointSchemaName) => ({ $ref: `#/components/schemas/${name}` });
@@ -137,7 +140,12 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "POST /v1/admin/webauthn/action/verify": { ...request(variants("StaffActionVerifyRequestSchema", "FundedStaffActionVerifyRequestSchema")), ...response(reference("StaffActionProofResponseSchema")) },
   "POST /v1/admin/internal-allowances": { ...request(reference("InternalAllowanceConfigureRequestSchema")), ...response(reference("SecurityReceiptSchema")) },
   "DELETE /v1/admin/internal-allowances/{grantId}": { ...request(reference("InternalAllowanceRevokeRequestSchema")), ...response(reference("SecurityReceiptSchema")),
-    parameters: [{ name: "grantId", in: "path", required: true, schema: { type: "string", format: "uuid" } }] }
+    parameters: [{ name: "grantId", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
+  // The Owner's Gates tab, no-store. A gate that does not answer is a row {gate, reachable: false}; a re-open the gate refuses
+  // answers 409 with the gate's own REOPEN_* code, and one the gate did not answer 503 GATE_DID_NOT_ANSWER.
+  "GET /v1/admin/gates": response(reference("GatesPageSchema")),
+  "POST /v1/admin/gates/{gate}/reopen": { ...request(reference("GateReopenRequestSchema")), ...response(reference("GateStateSchema")),
+    parameters: [{ name: "gate", in: "path", required: true, schema: { type: "string", enum: [...GATE_NAMES] } }] }
 };
 
 const generatedDirectory = fileURLToPath(new URL("../generated", import.meta.url));
