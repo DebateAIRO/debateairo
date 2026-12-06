@@ -27,9 +27,9 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { safeReturnPath } from "@/lib/returnPath";
 
-/** The V4 pages: the ask page (/v4) and everything under it (a debate's map, its report). */
+/** The V4 pages: the ask page (/debates) and everything under it (a debate's map, its report). */
 export function isV4Page(pathname: string | null): boolean {
-  return pathname === "/v4" || (pathname?.startsWith("/v4/") ?? false);
+  return pathname === "/debates" || (pathname?.startsWith("/debates/") ?? false);
 }
 
 /** The wordmark and the Beta mark (kit.brand). It leads to the home page (signed in, the library), as the bar has no Library link. */
@@ -150,7 +150,7 @@ function useNoQuota(): boolean {
 type Place = "questions" | "help" | "pricing" | "login" | "ask" | "";
 
 function placeOf(pathname: string | null, maps: string | null): Place {
-  if (pathname === "/v4") return maps === "all" ? "questions" : "ask";
+  if (pathname === "/debates") return maps === "all" ? "questions" : "ask";
   // A classic debate page is one of the person's questions (design 15-classic: "My questions" is marked there).
   if (pathname?.startsWith("/debate/")) return "questions";
   if (pathname === "/help" || pathname?.startsWith("/help/")) return "help";
@@ -229,7 +229,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const { initial, name } = useIdentity(signedIn);
   const noQuota = useNoQuota();
   const place = placeOf(pathname, search?.get("maps") ?? null);
-  // Log in brings the visitor back to this page as it is, its query too (the ask page's `/v4?topic=...`), when sign-in may
+  // Log in brings the visitor back to this page as it is, its query too (the ask page's `/debates?topic=...`), when sign-in may
   // return there (lib/returnPath.ts keeps only an allowed way back, and the sign-in page checks it again); the fragment is
   // never passed on. The ask page's step-1 sign-in links carry the same address (lib/signInWayBack.ts).
   const query = search?.toString() ?? "";
@@ -244,10 +244,10 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
     <span><span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span></span>
   );
   const ask = place === "ask"
-    ? <Link className="btn out sm" href="/v4" aria-current="page" onClick={guardLeave}>{askWords}</Link>
+    ? <Link className="btn out sm" href="/debates" aria-current="page" onClick={guardLeave}>{askWords}</Link>
     : signedIn
-      ? <Link className="btn cta sm" href="/v4" onClick={guardLeave}>{askWords}</Link>
-      : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/v4")}`}>{askWords}</a>;
+      ? <Link className="btn cta sm" href="/debates" onClick={guardLeave}>{askWords}</Link>
+      : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/debates")}`}>{askWords}</a>;
 
   return (
     <header className="topbar" data-session={session.toLowerCase()}>

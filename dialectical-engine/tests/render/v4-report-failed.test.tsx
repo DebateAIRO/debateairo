@@ -76,11 +76,11 @@ describe("the report page of a debate that did not finish (map-f30)", () => {
     expect(host!.textContent).toContain(CATALOG["v4.report.failed"]);
     // In the side column (the redesign's way back, first in reading order) and under the line.
     // Opened at ?level=background (the harness's address): the way back carries no level.
-    expect(links(CATALOG["v4.report.backToQuestion"]!)).toEqual([`/v4/debate/${runId}`, `/v4/debate/${runId}`]);
-    expect(headerBack()).toEqual({ text: CATALOG["v4.report.backToQuestion"], href: `/v4/debate/${runId}` });
+    expect(links(CATALOG["v4.report.backToQuestion"]!)).toEqual([`/debates/${runId}`, `/debates/${runId}`]);
+    expect(headerBack()).toEqual({ text: CATALOG["v4.report.backToQuestion"], href: `/debates/${runId}` });
     expect(links(CATALOG["v4.report.backToMap"]!)).toEqual([]);
     // report-f10 (t4 report track): Ask a new question; no classic view, on the page or in the account menu.
-    expect(links(CATALOG["v4.debate.askNew"]!)).toEqual(["/v4"]);
+    expect(links(CATALOG["v4.debate.askNew"]!)).toEqual(["/debates"]);
     expect(links(CATALOG["v4.common.classicView"]!)).toEqual([]);
     expect(host!.querySelector(`a[href="/debate/${runId}"]`)).toBeNull();
     expect(host!.querySelector("button.av, [role=menu]")).toBeNull();
@@ -91,7 +91,7 @@ describe("the report page of a debate that did not finish (map-f30)", () => {
     harness.run = run(runId, "RUNNING");
     await mountReport(runId);
     expect(host!.textContent).toContain(CATALOG["v4.report.notReady"]);
-    expect(links(CATALOG["v4.report.backToMap"]!)).toEqual([`/v4/debate/${runId}`, `/v4/debate/${runId}`]);
+    expect(links(CATALOG["v4.report.backToMap"]!)).toEqual([`/debates/${runId}`, `/debates/${runId}`]);
     expect(headerBack()?.text).toBe(CATALOG["v4.report.backToMap"]);
     expect(links(CATALOG["v4.report.backToQuestion"]!)).toEqual([]);
     // No foot link under the line, and no classic view in the account menu either.

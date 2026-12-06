@@ -35,7 +35,7 @@ const RUN = "11111111-1111-4111-8111-111111111111";
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 beforeEach(() => {
-  window.history.replaceState(null, "", `/v4/debate/${RUN}/report?level=expert`);
+  window.history.replaceState(null, "", `/debates/${RUN}/report?level=expert`);
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
@@ -59,10 +59,10 @@ async function mount(): Promise<HTMLDivElement> {
   await act(async () => root!.render(
     <>
       <aside>
-        <ReportBack catalog={CATALOG} href={`/v4/debate/${RUN}`} />
+        <ReportBack catalog={CATALOG} href={`/debates/${RUN}`} />
         <ReportShare catalog={CATALOG} share={SHARE} status={null} />
       </aside>
-      <ReportSteps catalog={CATALOG} mapHref={`/v4/debate/${RUN}`} />
+      <ReportSteps catalog={CATALOG} mapHref={`/debates/${RUN}`} />
       <button type="button" id="elsewhere">Elsewhere</button>
     </>
   ));
@@ -84,7 +84,7 @@ describe("the report's own controls (the redesign: the account menu is the top b
     expect(node.querySelectorAll(`a[href="/debate/${RUN}"]`)).toHaveLength(0);
     const hrefs = [...node.querySelectorAll("a[href]")].map((link) => link.getAttribute("href")!);
     // The way back and the steps' "The map", to the debate's own map.
-    expect(hrefs).toEqual([`/v4/debate/${RUN}`, `/v4/debate/${RUN}`]);
+    expect(hrefs).toEqual([`/debates/${RUN}`, `/debates/${RUN}`]);
     expect(hrefs.filter((href) => href.includes("level="))).toEqual([]);
   });
 

@@ -2216,7 +2216,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     if (parts[1] === "sign-in" && isGet) {
       markSignedIn();
-      return sendJson(req, res, 200, { signed_in: true, next: "/v4" }, undefined, { "set-cookie": sessionCookies() });
+      return sendJson(req, res, 200, { signed_in: true, next: "/debates" }, undefined, { "set-cookie": sessionCookies() });
     }
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });

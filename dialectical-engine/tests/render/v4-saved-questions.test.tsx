@@ -72,7 +72,7 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
 // The app's top bar (beside the page where a test presses its logo) reads the address too.
-vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/v4", useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({
   V4AskGate: ({ children }: { children: (session: "IN" | "OUT") => ReactNode }) => children(gate.session)
 }));
@@ -214,7 +214,7 @@ beforeEach(() => {
   withBar = false;
   documentClicks = [];
   document.addEventListener("click", recordClick);
-  window.history.replaceState({ __NA: true, tree: [1] }, "", "/v4");
+  window.history.replaceState({ __NA: true, tree: [1] }, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -470,7 +470,7 @@ describe("when saving stops (spec §3.3)", () => {
     vi.useFakeTimers();
     for (const [status, error] of [[400, "SAVED_QUESTION_INVALID"], [403, "SENSITIVE_DATA_CONSENT_REQUIRED"]] as const) {
       net.calls = [];
-      window.history.replaceState({ __NA: true, tree: [1] }, "", "/v4");
+      window.history.replaceState({ __NA: true, tree: [1] }, "", "/debates");
       await toSaved();
       await failNextPut(status, error);
       const after = accountCalls().length;
@@ -614,7 +614,7 @@ describe("a combine undone before the save (Task 76m)", () => {
       question: QUESTION, combine_ref: "cmb.sig" }]);
 
     await unmount();
-    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/v4");
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
     net.list = [{ id: ID, question: Q, saved_at: "2026-11-05T09:00:00.000Z" }];
     net.answer = (call) => call.method === "GET" && call.path === `${SAVED}/${ID}`
       ? net.json(200, { id: ID, revision: writes("PUT").length + 1, saved_at: "2026-11-05T09:00:00.000Z", state: "READY", doc: saved })
@@ -664,7 +664,7 @@ describe("'Not started yet' on step 1 (owner card 'Where shown'; answer S3 A)", 
     expect(lineOf(B.question).textContent).toContain("20 Oct");
     expect(lineOf(B.question).textContent).not.toContain("Oct 20");
     await unmount();
-    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/v4");
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
     await mount();
     expect(listed()).toEqual([Q, B.question, C.question]);
   });

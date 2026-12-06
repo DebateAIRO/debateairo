@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  *  - The page behind the account menu's "My questions" is renamed "My questions" (its heading, so its tab title too), and
  *    the first screen's link to it becomes "All my questions" (both the owner's words).
  * And, not one of the owner's answers: V4Header takes an optional onBrandClick, called when the brand link is pressed (the
- * start-step session asked for it and will pass it); without it the brand is the plain link to /v4 it always was.
+ * start-step session asked for it and will pass it); without it the brand is the plain link to /debates it always was.
  * The redesign: the brand is the app's one top bar's (components/TopBar.tsx, above every page); V4Header hands the page's
  * handler to the bar (useTopBarLeaveGuard), so these press the bar's brand under a V4Header. Signed in, it leads to /v4.
  * Made-up texts only.
@@ -73,7 +73,7 @@ async function mount(element: React.ReactElement): Promise<HTMLDivElement> {
 
 describe("the third round: the page behind 'My questions' is called 'My questions'", () => {
   it("its heading, and so its tab title, read 'My questions'", async () => {
-    window.history.replaceState(null, "", "/v4?maps=all");
+    window.history.replaceState(null, "", "/debates?maps=all");
     const page = await mount(
       <>
         <main id="main-content"><V4AllMaps catalog={CATALOG} newDebateCatalog={{}} locale="en" /></main>
@@ -96,7 +96,7 @@ describe("the third round: the page behind 'My questions' is called 'My question
     expect(shelf.querySelector("h2")!.textContent).toBe("My questions");
     const all = shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")!;
     expect(all.textContent).toBe("All my questions");
-    expect(all.getAttribute("href")).toBe("/v4?maps=all");
+    expect(all.getAttribute("href")).toBe("/debates?maps=all");
     expect(shelf.textContent).not.toMatch(/\b(?:Your|All my) maps\b/u);
   });
 });
@@ -111,7 +111,7 @@ describe("V4Header's optional onBrandClick (asked for by the start-step session,
     event.preventDefault();
   };
   async function pressBrand(onBrandClick?: (event: MouseEvent<HTMLAnchorElement>) => void): Promise<boolean> {
-    window.history.replaceState(null, "", "/v4/debate/made-up");
+    window.history.replaceState(null, "", "/debates/made-up");
     const page = await mount(
       <>
         <TopBar sessionHint="IN" />

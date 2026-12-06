@@ -116,7 +116,7 @@ beforeEach(() => {
   server.merges = 0;
   wait.usualTop = null;
   release = null;
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

@@ -111,7 +111,7 @@ describe("the failed page (wait-f11, map-f30)", () => {
   });
 
   it("'Ask this again' names only the debate's id; the ask page reads the person's own words back", () => {
-    expect(askAgainHref("44444444-4444-4444-8444-444444444444")).toBe("/v4?again=44444444-4444-4444-8444-444444444444");
+    expect(askAgainHref("44444444-4444-4444-8444-444444444444")).toBe("/debates?again=44444444-4444-4444-8444-444444444444");
     expect(askAgainRunId("44444444-4444-4444-8444-444444444444")).toBe("44444444-4444-4444-8444-444444444444");
     expect(askAgainRunId(" 44444444-4444-4444-8444-44444444444A ")).toBe("44444444-4444-4444-8444-44444444444a");
     for (const bad of [undefined, null, "", "not-a-run", "Will AI tutors replace homework help?", "../v1/runs"]) expect(askAgainRunId(bad)).toBeNull();

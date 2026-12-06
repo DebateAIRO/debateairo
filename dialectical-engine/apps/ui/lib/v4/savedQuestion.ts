@@ -13,14 +13,14 @@ import { startKeptOf, type V4StartKept, type V4StartReading, type V4StartWritten
 export const SAVE_PAUSE_MS = 1_000;
 
 /**
- * "My questions" hands a saved question to the ask page by the address (`/v4?pickup=<id>`): only the id travels, and the ask
+ * "My questions" hands a saved question to the ask page by the address (`/debates?pickup=<id>`): only the id travels, and the ask
  * page takes it out of the address as it picks the question up.
  */
 export const PICK_UP_PARAM = "pickup";
 
 /** Pick up from another page: the ask page, told which of the account's saved questions to open. */
 export function pickUpHref(id: string): string {
-  return `/v4?${PICK_UP_PARAM}=${encodeURIComponent(id)}`;
+  return `/debates?${PICK_UP_PARAM}=${encodeURIComponent(id)}`;
 }
 
 /** The saved question `?pickup=` names, or null: a saved question's id as the API makes it; anything else is ignored. */

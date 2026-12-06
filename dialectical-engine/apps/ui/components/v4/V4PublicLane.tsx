@@ -548,7 +548,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   if (!actions.signedIn) return <SignInChoice lead="v4.public.signedOut.dig" returnPath={actions.returnPath(path)} catalog={catalog} />;
   const cards = startedDigs.map((dig) => (
     <PublicDigCard key={dig.childRunId} dig={dig} catalog={catalog} locale={locale}
-      openHref={levelHref(`/v4/debate/${encodeURIComponent(dig.childRunId)}`, actions.level)} />
+      openHref={levelHref(`/debates/${encodeURIComponent(dig.childRunId)}`, actions.level)} />
   ));
   if (!open) {
     return (

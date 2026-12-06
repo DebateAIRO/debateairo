@@ -1413,10 +1413,10 @@ ask.
 
 **26. The test debate, through the step.** One debate serves both SB13b and the proof of the step. A team member (or
 you), with a team account, behind the site password (asks are closed, so only the team can ask): sign in, open the
-page to ask a question (`/v4`), type a question, press **Next** (Mai departe). The card **What we'll look into** (Ce
+page to ask a question (`/debates`), type a question, press **Next** (Mai departe). The card **What we'll look into** (Ce
 vom cerceta) must appear, with paths the AIs suggest. Keep the paths it picked, or pick others, press **Start
 investigating** (Începeți investigația), and wait until the 5-second **Undo** (Anulați) has passed. The debate's page
-opens. Note its id: the last part of its address (`/v4/debate/<id>`). No card after **Next**: go on with step 27, then
+opens. Note its id: the last part of its address (`/debates/<id>`). No card after **Next**: go on with step 27, then
 ask (STEPCHECK and STEPPROOF say why).
 
 **27. SB13b.** Expect `SB13B_DONE`. A line that says the debate is still READY: run SB13b again in a minute.
@@ -2368,7 +2368,7 @@ public, and the Report button has nothing to act on.
     Free debate this check flagged is never refused for good: it stays private and waits, and once a staff member
     approves it, it goes public on a later try of the API (usually within a minute; longer while the checks wait after
     a failure or the gate is busy) if the AI check for publication allows it.
-    Its owner sees nothing of this on the debate's page (`/v4/debate/<id>`): no flag, no "waiting" and no **Cereți
+    Its owner sees nothing of this on the debate's page (`/debates/<id>`): no flag, no "waiting" and no **Cereți
     aprobarea**. Only the older page `/debate/<id>`, which no V4 page links to, shows the flag and the button. So
     unless you tell the owner, nobody asks, and the debate stays private.
   - The API looks at the waiting Free debates 100 at a time. Each try goes on from where the one before stopped, and
@@ -3405,7 +3405,7 @@ probes() {
     if [ -n "$V" ]; then [ "$(code "$U$V")" = 200 ] || bad "$V does not answer 200"; else echo "no earlier $D text is linked from /$D/versions (nothing to check there)"; fi; done
   [ "$(code -H 'RSC: 1' "$U/terms")" != 401 ] || bad "a Next.js page request for /terms is stopped by the window"
   # Closed: the password box.
-  for P in /login /sign-up /settings /settings/security /checkout '/checkout?plan=PLUS' /checkout/return /new /v4 /help /export /admin/team /recover /reset-password /enroll-mfa /verify-email /social/complete /public/debate/x /debate/x /robots.txt /TERMS /Pricing /terms/ /terms. '/terms%2e' '/pricing?next=/settings' /api/v1/billing/plans /api/v1/auth/sessions /api/v1/session/ /payment-marks/amex.svg /_next/data/x/settings.json '/_next/image?url=%2Ficon.svg&w=64&q=75'; do [ "$(code "$U$P")" = 401 ] && [ "$(box "$U$P")" = 1 ] || bad "$P does not ask for the password"; done
+  for P in /login /sign-up /settings /settings/security /checkout '/checkout?plan=PLUS' /checkout/return /new /debates /help /export /admin/team /recover /reset-password /enroll-mfa /verify-email /social/complete /public/debate/x /debate/x /robots.txt /TERMS /Pricing /terms/ /terms. '/terms%2e' '/pricing?next=/settings' /api/v1/billing/plans /api/v1/auth/sessions /api/v1/session/ /payment-marks/amex.svg /_next/data/x/settings.json '/_next/image?url=%2Ficon.svg&w=64&q=75'; do [ "$(code "$U$P")" = 401 ] && [ "$(box "$U$P")" = 1 ] || bad "$P does not ask for the password"; done
   # Written to look like an open address, sent exactly as written: never answered by the website.
   for P in //terms /terms/../login /settings/.. '/settings/%2e%2e' '/settings%2F..' /_next/static/../../login '/_next/static/%2e%2e/%2e%2e/login' '/_next/static/..%2f..%2flogin' '/pricing/..%2Fsettings' '/terms/versions/..%2F..%2Fsettings'; do CC=$(code --http1.1 --path-as-is "$U$P"); case "$CC" in 401|400) ;; *) bad "$P, sent as written, answers $CC";; esac; done
   CC=$(code --http1.1 --request-target "$U/terms" "$U/"); case "$CC" in 401|400) ;; *) bad "the absolute form of /terms answers $CC";; esac
@@ -3802,7 +3802,7 @@ for P in /api/v1/billing/cancel-link /api/v1/billing/cancel-by-token; do probe o
 probe refused POST /api/v1/billing/cancel-link -H "$J" -H 'Origin: https://example.invalid' --data '{}'
 same GET '/terms?lang=ro' '/terms?lang=ro'
 same GET /_next/static/chunks/app/terms/versions/%5Bsha256%5D/page-1a2b.js /_next/static/chunks/app/terms/versions/%5Bsha256%5D/page-1a2b.js
-for P in /login /sign-up /settings /settings/security /checkout '/checkout?plan=PLUS' /checkout/return /new /v4 /help /export /admin/team /recover /reset-password /enroll-mfa /verify-email /social/complete /public/debate/x /debate/x /robots.txt /TERMS /Pricing /terms/ /terms. '/terms%2e' '/pricing?next=/settings' '/pricing?x=a:b' /api/v1/billing/plans /api/v1/auth/sessions /api/v1/session/ '/api/v1/session?x=1' /payment-marks/amex.svg /_next/data/x/settings.json '/_next/image?url=%2Ficon.svg&w=64&q=75' /_next/static /_next/static/; do probe box GET "$P"; done
+for P in /login /sign-up /settings /settings/security /checkout '/checkout?plan=PLUS' /checkout/return /new /debates /help /export /admin/team /recover /reset-password /enroll-mfa /verify-email /social/complete /public/debate/x /debate/x /robots.txt /TERMS /Pricing /terms/ /terms. '/terms%2e' '/pricing?next=/settings' '/pricing?x=a:b' /api/v1/billing/plans /api/v1/auth/sessions /api/v1/session/ '/api/v1/session?x=1' /payment-marks/amex.svg /_next/data/x/settings.json '/_next/image?url=%2Ficon.svg&w=64&q=75' /_next/static /_next/static/; do probe box GET "$P"; done
 for P in //terms /terms/../login /settings/.. '/settings/%2e%2e' '/settings%2F..' /_next/static/../../login '/_next/static/%2e%2e/%2e%2e/login' '/_next/static/..%2f..%2flogin' '/_next/static/.hidden' '/pricing/..%2Fsettings' '/terms/versions/..%2F..%2Fsettings' '/terms/versions/%2e%2e'; do probe trick GET "$P" --http1.1 --path-as-is; done
 probe trick GET / --http1.1 --request-target 'https://dezbatere.ro/terms'
 for X in POST PUT DELETE PATCH OPTIONS; do probe box "$X" /terms --data ''; done
@@ -4443,7 +4443,7 @@ line is `[PUBLICATION_KEY_CLEANUP_PENDING]`.
    ("On the Free plan your question and its debate are public. Don't include personal details."). If no account of
    the team sees it, skip this try: an account with a team grant or a paid plan has no Free debate. Ask a short
    question with nothing personal in it, and remember: it goes public for good. Let the debate finish. Then, usually
-   within a few minutes: the debate's page (`/v4/debate/<id>`) shows **Public** · **See its page** (Publică · Vedeți
+   within a few minutes: the debate's page (`/debates/<id>`) shows **Public** · **See its page** (Publică · Vedeți
    pagina ei); the **Public** tab lists it; and **See its page** opens it at `/public/debate/<id>`. The API looks
    every 15 seconds; it waits up to 30 minutes for the debate's short story; after a failed check it waits a minute,
    then longer, up to an hour.

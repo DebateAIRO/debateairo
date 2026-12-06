@@ -99,7 +99,7 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./stubs/next-navigation.js")>()),
   useRouter: () => ({ push: vi.fn() }),
-  // The redesign's top bar reads the address's query (My questions is /v4?maps=all).
+  // The redesign's top bar reads the address's query (My questions is /debates?maps=all).
   useSearchParams: () => new URLSearchParams()
 }));
 
@@ -187,7 +187,7 @@ describe("chrome", () => {
     expect(topBar?.querySelector("a.brand")?.getAttribute("href")).toBe("/");
     expect([...(topBar?.querySelectorAll("a.topLink") ?? [])].map((link) => link.textContent)).not.toContain("Library");
     expect(topBar?.querySelector('a[href="/"].topLink')).toBeNull();
-    expect(topBar?.querySelector('a.btn.cta[href="/v4"]')?.textContent).toContain("Ask a question");
+    expect(topBar?.querySelector('a.btn.cta[href="/debates"]')?.textContent).toContain("Ask a question");
     expect(topBar?.querySelector("button.av")?.getAttribute("aria-haspopup")).toBe("menu");
     // AccountMenu resolves the session after hydration; SSR must not invent an identity role.
     expect(topBar?.querySelector('.roleChip')).toBeNull();
@@ -495,7 +495,7 @@ describe("lists", () => {
         expect(row.closest("ul.cards")).not.toBeNull();
         expect(row.style.background).toBe("");
         expect(row.querySelectorAll("a.cardLink")).toHaveLength(1);
-        expect(row.querySelector("a.cardLink")?.getAttribute("href")).toMatch(selected === "yours" ? /^\/v4\/debate\// : /^\/public\/debate\//);
+        expect(row.querySelector("a.cardLink")?.getAttribute("href")).toMatch(selected === "yours" ? /^\/debates\// : /^\/public\/debate\//);
       }
     }
   });

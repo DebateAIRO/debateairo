@@ -243,7 +243,7 @@ export function useMapReport(input: MapReportInput): MapReport {
   }, [input.digsKey, reread]);
 
   const root = watch.rootRunId ?? input.servedRunId ?? input.runId;
-  const href = levelHref(`/v4/debate/${encodeURIComponent(root)}/report`, input.level);
+  const href = levelHref(`/debates/${encodeURIComponent(root)}/report`, input.level);
   const publicLine = useQuestionPublic(watch.rootRunId ?? input.servedRunId, input.free);
   const sharePercent = input.sharesShown ? reportSharePercentOf(watch.read) : null;
   const strip = (place: ReportStripPlace): ReactNode => (

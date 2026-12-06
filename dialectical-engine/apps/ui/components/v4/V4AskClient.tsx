@@ -1255,10 +1255,10 @@ function V4AskForm({
           // Task 76c (answer Q3): this entry is the started question's from now on (step 2's, or step 1's for its "Just
           // answer it"), so Back from the map never comes to a half-started ask. Not once the person has left the page.
           if (alive.current) {
-            window.history.replaceState(withAskHistory(window.history.state, { step: "started", runId: outcome.runId }), "", "/v4");
+            window.history.replaceState(withAskHistory(window.history.state, { step: "started", runId: outcome.runId }), "", "/debates");
           }
           // Task 75d: no level in the map's address; the map shows the debate at the level it was asked at (its run read).
-          router.push(`/v4/debate/${encodeURIComponent(outcome.runId)}`);
+          router.push(`/debates/${encodeURIComponent(outcome.runId)}`);
           return; // the map stays until the map page takes over
         }
         case "REFUSED": {
@@ -1359,7 +1359,7 @@ function V4AskForm({
   function continuesStopped(): boolean {
     if (againRunId === null || again?.continuable !== true || !sameStoppedWords(trimmed, againQuestion)) return false;
     handOffContinue(againRunId, Date.now());
-    router.push(`/v4/debate/${encodeURIComponent(againRunId)}`);
+    router.push(`/debates/${encodeURIComponent(againRunId)}`);
     return true;
   }
 
@@ -1751,7 +1751,7 @@ function V4AskForm({
     }
   }
 
-  // Design Document v2 (18b): Pick up pressed on "My questions" arrives as `/v4?pickup=<id>`. The page picks that question up
+  // Design Document v2 (18b): Pick up pressed on "My questions" arrives as `/debates?pickup=<id>`. The page picks that question up
   // once, as soon as it would offer Pick up itself (signed in, the start step on the site, step 1), and the id leaves the address
   // at the same moment, so a reload does not pick it up again. Gone meanwhile: the list is read again, as for a press here.
   const pickUpNow = useRef(pickUp);
@@ -2178,7 +2178,7 @@ function V4AskForm({
               {startedRun === null ? null : (
                 <p className="sm t2 a4AskStarted" role="status">
                   {t(catalog, "v4.ask.started")}{" "}
-                  <Link className="link" href={`/v4/debate/${encodeURIComponent(startedRun)}`}>{t(catalog, "v4.ask.openItsMap")}</Link>
+                  <Link className="link" href={`/debates/${encodeURIComponent(startedRun)}`}>{t(catalog, "v4.ask.openItsMap")}</Link>
                 </p>
               )}
               {/* journey-f18 / read-f25: the four steps, this one marked. */}

@@ -146,7 +146,7 @@ export default async function AboutPage() {
             icon="chat" kind="ask" cls="mid" title={t(home, "home.closingTitle")} text={t(home, "home.closingLede")}
             acts={(
               <>
-                <a className="btn cta lg" href="/login?next=%2Fv4">{t(chrome, "chrome.startRound")}</a>
+                <a className="btn cta lg" href="/login?next=%2Fdebates">{t(chrome, "chrome.startRound")}</a>
                 <a className="btn out lg" href="/contact">{t(chrome, "chrome.footer.contact")}</a>
               </>
             )}

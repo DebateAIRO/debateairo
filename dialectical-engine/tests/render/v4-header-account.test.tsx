@@ -67,7 +67,7 @@ import { PublicDebateSchema } from "@debateai/contract";
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const CATALOG = messages("v4");
 const CHROME = messages("chrome");
-const MAP = "/v4/debate/11111111-1111-4111-8111-111111111111";
+const MAP = "/debates/11111111-1111-4111-8111-111111111111";
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -199,7 +199,7 @@ describe("ask-d6 A: the round account button", () => {
     expect(["My questions", "Language", "Light or dark", "Settings", "Report a problem", "Log out"]).toEqual(items().map((item) => item.textContent));
     expect(menu()!.getAttribute("aria-label")).toBe(CHROME["chrome.yourAccount"]);
     // ask-d5 B: "My questions" is All my maps, with no level (the 5 Nov ruling), though the page's address holds one.
-    expect(items()[0]!.getAttribute("href")).toBe("/v4?maps=all");
+    expect(items()[0]!.getAttribute("href")).toBe("/debates?maps=all");
     expect(items()[3]!.getAttribute("href")).toBe("/settings");
     // While the site is in Beta: a report starts as a mail to the support address.
     expect(items()[4]!.getAttribute("href")).toMatch(/^mailto:support@dezbatere\.ro\?subject=/u);
@@ -214,7 +214,7 @@ describe("ask-d6 A: the round account button", () => {
     const hrefs = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.getAttribute("href")!);
     // The report's mail is not a page of the site, and carries no level either.
     // The wordmark (home), My questions, Help and Ask; the menu's My questions and Settings.
-    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/help", "/v4", "/v4?maps=all", "/v4?maps=all", "/settings"].sort());
+    expect(hrefs.filter((href) => !href.startsWith("mailto:")).sort()).toEqual(["/", "/help", "/debates", "/debates?maps=all", "/debates?maps=all", "/settings"].sort());
     expect(hrefs.every((href) => !/level|expert/u.test(href))).toBe(true);
   });
 
@@ -309,15 +309,15 @@ describe("W2L-8 (the wave-2 checks): a whole public page under the bar", () => {
 describe("ask-d6 A: signed out, and while the bar still checks", () => {
   it("signed out, Log in stands in the button's place, with the way back to this page as it is", async () => {
     server.session = "OUT";
-    window.history.replaceState(null, "", "/v4?topic=nuclear");
-    setPathname("/v4");
+    window.history.replaceState(null, "", "/debates?topic=nuclear");
+    setPathname("/debates");
     await mount(<TopBar />);
     expect(accountButton()).toBeNull();
     const signIn = [...document.querySelectorAll<HTMLAnchorElement>("header.topbar a")].find((link) => link.textContent === CHROME["chrome.logIn"])!;
     // A plain bar link (owner, 28 Nov 2026: topLogIn draws it as a person mark on a phone, its words still its name).
     expect(signIn.className).toBe("topLink topLogIn");
     // The 5 Nov reading-level ruling: nothing is added to the way back; it is the page's address as it is.
-    expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/v4?topic=nuclear")}`);
+    expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/debates?topic=nuclear")}`);
     // Nothing of the account or the quota is read for a stranger.
     expect(server.sessionReads).toBe(1);
     expect(server.emailReads).toBe(0);
@@ -326,7 +326,7 @@ describe("ask-d6 A: signed out, and while the bar still checks", () => {
 
   it("the way back is only one sign-in may return to: another page's address goes to the ask page instead", async () => {
     server.session = "OUT";
-    for (const [path, search, back] of [["/reset-password", "?token=one-time-code", "/v4"], ["/pricing", "", "/v4"], [MAP, "?dig=abc", `${MAP}?dig=abc`]] as const) {
+    for (const [path, search, back] of [["/reset-password", "?token=one-time-code", "/debates"], ["/pricing", "", "/debates"], [MAP, "?dig=abc", `${MAP}?dig=abc`]] as const) {
       window.history.replaceState(null, "", `${path}${search}`);
       setPathname(path);
       await mount(<TopBar />);
@@ -359,8 +359,8 @@ describe("ask-d6 A: signed out, and while the bar still checks", () => {
 });
 
 describe("ask-f5: one header row on every page", () => {
-  it("the bar is the same one on /v4, every page under it and the others, and a V4 page draws no header of its own", async () => {
-    for (const path of ["/v4", MAP, `${MAP}/report`, "/pricing"]) {
+  it("the bar is the same one on /debates, every page under it and the others, and a V4 page draws no header of its own", async () => {
+    for (const path of ["/debates", MAP, `${MAP}/report`, "/pricing"]) {
       setPathname(path);
       const page = await mount(<><TopBar /><V4Header catalog={CATALOG} /></>);
       expect(page.querySelectorAll("header"), path).toHaveLength(1);

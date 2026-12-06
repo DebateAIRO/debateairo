@@ -324,9 +324,9 @@ describe("T9-C2 chrome labels & CTAs", () => {
       .find((candidate) => (candidate.querySelector(".hideS")?.textContent ?? candidate.textContent ?? "").replace("→", "").trim() === "Ask a question");
 
     expect(primary).toBeDefined();
-    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fv4");
+    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fdebates");
     expect(primary?.getAttribute("href")).not.toBe("#");
-    expect(primary?.getAttribute("href")).not.toBe("/v4");
+    expect(primary?.getAttribute("href")).not.toBe("/debates");
   });
 
   it("keeps every stub navigation link safe to click", async () => {
@@ -812,7 +812,7 @@ describe("T9-C4 landing content", () => {
   });
 
   it("renders the hero's one CTA and sends it through the safe auth entry", async () => {
-    // PROPERTY: the hero's CTA enters auth with the exact encoded /v4 return path
+    // PROPERTY: the hero's CTA enters auth with the exact encoded /debates return path
     // rather than a dead or unsafe target. The second button, which opened the
     // sample exchange, is gone with it.
     const document = await renderRoute(null);
@@ -824,7 +824,7 @@ describe("T9-C4 landing content", () => {
     const primary = links.find((link) => label(link) === "Ask a question");
 
     expect(primary).toBeDefined();
-    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fv4");
+    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fdebates");
     expect(hero?.querySelectorAll("a.cta")).toHaveLength(1);
     expect(links.find((link) => label(link) === "Read a scored transcript")).toBeUndefined();
   });
@@ -832,13 +832,13 @@ describe("T9-C4 landing content", () => {
   it("renders the closing CTA with the safe auth entry", async () => {
     // PROPERTY: the tertiary Start action belongs to the closing subtree (the
     // document moved it out of the method split) and uses the same encoded
-    // /v4 auth-entry contract as the other primaries.
+    // /debates auth-entry contract as the other primaries.
     const document = await renderRoute(null);
     const closing = document.querySelector('[data-landing-section="closing"]');
     const primary = [...(closing?.querySelectorAll("a") ?? [])]
       .find((link) => (link.querySelector('.lbl[data-s="idle"]')?.textContent ?? "").trim() === "Ask a question");
 
     expect(primary).toBeDefined();
-    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fv4");
+    expect(primary?.getAttribute("href")).toBe("/login?next=%2Fdebates");
   });
 });

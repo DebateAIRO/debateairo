@@ -80,10 +80,10 @@ describe("the breadcrumb on a dig's map", () => {
     ]);
     // Task 76n (owner, 5 Nov: no level is ever taken from the address): links to the debate's other maps carry no `?level=`.
     expect(parts.map((part) => part.getAttribute("href"))).toEqual([
-      `/v4/debate/${DIG_RUNS.root}`,
-      `/v4/debate/${DIG_RUNS.root}?path=n-renew`,
-      `/v4/debate/${DIG_RUNS.levelOne}?path=n-renew`,
-      `/v4/debate/${DIG_RUNS.levelTwo}?path=n-nuclear`
+      `/debates/${DIG_RUNS.root}`,
+      `/debates/${DIG_RUNS.root}?path=n-renew`,
+      `/debates/${DIG_RUNS.levelOne}?path=n-renew`,
+      `/debates/${DIG_RUNS.levelTwo}?path=n-nuclear`
     ]);
   });
 
@@ -112,7 +112,7 @@ describe("the breadcrumb on a dig's map", () => {
       children: []
     };
     await mountMap(1600, DIG_RUNS.levelOne);
-    expect(page().querySelector<HTMLAnchorElement>("a.m4DebBack")!.getAttribute("href")).toBe(`/v4/debate/${DIG_RUNS.root}`);
+    expect(page().querySelector<HTMLAnchorElement>("a.m4DebBack")!.getAttribute("href")).toBe(`/debates/${DIG_RUNS.root}`);
     // Art. 50(2), the owner's "Never mark the question": the question it goes back to is the person's.
     expect(page().querySelector("a.m4DebBack [data-ai-generated]")).toBeNull();
   });
@@ -221,7 +221,7 @@ describe("a dig's own page (in place of its short answer)", () => {
     expect([...intro.querySelectorAll(".m4DigPagePicks li")].map((item) => item.textContent)).toEqual(dig.picks.map((pick) => pick.text));
     expect(intro.textContent).toContain(word("v4.digPage.rewrote", { line: ready(dig.rewrite).text.line }));
     expect(linkNamed(CATALOG["v4.digPage.backToPath"]!, intro)!.getAttribute("href"))
-      .toBe(`/v4/debate/${DIG_RUNS.root}?path=n-renew`);
+      .toBe(`/debates/${DIG_RUNS.root}?path=n-renew`);
     // Its own answer text, as usual, in the answer card above the map (map-d1); nothing says a short answer is missing or
     // still being written.
     const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;

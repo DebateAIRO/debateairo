@@ -115,7 +115,7 @@
 }
 
 /* ================= the app: what the design does not draw =================
-   The V4 pages' old wrapper (.v4Root, app/v4/layout.tsx; its sheet is retired) remapped the orange and the focus ring onto tokens the redesign no
+   The V4 pages' old wrapper (.v4Root, app/debates/layout.tsx; its sheet is retired) remapped the orange and the focus ring onto tokens the redesign no
    longer has, and holds the page to the screen's height; on a redesigned V4 page (marked data-rl-page) the design's own
    colours, ring and height apply. The root keeps a copy of each token, so the copy follows the theme. */
 :root{--rl-con:var(--con);--rl-con-text:var(--con-text);--rl-con-bg:var(--con-bg)}

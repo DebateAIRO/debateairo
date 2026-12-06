@@ -357,7 +357,7 @@ describe("the ask page hands the question and its paths over at STARTED (wait-f1
     server.createDebate = async () => ({ id: runId });
     router.pushed = [];
     router.push = (href: string) => { router.pushed.push({ href, handOff: handOffFor(runId, Date.now()) }); };
-    window.history.replaceState(null, "", "/v4");
+    window.history.replaceState(null, "", "/debates");
     askHost = document.createElement("div");
     document.body.append(askHost);
     askRoot = createRoot(askHost);
@@ -387,7 +387,7 @@ describe("the ask page hands the question and its paths over at STARTED (wait-f1
     await act(async () => { await vi.advanceTimersByTimeAsync(START_UNDO_MS); });
     await flush();
     expect(router.pushed).toHaveLength(1);
-    expect(router.pushed[0]!.href).toMatch(new RegExp(`^/v4/debate/${runId}(?:\\?|$)`, "u"));
+    expect(router.pushed[0]!.href).toMatch(new RegExp(`^/debates/${runId}(?:\\?|$)`, "u"));
     const handOff = router.pushed[0]!.handOff as StartHandOff | null;
     expect(handOff).not.toBeNull();
     expect(handOff!.runId).toBe(runId);

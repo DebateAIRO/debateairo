@@ -40,8 +40,8 @@ async function signInLinkAt(address: string): Promise<string> {
 
 describe("signing in from a V4 page comes back to it", () => {
   it.each([
-    [`/v4/debate/${RUN}?level=plain`],
-    [`/v4/debate/${RUN}/report`]
+    [`/debates/${RUN}?level=plain`],
+    [`/debates/${RUN}/report`]
   ])("%s", async (address) => {
     const href = await signInLinkAt(address);
     expect(href).toBe(`/login?next=${encodeURIComponent(address)}`);
@@ -51,7 +51,7 @@ describe("signing in from a V4 page comes back to it", () => {
   });
 
   it("a fragment never travels in the way back", async () => {
-    const href = await signInLinkAt(`/v4/debate/${RUN}#private`);
-    expect(href).toBe(`/login?next=${encodeURIComponent(`/v4/debate/${RUN}`)}`);
+    const href = await signInLinkAt(`/debates/${RUN}#private`);
+    expect(href).toBe(`/login?next=${encodeURIComponent(`/debates/${RUN}`)}`);
   });
 });

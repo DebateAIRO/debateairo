@@ -11,7 +11,7 @@ import { parseReadingLevel } from "@/lib/v4/storage";
 
 export const dynamic = "force-dynamic";
 
-/** A topic handed in by a link (`/v4?topic=…`) pre-fills the question; anything longer is cut, never refused. */
+/** A topic handed in by a link (`/debates?topic=…`) pre-fills the question; anything longer is cut, never refused. */
 const TOPIC_MAX = 4000;
 
 /** One value of a search param (a repeated param keeps its first value). */

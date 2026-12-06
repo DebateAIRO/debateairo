@@ -367,7 +367,7 @@ describe("V4 panel", () => {
     const done = panel(buildMap(), "dig:c-done", "plain");
     expect(done.querySelector("h2")?.textContent).toBe("Dig question c-done");
     expect(done.textContent).toContain("Headline c-done");
-    expect(done.querySelector('a[href="/v4/debate/c-done?level=plain"]')).not.toBeNull();
+    expect(done.querySelector('a[href="/debates/c-done?level=plain"]')).not.toBeNull();
     expect(done.querySelector(".m4PanelDigBtn")).toBeNull();
     const gone = panel(buildMap(), "dig:missing", "plain");
     expect(gone.querySelector("h2")?.textContent).toBe("Should we do the thing?");
@@ -621,7 +621,7 @@ describe("W4-6: dig cards and rewritten paths", () => {
     const root = panel(withRewrite(rewritten(true)), "path:a", "plain", { digs: [] });
     expect(root.querySelector("h2")?.textContent).toBe("The new line for a");
     expect(root.querySelector(".m4Rewrite .m4RewriteChanged li")?.textContent).toBe("What the dig changed, in one sentence.");
-    expect(root.querySelector(".m4Rewrite a")?.getAttribute("href")).toBe("/v4/debate/c-done?level=plain");
+    expect(root.querySelector(".m4Rewrite a")?.getAttribute("href")).toBe("/debates/c-done?level=plain");
     expect(panel(buildMap(), "path:a", "plain", { digs: [] }).querySelector(".m4Rewrite")).toBeNull();
   });
 });

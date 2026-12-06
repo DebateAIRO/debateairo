@@ -139,7 +139,7 @@ export function DebatesBuffer({
                     served row's own id is its answer's id; an open run's id is already the run). */}
                 <h2 className="q" dir="auto">
                   {shelf === undefined
-                    ? <Link className="cardLink" href={`/v4/debate/${encodeURIComponent(debate.run_ref ?? debate.id)}`}>{debate.topic}</Link>
+                    ? <Link className="cardLink" href={`/debates/${encodeURIComponent(debate.run_ref ?? debate.id)}`}>{debate.topic}</Link>
                     : <Link className="cardLink" href={shelf.href} id={`own-${shelf.runRef}`} data-ai-generated={publicDig ? "true" : undefined}>{shelf.title}</Link>}
                 </h2>
                 {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}

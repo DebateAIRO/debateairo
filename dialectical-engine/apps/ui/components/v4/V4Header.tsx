@@ -16,7 +16,7 @@ export type V4HeaderPlace = "ask" | "questions";
  * only draws a page's own extras and hands the page's brand handler to the bar (see its body). The notes that follow are
  * the old header's history, kept for the rulings they record; the classes and sheets they name are gone.
  *
- * V4 initial (spec "/v4", header everywhere): brand + badge to /v4 and the page's own extras.
+ * V4 initial (spec "/v4", header everywhere): brand + badge to /debates and the page's own extras.
  * V4 screen review (3 Nov 2026), ask-d6 A / ask-f5 / journey-f19: this is the V4 pages' one header row (the site's old top
  * bar steps back on them). It ended in the round account button (the old V4AccountMenu), whose menu also held the classic-view
  * link, once; the header itself shows no classic link any more.
@@ -74,7 +74,7 @@ export function V4Header({
    */
   after?: ReactNode;
   /**
-   * Called when the brand link is pressed, before the browser follows it to /v4; a handler may call event.preventDefault()
+   * Called when the brand link is pressed, before the browser follows it to /debates; a handler may call event.preventDefault()
    * to keep the page where it is. Asked for by the start-step session (5 Nov), which will pass it; not one of the owner's
    * answers. Absent: the plain link it always was.
    */

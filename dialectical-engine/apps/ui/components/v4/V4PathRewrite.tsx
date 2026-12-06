@@ -361,7 +361,7 @@ export function V4PathRewrite(props: Readonly<{
               ? <DigPoints points={digPoints} served={servedRewriteWords(path.rewrites?.history)} catalog={catalog} locale={locale} />
               : <p className="sm t2 m4PanelHint">{t(catalog, "v4.rewrite.digPointsElsewhere")}</p>)
             : null}
-          <Link className="btn out sm mp-pSelf m4Btn m4RewriteDigMap" href={levelHref(`/v4/debate/${encodeURIComponent(newest.dig_run_id)}`, props.linkLevel)}>
+          <Link className="btn out sm mp-pSelf m4Btn m4RewriteDigMap" href={levelHref(`/debates/${encodeURIComponent(newest.dig_run_id)}`, props.linkLevel)}>
             {t(catalog, "v4.rewrite.openDigMap")}<I.right />
           </Link>
         </div>
@@ -460,7 +460,7 @@ export function V4DigPageIntro(props: Readonly<{
   const rewrote = around(catalog, "v4.digPage.rewrote", "line");
   const back = dig.position_ref === null
     ? null
-    : levelHref(`/v4/debate/${encodeURIComponent(dig.parent_run_id)}?path=${encodeURIComponent(dig.position_ref)}`, props.linkLevel);
+    : levelHref(`/debates/${encodeURIComponent(dig.parent_run_id)}?path=${encodeURIComponent(dig.position_ref)}`, props.linkLevel);
   return (
     <section className="mp-sec m4DigPage">
       {picks.length > 0 ? (

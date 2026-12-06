@@ -13,7 +13,7 @@ import { PUBLIC_ADDED_FROM } from "../../apps/ui/lib/v4/publicPage.js";
  */
 const ui = resolve(import.meta.dirname, "../../apps/ui");
 const catalog = JSON.parse(readFileSync(join(ui, "messages/en/v4.json"), "utf8")) as Record<string, string>;
-const v4Dirs = ["app/v4", "components/v4", "lib/v4"];
+const v4Dirs = ["app/debates", "components/v4", "lib/v4"];
 
 /** The approved page lines of the web search and the digs (PERPLEXITY-DESIGN.md §7.1; owner Q14: a percentage). */
 const APPROVED_LINES: Readonly<Record<string, string>> = Object.freeze({

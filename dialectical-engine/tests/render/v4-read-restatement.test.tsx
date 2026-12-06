@@ -85,7 +85,7 @@ afterEach(async () => {
   tier.free = false;
   clarify.asked = [];
   clarify.answer = async () => RESTATED;
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 clarify.answer = async () => RESTATED;
 

@@ -106,7 +106,7 @@ describe("readMapShelf", () => {
     // Every dig hangs under the question it came from, newest first, in the person's words, and opens that question's map at the dig.
     expect(shelf.maps[0]!.digs).toHaveLength(30);
     expect(shelf.maps[0]!.digs[0]).toEqual({ runId: id(100), pick: "Could storage cover week 0?", more: false, state: "READY", pause: null, openAt: id(100) });
-    expect(shelfDigHref(shelf.maps[0]!.runId, id(100))).toBe(`/v4/debate/${id(1)}?dig=${id(100)}`);
+    expect(shelfDigHref(shelf.maps[0]!.runId, id(100))).toBe(`/debates/${id(1)}?dig=${id(100)}`);
     expect(shelf.maps.slice(1).every((map) => map.digs.length === 0)).toBe(true);
     expect(shelf.more).toBe(true);
     expect(shelf.anyRows).toBe(true);
@@ -126,7 +126,7 @@ describe("readMapShelf", () => {
       { runId: id(3), pick: "Is storage cheap enough for a two-week lull?", more: true, state: "READY", pause: null, openAt: id(2) },
       { runId: id(2), pick: "Batteries can cover multi-day lulls.", more: false, state: "READY", pause: null, openAt: id(2) }
     ]);
-    expect(shelfDigHref(shelf.maps[0]!.runId, shelf.maps[0]!.digs[0]!.openAt)).toBe(`/v4/debate/${id(1)}?dig=${id(2)}`);
+    expect(shelfDigHref(shelf.maps[0]!.runId, shelf.maps[0]!.digs[0]!.openAt)).toBe(`/debates/${id(1)}?dig=${id(2)}`);
     expect(shelf.more).toBe(false);
   });
 
@@ -365,7 +365,7 @@ describe("question 33 A: a dig made on someone else's public page is a card of i
     expect(shelf.maps.map((map) => [map.runId, shelfCardHref(map), map.mainQuestion])).toEqual([
       [id(3), `/public/debate/${page}?at=path%3An-free`, publicQuestion],
       [id(2), `/public/debate/${page}`, publicQuestion],
-      [id(1), `/v4/debate/${id(1)}`, publicQuestion]
+      [id(1), `/debates/${id(1)}`, publicQuestion]
     ]);
     // A line that names no earlier question gives no mark.
     const bare = await readMapShelf(5, CATALOG, { client: client(answerList([{ run: id(4), seq: 40, line: "Cars and cities", extra: onPage("Cars") }]), digLinks({})) });
