@@ -740,8 +740,9 @@ const pinnedBy = (): ReadonlyMap<string, readonly string[]> => {
   const pins = new Map<string, readonly string[]>();
   const mentions = (text: string): number => (text.match(/\bpg_proc\b|\bpg_get_functiondef\b/gu) ?? []).length;
   for (const file of readdirSync(new URL("packages/db/src/", ROOT)).filter((entry) => /^migration-forward.*\.ts$/u.test(entry)
-      // The index steps' shared loader is no step's: each index step's own loader names it.
-      && !["migration-forward0171.ts", "migration-forward-chain.ts", "migration-forward-concurrent-index.ts"].includes(entry))) {
+      // The index steps' shared loader is no step's: each index step's own loader names it. The indexes by debate are named in one
+      // file, twenty-one steps on that shared loader: each digests its one index row alone and no function, and the file reads no pg_proc.
+      && !["migration-forward0171.ts", "migration-forward-chain.ts", "migration-forward-concurrent-index.ts", "migration-forward-debate-indexes.ts"].includes(entry))) {
     const loader = read(`packages/db/src/${file}`);
     // An index step's loader names its step in the spec it hands the shared loader.
     const step = (/const NAME\s*=\s*["']([^"']+)["']/u.exec(loader) ?? /\bname:\s*["'](\d{4}_[a-z0-9_]+\.sql)["']/u.exec(loader))?.[1];
@@ -795,6 +796,13 @@ const pinnedBy = (): ReadonlyMap<string, readonly string[]> => {
     expect(digests.length === 0, `${file}: digests no function exactly when NO_FUNCTION_PINS names it`).toBe((NO_FUNCTION_PINS as readonly string[]).includes(step!));
     pins.set(step!, digests.flatMap(({ value }) => valueOf(value)));
   }
+  // The indexes by debate: their one file hands the shared loader a step a line. Each step digests its one index row alone, so it pins no
+  // function, and the file reads no pg_proc.
+  const indexes = read("packages/db/src/migration-forward-debate-indexes.ts");
+  expect(mentions(indexes), "migration-forward-debate-indexes.ts reads pg_proc").toBe(0);
+  const named = [...indexes.matchAll(/^export const loadForward(\d{4})=step\('\1','[a-z_]+','[a-z_]+','([a-z_0-9]+)','\d{4}_[a-z0-9_]+\.sql'\);$/gmu)];
+  expect(named.length, "migration-forward-debate-indexes.ts names its steps a line each").toBe((indexes.match(/^export const /gmu) ?? []).length);
+  for (const [, number, index] of named) pins.set(`${number}_${index}.sql`, []);
   return pins;
 };
 

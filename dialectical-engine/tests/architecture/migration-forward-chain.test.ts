@@ -2118,9 +2118,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains a gate re-opened from the Team page 0209 after 0208 as an expand step of two functions and no table that keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: the body a re-open's proof binds and the Owner's one door, which uses the proof and writes the audit row.
-    expect(names.slice(-2)).toEqual(["0208_remembered_device.sql", "0209_gate_reopen.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // The body a re-open's proof binds and the Owner's one door, which uses the proof and writes the audit row. Found by name: the
+    // indexes by debate (0210 to 0230) follow it.
+    const at = names.indexOf("0209_gate_reopen.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0208_remembered_device.sql", "0209_gate_reopen.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/gate-reopen-forward0209.json")).toString("utf8"))).toEqual({
       version: "gate-reopen-forward0209-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2165,9 +2167,92 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth. A step is added");
-    // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0209: 0209, `gate-reopen-forward0209.json`, and", "0131 to 0209 keep 0130's"]) expect(flat, needle).toContain(needle);
+      "and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth,");
+    // The steps after it (0210 to 0230) moved the list's end and the step-before pointer on; their own test pins them now.
+  });
+
+  it("chains the twenty-one indexes by debate 0210 to 0230 after 0209 as outside-transaction steps, and documents them", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Number, schema, table, index and its columns: one concurrent index a step, each on a table read by debate, answer or point.
+    const indexes = [
+      ["0210", "ledger", "ledger_entry", "ledger_entry_run", "run_id, subject_item_id"],
+      ["0211", "core", "run_progress_event", "run_progress_event_run", "run_id, at_seq"],
+      ["0212", "core", "work_item", "work_item_run", "run_id"],
+      ["0213", "core", "work_item", "work_item_settled_artifact", "settled_artifact_ref"],
+      ["0214", "serve", "answer", "answer_run", "run_id"],
+      ["0215", "serve", "answer", "answer_work_item", "work_item_id"],
+      ["0216", "serve", "abstention", "abstention_answer", "answer_id"],
+      ["0217", "serve", "condition_mark", "condition_mark_answer", "answer_id, answer_version"],
+      ["0218", "serve", "served_number", "served_number_answer", "answer_id"],
+      ["0219", "serve", "served_number_event", "served_number_event_number", "served_number_id, at_seq"],
+      ["0220", "ledger", "reduced_judgement", "reduced_judgement_node", "node_id"],
+      ["0221", "core", "stranger_restatement", "stranger_restatement_subject", "subject_id"],
+      ["0222", "ledger", "node_review", "node_review_run", "run_id"],
+      ["0223", "ledger", "propagation_run", "propagation_run_run", "run_id"],
+      ["0224", "core", "value_hinge", "value_hinge_run", "run_id"],
+      ["0225", "core", "reversal_point", "reversal_point_hinge", "value_hinge_id"],
+      ["0226", "core", "run_row_activation_event", "run_row_activation_event_run", "run_id"],
+      ["0227", "memory", "memory_link", "memory_link_source_run", "source_run_id"],
+      ["0228", "memory", "memory_link_event", "memory_link_event_link", "memory_link_id, at_seq"],
+      ["0229", "memory", "candidate_record", "candidate_record_source_run", "source_run_id, at_seq"],
+      ["0230", "memory", "pull_record", "pull_record_link", "memory_link_id"]
+    ] as const;
+    const stemOf = (number: string, index: string): string => `${index.replaceAll("_", "-")}-forward${number}`;
+    const fileOf = (number: string, index: string): string => `${number}_${index}.sql`;
+    // The chain head.
+    expect(names.slice(-indexes.length)).toEqual(indexes.map(([number, , , index]) => fileOf(number, index)));
+    const before = plan.forwardChain[names.indexOf("0209_gate_reopen.sql")]!;
+    expect(names.indexOf("0209_gate_reopen.sql")).toBe(names.length - indexes.length - 1);
+    let previous = before;
+    let previousManifest = "lineage/gate-reopen-forward0209.json";
+    for (const [number, schema, table, index, columns] of indexes) {
+      const name = fileOf(number, index);
+      const stem = stemOf(number, index);
+      const step = plan.forwardChain[names.indexOf(name)]!;
+      expect(step.n1, name).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: true,
+        concurrentIndex: { schema, table, name: index } });
+      expect(step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")), name).toEqual([
+        `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${index} ON ${schema}.${table} (${columns});`]);
+      expect(JSON.parse((await bytesOf(`lineage/${stem}.json`)).toString("utf8")), name).toEqual({
+        version: `${stem}-v1`,
+        baseRecipeSha256: plan.recipeSha256,
+        previous: { name: previous.name, manifestSha256: sha256(await bytesOf(previousManifest)), verifierSha256: before.verifierSha256 },
+        migration: { name, sha256: sha256(await bytesOf(name)) },
+        verifier: { path: before.verifierPath, sha256: before.verifierSha256 }
+      });
+      expect(step.manifestSha256, name).toBe(sha256(await bytesOf(`lineage/${stem}.json`)));
+      expect(step.previousName, name).toBe(previous.name);
+      expect(step.previousManifestSha256, name).toBe(previous.manifestSha256);
+      expect(step.verifierPath, name).toBe("lineage/verify-effective-capabilities-130.sql");
+      expect(step.verifierSha256, name).toBe(before.verifierSha256);
+      expect(step.replayVerifierSql, name).toBeUndefined();
+      expect(step.amendsPostconditionsOf ?? [], name).toEqual([]);
+      previous = step;
+      previousManifest = `lineage/${stem}.json`;
+    }
+    // No two steps build one index, and none indexes a table twice by the same columns.
+    expect(new Set(indexes.map(([, schema, , index]) => `${schema}.${index}`)).size).toBe(indexes.length);
+    expect(new Set(indexes.map(([, schema, table, , columns]) => `${schema}.${table}(${columns})`)).size).toBe(indexes.length);
+    const loaders = await readFile(new URL("migration-forward-debate-indexes.ts", DB_SOURCE), "utf8");
+    indexes.forEach(([number, schema, table, index], place) => {
+      const before = place === 0 ? "0209_gate_reopen.sql" : fileOf(indexes[place - 1]![0], indexes[place - 1]![3]);
+      expect(loaders, number).toContain(`export const loadForward${number}=step('${number}','${schema}','${table}','${index}','${before}');`);
+    });
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Indexes by debate (0210-0230)"));
+    expect(section.startsWith("## Indexes by debate (0210-0230)")).toBe(true);
+    for (const needle of [...indexes.flatMap(([number, schema, , index]) => [fileOf(number, index), `${stemOf(number, index)}.json`, `\`${schema}.${index}\``, `MIGRATION_FORWARD${number}_`]),
+      "packages/db/src/migration-forward-concurrent-index.ts", "packages/db/src/migration-forward-debate-indexes.ts",
+      "-- n1: expand", "-- n1: outside-transaction", "-- n1: keeps-verifier", "replayVerifierSql", "previous.manifestSha256",
+      "MIGRATION_OUTSIDE_TRANSACTION_INDEX_INVALID", "verify-effective-capabilities-130.sql", "renumber",
+      "tests/integration/debate-indexes-0210.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth. A step is added");
+    // The step-before pointer names the last of them, its manifest and the verifier it keeps.
+    for (const needle of ["(after 0230: 0230, `pull-record-link-forward0230.json`, and", "0131 to 0230 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

@@ -68,7 +68,10 @@ The proposal emits each changed key, comparable old/new canonical value and sour
 three outside-transaction steps that build one index each concurrently (`CREATE INDEX CONCURRENTLY`) on the recovery
 mail outboxes while the serving release keeps writing; on a large table a build takes time. 0182 (NV-15, NV-16), the
 MFA-recovery control table's per-account index `identity.mfa_recovery_control_user_started`, is one more such step after
-them and behaves the same way. Each build waits for every
+them and behaves the same way. The indexes by debate (0210 to 0230, after 0209) are twenty-one more: one index each on
+the tables a page reads by debate, by answer or by point, so that such a read no longer goes through every debate's
+rows; a run that ends `MIGRATION_LOCK_TIMEOUT` names the one it stopped at (`0210_…` to `0230_…`), and the rerun goes
+on from there. Each build waits for every
 transaction that holds an older snapshot: a backup, or a long or idle-in-transaction session, makes it run out of its
 2 s wait five times, and the run ends `MIGRATION_LOCK_TIMEOUT 0179_…` (or `0180_…`, `0181_…`, `0182_…`); rerun it after that
 transaction ends (the INVALID index is dropped and rebuilt). Two runs of this release's migrator no longer deadlock:

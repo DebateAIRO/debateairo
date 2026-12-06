@@ -1,0 +1,17 @@
+{
+  "version": "ledger-entry-run-forward0210-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0209_gate_reopen.sql",
+    "manifestSha256": "984b02f5dc82260dcb03d6b2a394aa0297af078e7366d44acff491d96caad348",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0210_ledger_entry_run.sql",
+    "sha256": "a2174409ec705ede1fedab8e31cd6e99405d81ac9c486fe81f272bd866eda1ab"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

@@ -1395,6 +1395,7 @@ packages/db/src/migration-ahead.ts
 packages/db/src/migration-forward-auth-db-batch.ts
 packages/db/src/migration-forward-chain.ts
 packages/db/src/migration-forward-concurrent-index.ts
+packages/db/src/migration-forward-debate-indexes.ts
 packages/db/src/migration-forward0113.ts
 packages/db/src/migration-forward0114.ts
 packages/db/src/migration-forward0116.ts

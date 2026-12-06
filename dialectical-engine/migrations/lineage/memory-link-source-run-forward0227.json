@@ -1,0 +1,17 @@
+{
+  "version": "memory-link-source-run-forward0227-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0226_run_row_activation_event_run.sql",
+    "manifestSha256": "eb3a26339abdf9be30b98b0849c7a9af6537e638b6bcfe30cfa20584980ba346",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0227_memory_link_source_run.sql",
+    "sha256": "2282b419d40da4c994aa160004d87b7ed1126f586779195d8f6936503a0f273b"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}
