@@ -97,6 +97,26 @@ describe("loadV4", () => {
     expect(client.calls).toEqual([`readRun:${RUN_ID}`, `readRunAnswer:${RUN_ID}`, `readAnswerStory:${ANSWER.answer_id}`]);
   });
 
+  it("answerBeside: asks for the answer beside the run, reads it only for a settled run, and gives the same result", async () => {
+    const story = storyFixture("READY");
+    const served = fakeClient({ run: run("SETTLED"), runAnswer: ANSWER, story });
+    expect(await loadV4(RUN_ID, served, { answerBeside: true })).toEqual({ kind: "SERVED", runId: RUN_ID, answer: ANSWER, story });
+    // The answer is asked once (that it goes out before the run answers: tests/render/v4-debate-page-server-reads.test.tsx).
+    expect(served.calls).toEqual([`readRun:${RUN_ID}`, `readRunAnswer:${RUN_ID}`, `readAnswerStory:${ANSWER.answer_id}`]);
+    // A debate still going: the answer read fails (there is none yet) and that failure is dropped unread.
+    const going = fakeClient({ run: run("RUNNING"), runAnswer: notFound() });
+    expect(await loadV4(RUN_ID, going, { answerBeside: true })).toEqual({ kind: "RUN", runId: RUN_ID, run: run("RUNNING") });
+    // Settled without a readable answer is still finishing, as without the option; another failure is the read's failure.
+    expect(await loadV4(RUN_ID, fakeClient({ run: run("SETTLED"), runAnswer: notFound() }), { answerBeside: true }))
+      .toEqual({ kind: "RUN", runId: RUN_ID, run: run("SETTLED") });
+    await expect(loadV4(RUN_ID, fakeClient({ run: run("SETTLED"), runAnswer: new Error("offline") }), { answerBeside: true }))
+      .rejects.toThrow("offline");
+    // An answer id in place of a run id: read as an answer, the read beside the run dropped.
+    const byAnswer = fakeClient({ run: notFound(), runAnswer: notFound(), answer: ANSWER, story });
+    expect(await loadV4(ANSWER.answer_id, byAnswer, { answerBeside: true }))
+      .toEqual({ kind: "SERVED", runId: RUN_ID, answer: ANSWER, story });
+  });
+
   it("report-f14: carries the question's language from the run, and leaves out an unsure \"und\"", async () => {
     const story = storyFixture("READY");
     const tagged = (tag: string): RunProjection => ({ ...run("SETTLED"), argument_language: { tag, name: "Arabic" } });

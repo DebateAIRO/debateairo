@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import type { ComponentProps } from "react";
 import type { Answer, AnswerFloor, DebateMapView } from "@debateai/contract";
 import DebatePageGate from "./DebatePageGate";
-import { getDebateServer, questionLanguageTagOf, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
+import {
+  createServerContractClient, getDebateServer, questionLanguageTagOf, readSessionChecks, readSessionCookie, readTrustedClientIp, settled
+} from "@/lib/serverApi";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { CrisisCountryHintProvider } from "@/components/CheckRemovalNotice";
 import type { DebateDetail } from "@/lib/types";
@@ -101,15 +103,16 @@ export default async function DebatePage({
   // offers to switch to it when it differs from the reader's.
   let questionLanguage: LocaleCode | null = null;
 
+  // The gates' checks (session, age, legal), read beside the debate so the browser does not ask them again in a row.
+  let sessionChecks: Readonly<{ legalClear: boolean }> | null = null;
+
   if (token !== null) {
-    const result = await getDebateServer(
-      id,
-      token,
-      undefined,
-      userAgent,
-      readTrustedClientIp(await headers()),
-      composeCatalog
-    );
+    const clientIp = readTrustedClientIp(await headers());
+    const [result, checks] = await Promise.all([
+      getDebateServer(id, token, undefined, userAgent, clientIp, composeCatalog),
+      settled(() => readSessionChecks(createServerContractClient(fetch, token, userAgent, clientIp), locale))
+    ]);
+    sessionChecks = checks.ok ? checks.value : null;
     const questionTag = questionLanguageTagOf(result);
     questionLanguage = questionTag === null ? null : questionLocale(questionTag, locale);
     if (result.ok) {
@@ -158,6 +161,7 @@ export default async function DebatePage({
       storyCatalog={storyCatalog}
       initialFloor={initialFloor}
       initialMapView={initialMapView}
+      serverChecks={sessionChecks ?? undefined}
     />
   );
 }

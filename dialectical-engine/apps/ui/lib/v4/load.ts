@@ -99,7 +99,19 @@ async function storyFor(answer: Answer, client: StoryClient): Promise<AnswerStor
   return answer.dig !== undefined ? null : loadStory(answer.answer_id, client, answer.answer_version);
 }
 
-export async function loadV4(id: string, client: LoadClient = contractClient): Promise<V4Load> {
+/**
+ * `answerBeside`: for one read of a debate expected to be finished (the page's server makes one), the run's answer is asked
+ * beside the run and not after it, so the two waits overlap. What it answered is looked at only once the run says it is
+ * settled; for a run still going it is dropped unread. The page's own polling leaves it off: while a debate runs, every
+ * poll would ask for an answer that is not there yet.
+ */
+export async function loadV4(
+  id: string, client: LoadClient = contractClient, options: Readonly<{ answerBeside?: boolean }> = {}
+): Promise<V4Load> {
+  const beside = options.answerBeside === true
+    ? Promise.resolve().then(() => client.readRunAnswer(id)).then(
+      (answer) => ({ ok: true as const, answer }), (failure: unknown) => ({ ok: false as const, failure }))
+    : null;
   let run: RunProjection;
   try {
     run = await client.readRun(id);
@@ -112,7 +124,12 @@ export async function loadV4(id: string, client: LoadClient = contractClient): P
   if (run.state !== "SETTLED") return { kind: "RUN", runId: id, run };
   let answer: Answer;
   try {
-    answer = await client.readRunAnswer(id);
+    if (beside === null) answer = await client.readRunAnswer(id);
+    else {
+      const early = await beside;
+      if (!early.ok) throw early.failure;
+      answer = early.answer;
+    }
   } catch (failure) {
     // Settled but its answer is not readable yet: still finishing, so the page keeps waiting.
     if (isNotFound(failure)) return { kind: "RUN", runId: id, run };
