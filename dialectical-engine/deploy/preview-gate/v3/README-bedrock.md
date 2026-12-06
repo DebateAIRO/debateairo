@@ -92,8 +92,17 @@ One reviewed model:
   them in a row Luna sits out for a while (`MODEL_COOLING`), as the other gates' models do.
 - **A refused key halts, and says so.** When Amazon answers 401 or 403, the key is wrong, was deleted, or has passed its
   end date. The gate halts with the reason `provider_key_refused`, and the halt email says in plain words to put a new
-  key in before re-opening ("A new key"). 400 and 404 mean the request or the model id is not accepted: the gate halts
-  with `uncertain_charge` and root must look. Either way the call's whole set-aside amount stays counted that day.
+  key in before re-opening ("A new key"). The call's whole set-aside amount stays counted that day.
+- **A refused request is charged its maximum; the third in a day halts.** 400 and 404 mean the request or the model id
+  is not accepted. Such an answer, or any other refusal in the 400s but 401, 402, 403, 407 and 429, with no token count,
+  cost or answer anywhere in it and no other model's name, is charged the most the call could cost
+  (`settled_reserved_max`, reason `vendor_refused_request`, with its `http_status` and Amazon's short error text in
+  `vendor_error`). That call alone fails (`PROVIDER_CHARGE_BOOKED_MAX`) and the gate keeps working. The third such call
+  in one Bucharest day, counted together with the calls a restart found lost, halts the gate
+  (`refused_or_lost_calls_limit`): root must look. A refusal that does name a bill or another model halts at once
+  (`uncertain_charge`).
+- **An answer the app did not take is counted, not a halt**, as on the other gates (README.md, "One odd answer is not a
+  halt").
 - **A slow or cut-off answer is booked at its maximum, never a halt**, as on the other gates (README.md, "Slow or
   cut-off answers").
 - **The key is a long-term Bedrock API key with an end date** (the owner's choice). It works like the other
@@ -290,6 +299,7 @@ another gate's key, and `FOLDER_NOT_SAFE` when step 3 was not done. Nothing is w
 | `max_concurrent_calls` | `4` | The owner's choice. |
 | `max_final_writer_calls` | `1` | Luna may be seated as a final writer (a request of up to 1 MiB, an answer of up to 128,000 tokens); one such call at a time. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself at its next call, and you run `activate` again. While no call reaches it (no key yet), its `state` stays `active` with `window_open` false: then `stop`, then `activate`. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes (README.md, "Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Left out, no one may, and the page shows the re-open command instead of a button. |
 
 First see which pot fits (after step 1, with the caps file in place). This only reads. It prints amounts on your screen
 only: never paste them into a chat, an issue or a pull request. It prints each other gate's pot, the caps file's two
@@ -430,7 +440,7 @@ How to read the one line it prints when the call went through:
 
 | Field | Good | If not |
 |---|---|---|
-| `http_status` | `200` | Amazon refused the request (401 or 403: the key is not accepted; 400: a setting it does not accept); `reply_excerpt` usually says why. The gate halted. Do not switch the model on. |
+| `http_status` | `200` | Amazon refused the request (401 or 403: the key is not accepted; 400: a setting it does not accept); `reply_excerpt` usually says why. After a 401 or 403 the gate halted; a 400 was charged its maximum (`entry_state` `settled_reserved_max`) and counts toward the day's three. Do not switch the model on. |
 | `model_echoed_exactly` | `true` | The answer named the model another way (`reply_model` shows how). The gate halted. Do not switch it on; send `reply_model` to the reviewers: the row needs a reviewed change. |
 | `usage.usage_valid` | `true` | Amazon's counts had a field or value this gate does not know. The gate halted. Send the line and the journal lines to the reviewers ("Re-open after a halt", item 3, says where the record names the check). |
 | `usage.cache_write_tokens`, `usage.cached_tokens` | first run: `cache_write_tokens` above 0; second run: `cached_tokens` (the re-read part) above 0 | Both 0 on both runs: not a halt, but tell the reviewers. The cache may be reported in a way the documentation does not show, and the first long debate call would then meet it. |
@@ -490,7 +500,7 @@ the drop-in is not in place. Set `R` with the first block, then run the second b
 
 **3. The key and the probe, at a quiet hour, in one sitting.** First `status` (Daily operations): if `window_open` is
 `false` (more than 31 days since the upload's `activate`), run this gate's `stop` ("Emergency off", level 1), then its
-`activate` ("Re-open after a halt", step 4). Then install step 0 in the AWS console, if it is not done yet. Then,
+`activate` ("Re-open after a halt", step 6). Then install step 0 in the AWS console, if it is not done yet. Then,
 before the key: the key goes in only when the current release's `apps/api/src/provider-discovery.ts` contains
 `probeModelIds`, that is, when this line, with the newest upload's names file, prints 1 or more (after a way back, put
 `$OCAPI` in place of `$CAPI`). A 0, or an error, means a release from before the rule that an ask checks only its
@@ -538,7 +548,9 @@ have finished) a GO without it.
 ## Daily operations
 
 **How much did we spend today? Is the gate open?** This only reads. Look at `today_spend_usd`, `remaining_today_usd`,
-`today_unbilled_releases`, `today_booked_max`, `cooling`, `state`, `reason`, `halts` and `window_open`.
+`today_unbilled_releases`, `today_booked_max`, `cooling`, `state`, `reason`, `halts` and `window_open`, and at the
+counts that halt only when they pile up: `today_refused_or_lost` (refused requests and lost calls today; the third
+halts) and `undelivered_streak` and `today_undelivered` (answers the app did not take; five in a row halt).
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1
@@ -553,11 +565,26 @@ have finished) a GO without it.
    `reply_model` in that day's record say which: an error answer, or another model name. For an answer the
    gate could not price, the entry's `accounting.invalid_reason` names the check and `accounting.reply_shape` outlines
    the answer (field names and kinds only).
-4. Then run this (owner's yes). No restart is needed.
+4. If the reason is `refused_or_lost_calls_limit`, three calls today were refused without a bill or lost by the gate at
+   a restart, each charged its full set-aside amount. Their entries say which: reason `vendor_refused_request`, with
+   `http_status` and `vendor_error` (what Amazon said was wrong with the request), or
+   `interrupted_before_reconciliation` (a restart found the call out). Find out why Amazon refuses before re-opening:
+   the same request will be refused again.
+5. If the reason is `ipc_or_delivery_failure`, five answers in a row could not be handed to the app (each is charged and
+   recorded): check that the API and the runner run, then re-open.
+6. Then run this (owner's yes). No restart is needed.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 --go /etc/debateai-v3-preview/provider-bedrock-go-v1.json
 ```
+
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids`, the Owner may re-open these four
+halts from the Gates tab instead, with a passkey touch: `provider_unreachable`, `provider_no_credit`, `operator_stop`
+and `refused_or_lost_calls_limit`. Do the checks above first, as for `activate`. The page offers its button only when
+the gate allows it (README.md, "Re-open from the Team page: installing this change": at most three times a Bucharest
+day, never when a halt of another kind came after the last `activate` or website re-open, never after the 31 days,
+never while the GO on disk is not the one last activated). For every other halt the page shows the reason and the
+command above. `status` shows the website's re-opens as `today_web_reopens` and `reopens`.
 
 **The halt watcher.** Every minute it asks this gate for `status` (read-only). Once per halt it queues one email to the
 owner with the reason code and this gate's own re-open command. It also emails once a day about many unbilled refusals
@@ -565,7 +592,9 @@ owner with the reason code and this gate's own re-open command. It also emails o
 `today_booked_max` goes up.
 
 **Emergency off.** Level 1 is instant (no new paid call starts; re-open with `activate`). Level 2 stops the service (up
-to about 22 minutes, while calls in flight finish).
+to about 22 minutes, while calls in flight finish). Level 1 can be undone from the Team page on a gate whose GO names
+the API in `reopen_peer_uids`: a `stop` is one of the halts the page may re-open. Level 2 cannot be undone from the
+page: only root starts the service again. So if the website itself may be in the wrong hands, use level 2.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1

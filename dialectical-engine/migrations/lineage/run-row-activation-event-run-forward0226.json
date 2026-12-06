@@ -1,0 +1,17 @@
+{
+  "version": "run-row-activation-event-run-forward0226-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0225_reversal_point_hinge.sql",
+    "manifestSha256": "8aad5973ff8a75d5eb6db67482b2fcefe6a80b7c5fb817575b778f0118535dc0",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0226_run_row_activation_event_run.sql",
+    "sha256": "3c4025e71c37041d758942156e036e7733aa2dc8efe8dd12acc741bcfa2cc001"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

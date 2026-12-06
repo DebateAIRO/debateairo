@@ -20,10 +20,14 @@ const ROW = Object.freeze({
 /**
  * DL3-F2. The home page used to read the index and then issue one FULL answer
  * read per row — up to 50 sequential, decrypting upstream calls for decorative
- * library metadata. The index query already reads every one of those answer
- * projections to build the row, so the lineage is free at the source; the only
- * thing missing was a field to carry it, exactly as PublicDebateSummarySchema
- * has carried `models` for public debates all along.
+ * library metadata. The index row carries its own lineage instead, exactly as
+ * PublicDebateSummarySchema has carried `models` for public debates all along.
+ *
+ * The index query itself then read every listed debate in full (each point
+ * decrypted, one statement at a time on the lease's one connection) to fill a
+ * handful of row fields: about half a second a debate, seven seconds for a
+ * person's fourteen. A row is now read on its own, and no debate is opened for
+ * the list.
  */
 describe("DL3-F2 the owned answer index carries its own model lineage", () => {
   it("lets an index row state the models that made it", () => {
@@ -37,13 +41,23 @@ describe("DL3-F2 the owned answer index carries its own model lineage", () => {
     expect(AnswerSummarySchema.safeParse({ ...ROW, models: "gpt-5" }).success).toBe(false);
   });
 
-  it("derives that lineage in the index query, from the projection it already read", async () => {
+  it("reads each row on its own: the index opens no debate in full, and still states the lineage", async () => {
     const serve = await readFile(new URL("packages/serve/src/index.ts", root), "utf8");
     const readAnswerIndex = serve.slice(serve.indexOf("async readAnswerIndex("));
     const body = readAnswerIndex.slice(0, readAnswerIndex.indexOf("\n  async "));
     expect(body).toContain("DL3-F2");
-    expect(body).toMatch(/models:\s*\[\.\.\.new Set\(answer\.nodes\.flatMap\(/);
-    expect(body).toContain("maker_lineage");
+    expect(body).toContain("models: answer.models");
+    // The debate's own page read decrypts every point; nothing the list does may go through it, or through the points' read.
+    expect(body).not.toContain("readAnswerProjection(");
+    const rowReads = serve.slice(serve.indexOf("async #readAnswerListHead("), serve.indexOf("async readAnswerIndex("));
+    expect(rowReads).toContain("async #answerListRowOf(");
+    expect(rowReads).toContain("async #readPointModels(");
+    expect(rowReads).not.toContain("readAnswerProjection(");
+    expect(rowReads).not.toContain("readNodesForRun(");
+    // One key load a debate for the whole page, never one per field.
+    expect(body).toContain("prepareLeasedContentEncryptionForRuns(");
+    expect(rowReads).not.toContain("decryptContentForRun(");
+    expect(rowReads).toContain("projectNodeMakerLineage(");
   });
 
   it("leaves no per-row answer read in the server-rendered library page", async () => {

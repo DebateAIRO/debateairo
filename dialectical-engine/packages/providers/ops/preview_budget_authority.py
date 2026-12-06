@@ -37,11 +37,13 @@ writable by no one else) and, with a GO, its bound hash are checked; only then d
 bytes run.
 Each call reserves its worst case under a short ledger lock, the lock is released for the one
 fixed upstream HTTPS request, and the charge is then settled under the lock. Uncertainty,
-missing usage, overrun, a provider error, another model, a lost reply or any failure after the
-reservation halts every new call until Root re-activates (except a connection failure after the
-send, which is booked at its reservation: below); calls already in flight finish and
-settle. A halt is written before the ledger entry it explains, and serve start halts on any
-call a crash interrupted. If a settlement or a halt cannot be written, the running server
+missing usage, overrun, a provider error, another model or any failure after the
+reservation halts every new call until Root re-activates (except the calls booked at their
+reservation and the soft counts, both below; and after a halt where no money is in doubt, the
+website's re-open, POST /reopen below, opens it too); calls already in flight finish and
+settle. A halt is written before the ledger entry it explains, and serve start recovers every
+call a crash interrupted (recover_interrupted: an answer it may have lost is counted, a call left
+out is booked at its reservation, anything else halts). If a settlement or a halt cannot be written, the running server
 reserves nothing more until it is restarted. A probe runs in its own process beside serve and
 holds the probe lock while it runs: serve start refuses while it is held (PROBE_RUNNING), and a
 probe entry left in flight once the lock is free (a probe that died or could not settle) halts
@@ -50,16 +52,34 @@ The v2 and v1 state (other schemas, other folders) is never opened, and serve re
 socket names (v1's provider-budget.sock, v2's team-budget-v2.sock): v3 always serves on its own,
 explicitly named socket.
 
-IPC (one Unix socket, the same peer-uid allow-list for both paths): POST /complete makes one
+IPC (one Unix socket, the same peer-uid allow-list for every path): POST /complete makes one
 paid call; POST /remaining is read-only (shared lock, no file created or written, the key never
 read) and answers what is left of today's pot and call count, the concurrency, the largest
 enabled reservation and the enabled models, so the app can refuse a debate before it starts. It
 reads the state at most once per REMAINING_MIN_SECONDS (answers in between reuse that read), so
 peers asking in a loop cannot starve the exclusive lock that reservations and halts need.
 
+The Owner's page (POST /state and POST /reopen; nothing is reserved on either, so no failure there halts or trips):
+- POST /state, input exactly {"scope_id": s}, for a peer the GO on disk allows (as /remaining), is read-only in the
+  same way and read at most once per REMAINING_MIN_SECONDS (StateAnswers). It answers the state, its reason and times,
+  window_open (as /remaining means it), today's counts, the newest halt events and website re-opens, the facts of the
+  ledger entry the current halt names (halt_entry_facts: never an amount, a price or any reply text), root's re-open
+  command, and whether this peer may re-open the gate now. No amount of money is in it.
+- POST /reopen, input exactly {"scope_id": s, "halted_at": t, "reason": r}, re-opens a halted gate without root, only
+  for a peer the GO on disk names in its optional reopen_peer_uids (a GO without it lets no one), only for a halt where
+  no money is in doubt (REOPENABLE_REASONS: provider_unreachable, provider_no_credit, operator_stop,
+  refused_or_lost_calls_limit), with no other kind of halt since the later of the last activate and the last website
+  re-open, under the exact GO root last activated, inside the window root opened (it never moves it), at most
+  WEB_REOPEN_DAY_LIMIT times a Bucharest day, on a server that still serves. reopen_refusal is the one judge, for both
+  paths. A refusal reaches the caller as its own REOPEN_* code (REOPEN_REFUSALS); any other failure there is the opaque
+  STOPPED. A re-open does to the state what activate does (reopen_gate), counts itself in web_reopens and reopens
+  (which activate leaves as they are; status shows today_web_reopens and reopens) and writes one journal line. So a
+  level 1 emergency stop (operator_stop) can be undone from the page on a gate whose GO allows it; a stopped service
+  cannot.
+
 Stopping and restarting serve: SIGTERM (systemctl stop) closes the socket at once, reserves
 nothing more, lets the calls already in flight finish and settle (a reply that cannot be written
-within DRAIN_REPLY_SECONDS halts, as any lost reply does), removes the socket file and exits 0.
+within DRAIN_REPLY_SECONDS counts as an answer not handed over, below), removes the socket file and exits 0.
 If serve dies without
 that (SIGKILL, a crash), the next serve start removes the left-over socket file only when it is
 provably stale: a socket owned by root, in a root-owned folder no one else can write, that no
@@ -106,13 +126,40 @@ server tool or cache write, and a 5xx that is no message and carries no billing 
 speed, tier or region, its 504 timeout_error among them). Only a reply that names no model or this call's own model is
 booked. M3 books a reply that carries NO usable bill, never one that carries evidence of a bigger one (fix round 1,
 2026-10-16): a count written as a float or as numeric text, or a cost that is an object or a list, halts. A hook that
-fails halts (accounting_failure). Everything else still halts exactly as before: any other failure while sending or
-reading (a reply too large, a fault in the transport itself), a hook that fails on a reply, a 4xx without accountable
-usage (a key, billing or request problem root must see), a reply whose own reported cost is above its reservation, any
+fails halts (accounting_failure).
+A refused request without a bill: a 4xx reply that helper.refused_without_bill finds naming no billing key at any depth
+(every 4xx but 401, 402, 403, 407 and 429) and that names no model or this call's own model is booked the same way,
+with reason 'vendor_refused_request', its HTTP status and the vendor facts. The reservation bounds whatever it billed.
+Everything else still halts exactly as before: any other failure while sending or
+reading (a reply too large, a fault in the transport itself), a hook that fails on a reply, a 401, 402, 403, 407 or 429
+without accountable usage (a key or billing problem root must see) and any 4xx that names a bill, a reply whose own
+reported cost is above its reservation, any
 usage member, speed, service tier, region, server tool, cache count or content block the profile cannot price, a
 charge above the reservation (charge_overrun), a reply naming another model (with or without usable counts), a non-200
-reply with accountable usage, a key, identity or configuration problem, a hold that cannot be released, a lost reply or
-an interrupted call (a booking still in flight at serve start halts, as a settled call does).
+reply with accountable usage, a key, identity or configuration problem, a hold that cannot be released, and a
+settlement or a halt that cannot be written.
+
+The soft counts: three things the gate counts and carries on from, halting only when they pile up. Each lives in the
+control file (a file written before a count existed reads it as 0), activate sets each streak and the day's count of
+refused or lost calls back to 0, and status shows them.
+- Refused or lost calls (REFUSED_OR_LOST_DAY_LIMIT): each booking of a refused request (above; the same request refused
+  again that day is booked again and counted once: refused_before), and each serve start
+  that found calls the gate's process lost with their call out (pending entries in flight: booked at their reservation,
+  reason 'interrupted_before_reconciliation'; one start counts once however many it found), adds one to the Bucharest
+  day's count ('refused_or_lost'); the third in a day halts (refused_or_lost_calls_limit). status: today_refused_or_lost.
+- Answers not handed over (UNDELIVERED_HALT_STREAK): an answer that was priced and recorded but could not be written to
+  its caller (record_undelivered), and a settled or booked entry left in flight at serve start, add one to the streak
+  ('undelivered_streak') and to the day's count ('undelivered'), with a journal line naming the entry; five in a row
+  with no delivered answer in between halt (ipc_or_delivery_failure). If even that count cannot be written, the handler
+  halts as before. A delivered answer resets the streak (written only when this server may have left it above 0).
+  status: undelivered_streak, today_undelivered (the halt watcher reads the latter).
+- Replies priced from their counts alone (VENDOR_COST_UNREPORTED_HALT_STREAK): a settled reply whose accounting carries
+  vendor_cost_unreported (a NanoGPT reply with every count and no cost of its own, charged at the list prices) grows
+  'vendor_cost_unreported_streak'; a settled reply without the mark ends it; five in a row halt (vendor_cost_unreported).
+  status: vendor_cost_unreported_streak, today_vendor_cost_unreported.
+The IPC handler halts (ipc_or_delivery_failure) for a failure after a reservation only when nothing else recorded the
+call's outcome: never for a provably unsent call, a booking, or a call whose own settlement already wrote its halt
+(OutcomeRecorded). A probe's entry left in flight still halts (interrupted_probe; at serve start, as before).
 
 Unbilled refusals (owner ruling 5, 2026-10-10; per model since 2026-10-12): anything after the connect
 stays uncertain and halts as before, with one exception: a reply the profile's unbilled_refusal
@@ -152,8 +199,9 @@ A probe (root, one deliberate call) is never refused for a cool-off, but its out
 Refusal codes the caller sees (PUBLIC_REFUSALS): the three pot codes, PROVIDER_NOT_REACHED,
 PROVIDER_REFUSED_UNBILLED and PROVIDER_ERROR_UNBILLED (nothing billed, hold released; only the second
 says the model is busy), MODEL_COOLING (nothing reserved or sent), PROVIDER_CHARGE_BOOKED_MAX (sent,
-then the connection failed, the vendor answered a server error without a bill, or its charge went unreported;
-booked at the reservation; the gate stays active),
+then the connection failed, the vendor answered a server error without a bill, its charge went unreported, or the
+vendor refused the request without a bill; booked at the reservation; the gate stays active unless that booking was
+the day's REFUSED_OR_LOST_DAY_LIMIT-th refused or lost call),
 AUTHORITY_HALTED: the gate was already halted (or halted at that moment on an interrupted probe)
 when this call was checked, before anything was reserved, and (side-by-side spec §9) MODEL_NOT_ALLOWED and
 RESERVATION_MISMATCH: refused before any reservation: this model or this price is not served by this GO (during
@@ -247,6 +295,21 @@ MAX_IPC_CONNECTIONS = 32  # Connections beyond this are closed unread, without a
 # unbilled refusal (PROVIDER_REFUSED_UNBILLED) neither grows nor resets this count (2026-10-12).
 # Failures of calls that were in flight together count once (grow_unsent_streak; 2026-10-12 section 3.4).
 UNSENT_HALT_STREAK = 5
+# Replies priced from their counts alone because they carried no cost of their own (accounting member
+# vendor_cost_unreported): this many in a row, with no reply in between that carried its own cost, halt the gate
+# (vendor_cost_unreported). One such reply is a vendor's slip; a run of them means its figures are gone.
+VENDOR_COST_UNREPORTED_HALT_STREAK = 5
+# Answers that were priced and recorded but could not be handed to the caller: this many in a row, with no delivered
+# answer in between, halt the gate (ipc_or_delivery_failure). Kept in the control file, as the unsent streak is.
+UNDELIVERED_HALT_STREAK = 5
+# Calls booked at their reservation because the vendor refused the request without a bill (vendor_refused_request),
+# and serve starts that found calls the gate's process lost: the third of them in one Bucharest day halts the gate
+# (refused_or_lost_calls_limit). Each still counts its full reservation in the day's pot.
+# The same request refused again on the same day counts once: a caller that asks again gets the same refusal, and one
+# refused request should not use up the day's count by itself.
+REFUSED_OR_LOST_DAY_LIMIT = 3
+REFUSED_REQUEST_REASON = 'vendor_refused_request'
+LOST_CALL_REASON = 'interrupted_before_reconciliation'
 # Per-model cool-off (owner direction 2026-10-11): this many unbilled refusals for one model with no
 # settled reply of that model in between (one app call + its 60 s resend) cool that model off.
 COOL_OFF_AFTER_REFUSALS = 2
@@ -268,8 +331,9 @@ STOPPED = 'PREVIEW_TEST_AUTHORITY_STOPPED'
 # by the state check before anything was reserved (never after a reservation: every failure there
 # stays the opaque STOPPED).
 # PROVIDER_CHARGE_BOOKED_MAX (owner ruling 2026-10-12; owner answer M3): this call was sent and its charge cannot be
-# known (the connection failed or timed out, a server error without a bill, or an unreported charge); its full
-# reservation is booked as its charge; the gate stays active.
+# known (the connection failed or timed out, a server error without a bill, an unreported charge, or a refused request
+# without a bill); its full reservation is booked as its charge; the gate stays active (a refused request counts toward
+# the day's REFUSED_OR_LOST_DAY_LIMIT).
 # MODEL_NOT_ALLOWED and RESERVATION_MISMATCH (side-by-side spec §9, both raised in validate_request): refused before
 # any reservation: this model or this price is not served by this GO; nothing was reserved or sent.
 PUBLIC_REFUSALS = frozenset({'TEAM_DAILY_BUDGET_REACHED', 'DAILY_CALL_LIMIT_REACHED', 'CONCURRENCY_LIMIT_REACHED',
@@ -279,7 +343,7 @@ PUBLIC_REFUSALS = frozenset({'TEAM_DAILY_BUDGET_REACHED', 'DAILY_CALL_LIMIT_REAC
 GO_REQUIRED = frozenset({'schema', 'allow_paid_calls', 'bridge_sha256', 'helper_sha256', 'provider', 'enabled_models',
                          'scope_id', 'target_host', 'allowed_peer_uids', 'daily_budget_usd', 'max_paid_posts_per_day',
                          'max_concurrent_calls', 'open_days'})
-GO_OPTIONAL = frozenset({'predecessor_ledger_sha256', 'max_final_writer_calls'})
+GO_OPTIONAL = frozenset({'predecessor_ledger_sha256', 'max_final_writer_calls', 'reopen_peer_uids'})
 DAY_PATTERN = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 SOCKET_PATTERN = re.compile(r'/run/debateai-v3-preview/[a-z0-9-]+\.sock')
 # v1's and v2's names: a client still configured for an older gate must never reach this one.
@@ -344,6 +408,25 @@ PROBE_UNIT_PREFIX = 'debateai-preview-probe-'  # + provider + '.service': the pr
 # TEST-NET-1 (RFC 5737): reserved for documentation, never routed. Inside the fence an empty
 # datagram to it is refused at once; outside it leaves the process, which proves there is no fence.
 FENCE_TEST_ADDRESS = ('192.0.2.1', 9)
+# The website's re-open of a halted gate (POST /reopen, reopen_refusal): only after these halts, where no money is in
+# doubt, and at most WEB_REOPEN_DAY_LIMIT times a Bucharest day. Every other halt waits for root's activate.
+REOPENABLE_REASONS = frozenset({'provider_unreachable', 'provider_no_credit', 'operator_stop', 'refused_or_lost_calls_limit'})
+WEB_REOPEN_DAY_LIMIT = 3
+MAX_WEB_REOPEN_RECORDS = 64  # The control file keeps this many of the newest website re-opens ('reopens').
+# The codes /reopen hands to its caller as they are, so the page can say why; any other failure there is the opaque STOPPED.
+REOPEN_REFUSALS = frozenset({'REOPEN_NOT_OFFERED', 'REOPEN_NOT_HALTED', 'REOPEN_HALT_CHANGED', 'REOPEN_REASON_NOT_ALLOWED',
+                             'REOPEN_GO_CHANGED', 'REOPEN_WINDOW_ENDED', 'REOPEN_DAY_LIMIT_REACHED',
+                             'REOPEN_SERVER_STOPPING'})
+STATE_HALTS_SHOWN = 20  # /state shows this many of the newest halt events ...
+STATE_REOPENS_SHOWN = 10  # ... and of the newest website re-opens.
+# /state's counts, each as status names it. Counts only: never an amount.
+STATE_COUNTS = ('today_posts', 'max_paid_posts_per_day', 'today_booked_max', 'today_unbilled_releases', 'today_uncertain',
+                'today_refused_or_lost', 'today_undelivered', 'undelivered_streak', 'today_vendor_cost_unreported',
+                'vendor_cost_unreported_streak', 'unsent_streak', 'in_flight')
+# What /state tells of the ledger entry the current halt names: these seven facts only (halt_entry_facts).
+HALT_ENTRY_FACTS = ('model', 'entry_state', 'entry_reason', 'http_status', 'invalid_reason', 'elapsed_seconds',
+                    'reserved_at')
+CHECK_NAME_PATTERN = re.compile(r'[a-z][a-z0-9_]{0,63}')  # A reason or a failed check's name, as the gate writes them.
 
 
 def sha_bytes(raw):
@@ -433,7 +516,7 @@ def emit(value):
 
 def log_event(value):
     """Best effort: the ledger is the record, so a broken log stream never costs a settled reply.
-    If the reply cannot be delivered either, the IPC handler halts."""
+    If the reply cannot be delivered either, the IPC handler counts it (record_undelivered)."""
     try:
         emit(value)
     except Exception:  # noqa: BLE001 - logging only
@@ -712,6 +795,18 @@ def read_caps():
     return max_go, total
 
 
+def reopen_peer_uids_valid(go):
+    """The GO's optional reopen_peer_uids: the peers that may re-open this gate after a halt (POST /reopen). Absent, no
+    peer may (every GO written before the member existed). Present: a non-empty list of distinct whole numbers, each also
+    in allowed_peer_uids (valid_go checks that list first)."""
+    if 'reopen_peer_uids' not in go:
+        return True
+    uids = go['reopen_peer_uids']
+    return (isinstance(uids, list) and len(uids) >= 1
+            and all(type(uid) is int and uid in go['allowed_peer_uids'] for uid in uids)
+            and len(set(uids)) == len(uids))
+
+
 def valid_go(go):
     if not isinstance(go, dict) or not GO_REQUIRED <= set(go) or not set(go) <= GO_REQUIRED | GO_OPTIONAL:
         return False
@@ -725,6 +820,7 @@ def valid_go(go):
         and isinstance(go['scope_id'], str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,95}', go['scope_id'])
         and isinstance(go['target_host'], str) and re.fullmatch(r'[A-Za-z0-9.-]{1,128}', go['target_host'])
         and isinstance(uids, list) and uids and all(type(uid) is int and uid >= 0 for uid in uids)
+        and reopen_peer_uids_valid(go)
         and isinstance(budget, str) and re.fullmatch(r'(0|[1-9][0-9]?)\.[0-9]{2}', budget)
         and Decimal('0.01') <= Decimal(budget) <= read_caps()[0]
         and _int_in(go['max_paid_posts_per_day'], 1, 5000) and _int_in(go['max_concurrent_calls'], 1, MAX_CONCURRENT_CALLS)
@@ -988,6 +1084,67 @@ def _halt(control, reason, moment, entry_id=None):
         control['halts_dropped'] = control.get('halts_dropped', 0) + 1
 
 
+def control_count(control, name):
+    """A whole-number counter of the control file. A file written before the counter existed has none: that, or any
+    other value, reads as 0."""
+    value = control.get(name)
+    return value if _int_in(value, 0, 2 ** 62) else 0
+
+
+def day_count(control, name, day):
+    """The count of a per-day record ({"day": <Bucharest day>, "count": n}) for this day: 0 when the record is missing,
+    of another shape, or of another day (the count starts again each day)."""
+    record = control.get(name)
+    if isinstance(record, dict) and record.get('day') == day and _int_in(record.get('count'), 0, 2 ** 62):
+        return record['count']
+    return 0
+
+
+def grow_day_count(control, name, day):
+    """One more on this day's count of a per-day record; returns the new count."""
+    count = day_count(control, name, day) + 1
+    control[name] = {'day': day, 'count': count}
+    return count
+
+
+def web_reopens_today(control, day):
+    """How many times the website re-opened this gate on this Bucharest day (the control file's web_reopens:
+    {"day", "count"}). A file written before the website could re-open has none, and a record of another day counts 0
+    (the count starts again each day). A record of any other shape counts as the day's limit reached: it can never let
+    a re-open through."""
+    if 'web_reopens' not in control:
+        return 0
+    record = control['web_reopens']
+    if isinstance(record, dict) and set(record) == {'day', 'count'} and isinstance(record['day'], str) \
+            and DAY_PATTERN.fullmatch(record['day']) and _int_in(record['count'], 0, 2 ** 62):
+        return record['count'] if record['day'] == day else 0
+    return WEB_REOPEN_DAY_LIMIT
+
+
+def note_undelivered(control, day):
+    """One answer priced and recorded that its caller did not get: the streak (reset by a delivered answer and by
+    activate) and this day's count grow by one. Returns the new streak."""
+    control['undelivered_streak'] = control_count(control, 'undelivered_streak') + 1
+    grow_day_count(control, 'undelivered', day)
+    return control['undelivered_streak']
+
+
+def refused_before(ledger, entry_id, entry):
+    """Whether this day's ledger already holds another call booked as a refused request with this entry's exact request
+    (the same request_sha256). A caller that sends a refused request again gets the same refusal: each send is booked at
+    its reservation, and the day's count of refused or lost calls grows once for that request."""
+    request = entry.get('request_sha256')
+    return isinstance(request, str) and any(
+        other_id != entry_id and other.get('reason') == REFUSED_REQUEST_REASON and other.get('request_sha256') == request
+        for other_id, other in ledger['entries'].items())
+
+
+def vendor_cost_unreported(entry):
+    """Whether a ledger entry is a settled reply priced from its counts alone (its accounting's vendor_cost_unreported)."""
+    accounting = entry.get('accounting') if isinstance(entry, dict) else None
+    return entry.get('state') == 'settled' and isinstance(accounting, dict) and accounting.get('vendor_cost_unreported') is True
+
+
 def spend_by_model(ledger):
     """Today's held amount and call count per model (every entry records its model). Unbilled
     releases are counted apart (day_summary's today_unbilled_releases)."""
@@ -1017,10 +1174,18 @@ def day_summary(control, ledger, moment):
             'today_posts': paid_posts(ledger), 'max_paid_posts_per_day': control['limits']['max_paid_posts_per_day'],
             'today_unbilled_releases': unbilled_releases(ledger), 'cooling': cooling_summary(control, moment),
             'today_booked_max': booked_max(ledger)[0], 'today_booked_max_usd': format(booked_max(ledger)[1], 'f'),
+            # The soft counts: replies priced from their counts alone, answers not handed over, refused or lost calls.
+            'vendor_cost_unreported_streak': control_count(control, 'vendor_cost_unreported_streak'),
+            'today_vendor_cost_unreported': sum(1 for entry in ledger['entries'].values() if vendor_cost_unreported(entry)),
+            'undelivered_streak': control_count(control, 'undelivered_streak'),
+            'today_undelivered': day_count(control, 'undelivered', ledger['day']),
+            'today_refused_or_lost': day_count(control, 'refused_or_lost', ledger['day']),
             'in_flight': len(control['in_flight']),
             'today_uncertain': sum(1 for entry in ledger['entries'].values() if entry['state'] == 'uncertain'),
             'today_by_model': spend_by_model(ledger),
-            'halts': control.get('halts', []), 'halts_dropped': control.get('halts_dropped', 0)}
+            'halts': control.get('halts', []), 'halts_dropped': control.get('halts_dropped', 0),
+            # The website's re-opens (POST /reopen): today's count (the halt watcher reads it) and the kept records.
+            'today_web_reopens': web_reopens_today(control, ledger['day']), 'reopens': control.get('reopens', [])}
 
 
 def init_state(private, go_path, now=None):
@@ -1111,7 +1276,11 @@ def activate(private, go_path, host=None, platform=None, now=None, gate_go_paths
                        enabled_models=go['enabled_models'],
                        limits=limits_of(go), target_host=go['target_host'], active_host=host,
                        activated_at=iso(moment), open_until_utc=iso(moment + timedelta(days=go['open_days'])),
-                       activations=control['activations'] + 1, unsent_streak=0)
+                       activations=control['activations'] + 1, unsent_streak=0,
+                       # Root has looked: the soft counts start again (today's undelivered count stays, for the record).
+                       # The website's re-opens (web_reopens, reopens) stay as they are: root does not reset that limit.
+                       vendor_cost_unreported_streak=0, undelivered_streak=0,
+                       refused_or_lost={'day': bucharest_day(moment), 'count': 0})
         store.save_control(control)
         return day_summary(control, store.ledger(bucharest_day(moment)), moment)
 
@@ -1313,9 +1482,15 @@ def reserve_call(private, go, go_sha, input, reserved, row, host, peer_uid, now,
 def record_settlement(private, entry_id, day, changes, halt_reason, budget, now):
     """Lock, settle the entry on its reservation day (or halt), unlock.
 
+    Besides the given halt, it halts when the day's spend is above the pot (charge_overrun), when a booking of a refused
+    request (one not already refused that day) brings the day's refused or lost calls to REFUSED_OR_LOST_DAY_LIMIT
+    (refused_or_lost_calls_limit), and when a
+    settled reply priced from its counts alone brings that streak to VENDOR_COST_UNREPORTED_HALT_STREAK
+    (vendor_cost_unreported); the first that applies names the halt, which the returned outcome names too.
+
     A halt reaches the control file before the ledger entry it explains, and the in-flight id is
     cleared last: a process that dies between any two writes leaves the id in flight, and the
-    next serve start halts on it.
+    next serve start recovers it (recover_interrupted).
     """
     with TeamStore(private) as store:
         control = store.control()
@@ -1327,22 +1502,36 @@ def record_settlement(private, entry_id, day, changes, halt_reason, budget, now)
             store.save_control(control)
             raise SafetyError('SETTLEMENT_STATE_INVALID')
         entry.update(changes, reconciled_at=iso(moment))
+        refused = unreported = 0
         if entry['state'] == 'settled':
             control['unsent_streak'] = 0  # The provider answered with accountable usage.
             control.pop('unsent_counted_at', None)  # So the next failure starts a new streak (section 3.4).
             clear_cooling(control, entry.get('model'))  # And this model answered: its cool-off ends.
+            # A reply priced from its counts alone grows its streak; a reply that carried its own cost ends it. A gate
+            # whose replies never carry the mark keeps no member for it (a missing one reads as 0).
+            if vendor_cost_unreported(entry):
+                unreported = control['vendor_cost_unreported_streak'] = control_count(control, 'vendor_cost_unreported_streak') + 1
+            elif 'vendor_cost_unreported_streak' in control:
+                control['vendor_cost_unreported_streak'] = 0
         elif entry['state'] == BOOKED_MAX:
             # No answer: the streak and the model's cool-off stay as they are; a trial proves nothing.
             clear_trial(control, entry.get('model'), entry_id)
+            if entry.get('reason') == REFUSED_REQUEST_REASON and not refused_before(ledger, entry_id, entry):
+                refused = grow_day_count(control, 'refused_or_lost', bucharest_day(moment))
         if halt_reason is None and day_spend(ledger) > budget:
             halt_reason = 'charge_overrun'
+        if halt_reason is None and refused >= REFUSED_OR_LOST_DAY_LIMIT:
+            halt_reason = 'refused_or_lost_calls_limit'
+        if halt_reason is None and unreported >= VENDOR_COST_UNREPORTED_HALT_STREAK:
+            halt_reason = 'vendor_cost_unreported'
         if halt_reason is not None:
             _halt(control, halt_reason, moment, entry_id)
             store.save_control(control)
         store.save_ledger(ledger)
         control['in_flight'].pop(entry_id, None)
         store.save_control(control)
-        return {'authority': control['state'], 'day_held_usd': str(day_spend(ledger))}
+        return {'authority': control['state'], 'day_held_usd': str(day_spend(ledger)),
+                **({} if halt_reason is None else {'halt_reason': halt_reason})}
 
 
 class CallNotSent(SafetyError):
@@ -1352,9 +1541,15 @@ class CallNotSent(SafetyError):
 
 class ChargeBookedMax(SafetyError):
     """PROVIDER_CHARGE_BOOKED_MAX: this call was sent and its charge cannot be known (the vendor connection then
-    failed or timed out, a server error without a bill, or, owner answer M3, an unreported charge), and its full
-    reservation is booked as its charge (settled_reserved_max). The gate stays active and the IPC handler does not
-    halt for it: the booking is already on the record."""
+    failed or timed out, a server error without a bill, or, owner answer M3, an unreported charge; or the vendor refused
+    the request without a bill), and its full reservation is booked as its charge (settled_reserved_max). The IPC
+    handler does not halt for it: the booking, and any halt it brought, is already on the record."""
+
+
+class OutcomeRecorded(SafetyError):
+    """NEW_CHARGE_UNCERTAIN or SETTLED_INTO_HALT, raised only after this call's own settlement recorded its outcome, its
+    halt included. The IPC handler writes no second halt for it: nothing about the call is left unrecorded. (A settlement
+    that could not be written raises SETTLEMENT_FAILED instead, and that one still halts there.)"""
 
 
 class _FailedAfterSend(Exception):
@@ -1431,8 +1626,8 @@ def release_unsent(private, entry_id, day, now):
 
     Write order as for a settlement: the control file (streak, and any halt) first, then the
     ledger, then in flight is cleared. Dying after the first write leaves a pending entry in flight
-    (serve start halts on it: fail closed); after the second, an in-flight id without an entry,
-    which serve start drops as never dispatched.
+    (serve start books it at its reservation: the careful side); after the second, an in-flight id
+    without an entry, which serve start drops as never dispatched.
     """
     with TeamStore(private) as store:
         control = store.control()
@@ -1472,7 +1667,7 @@ def release_unbilled(private, entry_id, day, http_status, now, busy=True, facts=
 
     Write order as for a settlement: the control file (the model's cool-off, or the streak and any
     halt) first, then the ledger, then in flight is cleared. Dying after the first write leaves a pending entry in flight
-    (serve start halts on it: fail closed); after the second, a released_unbilled entry still in
+    (serve start books it at its reservation: the careful side); after the second, a released_unbilled entry still in
     flight, which serve start drops (its record is complete and nothing was billed).
     """
     with TeamStore(private) as store:
@@ -1506,7 +1701,7 @@ def settle_or_halt(private, entry_id, day, changes, halt_reason, budget, now, sl
     try:
         return record_settlement(private, entry_id, day, changes, halt_reason, budget, now)
     except BaseException:
-        # The pending hold stays in the ledger and in flight; serve start turns it uncertain.
+        # The pending hold stays in the ledger and in flight; serve start books it at its reservation.
         # This server reserves nothing more, even when the halt below cannot be written either.
         slots.trip()
         try:
@@ -1525,8 +1720,8 @@ def bounded_accounting(accounting):
 
 class CallSlots:
     """One server's call slots, plus its trip: after a failed settlement or a failed halt this
-    process reserves nothing more until it is restarted (restart recovery then halts on the
-    interrupted entry). LG-B: final_writer_limit of the slots (the GO's max_final_writer_calls, 0: none) may hold a
+    process reserves nothing more until it is restarted (restart recovery then deals with the
+    interrupted entry: recover_interrupted). LG-B: final_writer_limit of the slots (the GO's max_final_writer_calls, 0: none) may hold a
     final-writer call at once."""
 
     def __init__(self, limit, final_writer_limit=0):
@@ -1648,7 +1843,7 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
                     'state': 'uncertain', 'held_usd': str(reserved), 'reason': 'release_failure',
                     'elapsed_seconds': round(time.monotonic() - started, 6)}, 'uncertain_charge', budget, now, slots)
                 log_event({**event, 'status': 'uncertain', **outcome})
-                raise SafetyError('NEW_CHARGE_UNCERTAIN') from None
+                raise OutcomeRecorded('NEW_CHARGE_UNCERTAIN') from None
             refused = isinstance(unsent, UnbilledRefusal)
             log_event({**event, 'status': 'not_sent', 'reason': 'unbilled_refusal' if refused else 'not_reached',
                        **({'vendor_busy': unsent.busy, **unsent.facts} if refused else {}), **outcome})
@@ -1671,7 +1866,7 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
                 'error_class': type(error).__name__, 'elapsed_seconds': round(time.monotonic() - started, 6)},
                 'uncertain_charge', budget, now, slots)
             log_event({**event, 'status': 'uncertain', **outcome})
-            raise SafetyError('NEW_CHARGE_UNCERTAIN') from None
+            raise OutcomeRecorded('NEW_CHARGE_UNCERTAIN') from None
         elapsed = round(time.monotonic() - started, 6)
         try:
             changes, halt_reason, charge, reply = assess_reply(status, response, reserved, elapsed, profile, row,
@@ -1717,17 +1912,40 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
                         break
                 except BaseException:
                     pass  # A hook that fails changes nothing: the halt keeps its name.
+        # A refusal of the request itself that names no bill (helper.refused_without_bill, on the RAW reply: a 4xx other
+        # than 401, 402, 403, 407 and 429) and no other model than this call's: booked at its reservation, which bounds
+        # any bill, with reason vendor_refused_request, its HTTP status and the vendor's short facts; no halt reason, so
+        # the gate carries on until record_settlement counts the day's third refused or lost call. A failure while
+        # judging it keeps the halt.
+        if halt_reason == 'uncertain_charge' and changes.get('reason') == 'usage_or_cost_unreported':
+            try:
+                refused = (helper.refused_without_bill(status, raw_response) is True
+                           and profile.reply_model(raw_response) in (None, row.model))
+                facts = vendor_refusal_facts(response, kept_headers, current(now)) if refused else None
+            except BaseException:
+                refused = False
+            if refused:
+                changes = {**changes, 'state': BOOKED_MAX, 'held_usd': str(reserved), 'reason': REFUSED_REQUEST_REASON,
+                           **facts}
+                outcome = settle_or_halt(private, entry_id, day, changes, None, budget, now, slots)
+                log_event({**event, 'model': row.model, 'status': BOOKED_MAX, 'alert': 'charge_booked_at_reservation',
+                           'booked_usd': str(reserved), 'reason': REFUSED_REQUEST_REASON,
+                           'http_status': changes['http_status'], **facts, 'elapsed_seconds': elapsed, **outcome})
+                if on_settled is not None:  # The probe still prints what it measured.
+                    on_settled({'changes': changes, 'halt_reason': None, 'response': response, 'row': row, **outcome})
+                raise ChargeBookedMax('PROVIDER_CHARGE_BOOKED_MAX')
         outcome = settle_or_halt(private, entry_id, day, changes, halt_reason, budget, now, slots)
+        # The outcome names the halt record_settlement settled into, when one did (it overrides the one given here).
         log_event({**event, 'model': row.model, 'status': changes['state'], 'halt_reason': halt_reason,
                    'guard_charge_usd': charge, 'elapsed_seconds': elapsed, **outcome})
         if on_settled is not None:
             on_settled({'changes': changes, 'halt_reason': halt_reason, 'response': response, 'row': row, **outcome})
         if charge is None:
-            raise SafetyError('NEW_CHARGE_UNCERTAIN')
+            raise OutcomeRecorded('NEW_CHARGE_UNCERTAIN')
         if halt_reason is not None:
             # Opaque to the caller (STOPPED): this call was reserved and sent. AUTHORITY_HALTED is
             # only ever the state check before a reservation.
-            raise SafetyError('SETTLED_INTO_HALT')
+            raise OutcomeRecorded('SETTLED_INTO_HALT')
         return reply
     finally:
         slots.release()  # In reverse: the general slot, then the final-writer slot.
@@ -1787,6 +2005,24 @@ def remaining_input_valid(input):
     return set(input) == {'scope_id'} or (set(input) == {'scope_id', 'daily_pot'} and input['daily_pot'] is True)
 
 
+def slots_serving(control, slots):
+    """Whether this server still reserves under the limits the state was activated with: it is not stopping or tripped,
+    and its call slots are the activated ones (a concurrency change waits for a restart)."""
+    limits = control['limits']
+    return (not slots.tripped and slots.limit == limits['max_concurrent_calls']
+            and getattr(slots, 'final_writer_limit', 0) == limits.get('max_final_writer_calls', 0))
+
+
+def calls_open(control, moment, go_current, slots):
+    """window_open of /remaining and /state: a call could be reserved right now, money and count apart. The state is
+    active, the window has not run out, the GO on disk is the one activated (go_current), this server serves (slots_serving;
+    no server given: yes), and no probe id is in flight: a probe that is running, or one left by a probe that died, makes
+    the next reservation wait or halt (interrupted_probe), so no debate should start into that."""
+    serving = slots is None or slots_serving(control, slots)
+    serving = serving and not any(entry_id.startswith(PROBE_ENTRY_PREFIX) for entry_id in control['in_flight'])
+    return bool(window_open(control, moment) and go_current and serving)
+
+
 def remaining_snapshot(private, go_path, slots=None, now=None):
     """(scope_id, allowed peer uids, reply) for POST /remaining: what is left today, read-only
     (shared lock; no file is created or written; the key is never read). The uids are those of the
@@ -1807,17 +2043,12 @@ def remaining_snapshot(private, go_path, slots=None, now=None):
     except SafetyError:
         go_current, allowed = False, frozenset()
     limits = control['limits']
-    serving = slots is None or (not slots.tripped and slots.limit == limits['max_concurrent_calls']
-                                and getattr(slots, 'final_writer_limit', 0) == limits.get('max_final_writer_calls', 0))
-    # A probe id in flight (running, or left by a probe that died) makes the next reservation wait
-    # or halt (interrupted_probe): say the window is shut, so no debate starts into that.
-    serving = serving and not any(entry_id.startswith(PROBE_ENTRY_PREFIX) for entry_id in control['in_flight'])
     budget, spend = Decimal(limits['daily_budget_usd']), day_spend(ledger)
     profile = profile_of(control['provider'])
     if profile is None or not all(model in profile.rows for model in control['enabled_models']):
         raise SafetyError('REMAINING_UNAVAILABLE')  # The state names a row this code no longer reviews.
     reply = {
-            'state': control['state'], 'window_open': bool(window_open(control, moment) and go_current and serving),
+            'state': control['state'], 'window_open': calls_open(control, moment, go_current, slots),
             # The app reads amounts as exact nano-USD (at most 9 decimals). A provider's reported cost
             # can carry more, so what is left is rounded DOWN and the largest hold UP: never in the
             # app's favour.
@@ -1882,6 +2113,343 @@ class RemainingAnswers:
         if snapshot is None:
             raise SafetyError('REMAINING_UNAVAILABLE')
         return remaining_answer(snapshot, input, uid)
+
+
+def _moment_of(text):
+    """The timezone-aware time an ISO text the gate wrote names, or None when it names none."""
+    try:
+        moment = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _reopenable(reason):
+    return isinstance(reason, str) and reason in REOPENABLE_REASONS
+
+
+def current_halt_index(control):
+    """Where the halt that stopped this halted gate sits in its history: the first event with the control file's reason
+    and halted_at (the event _halt appended when it turned the state to halted). None when the history is not a list or
+    no event matches. Callers ask only about a halted state."""
+    halts = control.get('halts')
+    if not isinstance(halts, list):
+        return None
+    for index, event in enumerate(halts):
+        if isinstance(event, dict) and event.get('reason') == control.get('reason') \
+                and event.get('at') == control.get('halted_at'):
+            return index
+    return None
+
+
+def last_web_reopen(control):
+    """The time of the latest website re-open the control file keeps ('reopens'), or None."""
+    records = control.get('reopens')
+    times = [_moment_of(record.get('at')) for record in records if isinstance(record, dict)] \
+        if isinstance(records, list) else []
+    times = [moment for moment in times if moment is not None]
+    return max(times) if times else None
+
+
+def halts_reopenable(control):
+    """Whether no money is in doubt in any halt a website re-open would clear: the current reason, and every event of the
+    history recorded since the later of the last activate and the last website re-open, are in REOPENABLE_REASONS. A later
+    event may name a money halt although the first reason stands while halted (a call in flight settling over the pot).
+
+    Judged by time (an event whose time cannot be read counts as recent), and also by place: every event from the current
+    halt's own place in the history on (they were all written after it), so a clock stepped back cannot hide one. A history
+    that is not a list, does not hold the current halt, holds anything but events, or dropped events (halts_dropped above
+    0) refuses: it cannot show that nothing else happened."""
+    dropped = control.get('halts_dropped', 0)
+    if not _reopenable(control.get('reason')) or type(dropped) is not int or dropped != 0:
+        return False
+    start = current_halt_index(control)  # None also for a history that is not a list.
+    if start is None:
+        return False
+    halts = control['halts']
+    marks = [moment for moment in (_moment_of(control.get('activated_at')), last_web_reopen(control)) if moment is not None]
+    since = max(marks) if marks else None
+    for index, event in enumerate(halts):
+        if not isinstance(event, dict):
+            return False
+        moment = _moment_of(event.get('at'))
+        recent = index >= start or since is None or moment is None or moment >= since
+        if recent and not _reopenable(event.get('reason')):
+            return False
+    return True
+
+
+def reopen_refusal(control, on_disk, peer_uid, moment, slots, host, platform, asked=None):
+    """The one judge of a website re-open: the REOPEN_* code that refuses one from peer_uid now, or None when it is
+    allowed. /state asks it under the shared lock, about the current halt (asked None), to say whether its page may offer
+    the button; /reopen asks it under the exclusive lock, about the halt its caller means (asked: (halted_at, reason)),
+    right before it writes. So the page and the gate never disagree. on_disk is (GO, hash) as go_on_disk read it now.
+
+    In this order:
+    - REOPEN_NOT_OFFERED: the GO on disk does not load, or does not name peer_uid in reopen_peer_uids.
+    - REOPEN_NOT_HALTED: the state is not halted.
+    - REOPEN_HALT_CHANGED: the caller's halt is not the current one (halted_at and reason, as text).
+    - REOPEN_REASON_NOT_ALLOWED: money may be in doubt (halts_reopenable).
+    - REOPEN_GO_CHANGED: the GO on disk is not the exact one root last activated with, or it names another scope,
+      provider or host than the state, or this is not that host on Linux (the checks activate makes). So a gate in the
+      middle of a redeploy is never re-opened from the web.
+    - REOPEN_WINDOW_ENDED: the window root opened has run out (a re-open never extends it), or root never opened one here.
+    - REOPEN_DAY_LIMIT_REACHED: WEB_REOPEN_DAY_LIMIT website re-opens already this Bucharest day (web_reopens_today).
+    - REOPEN_SERVER_STOPPING: no running server, or it is stopping or tripped, or its call slots are not the activated
+      ones (it awaits a restart): a re-open would serve no call.
+    The team-total check of activate is not made: the GO is byte for byte the one root activated, and the other gates'
+    GOs are hidden from this unit."""
+    go, go_sha = on_disk if on_disk is not None else (None, None)
+    if go is None or type(peer_uid) is not int or peer_uid not in go.get('reopen_peer_uids', ()):
+        return 'REOPEN_NOT_OFFERED'
+    if control['state'] != 'halted':
+        return 'REOPEN_NOT_HALTED'
+    if asked is not None and asked != (control.get('halted_at'), control.get('reason')):
+        return 'REOPEN_HALT_CHANGED'
+    if not halts_reopenable(control):
+        return 'REOPEN_REASON_NOT_ALLOWED'
+    if go_sha != control.get('go_sha256') or platform != 'linux' or host != go['target_host'] \
+            or control.get('target_host') != go['target_host'] or control.get('scope_id') != go['scope_id'] \
+            or control.get('provider') != go['provider']:
+        return 'REOPEN_GO_CHANGED'
+    open_until = _moment_of(control.get('open_until_utc'))
+    if open_until is None or moment >= open_until or control.get('active_host') != host:
+        return 'REOPEN_WINDOW_ENDED'
+    if web_reopens_today(control, bucharest_day(moment)) >= WEB_REOPEN_DAY_LIMIT:
+        return 'REOPEN_DAY_LIMIT_REACHED'
+    if slots is None or not slots_serving(control, slots):
+        return 'REOPEN_SERVER_STOPPING'
+    return None
+
+
+def go_on_disk(go_path):
+    """(GO, the hash of its bytes) as load_go reads it from disk now, or None when it does not load."""
+    try:
+        return load_go(go_path)
+    except SafetyError:
+        return None
+
+
+def _check_name(value):
+    return value if isinstance(value, str) and CHECK_NAME_PATTERN.fullmatch(value) else None
+
+
+def halt_entry_facts(entry):
+    """The seven facts /state tells of one ledger entry (HALT_ENTRY_FACTS), each of a fixed kind or None: the model, the
+    entry's state and reason, the HTTP status (100 to 599), the name of the check its accounting failed, the seconds the
+    call took (up to a day) and when it was reserved (as the gate writes times). Never an amount, a price, the reply's
+    outline or any of its text. A value of any other kind is None, so one odd record never spoils the whole answer."""
+    accounting = entry.get('accounting') if isinstance(entry.get('accounting'), dict) else {}
+    model, status, elapsed = entry.get('model'), entry.get('http_status'), entry.get('elapsed_seconds')
+    reserved_at = _moment_of(entry.get('reserved_at'))
+    return {'model': model if isinstance(model, str) and MODEL_ID_PATTERN.fullmatch(model) else None,
+            'entry_state': entry.get('state') if entry.get('state') in ENTRY_STATES else None,
+            'entry_reason': _check_name(entry.get('reason')),
+            'http_status': status if _int_in(status, 100, 599) else None,
+            'invalid_reason': _check_name(accounting.get('invalid_reason')),
+            'elapsed_seconds': elapsed if type(elapsed) in (int, float) and 0 <= elapsed <= 86400 else None,
+            'reserved_at': iso(reserved_at) if reserved_at is not None else None}
+
+
+def shown_events(records, with_entry=False):
+    """The well-formed records of a list as /state shows them: a check-name reason, a readable time (written as the gate
+    writes times) and, with_entry (halt events), the entry it names. Anything else is left out of what is shown (a halt
+    still counts in halts_total)."""
+    shown = []
+    for record in records:
+        moment = _moment_of(record.get('at')) if isinstance(record, dict) else None
+        if moment is None or _check_name(record.get('reason')) is None:
+            continue
+        event = {'reason': record['reason'], 'at': iso(moment)}
+        if with_entry and isinstance(record.get('entry_id'), str):
+            event['entry_id'] = record['entry_id']
+        shown.append(event)
+    return shown
+
+
+def halt_entry_of(control, read_ledger):
+    """halt_entry_facts of the entry the current halt names, or None. Only a halted gate whose current halt names an entry
+    reads anything: the ledger of the halt's Bucharest day, then the one of the day before (an entry is on the ledger of
+    the day its call was reserved), so at most two."""
+    index = current_halt_index(control)
+    entry_id = control['halts'][index].get('entry_id') if index is not None else None
+    halted = _moment_of(control.get('halted_at'))
+    if not isinstance(entry_id, str) or halted is None:
+        return None
+    day = halted.astimezone(ZoneInfo(TEAM_DAY_ZONE)).date()
+    for name in (day.isoformat(), (day - timedelta(days=1)).isoformat()):
+        entry = read_ledger(name)['entries'].get(entry_id)
+        if isinstance(entry, dict):
+            return halt_entry_facts(entry)
+    return None
+
+
+def state_read(store, control, on_disk, moment, slots, host, platform, private, go_path):
+    """One read of everything /state answers, from a store whose lock is held: (scope_id, the peers the GO on disk
+    allows, the answer without its peer's own reopen block, {peer: its reopen block}). Every peer's block comes from
+    reopen_refusal on this same read. Counts only, never an amount: the money figures of day_summary stay out."""
+    today = bucharest_day(moment)
+    ledgers = {today: store.ledger(today)}
+
+    def read_ledger(day):
+        if day not in ledgers:
+            ledgers[day] = store.ledger(day)
+        return ledgers[day]
+    summary = day_summary(control, ledgers[today], moment)
+    go, go_sha = on_disk if on_disk is not None else ({}, None)
+    allowed = frozenset(go.get('allowed_peer_uids', ()))
+    offered = frozenset(go.get('reopen_peer_uids', ()))
+    used = web_reopens_today(control, today)
+    blocks = {}
+    for uid in sorted(allowed):
+        refusal = reopen_refusal(control, on_disk, uid, moment, slots, host, platform)
+        blocks[uid] = {'offered': uid in offered, 'allowed_now': refusal is None, 'refusal': refusal,
+                       'used_today': used, 'day_limit': WEB_REOPEN_DAY_LIMIT}
+    halts = control.get('halts') if isinstance(control.get('halts'), list) else []
+    events = shown_events(halts, with_entry=True)
+    reopens = shown_events(control.get('reopens') if isinstance(control.get('reopens'), list) else [])
+    halted = control['state'] == 'halted'
+    view = {'provider': control['provider'], 'state': control['state'], 'reason': control.get('reason'),
+            'halted_at': control.get('halted_at') if halted else None,
+            'activated_at': control.get('activated_at'), 'open_until_utc': control.get('open_until_utc'),
+            'window_open': calls_open(control, moment, go_sha is not None and go_sha == control.get('go_sha256'), slots),
+            'today': today, 'enabled_models': list(control['enabled_models']),
+            'counts': {name: summary[name] for name in STATE_COUNTS},
+            'halts': events[::-1][:STATE_HALTS_SHOWN], 'halts_total': len(halts) + control_count(control, 'halts_dropped'),
+            'halt_entry': halt_entry_of(control, read_ledger) if halted else None,
+            'reopen': None,  # This peer's own block (state_answer).
+            'reopens': reopens[::-1][:STATE_REOPENS_SHOWN],
+            'server_command': '/usr/bin/python3 -I %s activate --private %s --go %s' % (BRIDGE_PATH, private, go_path)}
+    return control['scope_id'], allowed, view, blocks
+
+
+def state_input_valid(input):
+    """Exactly {"scope_id": s}."""
+    return isinstance(input, dict) and set(input) == {'scope_id'} and isinstance(input['scope_id'], str)
+
+
+def state_snapshot(private, go_path, slots=None, now=None, host=None, platform=None):
+    """state_read under the shared lock: no file is created or written, the key is never read. The GO is read from disk
+    inside the lock, so the re-open judgement and the state it judges are one read."""
+    now = now or helper.utc_now
+    host, platform = host or socket.gethostname(), platform or sys.platform
+    with TeamStore(private, shared=True) as store:
+        control = store.control()
+        moment = current(now)
+        return state_read(store, control, go_on_disk(go_path), moment, slots, host, platform, private, go_path)
+
+
+def state_answer(snapshot, input, uid):
+    """One peer's /state answer: only for a peer the GO on disk allows (as /remaining), and only for this state's scope."""
+    scope_id, allowed, view, blocks = snapshot
+    if uid not in allowed:
+        raise SafetyError('IPC_REQUEST_REFUSED')
+    if input['scope_id'] != scope_id:
+        raise SafetyError('STATE_REQUEST_INVALID')
+    return {**view, 'reopen': dict(blocks[uid])}
+
+
+class StateAnswers:
+    """serve's /state (read-only): the state is read at most once per REMAINING_MIN_SECONDS, by one thread at a time, and
+    every answer in between reuses that read (or its refusal), exactly as RemainingAnswers does, so peers asking in a loop
+    cannot starve the exclusive lock. The input and the peer are checked on every request. A re-open that was written
+    (forget) makes the next request read again."""
+
+    def __init__(self, private, go_path, slots, min_seconds=None, clock=time.monotonic, now=None, host=None,
+                 platform=None):
+        self.private, self.go_path, self.slots, self.clock, self.now = private, go_path, slots, clock, now
+        self.host, self.platform = host, platform
+        self.min_seconds = REMAINING_MIN_SECONDS if min_seconds is None else min_seconds
+        self._lock, self._at, self._snapshot = threading.Lock(), None, None
+
+    def __call__(self, input, uid=None):
+        if not state_input_valid(input):
+            raise SafetyError('STATE_REQUEST_INVALID')
+        with self._lock:
+            if self._at is None or self.clock() - self._at >= self.min_seconds:
+                try:
+                    self._snapshot = state_snapshot(self.private, self.go_path, self.slots, self.now, self.host,
+                                                    self.platform)
+                except Exception:  # noqa: BLE001 - any failed read is the same refusal, reused like a good read
+                    self._snapshot = None
+                self._at = self.clock()
+            snapshot = self._snapshot
+        if snapshot is None:
+            raise SafetyError('STATE_UNAVAILABLE')
+        return state_answer(snapshot, input, uid)
+
+    def forget(self):
+        with self._lock:
+            self._at = None
+
+
+def reopen_input_valid(input):
+    """Exactly {"scope_id": s, "halted_at": t, "reason": r}, all three text."""
+    return (isinstance(input, dict) and set(input) == {'scope_id', 'halted_at', 'reason'}
+            and all(isinstance(value, str) for value in input.values()))
+
+
+def reopen_gate(private, go_path, input, peer_uid, slots, now=None, host=None, platform=None):
+    """POST /reopen: the website re-opens a halted gate, under the exclusive lock, when reopen_refusal finds nothing
+    against it right before the write; otherwise its REOPEN_* code is raised and nothing is written.
+
+    The write is what activate does to the state, and no more: active, last_halt_reason the reason, reason None, the
+    unsent, undelivered and vendor-cost streaks and the day's refused-or-lost count back to 0. activated_at,
+    open_until_utc, activations, the limits and the GO hash stay as they are (the window never moves, and the GO stays the
+    one root activated). web_reopens grows by one, and one record ({"at", "reason", "halted_at", "peer_uid"}) is appended
+    to reopens (the newest MAX_WEB_REOPEN_RECORDS kept). One journal line names the reason and the peer. Nothing here
+    reads the key, reserves, or writes a ledger. Returns the /state answer for this peer, read after the write."""
+    if not reopen_input_valid(input):
+        raise SafetyError('REOPEN_REQUEST_INVALID')
+    now = now or helper.utc_now
+    host, platform = host or socket.gethostname(), platform or sys.platform
+    with TeamStore(private) as store:
+        control = store.control()
+        moment = current(now)
+        if input['scope_id'] != control.get('scope_id'):
+            raise SafetyError('REOPEN_REQUEST_INVALID')
+        on_disk = go_on_disk(go_path)
+        refusal = reopen_refusal(control, on_disk, peer_uid, moment, slots, host, platform,
+                                 (input['halted_at'], input['reason']))
+        if refusal is not None:
+            raise SafetyError(refusal)
+        day, reason, halted_at = bucharest_day(moment), control['reason'], control['halted_at']
+        records = control['reopens'] if isinstance(control.get('reopens'), list) else []
+        count = web_reopens_today(control, day) + 1
+        control.update(state='active', last_halt_reason=reason, reason=None, unsent_streak=0,
+                       vendor_cost_unreported_streak=0, undelivered_streak=0, refused_or_lost={'day': day, 'count': 0},
+                       web_reopens={'day': day, 'count': count},
+                       reopens=(records + [{'at': iso(moment), 'reason': reason, 'halted_at': halted_at,
+                                            'peer_uid': peer_uid}])[-MAX_WEB_REOPEN_RECORDS:])
+        store.save_control(control)
+        snapshot = state_read(store, store.control(), on_disk, moment, slots, host, platform, private, go_path)
+    log_event({'event': 'preview_provider_gate_reopened', 'provider': control['provider'], 'reason': reason,
+               'halted_at': halted_at, 'peer_uid': peer_uid, 'today_web_reopens': count})
+    return state_answer(snapshot, {'scope_id': input['scope_id']}, peer_uid)
+
+
+class ReopenAnswers:
+    """serve's /reopen: one request at a time (a peer asking in a loop holds at most one exclusive-lock wait at once), each
+    through reopen_gate. A re-open that was written makes the next /state read the state again."""
+
+    def __init__(self, private, go_path, slots, state=None, now=None, host=None, platform=None):
+        self.private, self.go_path, self.slots, self.state, self.now = private, go_path, slots, state, now
+        self.host, self.platform = host, platform
+        self._lock = threading.Lock()
+
+    def __call__(self, input, uid=None):
+        with self._lock:
+            answer = reopen_gate(self.private, self.go_path, input, uid, self.slots, now=self.now, host=self.host,
+                                 platform=self.platform)
+        if self.state is not None:
+            self.state.forget()
+        return answer
+
+
+def reopen_refusal_body(error):
+    """/reopen's refusal: its own REOPEN_* code as it is, so the page can say why; anything else the opaque STOPPED."""
+    code = str(error) if isinstance(error, SafetyError) and str(error) in REOPEN_REFUSALS else STOPPED
+    return json.dumps({'error': code}).encode()
 
 
 def probe_summary(observed, profile):
@@ -2071,13 +2639,22 @@ def hold_probe_lock(private):
 def recover_interrupted(private, now=None):
     """Serve start only (one server per state).
 
-    Every id still in flight was interrupted. If its entry reached the ledger, its charge, its
-    halt or its reply may be lost whatever state the entry shows, so the gate halts; a pending
-    entry becomes uncertain. An id without an entry was never dispatched and is dropped, as is an
-    id whose entry is already released_unbilled (release_unbilled wrote its model's cool-off and
-    its $0 record before dying; nothing was billed). An uncertain entry that no recorded halt names
-    (on today's or an in-flight day's ledger) also halts. The halt is written first, so dying here
-    repeats the recovery.
+    Every id still in flight was interrupted. An id without an entry was never dispatched and is dropped, as is an id
+    whose entry is already released_unbilled (release_unbilled wrote its model's cool-off and its $0 record before
+    dying; nothing was billed). Any other entry, by its state:
+    - settled or settled_reserved_max: its charge is on the record and only its answer may be lost. It counts as one
+      answer not handed over (note_undelivered: the streak and today's count); at UNDELIVERED_HALT_STREAK the gate halts
+      (ipc_or_delivery_failure).
+    - pending: the gate's process died with the call out, so its charge is unknown, and its reservation bounds it. It is
+      booked at its reservation (settled_reserved_max, reason interrupted_before_reconciliation). One serve start adds
+      one to today's count of refused or lost calls however many it finds (one crash is one event; each still counts its
+      full reservation); at REFUSED_OR_LOST_DAY_LIMIT the gate halts (refused_or_lost_calls_limit).
+    - uncertain: its halt may be lost, so the gate halts (interrupted_after_settlement).
+    A probe's entry halts whatever its state, as before: the probe ran in its own process, and a probe that died or could
+    not settle must be looked at (a pending one becomes uncertain, interrupted_call_uncertain; any other state halts
+    interrupted_after_settlement). An uncertain entry that no recorded halt names (on today's or an in-flight day's
+    ledger) also halts. The control file (counts and halts) is written first, then the ledgers, then in flight is
+    cleared, so dying here repeats the recovery (and its counts: the careful side).
     """
     now = now or helper.utc_now
     with TeamStore(private) as store:
@@ -2085,7 +2662,8 @@ def recover_interrupted(private, now=None):
             raise SafetyError('PROBE_RUNNING')  # Its call is live, not interrupted; systemd retries the start.
         control = store.control()
         moment, in_flight = current(now), control['in_flight']
-        ledgers = {day: store.ledger(day) for day in sorted(set(in_flight.values()) | {bucharest_day(moment)})}
+        today = bucharest_day(moment)
+        ledgers = {day: store.ledger(day) for day in sorted(set(in_flight.values()) | {today})}
         named = {event.get('entry_id') for event in control.get('halts', [])}
         interrupted = [(entry_id, day) for entry_id, day in sorted(in_flight.items()) if entry_id in ledgers[day]['entries']
                        and ledgers[day]['entries'][entry_id]['state'] != 'released_unbilled']
@@ -2093,9 +2671,21 @@ def recover_interrupted(private, now=None):
                       if entry['state'] == 'uncertain' and entry_id not in named and entry_id not in in_flight]
         if not in_flight and not unrecorded:
             return {'interrupted': 0, 'unrecorded_uncertain': 0}
+        lost = []
         for entry_id, day in interrupted:
-            pending = ledgers[day]['entries'][entry_id]['state'] == 'pending'
-            _halt(control, 'interrupted_call_uncertain' if pending else 'interrupted_after_settlement', moment, entry_id)
+            state = ledgers[day]['entries'][entry_id]['state']
+            if entry_id.startswith(PROBE_ENTRY_PREFIX):
+                _halt(control, 'interrupted_call_uncertain' if state == 'pending' else 'interrupted_after_settlement',
+                      moment, entry_id)
+            elif state == 'pending':
+                lost.append(entry_id)
+            elif state in ('settled', BOOKED_MAX):
+                if note_undelivered(control, today) >= UNDELIVERED_HALT_STREAK:
+                    _halt(control, 'ipc_or_delivery_failure', moment, entry_id)
+            else:
+                _halt(control, 'interrupted_after_settlement', moment, entry_id)
+        if lost and grow_day_count(control, 'refused_or_lost', today) >= REFUSED_OR_LOST_DAY_LIMIT:
+            _halt(control, 'refused_or_lost_calls_limit', moment, lost[0])
         for entry_id in unrecorded:
             _halt(control, 'uncertain_entry_unrecorded', moment, entry_id)
         if interrupted or unrecorded:
@@ -2104,8 +2694,9 @@ def recover_interrupted(private, now=None):
         for entry_id, day in interrupted:
             entry = ledgers[day]['entries'][entry_id]
             if entry['state'] == 'pending':
-                entry.update(state='uncertain', held_usd=entry['reserved_usd'], reason='interrupted_before_reconciliation',
-                             reconciled_at=iso(moment))
+                # A probe's stays uncertain (its halt is above); a call's is booked at exactly its reservation.
+                entry.update(state=BOOKED_MAX if entry_id in lost else 'uncertain', held_usd=entry['reserved_usd'],
+                             reason=LOST_CALL_REASON, reconciled_at=iso(moment))
                 touched.add(day)
         for day in sorted(touched):
             store.save_ledger(ledgers[day])
@@ -2193,7 +2784,77 @@ def count_tokens(private, go_path, input, *, peer_uid, slots, dispatch=None, key
     return {'input_tokens': tokens}
 
 
-def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_uid, now=None, remaining=None, count=None):
+def record_undelivered(private, entry_id, now=None):
+    """Lock, count one answer that was priced and recorded but could not be handed to its caller, unlock. Its charge is
+    already on the record; only the answer is lost, so this alone never halts: the streak and today's count grow by one
+    (note_undelivered), and at UNDELIVERED_HALT_STREAK in a row the gate halts (ipc_or_delivery_failure, naming the
+    entry). One journal line names the entry."""
+    now = now or helper.utc_now
+    with TeamStore(private) as store:
+        control = store.control()
+        moment = current(now)
+        day = bucharest_day(moment)
+        streak = note_undelivered(control, day)
+        if streak >= UNDELIVERED_HALT_STREAK:
+            _halt(control, 'ipc_or_delivery_failure', moment, entry_id)
+        store.save_control(control)
+    log_event({'event': 'preview_provider_answer_undelivered', 'entry_id': entry_id, 'undelivered_streak': streak,
+               'today_undelivered': day_count(control, 'undelivered', day), 'authority': control['state']})
+    return streak
+
+
+def reset_undelivered(private):
+    """Lock, set the undelivered streak back to 0 (an answer was handed over), unlock. Writes only when it is above 0."""
+    with TeamStore(private) as store:
+        control = store.control()
+        if control_count(control, 'undelivered_streak') != 0:
+            control['undelivered_streak'] = 0
+            store.save_control(control)
+
+
+def stored_undelivered_streak(private):
+    """The undelivered streak on disk (read-only: shared lock, nothing written)."""
+    with TeamStore(private, shared=True) as store:
+        return control_count(store.control(), 'undelivered_streak')
+
+
+class Deliveries:
+    """One server's handing over of answers. pending says the control file may hold an undelivered streak above 0 (set
+    when a lost answer was counted, and at serve start when the stored streak is above 0), so a delivered answer writes
+    the reset only then: no control-file write is added to every call. A reset that fails is tried again at the next
+    delivered answer and never halts."""
+
+    def __init__(self, private, now=None, pending=False):
+        self.private, self.now, self.pending = private, now, pending
+        self._lock = threading.Lock()
+
+    def lost(self, entry_id):
+        """Count one answer the caller did not get (record_undelivered). False when the count could not be written."""
+        try:
+            record_undelivered(self.private, entry_id, now=self.now)
+            counted = True
+        except BaseException:  # noqa: BLE001 - the caller halts instead
+            counted = False
+        with self._lock:
+            self.pending = True
+        return counted
+
+    def delivered(self):
+        with self._lock:
+            if not self.pending:
+                return
+            self.pending = False
+        try:
+            reset_undelivered(self.private)
+        except BaseException:  # noqa: BLE001 - a failed reset is ignored, and tried again next time
+            with self._lock:
+                self.pending = True
+
+
+def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_uid, now=None, remaining=None, count=None,
+                 deliveries=None, state=None, reopen=None):
+    deliveries = Deliveries(private, now) if deliveries is None else deliveries
+
     class Handler(BaseHTTPRequestHandler):
         timeout = IPC_READ_TIMEOUT_SECONDS  # An idle or slow client cannot hold a thread forever.
 
@@ -2217,6 +2878,12 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
                 halt(private, 'ipc_or_delivery_failure', now=now, entry_id=entry_id)
             except BaseException:
                 slots.trip()
+
+        def lost_answer(self, entry_id):
+            # Priced and recorded, only not handed over: counted (UNDELIVERED_HALT_STREAK in a row halt). If even the
+            # count cannot be written, halt as for any lost reply.
+            if not deliveries.lost(entry_id):
+                self.stop_gate(entry_id)
 
         def answer_remaining(self):
             # Read-only: nothing is reserved, so a refused or lost reply needs no halt.
@@ -2256,12 +2923,37 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
             except BaseException:
                 pass
 
+        def answer_unreserved(self, answer, refusal_of):
+            # /state and /reopen: nothing is reserved on either, so a refused or lost reply needs no halt and no trip.
+            try:
+                uid = peer_uid_of(self.connection)
+                length = int(self.headers.get('content-length', '0'))
+                if answer is None or uid not in allowed_uids or not 1 <= length <= MAX_REMAINING_IPC_BYTES:
+                    raise SafetyError('IPC_REQUEST_REFUSED')
+                encoded = json.dumps(answer(json.loads(self.rfile.read(length)), uid), ensure_ascii=True).encode('ascii')
+            except BaseException as error:  # noqa: BLE001 - one fixed body per refusal
+                try:
+                    self.reply(409, refusal_of(error))
+                except BaseException:
+                    pass
+                return
+            try:
+                self.reply(200, encoded)
+            except BaseException:
+                pass
+
         def do_POST(self):
             if self.path == '/remaining':
                 self.answer_remaining()
                 return
             if self.path == '/count':
                 self.answer_count()
+                return
+            if self.path == '/state':
+                self.answer_unreserved(state, refusal_body)
+                return
+            if self.path == '/reopen':
+                self.answer_unreserved(reopen, reopen_refusal_body)
                 return
             reserved = []
             try:
@@ -2273,10 +2965,11 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
                 result = execute(data, uid, lambda: caller_canceled(self.connection), reserved.append)
                 encoded = json.dumps(result, ensure_ascii=True).encode('ascii')
             except BaseException as error:
-                if reserved and not isinstance(error, (CallNotSent, ChargeBookedMax)):
-                    # Once a hold exists, any failure may lose a paid reply: halt, as for a lost reply.
+                if reserved and not isinstance(error, (CallNotSent, ChargeBookedMax, OutcomeRecorded)):
+                    # Once a hold exists, any other failure may lose a paid reply: halt, as for a lost reply.
                     # A provably unsent call released its hold already; nothing paid can be lost. A call
-                    # booked at its reservation has no reply to lose and its charge is already recorded.
+                    # booked at its reservation has no reply to lose and its charge is already recorded. A
+                    # call whose own settlement recorded its outcome (and its halt) needs no second halt.
                     self.stop_gate(reserved[0])
                 try:
                     self.reply(409, refusal_body(error))
@@ -2286,7 +2979,9 @@ def make_handler(private, allowed_uids, execute, slots, peer_uid_of=linux_peer_u
             try:
                 self.reply(200, encoded)
             except BaseException:
-                self.stop_gate(reserved[0] if reserved else None)
+                self.lost_answer(reserved[0] if reserved else None)
+            else:
+                deliveries.delivered()
     return Handler
 
 
@@ -2434,6 +3129,8 @@ def serve(private, go_path, socket_path, platform=None, uid=None, host=None, own
         stale_removed = clear_stale_socket(socket_path, owner_uid=owner_uid)
         recovered = recover_interrupted(private)
         slots = CallSlots(go['max_concurrent_calls'], final_writer_slots(go))
+        # A streak of answers not handed over survives a restart; the first answer delivered after it resets it.
+        deliveries = Deliveries(private, pending=stored_undelivered_streak(private) > 0)
 
         def execute(data, uid, cancelled, on_reserved):
             return execute_request(private, go_path, data, peer_uid=uid, slots=slots, cancelled=cancelled,
@@ -2445,8 +3142,12 @@ def serve(private, go_path, socket_path, platform=None, uid=None, host=None, own
 
         def count(data, uid):
             return count_tokens(private, go_path, data, peer_uid=uid, slots=slots)
+        state = StateAnswers(private, go_path, slots)
         server = UnixThreadingServer(str(socket_path), make_handler(private, go['allowed_peer_uids'], execute, slots,
                                                                     count=count,
+                                                                    deliveries=deliveries,
+                                                                    state=state,
+                                                                    reopen=ReopenAnswers(private, go_path, slots, state),
                                                                     remaining=RemainingAnswers(private, go_path, slots)),
                                      allowed_uids=frozenset(go['allowed_peer_uids']))
         info = os.stat(socket_path, follow_symlinks=False)

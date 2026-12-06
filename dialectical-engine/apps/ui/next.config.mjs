@@ -9,6 +9,17 @@ import { readGitHead, resolveBuildReleaseCode } from "./release-edge.mjs";
 const gitHead = () => readGitHead(dirname(fileURLToPath(import.meta.url)));
 
 /**
+ * A built script, style or font file has its content's hash in its name, so the same name is always the same bytes: a
+ * browser keeps it and a second page costs no download. The site-wide "no-store" below would otherwise reach these
+ * files too and every page would fetch all of them again. Only a build says this: a development server's files change
+ * under one name. A name the build does not have still answers 404 with Next's own never-keep header.
+ */
+const builtFilesAreKept = () => ({
+  source: "/_next/static/:path*",
+  headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }]
+});
+
+/**
  * Security headers that do not vary per request. The document CSP is NOT
  * here: apps/ui/middleware.ts sets a per-request nonce policy and server.mjs
  * pre-sets the fail-closed fallback (F-08, L3-F3). Proxied /api responses get
@@ -58,7 +69,8 @@ const nextConfig = {
       {
         source: "/api/:path*",
         headers: [{ key: "Content-Security-Policy", value: API_CONTENT_SECURITY_POLICY }]
-      }
+      },
+      ...(process.env.NODE_ENV === "production" ? [builtFilesAreKept()] : [])
     ];
   },
   webpack(config) {

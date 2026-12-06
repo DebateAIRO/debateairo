@@ -138,6 +138,14 @@ function mountSettings(): void {
   });
 }
 
+/** The policy's text is fetched as the modal opens: wait, in act(), until it is drawn. */
+async function policyText(): Promise<void> {
+  for (let round = 0; round < 200 && document.querySelector(".lm .lm-body") === null; round += 1) {
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+  }
+  expect(document.querySelector(".lm .lm-body"), "the policy text arrived").not.toBeNull();
+}
+
 function press(key: string, options: KeyboardEventInit = {}): void {
   act(() => {
     document.dispatchEvent(
@@ -147,7 +155,7 @@ function press(key: string, options: KeyboardEventInit = {}): void {
 }
 
 describe("S01-C6 the Privacy notice link, the read-mode policy modal and the card's modal semantics", () => {
-  it("opens the policy modal in READ mode over the card: a Close button, and no I have read it", () => {
+  it("opens the policy modal in READ mode over the card: a Close button, and no I have read it", async () => {
     // PROPERTY (S01-R20, S01-S37/S38): `Privacy notice` opens S02's modal in the
     // read-only shape S01's states table depends on. S01 can only rely on that
     // shape if it can catch its absence, so the CONSUMER pins it too — the
@@ -160,6 +168,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
     expect(policy(), "and no policy modal yet").toBeNull();
 
     activate(labelled("Privacy notice"));
+    await policyText();
 
     expect(policy(), "the policy modal is open").not.toBeNull();
     expect(card(), "over the card, which is still there").not.toBeNull();
@@ -189,7 +198,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
     expect(props, "no onAcknowledge handed to the read-mode policy").not.toContain("onAcknowledge");
   });
 
-  it("changes nothing behind it when the policy is closed", () => {
+  it("changes nothing behind it when the policy is closed", async () => {
     // PROPERTY (S01-R20, S01-S39): the read-only modal owns no consent state and
     // touches no storage, so the card it came from is unchanged after it closes —
     // still its twenty-two rows — and nothing was written. S01 passes `onClose` and asserts the
@@ -200,6 +209,7 @@ describe("S01-C6 the Privacy notice link, the read-mode policy modal and the car
     const storedBefore = raw();
 
     activate(labelled("Privacy notice"));
+    await policyText();
     expect(policy(), "the policy is open").not.toBeNull();
     activate(labelled(EN["consent.policy.close"]!, policy()));
 

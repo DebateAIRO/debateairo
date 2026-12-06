@@ -116,12 +116,25 @@ The gate's own code is not here. It is `packages/providers/ops/preview_budget_au
 - **One email per halt (owner ruling).** A watcher asks the gate for `status` every minute
   (read-only). For a halt it has not announced yet, it first records the halt, then queues one
   email without waiting for it. So mail never blocks or slows the halt, and every halt path is
-  covered: a crash, the `stop` command, the 31 days running out. The email has the reason code
-  and the one command that re-opens the gate, and no amounts.
+  covered: a crash, the `stop` command, the 31 days running out. The email says why in one
+  plain sentence, then gives the reason code and the one command that re-opens the gate, and no
+  amounts. It also links to the Gates tab of the Team page (`https://dezbatere.ro/admin/team?tab=gates`),
+  which shows the gate's record. For the halts the page may re-open with the Owner's passkey
+  (`provider_unreachable`, `provider_no_credit`, `operator_stop`, `refused_or_lost_calls_limit`)
+  the email says so; for every other halt it says the gate is re-opened on the server, with the
+  command. The parked Google gate's email has no link: it is not on the page.
   - Each halt is announced once. A failed email is not retried.
   - The alert sends at most one email per reason every 30 minutes, so a second halt with the
     same reason within 30 minutes shows only in `status`.
   - If the watcher itself breaks, the normal failure email says so.
+- **A reminder while the gate stays halted.** One hour after the halt email, and then once a day,
+  the watcher sends a reminder for as long as the gate stays halted with the same halt (same
+  `halted_at` and reason). It says it is a reminder and how long the gate has been halted (hours
+  below two days, then days), then repeats the halt email: the reason code and the re-open
+  command. The halt marker (`--state`) keeps when the first and the last email were queued. A
+  marker from an older watcher has neither: the watcher then counts its first run as the first
+  email, so the first reminder comes an hour later, never several at once. The Google gate has
+  no reminder.
 - **One warning a day for many unbilled refusals (owner ruling 2026-10-12: alert, never halt).**
   The same watcher reads `today_unbilled_releases` from `status` (calls the vendor refused
   without billing them: busy or rejected). When it reaches `--unbilled-alert-at` (default 100,
@@ -129,6 +142,21 @@ The gate's own code is not here. It is `packages/providers/ops/preview_budget_au
   "nothing was halted", and a request to check the vendor's billing page. The day is recorded
   first in `announced-unbilled.json`, next to the halt watcher's `--state` file, so a failed
   email is not retried that day. A gate whose `status` has no such count is skipped quietly.
+- **A warning for answers that could not be handed over.** When an answer was paid for and
+  recorded, but the call that asked for it was gone (for example the API or the runner
+  restarted while the call was out), the gate stays on. The watcher reads `today_undelivered`
+  from `status` and sends one email each time that count goes up on the gate's Bucharest day,
+  as it does for calls booked at their set-aside amount. The day and count are recorded first in
+  `announced-undelivered.json`, next to the `--state` file. A gate whose `status` has no such
+  count is skipped quietly. The Google gate has none.
+- **An email each time the website re-opens a gate.** The Owner can re-open some halts from the
+  Team page, at most three times a Bucharest day per gate. The watcher reads `today_web_reopens`
+  from `status` and sends one email each time that count goes up on the gate's Bucharest day,
+  exactly as for answers not handed over. The email says how many times today out of three, and
+  that if it was not the Owner, the gate's service must be stopped on the server ("Emergency off",
+  level 2), which the page cannot undo. The day and count are recorded first in
+  `announced-reopened.json`, next to the `--state` file. A gate whose `status` has no such count
+  is skipped quietly. The Google gate has none.
 - **"Not sent" is proven precisely (owner ruling).** Only a failure of the TCP connect or the
   TLS handshake counts. These happen before the gate asks for even one byte of the request to
   be written, so the key and the question never left the server. Anything later (while writing

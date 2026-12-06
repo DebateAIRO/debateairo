@@ -1,0 +1,17 @@
+{
+  "version": "work-item-settled-artifact-forward0213-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0212_work_item_run.sql",
+    "manifestSha256": "17045baa11b6d7cd4fc8a92bbd75bb613ba2259d0c8db12722cf67503fe44cec",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0213_work_item_settled_artifact.sql",
+    "sha256": "cfd0273ed3f5b24f5eec0e1b79789de5d016ca1287c7698ef5c2a9ebd970e5a9"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

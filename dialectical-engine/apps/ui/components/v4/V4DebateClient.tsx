@@ -13,7 +13,7 @@ import {
   type OwnerPublicChanges,
   type RunProjection
 } from "@debateai/contract";
-import { AuthGate } from "@/components/AuthGate";
+import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import { startThreads } from "@/components/ui/threads.mjs";
 import { TAB_PREFIX_ATTRIBUTE } from "@/components/DocumentTitle";
 import { focusIsLost, isFocusParked } from "@/lib/focusGuard";
@@ -259,6 +259,13 @@ export type V4DebateClientProps = Readonly<{
   publicCatalog?: MessageCatalog;
   locale: string;
   crisisCountryHint: string | null;
+  /** The gates' checks as the page's server answered them with the session cookie (AuthGate); null or absent: none. */
+  serverChecks?: ServerSessionChecks | null;
+  /**
+   * The finished debate as the page's server read it (the same read the page makes first); null or absent: none, and the
+   * page reads it itself. With it the map shows at once and that first read is not sent again.
+   */
+  initialLoad?: V4Load | null;
 }>;
 
 /**
@@ -279,6 +286,7 @@ export function V4DebateClient(props: V4DebateClientProps) {
     // question and its paths instead, under the held header bar (the sign-in check runs behind them, never on a blank page).
     <AuthGate
       catalog={props.newDebateCatalog}
+      serverChecks={props.serverChecks ?? undefined}
       checkingView={handOff === null
         ? <V4LoadingPage catalog={props.catalog} />
         : <HandOffPage handOff={handOff} catalog={props.catalog} locale={props.locale} />}
@@ -408,7 +416,8 @@ function V4Debate({
   publicCatalog = publicEnglish,
   locale,
   crisisCountryHint,
-  handOff
+  handOff,
+  initialLoad = null
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
   const layout = useLayout();
   const [digMode, setDigMode] = useState<DigMode>("quick");
@@ -418,7 +427,9 @@ function V4Debate({
   // returns (useWaitPolling); a retry from the status screen starts afresh. What the hook returns (when a check last
   // answered, lost touch, Try now) is what the waiting card (V4WaitCard) shows once the start-step session places it in
   // the wait view; until then nothing on the page reads it.
-  const [load, setLoad] = useState<V4Load | null>(null);
+  // The server's read of a finished debate, when it handed one over, is the page's first read: the map starts from it.
+  const startedServed = initialLoad?.kind === "SERVED" && initialLoad.runId === id ? initialLoad : null;
+  const [load, setLoad] = useState<V4Load | null>(startedServed);
   const [loadProblem, setLoadProblem] = useState<LoadProblem | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level belongs to the question. The page shows the debate at the level it
@@ -456,7 +467,12 @@ function V4Debate({
       if (stillWanted()) setLoadProblem("UNREACHABLE");
       throw failure;
     }
-  }, { everyMs: RUN_POLL_MS, afterFailureMs: RUN_POLL_AFTER_ERROR_MS, restartKey: `${id}/${String(loadAttempt)}` });
+  }, {
+    everyMs: RUN_POLL_MS, afterFailureMs: RUN_POLL_AFTER_ERROR_MS, restartKey: `${id}/${String(loadAttempt)}`,
+    // A finished debate the server handed over is what this first read would answer (and it stops there), so it is not
+    // sent again; a retry the page asks for later reads afresh.
+    enabled: startedServed === null || loadAttempt > 0
+  });
 
   const servedLoad = load?.kind === "SERVED" ? load : null;
   // W4-6: the answer as read again since (paths a dig rewrote), when it is still this debate's.

@@ -169,12 +169,26 @@ class GateUnitTests(unittest.TestCase):
                          'debateai-preview-notice@perplexity-booked-3_2026_10_30.service')
         with self.assertRaises(gate_watch.WatchError):
             gate_watch.queue_notice('x', run, 'perplexity-addresses')
+        # Its own undelivered-answer and halt-reminder notices.
+        self.assertEqual((gate_watch.UNDELIVERED_KINDS['perplexity-halted'], gate_watch.REMINDER_KINDS['perplexity-halted']),
+                         ('perplexity-undelivered', 'perplexity-reminder'))
+        self.assertEqual(gate_watch.queue_notice('3_2026_10_30', run, 'perplexity-undelivered'),
+                         'debateai-preview-notice@perplexity-undelivered-3_2026_10_30.service')
+        self.assertEqual(gate_watch.queue_notice('2d_uncertain_charge', run, 'perplexity-reminder'),
+                         'debateai-preview-notice@perplexity-reminder-2d_uncertain_charge.service')
+        # Its own notice when the website re-opens it, with its own marker beside the halt marker.
+        self.assertEqual(gate_watch.REOPENED_KINDS['perplexity-halted'], 'perplexity-reopened')
+        self.assertEqual(gate_watch.queue_notice('1_2026_12_06', run, 'perplexity-reopened'),
+                         'debateai-preview-notice@perplexity-reopened-1_2026_12_06.service')
+        state = gate_watch.parse_args(values(HALT_UNIT, 'ExecStart')[0].split()[3:]).state
+        self.assertEqual(gate_watch.reopened_state_path(state), Path(state).with_name('announced-reopened.json'))
 
     def test_the_alert_mails_each_perplexity_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked', text)
+        self.assertIn('perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked|perplexity-undelivered|perplexity-reminder|perplexity-reopened)', text)
         self.assertIn("PERPLEXITY_PRIVATE = '%s'" % PRIVATE, text)
-        self.assertIn('preview_budget_authority.py activate --private ${PERPLEXITY_PRIVATE} --go %s' % GO, text)
+        self.assertIn('preview_budget_authority.py activate --private ${privateDir} --go ${go}', text)
+        self.assertIn("privateDir: PERPLEXITY_PRIVATE, go: '%s', unit: PERPLEXITY_UNIT" % GO, text)
         self.assertIn('perplexity_addresses.py update --dropin %s && systemctl restart debateai-preview-perplexity-budget'
                       % DROPIN, text)
         self.assertIn("PERPLEXITY_FOLDER = '%s'" % OPERATOR.rstrip('/'), text)

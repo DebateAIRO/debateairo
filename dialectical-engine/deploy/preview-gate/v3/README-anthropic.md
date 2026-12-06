@@ -170,10 +170,20 @@ cache reads.
   are not whole numbers, are booked the same way, with the reason `charge_unreported`. When that
   message's `usage` names a premium speed, another service tier or region, server tools or a cache
   write, it still halts.
+- **Another refused request is charged its maximum; the third in a day halts.** An error in the 400s
+  (but 401, 402, 403, 407 and 429) that is not one of Anthropic's own unbilled answers above, and
+  that carries no `usage`, cost, answer choices or token count anywhere and names no other model,
+  is charged the most the call could cost (`settled_reserved_max`, reason `vendor_refused_request`,
+  with its `http_status` and Anthropic's short error text in `vendor_error`). That call alone fails
+  with `PROVIDER_CHARGE_BOOKED_MAX`, and the gate keeps working. The third such call in one Bucharest
+  day, counted together with the calls a restart found lost, halts the gate
+  (`refused_or_lost_calls_limit`): the same request is likely being refused again and again.
+- **An answer the app did not take is counted, not a halt**, as on the other gates (README.md, "One
+  odd answer is not a halt").
 - **These still halt:** 401 (`authentication_error`) and 403 (`permission_error`), because the key
-  is wrong or lacks a permission and root must look; 402 (`billing_error`); any other error in the
-  400s that is not one of the unbilled answers above (ruling R2 of 2026-10-16); any error answer
-  with a billing field, content, a model, a token count, a speed, a service tier or a region in it;
+  is wrong or lacks a permission and root must look; 402 (`billing_error`); an error in the 400s
+  with a billing field or a token count in it, or naming another model; an error in the 500s with a
+  billing field, content, a model, a token count, a speed, a service tier or a region in it;
   a status-200 answer that is not a message; an answer that names another model than the one asked
   for; a message without a bill count that still reports a cost, a cache read or thinking count the
   gate cannot read, or counts that already price above the amount set aside; and any usage field
@@ -353,6 +363,7 @@ DeepInfra's share of the team total"). Proposed values:
 | `max_concurrent_calls` | `2` | See "2 calls at the same time" above. |
 | `max_final_writer_calls` | `1` | Length guidance LG-B (2026-10-15): Claude Haiku as a final writer may send up to 1 MiB and ask up to 128,000 tokens, held under its own cap of $1.00 (owner, 2026-10-15); one such call at a time. Without this member the gate refuses every final-writer request; the app of the LG-B release then keeps its final writers at the standard caps. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes (README.md, "Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Left out, no one may, and the page shows the re-open command instead of a button. |
 
 When the gate is opened (`activate`), it checks once more that the calls in flight, each setting
 aside the largest worst case it may hold, fit in the pot. Before LG-B: 2 x $0.24704 = $0.49408. Since
@@ -692,7 +703,9 @@ and `today_booked_max_usd` (calls whose connection timed out or broke after they
 that Anthropic answered with a server error or a message without a bill count, reason
 `charge_unreported` (owner answer M3), each charged the most it could cost; already inside
 `today_spend_usd`; never a halt), `cooling` (Haiku's cool-off, if any; `activate` does not clear
-it), `unsent_streak`, `state`, `reason`, `halts` and `window_open`.
+it), `unsent_streak`, `state`, `reason`, `halts` and `window_open`, and the counts that halt only
+when they pile up: `today_refused_or_lost` (refused requests and lost calls today; the third halts)
+and `undelivered_streak` and `today_undelivered` (answers the app did not take; five in a row halt).
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1
@@ -706,17 +719,32 @@ it), `unsent_streak`, `state`, `reason`, `halts` and `window_open`.
    connection after it was sent, or that Anthropic answered with a server error or a message
    without a bill count (`charge_unreported`, owner answer M3), no longer halts: it is booked at its
    maximum and needs no re-open. A 401, 402 or 403, or a premium or unknown usage field, still
-   halts here.)
+   halts here. Another refused request without a bill is booked the same way, until the day's third.)
 3. If the reason is `provider_error_or_model_identity`, the entry's `reply_model` in that day's
    record shows which model the answer named. For an answer the gate could not price, the entry's
    `accounting.invalid_reason` names the check it failed and `accounting.reply_shape` outlines the
    answer: its field names with each value's kind, its part types, its usage field names and the
    `service_tier` and `inference_geo` labels. Never its text, a number or an id.
-4. Then run this (owner's yes). No restart is needed.
+4. If the reason is `refused_or_lost_calls_limit`, three calls today were refused without a bill or
+   lost by the gate at a restart, each charged its full set-aside amount. Their entries say which:
+   reason `vendor_refused_request`, with `http_status` and `vendor_error` (what Anthropic said was
+   wrong with the request), or `interrupted_before_reconciliation` (a restart found the call out).
+   Find out why Anthropic refuses before re-opening: the same request will be refused again.
+5. If the reason is `ipc_or_delivery_failure`, five answers in a row could not be handed to the app
+   (each is charged and recorded): check that the API and the runner run, then re-open.
+6. Then run this (owner's yes). No restart is needed.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1 --go /etc/debateai-v3-preview/provider-anthropic-go-v1.json
 ```
+
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids`, the Owner may re-open these four
+halts from the Gates tab instead, with a passkey touch: `provider_unreachable`, `provider_no_credit`, `operator_stop`
+and `refused_or_lost_calls_limit`. Do the checks above first, as for `activate`. The page offers its button only when
+the gate allows it (README.md, "Re-open from the Team page: installing this change": at most three times a Bucharest
+day, never when a halt of another kind came after the last `activate` or website re-open, never after the 31 days,
+never while the GO on disk is not the one last activated). For every other halt the page shows the reason and the
+command above. `status` shows the website's re-opens as `today_web_reopens` and `reopens`.
 
 **The halt watcher.** Every minute it asks this gate for `status` (read-only). Once per halt it
 queues one email to the owner with the reason code and this gate's own re-open command. It also
@@ -732,7 +760,10 @@ current GO, as README.md "Redeploy (2026-10-12)" step 4 shows), restart
 minutes), then `activate` (owner's yes) and run the halt watcher once by hand.
 
 **Emergency off.** Level 1 is instant (no new paid call starts; re-open with `activate`). Level 2
-stops the service (up to about 22 minutes, while calls in flight finish; `TimeoutStopSec=1300`).
+stops the service (up to about 22 minutes, while calls in flight finish; `TimeoutStopSec=1300`). Level 1 can be
+undone from the Team page on a gate whose GO names the API in `reopen_peer_uids`: a `stop` is one of the halts the
+page may re-open. Level 2 cannot be undone from the page: only root starts the service again. So if the website itself
+may be in the wrong hands, use level 2.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/anthropic-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-anthropic-authority-v1

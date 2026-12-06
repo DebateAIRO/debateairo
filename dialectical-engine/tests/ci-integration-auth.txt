@@ -193,3 +193,7 @@ tests/integration/refusal-reasons-0206.test.ts
 tests/integration/ai-cost-0207.test.ts
 # Remember this device (0208): after a password and a second step a browser may be remembered for 30 days; on it the password alone signs in, and every way it ends (password, emailed codes off, Settings, sign out everywhere, its end).
 tests/integration/remembered-device-0208.test.ts
+# A gate re-opened from the Team page (0209): the Owner's door uses the key proof once, writes the audit row with the gate's reference, and refuses anyone else, a proof for another gate or halt, and a second use.
+tests/integration/gate-reopen-0209.test.ts
+# The indexes by debate (0210 to 0230): each index is there, valid and on its table, and a read by its first column is answered by a search of it, not by reading the whole table.
+tests/integration/debate-indexes-0210.test.ts

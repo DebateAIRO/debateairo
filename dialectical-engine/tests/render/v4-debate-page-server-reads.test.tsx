@@ -1,0 +1,141 @@
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * The map page's server reads, with the session cookie, what the browser used to ask one request after another: the session,
+ * the one-time age check and the legal status (for the gates), and the debate's first read (its run, its answer, the story).
+ * They go out side by side; the legal status is never read while the age check is owed, as on the home page. A finished
+ * debate's read is handed to the page; a running one, a failed read or no cookie hands over nothing.
+ */
+
+type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void; reject: (failure: unknown) => void };
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (failure: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+const mocks = vi.hoisted(() => ({
+  token: "t".repeat(43) as string | null,
+  client: {
+    readSession: vi.fn(),
+    readAgeConfirmation: vi.fn(),
+    getLegalStatus: vi.fn(),
+    readRun: vi.fn(),
+    readRunAnswer: vi.fn(),
+    readAnswer: vi.fn(),
+    readAnswerStory: vi.fn()
+  }
+}));
+
+vi.mock("@/lib/serverApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/lib/serverApi.js")>()),
+  createServerContractClient: () => mocks.client
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (name === "__Host-debateai-session" && mocks.token !== null ? { value: mocks.token } : undefined)
+  }),
+  headers: async () => new Headers({ "user-agent": "map-page-server-reads-test" })
+}));
+vi.mock("@/components/v4/V4DebateClient", () => ({ V4DebateClient: () => null }));
+vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
+
+import V4DebatePage from "../../apps/ui/app/v4/debate/[id]/page.js";
+
+const RUN_ID = "11111111-1111-4111-8111-111111111111";
+const ANSWER = { answer_id: "a-1", answer_version: 1, run_ref: RUN_ID } as const;
+const STORY = { answer_id: "a-1", status: "READY" } as const;
+
+type PageProps = Readonly<{ serverChecks: unknown; initialLoad: unknown }>;
+
+/** The props the page hands to the map's client component. */
+async function render(): Promise<PageProps> {
+  const tree = await V4DebatePage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) }) as ReactElement<{ children: ReactElement<PageProps>[] }>;
+  return tree.props.children[0]!.props;
+}
+
+async function flush(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+}
+
+beforeEach(() => {
+  mocks.token = "t".repeat(43);
+  for (const method of Object.values(mocks.client)) method.mockReset();
+  mocks.client.readSession.mockResolvedValue({ user: "someone" });
+  mocks.client.readAgeConfirmation.mockResolvedValue({ status: "confirmed" });
+  mocks.client.getLegalStatus.mockResolvedValue({ must_accept: [] });
+  mocks.client.readRun.mockResolvedValue({ state: "SETTLED", reading_level: "background" });
+  mocks.client.readRunAnswer.mockResolvedValue(ANSWER);
+  mocks.client.readAnswerStory.mockResolvedValue(STORY);
+  vi.stubEnv("DIALECTICAL_API_BASE", "http://api.invalid");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("the map page's server reads", () => {
+  it("reads the session, the age check and the debate side by side, before any of them answers", async () => {
+    const session = deferred<unknown>();
+    const age = deferred<unknown>();
+    const run = deferred<unknown>();
+    mocks.client.readSession.mockReturnValue(session.promise);
+    mocks.client.readAgeConfirmation.mockReturnValue(age.promise);
+    mocks.client.readRun.mockReturnValue(run.promise);
+    const page = render();
+    await flush();
+    expect(mocks.client.readSession).toHaveBeenCalledTimes(1);
+    expect(mocks.client.readAgeConfirmation).toHaveBeenCalledTimes(1);
+    expect(mocks.client.readRun).toHaveBeenCalledWith(RUN_ID);
+    // The answer is asked beside the run, before the run has said it is settled.
+    expect(mocks.client.readRunAnswer).toHaveBeenCalledWith(RUN_ID);
+    expect(mocks.client.readRunAnswer).toHaveBeenCalledTimes(1);
+    // The legal status waits for the age check's answer.
+    expect(mocks.client.getLegalStatus).not.toHaveBeenCalled();
+    session.resolve({ user: "someone" });
+    age.resolve({ status: "confirmed" });
+    run.resolve({ state: "SETTLED" });
+    const props = await page;
+    expect(mocks.client.getLegalStatus).toHaveBeenCalledTimes(1);
+    expect(props.serverChecks).toEqual({ legalClear: true });
+    expect(props.initialLoad).toMatchObject({ kind: "SERVED", runId: RUN_ID, answer: ANSWER, story: STORY });
+  });
+
+  it("never reads the legal status while the age check is owed, and confirms nothing then", async () => {
+    mocks.client.readAgeConfirmation.mockResolvedValue({ status: "required" });
+    const props = await render();
+    expect(mocks.client.getLegalStatus).not.toHaveBeenCalled();
+    expect(props.serverChecks).toBeNull();
+  });
+
+  it("confirms nothing when the session read fails, and says the legal status is not clear when documents are owed", async () => {
+    mocks.client.readSession.mockRejectedValue(new Error("SESSION_REQUIRED"));
+    expect((await render()).serverChecks).toBeNull();
+    mocks.client.readSession.mockResolvedValue({ user: "someone" });
+    mocks.client.getLegalStatus.mockResolvedValue({ must_accept: [{ kind: "TERMS", version: "x", sha256: "y" }] });
+    expect((await render()).serverChecks).toEqual({ legalClear: false });
+    mocks.client.getLegalStatus.mockRejectedValue(new Error("offline"));
+    expect((await render()).serverChecks).toEqual({ legalClear: false });
+  });
+
+  it("hands over nothing for a running debate or a failed read", async () => {
+    mocks.client.readRun.mockResolvedValue({ state: "RUNNING" });
+    expect((await render()).initialLoad).toBeNull();
+    // A running debate has no answer yet: the read beside the run fails, and that failure is dropped unread.
+    mocks.client.readRunAnswer.mockRejectedValue(new Error("NOT_FOUND"));
+    expect((await render()).initialLoad).toBeNull();
+    mocks.client.readRunAnswer.mockResolvedValue(ANSWER);
+    mocks.client.readRun.mockRejectedValue(new Error("offline"));
+    expect((await render()).initialLoad).toBeNull();
+  });
+
+  it("reads nothing without a session cookie", async () => {
+    mocks.token = null;
+    const props = await render();
+    expect(props.serverChecks).toBeNull();
+    expect(props.initialLoad).toBeNull();
+    for (const method of Object.values(mocks.client)) expect(method).not.toHaveBeenCalled();
+  });
+});

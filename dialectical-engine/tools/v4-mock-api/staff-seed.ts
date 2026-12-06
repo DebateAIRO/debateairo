@@ -2,7 +2,8 @@
  * The Team page's reads (/admin/team), so the page can be looked at against the mock: the Owner's enrollment, the
  * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
  * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
- * requests to get back into an account) in the shapes the render tests use, and the Owner's AI cost (ai-cost-seed.ts).
+ * requests to get back into an account) in the shapes the render tests use, the Owner's AI cost (ai-cost-seed.ts) and the
+ * Owner's spending gates (gates-seed.ts).
  *
  * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
  * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
@@ -14,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiCostDebate, aiCostPage } from "./ai-cost-seed.js";
+import { gatesPage } from "./gates-seed.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -119,7 +121,8 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     "/team-limit": () => [teamLimit(), "TeamLimitPageSchema"],
     "/team-allowances": () => [allowances(), "TeamAllowancePageSchema"],
     "/preview-buyers": () => [buyers(), "PreviewBuyersPageSchema"],
-    "/recovery-permits": () => [recovery(), "RecoveryPermitsPageSchema"]
+    "/recovery-permits": () => [recovery(), "RecoveryPermitsPageSchema"],
+    "/gates": () => [gatesPage(), "GatesPageSchema"]
   };
   const read = Object.hasOwn(reads, path) ? reads[path] : undefined;
   if (read === undefined) return false;

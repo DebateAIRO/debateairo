@@ -1,0 +1,17 @@
+{
+  "version": "run-progress-event-run-forward0211-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0210_ledger_entry_run.sql",
+    "manifestSha256": "7aadf15d277e72a3e96185bc2e798f08f23762292cf95d9526f01f276b2c2626",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0211_run_progress_event_run.sql",
+    "sha256": "aa750d3aed5d819c2b22b5c38dfc2a6b79d982a3577542403510cbb27a4ee4f1"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  }
+}

@@ -51,6 +51,8 @@ export const LAYOUT = Object.freeze({
   // Exactly the packet the reviewed root actors hand to the postgres-peer channel on FD3.
   peerPacket: '{"peerUrl":"postgresql://postgres@localhost/debateai?host=/run/debateai-v3-preview/postgresql&port=5434"}',
   mailFrom: 'noreply@dezbatere.ro',
+  // The site's own address, for the links in the owner's emails (alert.mjs: the Gates tab of the Team page).
+  siteOrigin: 'https://dezbatere.ro',
   // What the release tools read per layout (side-by-side plan D16b; VPS_LAYOUT below is the public server's):
   // where a release's key and slot come from (release-info.mjs: root's lock here), how the current release's pair
   // starts at boot (the target's drop-in, release-switch.mjs), the two spending gates (deploy/preview-gate/v3, named

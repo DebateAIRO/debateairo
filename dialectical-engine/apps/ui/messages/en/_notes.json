@@ -93,5 +93,10 @@
   "staff.previewBuyers.locked": "Shown only in the rare case that the team tools lock while an addition or a removal is being saved. Nothing changed, and trying again works with the security key alone.",
   "home.upvote.label.other": "The spoken name of the upvote button on a public debate's row, read by screen readers; the browser itself says whether the button is pressed. The verb first (vote for this debate), a full stop, then the debate's total number of upvotes. {count} is that total: keep {count} in EVERY plural form, the forms for zero, one and two included, and never write the number as a word.",
   "home.upvote.signedOut": "A short line that is itself a link to the sign-in page, shown when a person whose session has ended presses the upvote button. Begin with the verb home.signInToStart begins with.",
-  "home.upvote.failed": "Shown by the row when a vote, or taking one back, could not be saved. The same shape as home.sensitiveConsent.failed."
+  "home.upvote.failed": "Shown by the row when a vote, or taking one back, could not be saved. The same shape as home.sensitiveConsent.failed.",
+  "staff.gates.title": "The Owner's box on the Team page: the spending gates, small services on the server that cap what each AI vendor (or the web search) may be paid. Only the Owner sees it. 'Set-aside amount' is what a gate holds back for a call before it knows what the call cost.",
+  "staff.gates.halt.other.why": "{reason} is the gate's own code for a stop this page has no sentence for (for example some_new_reason): never translate or change it.",
+  "staff.gates.refusal.REOPEN_DAY_LIMIT_REACHED": "{limit} is how many times a day this page may re-open one gate (three today).",
+  "staff.gates.pastHalt": "One line of a gate's earlier stops: {date} is a date and time already written in the reader's language, {why} is one of the staff.gates.halt.*.why sentences.",
+  "staff.gates.rootOnly": "'Root' is the server's administrator account; a command in a box follows this line and is never translated."
 }

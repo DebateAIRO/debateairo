@@ -625,7 +625,12 @@ export interface ContractClient {
   cancelByToken(token: string): Promise<void>;
   readSession(): Promise<Session>;
   readDeployment(): Promise<Deployment>;
-  readAnswerIndex(limit: number, offset: number): Promise<AnswerIndex>;
+  /**
+   * A page of the caller's own debates. `digLinks`: also say for every row whether it is a dig, by the account's dig links
+   * (`dug_from` named or null), for a list that places digs under their questions; other lists leave it out and the server
+   * does not read those links.
+   */
+  readAnswerIndex(limit: number, offset: number, options?: Readonly<{ digLinks?: boolean }>): Promise<AnswerIndex>;
   readAnswer(answerId: string, version?: number): Promise<Answer>;
   readRunAnswer(runId: string): Promise<Answer>;
   takeRemovalNotice(): Promise<RemovalNoticeTake>;
@@ -1192,7 +1197,9 @@ export function createContractClient(
     ),
     readSession: () => request("/v1/session", SessionSchema),
     readDeployment: () => request("/v1/deployment", DeploymentSchema),
-    readAnswerIndex: (limit: number, offset: number) => request(`/v1/answers?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`, AnswerIndexSchema),
+    readAnswerIndex: (limit: number, offset: number, options?: Readonly<{ digLinks?: boolean }>) => request(
+      `/v1/answers?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}${options?.digLinks === true ? "&dig_links=1" : ""}`,
+      AnswerIndexSchema),
     readAnswer: (answerId: string, version?: number) => request(`/v1/answers/${encodeURIComponent(answerId)}${versionQuery(version)}`, AnswerSchema),
     readRunAnswer: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/answer`, AnswerSchema),
     takeRemovalNotice: () => request("/v1/account/removal-notice/take", RemovalNoticeTakeSchema, { method: "POST" }),

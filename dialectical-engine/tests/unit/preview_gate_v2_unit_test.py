@@ -526,6 +526,346 @@ class BookedAlertTests(unittest.TestCase):
         self.assertEqual((code, json.loads(out.getvalue())), (1, {'status': 'refused', 'error': 'STATE_PATH_INVALID'}))
 
 
+class HaltReminderTests(unittest.TestCase):
+    """While the gate stays halted with the same halted_at and reason: a reminder one hour after the first notice,
+    then one every 24 hours. Each says how long the gate has been halted. The clock is the test's own."""
+    PRIVATE = HaltWatchTests.PRIVATE
+    HALTED_AT = '2026-12-02T19:40:14.123456+00:00'
+    START = 1796240414  # 2026-12-02T19:40:14Z, the halt's own moment.
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix='gate-reminder-watch-'))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.state = folder / 'announced-halt.json'
+        self.calls = []
+
+    def runner(self, status, notice_code=0):
+        def run(argv, **kwargs):
+            self.calls.append(argv)
+            self.assertEqual(kwargs['env'], {})
+            if argv[0] == gate_watch.PYTHON:
+                return Completed(0, (json.dumps(status) + '\n').encode())
+            return Completed(notice_code)
+        return run
+
+    def status(self, **extra):
+        return {'state': 'halted', 'reason': 'vendor_cost_unreported', 'halted_at': self.HALTED_AT, **extra}
+
+    def watch(self, status, at, *flags, notice_code=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.state), *flags],
+                                   run=self.runner(status, notice_code), now=lambda: at + 0.75)
+        return code, json.loads(out.getvalue())
+
+    def notices(self):
+        return [argv[-1] for argv in self.calls if argv[0] == gate_watch.SYSTEMCTL]
+
+    def marker(self):
+        return json.loads(self.state.read_text())
+
+    def test_one_reminder_after_an_hour_then_one_a_day_each_saying_how_long(self):
+        start = self.START + 30
+        self.assertEqual(self.watch(self.status(), start)[1]['announced'], 'now')
+        self.assertEqual(self.marker(), {'halted_at': self.HALTED_AT, 'reason': 'vendor_cost_unreported',
+                                         'first_notice_at': start, 'last_notice_at': start})
+        for minute in range(1, 60):  # Every minute of the first hour: nothing more.
+            self.assertNotIn('reminder', self.watch(self.status(), start + 60 * minute)[1])
+        code, line = self.watch(self.status(), start + 3600)
+        self.assertEqual((code, line['announced'], line['reminder'], line['reminder_notice']),
+                         (0, 'before', 'now', 'debateai-preview-notice@gate-reminder-1h_vendor_cost_unreported.service'))
+        self.assertEqual(self.marker()['last_notice_at'], start + 3600)
+        self.assertEqual(self.marker()['first_notice_at'], start)
+        self.assertNotIn('reminder', self.watch(self.status(), start + 3600 + 23 * 3600 + 3599)[1])
+        self.watch(self.status(), start + 3600 + 24 * 3600)  # 25 hours after the halt.
+        self.watch(self.status(), start + 3600 + 48 * 3600)  # 49 hours: whole days from two days on.
+        self.watch(self.status(), start + 3600 + 72 * 3600)
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-halted-vendor_cost_unreported.service',
+                                          'debateai-preview-notice@gate-reminder-1h_vendor_cost_unreported.service',
+                                          'debateai-preview-notice@gate-reminder-25h_vendor_cost_unreported.service',
+                                          'debateai-preview-notice@gate-reminder-2d_vendor_cost_unreported.service',
+                                          'debateai-preview-notice@gate-reminder-3d_vendor_cost_unreported.service'])
+
+    def test_reminders_stop_once_re_opened_and_a_new_halt_starts_its_own_hour(self):
+        self.watch(self.status(), self.START)
+        self.watch({'state': 'active', 'reason': None, 'halted_at': self.HALTED_AT}, self.START + 7200)
+        later = '2026-12-02T23:00:00+00:00'
+        self.watch(self.status(reason='refused_or_lost_calls_limit', halted_at=later), self.START + 3 * 3600)
+        self.watch(self.status(reason='refused_or_lost_calls_limit', halted_at=later), self.START + 4 * 3600 - 1)
+        self.watch(self.status(reason='refused_or_lost_calls_limit', halted_at=later), self.START + 4 * 3600)
+        # The halt at 23:00 was first seen at 22:40 (an odd clock): its span is then counted from that first notice.
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-halted-vendor_cost_unreported.service',
+                                          'debateai-preview-notice@gate-halted-refused_or_lost_calls_limit.service',
+                                          'debateai-preview-notice@gate-reminder-1h_refused_or_lost_calls_limit.service'])
+
+    def test_a_marker_from_the_older_watcher_causes_no_burst(self):
+        # Written by the watcher before reminders: only halted_at and reason, for a halt three days old.
+        self.state.write_text(json.dumps({'halted_at': self.HALTED_AT, 'reason': 'vendor_cost_unreported'}) + '\n')
+        now = self.START + 3 * 24 * 3600
+        code, line = self.watch(self.status(), now)
+        self.assertEqual((code, line), (0, {'status': 'halted', 'reason': 'vendor_cost_unreported', 'announced': 'before'}))
+        self.assertEqual(self.notices(), [])
+        self.assertEqual(self.marker(), {'halted_at': self.HALTED_AT, 'reason': 'vendor_cost_unreported',
+                                         'first_notice_at': now, 'last_notice_at': now})
+        self.assertNotIn('reminder', self.watch(self.status(), now + 3599)[1])
+        self.watch(self.status(), now + 3600)  # An hour later, its span counted from the gate's own halted_at.
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-reminder-3d_vendor_cost_unreported.service'])
+
+    def test_marker_times_that_cannot_be_right_are_taken_as_first_seen_now(self):
+        now = self.START + 7200
+        for first, last in (('1', 2), (None, now), (now - 10, now - 20), (now + 60, now + 60), (True, True), (1.5, 1.5)):
+            with self.subTest(first=first, last=last):
+                self.state.write_text(json.dumps({'halted_at': self.HALTED_AT, 'reason': 'vendor_cost_unreported',
+                                                  'first_notice_at': first, 'last_notice_at': last}))
+                self.assertNotIn('reminder', self.watch(self.status(), now)[1])
+                self.assertEqual((self.marker()['first_notice_at'], self.marker()['last_notice_at']), (now, now))
+        self.assertEqual(self.notices(), [])
+
+    def test_a_failed_reminder_fails_the_run_and_is_not_retried_until_the_next_one_is_due(self):
+        self.watch(self.status(), self.START)
+        code, line = self.watch(self.status(), self.START + 3600, notice_code=1)
+        self.assertEqual((code, line), (1, {'status': 'refused', 'error': 'NOTICE_NOT_QUEUED'}))
+        self.assertEqual(self.marker()['last_notice_at'], self.START + 3600)  # Recorded before queuing.
+        self.assertEqual(self.watch(self.status(), self.START + 3660)[0], 0)
+        self.assertEqual(len(self.notices()), 2)
+
+    def test_each_gate_gets_its_own_reminder_kind_and_google_none(self):
+        for kind, reminder in (('anthropic-halted', 'anthropic-reminder'), ('perplexity-halted', 'perplexity-reminder'),
+                               ('bedrock-halted', 'bedrock-reminder'), ('nanogpt-halted', 'nanogpt-reminder')):
+            with self.subTest(kind=kind):
+                self.state.unlink(missing_ok=True)
+                self.watch(self.status(), self.START, '--notice', kind)
+                line = self.watch(self.status(), self.START + 3600, '--notice', kind)[1]
+                self.assertEqual(line['reminder_notice'], 'debateai-preview-notice@%s-1h_vendor_cost_unreported.service' % reminder)
+        self.state.unlink()
+        self.calls.clear()
+        self.watch(self.status(), self.START, '--notice', 'google-halted')
+        self.assertEqual(self.watch(self.status(), self.START + 3600, '--notice', 'google-halted')[1],
+                         {'status': 'halted', 'reason': 'vendor_cost_unreported', 'announced': 'before'})
+        self.assertEqual(self.notices(), ['debateai-preview-notice@google-halted-vendor_cost_unreported.service'])
+
+    def test_the_reminder_code_stays_a_notice_code(self):
+        self.assertEqual(gate_watch.reminder_code(0, 'x'), '1h_x')
+        self.assertEqual(gate_watch.reminder_code(47 * 3600 + 3599, 'x'), '47h_x')
+        self.assertEqual(gate_watch.reminder_code(48 * 3600, 'x'), '2d_x')
+        self.assertEqual(gate_watch.reminder_code(10 ** 12, 'x'), '9999d_x')
+        self.assertEqual(gate_watch.reminder_code(3600, 'r' * 62), '1h_unknown')
+        self.assertEqual(gate_watch.reminder_code(3600, 'r' * 61), '1h_' + 'r' * 61)
+        # An odd reason or halted_at never reaches a unit name: 'unknown', and the span from the first notice.
+        self.watch(self.status(reason='x.service; rm -rf /', halted_at='t'), self.START)
+        self.watch(self.status(reason='x.service; rm -rf /', halted_at='t'), self.START + 3600)
+        self.assertEqual(self.notices()[-1], 'debateai-preview-notice@gate-reminder-1h_unknown.service')
+        for name in self.notices():
+            self.assertRegex(name, r'^debateai-preview-notice@[a-z-]+-[a-z0-9_]{1,64}\.service$')
+
+
+class UndeliveredAlertTests(unittest.TestCase):
+    """An answer priced and recorded whose caller was gone does not halt the gate. The watcher emails once per rise of
+    status's today_undelivered for the gate's Bucharest day, exactly as for the booked alert."""
+    PRIVATE = HaltWatchTests.PRIVATE
+    DAY = '2026-12-05'
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix='gate-undelivered-watch-'))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.state = folder / 'announced-halt.json'
+        self.undelivered = folder / 'announced-undelivered.json'
+        self.booked = folder / 'announced-booked.json'
+        self.calls = []
+
+    def runner(self, status, notice_code=0):
+        def run(argv, **kwargs):
+            self.calls.append(argv)
+            if argv[0] == gate_watch.PYTHON:
+                return Completed(0, (json.dumps(status) + '\n').encode())
+            return Completed(notice_code)
+        return run
+
+    def status(self, count, today=DAY, **extra):
+        return {'state': 'active', 'reason': None, 'halted_at': None, 'today': today, 'today_unbilled_releases': 0,
+                'today_booked_max': 0, 'today_undelivered': count, 'undelivered_streak': count,
+                'today_spend_usd': '0.4321', **extra}
+
+    def watch(self, status, *flags, notice_code=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.state), *flags],
+                                   run=self.runner(status, notice_code))
+        return code, json.loads(out.getvalue())
+
+    def notices(self):
+        return [argv[-1] for argv in self.calls if argv[0] == gate_watch.SYSTEMCTL]
+
+    def test_one_email_per_rise_of_the_day_count_never_a_halt_notice(self):
+        self.assertEqual(self.watch(self.status(0)), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertFalse(self.undelivered.exists())
+        code, line = self.watch(self.status(1))
+        self.assertEqual((code, line['undelivered'], line['undelivered_notice']),
+                         (0, 'now', 'debateai-preview-notice@gate-undelivered-1_2026_12_05.service'))
+        self.assertEqual(oct(os.stat(self.undelivered).st_mode & 0o777), '0o600')
+        self.assertEqual(json.loads(self.undelivered.read_text()), {'today': self.DAY, 'count': 1})
+        self.assertFalse(self.state.exists() or self.booked.exists())
+        self.assertEqual(self.watch(self.status(1))[1]['undelivered'], 'before')
+        self.watch(self.status(3))
+        self.watch(self.status(3))
+        self.watch(self.status(1, today='2026-12-06'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-undelivered-1_2026_12_05.service',
+                                          'debateai-preview-notice@gate-undelivered-3_2026_12_05.service',
+                                          'debateai-preview-notice@gate-undelivered-1_2026_12_06.service'])
+        self.assertNotIn('0.4321', json.dumps(self.calls))
+
+    def test_each_gate_gets_its_own_kind_and_google_none(self):
+        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt'):
+            with self.subTest(kind=kind):
+                self.undelivered.unlink(missing_ok=True)
+                self.assertEqual(self.watch(self.status(2), '--notice', kind + '-halted')[1]['undelivered_notice'],
+                                 'debateai-preview-notice@%s-undelivered-2_2026_12_05.service' % kind)
+        self.undelivered.unlink()
+        self.calls.clear()
+        self.assertEqual(self.watch(self.status(4), '--notice', 'google-halted'), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertEqual(self.notices(), [])
+
+    def test_a_status_from_an_older_gate_or_a_bad_count_is_skipped_quietly(self):
+        older = {k: v for k, v in self.status(1).items() if k not in ('today_undelivered', 'undelivered_streak')}
+        bad = [older]
+        for count in ('1', True, -1, 1.0, None, [1], 10 ** 12):
+            bad.append(self.status(count))
+        for today in ('2026-02-31', None, '../2026-12-05'):
+            bad.append(self.status(1, today=today))
+        for status in bad:
+            with self.subTest(status=status):
+                self.assertEqual(self.watch(status), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertEqual(self.notices(), [])
+        self.assertFalse(self.undelivered.exists())
+
+    def test_a_failure_in_one_check_never_skips_the_others(self):
+        halted = self.status(1, state='halted', reason='ipc_or_delivery_failure', halted_at='2026-12-05T09:00:00+00:00',
+                             today_booked_max=1)
+        code, line = self.watch(halted, notice_code=1)
+        self.assertEqual((code, line['error']), (1, 'NOTICE_NOT_QUEUED'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-halted-ipc_or_delivery_failure.service',
+                                          'debateai-preview-notice@gate-booked-1_2026_12_05.service',
+                                          'debateai-preview-notice@gate-undelivered-1_2026_12_05.service'])
+        self.assertEqual(json.loads(self.undelivered.read_text()), {'today': self.DAY, 'count': 1})  # Recorded first.
+        self.assertEqual(self.watch(halted)[0], 0)  # Not retried.
+        self.assertEqual(len(self.notices()), 3)
+        self.undelivered.unlink()
+        self.undelivered.symlink_to(self.booked)  # Never read through a link: that check fails, the others still run.
+        code, line = self.watch(self.status(2, today_booked_max=2))
+        self.assertEqual((code, line['error']), (1, 'STATE_UNREADABLE'))
+        self.assertEqual(self.notices()[-1], 'debateai-preview-notice@gate-booked-2_2026_12_05.service')
+
+    def test_its_marker_is_a_sibling_and_never_the_halt_marker_itself(self):
+        self.assertEqual(gate_watch.undelivered_state_path(self.state), self.undelivered)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.undelivered)], run=self.runner(self.status(1)))
+        self.assertEqual((code, json.loads(out.getvalue())), (1, {'status': 'refused', 'error': 'STATE_PATH_INVALID'}))
+        self.assertEqual(self.calls, [])
+
+
+class ReopenedAlertTests(unittest.TestCase):
+    """A re-open from the website's Team page: the watcher emails once per rise of status's today_web_reopens for the
+    gate's Bucharest day, exactly as for the undelivered alert, so a re-open the Owner did not make is seen at once."""
+    PRIVATE = HaltWatchTests.PRIVATE
+    DAY = '2026-12-06'
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix='gate-reopened-watch-'))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.state = folder / 'announced-halt.json'
+        self.reopened = folder / 'announced-reopened.json'
+        self.undelivered = folder / 'announced-undelivered.json'
+        self.calls = []
+
+    def runner(self, status, notice_code=0):
+        def run(argv, **kwargs):
+            self.calls.append(argv)
+            if argv[0] == gate_watch.PYTHON:
+                return Completed(0, (json.dumps(status) + '\n').encode())
+            return Completed(notice_code)
+        return run
+
+    def status(self, count, today=DAY, **extra):
+        return {'state': 'active', 'reason': None, 'halted_at': None, 'today': today, 'today_unbilled_releases': 0,
+                'today_booked_max': 0, 'today_undelivered': 0, 'today_web_reopens': count,
+                'today_spend_usd': '0.4321', **extra}
+
+    def watch(self, status, *flags, notice_code=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.state), *flags],
+                                   run=self.runner(status, notice_code))
+        return code, json.loads(out.getvalue())
+
+    def notices(self):
+        return [argv[-1] for argv in self.calls if argv[0] == gate_watch.SYSTEMCTL]
+
+    def test_one_email_per_rise_of_the_day_count_never_a_halt_notice(self):
+        self.assertEqual(self.watch(self.status(0)), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertFalse(self.reopened.exists())
+        code, line = self.watch(self.status(1))
+        self.assertEqual((code, line['reopened'], line['reopened_notice']),
+                         (0, 'now', 'debateai-preview-notice@gate-reopened-1_2026_12_06.service'))
+        self.assertEqual(oct(os.stat(self.reopened).st_mode & 0o777), '0o600')
+        self.assertEqual(json.loads(self.reopened.read_text()), {'today': self.DAY, 'count': 1})
+        self.assertFalse(self.state.exists() or self.undelivered.exists())
+        self.assertEqual(self.watch(self.status(1))[1]['reopened'], 'before')
+        self.watch(self.status(3))
+        self.watch(self.status(3))
+        self.watch(self.status(1, today='2026-12-07'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-reopened-1_2026_12_06.service',
+                                          'debateai-preview-notice@gate-reopened-3_2026_12_06.service',
+                                          'debateai-preview-notice@gate-reopened-1_2026_12_07.service'])
+        self.assertNotIn('0.4321', json.dumps(self.calls))
+
+    def test_each_gate_gets_its_own_kind_and_google_none(self):
+        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt'):
+            with self.subTest(kind=kind):
+                self.reopened.unlink(missing_ok=True)
+                self.assertEqual(self.watch(self.status(2), '--notice', kind + '-halted')[1]['reopened_notice'],
+                                 'debateai-preview-notice@%s-reopened-2_2026_12_06.service' % kind)
+                self.assertEqual(gate_watch.queue_notice('2_2026_12_06', self.runner({}), kind + '-reopened'),
+                                 'debateai-preview-notice@%s-reopened-2_2026_12_06.service' % kind)
+        self.reopened.unlink()
+        self.calls.clear()
+        self.assertEqual(self.watch(self.status(2), '--notice', 'google-halted'), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertEqual(self.notices(), [])
+        with self.assertRaises(gate_watch.WatchError):
+            gate_watch.queue_notice('2_2026_12_06', self.runner({}), 'google-reopened')
+
+    def test_a_status_from_an_older_gate_or_a_bad_count_is_skipped_quietly(self):
+        older = {k: v for k, v in self.status(1).items() if k != 'today_web_reopens'}
+        bad = [older]
+        for count in ('1', True, -1, 1.0, None, [1], 10 ** 12):
+            bad.append(self.status(count))
+        for today in ('2026-02-31', None, '../2026-12-06'):
+            bad.append(self.status(1, today=today))
+        for status in bad:
+            with self.subTest(status=status):
+                self.assertEqual(self.watch(status), (0, {'status': 'ok', 'state': 'active'}))
+        self.assertEqual(self.notices(), [])
+        self.assertFalse(self.reopened.exists())
+
+    def test_a_gate_halted_again_after_a_re_open_gets_both_emails_and_a_failure_is_not_retried(self):
+        halted = self.status(1, state='halted', reason='provider_unreachable', halted_at='2026-12-06T09:00:00+00:00')
+        code, line = self.watch(halted, notice_code=1)
+        self.assertEqual((code, line['error']), (1, 'NOTICE_NOT_QUEUED'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-halted-provider_unreachable.service',
+                                          'debateai-preview-notice@gate-reopened-1_2026_12_06.service'])
+        self.assertEqual(json.loads(self.reopened.read_text()), {'today': self.DAY, 'count': 1})  # Recorded first.
+        self.assertEqual(self.watch(halted)[0], 0)  # Not retried.
+        self.assertEqual(len(self.notices()), 2)
+
+    def test_its_marker_is_a_sibling_and_never_the_halt_marker_itself(self):
+        self.assertEqual(gate_watch.reopened_state_path(self.state), self.reopened)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.reopened)], run=self.runner(self.status(1)))
+        self.assertEqual((code, json.loads(out.getvalue())), (1, {'status': 'refused', 'error': 'STATE_PATH_INVALID'}))
+        self.assertEqual(self.calls, [])
+
+
 class UnitFileTests(unittest.TestCase):
     def test_exec_lines_are_isolated_python_with_the_v2_command_line_and_fresh_socket(self):
         gate = load(GATE, 'gate_for_unit_test')  # Import only: no helper runs, no phase starts.

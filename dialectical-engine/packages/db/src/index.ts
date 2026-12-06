@@ -59,6 +59,8 @@ export * from "./pool-budget.js";
 export * from "./release-state.js";
 // The Owner's AI cost page: the spend ledger added up by the two staff doors.
 export * from "./ai-cost.js";
+// The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
+export * from "./gate-reopen.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {

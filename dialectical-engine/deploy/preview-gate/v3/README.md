@@ -10,7 +10,8 @@ root opens it again with `activate`, and the owner gets one email. One exception
 2026-10-12, "Book max cost, keep going"): when a model is so slow that DeepInfra's connection times
 out after the call was sent (the gate waits up to 20 minutes), or the connection breaks, the gate
 charges that call the most it could cost and keeps working; the owner gets an email ("Slow or cut-off
-answers" below).
+answers" below). A few other odd answers that cannot cost more than was set aside are counted instead, and
+the gate halts only when they pile up ("One odd answer is not a halt" below).
 
 What is new in v3:
 
@@ -219,7 +220,8 @@ sums for this GO:
   for `activate`, the service is stopping, or it waits for a restart).
 - **The probe is a real paid call, so it behaves like one.**
   - It counts in today's pot and in today's call count.
-  - If the answer is an error, or names another model, the gate halts, exactly as for any call.
+  - If the answer is an error, or names another model, the gate halts, exactly as for any call (a
+    refused request without a bill is booked instead, and counts toward the day's three).
     That stops the preview's debates too, until `activate`. So probe when nobody is using the
     preview, and read the result before re-opening.
   - It runs next to the running service, so for that one call up to 11 calls may be in flight.
@@ -308,15 +310,15 @@ sums for this GO:
 
   DeepInfra's real charge for such a call can only be lower, so the pot stays safe; DeepInfra's
   billing page shows the real figure. A server error from DeepInfra without a bill (next point) and
-  an answer without a bill count (the point after it) are handled the same way. Everything else
-  that is unclear still halts exactly as before: an error in the 400s without token counts (such as
-  a refused key or a billing problem: root must look), an answer whose own reported cost is above
+  an answer without a bill count (the point after it) are handled the same way, and so is a refused
+  request without a bill ("One odd answer is not a halt", below). Everything else that is unclear
+  still halts exactly as before: a refused key or a billing problem (401, 402, 403: root must look),
+  an error in the 400s that names a bill, an answer whose own reported cost is above
   what was set aside, an answer that costs more than was set aside (`charge_overrun`), an answer
   from another model (with or without token counts), an answer with token counts and another status
   than 200, an answer too large to read, a fault in the
-  gate's own sending code, a key or set-up problem, a lost answer, or a call cut off by a crash or
-  restart of the gate (a booked call that was not yet fully written halts at the next start, as a
-  normal call does).
+  gate's own sending code, or a key or set-up problem. An answer the app did not take, and a call
+  cut off by a crash or restart of the gate, are counted instead ("One odd answer is not a halt").
 - **A DeepInfra server error without a bill: booked at its maximum, never a halt** (owner ruling of
   2026-10-15). On 14 and 15 October GLM twice answered after about 31 seconds with "HTTP 500:
   internal server error": a complete answer, but with no token counts, no cost and no model name.
@@ -330,7 +332,7 @@ sums for this GO:
   and the owner gets the same email. Whether DeepInfra bills such an answer is not known; whatever
   it bills can only be lower than what was booked. A server error that does carry a billing field
   but no token counts is booked as an answer without a bill count (next point); an error in the
-  400s still halts as before. Since owner answer M3 the Anthropic gate books its own server errors
+  400s is a refused request ("One odd answer is not a halt", below). Since owner answer M3 the Anthropic gate books its own server errors
   without a bill, its 504 among them, the same way (README-anthropic.md).
 - **An answer without a bill count: booked at its maximum, never a halt** (owner answer M3 of
   2026-10-15, built in LG-B). DeepInfra sometimes answers (status 200 to 299, or a server error from
@@ -346,6 +348,36 @@ sums for this GO:
   reasoning count, and every `tokens_…` or `…_tokens` member anywhere), a count written as a
   decimal or as text such as `"10"`, or an answer that names another model, the gate still halts
   (`uncertain_charge`), because that may be a real overcharge.
+- **One odd answer is not a halt.** Three things that cannot cost more than was set aside are
+  counted, and the gate halts only when they pile up. Each count is kept in the gate's state (a
+  restart keeps it), `activate` sets it back to 0, and `status` shows it. Every gate works this way.
+  - **A refused request without a bill, or a call the gate lost.** An error in the 400s (but 401,
+    402, 403, 407 and 429) with no token count, cost or answer anywhere in it and no other model's
+    name means the vendor refused the request itself. That call is charged exactly what was set
+    aside (`settled_reserved_max`, reason `vendor_refused_request`, its `http_status` and the
+    vendor's short error text in `vendor_error`), that call alone fails with
+    `PROVIDER_CHARGE_BOOKED_MAX`, and the owner gets the email for a booked call. When the gate's
+    service stops with a call out (a crash, a kill, a failed write), the next start charges each
+    such call what was set aside the same way (reason `interrupted_before_reconciliation`); one
+    start counts once, however many calls it finds. The same request refused again that day is
+    charged again and counted once (the app asks some calls a second time, and one refused request
+    should not use up the day's count by itself). The third of these in one Bucharest day halts
+    the gate (`refused_or_lost_calls_limit`): a request refused once is likely refused again.
+    `status`: `today_refused_or_lost`.
+  - **An answer the app did not take.** The gate charged and recorded the answer but could not hand
+    it over (the app had hung up or stopped). It is counted, with one journal line naming the call,
+    and five in a row with no answer handed over in between halt the gate
+    (`ipc_or_delivery_failure`). A start that finds a charged call it had not yet cleared counts it
+    the same way. If even the count cannot be written, the gate halts as before. `status`:
+    `undelivered_streak`, `today_undelivered` (that day's count; `activate` keeps it).
+    The owner gets one email each time that day's count goes up.
+  - **An answer without the vendor's own cost figure** (only the NanoGPT gate reads one:
+    README-nanogpt.md): charged at the list prices from its counts; five in a row halt
+    (`vendor_cost_unreported`). `status`: `vendor_cost_unreported_streak`,
+    `today_vendor_cost_unreported`.
+  A call that already halted the gate by itself (an uncertain charge, an overrun, another model) no
+  longer adds a second halt, `ipc_or_delivery_failure`, on its way back to the app: one halt per
+  cause. A probe cut off is still a halt (`interrupted_probe`).
 - **Five in a row that never reached DeepInfra halt the gate** with `provider_unreachable`. "Never
   reached" means the connection failed before anything was sent. A "too many requests" answer in
   between neither adds to that count nor resets it. (For Anthropic, its not-busy error answers, 400,
@@ -362,9 +394,9 @@ sums for this GO:
   - `MODEL_COOLING`, with `retry_after` (in seconds): this one model is cooling off. Nothing was
     set aside and DeepInfra was not contacted. The other models are not affected.
   - `PROVIDER_NOT_REACHED`: the connection failed before anything was sent. Nothing was charged.
-  - `PROVIDER_CHARGE_BOOKED_MAX`: the call was sent, then the connection timed out or broke. The
-    call was charged the most it could cost; the gate keeps working ("Slow or cut-off answers"
-    above).
+  - `PROVIDER_CHARGE_BOOKED_MAX`: the call was sent, then the connection timed out or broke, or the
+    vendor refused the request without a bill. The call was charged the most it could cost; the gate
+    keeps working ("Slow or cut-off answers" and "One odd answer is not a halt" above).
   - `AUTHORITY_HALTED`: the gate is halted, so nothing was set aside. The app shows that the gate
     is unavailable, not that the money ran out, and does not ask `/remaining`.
   - `MODEL_NOT_ALLOWED` and `RESERVATION_MISMATCH` (side-by-side uploads, 2026-10-21): refused before
@@ -475,6 +507,7 @@ has none yet ("Money: DeepInfra's share of the team total"). Proposed GO values:
 | `max_final_writer_calls` | `1` | Length guidance LG-B (2026-10-15): how many final-writer calls (the answer writer and checker, the storyteller and the story checker) may be on their way at once. Each may send up to 1 MiB and ask the model's own maximum (GLM, DeepSeek, Qwen 131,072 tokens; MiMo 65,536), held under its own cap of $0.75. Without this member the gate refuses every final-writer request; the app of the LG-B release then reads that the gate offers no final-writer tier (`/remaining`) and keeps its final writers at the standard caps. An app older than LG-B (R17) cannot read the `/remaining` answer of a gate whose GO names it, so the live gates get it only in phase 2 of "Length guidance LG-B (2026-10-15): installing this change". `activate` then checks that 9 x $0.14211072 + 1 x $0.50878464 (MiMo) = $1.78778112 ($1.79) fits in the pot. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
 | `predecessor_ledger_sha256` | v2 state hash | Optional. Records which v2 state this pot follows. Written down only; never checked. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes ("Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Each uid must also be in `allowed_peer_uids`. Left out, no one may, and the page shows the re-open command instead of a button. |
 
 The two file hashes (`bridge_sha256`, `helper_sha256`) are computed here from the installed files. `DAILY_BUDGET` and
 `DAILY_CALLS` are the owner's two figures; they go on the server only.
@@ -1086,6 +1119,102 @@ with the one-gate way back of "Redeploy (2026-10-12)" (`stop`, the three files f
 service, `activate`) for the first gate alone. It works because the other gate's GO is still old, so neither gate's
 code meets a GO it refuses. Restart the runner after both gates are `active`.
 
+## No halt for one odd answer: installing this change
+
+This change is in both gate files, `preview_budget_authority.py` and `preview_budget_helper.py` ("One odd answer is not
+a halt" above; for the NanoGPT answer without its cost figure, README-nanogpt.md), so both hashes change in every GO. The
+halt watcher (`gate_watch.py`) changes with it, to read the new counts. No limit, model, unit or key changes. Do it when
+no debate is running. Every installed gate takes it (DeepInfra, Anthropic, Perplexity, Amazon Bedrock and NanoGPT), one
+gate at a time, each with its own `G`, `GO`, `P` and service ("Redeploy (2026-10-12)" has the table; for Amazon Bedrock
+and NanoGPT they are in their own READMEs' "Names"), in the steps of "Redeploy (2026-10-12)":
+1. Keep a copy of both gate files and the GO (its step 1).
+2. `stop` (its step 2).
+3. Install both gate files from the reviewed release, with the halt watcher's `gate_watch.py` beside them in the same
+   gate folder (that gate's install step 1 installs all of them), and check their hashes as that step says.
+4. Write the CURRENT GO again, changing only its two hashes (its step 4, with the `cmp` check). Never the install
+   step's `jq -n`: it writes the first-install GO and would switch models off.
+5. Restart the gate's service and check that it is `active` (its step 5).
+6. Re-open with `activate` (its step 6; owner's yes): the gate refuses calls under a GO it was not activated with.
+
+The emails' texts are in `deploy/preview-lifecycle/v1/alert.mjs` (step 9 of the install copies it), and the site's
+address for their link is in `common.mjs` beside it (`siteOrigin`). Copy `common.mjs` and `alert.mjs` from the release
+into `$L` first and each gate's `gate_watch.py` after them: an older `alert.mjs` drops a notice name it does not know
+without a sound, and with an older `common.mjs` the link has no address. `common.mjs` is shared with the release tools in
+`$L`, so take it from the same reviewed release. The check:
+
+```sh
+grep -qF "siteOrigin: 'https://dezbatere.ro'" $L/common.mjs && grep -qF 'has no plain sentence for' $L/alert.mjs && echo EMAIL_FILES_CURRENT
+```
+
+While a gate stays halted, its watcher sends a reminder one hour after the halt email and then once a day until the
+gate is re-opened. The halt email and each reminder say why in one plain sentence before the reason code, and link to
+the Team page's Gates tab, saying whether the page may re-open this halt with the Owner's passkey or only the command
+re-opens it.
+
+Then run each gate's halt watcher once by hand (`systemctl start` its halt-watch service, then read its journal): it must
+print `"status": "ok"`. The watcher needs no gate stop of its own. Restart the runner only after every gate is `active`
+again, as "Redeploy (2026-10-12)" says. The new counts start at 0: a gate's state written before this change has none of
+them, and the gate reads each missing one as 0, so nothing in the state needs changing.
+
+To go back, per gate, as "Redeploy (2026-10-12)" says: `stop`, the three files from that gate's copy folder back,
+restart, `activate`. The older code keeps the new counts in the state as they are and does not read them.
+
+## Re-open from the Team page: installing this change
+
+The Owner's Team page has a Gates tab. It shows each gate's state, why it stopped, today's counts and its past halts,
+and for some halts a button that re-opens the gate with the Owner's passkey touch. The page asks each gate through two
+new requests on the gate's own socket: `/state` only reads, and `/reopen` re-opens. The gate itself decides, every time,
+whether a re-open is allowed. It says yes only when all of these hold:
+- the gate's GO names the API in `reopen_peer_uids` (below);
+- the halt is one where no money is in doubt: `provider_unreachable`, `provider_no_credit`, `operator_stop` (a `stop`)
+  or `refused_or_lost_calls_limit`, and no other kind of halt came after the last `activate` or website re-open;
+- the GO on disk is exactly the one root last activated (so never in the middle of a redeploy);
+- the 31 days root opened have not run out (a re-open never moves them);
+- fewer than three website re-opens on this gate this Bucharest day;
+- the gate's service is running and not stopping.
+Every other halt shows the reason and the `activate` command on the page, with no button. A website re-open does what
+`activate` does to the counts (the streaks and today's refused-or-lost count go back to 0) and changes nothing else.
+`activate` leaves the website's count as it is.
+
+This change is in `preview_budget_authority.py`, so the gate's hash changes again in every GO. It comes in the same
+upload as "No halt for one odd answer", and the same six steps install both, on every installed gate (DeepInfra,
+Anthropic, Perplexity, Amazon Bedrock and NanoGPT), one gate at a time. A gate whose GO does not name
+`reopen_peer_uids` works exactly as before, and the page shows no button for it.
+
+The button, per gate, only with the owner's yes for that gate: between step 4 and step 5 (the gate is stopped), add
+`reopen_peer_uids` to that gate's GO with the API's uid, the one already in `allowed_peer_uids` for the API (994),
+never the runner's (992). The block first checks that the GO is that gate's (else `WRONG_GO: stop here`) and that 994
+is in its `allowed_peer_uids` (else `API_NOT_ALLOWED: stop here`). The `diff` is for reading. The `cmp` line is the
+check: it compares the two GOs without that one key, prints `ONLY_NAMED_FIELDS_CHANGED` and only then installs the new
+GO; otherwise it prints `GO_NOT_REPLACED: stop here`. Set `GO` from the table of "Redeploy (2026-10-12)" (Amazon
+Bedrock and NanoGPT: their own READMEs' "Names") and `PROVIDER` to that gate's name (`deepinfra`, `anthropic`,
+`perplexity`, `bedrock` or `nanogpt`):
+
+```sh
+jq -e --arg n "$PROVIDER" '.provider==$n' "$GO" >/dev/null || { echo "WRONG_GO: stop here"; false; }
+jq -e '.allowed_peer_uids | index(994) != null' "$GO" >/dev/null || { echo "API_NOT_ALLOWED: stop here"; false; }
+umask 077
+jq '.reopen_peer_uids=[994]' "$GO" > "$GO.new"
+diff <(jq -S . "$GO") <(jq -S . "$GO.new") || true
+cmp <(jq -S 'del(.reopen_peer_uids)' "$GO") <(jq -S 'del(.reopen_peer_uids)' "$GO.new") && echo ONLY_NAMED_FIELDS_CHANGED && install -o root -g root -m 0600 "$GO.new" "$GO" && rm "$GO.new" && jq -c '{provider,allowed_peer_uids,reopen_peer_uids}' "$GO" || { echo "GO_NOT_REPLACED: stop here"; false; }
+```
+
+The last line printed must show this gate's name, the same `allowed_peer_uids` as before and `[994]`. Then steps 5
+and 6 as written: step 6's `activate` takes the GO with the new member, and from then on the page may offer the button
+for this gate. On a gate that already runs this release, the member alone needs no service restart: `stop`, the block,
+`activate` (owner's yes). Until that `activate` the gate refuses every call, and the page offers no button: a GO
+changed on disk, even by this one member, waits for root.
+
+To take the button away from a gate: `stop`, the same block with `jq 'del(.reopen_peer_uids)' "$GO"` in place of the
+`.reopen_peer_uids=[994]` line, then `activate`. To go back to the older gate files, put that gate's GO from the same
+copy folder back with them, as "Redeploy (2026-10-12)" says: the older code refuses a GO that names `reopen_peer_uids`
+(`ROOT_GO_INVALID`), and the copy of step 1 was taken before the member was added.
+
+Each website re-open writes one journal line (`preview_provider_gate_reopened`, with the reason and the asking uid)
+and shows in `status`: `today_web_reopens` and `reopens` (Daily operations). The halt watcher emails the owner each
+time `today_web_reopens` goes up, with the day's count out of three (its marker is `announced-reopened.json` beside the
+halt marker).
+
 ## Daily operations
 
 **How much did we spend today? Is the gate open?** This only reads; it writes nothing. Look at:
@@ -1094,7 +1223,12 @@ code meets a GO it refuses. Restart the runner after both gates are `active`.
 - `today_unbilled_releases`: today's "too many requests" answers kept at $0 (no limit; they never halt the gate; the halt watcher emails once a day when the count reaches its threshold);
 - `today_booked_max` and `today_booked_max_usd`: today's calls whose connection timed out or broke after they were sent, or that DeepInfra answered with a server error without a bill (reason `vendor_server_error`, since 2026-10-15) or without a bill count it could price (reason `charge_unreported`, owner answer M3), each charged the most it could cost (state `settled_reserved_max`; already inside `today_spend_usd`; never a halt; one email each time the number goes up);
 - `cooling`: per model, the short cool-off after such answers (`refusals`, `window_seconds`, `until_utc`, `trial`, `cooling_now`). A model is listed after its first such answer; `cooling_now` is true while it waits. `activate` does not clear it: the wait runs on after a re-open, and only a normal answer from that model (or the wait running out, then a trial) ends it;
+- `today_refused_or_lost`, `undelivered_streak` and `today_undelivered` (and on the NanoGPT gate
+  `vendor_cost_unreported_streak` and `today_vendor_cost_unreported`): the counts that halt only when they pile up ("One
+  odd answer is not a halt");
 - `state`, `reason` and `halts`;
+- `today_web_reopens` and `reopens`: how many times the Team page re-opened the gate today (at most three) and the newest
+  of those re-opens (when, the halt it cleared, and the asking uid);
 - `window_open` and `open_until_utc`;
 - `enabled_models`.
 
@@ -1110,9 +1244,15 @@ code meets a GO it refuses. Restart the runner after both gates are `active`.
    that DeepInfra answered with a server error without a bill (since 2026-10-15), or that DeepInfra
    answered without a bill count it could price (`charge_unreported`, owner answer M3) no longer
    halts: it is booked at its maximum, `settled_reserved_max`, and needs no re-open. An answer whose
-   own reported cost was above its hold, or an error in the 400s, still halts here.)
+   own reported cost was above its hold, or an error in the 400s that names a bill, still halts here.)
 3. If the reason is `provider_error_or_model_identity`, the entry's `reply_model` in that day's
-   record shows which model the answer named.
+   record shows which model the answer named. If it is `refused_or_lost_calls_limit`, three calls
+   today were refused without a bill or lost at a restart, each charged its full set-aside amount;
+   their entries say which (reason `vendor_refused_request`, with `http_status` and `vendor_error`,
+   what the vendor said was wrong with the request; or `interrupted_before_reconciliation`, a
+   restart found the call out). Find out why the vendor refuses before re-opening: the same request
+   will be refused again. If it is `ipc_or_delivery_failure`, five answers in a row could not be
+   handed to the app (each is charged and recorded): check that the API and the runner run.
 4. A gate halted with `unbilled_release_ceiling` was halted by the code before 2026-10-12 (that
    halt no longer exists). Check on DeepInfra's billing page that those `released_unbilled`
    entries (in that day's record, each with its time) really cost nothing. If they were billed, do
@@ -1129,9 +1269,20 @@ code meets a GO it refuses. Restart the runner after both gates are `active`.
 
 The running gate picks this up on the next call. No restart is needed.
 
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids` ("Re-open from the Team page:
+installing this change"), the Owner may re-open these four halts from the Gates tab instead, with a passkey touch:
+`provider_unreachable`, `provider_no_credit`, `operator_stop` and `refused_or_lost_calls_limit`. Do the checks above
+first, as for `activate`. The page offers its button only when the gate allows it: at most three times a Bucharest
+day, never when a halt of another kind came after the last `activate` or website re-open, never after the 31 days,
+and never while the GO on disk is not the one last activated. For every other halt the page shows the reason and the
+command above.
+
 **Emergency off.** Two levels, as in v2. Level 1 is instant (no new paid call starts; re-open with
 `activate`). Level 2 stops the service (up to about 22 minutes: a call already running may take
-its whole 20 minutes; `TimeoutStopSec=1300`).
+its whole 20 minutes; `TimeoutStopSec=1300`). Level 1 can be undone from the Team page on a gate whose GO names the
+API in `reopen_peer_uids`: a `stop` is one of the halts the page may re-open. Level 2 cannot be undone from the page:
+only root starts the service again. So if the website itself may be in the wrong hands, use level 2. Each re-open from
+the Team page emails the owner; if it was not the owner, level 2 is the answer.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3

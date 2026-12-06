@@ -4,15 +4,15 @@ import * as React from "react";
 
 import type { CatalogLocaleCode } from "@/lib/i18n/locales";
 import type { LegalLanguageSwitch } from "./canadaLegalLanguage";
-import { LegalDocumentModal } from "./LegalDocumentModal";
-import { useLegalDocument } from "./useLegalDocument";
+import { LegalDocumentOnDemand } from "./LegalDocumentOnDemand";
 
 /**
  * The privacy policy modal (design 10c): the shared `LegalDocumentModal` over the Privacy Policy
  * data. It owns no consent state, reads and writes no storage, and holds no policy prose of its
  * own — every string it shows comes from `apps/ui/lib/privacyPolicy.ts`, which is generated from
  * `apps/ui/legal/en/privacy-policy.md` (or, for another interface locale, from that locale's
- * generated edition under `apps/ui/lib/legal/<locale>/`, exactly as the Terms twin does).
+ * generated edition under `apps/ui/lib/legal/<locale>/`, exactly as the Terms twin does). The text is fetched
+ * when the modal opens, not carried by the page (LegalDocumentOnDemand).
  *
  * The prop type is a cross-slice contract: `slices/S02/SPEC.md` R14 and `slices/S01/SPEC.md`
  * R20 state it byte-identically and neither slice may change it alone. The owner's ruling of
@@ -52,5 +52,5 @@ type _PropKeysAreExact = Expect<
 >;
 
 export function PrivacyPolicyModal(props: PrivacyPolicyModalProps): React.ReactElement | null {
-  return <LegalDocumentModal document={useLegalDocument("privacy", props.locale)} {...props} />;
+  return <LegalDocumentOnDemand documentKey="privacy" {...props} />;
 }

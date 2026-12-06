@@ -221,6 +221,17 @@ class UnitFileTests(unittest.TestCase):
         args = gate_watch.parse_args(start[3:])
         self.assertEqual((args.notice, args.unbilled_alert_at), ('gate-halted', 100))
         self.assertEqual(gate_watch.unbilled_state_path(args.state).parent, Path(args.state).parent)
+        # Its undelivered-answer marker sits beside the halt marker, in the unit's own StateDirectory; its own
+        # undelivered and reminder notices, which the alert knows.
+        self.assertEqual(str(gate_watch.undelivered_state_path(args.state)),
+                         '/var/lib/debateai-preview-gate-watch/announced-undelivered.json')
+        self.assertEqual((gate_watch.UNDELIVERED_KINDS['gate-halted'], gate_watch.REMINDER_KINDS['gate-halted']),
+                         ('gate-undelivered', 'gate-reminder'))
+        # Its own notice when the website re-opens it, with its own marker in the same StateDirectory.
+        self.assertEqual(str(gate_watch.reopened_state_path(args.state)),
+                         '/var/lib/debateai-preview-gate-watch/announced-reopened.json')
+        self.assertEqual(gate_watch.REOPENED_KINDS['gate-halted'], 'gate-reopened')
+        self.assertIn('gate-booked|gate-undelivered|gate-reminder|gate-reopened|', ALERT.read_text())
         hidden = ' '.join(values(HALT_UNIT, 'InaccessiblePaths')).split()
         self.assertIn('-' + PRIVATE + '/api-key.txt', hidden)
         self.assertIn('-' + V2_PRIVATE, hidden)
@@ -236,7 +247,8 @@ class UnitFileTests(unittest.TestCase):
     def test_the_halt_email_names_the_v3_reopen_command(self):
         text = ALERT.read_text()
         self.assertIn("const GATE_FOLDER = '%s';" % OPERATOR.rstrip('/'), text)
-        self.assertIn('preview_budget_authority.py activate --private %s --go %s' % (PRIVATE, GO), text)
+        self.assertIn('preview_budget_authority.py activate --private ${privateDir} --go ${go}', text)
+        self.assertIn("folder: GATE_FOLDER, privateDir: '%s', go: '%s', unit: GATE_UNIT" % (PRIVATE, GO), text)
         self.assertNotIn('team-budget-v2', text)
 
     def test_readme_names_the_same_paths_and_the_proposed_go(self):

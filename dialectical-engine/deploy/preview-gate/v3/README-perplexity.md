@@ -82,8 +82,17 @@ below, whose name is what the records, `status` and `/remaining` show.
   after the search was sent, or Perplexity answers a server error (500 to 599) without any `id`, `results` or cost, the
   gate charges that search its $0.001 (`settled_reserved_max`), keeps working, and that search alone fails with
   `PROVIDER_CHARGE_BOOKED_MAX`. The halt watcher emails each time `today_booked_max` goes up.
-- **These halt:** 401 (the key is wrong), 402 (billing), 403, every other error in the 400s, a 200 answer the gate does
-  not fully understand, and an answer with results under any other status than 200.
+- **Another refused search is charged $0.001; the third in a day halts.** Any other error in the 400s (but 401, 402,
+  403, 407 and 429) with no `id`, `results`, cost or token count anywhere in it is charged its one search's price
+  (`settled_reserved_max`, reason `vendor_refused_request`, with its `http_status` and Perplexity's short error text in
+  `vendor_error`), and that search alone fails with `PROVIDER_CHARGE_BOOKED_MAX`. The third such search in one Bucharest
+  day, counted together with the searches a restart found lost, halts the gate (`refused_or_lost_calls_limit`): the same
+  request is likely being refused again and again, and root must look.
+- **An answer the app did not take is counted, not a halt**, as on the other gates (README.md, "One odd answer is not a
+  halt").
+- **These halt:** 401 (the key is wrong), 402 (billing), 403, an error in the 400s that names a cost, a token count, an
+  `id` or `results`, a 200 answer the gate does not fully understand, and an answer with results under any other status
+  than 200.
 - **The gate refuses a key of the wrong shape.** It only sends a key that starts with `pplx-`. The DeepInfra gate (and
   the key command's DeepInfra prompt) refuses a `pplx-` key, so a Perplexity key put in the wrong folder is never sent
   to another company.
@@ -224,6 +233,7 @@ DeepInfra's share of the team total"). Proposed values:
 | `max_paid_posts_per_day` | the owner's figure | A second fuse: the pot divided by the price of a search. |
 | `max_concurrent_calls` | `10` | 10 x $0.001 = $0.01 must fit in the pot. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes (README.md, "Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Left out, no one may, and the page shows the re-open command instead of a button. |
 
 There is no `max_final_writer_calls`: a search has no final-writer tier, and a GO that names it is refused.
 
@@ -324,7 +334,9 @@ Q16), in the settings activation the R22 upload guide gives.
 ## Daily operations
 
 **How much did we spend today? Is the gate open?** This only reads (`today_spend_usd`, `remaining_today_usd`,
-`today_posts`, `today_unbilled_releases`, `today_booked_max`, `cooling`, `state`, `reason`, `halts`, `window_open`):
+`today_posts`, `today_unbilled_releases`, `today_booked_max`, `cooling`, `state`, `reason`, `halts`, `window_open`, and
+the counts that halt only when they pile up: `today_refused_or_lost`, the third halts; `undelivered_streak` and
+`today_undelivered`, five in a row halt):
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/perplexity-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-perplexity-authority-v1
@@ -332,14 +344,28 @@ Q16), in the settings activation the R22 upload guide gives.
 
 **Re-open after a halt (or after the 31 days).** Read `reason` and `halts` in `status` first. For an answer the gate
 could not read, that day's record names the check that failed (`accounting.invalid_reason`) and outlines the answer
-(`accounting.reply_shape`). Then (owner's yes):
+(`accounting.reply_shape`). For `refused_or_lost_calls_limit` (three searches today refused without a bill or lost by
+the gate at a restart), their entries say which: reason `vendor_refused_request`, with `http_status` and `vendor_error`
+(what Perplexity said was wrong with the request), or `interrupted_before_reconciliation` (a restart found the search
+out); find out why Perplexity refuses before re-opening. For `ipc_or_delivery_failure` (five answers in a row the app
+did not take), check that the API and the runner run. Then (owner's yes):
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/perplexity-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-perplexity-authority-v1 --go /etc/debateai-v3-preview/provider-perplexity-go-v1.json
 ```
 
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids`, the Owner may re-open these four
+halts from the Gates tab instead, with a passkey touch: `provider_unreachable`, `provider_no_credit`, `operator_stop`
+and `refused_or_lost_calls_limit`. Do the checks above first, as for `activate`. The page offers its button only when
+the gate allows it (README.md, "Re-open from the Team page: installing this change": at most three times a Bucharest
+day, never when a halt of another kind came after the last `activate` or website re-open, never after the 31 days,
+never while the GO on disk is not the one last activated). For every other halt the page shows the reason and the
+command above. `status` shows the website's re-opens as `today_web_reopens` and `reopens`.
+
 **Emergency off.** Level 1 is instant: no new search starts, and debates go on without web search (re-open with
-`activate`). Level 2 stops the service.
+`activate`). Level 2 stops the service. Level 1 can be undone from the Team page on a gate whose GO names the API in
+`reopen_peer_uids`: a `stop` is one of the halts the page may re-open. Level 2 cannot be undone from the page: only
+root starts the service again. So if the website itself may be in the wrong hands, use level 2.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/perplexity-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-perplexity-authority-v1

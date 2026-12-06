@@ -177,16 +177,30 @@ class GateUnitTests(unittest.TestCase):
                          'debateai-preview-notice@bedrock-booked-3_2026_11_20.service')
         with self.assertRaises(gate_watch.WatchError):
             gate_watch.queue_notice('x', run, 'bedrock-addresses')
+        # Its own undelivered-answer and halt-reminder notices.
+        self.assertEqual((gate_watch.UNDELIVERED_KINDS['bedrock-halted'], gate_watch.REMINDER_KINDS['bedrock-halted']),
+                         ('bedrock-undelivered', 'bedrock-reminder'))
+        self.assertEqual(gate_watch.queue_notice('3_2026_11_20', run, 'bedrock-undelivered'),
+                         'debateai-preview-notice@bedrock-undelivered-3_2026_11_20.service')
+        self.assertEqual(gate_watch.queue_notice('2d_uncertain_charge', run, 'bedrock-reminder'),
+                         'debateai-preview-notice@bedrock-reminder-2d_uncertain_charge.service')
+        # Its own notice when the website re-opens it, with its own marker beside the halt marker.
+        self.assertEqual(gate_watch.REOPENED_KINDS['bedrock-halted'], 'bedrock-reopened')
+        self.assertEqual(gate_watch.queue_notice('1_2026_12_06', run, 'bedrock-reopened'),
+                         'debateai-preview-notice@bedrock-reopened-1_2026_12_06.service')
+        state = gate_watch.parse_args(values(HALT_UNIT, 'ExecStart')[0].split()[3:]).state
+        self.assertEqual(gate_watch.reopened_state_path(state), Path(state).with_name('announced-reopened.json'))
 
     def test_the_alert_mails_each_bedrock_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked', text)
+        self.assertIn('bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked|bedrock-undelivered|bedrock-reminder|bedrock-reopened)', text)
         self.assertIn("BEDROCK_PRIVATE = '%s'" % PRIVATE, text)
         self.assertIn("BEDROCK_FOLDER = '%s'" % OPERATOR.rstrip('/'), text)
         # A refused or expired key has its own halt name, and the email says to put a new key in first.
-        self.assertIn("code === '%s'" % gate.KEY_REFUSED_HALT, text)
+        self.assertIn("      %s: {\n        why: 'Amazon refused the key" % gate.KEY_REFUSED_HALT, text)
         self.assertIn('"A new key"', text)
-        self.assertIn('preview_budget_authority.py activate --private ${BEDROCK_PRIVATE} --go %s' % GO, text)
+        self.assertIn('preview_budget_authority.py activate --private ${privateDir} --go ${go}', text)
+        self.assertIn("privateDir: BEDROCK_PRIVATE, go: '%s', unit: BEDROCK_UNIT" % GO, text)
         self.assertIn('bedrock_addresses.py update --dropin %s --ranges %s && systemctl restart debateai-preview-bedrock-budget'
                       % (DROPIN, RANGES), text)
 

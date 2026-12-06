@@ -12,6 +12,7 @@ import {
 } from "@debateai/contract";
 import type { PublicContributionRead } from "@debateai/db";
 import type { OwnRunListFacts } from "@debateai/serve";
+import type { AccountMemoryStore } from "../../apps/api/src/account-memory.js";
 import { publicDigRowPart } from "../../tools/v4-mock-api/public-seed.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -69,7 +70,8 @@ type Faults = Partial<Readonly<{ readOwn: string; readRun: string; pick: string 
 type Seen = { readOwn: string[]; readRun: string[]; picks: string[] };
 
 function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>>;
-  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS" | "NO_READ"; factReads?: (readonly string[])[] }> = {}) {
+  contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS" | "NO_READ"; factReads?: (readonly string[])[];
+  memory?: AccountMemoryStore }> = {}) {
   const contributions = input.contributions ?? CONTRIBUTIONS;
   const seen: Seen = { readOwn: [], readRun: [], picks: [] };
   const faults = input.faults ?? {};
@@ -93,6 +95,7 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
     application,
     sessions: testSessionApplication([PERSON]),
     allowedOrigin: TEST_APP_ORIGIN,
+    ...(input.memory === undefined ? {} : { accountMemory: input.memory }),
     ...(input.publicTree === false ? {} : {
       publicTree: {
         pool: {} as never,
@@ -117,8 +120,9 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
   return { api, seen };
 }
 
-async function readIndex(api: ReturnType<typeof apiOver>["api"]) {
-  const response = await api.inject({ method: "GET", url: "/v1/answers?limit=20&offset=0", headers: testSessionHeaders(PERSON) });
+/** `digLinks`: the list as the shelf asks for it, every row saying whether it is a dig (`dig_links=1`). */
+async function readIndex(api: ReturnType<typeof apiOver>["api"], digLinks = false) {
+  const response = await api.inject({ method: "GET", url: `/v1/answers?limit=20&offset=0${digLinks ? "&dig_links=1" : ""}`, headers: testSessionHeaders(PERSON) });
   expect(response.statusCode).toBe(200);
   return response.json() as AnswerIndex & { items: Record<string, unknown>[]; open_runs: Record<string, unknown>[] };
 }
@@ -269,6 +273,103 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
       expect(Object.hasOwn(rowOf(marked, runRef), "dig_pick"), runRef).toBe(false);
     }
     await blank.api.close();
+  });
+});
+
+/**
+ * A stand-in for 0131's dig-link read: the person's runs (OWN_RUNS) answer with the parent their link names (none: no link), and
+ * every other run, or another person, reads as not theirs (null). Each call is recorded; `failing` runs throw.
+ */
+function digLinkStore(parents: Readonly<Record<string, readonly [string, readonly string[]]>>, failing: ReadonlySet<string> = new Set()) {
+  const asked: string[] = [];
+  const store = {
+    readDigLinks: async (ownerRef: string, runId: string) => {
+      asked.push(runId);
+      if (failing.has(runId)) throw new Error("dig links down");
+      if (ownerRef !== PERSON.authenticated.ownerRef || !OWN_RUNS.has(runId)) return null;
+      const parent = parents[runId];
+      return { parent: parent === undefined ? null : { parent_run_id: parent[0], child_run_id: runId, places: [...parent[1]], mode: "quick" as const,
+        created_at: "2026-11-05T09:00:00.000Z" }, children: [] };
+    }
+  } as unknown as AccountMemoryStore;
+  return { store, asked };
+}
+
+describe("GET /v1/answers says on every row whether it is a dig, from the account's dig links when its investigation does not", () => {
+  it("reads no dig link for a list that does not ask: the rows stay as the list's own read left them", async () => {
+    const { store, asked } = digLinkStore({ [OWN_DIG]: [OWN_PUBLIC, ["path:b1"]] });
+    const { api } = apiOver({ publicTree: false, memory: store });
+    const index = await readIndex(api);
+    expect(asked).toEqual([]);
+    for (const runRef of [QUESTION, OWN_DIG]) expect(Object.hasOwn(rowOf(index, runRef), "dug_from"), runRef).toBe(false);
+    await api.close();
+  });
+
+  it("an ordinary debate in no investigation is null; a dig known only by its link names its parent and whether its first place is a path's", async () => {
+    const { store, asked } = digLinkStore({ [OWN_DIG]: [OWN_PUBLIC, ["path:b1", "w"]], [PUBLIC_DIG_RUNNING]: [PUBLIC_DIG, ["n-2"]] });
+    const { api } = apiOver({ publicTree: false, memory: store });
+    const index = await readIndex(api, true);
+    for (const runRef of [QUESTION, OWN_PUBLIC, PUBLIC_DIG, NO_PICK_DIG]) {
+      expect(rowOf(index, runRef).dug_from, runRef).toBeNull();
+      expect(Object.hasOwn(rowOf(index, runRef), "dig_path_first"), runRef).toBe(false);
+    }
+    expect(rowOf(index, OWN_DIG)).toMatchObject({ dug_from: OWN_PUBLIC, dig_path_first: true });
+    // An open run is placed by the same rule.
+    expect(rowOf(index, PUBLIC_DIG_RUNNING)).toMatchObject({ dug_from: PUBLIC_DIG, dig_path_first: false });
+    // One read per row, side by side; a parent on the page is not read again to know it is the person's.
+    expect([...asked].sort()).toEqual([...OWN_RUNS].sort());
+    expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
+    await api.close();
+  });
+
+  it("asks only the rows the list's own read left unsaid, and none the list's read did not find", async () => {
+    const { store, asked } = digLinkStore({});
+    const facts = new Map<string, OwnRunListFacts>([
+      [QUESTION, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: null }],
+      [OWN_PUBLIC, { dugFrom: null, pathFirst: null, digRoot: null, publicPageCurrent: null }],
+      [OWN_DIG, { dugFrom: OWN_PUBLIC, pathFirst: true, digRoot: OWN_PUBLIC, publicPageCurrent: null }]
+    ]);
+    const { api } = apiOver({ publicTree: false, memory: store, facts });
+    const index = await readIndex(api, true);
+    expect(asked).toEqual([QUESTION]);
+    expect(rowOf(index, QUESTION).dug_from).toBeNull();
+    expect(rowOf(index, OWN_DIG)).toMatchObject({ dug_from: OWN_PUBLIC, dig_path_first: true, dig_root: OWN_PUBLIC });
+    for (const runRef of [PUBLIC_DIG, NO_PICK_DIG, PUBLIC_DIG_RUNNING]) expect(Object.hasOwn(rowOf(index, runRef), "dug_from"), runRef).toBe(false);
+    await api.close();
+  });
+
+  it("a dig marked as made on someone else's public page is not asked", async () => {
+    const { store, asked } = digLinkStore({});
+    const { api } = apiOver({ memory: store });
+    const index = await readIndex(api, true);
+    expect([...asked].sort()).toEqual([QUESTION, OWN_PUBLIC, OWN_DIG].sort());
+    for (const runRef of [PUBLIC_DIG, NO_PICK_DIG, PUBLIC_DIG_RUNNING]) expect(Object.hasOwn(rowOf(index, runRef), "dug_from"), runRef).toBe(false);
+    await api.close();
+  });
+
+  it("never names another account's run: a link to a run that is not the person's leaves the row as it was", async () => {
+    const { store, asked } = digLinkStore({ [OWN_DIG]: [STRANGER_ROOT, ["path:b1"]] });
+    const { api } = apiOver({ publicTree: false, memory: store });
+    const response = await api.inject({ method: "GET", url: "/v1/answers?limit=20&offset=0&dig_links=1", headers: testSessionHeaders(PERSON) });
+    expect(response.body.includes(STRANGER_ROOT)).toBe(false);
+    const index = response.json() as AnswerIndex & { items: Record<string, unknown>[]; open_runs: Record<string, unknown>[] };
+    for (const member of ["dug_from", "dig_path_first"]) expect(Object.hasOwn(rowOf(index, OWN_DIG), member), member).toBe(false);
+    // Its parent was asked once, to learn it is not the person's.
+    expect(asked.filter((runId) => runId === STRANGER_ROOT)).toHaveLength(1);
+    await api.close();
+  });
+
+  it("a read that fails leaves its row without the member; no store leaves every row without it", async () => {
+    const { store } = digLinkStore({}, new Set([QUESTION]));
+    const failing = apiOver({ publicTree: false, memory: store });
+    const index = await readIndex(failing.api, true);
+    expect(Object.hasOwn(rowOf(index, QUESTION), "dug_from")).toBe(false);
+    expect(rowOf(index, OWN_PUBLIC).dug_from).toBeNull();
+    await failing.api.close();
+    const none = apiOver({ publicTree: false });
+    const bare = await readIndex(none.api, true);
+    for (const row of [...bare.items, ...bare.open_runs]) expect(Object.hasOwn(row, "dug_from"), String(row.run_ref)).toBe(false);
+    await none.api.close();
   });
 });
 

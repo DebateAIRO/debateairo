@@ -181,18 +181,32 @@ class GateUnitTests(unittest.TestCase):
                          'debateai-preview-notice@nanogpt-booked-3_2026_11_28.service')
         with self.assertRaises(gate_watch.WatchError):
             gate_watch.queue_notice('x', run, 'nanogpt-addresses')
+        # Its own undelivered-answer and halt-reminder notices.
+        self.assertEqual((gate_watch.UNDELIVERED_KINDS['nanogpt-halted'], gate_watch.REMINDER_KINDS['nanogpt-halted']),
+                         ('nanogpt-undelivered', 'nanogpt-reminder'))
+        self.assertEqual(gate_watch.queue_notice('3_2026_11_28', run, 'nanogpt-undelivered'),
+                         'debateai-preview-notice@nanogpt-undelivered-3_2026_11_28.service')
+        self.assertEqual(gate_watch.queue_notice('2d_uncertain_charge', run, 'nanogpt-reminder'),
+                         'debateai-preview-notice@nanogpt-reminder-2d_uncertain_charge.service')
+        # Its own notice when the website re-opens it, with its own marker beside the halt marker.
+        self.assertEqual(gate_watch.REOPENED_KINDS['nanogpt-halted'], 'nanogpt-reopened')
+        self.assertEqual(gate_watch.queue_notice('1_2026_12_06', run, 'nanogpt-reopened'),
+                         'debateai-preview-notice@nanogpt-reopened-1_2026_12_06.service')
+        state = gate_watch.parse_args(values(HALT_UNIT, 'ExecStart')[0].split()[3:]).state
+        self.assertEqual(gate_watch.reopened_state_path(state), Path(state).with_name('announced-reopened.json'))
 
     def test_the_alert_mails_each_nanogpt_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked', text)
+        self.assertIn('nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked|nanogpt-undelivered|nanogpt-reminder|nanogpt-reopened)', text)
         self.assertIn("NANOGPT_PRIVATE = '%s'" % PRIVATE, text)
         self.assertIn("NANOGPT_FOLDER = '%s'" % OPERATOR.rstrip('/'), text)
         # No credit and a refused key each have their own halt name, and the e-mail says what to do first.
-        self.assertIn("code === '%s'" % gate.NO_CREDIT_HALT, text)
-        self.assertIn("code === '%s'" % gate.KEY_REFUSED_HALT, text)
+        self.assertIn("      %s: {\n        why: 'The NanoGPT account has run out of credit." % gate.NO_CREDIT_HALT, text)
+        self.assertIn("      %s: {\n        why: 'NanoGPT refused the key" % gate.KEY_REFUSED_HALT, text)
         self.assertIn('"Add credit"', text)
         self.assertIn('"A new key"', text)
-        self.assertIn('preview_budget_authority.py activate --private ${NANOGPT_PRIVATE} --go %s' % GO, text)
+        self.assertIn('preview_budget_authority.py activate --private ${privateDir} --go ${go}', text)
+        self.assertIn("privateDir: NANOGPT_PRIVATE, go: '%s', unit: NANOGPT_UNIT" % GO, text)
         self.assertIn('nanogpt_addresses.py update --dropin %s && systemctl restart debateai-preview-nanogpt-budget' % DROPIN, text)
 
     def test_the_release_tools_list_this_gate_with_the_gate_tables_own_paths(self):

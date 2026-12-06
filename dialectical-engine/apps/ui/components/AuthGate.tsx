@@ -10,11 +10,19 @@ import { Says } from "@/components/ui/kit";
 
 const SESSION_MARKER = COOKIE_SESSION_MARKER;
 
+/**
+ * What the page's server already confirmed with the session cookie: the session is valid and the one-time age check is not
+ * owed. `legalClear`: and the legal status read said nothing is to be accepted. Absent when the server could not confirm
+ * all of that (no cookie, a failed read, the age check owed): the gate then checks in the browser, as it always did.
+ */
+export type ServerSessionChecks = Readonly<{ legalClear: boolean }>;
+
 export function AuthGate({
   children,
   catalog,
   legalGate = true,
-  checkingView
+  checkingView,
+  serverChecks
 }: {
   children: (sessionMarker: string) => React.ReactNode;
   catalog?: MessageCatalog;
@@ -29,10 +37,23 @@ export function AuthGate({
    * billing routes' own LEGAL_REACCEPTANCE_REQUIRED still stops a paid action there.
    */
   legalGate?: boolean;
+  /**
+   * The server's own answer to the checks below (see ServerSessionChecks). With it the page opens without asking the
+   * server again. The checking view is still the first look, so the browser's first render equals the server's page;
+   * the content follows right after, with no request in between. The gate is a courtesy: every read behind it is
+   * scoped to the asker by the server.
+   */
+  serverChecks?: ServerSessionChecks | undefined;
 }) {
   const [authenticated, setAuthenticated] = useState(false);
   const [checking, setChecking] = useState(true);
+  const confirmed = serverChecks !== undefined;
   useEffect(() => {
+    if (confirmed) {
+      setAuthenticated(true);
+      setChecking(false);
+      return;
+    }
     let active = true;
     void validateSession().then(
       async () => {
@@ -55,7 +76,7 @@ export function AuthGate({
       }
     );
     return () => { active = false; };
-  }, []);
+  }, [confirmed]);
 
   // V4 screen review (map-f6, wait-f1): the sign-in page gets the way back to this page (its path and query), so the
   // person lands on the same page afterwards; the sign-in page keeps only a path on this site (lib/returnPath.ts).
@@ -75,7 +96,11 @@ export function AuthGate({
   if (authenticated) {
     // Paid plans L4: only reached once the session AND the age gate's one-time check have cleared.
     return legalGate
-      ? <LegalAcceptGate catalog={catalog} checkingView={checkingView}>{children(SESSION_MARKER)}</LegalAcceptGate>
+      ? (
+        <LegalAcceptGate catalog={catalog} checkingView={checkingView} serverClear={serverChecks?.legalClear === true}>
+          {children(SESSION_MARKER)}
+        </LegalAcceptGate>
+      )
       : <>{children(SESSION_MARKER)}</>;
   }
 

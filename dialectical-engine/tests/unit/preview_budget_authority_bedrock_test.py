@@ -298,20 +298,31 @@ class RefusalTests(unittest.TestCase):
         for status in (400, 401, 403, 404, 500):
             self.assertFalse(BEDROCK.unbilled_refusal(status, self.ERROR))
 
-    def test_a_refused_key_halts_under_its_own_name_and_a_refused_request_under_the_general_one(self):
+    def test_a_refused_key_halts_under_its_own_name_and_a_refused_request_is_booked(self):
         denied = {'error': {'message': 'Invalid API Key format', 'type': 'permission_denied_error', 'param': None, 'code': 'access_denied'}}
-        for status, reason in ((401, 'provider_key_refused'), (403, 'provider_key_refused'), (400, 'uncertain_charge'),
-                               (404, 'uncertain_charge')):
+        for status in (401, 403):
             with self.subTest(status=status):
                 g = gate()
                 self.addCleanup(g.close)
                 with self.assertRaises(SafetyError):
                     run(g, status=status, answer=denied)
                 status_now = g.status()
-                self.assertEqual((status_now['state'], status_now['reason']), ('halted', reason))
+                self.assertEqual((status_now['state'], status_now['reason']), ('halted', 'provider_key_refused'))
                 # Nothing is released: the call's whole hold stays counted until root has looked.
                 self.assertEqual((entry_of(g)['state'], entry_of(g)['http_status']), ('uncertain', status))
         self.assertEqual(bridge.KEY_REFUSED_HALT, 'provider_key_refused')
+        # 400 and 404 with no billing key anywhere: the request was refused; booked at its whole hold, the gate carries on.
+        for status in (400, 404):
+            with self.subTest(status=status):
+                g = gate()
+                self.addCleanup(g.close)
+                with self.assertRaises(SafetyError) as booked:
+                    run(g, status=status, answer=denied)
+                self.assertEqual(str(booked.exception), 'PROVIDER_CHARGE_BOOKED_MAX')
+                entry = entry_of(g)
+                self.assertEqual((entry['state'], entry['reason'], entry['http_status'], entry['held_usd']),
+                                 (bridge.BOOKED_MAX, 'vendor_refused_request', status, entry['reserved_usd']))
+                self.assertEqual((g.status()['state'], g.status()['today_refused_or_lost']), ('active', 1))
 
     def test_only_a_plain_401_or_403_is_a_refused_key(self):
         denied = {'error': {'message': 'The security token included in the request is expired', 'type': 'permission_denied_error'}}

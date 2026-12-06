@@ -4,14 +4,14 @@ import * as React from "react";
 
 import type { CatalogLocaleCode } from "@/lib/i18n/locales";
 import type { LegalLanguageSwitch } from "./canadaLegalLanguage";
-import { LegalDocumentModal } from "./LegalDocumentModal";
-import { useLegalDocument } from "./useLegalDocument";
+import { LegalDocumentOnDemand } from "./LegalDocumentOnDemand";
 
 /**
  * The Terms of Service modal: the privacy policy modal's twin (design 10c), the shared
  * `LegalDocumentModal` over the Terms data. It owns no consent state, reads and writes no
  * storage, and holds no legal prose of its own — every string it shows comes from
  * `apps/ui/lib/termsOfService.ts`, which is generated from `apps/ui/legal/en/terms-of-service.md`.
+ * The text is fetched when the modal opens, not carried by the page (LegalDocumentOnDemand).
  *
  * The prop type is the privacy modal's, member for member, so the sign-up card drives both
  * gates with one pattern. `locale` and `languageSwitch` are sign-up in Canada's only (owner
@@ -39,5 +39,5 @@ type _PropKeysAreExact = Expect<
 >;
 
 export function TermsOfServiceModal(props: TermsOfServiceModalProps): React.ReactElement | null {
-  return <LegalDocumentModal document={useLegalDocument("terms", props.locale)} {...props} />;
+  return <LegalDocumentOnDemand documentKey="terms" {...props} />;
 }

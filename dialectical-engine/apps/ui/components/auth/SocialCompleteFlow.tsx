@@ -25,7 +25,7 @@ import { LockoutPrompt } from './LockoutPrompt';
 import { useStepFocus } from './timedStep';
 import { PhoneField } from './PhoneField';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
-import { ItalyApprovalBox } from './ItalyApprovalBox';
+import { ItalyApprovalBox, NO_SECTIONS } from './ItalyApprovalBox';
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '../RegionField';
 import { DateOfBirthField, EMPTY_DOB, firstFlaggedDobSelector } from '../DateOfBirthField';
 import { dobErrorMessage, resolveDobLocale } from '@/lib/dob/dobLocale';
@@ -36,7 +36,7 @@ import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { canadaLegalLocale, canadaLegalSwitch, type CanadaLegalLocale } from '../consent/canadaLegalLanguage';
 import { PrivacyPolicyModal } from '../consent/PrivacyPolicyModal';
 import { TermsOfServiceModal } from '../consent/TermsOfServiceModal';
-import { useLegalDocument } from '../consent/useLegalDocument';
+import { useLegalDocumentSummary } from '../consent/useLegalDocument';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { catalogLocale } from '@/lib/i18n/locales';
 type SocialFlowKind = 'signup' | 'login' | 'stepup' | 'enroll';
@@ -127,8 +127,9 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
        request's `locale` names the language of the pair it sends (emails and the account follow `ui_locale`). */
     const [canadaChoice, setCanadaChoice] = useState<CanadaLegalLocale>('fr');
     const legalOverride = canadaLegalLocale(region.country, canadaChoice);
-    const privacyDocument = useLegalDocument('privacy', legalOverride);
-    const termsDocument = useLegalDocument('terms', legalOverride);
+    const { summary: privacyDocument, stale: privacyChanged } = useLegalDocumentSummary('privacy', legalOverride);
+    const { summary: termsDocument, stale: termsChanged } = useLegalDocumentSummary('terms', legalOverride);
+    const documentsChanged = termsChanged || privacyChanged;
     const chrome = useChromeI18n();
     const documentsLocale = legalOverride ?? catalogLocale(chrome.locale);
     // The documents the boxes accepted are no longer the ones on offer: every tick on them goes.
@@ -141,6 +142,17 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         setCanadaChoice(next);
         withdrawAcceptance();
     });
+    /* A text fetched as it was opened is another edition than the page names (a release went out meanwhile): the
+       ticks go and the page says the documents were updated, so the stale pair is never sent. */
+    const showDocumentsUpdated = useRef(() => {});
+    showDocumentsUpdated.current = () => {
+        withdrawAcceptance();
+        setError(t(catalog, "auth.signUp.documentsUpdated"));
+    };
+    useEffect(() => {
+        if (documentsChanged)
+            showDocumentsUpdated.current();
+    }, [documentsChanged]);
     function replaceAuthority(nextToken: string, nextKind: SocialFlowKind | null) {
         authority.current = { token: nextToken, kind: nextKind };
         setToken(nextToken);
@@ -305,6 +317,11 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         if (declaredRegion === null) return;
         if (!proof) {
             setError(t(catalog, "auth.pending.proofUnavailable"));
+            return;
+        }
+        // Only the edition whose text was shown is ever sent.
+        if (termsDocument === null || privacyDocument === null || documentsChanged) {
+            showDocumentsUpdated.current();
             return;
         }
         flight.current = true;
@@ -498,7 +515,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
  </div>
  <div className="say au-agree consentGroup"><div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-privacy" name="privacy" type="checkbox" checked={privacyAccepted} disabled={busy} aria-labelledby="social-privacy-label" aria-invalid={!!errors.privacy} aria-describedby={[privacyAccepted ? '' : 'social-privacy-how', errors.privacy ? 'social-privacy-error' : ''].filter(Boolean).join(' ') || undefined} onChange={() => privacyAccepted ? setPrivacyAccepted(false) : setPolicyOpen(true)}/><label className="chkBox" htmlFor="social-privacy" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-privacy-label">{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setPolicyOpen(true)}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{privacyAccepted ? null : <p className="help" id="social-privacy-how">{t(catalog, "auth.signUp.privacyHow")}</p>}<InlineFieldMessage id="social-privacy-error" message={fieldError('privacy')}/></div></div>
  <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"}><input className="sr consentBox" id="social-terms" name="terms" type="checkbox" checked={termsAccepted} disabled={busy} aria-labelledby="social-terms-label" aria-invalid={!!errors.terms} aria-describedby={[termsAccepted ? '' : 'social-terms-how', errors.terms ? 'social-terms-error' : ''].filter(Boolean).join(' ') || undefined} onChange={() => termsAccepted ? setTermsAccepted(false) : setTermsOpen(true)}/><label className="chkBox" htmlFor="social-terms" aria-hidden="true"><I.tick/></label><div className="stack g4"><p className="consentText" id="social-terms-label">{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={() => setTermsOpen(true)}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p>{termsAccepted ? null : <p className="help" id="social-terms-how">{t(catalog, "auth.signUp.termsHow")}</p>}<InlineFieldMessage id="social-terms-error" message={fieldError('terms')}/></div></div>
- {italyShown ? <ItalyApprovalBox idPrefix="social" catalog={catalog} terms={termsDocument} checked={italyApproved} onChange={next => {
+ {italyShown ? <ItalyApprovalBox idPrefix="social" catalog={catalog} terms={termsDocument ?? NO_SECTIONS} checked={italyApproved} onChange={next => {
                 setItalyApproved(next);
                 setItalyError(null);
             }} disabled={busy} error={italyError} inputRef={italyInputRef}/> : null}</div>
