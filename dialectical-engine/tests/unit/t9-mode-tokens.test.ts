@@ -288,8 +288,11 @@ describe("T9-C3 mode control and document guard", () => {
     expect(source).toContain('import { Fira_Sans, Piazzolla } from "next/font/google";');
     expect(source).not.toMatch(/Bricolage_Grotesque|Instrument_Sans|Fraunces|Plus_Jakarta_Sans|JetBrains_Mono|Source_Serif_4|Hanken_Grotesk/);
     expect(source).toContain('axes: ["opsz"]');
-    // Both faces preload Latin Extended too, where Romanian's ă, ș and ț are.
+    // Both faces carry Latin Extended too, where Romanian's ă, ș and ț are.
     expect(source.match(/subsets: \["latin", "latin-ext"\]/gu)).toHaveLength(2);
+    // Phone loading (6 Dec 2026): neither face is fetched ahead of the page, so the first paint does not wait for ten font
+    // files; each swaps in when it arrives.
+    expect(source.match(/preload: false,\n {2}display: "swap"/gu)).toHaveLength(2);
     expect(source).toContain('variable: "--font-piazzolla"');
     expect(source).toContain('variable: "--font-fira"');
     expect(source).toContain("className={`${display.variable} ${sans.variable}`}");

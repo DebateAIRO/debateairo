@@ -266,6 +266,12 @@ export type V4DebateClientProps = Readonly<{
    * page reads it itself. With it the map shows at once and that first read is not sent again.
    */
   initialLoad?: V4Load | null;
+  /**
+   * The browser called itself a phone when it asked for the page (app/v4/debate/[id]/page.tsx). The page the server draws,
+   * and the browser's first render of it, then use the phone's layout, so a phone never shows the desktop's map first.
+   * Absent or false: desktop first, as before.
+   */
+  phoneFirst?: boolean;
 }>;
 
 /**
@@ -308,9 +314,12 @@ function useHandOff(id: string): StartHandOff | null {
   return next.handOff;
 }
 
-/** Desktop on the server render and the first paint; the real width is read once mounted. */
-function useLayout(): Layout {
-  const [layout, setLayout] = useState<Layout>("desktop");
+/**
+ * The server's guess on the server render and the first paint (a phone where the browser says it is one, else desktop); the
+ * real width is read once mounted.
+ */
+function useLayout(first: Layout): Layout {
+  const [layout, setLayout] = useState<Layout>(first);
   useEffect(() => {
     const phone = window.matchMedia(PHONE_QUERY);
     const mid = window.matchMedia(MID_QUERY);
@@ -417,9 +426,10 @@ function V4Debate({
   locale,
   crisisCountryHint,
   handOff,
-  initialLoad = null
+  initialLoad = null,
+  phoneFirst = false
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
-  const layout = useLayout();
+  const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
 
   // ── The debate: poll the run until it is served or failed ─────────────────────────────────────────────────────────

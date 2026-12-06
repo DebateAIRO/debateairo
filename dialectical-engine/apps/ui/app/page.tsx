@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { AgeConfirmationFlow } from "@/components/AgeConfirmationFlow";
 import { resolveDobLocale } from "@/lib/dob/dobLocale";
 import { createServerContractClient, listDebatesPageServer, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
-import { LibraryComposer } from "@/components/LibraryComposer";
+import { LibraryComposer } from "@/components/LibraryComposerLazy";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { DebatesBuffer, PublicDebatesBuffer } from "@/components/DebatesBuffer";

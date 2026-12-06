@@ -13,7 +13,7 @@ import { useChromeI18n } from "../../lib/i18n/I18nProvider";
 import { catalogLocale, type LocaleCode } from "../../lib/i18n/locales";
 import { t } from "../../lib/i18n/translate";
 import { AiBanner } from "../AiNotice";
-import { CrisisHelpNumbers,browserLanguages } from "../CrisisSupport.js";
+import { CrisisHelpNumbers,browserLanguages } from "../CrisisHelp.js";
 import { HarmHelpLine } from "../HarmHelpLine.js";
 import { resolveCrisisCountry } from "../../lib/crisisLines.js";
 import { markSupportNotOffered } from "./availability.js";

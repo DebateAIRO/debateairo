@@ -18,6 +18,7 @@ function deferred<T>(): Deferred<T> {
 
 const mocks = vi.hoisted(() => ({
   token: "t".repeat(43) as string | null,
+  headers: { "user-agent": "map-page-server-reads-test" } as Record<string, string>,
   client: {
     readSession: vi.fn(),
     readAgeConfirmation: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (name === "__Host-debateai-session" && mocks.token !== null ? { value: mocks.token } : undefined)
   }),
-  headers: async () => new Headers({ "user-agent": "map-page-server-reads-test" })
+  headers: async () => new Headers(mocks.headers)
 }));
 vi.mock("@/components/v4/V4DebateClient", () => ({ V4DebateClient: () => null }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
@@ -48,7 +49,7 @@ const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const ANSWER = { answer_id: "a-1", answer_version: 1, run_ref: RUN_ID } as const;
 const STORY = { answer_id: "a-1", status: "READY" } as const;
 
-type PageProps = Readonly<{ serverChecks: unknown; initialLoad: unknown }>;
+type PageProps = Readonly<{ serverChecks: unknown; initialLoad: unknown; phoneFirst: unknown }>;
 
 /** The props the page hands to the map's client component. */
 async function render(): Promise<PageProps> {
@@ -62,6 +63,7 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   mocks.token = "t".repeat(43);
+  mocks.headers = { "user-agent": "map-page-server-reads-test" };
   for (const method of Object.values(mocks.client)) method.mockReset();
   mocks.client.readSession.mockResolvedValue({ user: "someone" });
   mocks.client.readAgeConfirmation.mockResolvedValue({ status: "confirmed" });
@@ -137,5 +139,27 @@ describe("the map page's server reads", () => {
     expect(props.serverChecks).toBeNull();
     expect(props.initialLoad).toBeNull();
     for (const method of Object.values(mocks.client)) expect(method).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Phone loading (6 Dec 2026): the server draws the map into the page it sends, and has to pick a layout before any
+   * screen is measured. It goes by the browser's own word.
+   */
+  it("tells the page the browser is a phone from the browser's own word: the client hint first, else its description", async () => {
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+    expect((await render()).phoneFirst).toBe(false);
+    mocks.headers = { "user-agent": IPHONE };
+    expect((await render()).phoneFirst).toBe(true);
+    mocks.headers = { "user-agent": ANDROID };
+    expect((await render()).phoneFirst).toBe(true);
+    mocks.headers = { "user-agent": IPAD };
+    expect((await render()).phoneFirst).toBe(false);
+    // A browser that sends the hint is believed over its description (a phone asking for the desktop site).
+    mocks.headers = { "user-agent": ANDROID, "sec-ch-ua-mobile": "?0" };
+    expect((await render()).phoneFirst).toBe(false);
+    mocks.headers = { "user-agent": "something", "sec-ch-ua-mobile": "?1" };
+    expect((await render()).phoneFirst).toBe(true);
   });
 });

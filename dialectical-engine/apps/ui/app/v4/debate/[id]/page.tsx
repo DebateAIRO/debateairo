@@ -27,6 +27,18 @@ function parsePath(value: string | string[] | undefined): string | null {
   const raw = Array.isArray(value) ? value[0] : value;
   return typeof raw === "string" && PATH_PARAM.test(raw) ? raw : null;
 }
+
+/**
+ * The browser's own word that it is a phone: the client hint where it sends one, else "Mobi" in its description (what
+ * phone browsers put there; a tablet does not). Only a first guess for the page the server draws: the page reads the real
+ * width once it runs.
+ */
+function saysItIsAPhone(headerStore: Headers): boolean {
+  const hint = headerStore.get("sec-ch-ua-mobile");
+  if (hint !== null) return hint.trim() === "?1";
+  return /Mobi/u.test(headerStore.get("user-agent") ?? "");
+}
+
 type FirstScreen = Readonly<{ checks: ServerSessionChecks | null; load: V4Load | null }>;
 
 /**
@@ -84,6 +96,7 @@ export default async function V4DebatePage({ params, searchParams }: {
         crisisCountryHint={readCrisisCountryHint(headerStore)}
         serverChecks={firstScreen.checks}
         initialLoad={firstScreen.load}
+        phoneFirst={saysItIsAPhone(headerStore)}
       />
       <SupportWidget />
     </>

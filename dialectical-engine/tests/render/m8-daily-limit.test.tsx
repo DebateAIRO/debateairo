@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToPipeableStream } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type PublicDebateSummary } from "@debateai/contract";
 import type { DebateSummary } from "../../apps/ui/lib/types.js";
@@ -213,7 +213,11 @@ describe("the home page hands the composer the newDebate catalogue of the interf
   it("threads it as a prop, never a module default", async () => {
     mocks.locale = "ro";
     const page = await HomePage({ searchParams: Promise.resolve({ tab: "yours" }) });
-    renderToStaticMarkup(page as ReactElement);
+    // The page fetches the composer's script when it draws it (LibraryComposerLazy.tsx), so the render is over once
+    // everything that was waited for has arrived, as on the server.
+    await new Promise<void>((done, failed) => {
+      renderToPipeableStream(page as ReactElement, { onAllReady: done, onShellError: failed, onError: failed });
+    });
     expect(mocks.composerProps).toHaveLength(1);
     const handed = mocks.composerProps[0]!.newDebateCatalog as Record<string, string>;
     expect(handed["requestFailure.kind.DAILY_LIMIT_REACHED"]).toBe(catalogue("ro", "newDebate")["requestFailure.kind.DAILY_LIMIT_REACHED"]);

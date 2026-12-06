@@ -39,15 +39,16 @@ export function AuthGate({
   legalGate?: boolean;
   /**
    * The server's own answer to the checks below (see ServerSessionChecks). With it the page opens without asking the
-   * server again. The checking view is still the first look, so the browser's first render equals the server's page;
-   * the content follows right after, with no request in between. The gate is a courtesy: every read behind it is
-   * scoped to the asker by the server.
+   * server again, and the content is the first look: the server draws it into the page it sends, so it shows before the
+   * page's scripts arrive (phone loading, 6 Dec 2026: on a phone connection the scripts take seconds, and the checking
+   * view stood there for all of them). The browser's first render gets the same answer, so it equals the server's page.
+   * The gate is a courtesy: every read behind it is scoped to the asker by the server.
    */
   serverChecks?: ServerSessionChecks | undefined;
 }) {
-  const [authenticated, setAuthenticated] = useState(false);
-  const [checking, setChecking] = useState(true);
   const confirmed = serverChecks !== undefined;
+  const [authenticated, setAuthenticated] = useState(confirmed);
+  const [checking, setChecking] = useState(!confirmed);
   useEffect(() => {
     if (confirmed) {
       setAuthenticated(true);

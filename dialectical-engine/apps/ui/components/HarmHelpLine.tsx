@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { harmHelplineFor, type HarmHelpline } from "@debateai/contract";
-import { EmergencyLine } from "@/components/CrisisSupport";
+import { EmergencyLine } from "@/components/CrisisHelp";
 import { Tile } from "@/components/ui/kit";
 import { CRISIS_LINES } from "@/lib/crisisLines";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
