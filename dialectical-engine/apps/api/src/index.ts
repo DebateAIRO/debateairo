@@ -5725,7 +5725,52 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return found;
   };
 
-  api.get<{ Querystring: { limit?: string; offset?: string } }>("/v1/answers", routePolicy("GET /v1/answers"), async (request, reply) => {
+  // The run each listed row was dug from, by the account's dig links, for the rows the list's own read left unsaid (every debate in no
+  // investigation, which is most of them). With it, every row says on the list whether it is a dig, so the browser does not ask each
+  // debate's dig links one by one. Each run is read as GET /v1/runs/:id/dig-links reads it (one statement per run: 0131 has no read of
+  // many runs at once), side by side, at most one page of rows. A parent that is not this account's run is not named: such a row, a run
+  // the read says is not the account's, and a read that fails are left out, and the browser reads those itself as before. The parent is
+  // known to be the account's when the list's own read or a dig-link read of this page found it, else by reading its dig links (null for
+  // a run that is not the account's), once per parent.
+  type DigLinkOfRow = Readonly<{ dugFrom: string | null; pathFirst?: boolean }>;
+  const digLinksOfRows = async (request: AskerOfRequest, runIds: readonly string[], ownRuns: ReadonlySet<string>):
+    Promise<ReadonlyMap<string, DigLinkOfRow>> => {
+    const memory = options.accountMemory;
+    const ownerRef = ownershipFor(request).ownerRef;
+    const found = new Map<string, DigLinkOfRow>();
+    if (memory === undefined || ownerRef === null || runIds.length === 0) return found;
+    const reads = new Map<string, ReturnType<AccountMemoryStore["readDigLinks"]>>();
+    const readOf = (runId: string) => {
+      const known = reads.get(runId);
+      if (known !== undefined) return known;
+      const read = Promise.resolve().then(() => memory.readDigLinks(ownerRef, runId));
+      reads.set(runId, read);
+      return read;
+    };
+    let failed = 0;
+    await Promise.all([...new Set(runIds.map((runId) => runId.toLowerCase()))].map(async (runId) => {
+      try {
+        const links = await readOf(runId);
+        if (links === null) return;
+        if (links.parent === null) {
+          found.set(runId, { dugFrom: null });
+          return;
+        }
+        const parent = ResourceIdSchema.safeParse(links.parent.parent_run_id);
+        if (!parent.success) return;
+        const parentId = parent.data.toLowerCase();
+        if (!ownRuns.has(parentId) && await readOf(parentId) === null) return;
+        const first = links.parent.places[0];
+        found.set(runId, { dugFrom: parentId, ...(first === undefined ? {} : { pathFirst: first.startsWith("path:") }) });
+      } catch {
+        failed += 1;
+      }
+    }));
+    if (failed > 0) console.error(JSON.stringify({ event: "api.answers.dig_links_unread", rows: failed }));
+    return found;
+  };
+
+  api.get<{ Querystring: { limit?: string; offset?: string; dig_links?: string } }>("/v1/answers", routePolicy("GET /v1/answers"), async (request, reply) => {
     const limit = Number(request.query.limit);
     const offset = Number(request.query.offset);
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_OWNER_PRIVATE_HISTORY_SCAN
@@ -5751,13 +5796,24 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // What the list knows of the page's own runs, in one query for the whole page (0204): each served debate's totals line, as its
     // own page counts it (none for a dig), the run each was dug from, and whether a dig on a public debate still has its page. A read
     // that fails leaves the rows without them.
+    let factsRead = options.application.readOwnRunListFacts !== undefined && runRefs.length > 0;
     const facts: ReadonlyMap<string, OwnRunListFacts> = options.application.readOwnRunListFacts === undefined || runRefs.length === 0 ? new Map()
       : await options.application.readOwnRunListFacts(runRefs, ownershipFor(request)).catch((error: unknown) => {
         console.error(JSON.stringify({ event: "api.answers.list_facts_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+        factsRead = false;
         return new Map<string, OwnRunListFacts>();
       });
     // Each row says whether it is a dig made on someone else's public page, with its pick, and while it is on that page, the page and path.
     const publicDigs = await publicDigsOfRows(request, runRefs, facts);
+    // The rows the list's read left without a parent, and that are no public dig, ask the account's dig links. A run the list's read did
+    // not find is not the account's (when that read was made), so its dig links are not asked. Only a list that places digs under their
+    // questions asks for this (`dig_links=1`): any other reader of the list is spared a read per row.
+    const linksAsked = request.query.dig_links !== "1" ? [] : runRefs.filter((runRef) => {
+      const known = facts.get(runRef.toLowerCase());
+      if (publicDigs?.has(runRef) === true) return false;
+      return known === undefined ? !factsRead : known.dugFrom === undefined;
+    });
+    const digLinks = await digLinksOfRows(request, linksAsked, new Set(facts.keys()));
     const publicPart = (runRef: string) => {
       if (publicDigs === null) return {};
       const dig = publicDigs.get(runRef);
@@ -5770,12 +5826,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         ...(page.success ? { dig_public_ref: page.data.toLowerCase(),
           ...(place.length === 0 || place.length > ANSWER_ROW_LIMITS.publicPlaceMaxChars ? {} : { dig_public_place: place }) } : {}) };
     };
-    // The run a row was dug from, when its investigation says; and on a served debate (not a dig), its totals line.
+    // The run a row was dug from, when its investigation says, else when its dig link says (with whether the link's first place is a
+    // path's); and on a served debate (not a dig), its totals line.
     const listPart = (runRef: string, served: boolean) => {
       const known = facts.get(runRef.toLowerCase());
-      if (known === undefined) return {};
-      return { ...(known.dugFrom === undefined ? {} : { dug_from: known.dugFrom }),
-        ...(known.pathFirst === null ? {} : { dig_path_first: known.pathFirst }),
+      const link = known?.dugFrom === undefined ? digLinks.get(runRef.toLowerCase()) : undefined;
+      const parentPart = link !== undefined
+        ? { dug_from: link.dugFrom, ...(link.pathFirst === undefined ? {} : { dig_path_first: link.pathFirst }) }
+        : { ...(known?.dugFrom === undefined ? {} : { dug_from: known.dugFrom }),
+          ...(known === undefined || known.pathFirst === null ? {} : { dig_path_first: known.pathFirst }) };
+      if (known === undefined) return parentPart;
+      return { ...parentPart,
         ...(known.digRoot === null ? {} : { dig_root: known.digRoot }),
         ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
     };

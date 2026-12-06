@@ -509,7 +509,8 @@ export async function readMapShelf(want: number, catalog: MessageCatalog, option
   const settled = (row: ShelfRow) => ended || row.sequence >= frontier;
   const settledQuestions = () => rows.filter((row) => isCard(places.get(row.runId)) && settled(row)).length;
   for (;;) {
-    const page = await client.readAnswerIndex(SHELF_PAGE, offset);
+    // The shelf places digs under their questions, so it asks the list to say for every row whether it is a dig.
+    const page = await client.readAnswerIndex(SHELF_PAGE, offset, { digLinks: true });
     pages += 1;
     rows = mergeShelfRows(rows, page);
     offset += SHELF_PAGE;
