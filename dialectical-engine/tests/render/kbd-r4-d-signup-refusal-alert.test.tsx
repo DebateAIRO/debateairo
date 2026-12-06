@@ -17,6 +17,7 @@ import auth from "../../apps/ui/messages/en/auth.json";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
 import { guardSettled, pressByKeyboard, startFocusGuard, submitByKeyboard } from "./kbd-guard-harness";
+import "./legal-texts-loaded.js";
 
 let root: Root | null = null;
 let stop: () => void = () => undefined;

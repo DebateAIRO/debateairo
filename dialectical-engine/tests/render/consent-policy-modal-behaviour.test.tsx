@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrivacyPolicyModal } from "../../apps/ui/components/consent/PrivacyPolicyModal.js";
 import { POLICY_JUMP, POLICY_SECTIONS } from "../../apps/ui/lib/privacyPolicy.js";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a

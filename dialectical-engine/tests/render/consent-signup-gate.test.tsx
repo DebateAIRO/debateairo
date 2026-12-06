@@ -26,6 +26,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a
