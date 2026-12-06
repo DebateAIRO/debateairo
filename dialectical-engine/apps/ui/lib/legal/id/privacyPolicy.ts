@@ -457,7 +457,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Ketika mengubah kebijakan ini, kami menerbitkan versi baru beserta ringkasan perubahan dan tanggal berlaku baru, serta menyimpan versi sebelumnya di dezbatere.ro/privacy/versions. Untuk perubahan yang menambahkan tujuan baru, kami memberi tahu Anda sebelum pemrosesan baru dimulai, melalui email dan di dalam produk, serta memberi waktu untuk mengajukan keberatan. Perubahan penyedia AI berbeda: kami dapat menambahkan, mengganti, atau menghapus penyedia AI untuk tujuan yang sudah dijelaskan dalam kebijakan ini (bagian 5) tanpa memberi tahu Anda terlebih dahulu. Perubahan semacam itu berlaku pada hari Daftar Penyedia AI di dezbatere.ro/providers menampilkannya, dan Daftar menyimpan tanggal setiap perubahan. Jenis penerima baru yang tidak dijelaskan dalam kebijakan ini diumumkan seperti tujuan baru. Jika tujuan baru bergantung pada persetujuan Anda — misalnya jika kami suatu saat ingin menggunakan konten untuk meningkatkan model — kami meminta persetujuan tersebut secara terpisah dan spesifik; kami tidak pernah menganggap penerimaan Ketentuan yang diperbarui sebagai persetujuan atas pemrosesan baru. Untuk klarifikasi yang tidak mengubah apa pun tentang tindakan kami, kami hanya menerbitkan versi baru." },
-      { kind: "p", text: "Kebijakan ini terakhir diperbarui pada 4 Desember 2026." }
+      { kind: "p", text: "Kebijakan ini terakhir diperbarui pada 7 Desember 2026." }
     ]
   },
   {
@@ -522,8 +522,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "2c1bb40c07168bf0757ef4309b42ac69d0e4cca58da9be9b6cf915be97834a61",
-  eyebrow: "KEBIJAKAN PRIVASI · v1.0 · BERLAKU 4 DESEMBER 2026",
+  sha256: "de1e901b1a87ad4f108fa42eafbe5394efeba9e35ddd6f978ef5d8685d33e4d1",
+  eyebrow: "KEBIJAKAN PRIVASI · v1.0 · BERLAKU 7 DESEMBER 2026",
   title: "Apa yang kami simpan, dan alasannya",
   lede: "Hak Anda dan kewajiban kami berdasarkan GDPR (EU) 2016/679, dalam bahasa yang mudah dipahami. Empat belas bagian dan Lampiran B — gulir hingga akhir.",
   endMarker: "AKHIR KEBIJAKAN · GDPR (EU) 2016/679 · v1.0",

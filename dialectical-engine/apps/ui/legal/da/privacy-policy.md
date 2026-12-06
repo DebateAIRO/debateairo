@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Kort fortalt
-eyebrow: PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 4. DECEMBER 2026
+eyebrow: PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 7. DECEMBER 2026
 title: Hvad vi opbevarer, og hvorfor
 lede: Dine rettigheder og vores forpligtelser i henhold til GDPR (EU) 2016/679 forklaret i et klart sprog. Fjorten afsnit og bilag B — rul helt ned.
 endMarker: SLUT PÅ POLITIKKEN · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 4. december 2026 · Tidligere versioner på dezbatere.ro/privacy/versions · Dataansvarlig: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. december 2026 · Tidligere versioner på dezbatere.ro/privacy/versions · Dataansvarlig: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Vi indsamler det, en konto har brug for, og det, du skriver i dine debatter. Det, du skriver til supportassistenten, går til dens AI-model, så den kan svare dig, og vi gemmer intet af det. Dine spørgsmål sendes til de AI-udbydere, der er anført i vores Register, hovedsageligt DeepInfra, i USA. Vilkårene hos DeepInfra og Anthropic tillader dem ikke at træne modeller på det, du skriver. Én model når os via NanoGPT; afsnit 5 angiver, hvad vi endnu ikke har bekræftet om den. Udbyderen af websøgning modtager kun de korte søgefraser, som modellerne skriver (afsnit 5). Vores hostingudbyder, OVHcloud, opbevarer din konto og dine debatter i London i Storbritannien; afsnit 5 beskriver, hvor dine data ellers sendes hen. På det gratis abonnement er debatter offentlige, når de er afsluttet, efter en AI-kontrol; på et betalt abonnement er de private, medmindre du offentliggør dem. Når du sletter din konto, destrueres nøglerne til dine private data i den kørende tjeneste, men det sletter ikke vores sikkerhedskopier, og nogle af dem indeholder disse nøgler (afsnit 7); offentlige debatter forbliver offentlige, og dit pseudonym fjernes fra dem. Du kan kontakte os på privacy@dezbatere.ro, og personer, som nævnes i en debat, kan skrive til os uden at have en konto.
 
@@ -279,7 +279,7 @@ For at afvise disse elementer skal du blokere eller slette cookies og webstedsda
 
 Når vi ændrer denne politik, offentliggør vi den nye version med en oversigt over ændringerne og en ny ikrafttrædelsesdato og beholder de tidligere versioner på dezbatere.ro/privacy/versions. Ved en ændring, der tilføjer et nyt formål, underretter vi dig via e-mail og i produktet, før den nye behandling begynder, og giver dig tid til at gøre indsigelse. En ændring af AI-udbydere er anderledes: Vi kan tilføje, udskifte eller fjerne en AI-udbyder til et formål, som denne politik allerede beskriver (afsnit 5), uden at underrette dig på forhånd. En sådan ændring får virkning den dag, Registret over AI-udbydere på dezbatere.ro/providers viser den, og Registret gemmer datoen for hver ændring. En ny type modtager, som denne politik ikke beskriver, meddeles på samme måde som et nyt formål. Hvor et nyt formål afhænger af dit samtykke — eksempelvis hvis vi nogensinde ønskede at bruge indhold til at forbedre modeller — beder vi særskilt og specifikt om dette samtykke; vi behandler aldrig accept af opdaterede Vilkår som samtykke til ny behandling. Ved præciseringer, der ikke ændrer noget ved det, vi gør, offentliggør vi blot den nye version.
 
-Denne politik blev senest opdateret den 4. december 2026.
+Denne politik blev senest opdateret den 7. december 2026.
 
 ## Annex B — Regionale privatlivsvilkår
 

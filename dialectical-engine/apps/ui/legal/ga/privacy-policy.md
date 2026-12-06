@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Go hachomair
-eyebrow: BEARTAS PRÍOBHÁIDEACHAIS · v1.0 · I bhFEIDHM 4 NOLLAIG 2026
+eyebrow: BEARTAS PRÍOBHÁIDEACHAIS · v1.0 · I bhFEIDHM 7 NOLLAIG 2026
 title: An méid a stórálaimid, agus an fáth
 lede: Do chearta agus ár n-oibleagáidí faoin GDPR (EU) 2016/679, i bhfriotal soiléir. Ceithre rannán déag agus Iarscríbhinn B — scrollaigh go dtí an deireadh.
 endMarker: DEIREADH AN BHEARTAIS · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 FIANÁIN
 -->
 
-**Version 1.0 · Effective 4 Nollaig 2026 · Leaganacha roimhe seo ag dezbatere.ro/privacy/versions · Rialaitheoir: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7 Nollaig 2026 · Leaganacha roimhe seo ag dezbatere.ro/privacy/versions · Rialaitheoir: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Bailímid an méid atá de dhíth ar chuntas agus an méid a chlóscríobhann tú isteach i do dhíospóireachtaí. Seoltar an méid a scríobhann tú chuig an gcúntóir tacaíochta chuig a shamhail IS ionas gur féidir léi freagra a thabhairt duit, agus ní choinnímid aon ní de. Seoltar do cheisteanna chuig na soláthraithe IS atá liostaithe inár gClár, DeepInfra den chuid is mó, sna Stáit Aontaithe. Ní cheadaíonn téarmaí DeepInfra agus Anthropic dóibh samhlacha a oiliúint ar an méid a scríobhann tú. Tagann samhail amháin chugainn trí NanoGPT; insíonn rannán 5 cad nach bhfuil deimhnithe againn fós ina leith. Ní fhaigheann an soláthraí cuardaigh gréasáin ach na frásaí gearra cuardaigh a scríobhann na samhlacha (rannán 5). Stórálann ár soláthraí óstála, OVHcloud, do chuntas agus do dhíospóireachtaí i Londain, sa Ríocht Aontaithe; insíonn rannán 5 cá háit eile a dtéann do shonraí. Ar an bplean saor in aisce, bíonn díospóireachtaí poiblí nuair a bhíonn siad críochnaithe, tar éis seiceála IS; ar phlean íoctha bíonn siad príobháideach mura bhfoilsíonn tú iad. Scriosann scriosadh do chuntais na heochracha do do shonraí príobháideacha sa tseirbhís bheo, ach ní scriosann sé ár gcúltacaí, agus coinníonn cuid acu na heochracha sin (rannán 7); fanann díospóireachtaí poiblí poiblí, agus baintear d'ainm cleite astu. Is féidir teagmháil a dhéanamh linn ag privacy@dezbatere.ro, agus is féidir le daoine a ainmnítear i ndíospóireacht teagmháil a dhéanamh linn gan cuntas a bheith acu.
 
@@ -279,7 +279,7 @@ Chun na míreanna seo a dhiúltú, cuir bac ar fhianáin agus ar shonraí suímh
 
 Nuair a athraímid an beartas seo, cuirimid an leagan nua ar fáil mar aon le hachoimre ar an méid a d'athraigh agus dáta nua teachta i bhfeidhm, agus coinnímid na leaganacha roimhe seo ag dezbatere.ro/privacy/versions. I gcás athraithe lena gcuirtear cuspóir nua leis, insímid duit sula dtosaíonn an phróiseáil nua, trí ríomhphost agus sa táirge, agus tugaimid am duit agóid a dhéanamh. Is rud difriúil é athrú ar sholáthraithe IS: féadfaimid soláthraí IS a chur leis, a athsholáthar nó a bhaint le haghaidh cuspóra a thuairiscíonn an beartas seo cheana (rannán 5) gan insint duit roimh ré. Tagann athrú den sórt sin i bhfeidhm ar an lá a thaispeánann an Clár Soláthraithe IS ag dezbatere.ro/providers é, agus coinníonn an Clár dáta gach athraithe. Fógraítear cineál nua faighteora nach dtuairiscíonn an beartas seo ar an mbealach céanna le cuspóir nua. Sa chás ina mbraitheann cuspóir nua ar do thoiliú — mar shampla, dá mba mhian linn riamh ábhar a úsáid chun samhlacha a fheabhsú — iarraimid an toiliú sin ar leithligh agus go sonrach; ní chaithimid riamh le glacadh le Téarmaí nuashonraithe mar thoiliú le próiseáil nua. I gcás soiléirithe nach n-athraíonn aon ní faoin méid a dhéanaimid, ní dhéanaimid ach an leagan nua a fhoilsiú.
 
-Nuashonraíodh an beartas seo an uair dheireanach ar 4 Nollaig 2026.
+Nuashonraíodh an beartas seo an uair dheireanach ar 7 Nollaig 2026.
 
 ## Annex B — Téarmaí príobháideachais réigiúnacha
 

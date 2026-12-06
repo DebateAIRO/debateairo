@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Trumpai
-eyebrow: PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 4 D.
+eyebrow: PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 7 D.
 title: Ką saugome ir kodėl
 lede: Jūsų teisės ir mūsų pareigos pagal GDPR (EU) 2016/679, paaiškintos paprastai. Keturiolika skyrių ir B priedas — slinkite iki pabaigos.
 endMarker: POLITIKOS PABAIGA · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 SLAPUKAI
 -->
 
-**Version 1.0 · Effective 2026 m. gruodžio 4 d. · Ankstesnės versijos adresu dezbatere.ro/privacy/versions · Duomenų valdytojas: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 2026 m. gruodžio 7 d. · Ankstesnės versijos adresu dezbatere.ro/privacy/versions · Duomenų valdytojas: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Renkame tai, ko reikia paskyrai, ir tai, ką įvedate savo debatuose. Tai, ką rašote pagalbos asistentui, siunčiama jo DI modeliui, kad jis galėtų jums atsakyti, ir mes nieko iš to nesaugome. Jūsų klausimai perduodami mūsų Registre išvardytiems DI paslaugų teikėjams, daugiausia DeepInfra, Jungtinėse Amerikos Valstijose. DeepInfra ir Anthropic sąlygos neleidžia jiems mokyti modelių pagal tai, ką rašote. Vienas modelis mus pasiekia per NanoGPT; 5 skyriuje nurodyta, ko apie jį dar nepatvirtinome. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (5 skyrius). Mūsų prieglobos paslaugų teikėjas OVHcloud jūsų paskyrą ir debatus saugo Londone, Jungtinėje Karalystėje; 5 skyriuje nurodyta, kur dar siunčiami jūsų duomenys. Nemokamame plane debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane debatai yra privatūs, nebent juos paskelbiate. Ištrynus paskyrą sunaikinami jūsų privačių duomenų raktai veikiančioje paslaugoje, tačiau mūsų atsarginės kopijos neištrinamos, o kai kuriose iš jų yra tie raktai (7 skyrius); vieši debatai lieka vieši, o iš jų pašalinamas jūsų slapyvardis. Su mumis galite susisiekti adresu privacy@dezbatere.ro, o debatuose paminėti asmenys gali rašyti mums ir neturėdami paskyros.
 
@@ -279,7 +279,7 @@ Norėdami atsisakyti šių elementų, naršyklės nustatymuose užblokuokite arb
 
 Pakeitę šią politiką paskelbiame naują versiją kartu su pakeitimų santrauka ir nauja įsigaliojimo data, o ankstesnes versijas saugome adresu dezbatere.ro/privacy/versions. Jei pakeitimu pridedamas naujas tikslas, prieš pradėdami naują tvarkymą informuojame jus el. paštu ir produkte bei suteikiame laiko nesutikti. DI paslaugų teikėjų pakeitimas yra kitoks: galime pridėti, pakeisti arba pašalinti DI paslaugų teikėją tikslui, kurį ši politika jau aprašo (5 skyrius), iš anksto jūsų neinformavę. Toks pakeitimas įsigalioja tą dieną, kai jį parodo DI paslaugų teikėjų registras adresu dezbatere.ro/providers, o Registras išsaugo kiekvieno pakeitimo datą. Apie naujos rūšies gavėją, kurio ši politika neaprašo, pranešama taip pat kaip apie naują tikslą. Jei naujas tikslas priklauso nuo jūsų sutikimo — pavyzdžiui, jei kada nors norėtume naudoti turinį modeliams tobulinti — tokio sutikimo prašome atskirai ir konkrečiai; atnaujintų Sąlygų priėmimo niekada nelaikome sutikimu su nauju duomenų tvarkymu. Jei paaiškinimai nieko nekeičia mūsų veikloje, tiesiog paskelbiame naują versiją.
 
-Ši politika paskutinį kartą atnaujinta 2026 m. gruodžio 4 d.
+Ši politika paskutinį kartą atnaujinta 2026 m. gruodžio 7 d.
 
 ## Annex B — Regioninės privatumo sąlygos
 

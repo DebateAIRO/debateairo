@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Ukratko
-eyebrow: PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 4. PROSINCA 2026.
+eyebrow: PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 7. PROSINCA 2026.
 title: Što pohranjujemo i zašto
 lede: Vaša prava i naše obveze prema Uredbi GDPR (EU) 2016/679, jednostavnim jezikom. Četrnaest odjeljaka i Prilog B — pomaknite se do kraja.
 endMarker: KRAJ PRAVILA · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 KOLAČIĆI
 -->
 
-**Version 1.0 · Effective 4. prosinca 2026. · Prethodne verzije na dezbatere.ro/privacy/versions · Voditelj obrade: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. prosinca 2026. · Prethodne verzije na dezbatere.ro/privacy/versions · Voditelj obrade: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Prikupljamo ono što je potrebno za račun i ono što upišete u svoje rasprave. Ono što napišete pomoćniku za podršku šalje se njegovu modelu umjetne inteligencije kako bi vam mogao odgovoriti, a mi ništa od toga ne čuvamo. Vaša se pitanja šalju pružateljima usluga umjetne inteligencije navedenima u našem Registru, uglavnom pružatelju DeepInfra, u Sjedinjenim Američkim Državama. Uvjeti društava DeepInfra i Anthropic ne dopuštaju im treniranje modela na onome što napišete. Jedan model upotrebljavamo putem usluge NanoGPT; odjeljak 5. navodi što o njemu još nismo potvrdili. Pružatelj usluge pretraživanja interneta prima samo kratke izraze za pretraživanje koje pišu modeli (odjeljak 5.). Naš pružatelj usluga smještaja, OVHcloud, pohranjuje vaš račun i vaše rasprave u Londonu, u Ujedinjenoj Kraljevini; odjeljak 5. navodi kamo još idu vaši podaci. Na besplatnom planu rasprave su javne nakon završetka, nakon provjere umjetnom inteligencijom; na plaćenom planu privatne su osim ako ih objavite. Brisanjem računa uništavaju se ključevi vaših privatnih podataka u aktivnoj usluzi, ali time se ne brišu naše sigurnosne kopije, a neke od njih sadržavaju te ključeve (odjeljak 7.); javne rasprave ostaju javne, a vaš se pseudonim iz njih uklanja. Možete nam se obratiti na privacy@dezbatere.ro, a osobe imenovane u raspravi mogu nam pisati i bez računa.
 
@@ -279,7 +279,7 @@ Da biste odbili ove stavke, blokirajte ili izbrišite kolačiće i podatke web-m
 
 Kada izmijenimo ova pravila, objavljujemo novu verziju sa sažetkom izmjena i novim datumom stupanja na snagu te čuvamo prethodne verzije na dezbatere.ro/privacy/versions. Za izmjenu kojom se dodaje nova svrha obavještavamo vas prije početka nove obrade, e-poštom i u proizvodu, te vam dajemo vrijeme za prigovor. Promjena pružatelja usluga umjetne inteligencije nešto je drugo: za svrhu koju ova pravila već opisuju (odjeljak 5.) možemo dodati, zamijeniti ili ukloniti pružatelja usluga umjetne inteligencije bez prethodne obavijesti. Takva promjena stupa na snagu na dan kada je prikaže Registar pružatelja usluga umjetne inteligencije na dezbatere.ro/providers, a Registar čuva datum svake promjene. Nova vrsta primatelja koju ova pravila ne opisuju najavljuje se kao nova svrha. Ako nova svrha ovisi o vašoj privoli — primjerice ako ikada poželimo upotrebljavati sadržaj za poboljšavanje modela — tu privolu tražimo zasebno i određeno; prihvaćanje ažuriranih Uvjeta nikada ne smatramo privolom za novu obradu. Za pojašnjenja koja ništa ne mijenjaju u vezi s našim postupanjem jednostavno objavljujemo novu verziju.
 
-Ova su pravila posljednji put ažurirana 4. prosinca 2026.
+Ova su pravila posljednji put ažurirana 7. prosinca 2026.
 
 ## Annex B — Regionalne odredbe o privatnosti
 

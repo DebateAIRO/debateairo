@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Lühidalt
-eyebrow: PRIVAATSUSPOLIITIKA · v1.0 · KEHTIB ALATES 4. DETSEMBRIST 2026
+eyebrow: PRIVAATSUSPOLIITIKA · v1.0 · KEHTIB ALATES 7. DETSEMBRIST 2026
 title: Mida ja miks me talletame
 lede: Teie õigused ja meie kohustused GDPR (EU) 2016/679 alusel lihtsas keeles. Neliteist jaotist ja lisa B — kerige lõpuni.
 endMarker: POLIITIKA LÕPP · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 KÜPSISED
 -->
 
-**Version 1.0 · Effective 4. detsember 2026 · Varasemad versioonid aadressil dezbatere.ro/privacy/versions · Vastutav töötleja: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. detsember 2026 · Varasemad versioonid aadressil dezbatere.ro/privacy/versions · Vastutav töötleja: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Kogume seda, mida konto vajab, ja seda, mida sisestate oma väitlustesse. Seda, mida kirjutate kasutajatoe assistendile, saadetakse selle tehisintellekti mudelile, et see saaks teile vastata, ning me ei säilita sellest midagi. Teie küsimused saadetakse meie registris loetletud tehisintellekti pakkujatele, peamiselt pakkujale DeepInfra Ameerika Ühendriikides. Pakkujate DeepInfra ja Anthropic tingimused ei luba neil mudeleid teie kirjutatu põhjal treenida. Üks mudel jõuab meieni NanoGPT kaudu; jaotises 5 on öeldud, mida me selle kohta veel kinnitanud ei ole. Veebiotsingu pakkuja saab ainult lühikesed otsingufraasid, mille mudelid kirjutavad (jaotis 5). Meie majutusteenuse pakkuja OVHcloud säilitab teie konto ja väitlused Londonis Ühendkuningriigis; jaotises 5 on öeldud, kuhu mujale teie andmed jõuavad. Tasuta paketi korral on väitlused pärast lõpetamist avalikud, pärast tehisintellekti kontrolli; tasulise paketi korral on need privaatsed, kui te neid ei avalda. Konto kustutamine hävitab teie privaatsete andmete võtmed töötavas teenuses, kuid see ei kustuta meie varukoopiaid ja mõned neist sisaldavad neid võtmeid (jaotis 7); avalikud väitlused jäävad avalikuks ning teie pseudonüüm eemaldatakse neist. Meiega saab ühendust aadressil privacy@dezbatere.ro ning väitluses nimetatud isikud võivad meiega ühendust võtta ilma kontota.
 
@@ -279,7 +279,7 @@ Nende üksuste keelamiseks blokeerige või kustutage selle saidi küpsised ja sa
 
 Kui muudame seda poliitikat, avaldame uue versiooni koos muudatuste kokkuvõtte ja uue jõustumiskuupäevaga ning säilitame varasemad versioonid aadressil dezbatere.ro/privacy/versions. Uue eesmärgi lisamisel teavitame teid enne uue töötlemise algust e-posti teel ja tootes ning anname teile aega vastuväite esitamiseks. Tehisintellekti pakkujate muutmine on teistsugune: võime lisada, asendada või eemaldada tehisintellekti pakkuja eesmärgil, mida see poliitika juba kirjeldab (jaotis 5), ilma teid ette teavitamata. Selline muudatus jõustub päeval, mil tehisintellekti pakkujate register aadressil dezbatere.ro/providers seda näitab, ja register säilitab iga muudatuse kuupäeva. Uut liiki vastuvõtjast, keda see poliitika ei kirjelda, teatatakse samamoodi nagu uuest eesmärgist. Kui uus eesmärk sõltub teie nõusolekust — näiteks kui sooviksime kunagi kasutada sisu mudelite täiustamiseks — küsime selleks eraldi ja konkreetset nõusolekut; me ei käsita uuendatud Tingimustega nõustumist kunagi nõusolekuna uueks töötlemiseks. Selgituste korral, mis ei muuda meie tegevust, avaldame lihtsalt uue versiooni.
 
-Selle poliitika viimase ajakohastamise kuupäev: 4. detsember 2026.
+Selle poliitika viimase ajakohastamise kuupäev: 7. detsember 2026.
 
 ## Annex B — Piirkondlikud privaatsustingimused
 

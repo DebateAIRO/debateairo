@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Ringkasnya
-eyebrow: KEBIJAKAN PRIVASI · v1.0 · BERLAKU 4 DESEMBER 2026
+eyebrow: KEBIJAKAN PRIVASI · v1.0 · BERLAKU 7 DESEMBER 2026
 title: Apa yang kami simpan, dan alasannya
 lede: Hak Anda dan kewajiban kami berdasarkan GDPR (EU) 2016/679, dalam bahasa yang mudah dipahami. Empat belas bagian dan Lampiran B — gulir hingga akhir.
 endMarker: AKHIR KEBIJAKAN · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 KUKI
 -->
 
-**Version 1.0 · Effective 4 Desember 2026 · Versi sebelumnya di dezbatere.ro/privacy/versions · Pengendali: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7 Desember 2026 · Versi sebelumnya di dezbatere.ro/privacy/versions · Pengendali: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Kami mengumpulkan apa yang diperlukan akun dan apa yang Anda ketik ke dalam debat Anda. Apa yang Anda tulis kepada asisten dukungan dikirim ke model AI-nya agar dapat menjawab Anda, dan kami tidak menyimpan apa pun darinya. Pertanyaan Anda dikirim kepada penyedia AI yang tercantum dalam Daftar kami, terutama DeepInfra, di Amerika Serikat. Ketentuan DeepInfra dan Anthropic tidak mengizinkan mereka melatih model dengan apa yang Anda tulis. Satu model sampai kepada kami melalui NanoGPT; bagian 5 menjelaskan apa yang belum kami konfirmasi tentangnya. Penyedia pencarian web hanya menerima frasa pencarian singkat yang ditulis model (bagian 5). Penyedia hos kami, OVHcloud, menyimpan akun dan debat Anda di London, Britania Raya; bagian 5 menjelaskan ke mana lagi data Anda dikirim. Di paket Gratis, debat menjadi publik setelah selesai, setelah pemeriksaan AI; di paket berbayar, debat bersifat privat kecuali Anda memublikasikannya. Penghapusan akun memusnahkan kunci data privat Anda di layanan yang sedang berjalan, tetapi tidak menghapus cadangan kami, dan sebagian cadangan itu menyimpan kunci tersebut (bagian 7); debat publik tetap publik, dan nama samaran Anda dihapus darinya. Anda dapat menghubungi kami di privacy@dezbatere.ro, dan orang yang disebut dalam debat dapat menulis kepada kami tanpa memiliki akun.
 
@@ -279,7 +279,7 @@ Untuk menolak item ini, blokir atau hapus kuki dan data situs untuk situs ini di
 
 Ketika mengubah kebijakan ini, kami menerbitkan versi baru beserta ringkasan perubahan dan tanggal berlaku baru, serta menyimpan versi sebelumnya di dezbatere.ro/privacy/versions. Untuk perubahan yang menambahkan tujuan baru, kami memberi tahu Anda sebelum pemrosesan baru dimulai, melalui email dan di dalam produk, serta memberi waktu untuk mengajukan keberatan. Perubahan penyedia AI berbeda: kami dapat menambahkan, mengganti, atau menghapus penyedia AI untuk tujuan yang sudah dijelaskan dalam kebijakan ini (bagian 5) tanpa memberi tahu Anda terlebih dahulu. Perubahan semacam itu berlaku pada hari Daftar Penyedia AI di dezbatere.ro/providers menampilkannya, dan Daftar menyimpan tanggal setiap perubahan. Jenis penerima baru yang tidak dijelaskan dalam kebijakan ini diumumkan seperti tujuan baru. Jika tujuan baru bergantung pada persetujuan Anda — misalnya jika kami suatu saat ingin menggunakan konten untuk meningkatkan model — kami meminta persetujuan tersebut secara terpisah dan spesifik; kami tidak pernah menganggap penerimaan Ketentuan yang diperbarui sebagai persetujuan atas pemrosesan baru. Untuk klarifikasi yang tidak mengubah apa pun tentang tindakan kami, kami hanya menerbitkan versi baru.
 
-Kebijakan ini terakhir diperbarui pada 4 Desember 2026.
+Kebijakan ini terakhir diperbarui pada 7 Desember 2026.
 
 ## Annex B — Ketentuan privasi regional
 

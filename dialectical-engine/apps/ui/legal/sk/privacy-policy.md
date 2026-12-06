@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Stručne
-eyebrow: ZÁSADY OCHRANY OSOBNÝCH ÚDAJOV · v1.0 · ÚČINNÉ OD 4. DECEMBRA 2026
+eyebrow: ZÁSADY OCHRANY OSOBNÝCH ÚDAJOV · v1.0 · ÚČINNÉ OD 7. DECEMBRA 2026
 title: Čo uchovávame a prečo
 lede: Vaše práva a naše povinnosti podľa GDPR (EU) 2016/679 zrozumiteľne. Štrnásť častí a príloha B — prejdite až na koniec.
 endMarker: KONIEC ZÁSAD · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 SÚBORY COOKIE
 -->
 
-**Version 1.0 · Effective 4. decembra 2026 · Predchádzajúce verzie na dezbatere.ro/privacy/versions · Prevádzkovateľ: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. decembra 2026 · Predchádzajúce verzie na dezbatere.ro/privacy/versions · Prevádzkovateľ: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Zhromažďujeme údaje potrebné pre účet a to, čo napíšete do svojich debát. To, čo napíšete asistentovi podpory, sa odovzdáva jeho modelu umelej inteligencie, aby vám mohol odpovedať, a nič z toho neuchovávame. Vaše otázky sa odosielajú poskytovateľom umelej inteligencie uvedeným v našom registri, najmä poskytovateľovi DeepInfra, v Spojených štátoch. Podmienky spoločností DeepInfra a Anthropic im nedovoľujú trénovať modely na tom, čo napíšete. Jeden model využívame prostredníctvom služby NanoGPT; časť 5 uvádza, čo sme o ňom zatiaľ nepotvrdili. Poskytovateľ vyhľadávania na webe dostáva iba krátke vyhľadávacie frázy, ktoré napíšu modely (časť 5). Náš poskytovateľ hostingu, OVHcloud, uchováva váš účet a vaše debaty v Londýne vo Spojenom kráľovstve; časť 5 uvádza, kam ďalej putujú vaše údaje. V bezplatnom programe sú debaty po dokončení verejné, po kontrole umelou inteligenciou; v platenom programe sú súkromné, pokiaľ ich nezverejníte. Odstránením účtu sa zničia kľúče k vašim súkromným údajom v ostrej prevádzke služby, nevymažú sa tým však naše zálohy a niektoré z nich tieto kľúče obsahujú (časť 7); verejné debaty zostanú verejné a váš pseudonym sa z nich odstráni. Môžete nás kontaktovať na privacy@dezbatere.ro a osoby uvedené v debate nám môžu napísať aj bez účtu.
 
@@ -279,7 +279,7 @@ Ak chcete tieto položky odmietnuť, zablokujte alebo vymažte súbory cookie a 
 
 Keď tieto zásady zmeníme, zverejníme novú verziu so zhrnutím zmien a novým dátumom účinnosti a predchádzajúce verzie ponecháme na dezbatere.ro/privacy/versions. O zmene, ktorá pridáva nový účel, vás informujeme e-mailom aj v produkte pred začatím nového spracúvania a poskytneme vám čas na vznesenie námietky. Zmena poskytovateľov umelej inteligencie je iná: poskytovateľa umelej inteligencie môžeme pridať, nahradiť alebo odstrániť na účel, ktorý tieto zásady už opisujú (časť 5), bez toho, aby sme vás o tom vopred informovali. Takáto zmena nadobúda účinnosť dňom, keď ju zobrazí Register poskytovateľov umelej inteligencie na dezbatere.ro/providers, a register uchováva dátum každej zmeny. Nový druh príjemcu, ktorého tieto zásady neopisujú, oznamujeme rovnako ako nový účel. Ak nový účel závisí od vášho súhlasu — napríklad ak by sme niekedy chceli obsah používať na zlepšovanie modelov — požiadame vás o tento súhlas samostatne a konkrétne; prijatie aktualizovaných Podmienok nikdy nepovažujeme za súhlas s novým spracúvaním. Pri spresneniach, ktoré nemenia naše postupy, jednoducho zverejníme novú verziu.
 
-Tieto zásady boli naposledy aktualizované 4. decembra 2026.
+Tieto zásady boli naposledy aktualizované 7. decembra 2026.
 
 ## Annex B — Regionálne podmienky ochrany osobných údajov
 

@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Tóm tắt
-eyebrow: CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 4 THÁNG 12 NĂM 2026
+eyebrow: CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 7 THÁNG 12 NĂM 2026
 title: Dữ liệu chúng tôi lưu trữ và lý do
 lede: Các quyền của bạn và nghĩa vụ của chúng tôi theo GDPR (EU) 2016/679, được trình bày bằng ngôn ngữ dễ hiểu. Mười bốn mục và Phụ lục B — cuộn đến cuối.
 endMarker: HẾT CHÍNH SÁCH · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIE
 -->
 
-**Version 1.0 · Effective 4 tháng 12 năm 2026 · Các phiên bản trước tại dezbatere.ro/privacy/versions · Bên kiểm soát: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7 tháng 12 năm 2026 · Các phiên bản trước tại dezbatere.ro/privacy/versions · Bên kiểm soát: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Chúng tôi thu thập những gì cần thiết để tài khoản hoạt động và những gì bạn nhập vào các cuộc tranh luận của mình. Những gì bạn viết cho trợ lý hỗ trợ được gửi đến mô hình AI của trợ lý để nó có thể trả lời bạn, và chúng tôi không lưu giữ bất kỳ phần nào của nội dung đó. Câu hỏi của bạn được gửi đến các nhà cung cấp AI nêu trong Sổ đăng ký của chúng tôi, chủ yếu là DeepInfra, tại Hoa Kỳ. Điều khoản của DeepInfra và Anthropic không cho phép họ huấn luyện mô hình bằng những gì bạn viết. Một mô hình đến với chúng tôi qua NanoGPT; mục 5 nêu những gì chúng tôi chưa xác nhận về điều này. Nhà cung cấp dịch vụ tìm kiếm trên web chỉ nhận các cụm từ tìm kiếm ngắn do các mô hình viết ra (mục 5). Nhà cung cấp dịch vụ lưu trữ của chúng tôi, OVHcloud, lưu trữ tài khoản và các cuộc tranh luận của bạn tại London, Vương quốc Anh; mục 5 cho biết dữ liệu của bạn còn được chuyển đến đâu nữa. Trên gói Miễn phí, các cuộc tranh luận trở thành công khai khi kết thúc, sau khi AI kiểm tra; trên gói trả phí, chúng là riêng tư trừ khi bạn công khai chúng. Việc xóa tài khoản sẽ hủy các khóa của dữ liệu riêng tư của bạn trên dịch vụ đang vận hành, nhưng không xóa các bản sao lưu của chúng tôi, và một số bản sao lưu chứa các khóa đó (mục 7); các cuộc tranh luận công khai vẫn công khai, và bút danh của bạn bị gỡ khỏi chúng. Bạn có thể liên hệ với chúng tôi tại privacy@dezbatere.ro, và người được nêu tên trong một cuộc tranh luận có thể viết thư cho chúng tôi mà không cần tài khoản.
 
@@ -279,7 +279,7 @@ Trình duyệt có thể gửi tín hiệu “Do Not Track” hoặc một tín 
 
 Khi thay đổi chính sách này, chúng tôi đăng phiên bản mới kèm bản tóm tắt những thay đổi và ngày hiệu lực mới, đồng thời lưu các phiên bản trước tại dezbatere.ro/privacy/versions. Đối với thay đổi bổ sung mục đích mới, chúng tôi thông báo cho bạn trước khi hoạt động xử lý mới bắt đầu, qua email và trong sản phẩm, đồng thời dành cho bạn thời gian phản đối. Thay đổi nhà cung cấp AI thì khác: chúng tôi có thể thêm, thay thế hoặc loại bỏ một nhà cung cấp AI cho một mục đích mà chính sách này đã mô tả (mục 5) mà không thông báo trước cho bạn. Thay đổi như vậy có hiệu lực vào ngày Sổ đăng ký Nhà cung cấp AI tại dezbatere.ro/providers thể hiện thay đổi đó, và Sổ đăng ký lưu giữ ngày của mọi thay đổi. Một loại bên nhận mới mà chính sách này không mô tả sẽ được thông báo giống như một mục đích mới. Khi mục đích mới phụ thuộc vào sự đồng ý của bạn — ví dụ nếu sau này chúng tôi muốn sử dụng nội dung để cải thiện mô hình — chúng tôi sẽ xin sự đồng ý đó một cách riêng biệt và cụ thể; chúng tôi không bao giờ coi việc chấp nhận Điều khoản cập nhật là sự đồng ý cho hoạt động xử lý mới. Đối với các nội dung làm rõ không làm thay đổi cách chúng tôi hành động, chúng tôi chỉ đăng phiên bản mới.
 
-Chính sách này được cập nhật lần cuối vào ngày 4 tháng 12 năm 2026.
+Chính sách này được cập nhật lần cuối vào ngày 7 tháng 12 năm 2026.
 
 ## Annex B — Điều khoản quyền riêng tư theo khu vực
 

@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Na kratko
-eyebrow: PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 4. DECEMBRA 2026
+eyebrow: PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 7. DECEMBRA 2026
 title: Kaj hranimo in zakaj
 lede: Vaše pravice in naše obveznosti po GDPR (EU) 2016/679 v razumljivem jeziku. Štirinajst razdelkov in Priloga B — pomaknite se do konca.
 endMarker: KONEC PRAVILNIKA · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 PIŠKOTKI
 -->
 
-**Version 1.0 · Effective 4. decembra 2026 · Prejšnje različice na dezbatere.ro/privacy/versions · Upravljavec: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7. decembra 2026 · Prejšnje različice na dezbatere.ro/privacy/versions · Upravljavec: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Zbiramo podatke, ki jih potrebuje račun, in to, kar vnesete v svoje razprave. To, kar napišete pomočniku za podporo, gre njegovemu modelu umetne inteligence, da vam lahko odgovori, in ničesar od tega ne hranimo. Vaša vprašanja se pošljejo ponudnikom umetne inteligence, navedenim v našem Registru, predvsem ponudniku DeepInfra, v Združenih državah. Pogoji družb DeepInfra in Anthropic jim ne dovoljujejo učenja modelov na tem, kar napišete. En model uporabljamo prek storitve NanoGPT; razdelek 5 pojasnjuje, česa o njem še nismo potrdili. Ponudnik spletnega iskanja prejme samo kratke iskalne fraze, ki jih napišejo modeli (razdelek 5). Naš ponudnik gostovanja, OVHcloud, hrani vaš račun in vaše razprave v Londonu v Združenem kraljestvu; razdelek 5 pojasnjuje, kam še gredo vaši podatki. Na brezplačnem paketu so razprave po zaključku javne, po preverjanju z umetno inteligenco; na plačljivem paketu so zasebne, razen če jih objavite. Z izbrisom računa se uničijo ključi vaših zasebnih podatkov v delujoči storitvi, naše varnostne kopije pa se s tem ne izbrišejo in nekatere od njih te ključe vsebujejo (razdelek 7); javne razprave ostanejo javne, vaš psevdonim pa se iz njih odstrani. Dosegljivi smo na privacy@dezbatere.ro, osebe, navedene v razpravi, pa nam lahko pišejo brez računa.
 
@@ -279,7 +279,7 @@ Brskalniki lahko pošiljajo signal »Do Not Track« ali podoben signal. Dialecti
 
 Ko ta pravilnik spremenimo, objavimo novo različico s povzetkom sprememb in novim datumom začetka veljavnosti, prejšnje različice pa ohranimo na dezbatere.ro/privacy/versions. O spremembi, ki dodaja nov namen, vas obvestimo po e-pošti in v izdelku pred začetkom nove obdelave ter vam damo čas za ugovor. Sprememba ponudnikov umetne inteligence je drugačna: ponudnika umetne inteligence lahko za namen, ki ga ta pravilnik že opisuje (razdelek 5), dodamo, zamenjamo ali odstranimo, ne da bi vas o tem vnaprej obvestili. Taka sprememba začne veljati na dan, ko jo prikaže Register ponudnikov umetne inteligence na dezbatere.ro/providers, Register pa hrani datum vsake spremembe. Nova vrsta prejemnika, ki je ta pravilnik ne opisuje, se napove tako kot nov namen. Kadar je nov namen odvisen od vaše privolitve — na primer, če bi kadar koli želeli uporabiti vsebino za izboljševanje modelov — vas za to privolitev zaprosimo ločeno in posebej; sprejetja posodobljenih Pogojev nikoli ne obravnavamo kot privolitev za novo obdelavo. Pri pojasnilih, ki ničesar ne spremenijo glede našega ravnanja, preprosto objavimo novo različico.
 
-Ta pravilnik je bil nazadnje posodobljen 4. decembra 2026.
+Ta pravilnik je bil nazadnje posodobljen 7. decembra 2026.
 
 ## Annex B — Regionalne določbe o zasebnosti
 

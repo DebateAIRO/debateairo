@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: En resumen
-eyebrow: POLÍTICA DE PRIVACIDAD · v1.0 · EN VIGOR DESDE 4 DE DICIEMBRE DE 2026
+eyebrow: POLÍTICA DE PRIVACIDAD · v1.0 · EN VIGOR DESDE 7 DE DICIEMBRE DE 2026
 title: Qué almacenamos y por qué
 lede: Sus derechos y nuestras obligaciones conforme al RGPD – GDPR (EU) 2016/679, en lenguaje claro. Catorce secciones y el anexo B — desplácese hasta el final.
 endMarker: FIN DE LA POLÍTICA · RGPD – GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 4 de diciembre de 2026 · Versiones anteriores en dezbatere.ro/privacy/versions · Responsable: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7 de diciembre de 2026 · Versiones anteriores en dezbatere.ro/privacy/versions · Responsable: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Recopilamos lo que una cuenta necesita y lo que usted escribe en sus debates. Lo que usted escribe al asistente de soporte se envía a su modelo de IA para que pueda responderle, y no conservamos nada de ello. Sus preguntas se envían a los proveedores de IA que figuran en nuestro Registro, principalmente DeepInfra, en Estados Unidos. Las condiciones de DeepInfra y Anthropic no les permiten entrenar modelos con lo que usted escribe. Un modelo nos llega a través de NanoGPT; la sección 5 indica lo que aún no hemos confirmado sobre él. El proveedor de búsqueda web recibe únicamente las breves frases de búsqueda que redactan los modelos (sección 5). Nuestro proveedor de alojamiento, OVHcloud, almacena su cuenta y sus debates en Londres, en el Reino Unido; la sección 5 indica adónde más van sus datos. En el plan Gratuito, los debates son públicos cuando terminan, tras una comprobación de IA; en un plan de pago son privados salvo que usted los publique. La eliminación de su cuenta destruye las claves de sus datos privados en el servicio activo, pero no elimina nuestras copias de seguridad, y algunas de ellas contienen esas claves (sección 7); los debates públicos siguen siendo públicos, y su seudónimo se elimina de ellos. Puede escribirnos a privacy@dezbatere.ro, y las personas mencionadas en un debate pueden hacerlo sin disponer de una cuenta.
 
@@ -279,7 +279,7 @@ Para rechazar estos elementos, bloquee o elimine las cookies y los datos de este
 
 Cuando modificamos esta política, publicamos la nueva versión con un resumen de los cambios y una nueva fecha de entrada en vigor, y conservamos las versiones anteriores en dezbatere.ro/privacy/versions. Si un cambio añade una nueva finalidad, se lo comunicamos por correo electrónico y en el producto antes de que comience el nuevo tratamiento, y le damos tiempo para oponerse. Un cambio de proveedores de IA es distinto: podemos añadir, sustituir o retirar un proveedor de IA para una finalidad que esta política ya describe (sección 5) sin comunicárselo con antelación. Ese cambio surte efecto el día en que el Registro de proveedores de IA, disponible en dezbatere.ro/providers, lo muestra, y el Registro conserva la fecha de cada cambio. Un nuevo tipo de destinatario que esta política no describe se anuncia como una nueva finalidad. Cuando una nueva finalidad dependa de su consentimiento —por ejemplo, si alguna vez quisiéramos utilizar contenido para mejorar modelos—, solicitaremos dicho consentimiento de forma independiente y específica; nunca consideramos la aceptación de unos Términos actualizados como consentimiento para un nuevo tratamiento. Cuando se trate de aclaraciones que no cambien nada de lo que hacemos, simplemente publicaremos la nueva versión.
 
-Esta política se actualizó por última vez el 4 de diciembre de 2026.
+Esta política se actualizó por última vez el 7 de diciembre de 2026.
 
 ## Annex B — Condiciones regionales de privacidad
 

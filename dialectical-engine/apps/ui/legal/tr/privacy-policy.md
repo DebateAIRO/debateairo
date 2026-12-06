@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Kısaca
-eyebrow: GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 4 ARALIK 2026
+eyebrow: GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 7 ARALIK 2026
 title: Neleri neden saklıyoruz?
 lede: GDPR (EU) 2016/679 kapsamındaki haklarınız ve yükümlülüklerimiz sade bir dille açıklanmıştır. On dört bölüm ve Ek B — sonuna kadar kaydırın.
 endMarker: POLİTİKANIN SONU · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 ÇEREZLER
 -->
 
-**Version 1.0 · Effective 4 Aralık 2026 · Önceki sürümler: dezbatere.ro/privacy/versions · Veri sorumlusu: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 7 Aralık 2026 · Önceki sürümler: dezbatere.ro/privacy/versions · Veri sorumlusu: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Bir hesabın ihtiyaç duyduğu bilgileri ve tartışmalarınıza yazdıklarınızı toplarız. Destek asistanına yazdıklarınız, size yanıt verebilmesi için onun yapay zekâ modeline gider ve bunların hiçbirini saklamayız. Sorularınız Sicilimizde listelenen yapay zekâ sağlayıcılarına, ağırlıklı olarak Amerika Birleşik Devletleri'ndeki DeepInfra'ya gider. DeepInfra ve Anthropic'in koşulları, yazdıklarınızla model eğitmelerine izin vermez. Bir model bize NanoGPT üzerinden ulaşır; bu model hakkında henüz neyi teyit etmediğimizi bölüm 5 açıklar. Web arama sağlayıcısı yalnızca modellerin yazdığı kısa arama ifadelerini alır (bölüm 5). Barındırma sağlayıcımız OVHcloud, hesabınızı ve tartışmalarınızı Birleşik Krallık'taki Londra'da saklar; verilerinizin başka nerelere gittiğini bölüm 5 anlatır. Ücretsiz plandaki tartışmalar, tamamlandığında ve bir yapay zekâ kontrolünden geçtikten sonra herkese açık olur; ücretli planda ise siz yayımlamadıkça gizlidirler. Hesabınızı silmek, canlı hizmetteki özel verilerinizin anahtarlarını imha eder, ancak yedeklerimizi silmez ve bu yedeklerin bazıları söz konusu anahtarları içerir (bölüm 7); herkese açık tartışmalar herkese açık kalır ve bunlardan takma adınız kaldırılır. Bize privacy@dezbatere.ro adresinden ulaşabilirsiniz; bir tartışmada adı geçen kişiler de hesapları olmadan bize yazabilir.
 
@@ -279,7 +279,7 @@ Bu öğeleri reddetmek için tarayıcı ayarlarınızda bu sitenin çerezlerini 
 
 Bu politikayı değiştirdiğimizde yeni sürümü, değişikliklerin özeti ve yeni bir yürürlük tarihiyle birlikte yayımlar ve önceki sürümleri dezbatere.ro/privacy/versions adresinde tutarız. Yeni bir amaç ekleyen değişikliklerde, yeni işleme başlamadan önce size e-postayla ve ürün içinde bilgi verir ve itiraz etmeniz için süre tanırız. Yapay zekâ sağlayıcılarındaki bir değişiklik farklıdır: bu politikanın zaten açıkladığı bir amaç için (bölüm 5) size önceden bildirmeden bir yapay zekâ sağlayıcısı ekleyebilir, değiştirebilir veya kaldırabiliriz. Böyle bir değişiklik, dezbatere.ro/providers adresindeki Yapay Zekâ Sağlayıcı Sicili onu gösterdiği gün yürürlüğe girer ve Sicil her değişikliğin tarihini saklar. Bu politikanın açıklamadığı yeni bir alıcı türü, yeni bir amaç gibi duyurulur. Yeni bir amaç rızanıza bağlıysa — örneğin bir gün içeriği modelleri geliştirmek için kullanmak istersek — bu rızayı ayrıca ve özel olarak isteriz; güncellenmiş Koşulların kabulünü hiçbir zaman yeni işleme için rıza saymayız. Yaptıklarımızı değiştirmeyen açıklamalar bakımından yeni sürümü yayımlamakla yetiniriz.
 
-Bu politika en son 4 Aralık 2026 tarihinde güncellenmiştir.
+Bu politika en son 7 Aralık 2026 tarihinde güncellenmiştir.
 
 ## Annex B — Bölgesel gizlilik hükümleri
 
