@@ -2021,6 +2021,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_authorization_runtime",
   "source": "migrations/0231_session_check_without_a_write.sql",
   "grants": ["EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)"]
+},
+// 0232: the list of public debates kept in a table of its own. The list's one read, on the API's system login inside the public
+// list's cross-account frame (X10), the marker's as 0194's count; the tables are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0232_public_listing.sql",
+  "grants": ["EXECUTE ON FUNCTION serve.read_public_listing(integer,integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3178,6 +3185,26 @@ it("discloses exactly 0231's grant: the session lookup without a write, to the A
   expect(actual).toEqual(declared);
   // One function, the authorization role's alone (as the lookup before it): no runtime, no billing role, no table grant.
   expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz) TO debateai_authorization_runtime;"]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0232's grant: the public list's read, to the cross-account marker alone", async () => {
+  const SOURCE = "migrations/0232_public_listing.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0231: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // One function, the marker's alone (the API's system login, as 0194's count): no table grant, the triggers' functions no login's.
+  expect(declared).toEqual(["GRANT EXECUTE ON FUNCTION serve.read_public_listing(integer,integer) TO debateai_rls_all_accounts;"]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(1);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

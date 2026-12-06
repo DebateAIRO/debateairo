@@ -2257,9 +2257,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains a session checked without a write 0231 after 0230 as an expand step that keeps 0130's verifier, amends nothing and gives the erasure login nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: one function of the API's authorization login beside the lookup it supersedes, its owner set by one reviewed DO block.
-    expect(names.slice(-2)).toEqual(["0230_pull_record_link.sql", "0231_session_check_without_a_write.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // One function of the API's authorization login beside the lookup it supersedes, its owner set by one reviewed DO block. Found by
+    // name: the list of public debates (0232) follows it.
+    const at = names.indexOf("0231_session_check_without_a_write.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0230_pull_record_link.sql", "0231_session_check_without_a_write.sql", "0232_public_listing.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/session-check-without-a-write-forward0231.json")).toString("utf8"))).toEqual({
       version: "session-check-without-a-write-forward0231-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2312,9 +2314,82 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first. A step is added");
+      "and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first,");
+    // The step after it (0232) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains the list of public debates 0232 after 0231 as an expand step that keeps 0130's verifier, amends nothing, adds one reviewed trigger that writes only its own tables, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: three tables of identifiers and counts, the trigger's function, the list's read and its one grant.
+    expect(names.slice(-2)).toEqual(["0231_session_check_without_a_write.sql", "0232_public_listing.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/public-listing-forward0232.json")).toString("utf8"))).toEqual({
+      version: "public-listing-forward0232-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0231_session_check_without_a_write.sql", manifestSha256: sha256(await bytesOf("lineage/session-check-without-a-write-forward0231.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0232_public_listing.sql", sha256: sha256(await bytesOf("0232_public_listing.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-listing-forward0232.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\bTO\b[^;]*\bdebateai_erasure_runtime\b/u);
+    // The tables hold identifiers, a flag and numbers only: no text column that could carry a question, a pseudonym or a verdict.
+    for (const table of ["public_listing", "public_listing_count", "public_listing_change"]) {
+      const start = statements.indexOf(`CREATE TABLE IF NOT EXISTS serve.${table} (`);
+      expect(start, table).toBeGreaterThanOrEqual(0);
+      const body = statements.slice(start, statements.indexOf(");", start));
+      expect(body, table).not.toMatch(/\b(?:text|jsonb?|bytea|varchar|character)\b/iu);
+    }
+    // The trigger on the earlier table comes as the reviewed pair, after its function and before the fill. Nothing is added to
+    // 0150's review log, whose postcondition holds its triggers.
+    const lines = step.sql.split("\n");
+    const reviewedAt = lines.flatMap((line, index) => line.startsWith("-- n1: reviewed ") ? [index] : []);
+    expect(reviewedAt.map((index) => lines[index + 1])).toEqual([
+      "DO $public_listing_owner$",
+      "DROP TRIGGER IF EXISTS public_listing_follow ON core.run_visibility_event;"
+    ]);
+    expect(lines[reviewedAt[1]! + 2]).toBe("CREATE TRIGGER public_listing_follow AFTER INSERT ON core.run_visibility_event");
+    expect(statements.match(/^CREATE TRIGGER .*$/gmu)).toEqual(["CREATE TRIGGER public_listing_follow AFTER INSERT ON core.run_visibility_event"]);
+    expect(step.sql.indexOf("INSERT INTO serve.public_listing (publication_ref")).toBeGreaterThan(step.sql.indexOf("CREATE TRIGGER public_listing_follow AFTER INSERT ON core.run_visibility_event"));
+    // The trigger's function raises nothing of its own and takes no lock beyond the rows it changes.
+    for (const name of ["serve.public_listing_follow_visibility()"]) {
+      const start = step.sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}`);
+      const body = step.sql.slice(start, step.sql.indexOf("$$;", start));
+      expect(body, name).not.toMatch(/\bRAISE\b|\bSTRICT\b|advisory|\bLOCK\b|NOWAIT/u);
+    }
+    // One grant: the list's read, to the cross-account marker alone.
+    expect([...statements.matchAll(/^GRANT [^\n]+$/gmu)].map(([line]) => line)).toEqual([
+      "GRANT EXECUTE ON FUNCTION serve.read_public_listing(integer,integer) TO debateai_rls_all_accounts;"
+    ]);
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/public_listing/u);
+    const loader = await readFile(new URL("migration-forward0232.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0231_session_check_without_a_write.sql";');
+    expect(loader).toContain('const TRIGGERS: readonly string[] = ["core.run_visibility_event|public_listing_follow"];');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The list of public debates (0232)"));
+    expect(section.startsWith("## The list of public debates (0232)")).toBe(true);
+    for (const needle of ["0231", "0232_public_listing.sql", "public-listing-forward0232.json",
+      "packages/db/src/migration-forward0232.ts", "MIGRATION_FORWARD0232_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "serve.public_listing", "serve.public_listing_count", "serve.public_listing_change", "serve.read_public_listing(integer,integer)",
+      "debateai_rls_all_accounts", "PUBLIC_LISTING_OWNER_UNABLE", "tests/integration/public-listing-0232.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0231: 0231, `session-check-without-a-write-forward0231.json`, and", "0131 to 0231 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0232: 0232, `public-listing-forward0232.json`, and", "0131 to 0232 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
