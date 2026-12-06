@@ -18,10 +18,14 @@ const NO_ROOM_CATALOG: MessageCatalog = Object.freeze({});
 
 /**
  * The ask page with the question filled in. `/new?topic=…` only sends the browser on to this same address (app/new/page.tsx),
- * so the composer goes straight there and the page arrives one step sooner; the ask page cuts a long question as /new did.
+ * so the composer goes straight there, with /new's own cut of a long question, and the page arrives one step sooner.
  */
 function askAddress(topic: string): string {
-  return `/v4?topic=${encodeURIComponent(topic.trim())}`;
+  // The cut /new made on the way (app/new/page.tsx): at the ask page's own length, and a cut through a character written
+  // in two halves (an emoji) drops the half, so the address can always be written.
+  const cut = topic.trim().slice(0, 4000);
+  const last = cut.charCodeAt(cut.length - 1);
+  return `/v4?topic=${encodeURIComponent(last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut)}`;
 }
 
 /* The claim field rests at one line and grows with what is typed. */
