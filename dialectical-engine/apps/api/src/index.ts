@@ -141,11 +141,7 @@ import {
   SENSITIVE_DATA_CONSENT_REQUIRED,
   SENSITIVE_DATA_NOTICE_VERSION,
   SensitiveDataConsentRequestSchema,
-  AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS,
-  AGE_REFUSAL_COOKIE_NAME,
-  AGE_REFUSAL_COOKIE_VALUE,
-  AgeCheckRequestSchema,
-  DateOfBirthSchema,
+  AgeConfirmationRequestSchema,
   PUBLICATION_CONTENT_REFUSED_MESSAGE,
   RegisterLegalDocumentsSchema,
   RegisterRequestSchema,
@@ -322,10 +318,7 @@ import {
 } from "./ask-model-picker.js";
 import {
   AGE_RULE_VERSION,
-  checkDob,
-  dobFromIso,
   isMailAddress,
-  meetsMinimumAge,
   MIN_AGE,
   parseDeclaredRegion,
   parseReleaseKey,
@@ -1538,8 +1531,6 @@ export const authorizationPolicyInventory = Object.freeze([
   {route:'GET /v1/account/social-providers',auth:'user',resource:'identity',action:'social-links'},
   {route:'POST /v1/account/social/{provider}/link',auth:'user',origin:'trusted',resource:'identity',action:'social-link'},
   {route:'POST /v1/account/social/unlink',auth:'user',origin:'trusted',resource:'identity',action:'social-unlink'},
-  // Age gate (Turn 8): the browser-only pre-register check, like login held to the exact Origin.
-  { route: "POST /v1/auth/age-check", auth: "public", origin: "trusted", resource: "identity", action: "age-check" },
   // Auth API hardening 2026-10-09: the four public account routes the site's own pages call with
   // fetch POST (verify-email included — the mailed link opens a page that posts the token) take the
   // same exact-Origin rule as login, so a browser on another site cannot drive them.
@@ -2735,49 +2726,11 @@ function expiredCookies(): readonly string[] {
   ]);
 }
 
-/**
- * Age gate (8j): the 30-day lockout a refusal leaves behind. It carries no personal data —
- * one constant value — and only decides which screen is shown and that a new check or
- * registration from this browser is refused while it lasts.
- */
-function ageRefusalCookie(): string {
-  return `${AGE_REFUSAL_COOKIE_NAME}=${AGE_REFUSAL_COOKIE_VALUE}; Path=/; `
-    + `Max-Age=${AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
-}
-
-function ageRefusalCookiePresent(raw: unknown): boolean {
-  if (typeof raw !== "string" || /[\r\n\0]/.test(raw)) return false;
-  return raw.split(";").some((member) => {
-    const index = member.indexOf("=");
-    return index > 0 && member.slice(0, index).trim() === AGE_REFUSAL_COOKIE_NAME
-      && member.slice(index + 1).trim() === AGE_REFUSAL_COOKIE_VALUE;
-  });
-}
-
 /** The country the edge reported for this request, when it reported one (recorded, never decisive). */
 function edgeCountry(headers: Readonly<Record<string, unknown>>): string | null {
   const value = headers["cf-ipcountry"];
   return typeof value === "string" && /^[A-Z]{2}$/.test(value) && value !== "XX" && value !== "T1"
     ? value : null;
-}
-
-/** A `YYYY-MM-DD` value, when it is a real calendar date that is not in the future. */
-function dateOfBirthValue(value: unknown): ReturnType<typeof dobFromIso> {
-  const parsed = DateOfBirthSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const parts = dobFromIso(parsed.data);
-  return parts !== null && checkDob(parts).code === "ok" ? parts : null;
-}
-
-/** An age-check body's `date_of_birth` (the body carries nothing else). */
-function requestDateOfBirth(body: unknown): ReturnType<typeof dobFromIso> {
-  const parsed = AgeCheckRequestSchema.safeParse(body);
-  return parsed.success ? dateOfBirthValue(parsed.data.date_of_birth) : null;
-}
-
-function ageRefused(reply: FastifyReply): FastifyReply {
-  return reply.status(403).header("set-cookie", ageRefusalCookie())
-    .send({ error: "AUTH_AGE_REFUSED", message: "AUTH_AGE_REFUSED" });
 }
 
 /** Fails closed: without the consent store, no debate can be admitted and none is recorded. */
@@ -3243,8 +3196,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   });
   /**
    * Paid plans G3a (spec §2.3.3): the country gate in front of register. The registration mount region
-   * is frozen (S04), so — like the age gate below — the refusal is decided in a hook, before the date of
-   * birth is judged and before any account work. The answer is the code only.
+   * is frozen (S04), so — like the age gate below — the refusal is decided in a hook, before the age box is
+   * read and before any account work. The answer is the code only.
    */
   api.addHook("preHandler", async (request, reply) => {
     if (request.method !== "POST" || !["/v1/auth/register","/v1/auth/social/signup/complete"].includes(request.routeOptions.url ?? "")) return;
@@ -3281,31 +3234,27 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     registerDeclaredRegions.set(request, region);
   });
   /**
-   * Age gate (8d → 8j) in front of register. The registration mount region is frozen (S04), so
-   * the date is decided here: a browser inside its 30-day lockout, or an under-age date, is
-   * refused with the lockout cookie and the service is never called; a malformed or impossible
-   * date is invalid input. Only a date of at least MIN_AGE affirms adulthood for the region,
-   * and it overwrites anything the client claimed. The date itself goes no further.
+   * Age gate in front of register. The registration mount region is frozen (S04), so the age is
+   * decided here: only the ticked "I am 18 or over." box (`age_confirmed: true`) affirms adulthood,
+   * and it overwrites anything the client claimed. A body without it is invalid input and the
+   * service is never called.
    */
-  api.addHook("preHandler", async (request, reply) => {
+  api.addHook("preHandler", async (request) => {
     if (request.method !== "POST" || !["/v1/auth/register","/v1/auth/social/signup/complete"].includes(request.routeOptions.url ?? "")) return;
-    if (ageRefusalCookiePresent(request.headers.cookie)) return ageRefused(reply);
     const body = typeof request.body === "object" && request.body !== null && !Array.isArray(request.body)
       ? request.body as Record<string, unknown>
       : null;
-    const dateOfBirth = body === null ? null : dateOfBirthValue(body.date_of_birth);
-    if (body === null || dateOfBirth === null) throw new AuthFlowError("AUTH_INPUT_INVALID");
-    if (!meetsMinimumAge(dateOfBirth)) return ageRefused(reply);
+    if (body === null || body.age_confirmed !== true) throw new AuthFlowError("AUTH_INPUT_INVALID");
     // Keep the original submitted facts separate from the server age decision.
     registerPublicBodies.set(request, { ...body });
     body.adult_affirmed = true;
   });
   /**
    * Paid plans L3b (spec §2.3.2): the pairs of the documents the sign-up page displayed. The registration
-   * mount region is frozen (S04), so — as the age gate does for the date — they are read here and travel to
+   * mount region is frozen (S04), so — as the age gate does for the age box — they are read here and travel to
    * the service on the source (sourceFor), separately from account profile input. The canonical hook
    * below rejects a missing or malformed triple; the service pre-proof admission port resolves
-   * well-formed pairs against the current manifest before any budget or proof. Runs after age refusal.
+   * well-formed pairs against the current manifest before any budget or proof. Runs after the age gate.
    */
   api.addHook("preHandler", async (request) => {
     if (request.method !== "POST" || !["/v1/auth/register","/v1/auth/social/signup/complete"].includes(request.routeOptions.url ?? "")) return;
@@ -3746,7 +3695,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reply.header("set-cookie", deviceCookie(null));
       return reply.send(ForgottenRememberedDevicesResponseSchema.parse({ forgotten }));
     });
-    // Age gate (8k): the one-time check for accounts created before the date-of-birth field.
+    // Age gate: the one-time check for accounts created before sign-up asked about age.
     api.get("/v1/auth/age-confirmation", routePolicy("GET /v1/auth/age-confirmation"), async (request, reply) => {
       const authenticated = request.authenticatedSession;
       if (authenticated === undefined) return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
@@ -3761,23 +3710,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (options.sessions!.confirmAccountAge === undefined) {
         return reply.status(503).send({ error: "AGE_CHECK_UNAVAILABLE", message: "AGE_CHECK_UNAVAILABLE" });
       }
-      const dateOfBirth = requestDateOfBirth(request.body);
-      if (dateOfBirth === null) {
+      // Only the ticked "I am 18 or over." box is accepted; the check is then recorded as passed.
+      if (!AgeConfirmationRequestSchema.safeParse(request.body).success) {
         return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
       }
       const source = sourceFor(request);
       const outcome = await options.sessions!.confirmAccountAge(authenticated, {
-        passed: meetsMinimumAge(dateOfBirth),
+        passed: true,
         minAgeApplied: MIN_AGE,
-        // R3-3: the same recorded country as registration — the edge's, else the country gate's.
+        // The same recorded country as registration: the edge's, else the country gate's.
         countryCode: source.countryCode ?? null,
         ruleVersion: AGE_RULE_VERSION
       }, source);
-      if (outcome === "SESSION_NOT_FOUND") return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
       if (outcome === "passed") return reply.send({ outcome: "allowed" });
-      // Frozen: every session of the account is gone; this browser keeps the refusal.
-      reply.header("set-cookie", [...expiredCookies(), ageRefusalCookie()]);
-      return reply.send({ outcome: "refused" });
+      /* "refused" is an account refused by an earlier date-of-birth check: it is frozen and has no live
+         session, so it reads as one; the session cookies go. */
+      if (outcome === "refused") reply.header("set-cookie", expiredCookies());
+      return reply.status(409).send({ error: "COOKIE_SESSION_REQUIRED" });
     });
     // Sensitive-data consent (V, 2026-09-29): read and give the one-time agreement.
     api.get("/v1/account/sensitive-data-consent", routePolicy("GET /v1/account/sensitive-data-consent"), async (request, reply) => {
@@ -4658,21 +4607,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return reply.status(202).send({ message: response.message, retry_after_seconds: 60 });
     });
   }
-  // Age gate (8d → 8j). Stateless: the date is checked and dropped. The UI calls this before
-  // register and never calls register on a refusal; register's own hook re-checks every caller.
   const registrationMounted = options.registration !== undefined;
-  if (registrationMounted) {
-    api.post("/v1/auth/age-check", credentialRoutePolicy("POST /v1/auth/age-check"), async (request, reply) => {
-      if (ageRefusalCookiePresent(request.headers.cookie)) return reply.send({ outcome: "refused" });
-      const dateOfBirth = requestDateOfBirth(request.body);
-      if (dateOfBirth === null) {
-        return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
-      }
-      if (meetsMinimumAge(dateOfBirth)) return reply.send({ outcome: "allowed" });
-      reply.header("set-cookie", ageRefusalCookie());
-      return reply.send({ outcome: "refused" });
-    });
-  }
   // NV-14 Revision 3: verification with the password the token holder chooses (the new verify page's only call).
   // Mounted after the registration region (S04), which keeps POST /v1/auth/verify-email as it was at d5c02f8bd: the
   // password-less route the release before's page calls, so it stays the N-1 fallback.

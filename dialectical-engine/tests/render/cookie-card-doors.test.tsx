@@ -37,7 +37,6 @@ import type { MessageCatalog } from "../../apps/ui/lib/i18n/translate.js";
 const EN_KIND = [
   "Cookie (HttpOnly)",
   "Cookie",
-  "Cookie (HttpOnly)",
   "Cookie",
   "Cookie (HttpOnly)",
   "Cookie",
@@ -61,7 +60,6 @@ const EN_KIND = [
 const EN_LIFE = [
   "14 days",
   "14 days",
-  "30 days",
   "1 year",
   "Up to 8 hours; 15-minute idle expiry",
   "Up to 8 hours; 15-minute idle expiry",
@@ -212,7 +210,7 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
   it.each(DOORS.map((door) => [door.name, door] as const))(
     "opens the one card from %s and returns focus to it on close",
     (_name, door) => {
-      // PROPERTY (R07, R02): every door opens the same read-only card of twenty-two rows whose kind
+      // PROPERTY (R07, R02): every door opens the same read-only card of twenty-one rows whose kind
       // and lifetime are the English /cookies strings, and closing it returns focus to the door.
       mount(door.node());
       const opener = door.opener();
@@ -221,7 +219,7 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
       const dialogs = document.querySelectorAll('[role="dialog"]');
       expect(dialogs.length, "one dialog").toBe(1);
       const rows = [...dialogs[0]!.querySelectorAll<HTMLElement>(".cc-item")];
-      expect(rows.length, "twenty-two rows").toBe(22);
+      expect(rows.length, "twenty-one rows").toBe(21);
       expect(rows.map((row) => row.querySelector(".cc-what .tag")?.textContent), "kinds").toEqual(EN_KIND);
       expect(rows.map((row) => row.querySelector(".cc-lasts > span:last-child")?.textContent), "lifetimes").toEqual(EN_LIFE);
 

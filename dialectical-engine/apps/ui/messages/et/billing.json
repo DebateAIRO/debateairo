@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Umbes {count} uuritud väitlust kuus",
   "billing.pricing.workVsFree": "Üle {times} korra rohkem tehisintellekti tööd kui tasuta kuus.",
   "billing.pricing.debatesADay": "Umbes {count} ühe päeva jooksul.",
-  "billing.pricing.countsNote": "Väitlusel on siin 5 suunda ja veebiotsing. Ühe punkti süvauuring kulutab umbes veerandi väitlusest. Arvud on tüüpilised väärtused lõpetatud väitlustest: küsimus, mis nõuab rohkemate lehtede lugemist, kulutab rohkem, lühike küsimus vähem.",
+  "billing.pricing.countsNote": "Tasuliste pakettide arvud kehtivad väitlusele, millel on 5 suunda ja veebiotsing. Tasuline tehisintellekti päring teeb umbes kaks korda rohkem tööd kui Tasuta paketi päring: tugevamad tehisintellektid ja loetavad veebilehed. Ühe punkti süvauuring kulutab umbes veerandi väitlusest. Arvud on tüüpilised väärtused lõpetatud väitlustest: küsimus, mis nõuab rohkemate lehtede lugemist, kulutab rohkem, lühike küsimus vähem.",
   "billing.pricing.freeFeatures": "3 tehisintellekti 3 ettevõttelt, hoolikalt valitud madala hinnaga mudelid, veebiotsinguta, fikseeritud seaded. Tasuta paketi küsimused ja nende väitlused on avalikud.",
   "billing.pricing.paidFeatures": "5+ tehisintellekti eri ettevõtetelt, veebiotsing koos lingiga igale tsiteeritud lehele, 3, 5 või 7 suunda ja iga küsimuse jaoks valik: Kiire pilk või Põhjalik",
   "billing.compare.title": "Üks küsimus tasuta ja tasulises paketis",

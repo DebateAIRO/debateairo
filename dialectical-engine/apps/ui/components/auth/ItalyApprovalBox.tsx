@@ -32,8 +32,8 @@ function clauseCells(catalog: MessageCatalog, number: number, title: string): Re
 }
 
 /**
- * The Italy approval box (mission italy-clause-approval S01; V's DONE.md 2026-10-24): the third row of the sign-up
- * consent group, under Terms. Unlike the Privacy and Terms rows, its text is a real <label for>, it holds no
+ * The Italy approval box: the last row of the sign-up consent group, under Terms. Unlike the Privacy and Terms
+ * rows, its text is a real <label for>, it holds no
  * document button and opens nothing, so a click on the box or on its label ticks it. The clause list is spans,
  * because a <label> holds phrasing content only; a visually hidden separator between clauses lets a screen reader
  * pause between them. Drawn as the design's row (30-auth.js italy): the drawn box, the sentence, and the five clauses

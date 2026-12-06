@@ -115,24 +115,15 @@ async function click(element: HTMLElement): Promise<void> {
   await settle();
 }
 
-/** Privacy and Terms tick only through their document's own "I have read it", once its text has been fetched. */
+/** Privacy and Terms tick with one click on their box, no document opened. */
 async function acknowledge(name: "privacy-accepted" | "terms-accepted"): Promise<void> {
   await click(field(name));
-  const read = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-    .find((candidate) => candidate.textContent === "I have read it");
-  for (let round = 0; round < 200 && read() === undefined; round += 1) {
-    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
-  }
-  const button = read();
-  expect(button, `missing the ${name} acknowledgement`).toBeDefined();
-  await click(button!);
+  expect(document.querySelector('[role="dialog"]'), "no document opens").toBeNull();
   expect(field(name).checked, `${name} ticked`).toBe(true);
 }
 
 async function fillValid(country: string): Promise<void> {
-  await type("dob-d", "01");
-  await type("dob-m", "01");
-  await type("dob-y", "1990");
+  await click(field("age-confirmed"));
   await type("email", "person@example.test");
   await type("phone", "+40712345678");
   await type("password", "Correct horse 7!");
@@ -143,7 +134,7 @@ async function fillValid(country: string): Promise<void> {
 }
 
 function client(register = vi.fn().mockResolvedValue(ACCEPTED)) {
-  return { checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" }), register };
+  return { register };
 }
 
 const italyRefusal = () => new ContractHttpError("FORBIDDEN", 409, "ITALY_APPROVAL_REQUIRED", "ITALY_APPROVAL_REQUIRED");
@@ -166,7 +157,7 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("T1 picking Italy shows one unticked box, the third row under Terms, and asks nothing of the client or the network", async () => {
+  it("T1 picking Italy shows one unticked box, the last row under Terms, and asks nothing of the client or the network", async () => {
     const stub = client(vi.fn());
     await mount(<SignUpFlow turnstile={TURNSTILE} client={stub}/>);
     expect(italyBoxes()).toHaveLength(0);
@@ -177,10 +168,12 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     const box = italyBox();
     expect(box.checked).toBe(false);
     expect({ client: clientCalls(), network: network.mock.calls.length }).toEqual(before);
+    // The age box, Privacy, Terms, then the Italy box last.
     const rows = [...document.querySelectorAll(".consentGroup > .consentRow")];
-    expect(rows).toHaveLength(3);
-    expect(rows[1]!.contains(field("terms-accepted"))).toBe(true);
-    expect(rows[2]!.contains(box)).toBe(true);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]!.contains(field("age-confirmed"))).toBe(true);
+    expect(rows[2]!.contains(field("terms-accepted"))).toBe(true);
+    expect(rows[3]!.contains(box)).toBe(true);
   });
 
   it("T2 picking France shows no box", async () => {
@@ -188,7 +181,7 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     await pickRegion("FR");
     await settle();
     expect(italyBoxes()).toHaveLength(0);
-    expect(document.querySelectorAll(".consentGroup > .consentRow")).toHaveLength(2);
+    expect(document.querySelectorAll(".consentGroup > .consentRow")).toHaveLength(3);
   });
 
   it("T3 a tick does not survive leaving Italy: Italy, tick, France, Italy shows the box unticked", async () => {
@@ -227,7 +220,6 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     expect(document.querySelector("#signup-submit-hint")?.textContent).toBe(HINT);
     await click(createAccount());
     expect(stub.register).not.toHaveBeenCalled();
-    expect(stub.checkAge).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(italyBox());
     await click(italyBox());
     expect(createAccount().hasAttribute("aria-disabled")).toBe(false);
@@ -245,7 +237,6 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     expect(italyBox().getAttribute("aria-describedby")).toBe("signup-italy-approval-error");
     expect(document.activeElement).toBe(italyBox());
     expect(stub.register).not.toHaveBeenCalled();
-    expect(stub.checkAge).not.toHaveBeenCalled();
     // Ticking the box takes the message away.
     await click(italyBox());
     expect(document.querySelector("#signup-italy-approval-error")).toBeNull();
@@ -283,13 +274,12 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
     expect(field("phone").value).toBe("+40712345678");
     expect(field("password").value).toBe("Correct horse 7!");
     expect(document.querySelector("#signup-region-value")!.textContent).toBe(region);
-    expect([field("dob-d").value, field("dob-m").value, field("dob-y").value]).toEqual(["01", "01", "1990"]);
+    expect(field("age-confirmed").checked).toBe(true);
     expect(field("privacy-accepted").checked).toBe(true);
     expect(field("terms-accepted").checked).toBe(true);
     // The box is shown and unticked: a second press right after the refusal sends nothing.
     await click(createAccount());
     expect(stub.register).toHaveBeenCalledTimes(1);
-    expect(stub.checkAge).toHaveBeenCalledTimes(1);
     // Ticked, the resubmit carries the approval and a fresh bot-check token (the first one was spent on the 409).
     await click(italyBox());
     await click(createAccount());
@@ -367,13 +357,16 @@ describe("the Italy approval box on email sign-up (S01-C6, P21)", () => {
         </ConsentCatalogProvider>
       </I18nProvider>
     );
+    // One click ticks the box without fetching the text; opening the Terms fetches it and finds the newer edition.
     await click(field("terms-accepted"));
+    expect(field("terms-accepted").checked).toBe(true);
+    await click(document.querySelectorAll<HTMLElement>(".consentGroup .consentPolicyLink")[1]!);
     const reload = () => [...document.querySelectorAll<HTMLButtonElement>("button")]
       .find((candidate) => candidate.textContent === english["auth.signUp.reloadDocuments"]);
     for (let round = 0; round < 200 && reload() === undefined; round += 1) {
       await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
     }
-    // The text was not offered for consent: no dialog, no tick, the "updated" notice and the reload in its place.
+    // The text was not offered: no dialog, the tick withdrawn, the "updated" notice and the reload in its place.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(field("terms-accepted").checked).toBe(false);
     expect(document.body.textContent).toContain(english["auth.signUp.documentsUpdated"]);

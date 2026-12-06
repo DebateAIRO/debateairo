@@ -42,13 +42,13 @@ Dialectical Engine is operated by **DMS Merchandise Shop S.R.L.**, a company reg
 | Reporting illegal content | support@dezbatere.ro — see section 10 |
 | Point of contact for authorities | office@dezbatere.ro — Romanian and English |
 | Removal orders for terrorist content (EU Regulation 2021/784) | office@dezbatere.ro — our contact point for these orders; Romanian and English; see section 10 |
-| Representatives in other countries | Listed in Annex A for the regions where we have appointed one |
+| Representatives in other countries | We have not appointed any. If we appoint one for a region, Annex A will name it |
 
 These details are also shown permanently on the site at dezbatere.ro/legal. You can always reach a person, not only our assistant; section 10 explains how.
 
 ## 2. Where we offer Dialectical Engine
 
-We offer Dialectical Engine to people who live in the European Union (27 countries) and the European Economic Area (Norway and Iceland), Moldova, the United States (except Tennessee and Mississippi), Canada, Australia, New Zealand, Singapore, Japan and South Korea. We do not offer it elsewhere. If you live outside those countries you may be able to reach the site, but we do not direct the service to you, we do not accept payment from you, and these Terms and our Privacy Policy are not adapted to the law of your country. Annex A sets out what applies in each region we serve.
+We offer Dialectical Engine to people who live in the European Union (27 countries), Norway, Iceland, Moldova, the United States (except Tennessee and Mississippi), Canada, Australia, New Zealand, Singapore, Japan and South Korea. We do not offer it elsewhere. If you live outside those countries you may be able to reach the site, but we do not direct the service to you, we do not accept payment from you, and these Terms and our Privacy Policy are not adapted to the law of your country. Annex A sets out what applies in each region we serve.
 
 ## 3. Accepting these Terms
 
@@ -129,6 +129,8 @@ If you are unsure whether something is allowed, ask us before you post it.
 **How your content reaches AI providers.** To run a debate we send text to one or more external model providers. What a provider receives is your question, the steering annotations you set, and statements the engine composes during the debate — so a provider sees text derived from and built around what you typed, not only your original words. It never receives your email address, your account identifiers, your session records or your payment details. When a debate finishes, we also send its synthesis to a model that checks it for four categories — possible terrorism, hate speech of any kind, tendencies to suicide or harming other people, and crafting weapons or drugs — as section 9 explains. You see the finished debate once that check has answered, at most two minutes after the debate finishes, unless the check deletes it (section 9). Before a debate starts, we also send its question, with nothing that identifies you, to a model that checks whether the debate may start (sections 7 and 10). Before anything goes public, we also send the text that would be public, without your pseudonym, to a model that checks it (section 9).
 
 **What the support chat sends.** The support assistant is also an AI model. When you write to it, we send your message to an external model provider, Anthropic, so that its AI model can answer, together with the help articles it bases its answer on. Before sending, we mask anything that looks like a password, a one-time code or a key. We do not retain what you write in the chat, but Anthropic may keep it for the period stated in our AI Provider Register (below). We do not attach your email address, your account identifiers or your payment details, but the model receives anything else you type in the chat, so do not write there anything you would not want it to read.
+
+**Debate models and our checks through Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Ireland), which is listed in the Provider Register, serves some of the AI models that write and judge a debate and, in debates that search the web, read the pages a search found. It also runs the checks this section describes: of a question before a debate starts, of a finished debate's synthesis, of a text before it goes public and of a report on a public debate. Before a debate starts, one of its models may suggest questions that make yours clearer and points worth looking into. Under its terms Anthropic does not train models on the text. It deletes the text within 30 days, and may keep it longer only in the cases the Register names. Anthropic never receives your email address, your account identifiers, your session records or your payment details.
 
 **Debate models through DeepInfra.** Most of a debate's text goes to **DeepInfra** (Deep Infra Inc., United States), which serves most of the AI models that write and judge a debate and is listed in the Provider Register. DeepInfra runs these models on its own servers in the United States and, under its terms, does not store the text or train models on it. DeepInfra never receives your email address, your account identifiers, your session records or your payment details.
 
@@ -223,7 +225,7 @@ Dialectical Engine offers a free plan. Three paid plans, **Plus**, **Pro** and *
 
 **Before you pay** we show you, directly above the payment button: the plan; the total price including applicable tax; the billing period; that the plan renews automatically until cancelled; the date any free trial ends and what you will then be charged; and how to cancel. You confirm the renewal terms by ticking a separate box. The button reads **Subscribe and pay** (in Romanian, *Abonați-vă și plătiți*). We send you a confirmation on a durable medium containing the same information, these Terms, and the withdrawal form.
 
-**Reminders.** We email you at least 5 days before a free trial converts to a paid plan; at least once a year for continuing plans; and between 30 and 45 days before any renewal of a term of twelve months or more. Every reminder includes the price, the date, and a cancellation link.
+**Reminders.** Every paid plan runs for one month and renews every month; today we offer no free trial and no longer term. While your plan continues, we email you a reminder at least once a year. If we ever offer a free trial or a term of twelve months or more, we will email you at least 5 days before a trial converts to a paid plan, and between 30 and 45 days before such a term renews. Every reminder includes the price, the date, and a cancellation link.
 
 **Cancelling.** Cancel at any time from **Settings → Subscription** with one confirmation click, or through the cancellation page at dezbatere.ro/cancel, which does not require you to log in. Cancellation takes effect at the end of the current billing period, and you keep access until then. We will not make cancelling harder than subscribing was.
 
@@ -269,7 +271,7 @@ We tell you in advance, on a durable medium, what is changing and when. If the c
 
 ## 16. Intellectual property
 
-The service itself — the software, the engine, the scoring method, the interface, the names Dialectical Engine and DebateAIRO and our logos — belongs to us or our licensors. These Terms give you permission to use the service, not ownership of it.
+The service itself — the software, the engine, the scoring method, the interface, the name Dialectical Engine, the name DebateAIRO (our name for the project that builds it) and our logos — belongs to us or our licensors. These Terms give you permission to use the service, not ownership of it.
 
 You may quote and link to published debates with attribution to Dialectical Engine and a link to the original page. Bulk copying, systematic reproduction of the public corpus, and use of published debates as training data are not permitted without our written agreement. The collection of public debates, as a collection, is ours: we hold the rights the law gives to the maker of a database. Each debate in it stays under sections 8 and 9.
 

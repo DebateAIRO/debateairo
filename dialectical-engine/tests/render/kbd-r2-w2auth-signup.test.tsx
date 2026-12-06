@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 vi.mock("@/components/auth/TurnstileChallenge", async () => { const { useEffect } = await import("react"); return { TurnstileChallenge: ({ onToken }: { onToken: (token: string) => void }) => { useEffect(() => onToken("test-proof"), [onToken]); return null; } }; });
-// Keyboard audit, 12 Nov 2026, wave 2 (AUTH-5, AUTH-6, AUTH-14): email sign-up and the one-time age check under the site's
+// Keyboard audit, wave 2 (AUTH-5, AUTH-6, AUTH-14): email sign-up and the one-time age check under the site's
 // focus guard. Every field is switched off while Create account / Confirm runs; the guard gives focus back to the field
 // it came from, and a refusal whose fix is elsewhere on the card sends it there. The form is filled as in
 // signup-legal-pairs.test.tsx and the age check's client is stood in as in age-gate-flow.test.tsx.
@@ -50,11 +50,9 @@ async function type(name: string, value: string) {
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent === label)!;
 
 /** A filled sign-up form, sent by Enter in the password box (as signup-legal-pairs.test.tsx fills it). */
-async function signUp(register: ReturnType<typeof vi.fn>, region: [string, string?] = ["RO"], checkAge = vi.fn().mockResolvedValue({ outcome: "allowed" })) {
-  await mount(<SignUpFlow turnstile={{ siteKey: "test-site", nonce: "test-nonce" }} client={{ register, checkAge }} reloadPage={vi.fn()} />);
-  await type("dob-d", "01");
-  await type("dob-m", "01");
-  await type("dob-y", "1990");
+async function signUp(register: ReturnType<typeof vi.fn>, region: [string, string?] = ["RO"]) {
+  await mount(<SignUpFlow turnstile={{ siteKey: "test-site", nonce: "test-nonce" }} client={{ register }} reloadPage={vi.fn()} />);
+  await act(async () => { field("age-confirmed").click(); });
   await pickRegion(...region);
   field("email").value = "person@example.test";
   field("password").value = "Correct horse 7!";
@@ -100,27 +98,21 @@ it("AUTH-5: documents updated meanwhile send focus to Reload the page, next to t
   expect(document.activeElement).toBe(button(auth["auth.signUp.reloadDocuments"]));
 });
 
-it("AUTH-6: an under-age date on sign-up swaps in the refusal and focus lands on its heading", async () => {
-  await signUp(vi.fn(), ["RO"], vi.fn().mockResolvedValue({ outcome: "refused" }));
-  const heading = document.querySelector<HTMLElement>("#age-refusal-title")!;
-  expect(heading).not.toBeNull();
-  expect(document.querySelector("form")).toBeNull();
-  expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement).toBe(heading);
-});
-
-it("AUTH-6: a refusal shown on arrival moves no focus", async () => {
-  await mount(<SignUpFlow refused client={{ register: vi.fn(), checkAge: vi.fn() }} />);
-  expect(document.querySelector("#age-refusal-title")).not.toBeNull();
-  expect(document.activeElement).toBe(document.body);
+it("AUTH-6: Create account pressed with the age box empty sends nothing and gives focus to the age box", async () => {
+  const register = vi.fn();
+  await mount(<SignUpFlow turnstile={{ siteKey: "test-site", nonce: "test-nonce" }} client={{ register }} reloadPage={vi.fn()} />);
+  await pickRegion("RO");
+  for (const name of ["privacy-accepted", "terms-accepted"]) await act(async () => { field(name).click(); });
+  pressByKeyboard(button(auth["auth.signUp.createAccount"]));
+  await settled();
+  expect(register).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(field("age-confirmed"));
 });
 
 const ageClient = (confirmAge: ReturnType<typeof vi.fn>) => ({ readAgeConfirmation: vi.fn(async () => ({ status: "required" as const })), confirmAge });
 async function ageCheck(confirmAge: ReturnType<typeof vi.fn>) {
   await mount(<AgeConfirmationFlow client={ageClient(confirmAge)} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />);
-  await type("dob-d", "14");
-  await type("dob-m", "03");
-  await type("dob-y", "1998");
+  await act(async () => { field("age-confirmed").click(); });
 }
 
 it("AUTH-14: a failed Confirm on the age check gives focus back to Confirm", async () => {
@@ -134,18 +126,10 @@ it("AUTH-14: a failed Confirm on the age check gives focus back to Confirm", asy
   expect(document.activeElement).toBe(button(auth["auth.ageCheck.confirm"]));
 });
 
-it("AUTH-14: Enter in the year box on a failed age check gives focus back to the year box", async () => {
+it("AUTH-14: Enter on the age box on a failed age check gives focus back to the age box", async () => {
   await ageCheck(vi.fn().mockRejectedValue(new Error("offline")));
-  submitByKeyboard(field("dob-y"));
+  submitByKeyboard(field("age-confirmed"));
   await settled();
   expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement).toBe(field("dob-y"));
-});
-
-it("AUTH-6: an under-age date on the age check swaps in the refusal and focus lands on its heading", async () => {
-  await ageCheck(vi.fn().mockResolvedValue({ outcome: "refused" }));
-  pressByKeyboard(button(auth["auth.ageCheck.confirm"]));
-  await settled();
-  expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement).toBe(document.querySelector("#age-refusal-title"));
+  expect(document.activeElement).toBe(field("age-confirmed"));
 });

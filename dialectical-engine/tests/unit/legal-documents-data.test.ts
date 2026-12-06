@@ -299,8 +299,8 @@ describe("legal documents — generated data", () => {
 
     it("lists the countries served in plain prose, and names none it does not serve (owner's ruling of 9 October 2026)", () => {
       expect(texts(section(TERMS_OF_SERVICE, "02"))[0]).toBe(
-        "We offer Dialectical Engine to people who live in the European Union (27 countries) and the European Economic Area"
-          + " (Norway and Iceland), Moldova, the United States (except Tennessee and Mississippi), Canada,"
+        "We offer Dialectical Engine to people who live in the European Union (27 countries), Norway, Iceland,"
+          + " Moldova, the United States (except Tennessee and Mississippi), Canada,"
           + " Australia, New Zealand, Singapore, Japan and South Korea. We do not offer it elsewhere."
           + " If you live outside those countries you may be able to reach the site, but we do not direct the service to you,"
           + " we do not accept payment from you, and these Terms and our Privacy Policy are not adapted to the law of your"

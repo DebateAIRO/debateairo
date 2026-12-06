@@ -1,6 +1,6 @@
 // NV-05: every response the UI serves through Next carries Cross-Origin-Opener-Policy: same-origin, whatever edge is
 // in front of it, so a cross-origin opener of /sign-up (or any other app document) keeps no handle on it and cannot
-// count its frames to learn the age-refusal bit.
+// count its frames to learn anything about it.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

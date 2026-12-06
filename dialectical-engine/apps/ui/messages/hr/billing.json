@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Oko {count} istraženih rasprava mjesečno",
   "billing.pricing.workVsFree": "Više od {times} puta više rada modela nego u mjesecu besplatnog plana.",
   "billing.pricing.debatesADay": "Oko {count} u jednom danu.",
-  "billing.pricing.countsNote": "Rasprava ovdje ima 5 pravaca i pretraživanje weba. Produbljivanje jedne točke troši otprilike četvrtinu rasprave. Brojevi su tipične vrijednosti iz završenih rasprava: pitanje za koje treba pročitati više stranica troši više, kratko pitanje manje.",
+  "billing.pricing.countsNote": "Brojevi za plaćene planove odnose se na raspravu s 5 pravaca i pretraživanjem weba. Plaćeni poziv modela obavi otprilike dvostruko više posla od poziva u besplatnom planu: jači modeli i web-stranice za čitanje. Produbljivanje jedne točke troši otprilike četvrtinu rasprave. Brojevi su tipične vrijednosti iz završenih rasprava: pitanje za koje treba pročitati više stranica troši više, kratko pitanje manje.",
   "billing.pricing.freeFeatures": "3 modela iz 3 tvrtke, pažljivo odabrani modeli niske cijene, bez pretraživanja weba, fiksne postavke. Pitanja i njihove rasprave u besplatnom planu su javna.",
   "billing.pricing.paidFeatures": "5+ modela iz različitih tvrtki, pretraživanje weba s poveznicom na svaku citiranu stranicu, 3, 5 ili 7 pravaca i izbor između „Brzi pregled” i „Temeljito” za svako pitanje",
   "billing.compare.title": "Jedno pitanje, u besplatnom i u plaćenom planu",

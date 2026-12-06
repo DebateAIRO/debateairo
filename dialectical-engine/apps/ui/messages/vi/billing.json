@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Khoảng {count} cuộc tranh luận có tra cứu mỗi tháng",
   "billing.pricing.workVsFree": "Khối lượng công việc AI gấp hơn {times} lần một tháng Miễn phí.",
   "billing.pricing.debatesADay": "Khoảng {count} cuộc trong một ngày bất kỳ.",
-  "billing.pricing.countsNote": "Một cuộc tranh luận ở đây có 5 nhánh và tìm kiếm web. Đào sâu thêm vào một điểm dùng khoảng một phần tư cuộc tranh luận. Các con số là mức điển hình từ những cuộc tranh luận đã hoàn tất: câu hỏi cần đọc nhiều trang hơn sẽ dùng nhiều hơn, câu hỏi ngắn thì ít hơn.",
+  "billing.pricing.countsNote": "Các con số của gói trả phí tính cho một cuộc tranh luận có 5 nhánh và tìm kiếm web. Một lượt gọi AI trả phí làm khối lượng công việc khoảng gấp đôi một lượt gọi Miễn phí: AI mạnh hơn, và có các trang web để đọc. Đào sâu thêm vào một điểm dùng khoảng một phần tư cuộc tranh luận. Các con số là mức điển hình từ những cuộc tranh luận đã hoàn tất: câu hỏi cần đọc nhiều trang hơn sẽ dùng nhiều hơn, câu hỏi ngắn thì ít hơn.",
   "billing.pricing.freeFeatures": "3 AI từ 3 công ty, các mô hình chi phí thấp được chọn kỹ, không tìm kiếm web, cài đặt cố định. Câu hỏi miễn phí và các cuộc tranh luận của chúng đều được công khai.",
   "billing.pricing.paidFeatures": "5+ AI từ các công ty khác nhau, tìm kiếm web kèm liên kết tới mọi trang được trích dẫn, 3, 5 hoặc 7 nhánh, và lựa chọn Xem nhanh hoặc Kỹ lưỡng cho từng câu hỏi",
   "billing.compare.title": "Một câu hỏi, trên gói Miễn phí và trên gói trả phí",

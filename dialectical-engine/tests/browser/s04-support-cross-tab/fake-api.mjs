@@ -30,13 +30,11 @@ const expiredCookies = () => [
   `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; Expires=${EXPIRED}; HttpOnly; Secure; SameSite=Lax`,
   `${CSRF_COOKIE_NAME}=; Path=/; Max-Age=0; Expires=${EXPIRED}; Secure; SameSite=Lax`
 ];
-// packages/contract/src/index.ts:228-230 (the refusal cookie the API adds at index.ts:1920).
-const ageRefusalCookie = () => `__Host-debateai-age-refusal=refused; Path=/; Max-Age=${30 * 24 * 60 * 60}; HttpOnly; Secure; SameSite=Lax`;
 const KB_VERSION = "a".repeat(64);
 const token43 = () => randomBytes(32).toString("base64url"); // 43 chars, /^[A-Za-z0-9_-]{43}$/
 
 /** Accounts are made on first sign-in, one per e-mail. An e-mail that starts with `age` is an account
- *  created before the date-of-birth field: it answers `required` until it confirms (index.ts:1893-1900). */
+ *  created before sign-up asked about age: it answers `required` until it ticks "I am 18 or over.". */
 export const ageRequiredFor = (email) => email.startsWith("age");
 
 export function createFakeApi({ log = (line) => process.stdout.write(`${line}\n`) } = {}) {
@@ -202,21 +200,10 @@ export function createFakeApi({ log = (line) => process.stdout.write(`${line}\n`
     if (path === "/v1/auth/age-confirmation" && method === "POST") {
       if (!who) return send(res, 409, { error: "COOKIE_SESSION_REQUIRED" });
       const body = await readBody(req);
-      const dob = typeof body.date_of_birth === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(body.date_of_birth) ? body.date_of_birth : null;
-      if (dob === null) return send(res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
-      const born = new Date(`${dob}T00:00:00Z`);
-      const now = new Date();
-      const eighteenth = new Date(Date.UTC(born.getUTCFullYear() + 18, born.getUTCMonth(), born.getUTCDate()));
-      const owner = ownerFor(who.email);
-      if (eighteenth <= now) {
-        owner.ageStatus = "confirmed";
-        return send(res, 200, { outcome: "allowed" }, { schema: AgeCheckResultSchema, route: "POST /v1/auth/age-confirmation" });
-      }
-      // as index.ts:1918-1921: every session of the account is gone; this browser keeps the refusal
-      revokeOwner(who.ownerRef);
-      return send(res, 200, { outcome: "refused" }, {
-        schema: AgeCheckResultSchema, cookies: [...expiredCookies(), ageRefusalCookie()], route: "POST /v1/auth/age-confirmation"
-      });
+      // As the API: only the ticked box (age_confirmed: true, nothing else) is accepted, and the check then passes.
+      if (body.age_confirmed !== true || Object.keys(body).length !== 1) return send(res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+      ownerFor(who.email).ageStatus = "confirmed";
+      return send(res, 200, { outcome: "allowed" }, { schema: AgeCheckResultSchema, route: "POST /v1/auth/age-confirmation" });
     }
 
     // ---- what /settings reads (no erasure scheduled) ----
@@ -342,16 +329,16 @@ async function selfCheck(port) {
       && out.setCookies[1] === "__Host-debateai-csrf=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax";
     results.push({ label: "logout expires cookies (byte-exact, index.ts:1474-1480)", ok: expiredOk, why: "cookies" });
     await call("logout without session 409", "POST", "/v1/auth/logout", { expect: 409 });
-    // the age account: required, then refused (every session gone, refusal cookie)
+    // the age account: required, then confirmed by the ticked box (the session goes on)
     const b5 = await call("login begin age", "POST", "/v1/auth/login", { body: { email: "age@s04.test", password: "pw" }, expect: 202 });
     await call("login complete age", "POST", "/v1/auth/login", { body: { challenge_token: b5.json.challenge_token, code: "1" }, expect: 200 });
     const req = await call("age status required", "GET", "/v1/auth/age-confirmation", { schema: AgeConfirmationStatusSchema, expect: 200 });
     results.push({ label: "age account required", ok: req.json.status === "required", why: req.json.status });
-    const young = `${new Date().getUTCFullYear() - 10}-01-01`;
-    const refused = await call("age refused", "POST", "/v1/auth/age-confirmation", { body: { date_of_birth: young }, schema: AgeCheckResultSchema, expect: 200 });
-    results.push({ label: "age refused + 3 cookies (refusal byte-exact, index.ts:1487-1490)", ok: refused.json.outcome === "refused" && refused.setCookies.length === 3
-      && refused.setCookies[2] === "__Host-debateai-age-refusal=refused; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax", why: "refusal" });
-    await call("session after refusal 401", "GET", "/v1/session", { expect: 401 });
+    await call("age date refused as malformed", "POST", "/v1/auth/age-confirmation", { body: { date_of_birth: "1990-01-01" }, expect: 400 });
+    const confirmed = await call("age confirmed", "POST", "/v1/auth/age-confirmation", { body: { age_confirmed: true }, schema: AgeCheckResultSchema, expect: 200 });
+    results.push({ label: "age confirmed, no cookie", ok: confirmed.json.outcome === "allowed" && confirmed.setCookies.length === 0, why: "confirm" });
+    const after = await call("age status confirmed", "GET", "/v1/auth/age-confirmation", { schema: AgeConfirmationStatusSchema, expect: 200 });
+    results.push({ label: "age account confirmed", ok: after.json.status === "confirmed", why: after.json.status });
     await call("unknown route 404", "GET", "/v1/does-not-exist", { expect: 404 });
     const unhandledLogged = lines.some((l) => l === "FAKE_API_UNHANDLED GET /v1/does-not-exist");
     results.push({ label: "unknown route logged", ok: unhandledLogged, why: "log" });

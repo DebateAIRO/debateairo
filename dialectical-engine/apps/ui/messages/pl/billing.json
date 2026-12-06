@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Około {count} debat z researchem miesięcznie",
   "billing.pricing.workVsFree": "Ponad {times} razy więcej pracy AI niż w miesiącu na planie Bezpłatny.",
   "billing.pricing.debatesADay": "Około {count} w jednym dniu.",
-  "billing.pricing.countsNote": "Debata ma tu 5 ścieżek i wyszukiwanie w internecie. Pogłębienie jednego punktu zużywa około ćwierci debaty. Liczby to typowe wartości z ukończonych debat: pytanie, które wymaga przeczytania większej liczby stron, zużywa więcej, krótkie pytanie mniej.",
+  "billing.pricing.countsNote": "Liczby dla planów płatnych dotyczą debaty z 5 ścieżkami i wyszukiwaniem w internecie. Płatne wywołanie AI wykonuje mniej więcej dwa razy więcej pracy niż wywołanie w planie Bezpłatnym: silniejsze modele AI i strony internetowe do przeczytania. Pogłębienie jednego punktu zużywa około ćwierci debaty. Liczby to typowe wartości z ukończonych debat: pytanie, które wymaga przeczytania większej liczby stron, zużywa więcej, krótkie pytanie mniej.",
   "billing.pricing.freeFeatures": "3 modele AI od 3 firm, starannie dobrane niedrogie modele, bez wyszukiwania w internecie, stałe ustawienia. Pytania w planie Bezpłatnym i ich debaty są publiczne.",
   "billing.pricing.paidFeatures": "5+ modeli AI od różnych firm, wyszukiwanie w internecie z linkiem do każdej cytowanej strony, 3, 5 lub 7 ścieżek i wybór dla każdego pytania: Szybki rzut oka albo Dokładnie",
   "billing.compare.title": "Jedno pytanie w planie Bezpłatnym i w planie płatnym",

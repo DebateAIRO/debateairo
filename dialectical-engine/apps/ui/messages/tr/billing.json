@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Ayda yaklaşık {count} araştırmalı tartışma",
   "billing.pricing.workVsFree": "Ücretsiz bir ayın yapay zekâ işinin {times} katından fazlası.",
   "billing.pricing.debatesADay": "Herhangi bir günde yaklaşık {count}.",
-  "billing.pricing.countsNote": "Buradaki bir tartışmada 5 yol ve web araması vardır. Bir noktayı derinlemesine incelemek bir tartışmanın yaklaşık dörtte birini kullanır. Sayılar tamamlanmış tartışmalardan alınan tipik değerlerdir: daha çok sayfa okunması gereken bir soru daha fazla, kısa bir soru daha az kullanır.",
+  "billing.pricing.countsNote": "Ücretli planlardaki sayılar, 5 yollu ve web aramalı bir tartışma içindir. Ücretli bir yapay zekâ çağrısı, Ücretsiz plandaki bir çağrının yaklaşık iki katı iş yapar: daha güçlü yapay zekâ modelleri ve okunacak web sayfaları. Bir noktayı derinlemesine incelemek bir tartışmanın yaklaşık dörtte birini kullanır. Sayılar tamamlanmış tartışmalardan alınan tipik değerlerdir: daha çok sayfa okunması gereken bir soru daha fazla, kısa bir soru daha az kullanır.",
   "billing.pricing.freeFeatures": "3 şirketten 3 yapay zekâ modeli, özenle seçilmiş düşük maliyetli modeller, web araması yok, sabit ayarlar. Ücretsiz sorular ve bunların tartışmaları herkese açıktır.",
   "billing.pricing.paidFeatures": "Farklı şirketlerden 5+ yapay zekâ modeli, alıntılanan her sayfaya bağlantı veren web araması, 3, 5 veya 7 yol ve her soru için Hızlı bakış veya Ayrıntılı inceleme seçeneği",
   "billing.compare.title": "Tek soru, Ücretsiz planda ve ücretli bir planda",

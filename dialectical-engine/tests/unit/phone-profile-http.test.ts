@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "../../apps/api/src/index.js";
 import { REGISTRATION_PUBLIC_RESPONSE, RESEND_PUBLIC_RESPONSE } from "../../apps/api/src/registration.js";
 
-const body = { ...canonicalSignup, email: "phone@example.test", password: "password-123", phone: "+40 722 123 456", date_of_birth: "1990-01-01" };
+const body = { ...canonicalSignup, email: "phone@example.test", password: "password-123", phone: "+40 722 123 456", age_confirmed: true };
 function harness() {
   const inputs: unknown[] = [];
   const api = buildApi({ allowedOrigin: TEST_APP_ORIGIN, application: {} as AskApplication, turnstile: passedTurnstile, registration: {

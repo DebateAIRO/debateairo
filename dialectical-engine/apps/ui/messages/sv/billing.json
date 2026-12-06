@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Cirka {count} debatter med efterforskning i månaden",
   "billing.pricing.workVsFree": "Mer än {times} gånger AI-arbetet i en kostnadsfri månad.",
   "billing.pricing.debatesADay": "Cirka {count} på en och samma dag.",
-  "billing.pricing.countsNote": "En debatt här har 5 spår och webbsökning. En fördjupning i en punkt använder ungefär en fjärdedel av en debatt. Siffrorna är typiska värden från avslutade debatter: en fråga som kräver att fler sidor läses använder mer, en kort fråga mindre.",
+  "billing.pricing.countsNote": "Siffrorna för betalabonnemang gäller en debatt med 5 spår och webbsökning. Ett betalt AI-anrop gör ungefär dubbelt så mycket arbete som ett kostnadsfritt: starkare AI-modeller och webbsidor att läsa. En fördjupning i en punkt använder ungefär en fjärdedel av en debatt. Siffrorna är typiska värden från avslutade debatter: en fråga som kräver att fler sidor läses använder mer, en kort fråga mindre.",
   "billing.pricing.freeFeatures": "3 AI-modeller från 3 företag, noggrant utvalda modeller till låg kostnad, ingen webbsökning, fasta inställningar. Kostnadsfria frågor och deras debatter är offentliga.",
   "billing.pricing.paidFeatures": "5+ AI-modeller från olika företag, webbsökning med en länk till varje citerad sida, 3, 5 eller 7 spår och ett val mellan Snabb titt och Grundlig för varje fråga",
   "billing.compare.title": "En fråga, med Kostnadsfritt och med ett betalabonnemang",

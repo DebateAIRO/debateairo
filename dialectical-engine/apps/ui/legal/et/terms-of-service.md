@@ -42,13 +42,13 @@ Dialectical Engine-d käitab Rumeenias registreeritud äriühing **DMS Merchandi
 | Ebaseaduslikust sisust teatamine | support@dezbatere.ro — vt jaotis 10 |
 | Ametiasutuste kontaktpunkt | office@dezbatere.ro — rumeenia ja inglise keeles |
 | Terroristliku sisu eemaldamiskorraldused (määrus (EL) 2021/784) | office@dezbatere.ro — meie kontaktpunkt selliste korralduste jaoks; rumeenia ja inglise keeles; vt jaotis 10 |
-| Esindajad teistes riikides | Loetletud lisas A nende piirkondade kohta, kus oleme esindaja määranud |
+| Esindajad teistes riikides | Me ei ole ühtegi määranud. Kui määrame mõnele piirkonnale esindaja, nimetatakse see lisas A |
 
 Need andmed on püsivalt esitatud ka veebisaidil dezbatere.ro/legal. Teil on alati võimalik võtta ühendust inimesega, mitte ainult meie assistendiga; jaotises 10 selgitatakse, kuidas seda teha.
 
 ## 2. Kus me Dialectical Engine-d pakume
 
-Pakume Dialectical Engine-d inimestele, kes elavad Euroopa Liidus (27 riiki) ja Euroopa Majanduspiirkonnas (Norra ja Island), Moldovas, Ameerika Ühendriikides (välja arvatud Tennessee ja Mississippi), Kanadas, Austraalias, Uus-Meremaal, Singapuris, Jaapanis ja Lõuna-Koreas. Mujal me seda ei paku. Kui elate väljaspool neid riike, võib veebisait olla teile ligipääsetav, kuid me ei suuna teenust teile, ei võta teilt vastu makseid ning need Tingimused ja meie Privaatsuspoliitika ei ole kohandatud teie riigi õigusele. Lisas A sätestatakse, mida kohaldatakse igas meie teenindatavas piirkonnas.
+Pakume Dialectical Engine-d inimestele, kes elavad Euroopa Liidus (27 riiki), Norras, Islandil, Moldovas, Ameerika Ühendriikides (välja arvatud Tennessee ja Mississippi), Kanadas, Austraalias, Uus-Meremaal, Singapuris, Jaapanis ja Lõuna-Koreas. Mujal me seda ei paku. Kui elate väljaspool neid riike, võib veebisait olla teile ligipääsetav, kuid me ei suuna teenust teile, ei võta teilt vastu makseid ning need Tingimused ja meie Privaatsuspoliitika ei ole kohandatud teie riigi õigusele. Lisas A sätestatakse, mida kohaldatakse igas meie teenindatavas piirkonnas.
 
 ## 3. Nende Tingimustega nõustumine
 
@@ -129,6 +129,8 @@ Kui te ei ole kindel, kas miski on lubatud, küsige meilt enne selle postitamist
 **Kuidas teie sisu jõuab tehisintellekti pakkujateni.** Väitluse läbiviimiseks saadame teksti ühele või mitmele välisele mudelipakkujale. Pakkuja saab teie küsimuse, teie määratud suunavad annotatsioonid ja väitluse käigus mootori koostatud väited — seega näeb pakkuja teie sisestatud tekstist tuletatud ja selle ümber loodud teksti, mitte ainult teie algseid sõnu. Pakkuja ei saa kunagi teie e-posti aadressi, konto tunnuseid, seansikirjeid ega makseandmeid. Kui väitlus lõpeb, saadame selle sünteesi ka mudelile, mis kontrollib seda nelja kategooria suhtes — võimalik terrorism, vihakõne mis tahes kujul, kalduvused enesetapule või teiste inimeste kahjustamisele ning relvade või uimastite valmistamine —, nagu selgitatakse jaotises 9. Näete lõppenud väitlust alles siis, kui see kontroll on vastanud, hiljemalt kaks minutit pärast väitluse lõppu, välja arvatud juhul, kui kontroll selle kustutab (jaotis 9). Enne väitluse algust saadame ka selle küsimuse, ilma millegita, mis teid tuvastaks, mudelile, mis kontrollib, kas väitlus võib alata (jaotised 7 ja 10). Enne kui midagi avalikuks muutub, saadame ka teksti, mis muutuks avalikuks, ilma teie pseudonüümita mudelile, mis seda kontrollib (jaotis 9).
 
 **Mida kasutajatoe vestlus saadab.** Kasutajatoe assistent on samuti tehisintellekti mudel. Kui te talle kirjutate, saadame teie sõnumi koos abiartiklitega, millel tema vastus põhineb, välisele mudelipakkujale, ettevõttele Anthropic, et selle tehisintellekti mudel saaks vastata. Enne saatmist maskeerime kõik, mis näeb välja nagu parool, ühekordne kood või võti. Seda, mida vestlusesse kirjutate, me ei säilita, kuid Anthropic võib seda säilitada meie tehisintellekti pakkujate registris märgitud aja jooksul (allpool). Me ei lisa teie e-posti aadressi, konto tunnuseid ega makseandmeid, kuid mudel saab kõik muu, mida vestlusesse kirjutate, seega ärge kirjutage sinna midagi, mida te ei soovi, et mudel loeks.
+
+**Väitlusmudelid ja meie kontrollid ettevõtte Anthropic kaudu.** **Anthropic** (Anthropic Ireland, Limited, Iirimaa), mis on kantud pakkujate registrisse, pakub osa tehisintellekti mudeleid, mis väitlust kirjutavad ja hindavad ning veebist otsivates väitlustes loevad lehti, mille otsing leidis. Samuti teeb see selles jaotises kirjeldatud kontrolle: kontrollib küsimust enne väitluse algust, lõppenud väitluse sünteesi, teksti enne selle avalikuks muutumist ja avaliku väitluse kohta tehtud teadet. Enne väitluse algust võib üks selle mudelitest soovitada küsimusi, mis muudavad teie küsimuse selgemaks, ning punkte, mida tasub uurida. Oma tingimuste kohaselt ei treeni Anthropic teksti põhjal mudeleid. See kustutab teksti 30 päeva jooksul ja võib seda kauem säilitada ainult registris nimetatud juhtudel. Anthropic ei saa kunagi teie e-posti aadressi, konto tunnuseid, seansikirjeid ega makseandmeid.
 
 **Väitlusmudelid DeepInfra kaudu.** Suurem osa väitluse tekstist läheb teenusele **DeepInfra** (Deep Infra Inc., Ameerika Ühendriigid), mis pakub enamikku tehisintellekti mudeleid, mis väitlust kirjutavad ja hindavad, ning on kantud pakkujate registrisse. DeepInfra käitab neid mudeleid oma serverites Ameerika Ühendriikides ega salvesta oma tingimuste kohaselt teksti ega treeni selle põhjal mudeleid. DeepInfra ei saa kunagi teie e-posti aadressi, konto tunnuseid, seansikirjeid ega makseandmeid.
 
@@ -223,7 +225,7 @@ Dialectical Engine pakub tasuta paketti. Saadaval on kolm tasulist paketti, **Pl
 
 **Enne maksmist** näitame otse maksenupu kohal: paketti; koguhinda koos kohalduvate maksudega; arveldusperioodi; asjaolu, et pakett uueneb automaatselt kuni tühistamiseni; tasuta prooviperioodi lõppkuupäeva ja pärast seda võetavat tasu; ning tühistamise viisi. Kinnitate uuendamistingimused eraldi ruudu märkimisega. Nupul on kiri **Tellige ja makske** (rumeenia keeles *Abonați-vă și plătiți*). Saadame teile püsival andmekandjal kinnituse, mis sisaldab sama teavet, neid Tingimusi ja taganemisvormi.
 
-**Meeldetuletused.** Saadame teile e-kirja vähemalt 5 päeva enne tasuta prooviperioodi muutumist tasuliseks paketiks; jätkuvate pakettide puhul vähemalt kord aastas; ning 30–45 päeva enne vähemalt kaheteistkuulise tähtaja uuendamist. Igas meeldetuletuses on hind, kuupäev ja tühistamislink.
+**Meeldetuletused.** Iga tasuline pakett kestab ühe kuu ja uueneb iga kuu; praegu ei paku me tasuta prooviperioodi ega pikemat tähtaega. Kuni teie pakett jätkub, saadame teile vähemalt kord aastas meeldetuletuse e-kirjaga. Kui pakume kunagi tasuta prooviperioodi või vähemalt kaheteistkuulist tähtaega, saadame teile e-kirja vähemalt 5 päeva enne prooviperioodi muutumist tasuliseks paketiks ning 30–45 päeva enne sellise tähtaja uuendamist. Igas meeldetuletuses on hind, kuupäev ja tühistamislink.
 
 **Tühistamine.** Tühistage igal ajal menüüs **Seaded → Tellimus** ühe kinnitava klõpsuga või tühistamislehel aadressil dezbatere.ro/cancel, kuhu sisenemiseks ei ole vaja sisse logida. Tühistamine jõustub jooksva arveldusperioodi lõpus ja juurdepääs säilib selle ajani. Me ei muuda tühistamist keerulisemaks kui tellimist.
 
@@ -269,7 +271,7 @@ Teatame teile püsival andmekandjal ette, mis ja millal muutub. Kui muudatusel o
 
 ## 16. Intellektuaalomand
 
-Teenus ise — tarkvara, mootor, hindamismeetod, kasutajaliides, nimed Dialectical Engine ja DebateAIRO ning meie logod — kuulub meile või meie litsentsiandjatele. Need Tingimused annavad teile loa teenust kasutada, mitte selle omandiõigust.
+Teenus ise — tarkvara, mootor, hindamismeetod, kasutajaliides, nimi Dialectical Engine, nimi DebateAIRO (meie nimi projektile, mis seda teenust ehitab) ning meie logod — kuulub meile või meie litsentsiandjatele. Need Tingimused annavad teile loa teenust kasutada, mitte selle omandiõigust.
 
 Võite avaldatud väitlusi tsiteerida ja linkida, viidates Dialectical Engine-le ja lisades lingi algsele lehele. Avaliku korpuse massiline kopeerimine, süstemaatiline reprodutseerimine ja avaldatud väitluste kasutamine treeningandmetena ei ole meie kirjaliku nõusolekuta lubatud. Avalike väitluste kogum kogumina kuulub meile: meil on õigused, mille seadus annab andmebaasi tegijale. Iga selles sisalduv väitlus allub jätkuvalt jaotistele 8 ja 9.
 

@@ -20,7 +20,8 @@ export const RegisterRequestFieldsSchema = z.object({
   password: z.string().min(1).max(1024),
   // Optional (owner ruling 2026-10-09): absent means no phone is stored; given, it must parse.
   phone: z.string().trim().min(1).max(128).optional(),
-  date_of_birth: z.iso.date(),
+  // The ticked "I am 18 or over." box; anything else is refused. No date of birth is asked.
+  age_confirmed: z.literal(true),
   country: z.string().regex(/^[A-Z]{2}$/u),
   us_state: z.string().regex(/^[A-Z]{2}$/u).nullable().optional(),
   // Italy clause approval: only the ticked box is sent; absent means not approved. The leg is a server decision.
@@ -269,7 +270,7 @@ export const RecoveryEnrollmentOptionsResponseSchema=z.union([
  PasskeyRegistrationOptionsResponseSchema.extend({method:z.literal('passkey')}),
  z.object({method:z.literal('totp'),challenge_handle:HandleSchema,secret:z.string().regex(/^[A-Z2-7]{32}$/),otpauthUri:z.string().startsWith('otpauth://totp/'),expires_at:z.iso.datetime()}).strict()
 ]);
-const evidenceFields={locale:CatalogLocaleCodeSchema,terms:LegalDocumentPairSchema,privacy:LegalDocumentPairSchema,terms_accepted:z.literal(true),privacy_acknowledged:z.literal(true),adult_affirmed:z.literal(true),date_of_birth:z.iso.date().optional()};
+const evidenceFields={locale:CatalogLocaleCodeSchema,terms:LegalDocumentPairSchema,privacy:LegalDocumentPairSchema,terms_accepted:z.literal(true),privacy_acknowledged:z.literal(true),adult_affirmed:z.literal(true),age_confirmed:z.literal(true).optional()};
 export const PendingOnboardingStatusRequestSchema=z.object({enrollment_token:HandleSchema,locale:CatalogLocaleCodeSchema}).strict();
 export const PendingOnboardingCompleteRequestSchema=z.object({enrollment_token:HandleSchema,...evidenceFields}).strict();
 export const RecoveryEvidenceStatusRequestSchema=z.object({recovery_capability:HandleSchema,locale:CatalogLocaleCodeSchema}).strict();

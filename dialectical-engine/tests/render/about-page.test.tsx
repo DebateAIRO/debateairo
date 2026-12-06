@@ -142,7 +142,7 @@ describe("/about: a letter from us, how we got here, the team and the company", 
     // The one-line footer and the sign-in screens' footers have no room for it and do not hold it.
     const source = readFileSync(resolve("apps/ui/components/SiteFooter.tsx"), "utf8");
     expect(source.match(/"\/about"/gu)).toHaveLength(1);
-    for (const file of ["apps/ui/components/AuthShell.tsx", "apps/ui/components/auth/AuthParts.tsx", "apps/ui/components/AgeRefusal.tsx"]) {
+    for (const file of ["apps/ui/components/AuthShell.tsx", "apps/ui/components/auth/AuthParts.tsx"]) {
       expect(readFileSync(resolve(file), "utf8"), file).not.toContain('"/about"');
     }
   });

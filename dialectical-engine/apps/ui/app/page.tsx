@@ -2,7 +2,6 @@ import Link from "next/link";
 import { AiNotice } from "@/components/AiNotice";
 import { cookies, headers } from "next/headers";
 import { AgeConfirmationFlow } from "@/components/AgeConfirmationFlow";
-import { resolveDobLocale } from "@/lib/dob/dobLocale";
 import { createServerContractClient, listDebatesPageServer, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import { LibraryComposer } from "@/components/LibraryComposer";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
@@ -202,7 +201,7 @@ export default async function HomePage({
     settled(() => tab === "yours"
       ? listDebatesPageServer(token, undefined, userAgent, clientIp)
       : listDebatesPageServer(token, undefined, userAgent, clientIp, 1)),
-    // Age gate (8k): a signed-in account created before the date-of-birth field answers its
+    // Age gate: a signed-in account created before sign-up asked about age answers its
     // one-time check here, before anything else. A failed read falls through to the home page.
     settled(() => createServerContractClient(fetch, token, userAgent, clientIp).readAgeConfirmation())
   ]);
@@ -217,8 +216,7 @@ export default async function HomePage({
       : homeListOf(ownRead.value.summaries, ownRead.value.index, await loadNamespace(locale, "v4"));
   if (sessionConfirmed && ageRead.ok && ageRead.value.status === "required") {
     const authCatalog = await loadNamespace(locale, "auth");
-    const dobLocale = resolveDobLocale(locale, (await headers()).get("accept-language"));
-    return <AgeConfirmationFlow catalog={authCatalog} dobLocale={dobLocale} />;
+    return <AgeConfirmationFlow catalog={authCatalog} />;
   }
   // Upvotes (design of 26 Nov 2026, section 7.4): which rows of this page the account upvoted, asked once for the page of
   // rows, with the session; the list itself stays anonymous above. A row without a count comes from an API without the

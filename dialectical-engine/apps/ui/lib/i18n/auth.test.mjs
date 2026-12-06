@@ -33,11 +33,9 @@ const ownedFiles = [
   "app/settings/security/page.tsx",
   "app/social/complete/page.tsx",
   "components/AuthShell.tsx",
-  "components/DateOfBirthField.tsx",
   "components/RegionField.tsx",
-  "components/AgeRefusal.tsx",
   "components/AgeConfirmationFlow.tsx",
-  "lib/dob/dobLocale.ts",
+  "components/auth/AgeConfirmBox.tsx",
   "app/login/page.tsx",
   "app/sign-up/page.tsx",
   "app/verify-email/page.tsx",
@@ -145,10 +143,10 @@ test("auth server routes load the auth namespace and pass it to client flows", (
   // "Didn't get the verification email?" entry.
   assert.match(source("app/login/page.tsx"), /<LoginFlow catalog=\{catalog\} turnstile=\{turnstile\} \/>/);
   assert.match(source("app/sign-up/page.tsx"), /loadNamespace\(locale, "auth"\)/);
-  assert.match(source("app/sign-up/page.tsx"), /<SignUpFlow catalog=\{catalog\} dobLocale=\{dobLocale\} refused=\{refused\} turnstile=\{turnstile\} \/>/);
-  // Age gate (8k): the home page stands in for itself with the one-time check while it is owed.
+  assert.match(source("app/sign-up/page.tsx"), /<SignUpFlow catalog=\{catalog\} turnstile=\{turnstile\} \/>/);
+  // Age gate: the home page stands in for itself with the one-time check while it is owed.
   assert.match(source("app/page.tsx"), /const authCatalog = await loadNamespace\(locale, "auth"\)/);
-  assert.match(source("app/page.tsx"), /<AgeConfirmationFlow catalog=\{authCatalog\} dobLocale=\{dobLocale\} \/>/);
+  assert.match(source("app/page.tsx"), /<AgeConfirmationFlow catalog=\{authCatalog\} \/>/);
 });
 
 test("client-only auth surfaces resolve the selected auth catalogue", () => {

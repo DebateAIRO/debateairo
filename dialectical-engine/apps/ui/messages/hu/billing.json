@@ -36,7 +36,7 @@
   "billing.pricing.debatesPaid": "Havonta körülbelül {count} kutatással alátámasztott vita",
   "billing.pricing.workVsFree": "Több mint {times} Ingyenes hónapnyi MI-munka.",
   "billing.pricing.debatesADay": "Egy napon körülbelül {count}.",
-  "billing.pricing.countsNote": "Egy vita itt 5 útvonalból áll, internetes kereséssel. Egy pont mélyebb vizsgálata nagyjából egy negyed vitának felel meg. A számok befejezett vitákból vett jellemző értékek: az a kérdés, amelyhez több oldalt kell elolvasni, többet használ fel, egy rövid kevesebbet.",
+  "billing.pricing.countsNote": "A fizetős számok egy 5 útvonalas, internetes kereséssel futó vitára vonatkoznak. Egy fizetős MI-hívás nagyjából kétszer annyi munkát végez, mint egy Ingyenes csomagbeli: erősebb MI-modellek és elolvasandó weboldalak. Egy pont mélyebb vizsgálata nagyjából egy negyed vitának felel meg. A számok befejezett vitákból vett jellemző értékek: az a kérdés, amelyhez több oldalt kell elolvasni, többet használ fel, egy rövid kevesebbet.",
   "billing.pricing.freeFeatures": "3 MI-modell 3 cégtől, gondosan kiválasztott, alacsony költségű modellek, internetes keresés nélkül, rögzített beállítások. Az ingyenes kérdések és vitáik nyilvánosak.",
   "billing.pricing.paidFeatures": "5+ MI-modell különböző cégektől, internetes keresés minden idézett oldal hivatkozásával, 3, 5 vagy 7 útvonal, és kérdésenként választható: Gyors áttekintés vagy Alapos",
   "billing.compare.title": "Egy kérdés az Ingyenes és egy fizetős csomagban",

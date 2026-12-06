@@ -5932,7 +5932,7 @@ describe("T9 resend lock-order race through the real HTTP boundary", () => {
           email,
           password: "correct horse battery staple",
           phone: "+40722123456",
-          country: "RO", date_of_birth: "1990-01-01"
+          country: "RO", age_confirmed: true
         },
         remoteAddress: ip,
         headers: { origin: enrollmentOrigin, "user-agent": "vitest-t9" }

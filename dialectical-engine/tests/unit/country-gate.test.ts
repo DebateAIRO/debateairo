@@ -165,7 +165,7 @@ describe("the gate on the routes", () => {
   const REGISTER_BODY = {
     ...canonicalSignup,
     email: "alice@example.test", password: "correct horse battery staple",
-    phone: "+40722123456", country: "RO", date_of_birth: "1990-01-01"
+    phone: "+40722123456", country: "RO", age_confirmed: true
   };
   const setCookies = (response: { headers: Record<string, unknown> }): string[] => {
     const raw = response.headers["set-cookie"];
@@ -183,23 +183,23 @@ describe("the gate on the routes", () => {
     await instance.close();
   });
 
-  it("refuses a closed country BEFORE the age gate judges the date, so no age lockout is ever set there", async () => {
+  it("refuses a closed country BEFORE the age gate reads the box", async () => {
     const { instance, register } = api({ countryGate: gate().gate });
-    // An under-age date from a closed country: the country answers, the age gate never runs.
+    // An unticked age box from a closed country: the country answers, the age gate never runs.
     const refused = await instance.inject({ headers: { origin: TEST_APP_ORIGIN },
       method: "POST", url: "/v1/auth/register",
-      payload: { ...REGISTER_BODY, date_of_birth: "2020-01-01" }, remoteAddress: "5.45.1.1"
+      payload: { ...REGISTER_BODY, age_confirmed: false }, remoteAddress: "5.45.1.1"
     });
     expect(refused.statusCode).toBe(403);
     expect(refused.json()).toEqual({ error: "COUNTRY_SIGNUP_UNAVAILABLE" });
-    expect(setCookies(refused).some((cookie) => cookie.startsWith("__Host-debateai-age-refusal="))).toBe(false);
-    // From an open country the age gate still decides as before.
-    const underAge = await instance.inject({ headers: { origin: TEST_APP_ORIGIN },
+    expect(setCookies(refused)).toEqual([]);
+    // From an open country the age gate still decides: an unticked box is invalid input.
+    const unticked = await instance.inject({ headers: { origin: TEST_APP_ORIGIN },
       method: "POST", url: "/v1/auth/register",
-      payload: { ...REGISTER_BODY, date_of_birth: "2020-01-01" }, remoteAddress: "81.196.20.30"
+      payload: { ...REGISTER_BODY, age_confirmed: false }, remoteAddress: "81.196.20.30"
     });
-    expect(underAge.statusCode).toBe(403);
-    expect(underAge.json()).toEqual({ error: "AUTH_AGE_REFUSED", message: "AUTH_AGE_REFUSED" });
+    expect(unticked.statusCode).toBe(400);
+    expect(unticked.json()).toMatchObject({ error: "AUTH_INPUT_INVALID" });
     expect(register).not.toHaveBeenCalled();
     await instance.close();
   });
@@ -230,7 +230,7 @@ describe("the gate on the routes", () => {
     for (const remoteAddress of ["81.196.20.30", "185.220.101.7"]) {
       const response = await instance.inject({
         method: "POST", url: "/v1/auth/age-confirmation", headers: testSessionHeaders(IDENTITY, true),
-        payload: { date_of_birth: "1990-01-01" }, remoteAddress
+        payload: { age_confirmed: true }, remoteAddress
       });
       expect(response.json()).toEqual({ outcome: "allowed" });
     }

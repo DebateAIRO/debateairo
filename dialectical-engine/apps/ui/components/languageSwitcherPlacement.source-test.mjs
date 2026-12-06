@@ -108,8 +108,6 @@ test("the language switcher is immediately before the theme switch in every top 
     // the sign-in shell's top row (kit.auth), and the auth screens' own copy of it
     ["components/AuthShell.tsx", 1],
     ["components/auth/AuthParts.tsx", 1],
-    // the under-18 refusal is a bare page with the sign-in shell's top row, the language right before the theme
-    ["components/AgeRefusal.tsx", 1],
     // the classic debate page sits under the app's top bar and draws no header of its own (15-classic.js)
     ["app/debate/[id]/DebatePageClient.tsx", 0]
   ]);

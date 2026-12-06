@@ -16,7 +16,7 @@ vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => 
 vi.mock("@/lib/i18n/I18nProvider", () => ({ useChromeI18n: () => ({ locale: "en", catalog: {} }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/authFormValidation", async (original) => ({ ...await original<typeof import("../../apps/ui/lib/authFormValidation")>(), validateSignup: () => ({}) }));
-vi.mock("@debateai/kernel", async (original) => ({ ...await original<typeof import("@debateai/kernel")>(), declaredRegionFromPick: () => ({ country: "RO" }), dobToIso: () => "1990-01-01" }));
+vi.mock("@debateai/kernel", async (original) => ({ ...await original<typeof import("@debateai/kernel")>(), declaredRegionFromPick: () => ({ country: "RO" }) }));
 vi.mock("@/components/auth/TurnstileChallenge", async () => { const { useEffect } = await import("react"); return { TurnstileChallenge: ({ onToken }: { onToken: (token: string) => void }) => { useEffect(() => onToken("proof"), []); return null; } }; });
 import { SocialCompleteFlow } from "../../apps/ui/components/auth/SocialCompleteFlow";
 
