@@ -41,7 +41,7 @@ const loads = vi.hoisted(() => [] as string[]);
 const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
-vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/v4", useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 // The real header (its brand link and the page's onBrandClick); its quota pill and account button read the account, stood in.
 vi.mock("@/components/v4/V4QuotaPill", () => ({ V4QuotaPill: () => null }));
@@ -149,7 +149,7 @@ beforeEach(() => {
   loads.length = 0;
   documentClicks = [];
   document.addEventListener("click", recordClick);
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -353,7 +353,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
   });
 
   it("a reload on ?step=2 shows step 1 with the words from the entry, and calls no AI (answer Q3)", async () => {
-    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q } }, "", "/v4?step=2");
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
     await mount("");
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
@@ -426,7 +426,7 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
   });
 
   it("ask-f12: words a reload brings back are not at risk; one typed letter more is", async () => {
-    window.history.replaceState({ v4ask: { step: "read", words: Q } }, "", "/v4?step=2");
+    window.history.replaceState({ v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
     await mount("");
     expect(stepOneBox().value).toBe(Q);
     expect(asksBeforeLeaving()).toBe(false);
@@ -480,8 +480,8 @@ describe("Back during Start's Undo window and a started question", () => {
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(entry()).toEqual({ step: "started", runId: "run-1" });
-    expect(window.location.pathname + window.location.search).toBe("/v4");
-    expect(router.push).toHaveBeenCalledWith("/v4/debate/run-1");
+    expect(window.location.pathname + window.location.search).toBe("/debates");
+    expect(router.push).toHaveBeenCalledWith("/debates/run-1");
     vi.useRealTimers();
     // Back from the map: the ask page mounts again on that entry.
     await act(async () => root!.unmount());
@@ -489,7 +489,7 @@ describe("Back during Start's Undo window and a started question", () => {
     await mount("");
     expect(host!.textContent).toContain(STARTED);
     const link = [...host!.querySelectorAll("a")].find((anchor) => anchor.textContent?.trim() === OPEN_MAP)!;
-    expect(link.getAttribute("href")).toBe("/v4/debate/run-1");
+    expect(link.getAttribute("href")).toBe("/debates/run-1");
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe("");
     expect(server.clarified).toHaveLength(1);

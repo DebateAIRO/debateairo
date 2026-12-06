@@ -140,7 +140,7 @@ beforeEach(() => {
   ask.offerCrisisHelp.mockClear();
   server.level = Promise.resolve({ reading_level: null });
   header.props = [];
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

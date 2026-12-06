@@ -134,7 +134,7 @@ describe("'Ask this again' fills the ask step from the server (wait-f11)", () =>
 describe("'Ask this again' keeps the failed debate's level (Task 75d)", () => {
   it("a failed Expert debate: step 1 shows Expert chosen, and the ask is sent at Expert", async () => {
     reads.runs.set(RUN, failed("Will AI tutors replace homework help?", "expert"));
-    window.history.replaceState(null, "", `/v4?again=${RUN}&level=plain`);
+    window.history.replaceState(null, "", `/debates?again=${RUN}&level=plain`);
     try {
       await mountAsk(RUN);
       expect(levelsChecked()).toEqual([false, false, true]);

@@ -829,11 +829,11 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(outcomeLine.getAttribute("role")).toBe("status");
     expect(outcomeLine.textContent).toBe("");
     // Task 75d: the account remembers no level, so none rides the link; the dig's map shows the level it was kept at.
-    expect(card.querySelector("a")!.getAttribute("href")).toBe("/v4/debate/99999999-9999-4999-8999-999999999999");
+    expect(card.querySelector("a")!.getAttribute("href")).toBe("/debates/99999999-9999-4999-8999-999999999999");
     expect(lane.readRun).toHaveBeenCalledWith("99999999-9999-4999-8999-999999999999");
     // The note says it started; its [See it] opens the dig's own page (a public page has no map of the person's).
     expect(notes()!.textContent).toContain("You can leave this page.");
-    expect(notes()!.querySelector("a")!.getAttribute("href")).toBe("/v4/debate/99999999-9999-4999-8999-999999999999");
+    expect(notes()!.querySelector("a")!.getAttribute("href")).toBe("/debates/99999999-9999-4999-8999-999999999999");
     // Focus that was in the box goes to "Dig here"; the box can be opened again, empty.
     expect(document.activeElement).toBe(firstOpen());
     await click(firstOpen());
@@ -1023,7 +1023,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(note.getAttribute("role")).toBe("status");
     expect(note.className).toBe("note tell");
     expect(note.textContent).toBe(`${V4["v4.public.dig.notJoined"]} Open it`);
-    expect(note.querySelector("a")!.getAttribute("href")).toBe("/v4/debate/99999999-9999-4999-8999-999999999999");
+    expect(note.querySelector("a")!.getAttribute("href")).toBe("/debates/99999999-9999-4999-8999-999999999999");
     // It started: the box is gone, so it cannot be started twice; its own run is not read for a page it never joined.
     expect(startButtons()).toEqual([]);
     expect(lane.push).not.toHaveBeenCalled();
@@ -1619,7 +1619,7 @@ describe("a public debate at its own reading level", () => {
     await undoRunsOut();
     expect(lane.submit).toHaveBeenCalledTimes(1);
     const card = host!.querySelector("[data-public-dig-card]")!;
-    expect(card.querySelector("a")!.getAttribute("href")).toBe("/v4/debate/99999999-9999-4999-8999-999999999999?level=expert");
+    expect(card.querySelector("a")!.getAttribute("href")).toBe("/debates/99999999-9999-4999-8999-999999999999?level=expert");
   });
 
   it("a debate with no level of its own is asked at Plain words, whatever the visitor's account or the address holds", async () => {
@@ -1640,7 +1640,7 @@ describe("a public debate at its own reading level", () => {
     await click(startButtons()[0]!);
     await undoRunsOut();
     const card = host!.querySelector("[data-public-dig-card]")!;
-    expect(card.querySelector("a")!.getAttribute("href")).toBe("/v4/debate/99999999-9999-4999-8999-999999999999");
+    expect(card.querySelector("a")!.getAttribute("href")).toBe("/debates/99999999-9999-4999-8999-999999999999");
   });
 
   it("the points under a path show at the debate's level: Plain words leave out what Some background adds", async () => {

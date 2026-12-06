@@ -56,7 +56,7 @@ async function mountAt(start: Width): Promise<HTMLElement> {
   width = start;
   stubMedia();
   const runId = crypto.randomUUID();
-  window.history.replaceState(null, "", `/v4/debate/${runId}`);
+  window.history.replaceState(null, "", `/debates/${runId}`);
   const { V4DebateClient } = await import("../../apps/ui/components/v4/V4DebateClient.js");
   host = document.createElement("main");
   host.id = "main-content";

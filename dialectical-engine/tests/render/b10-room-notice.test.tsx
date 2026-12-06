@@ -230,10 +230,10 @@ describe("RoomNotice picks exactly one sentence", () => {
   // the classic debate page. V4 start step, Task 75d (owner, 5 Nov): the map shows the waiting debate at its own level, so
   // the link carries no `?level=`, whatever the address says.
   it.each([
-    ["/v4?level=expert", "/v4/debate/run%3Awaiting"],
-    ["/v4", "/v4/debate/run%3Awaiting"],
-    ["/v4/debate/run-1?path=p1&level=background", "/v4/debate/run%3Awaiting"],
-    ["/v4/debate/run-1?level=nonsense", "/v4/debate/run%3Awaiting"],
+    ["/debates?level=expert", "/debates/run%3Awaiting"],
+    ["/debates", "/debates/run%3Awaiting"],
+    ["/debates/run-1?path=p1&level=background", "/debates/run%3Awaiting"],
+    ["/debates/run-1?level=nonsense", "/debates/run%3Awaiting"],
     ["/v4x?level=plain", "/debate/run%3Awaiting"],
     ["/new?level=plain", "/debate/run%3Awaiting"]
   ])("on %s, links the waiting debate to %s", async (address, href) => {

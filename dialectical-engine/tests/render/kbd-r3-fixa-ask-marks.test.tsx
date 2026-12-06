@@ -180,7 +180,7 @@ beforeEach(() => {
   router.push.mockReset();
   reloads.count = 0;
   heldRowsSeen = 0;
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   watcher?.disconnect();

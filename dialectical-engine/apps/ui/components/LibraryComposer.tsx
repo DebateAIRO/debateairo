@@ -25,7 +25,7 @@ function askAddress(topic: string): string {
   // in two halves (an emoji) drops the half, so the address can always be written.
   const cut = topic.trim().slice(0, 4000);
   const last = cut.charCodeAt(cut.length - 1);
-  return `/v4?topic=${encodeURIComponent(last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut)}`;
+  return `/debates?topic=${encodeURIComponent(last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut)}`;
 }
 
 /* The claim field rests at one line and grows with what is typed. */

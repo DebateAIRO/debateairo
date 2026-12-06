@@ -573,7 +573,7 @@ describe("the report page's versions", () => {
     // report-f17: how digging goes on, with the way back to the map.
     const more = node.querySelector("[data-report-keep]")!;
     expect(more.textContent).toContain("You can dig more from the map. This report stays as it is, and your next one becomes version 2.");
-    expect(more.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`^/v4/debate/${runId}(?:\\?|$)`, "u"));
+    expect(more.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`^/debates/${runId}(?:\\?|$)`, "u"));
     load.mockImplementation(async () => investigation(runId, "OPEN", [finished(1, "2026-10-29T10:00:00.000Z")]));
     await press(buttonOf(node, "Keep digging")!);
     expect(reopen).toHaveBeenCalledWith(runId);
@@ -687,11 +687,11 @@ describe("the report page's address and states", () => {
     const node = await mountReport(dig);
     await settle();
     expect(reports.reads).toEqual([dig, rootRun]);
-    expect(window.location.pathname).toBe(`/v4/debate/${rootRun}/report`);
+    expect(window.location.pathname).toBe(`/debates/${rootRun}/report`);
     // The level ruling (owner, 5 Nov; links since 9 Nov): a debate keeps its own level, read from the server, so the moved
     // address and the way back carry none, whatever level the page was opened at.
     expect(window.location.search).toBe("");
-    expect(node.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/v4/debate/${rootRun}`);
+    expect(node.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/debates/${rootRun}`);
     expect(versionSection(node)).not.toBeNull();
   });
 
@@ -710,7 +710,7 @@ describe("the report page's address and states", () => {
       const node = await mountReport(dig);
       await settle();
       expect(reports.reads, state).toEqual([dig, rootRun]);
-      expect(window.location.pathname, state).toBe(`/v4/debate/${rootRun}/report`);
+      expect(window.location.pathname, state).toBe(`/debates/${rootRun}/report`);
       expect(window.location.search, state).toBe("");
       expect(node.textContent, state).not.toContain(word("v4.report.notReady"));
       expect(node.textContent, state).not.toContain(word("v4.report.failed"));
@@ -739,7 +739,7 @@ describe("the report page's address and states", () => {
     expect(node.textContent).toContain(word("v4.report.notFound"));
     expect(node.textContent).not.toContain(word("v4.report.loadFailed"));
     const ask = [...node.querySelectorAll("a")].find((link) => link.textContent === CATALOG["v4.debate.askNew"])!;
-    expect(ask.getAttribute("href")).toBe("/v4");
+    expect(ask.getAttribute("href")).toBe("/debates");
     expect(node.querySelector("[data-report-back]")).toBeNull();
     // No such debate: no classic view to offer anywhere. The redesign: the app's one top bar holds the account menu, so the
     // report draws none of its own.
@@ -768,8 +768,8 @@ describe("the report page's address and states", () => {
     expect(links[0]!.className).toBe("btn");
     expect(links[1]!.className).toBe("btn out");
     // The level ruling (links since 9 Nov): neither carries a level; the debate keeps its own, and a new question picks its own.
-    expect(links[0]!.getAttribute("href")).toBe(`/v4/debate/${runId}`);
-    expect(links[1]!.getAttribute("href")).toBe("/v4");
+    expect(links[0]!.getAttribute("href")).toBe(`/debates/${runId}`);
+    expect(links[1]!.getAttribute("href")).toBe("/debates");
     // The small link under it went, and no classic view is offered anywhere: every debate is a V4 one (the report draws no
     // account menu of its own; the app's top bar has it).
     expect(node.querySelector(`a[href="/debate/${runId}"]`)).toBeNull();
@@ -803,7 +803,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     // The level ruling (owner, 5 Nov; links since 9 Nov): a debate keeps its own level, read from the server, so no link on the
     // page carries one, though it was opened at ?level=background.
     const back = side.querySelector("[data-report-back]")!;
-    expect(back.getAttribute("href")).toBe(`/v4/debate/${runId}`);
+    expect(back.getAttribute("href")).toBe(`/debates/${runId}`);
     expect(text(back)).toBe(CATALOG["v4.report.backToMap"]);
     const levelled = [...node.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? "").filter((href) => href.includes("level="));
     expect(levelled).toEqual([]);
@@ -834,7 +834,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     await press((await shareMenu(node)).print!);
     expect(print).toHaveBeenCalledTimes(1);
     await press((await shareMenu(node)).copy!);
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/v4/debate/${runId}/report`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/debates/${runId}/report`);
     const status = () => node.querySelector("[data-report-share-status]")!.textContent;
     expect(status()).toBe(word("v4.report.linkCopied"));
     // Owner 5 Nov, question 35 A: "Link copied." stays until the next Share choice (as on the "Public" line), no timer.
@@ -893,7 +893,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z"), finished(2, "2026-10-31T10:00:00.000Z")]));
     const node = await mountReport(runId);
-    expect(fetches).toContainEqual([`/v4/debate/${runId}/report/pdf`, "HEAD"]);
+    expect(fetches).toContainEqual([`/debates/${runId}/report/pdf`, "HEAD"]);
     const items = await shareMenu(node);
     expect(Object.keys(items)).toEqual(["pdf", "print", "copy"]);
     expect(items.pdf!.textContent).toBe("Download version 2 (PDF)");
@@ -1101,7 +1101,7 @@ describe("the report's digs (review F6, F7)", () => {
     expect(node.textContent).not.toContain(CATALOG["v4.common.loading"]);
     // The level ruling (owner, 5 Nov; links since 9 Nov): a dig keeps its first question's level, read from the server, so the
     // dig's map link carries none.
-    expect(digs.querySelector("[data-report-dig] a.cardLink")!.getAttribute("href")).toBe(`/v4/debate/${child}`);
+    expect(digs.querySelector("[data-report-dig] a.cardLink")!.getAttribute("href")).toBe(`/debates/${child}`);
   });
 
   it("F7: while the report waits, each dig is read again with the versions, so the line names the dig really still going", async () => {

@@ -9,7 +9,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 export function LandingCta({ id, catalog }: { id: string; catalog: MessageCatalog }): JSX.Element {
   return (
     <>
-      <a className="cta" id={id} href="/login?next=%2Fv4">
+      <a className="cta" id={id} href="/login?next=%2Fdebates">
         <canvas className="burst" aria-hidden="true" />
         <span className="clip">
           <span className="lbl" data-s="idle">{t(catalog, "chrome.startRound")}</span>

@@ -1,7 +1,7 @@
 import { inflateSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, InvestigationReportVersionSchema, type Answer, type InvestigationReports, type RunTotals, type Session } from "@debateai/contract";
-import { GET, HEAD } from "../../apps/ui/app/v4/debate/[id]/report/pdf/route.js";
+import { GET, HEAD } from "../../apps/ui/app/debates/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
 import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } from "../../apps/ui/lib/report/investigationReportModel.js";
@@ -294,7 +294,7 @@ describe("a big tree in the PDF (decision 27)", () => {
   });
 });
 
-describe("GET and HEAD /v4/debate/{id}/report/pdf", () => {
+describe("GET and HEAD /debates/{id}/report/pdf", () => {
   const ROOT = "11111111-1111-4111-8111-111111111111";
   const DIG = "33333333-3333-4333-8333-333333333333";
   const session = "a".repeat(43);

@@ -269,7 +269,7 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     expect(railStep()!.querySelector(".m4WaitDot-PULSE")).not.toBeNull();
     expect(topButton()).toBeNull();
     // Task 76l (owner, 5 Nov: no level from the address on V4 pages): the report page reads the debate's level itself.
-    expect(header().querySelector("a.m4DebReportLink")!.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(header().querySelector("a.m4DebReportLink")!.getAttribute("href")).toBe(`/debates/${runId}/report`);
     // The owner's answers of 5 Nov (question 2 A): once asked for, the link reads "See my report".
     expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.rail.seeReport"]);
     // Dig buttons rest, with the reason under them. journey-f14 (the wave-2 review): one pattern with the quota wait, so the
@@ -709,7 +709,7 @@ describe("report-d2: waiting for the report on the map", () => {
     // A current report: "Read the report", to the report page (a private debate's is the owner's own).
     const read = header().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
     expect(flat(read)).toBe(CATALOG["v4.reportButton.read"]);
-    expect(read.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(read.getAttribute("href")).toBe(`/debates/${runId}/report`);
     expect(header().querySelector("[data-report-older]")).toBeNull();
     expect(page().querySelector(".m4DebRailGoodTime")).toBeNull();
     expect(waitCard()).toBeNull();
@@ -743,7 +743,7 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     expect(hold()).toBeNull();
     const link = header().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
     expect(flat(link)).toBe(CATALOG["v4.public.report.write"]);
-    expect(link.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(link.getAttribute("href")).toBe(`/debates/${runId}/report`);
   });
 
   it("a dig that reopens the investigation keeps \"Read the report\" while the debate has not changed since the report", async () => {
@@ -779,7 +779,7 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     expect(older.textContent).toContain(CATALOG["v4.reportButton.older"]);
     const read = older.querySelector<HTMLAnchorElement>("a[data-report-read]")!;
     expect(flat(read)).toBe(CATALOG["v4.reportButton.readOlder"]);
-    expect(read.getAttribute("href")).toBe(`/v4/debate/${runId}/report`);
+    expect(read.getAttribute("href")).toBe(`/debates/${runId}/report`);
     // "Write a newer one" opens the same short strip "Write a report" does.
     await click(topButton()!);
     expect(strip()).not.toBeNull();

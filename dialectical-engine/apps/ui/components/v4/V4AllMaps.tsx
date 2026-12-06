@@ -22,7 +22,7 @@ import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
 
 /*
  * "My questions" (owner pick ask-d5 B, 3 Nov 2026, then named "All my maps"): the person's maps further back than the
- * ask page's shelf, 20 more with each "Show more". It is a view of the ask page's address (`/v4?maps=all`), so the
+ * ask page's shelf, 20 more with each "Show more". It is a view of the ask page's address (`/debates?maps=all`), so the
  * site's list of pages stays as it is; the account menu's "My questions" links here. Signed-in only, as every V4 page
  * but the ask page.
  * The owner's third round (5 Nov afternoon): the page is called "My questions" too (its heading, so its tab title), and
@@ -30,7 +30,7 @@ import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
  * The reading-level ruling (owner, 5 Nov): no level menu here, the account's level is not read, and no link carries one.
  * Design Document v2 (18b): "Not started yet" closes the page, after the list and its "Show more": the questions the
  * account keeps (read once as the page opens; a failed read shows nothing), each with Pick up and Delete. Pick up goes to
- * the ask page, which opens the question (`/v4?pickup=<id>`); Delete is the ask page's own (useSavedDeletes: the shared
+ * the ask page, which opens the question (`/debates?pickup=<id>`); Delete is the ask page's own (useSavedDeletes: the shared
  * Undo note, then one DELETE), its note right after the block, as there.
  *
  * The redesign (build/app/screens/20-lists-report.js, MyQuestions and MyQuestionsEmpty; 28 Nov 2026): every question is a
@@ -257,7 +257,7 @@ function AllMapsView({ catalog, locale }: Readonly<{ catalog: MessageCatalog; lo
       {load.status === "READ" && maps.length === 0 ? (
         <div className="rise">
           <Says icon="chat" kind="ask" h="h-sec" title={t(catalog, "v4.maps.empty")}
-            acts={<Link className="btn cta" href="/v4">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
+            acts={<Link className="btn cta" href="/debates">{t(catalog, "v4.maps.ask")}<PendingMark /></Link>} />
         </div>
       ) : null}
       {maps.length > 0 ? (

@@ -101,7 +101,7 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 /* ---- what the app needs that the design does not draw (hidden states, extra rows, real controls) ---- */
 /* The page also reads right to left: the meter's gap sits at its end in either direction. */
 .ap-meter{margin-right:0;margin-inline-end:10px}
-/* The V4 layout's root (.v4Root, app/v4/layout.tsx; its sheet is retired) mapped the orange family and the focus ring to tokens that no longer exist,
+/* The V4 layout's root (.v4Root, app/debates/layout.tsx; its sheet is retired) mapped the orange family and the focus ring to tokens that no longer exist,
    and holds the page at 100vh: on the ask page the design's own tokens hold, and the page fills the column to the footer. */
 .v4Root:has(> .ak-gate){display:flex;flex-direction:column;flex:1;min-height:0;--con:inherit;--con-text:inherit;--con-bg:inherit;--focus:var(--pro)}
 .ak-gate{flex:1;display:flex;flex-direction:column;min-width:0}

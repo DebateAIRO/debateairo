@@ -106,14 +106,14 @@ export function digFailureMessage(reason: string | null | undefined, catalog: Me
 /** Run ids are UUIDs; anything else in `?again=` is ignored (never read, never shown). */
 const RUN_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-/** The run id an "Ask this again" link names (`/v4?again=<run id>`), or null. Only the id travels in the address. */
+/** The run id an "Ask this again" link names (`/debates?again=<run id>`), or null. Only the id travels in the address. */
 export function askAgainRunId(value: string | null | undefined): string | null {
   return typeof value === "string" && RUN_ID_PATTERN.test(value.trim()) ? value.trim().toLowerCase() : null;
 }
 
 /** "Ask this again": the ask page, told which of the person's own debates to fill the question from. */
 export function askAgainHref(runId: string): string {
-  return `/v4?again=${encodeURIComponent(runId)}`;
+  return `/debates?again=${encodeURIComponent(runId)}`;
 }
 
 /**

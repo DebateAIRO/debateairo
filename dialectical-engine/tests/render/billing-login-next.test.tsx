@@ -32,9 +32,9 @@ describe("P19 a signed-in visit to /login honours a safe next", () => {
     ["/checkout?plan=MAX", "/checkout?plan=MAX"],
     ["/settings/card", "/settings/card"],
     // V4 review ask-f1: with no safe next, sign-in lands on the new ask page.
-    ["//evil.example/checkout", "/v4"],
-    ["https://evil.example", "/v4"],
-    [undefined, "/v4"]
+    ["//evil.example/checkout", "/debates"],
+    ["https://evil.example", "/debates"],
+    [undefined, "/debates"]
   ])("next=%s lands on %s", async (next, expected) => {
     await expect(LoginPage({ searchParams: Promise.resolve(next === undefined ? {} : { next }) })).rejects.toThrow("NEXT_REDIRECT");
     expect(readRedirects()).toEqual([expected]);

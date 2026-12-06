@@ -20,7 +20,7 @@ import chromeCatalog from "../../apps/ui/messages/en/chrome.json" with { type: "
 import newDebateCatalog from "../../apps/ui/messages/en/newDebate.json" with { type: "json" };
 
 /*
- * Keyboard audit 2026-11-12, wave 3 (CHR1-8 / CSS-9, latent: /new redirects to /v4 today): the old /new page's choice groups
+ * Keyboard audit 2026-11-12, wave 3 (CHR1-8 / CSS-9, latent: /new redirects to /debates today): the old /new page's choice groups
  * (the plan cards and each segmented row) are `role="radio"` buttons, and each option was a Tab stop of its own. Now each
  * group is one Tab stop (the chosen option, else the first), the arrow keys move and choose (both axes; on a right-to-left
  * page the side arrows run the other way), and Home / End go to the first and the last. The page is the real one, with

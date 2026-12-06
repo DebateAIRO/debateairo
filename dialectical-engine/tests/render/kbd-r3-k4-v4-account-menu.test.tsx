@@ -31,8 +31,8 @@ const CHROME = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/
 let root: Root | null = null;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.history.replaceState(null, "", "/v4/debate/11111111-1111-4111-8111-111111111111");
-  setPathname("/v4/debate/11111111-1111-4111-8111-111111111111");
+  window.history.replaceState(null, "", "/debates/11111111-1111-4111-8111-111111111111");
+  setPathname("/debates/11111111-1111-4111-8111-111111111111");
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());

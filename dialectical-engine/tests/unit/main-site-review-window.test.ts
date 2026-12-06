@@ -132,9 +132,9 @@ describe('the addresses the window opens', () => {
     '/_next/static/chunks/app/debate/%5bid%5d/page-1.js', '/_next/static/chunks/webpack-1.js?dpl=abc'
   ];
   const CLOSED = [
-    '', '/login', '/login?next=%2Fv4', '/sign-up', '/settings', '/settings/security', '/settings/card',
-    '/settings/notices', '/checkout', '/checkout?plan=PLUS', '/checkout/return', '/new', '/v4', '/v4/debate/x/report',
-    '/v4/debate/x/report/pdf', '/help', '/export', '/admin/team', '/admin/reviews', '/admin/invitation', '/recover',
+    '', '/login', '/login?next=%2Fdebates', '/sign-up', '/settings', '/settings/security', '/settings/card',
+    '/settings/notices', '/checkout', '/checkout?plan=PLUS', '/checkout/return', '/new', '/debates', '/debates/x/report',
+    '/debates/x/report/pdf', '/help', '/export', '/admin/team', '/admin/reviews', '/admin/invitation', '/recover',
     '/recover-authenticator', '/reset-password', '/enroll-mfa', '/verify-email', '/verify-backup-email',
     '/verify-recovery-email', '/social/complete', '/public/debate/x', '/debate/x', '/debate/x/report', '/robots.txt',
     '/favicon.ico', '/apple-touch-icon.png', '/TERMS', '/Terms', '/Pricing', '/terms/', '/terms.', '/terms%2e',
@@ -189,7 +189,7 @@ describe('the addresses the window opens', () => {
   /** A page the public pages link that stays behind the password, and why. */
   const CLOSED_ON_PURPOSE: Readonly<Record<string, string>> = {
     '/login': 'sign-in stays behind the site password',
-    '/login?next=%2Fv4': 'sign-in stays behind the site password',
+    '/login?next=%2Fdebates': 'sign-in stays behind the site password',
     '/sign-up': 'sign-up stays behind the site password',
     '/settings': 'an account page; a stranger has no account',
     '/help': 'the help assistant; the footer hides its link while the help check answers 401',

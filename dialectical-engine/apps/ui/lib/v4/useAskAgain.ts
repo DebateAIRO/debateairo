@@ -8,7 +8,7 @@ import type { ReadingLevel } from "./types.js";
 
 /*
  * Owner review 3 Nov 2026 (wait-f11, map-f30): "Ask this again" opens the ask step with the question filled in. The page
- * address names only the debate (`/v4?again=<run id>`); its words are read back from the server (the person's own debate,
+ * address names only the debate (`/debates?again=<run id>`); its words are read back from the server (the person's own debate,
  * asker-scoped), never carried in the address. Nothing starts by itself: the person reads, changes and presses Next.
  *
  * V4 start step, Task 75d (owner, 5 Nov): it also carries the failed debate's own reading level, read back with its words (the

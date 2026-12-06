@@ -93,16 +93,16 @@ describe("'My questions' includes the person's digs, each where it belongs", () 
   it("a dig of the person's own debate hangs under its question and opens that debate's map with the dig open", async () => {
     await mount(EN, "en");
     const card = cardOf("Should my town close the centre to cars?");
-    expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/v4/debate/${QUESTION}`);
+    expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/debates/${QUESTION}`);
     const dig = card.querySelector<HTMLAnchorElement>(".mq-dig")!;
     expect(dig.querySelector(".mq-digT")!.textContent).toBe("Dig: Shops lose trade.");
-    expect(dig.getAttribute("href")).toBe(`/v4/debate/${QUESTION}?dig=${OWN_DIG}`);
+    expect(dig.getAttribute("href")).toBe(`/debates/${QUESTION}?dig=${OWN_DIG}`);
     // A screen reader hears the question it belongs to with it.
     expect(document.getElementById(dig.getAttribute("aria-describedby")!)!.textContent).toBe("Should my town close the centre to cars?");
     // It is no card of its own, and no card of the list opens a dig's own page.
     expect(cardOf("Dig: Shops lose trade.")).toBeUndefined();
     expect([...document.querySelectorAll<HTMLAnchorElement>(".mq-card a")].map((link) => link.getAttribute("href")))
-      .not.toContain(`/v4/debate/${OWN_DIG}`);
+      .not.toContain(`/debates/${OWN_DIG}`);
   });
 
   it("a question's card says its totals line, its digs counted in; a dig's line and a public dig's card say none", async () => {
@@ -127,7 +127,7 @@ describe("'My questions' includes the person's digs, each where it belongs", () 
   it("a row without the page's members: the card still shows its mark and state, and opens the dig's own map as before", async () => {
     await mount(EN, "en");
     const card = cardOf("Dig: Fares pay the drivers");
-    expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/v4/debate/${OLD_PUBLIC_DIG}`);
+    expect(card.querySelector("a.cardLink")!.getAttribute("href")).toBe(`/debates/${OLD_PUBLIC_DIG}`);
     expect(card.querySelector("[data-shelf-dig-on]")!.textContent).toBe(`On the public debate: ${PUBLIC_QUESTION}`);
     expect(card.querySelector("[data-state]")!.getAttribute("data-state")).toBe("READY");
   });

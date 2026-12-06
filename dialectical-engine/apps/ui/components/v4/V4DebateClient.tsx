@@ -1679,10 +1679,10 @@ function V4Debate({
   const moment = report.momentAllowed ? viewMoment : null;
 
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  // R2REG-5: links carry only a level the person chose (none chosen: /v4 still offers its one-time choice); the report
+  // R2REG-5: links carry only a level the person chose (none chosen: /debates still offers its one-time choice); the report
   // link is made above, with the ready moments. Task 75c: the debate's own level is no choice for the next question, so the ask
   // page's link carries none (step 1 offers the account's level, as before).
-  const askHref = levelHref("/v4", null);
+  const askHref = levelHref("/debates", null);
   // journey-d3 / dig-f16: this page draws the dig notes in its own bottom stack once its map shows (and not while the
   // grey outline shows, which draws no notes: the site-wide holder keeps them until then). The map's level comes with the
   // debate's read (Task 75c), so a drawn map never waits for it. Task 62: the run read's map draws its own bottom stack too.
@@ -1940,7 +1940,7 @@ function V4Debate({
               askAgainHref={askAgainHref(runId)}
               askHref={askHref}
               dig={isDigPage || recordParent !== null
-                ? { backHref: parent === null ? null : levelHref(`/v4/debate/${encodeURIComponent(parent.runId)}`, null) }
+                ? { backHref: parent === null ? null : levelHref(`/debates/${encodeURIComponent(parent.runId)}`, null) }
                 : null}
               {...(parentRetry === undefined ? {} : { digRetry: parentRetry })}
               // Task 57g: "Continue where it stopped" only when the read says `continuable` ("Ask this again" then says "Change the question").
@@ -2360,7 +2360,7 @@ function V4Debate({
         ) : null}
         <div className={`mp-arrive${runPhase ? "" : " rise"} m4DebMain`} id="page-content" tabIndex={-1}>
           {parent !== null ? (
-            <Link className="link sm mp-back m4DebBack" href={levelHref(`/v4/debate/${encodeURIComponent(parent.runId)}`, null)}>
+            <Link className="link sm mp-back m4DebBack" href={levelHref(`/debates/${encodeURIComponent(parent.runId)}`, null)}>
               <I.left />
               {parent.question.length > 0 ? (
                 <span>

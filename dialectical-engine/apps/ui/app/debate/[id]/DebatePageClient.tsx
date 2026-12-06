@@ -1780,7 +1780,7 @@ export default function DebatePageClient({
       <div className={failedBare ? "cl-fail" : "cl-fail one"}>
         <Says icon="warn" kind="bad" h="h-sec" role="alert" className="error"
           title={failTitle} text={failText ?? undefined}
-          acts={<Link className="btn cta" href="/v4">{t(chromeCatalog, "chrome.startRound")}</Link>} />
+          acts={<Link className="btn cta" href="/debates">{t(chromeCatalog, "chrome.startRound")}</Link>} />
         {failedBare ? noTree : null}
       </div>
     );

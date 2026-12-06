@@ -216,7 +216,7 @@ describe("crisis check on the home composer", () => {
     await startFromHome(POLICY);
     expect(crisisDialog()).toBeNull();
     expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(mocks.push).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent(POLICY)}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent(POLICY)}`);
   });
 
   it("shows the screen on /new when the API refuses the ask as a crisis", async () => {

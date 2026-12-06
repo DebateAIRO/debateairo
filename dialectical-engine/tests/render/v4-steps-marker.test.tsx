@@ -63,16 +63,16 @@ describe("the one step marker (V4Steps)", () => {
   });
 
   it("marks the step the person is on, ticks the ones behind, and links only the steps it is given", () => {
-    const report = steps("line", "report", { map: "/v4/debate/run-1" });
+    const report = steps("line", "report", { map: "/debates/run-1" });
     const here = report.querySelectorAll("[aria-current=step]");
     expect(here).toHaveLength(1);
     expect(here[0]!.textContent).toBe("Your report");
     expect([...report.querySelectorAll(".a4StepsStep")].map((step) => step.className.split(" ")[1])).toEqual(
       ["a4StepsDone", "a4StepsDone", "a4StepsDone", "a4StepsHere"]);
     const links = [...report.querySelectorAll("a")];
-    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["The map", "/v4/debate/run-1"]]);
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["The map", "/debates/run-1"]]);
     // A step given a link while the person is on it stays plain.
-    expect(steps("line", "map", { map: "/v4/debate/run-1" }).querySelector("a")).toBeNull();
+    expect(steps("line", "map", { map: "/debates/run-1" }).querySelector("a")).toBeNull();
     const first = steps("line", "question");
     expect(first.querySelector("[aria-current=step]")!.textContent).toBe("Your question");
     expect([...first.querySelectorAll(".a4StepsAhead")]).toHaveLength(3);
@@ -98,7 +98,7 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
       expect(names, String(showReadStep)).toEqual(NAMES);
       expect(rail.querySelectorAll(".a4StepsDone")).toHaveLength(2);
       expect(rail.querySelector("[aria-current=step]")!.textContent).toContain("The map");
-      expect(rail.querySelector("a.a4StepsLink")!.getAttribute("href")).toBe("/v4/debate/run-1/report");
+      expect(rail.querySelector("a.a4StepsLink")!.getAttribute("href")).toBe("/debates/run-1/report");
     }
   });
 
@@ -164,11 +164,11 @@ describe("the report's steps (journey-f18, read-f25)", () => {
   // The redesign (build/app/screens/22-report.js): the report draws no header row of its own (the app's top bar holds the
   // account menu); the four steps (kit.steps) open its document, "Your report" marked and "The map" a link back to the map.
   it("the four steps, with Your report marked and the map a link (carrying no level)", () => {
-    const marker = drawn(<ReportSteps catalog={CATALOG} mapHref="/v4/debate/run-1" />).querySelector("ol.steps")!;
+    const marker = drawn(<ReportSteps catalog={CATALOG} mapHref="/debates/run-1" />).querySelector("ol.steps")!;
     expect([...marker.querySelectorAll("li")].map((step) => step.textContent)).toEqual(["Your question", "What we'll look into", "The map", "Your report"]);
     expect(marker.querySelector("[aria-current=step]")!.textContent).toBe("Your report");
     expect([...marker.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual(
-      [["The map", "/v4/debate/run-1"]]);
+      [["The map", "/debates/run-1"]]);
   });
 
   it("a report with no map to go back to links no step", () => {

@@ -320,7 +320,7 @@ export function publicDigCardText(row: Pick<ShelfRow, "questionLine" | "publicPi
 
 /** A debate's own map. */
 export function shelfMapHref(runId: string): string {
-  return `/v4/debate/${encodeURIComponent(runId)}`;
+  return `/debates/${encodeURIComponent(runId)}`;
 }
 
 /** A dig of the person's own debate: that debate's map with the dig open (lib/v4/questionAddress.ts `?dig=`). */

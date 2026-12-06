@@ -152,7 +152,7 @@ afterEach(async () => {
 describe("the home composer says today's limit where the person typed (§14.4.7)", () => {
   it("forwards the typed home question to the complete first-party flow without submitting an incomplete ask",async()=>{
     const container=await startFromHome("en");expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(mocks.push).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
     expect(container.querySelector<HTMLTextAreaElement>("#library-claim")?.value).toBe("Cities should ban cars downtown");
     // While the ask page is on its way, Start stays busy with the spinner, and a second press opens nothing more.
     const start = container.querySelector<HTMLButtonElement>("[data-library-start]")!;
@@ -180,7 +180,7 @@ describe("the home composer says today's limit where the person typed (§14.4.7)
       mocks.push.mockReset();
       mocks.validateSession.mockReset().mockRejectedValue(failure);
       const container = await startFromHome("en");
-      expect(mocks.push, String(failure)).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
+      expect(mocks.push, String(failure)).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent("Cities should ban cars downtown")}`);
       expect(container.querySelector("[data-library-error]")).toBeNull();
       await act(async () => root!.unmount());
       root = null;

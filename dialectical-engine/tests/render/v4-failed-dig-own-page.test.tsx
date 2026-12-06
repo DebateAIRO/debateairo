@@ -38,7 +38,7 @@ async function draw(node: ReactNode): Promise<HTMLElement> {
 type Retry = "OFFER" | "KEEPS_FAILING" | "RETRIED" | "NONE";
 function digPage(reason: string, digRetry?: Retry): ReactNode {
   return (
-    <V4FailedScreen run={failedDig(reason)} askAgainHref="/v4?again=1" askHref="/v4" dig={{ backHref: `/v4/debate/${PARENT}` }}
+    <V4FailedScreen run={failedDig(reason)} askAgainHref="/debates?again=1" askHref="/debates" dig={{ backHref: `/debates/${PARENT}` }}
       catalog={CATALOG} homeCatalog={HOME} {...(digRetry === undefined ? {} : { digRetry })} />
   );
 }
@@ -49,7 +49,7 @@ describe("a dig's own failed page and the map's offer to try it again", () => {
     const page = await draw(digPage(UNAVAILABLE));
     expect(text(page)).toContain(CATALOG["v4.digFailed.reason.MODELS_UNAVAILABLE"]!);
     expect(text(page)).toContain(CATALOG["v4.debate.digFailedBackNote"]!);
-    expect(page.querySelector(`a[href="/v4/debate/${PARENT}"]`)!.textContent).toBe(CATALOG["v4.report.backToMap"]);
+    expect(page.querySelector(`a[href="/debates/${PARENT}"]`)!.textContent).toBe(CATALOG["v4.report.backToMap"]);
   });
 
   it("when the map offers the try, the same: the reason in full and the note", async () => {
@@ -64,7 +64,7 @@ describe("a dig's own failed page and the map's offer to try it again", () => {
     expect(text(page)).not.toContain("You can try it again in a while.");
     expect(text(page)).not.toContain(CATALOG["v4.debate.digFailedBackNote"]!);
     // The way back to the map stays.
-    expect(page.querySelector(`a[href="/v4/debate/${PARENT}"]`)!.textContent).toBe(CATALOG["v4.report.backToMap"]);
+    expect(page.querySelector(`a[href="/debates/${PARENT}"]`)!.textContent).toBe(CATALOG["v4.report.backToMap"]);
   });
 
   it("a dig that keeps failing for another reason keeps its own line, without the note", async () => {
@@ -84,7 +84,7 @@ describe("a dig's own failed page and the map's offer to try it again", () => {
   it("a first question's failed page takes no word from the map", async () => {
     const run = { ...failedDig(UNAVAILABLE), question_line: "Should the town plant more trees?" } as RunProjection;
     const page = await draw(
-      <V4FailedScreen run={run} askAgainHref="/v4?again=1" askHref="/v4" dig={null} catalog={CATALOG} homeCatalog={HOME} digRetry="KEEPS_FAILING" />
+      <V4FailedScreen run={run} askAgainHref="/debates?again=1" askHref="/debates" dig={null} catalog={CATALOG} homeCatalog={HOME} digRetry="KEEPS_FAILING" />
     );
     expect(text(page)).toContain(CATALOG["v4.debate.askAgain"]!);
     expect(text(page)).not.toContain(CATALOG["v4.debate.digFailedBackNote"]!);

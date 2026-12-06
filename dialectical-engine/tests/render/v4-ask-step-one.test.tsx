@@ -127,7 +127,7 @@ function describedBy(element: Element): string {
 beforeEach(() => {
   gate.session = "IN";
   // The page's own address (the way back after signing in is read from it).
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
   ask.room = null;
   ask.submit.mockReset();
   ask.submit.mockImplementation(async () => ({ kind: "STOPPED" }));
@@ -214,9 +214,9 @@ describe("a signed-out visitor (ask-d1 D)", () => {
 
   it("Next and 'Just answer it' go to sign in with the way back here, and say so under Next; nothing is asked or sent", async () => {
     gate.session = "OUT";
-    window.history.replaceState(null, "", "/v4?level=plain&topic=trams");
+    window.history.replaceState(null, "", "/debates?level=plain&topic=trams");
     await mount();
-    const wayBack = `/login?next=${encodeURIComponent("/v4?level=plain&topic=trams")}`;
+    const wayBack = `/login?next=${encodeURIComponent("/debates?level=plain&topic=trams")}`;
     const links = [...host!.querySelectorAll<HTMLAnchorElement>(".a4AskActions a")];
     expect(links.map((link) => link.textContent)).toEqual([CATALOG["v4.ask.continue"], CATALOG["v4.ask.justAnswer"]]);
     expect(links.every((link) => link.getAttribute("href") === wayBack)).toBe(true);
@@ -338,7 +338,7 @@ describe("the detail level (ask-f15; Task 75d: always Plain words at first)", ()
   });
 
   it("a returning person and a level in the address get the same first screen: the choice shown, on Plain words", async () => {
-    window.history.replaceState(null, "", "/v4?level=expert");
+    window.history.replaceState(null, "", "/debates?level=expert");
     server.level = Promise.resolve({ reading_level: "background" });
     await mount({ level: "expert" });
     const radios = [...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type=radio]")];
@@ -405,9 +405,9 @@ describe("Your maps (ask-d5 B, ask-f10, wait-f13, map-f34, dig-f30)", () => {
     expect(dig.querySelector(".a4ShelfDigText")?.textContent).toBe("Dig: Batteries can cover multi-day lulls.");
     // The reading-level ruling (5 Nov): links carry no level; the map still uses the account's level until the run read
     // names the debate's own level (the server field), as it did when these links carried the account's level.
-    expect(dig.getAttribute("href")).toBe(`/v4/debate/${PARENT}?dig=${DIG}`);
-    expect(cards[2]!.querySelector(".a4ShelfCard")!.getAttribute("href")).toBe(`/v4/debate/${PARENT}`);
-    expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.getAttribute("href")).toBe("/v4?maps=all");
+    expect(dig.getAttribute("href")).toBe(`/debates/${PARENT}?dig=${DIG}`);
+    expect(cards[2]!.querySelector(".a4ShelfCard")!.getAttribute("href")).toBe(`/debates/${PARENT}`);
+    expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.getAttribute("href")).toBe("/debates?maps=all");
     expect(shelf.querySelector<HTMLAnchorElement>(".a4ShelfAll")?.textContent).toBe("All my questions");
     // No counts anywhere, and no seed: this account has maps.
     expect(shelf.textContent).not.toMatch(/\d+ (maps|questions|digs)/u);

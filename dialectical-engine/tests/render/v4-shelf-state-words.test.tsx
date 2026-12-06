@@ -64,7 +64,7 @@ describe("question 33 A: a dig made on someone else's public page is a card of i
     // The redesign (10-ask.js Ask): the question is the card's stretched link itself.
     const cards = [...html.matchAll(/<a class="[^"]*\ba4ShelfCard\b[^"]*"[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gu)]
       .map((match) => [match[1], match[2]]);
-    expect(cards).toEqual([["/v4/debate/run-dig", "Dig: Cars pollute city air"], ["/v4/debate/run-q", "Should my town close the centre to cars?"]]);
+    expect(cards).toEqual([["/debates/run-dig", "Dig: Cars pollute city air"], ["/debates/run-q", "Should my town close the centre to cars?"]]);
     expect(html.match(/data-shelf-public-dig/gu)).toHaveLength(1);
   });
 });

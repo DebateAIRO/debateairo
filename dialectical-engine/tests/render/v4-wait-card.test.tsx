@@ -265,12 +265,12 @@ describe("lost touch and the way back", () => {
 
   it("a running dig's own page: 'Back to: …' and the level trail above the card (wait-f12)", async () => {
     await mount({
-      back: { href: "/v4/debate/parent-1?path=n-mix", question: "Should Romania build new nuclear plants?" },
+      back: { href: "/debates/parent-1?path=n-mix", question: "Should Romania build new nuclear plants?" },
       levelTrail: { level: 2, trail: null, linkLevel: null }
     });
     const block = host!.querySelector<HTMLElement>("[data-wait-block]")!;
     const back = block.querySelector<HTMLAnchorElement>("a.m4DebBack")!;
-    expect(back.getAttribute("href")).toBe("/v4/debate/parent-1?path=n-mix");
+    expect(back.getAttribute("href")).toBe("/debates/parent-1?path=n-mix");
     // The redesign draws the chevron as an icon, not a written arrow.
     expect(back.textContent).toBe(`${V4["v4.debate.backTo"]!} Should Romania build new nuclear plants?`);
     const trail = block.querySelector("nav.m4Trail")!;
@@ -279,7 +279,7 @@ describe("lost touch and the way back", () => {
     expect(card().contains(back)).toBe(false);
     expect(back.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(trail.compareDocumentPosition(card()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await mount({ back: { href: "/v4/debate/parent-1", question: "" } });
+    await mount({ back: { href: "/debates/parent-1", question: "" } });
     expect(host!.querySelector("a.m4DebBack")!.textContent).toBe(V4["v4.debate.backToEarlier"]!);
   });
 

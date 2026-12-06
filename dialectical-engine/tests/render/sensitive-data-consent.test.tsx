@@ -134,7 +134,7 @@ describe("the home composer asks before the first debate", () => {
     expect(mocks.giveSensitiveDataConsent).toHaveBeenCalledWith("ro");
     expect(dialog()).toBeNull();
     expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(mocks.push).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent(QUESTION)}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent(QUESTION)}`);
   });
 
   it("declining starts nothing, keeps what was typed, and says why", async () => {
@@ -181,7 +181,7 @@ describe("the home composer asks before the first debate", () => {
     mocks.readSensitiveDataConsent.mockResolvedValue({ status: "given" });
     await startFromHome();
     expect(dialog()).toBeNull();
-    expect(mocks.push).toHaveBeenCalledWith(`/v4?topic=${encodeURIComponent(QUESTION)}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent(QUESTION)}`);
   });
 
 

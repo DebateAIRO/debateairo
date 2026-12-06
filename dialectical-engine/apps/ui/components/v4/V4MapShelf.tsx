@@ -40,7 +40,7 @@ const SHELF_DIGS_MAX = 2;
  */
 export const ALL_MAPS_PARAM = "maps";
 export function allMapsHref(_level?: ReadingLevel | null): string {
-  return `/v4?${ALL_MAPS_PARAM}=all`;
+  return `/debates?${ALL_MAPS_PARAM}=all`;
 }
 
 export type ShelfLoad =

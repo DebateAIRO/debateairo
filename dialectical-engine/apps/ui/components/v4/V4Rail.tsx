@@ -214,7 +214,7 @@ const SLOT = "\u2063\u2063";
 
 export function V4Rail(props: RailProps) {
   const { runId, level, variant, catalog } = props;
-  const reportHref = props.reportHref ?? levelHref(`/v4/debate/${encodeURIComponent(runId)}/report`, level);
+  const reportHref = props.reportHref ?? levelHref(`/debates/${encodeURIComponent(runId)}/report`, level);
   if (variant === "steps") {
     return <div className={`m4DebRail m4DebRail-${variant}`}><Steps rail={props} reportHref={reportHref} /></div>;
   }
