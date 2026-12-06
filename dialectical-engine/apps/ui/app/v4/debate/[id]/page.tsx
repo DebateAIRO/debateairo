@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import type { ContractClient } from "@debateai/contract";
+import type { ContractClient, RunTotals } from "@debateai/contract";
 import type { ServerSessionChecks } from "@/components/AuthGate";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { V4DebateClient } from "@/components/v4/V4DebateClient";
@@ -39,7 +39,28 @@ function saysItIsAPhone(headerStore: Headers): boolean {
   return /Mobi/u.test(headerStore.get("user-agent") ?? "");
 }
 
-type FirstScreen = Readonly<{ checks: ServerSessionChecks | null; load: V4Load | null }>;
+type FirstScreen = Readonly<{ checks: ServerSessionChecks | null; load: V4Load | null; totals: RunTotals | null }>;
+
+/**
+ * How long the page waits for the totals line's read (ms). The line is an extra: the debate itself is never held for it, and
+ * the page reads it again in the browser either way.
+ */
+const TOTALS_WAIT_MS = 400;
+
+/**
+ * The debate's totals line ("5 AIs · 278 AI calls · …"), read beside the debate so the line is in the page the server sends
+ * and does not arrive later and push the answer down (phone loading, 6 Dec 2026). Null when the read fails or takes longer
+ * than TOTALS_WAIT_MS: the page then shows the line once its own read answers, as before.
+ */
+async function readTotals(id: string, client: ContractClient): Promise<RunTotals | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), TOTALS_WAIT_MS); });
+  try {
+    return await Promise.race([Promise.resolve().then(() => client.readRunCalls(id)).then((calls) => calls.totals ?? null, () => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * What the browser would otherwise ask first, one request after another: the page gates' checks (session, age, legal) and
@@ -48,15 +69,19 @@ type FirstScreen = Readonly<{ checks: ServerSessionChecks | null; load: V4Load |
  * own polling, as before. Nothing here can fail the page: a failed read hands over nothing and the browser asks itself.
  */
 async function readFirstScreen(id: string, token: string | null, locale: string, headerStore: Headers): Promise<FirstScreen> {
-  if (token === null) return { checks: null, load: null };
+  if (token === null) return { checks: null, load: null, totals: null };
   let client: ContractClient;
   try {
     client = createServerContractClient(fetch, token, headerStore.get("user-agent") ?? undefined, readTrustedClientIp(headerStore));
   } catch {
-    return { checks: null, load: null };
+    return { checks: null, load: null, totals: null };
   }
-  const [checks, load] = await Promise.all([readSessionChecks(client, locale), settled(() => loadV4(id, client, { answerBeside: true }))]);
-  return { checks, load: load.ok && load.value.kind === "SERVED" && load.value.runId === id ? load.value : null };
+  const [checks, load, totals] = await Promise.all([
+    readSessionChecks(client, locale), settled(() => loadV4(id, client, { answerBeside: true })), readTotals(id, client)
+  ]);
+  const served = load.ok && load.value.kind === "SERVED" && load.value.runId === id ? load.value : null;
+  // The totals go only with a finished debate's read: while a debate runs its count still grows, and the page shows none.
+  return { checks, load: served, totals: served === null ? null : totals };
 }
 
 export default async function V4DebatePage({ params, searchParams }: {
@@ -97,6 +122,7 @@ export default async function V4DebatePage({ params, searchParams }: {
         serverChecks={firstScreen.checks}
         initialLoad={firstScreen.load}
         phoneFirst={saysItIsAPhone(headerStore)}
+        initialTotals={firstScreen.totals}
       />
       <SupportWidget />
     </>

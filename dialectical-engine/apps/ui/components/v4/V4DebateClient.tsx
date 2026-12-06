@@ -11,7 +11,8 @@ import {
   type DigLinks,
   type DigSuggestion,
   type OwnerPublicChanges,
-  type RunProjection
+  type RunProjection,
+  type RunTotals
 } from "@debateai/contract";
 import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import { startThreads } from "@/components/ui/threads.mjs";
@@ -272,6 +273,11 @@ export type V4DebateClientProps = Readonly<{
    * Absent or false: desktop first, as before.
    */
   phoneFirst?: boolean;
+  /**
+   * The debate's totals line as the page's server read it beside the debate (GET /v1/runs/{id}/calls); null or absent:
+   * none, and the line shows once the page has read it, as before. Only for the debate `initialLoad` is of.
+   */
+  initialTotals?: RunTotals | null;
 }>;
 
 /**
@@ -427,7 +433,8 @@ function V4Debate({
   crisisCountryHint,
   handOff,
   initialLoad = null,
-  phoneFirst = false
+  phoneFirst = false,
+  initialTotals = null
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
   const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
@@ -2341,7 +2348,8 @@ function V4Debate({
                         (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
                     }} />
                 ) : null} />}
-              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals" />}
+              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
+                first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
               // The report older than the debate says so before its button, as on the public page; a report ready since the page
               // opened marks the button.
               report={runPhase ? null : <>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}

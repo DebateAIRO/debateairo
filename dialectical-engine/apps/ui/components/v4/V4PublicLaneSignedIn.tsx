@@ -1,0 +1,212 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { publicAddedPathRefOf, type PublicDebate } from "@debateai/contract";
+import { placeKeyOf, type DigPress, type DigRefused, type LaneActions, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
+import { placeAboutLine } from "@/components/v4/digAbout";
+import { t } from "@/lib/i18n/translate";
+import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
+import { effectiveDigMode } from "@/lib/v4/askConfig";
+import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
+import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
+import { publicDigPeriodLine } from "@/lib/v4/digQuota";
+import { addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type DigUndoResult } from "@/lib/v4/digUndo";
+import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
+import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
+import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
+import { pressPublicReport, publicDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
+import type { DigMode, PendingDig } from "@/lib/v4/types";
+import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
+import { usePublicDigRooms } from "@/lib/v4/useDigQuota";
+import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
+
+/*
+ * Phone loading (6 Dec 2026). This part was in V4PublicLane.tsx. It is the only part of a public debate's page that asks
+ * (a signed-in reader's dig), so it alone needs the ask hook, and with the hook the self-harm check and its lists in 35
+ * languages: about 700 kB of script before compression. In the lane's own file it went to every reader of a public page,
+ * most of whom are not signed in and can start nothing. In a file of its own it is fetched only for a signed-in reader
+ * (V4PublicLane.tsx fetches it once the session read says so); until it arrives the places are held, as they already were
+ * while the presses got ready.
+ */
+
+/**
+ * A signed-in reader's presses, handed up to the lane (`onActions`) rather than wrapped around the page: the page under the lane keeps its
+ * place in the tree when the session read answers, so nothing in it is drawn afresh (an open place, a scroll already made). Its dialogs
+ * (consent, crisis help) are drawn here.
+ */
+export function SignedInActions({ debate, lane, returnPath, onActions }: Readonly<{
+  debate: PublicDebate; lane: V4PublicLaneConfig; returnPath: LaneActions["returnPath"]; onActions: (actions: LaneActions | null) => void;
+}>) {
+  const { catalog, locale } = lane;
+  // The owner's level ruling (5 Nov, question 15 and the second round: a public page shows each debate at the level it was
+  // asked at): a dig asked here is asked, and its share read, at the debate's own level (its `reading_level`; none reads as
+  // Plain words, lib/v4/debateLevel.ts), never the visitor's own, so "up to N%" agrees with what the dig is charged.
+  // V4PublicPage draws the points at it too. A link to the dig's own page carries only a level the debate names itself
+  // (`linkLevel`): with none, no level rides it, and the dig's map shows the level the dig was kept at.
+  const level = publicDebateLevel(debate);
+  const linkLevel = readingLevelOf(debate);
+  const ask = useV4Ask({
+    catalog,
+    homeCatalog: lane.homeCatalog ?? {},
+    newDebateCatalog: lane.newDebateCatalog ?? {},
+    locale,
+    crisisCountryHint: lane.crisisCountryHint,
+    mode: "quick",
+    readingLevel: level,
+    // Once the debate shows a report, a further one waits for the reset like a dig (Task 56c, publicReportWaitLine): a dig refused
+    // in a used-up month then says nothing of writing a report (lib/v4/publicPage.ts publicDigRefusalWords).
+    publicReportWaits: (debate.reports ?? []).length > 0,
+    // The wording the check offered for a refused dig's one own view goes back to the box that sent it (the last one sent from here).
+    onAlternative: (text, dig) => {
+      const place = sentFrom.current;
+      if (!dig || place === null) return;
+      setAlternative((last) => ({ place, text, serial: (last?.serial ?? 0) + 1 }));
+    }
+  });
+  const sentFrom = useRef<string | null>(null);
+  const [alternative, setAlternative] = useState<Readonly<{ place: string; text: string; serial: number }> | null>(null);
+  const { submit, room, planTier, submitting, dialogs } = ask;
+  // The send runs after the Undo window, perhaps once the person has left this page: it uses the hook's last submit, which
+  // reads everything through refs (as the map's digs do).
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    submitRef.current = submit;
+  });
+  // Whether this page is still on screen: a send still waiting then keeps its place, and one that meets a screen after it
+  // has gone says so in its note (as the map's digs do, lib/v4/useDigQueue.tsx).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // dig-f9: the crisis help and the one-time consent at the click, with the map's own piece (no second copy).
+  const clickCheck = useDigClickCheck({ ensureConsent: ask.ensureConsent, offerCrisisHelp: ask.offerCrisisHelp });
+  const share = useMemo(() => publicDigShare(room), [room]);
+  // public-d3 A / journey-f8: the period, named once by the switch. The owner's answer to question 34 (5 Nov, A, and its
+  // follow-up): every reader of a public page, its owner included, sees the period alone ("of today"; "of this month" on
+  // Free). Only the person's own map adds "· you can still finish your report".
+  const periodLine = share === null ? null : publicDigPeriodLine(room, catalog);
+  // The typical line, where the room read carries one beside the share: a public page's, so without the map's "You can still
+  // finish your report".
+  const typicalLine = useMemo(() => {
+    const line = share === null ? null : typicalShareLine(digTypicalShare(room), false, locale);
+    return line === null ? null : t(catalog, line.key, line.values);
+  }, [share, room, locale, catalog]);
+  // The room read for a dig on this page, one per mode: what a dig of one path, or of one path for each candidate, takes, as the owner's
+  // own map reads it for a dig of their own debate.
+  const digRooms = usePublicDigRooms(room, debate.public_ref, level);
+  const shareFor = useCallback((mode: DigMode): Readonly<{ percent: number; line: string }> | null => {
+    const digRoom = digRooms[effectiveDigMode(mode, planTier)];
+    const percent = publicDigShare(digRoom);
+    if (percent === null) return null;
+    const typical = typicalShareLine(digTypicalShare(digRoom), false, locale);
+    return { percent, line: typical !== null ? t(catalog, typical.key, typical.values)
+      : `${t(catalog, "v4.undo.barShare", { percent })} ${publicDigPeriodLine(digRoom, catalog)}` };
+  }, [digRooms, planTier, locale, catalog]);
+  // How wide's second option, its share in this page's own words (the typical line, else "up to N%" with its period).
+  const digBriefWide = useCallback((picks: boolean, mode: DigMode): DigBriefWide => {
+    const digRoom = digRooms[effectiveDigMode(mode, planTier)];
+    return digBriefWideOf({ room: digRoom, picks, locale, line: (one) => {
+      const typical = typicalShareLine(one.typical, false, locale);
+      if (typical !== null) return t(catalog, typical.key, typical.values);
+      return one.percent === null ? null : `${t(catalog, "v4.undo.barShare", { percent: one.percent })} ${publicDigPeriodLine(digRoom, catalog)}`;
+    } });
+  }, [digRooms, planTier, locale, catalog]);
+  const publicRef = debate.public_ref;
+  const question = debate.question;
+  // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
+  const language = debate.language ?? null;
+  const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
+    const failed: DigRefused = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+    // One waiting dig per box: a second press while it waits is the same dig.
+    const waiting = waitingPublicDig(readDigUndo(), publicRef, path);
+    if (waiting !== null) return waiting.id;
+    // Owner N13: Free has no Thorough; its digs are quick looks.
+    const mode = effectiveDigMode(press.mode, planTier);
+    const sent = publicDigAsk({ publicRef, question, path, views: press.views, chips: press.chips, mode, catalog, locale, language,
+      ...(press.brief === undefined ? {} : { brief: press.brief }), ...(press.whole === true ? { whole: true } : {}) });
+    if (sent === null) return failed;
+    // A dig on a still-argued point rewrites the point's whole path: its outcome is read against that path's line.
+    const before = path.point?.pathLine ?? path.line;
+    const first = digTargetQuestions(sent.target)[0] ?? "";
+    const firstIsAi = firstByOf(sent.target) === "AI";
+    // V, 2026-09-30 / V, 2026-09-29 (dig-f9): the person's own views read for crisis words, then the one-time consent, both
+    // now, while this page can show them; the words are exactly the ones the send reads. Nothing waits until both pass.
+    const place = `${publicDigParentKey(publicRef, path.digRef)}|${digTargetKey(sent.target)}`;
+    // A brief's words the person wrote (an edited question, an answer of their own) are theirs, read with their views.
+    if (!await clickCheck(place, [...crisisWordsOf("dig", "", sent.parent), ...(press.brief?.ownWords ?? [])])) return null;
+    if (!mounted.current) return null;
+    // A dig of this box that started counting meanwhile is the same dig.
+    const counting = waitingPublicDig(readDigUndo(), publicRef, path);
+    if (counting !== null) return counting.id;
+    // The question check's screen can only come with the server's answer, after the Undo window, so it names
+    // the path the dig is about ("About your dig on “…”:"; the path's words are AI text).
+    const about = placeAboutLine({ text: cardLabel(path.line), ai: true }, catalog);
+    const send = async (dig: PendingDig): Promise<DigUndoResult> => {
+      let outcome: V4AskOutcome;
+      sentFrom.current = placeKeyOf(path);
+      try {
+        // ASK-4: a dig carries AI-written text around the person's views; the hook reads the views for crisis words itself.
+        // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
+        outcome = await (sent.startPaths === undefined
+          ? submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about)
+          : submitRef.current(sent.questionLine, dig.mode, "dig", sent.parent, undefined, about,
+            { questionLine: sent.questionLine, startPaths: sent.startPaths, ownWords: [] }));
+      } catch {
+        return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+      }
+      if (outcome.kind === "REFUSED") return { kind: "REFUSED", message: outcome.message };
+      // A screen took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
+      // the note says the dig did not start and how to start it again (never a silent loss).
+      if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : { kind: "REFUSED", message: t(catalog, "v4.public.dig.notStartedAway") };
+      const startedAt = new Date().toISOString();
+      // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
+      // A card's dig adds a path of its own: its result is shown there, not on the card.
+      const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
+      rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }),
+        ...(path.point === undefined ? {} : { rewritesPath: path.point.path }), startedAt,
+        notJoined: outcome.notJoined === true, before, first, firstIsAi });
+      return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+    };
+    const sharePeriod = sharePeriodOf(room);
+    return addDig({
+      parentRunId: publicDigParentKey(publicRef, path.digRef),
+      runIds: [],
+      dig: { target: sent.target, mode, sendsAt: Date.now() + DIG_UNDO_MS },
+      // dig-f8 / public-f14: the site's one note repeats the share, of its own window (Free's month, lib/v4/money.ts
+      // sharePeriodOf), as the map's digs do.
+      // One path for each candidate: the share of that many paths.
+      // One path for each candidate: the share of that many paths, never one path's; one path: the dig read's share, else the page's.
+      sharePercent: sent.startPaths === undefined ? shareFor(mode)?.percent ?? share
+        : digPathsPercentOf(digRooms[mode], sent.startPaths.paths.length),
+      ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
+      period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
+      showMode: planTier !== "free",
+      publicRef,
+      send,
+      failedLine: t(catalog, "v4.dig.failed"),
+      // Given up on only once this page has gone (a send that may still start is never called failed while it is open).
+      unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
+      alive: () => mounted.current
+    });
+  }, [publicRef, question, language, catalog, locale, planTier, share, room, clickCheck, shareFor, digRooms]);
+  const writeReport = useCallback(() => pressPublicReport(debate.public_ref, { catalog, room, locale }), [debate.public_ref, catalog, room, locale]);
+  const suggestionsFor = useCallback((path: PublicPathView) => publicSuggestionsFor(debate, path), [debate]);
+  // Task 56c (public-f25): a further report waits for the reset once a report already shows; the button then says when.
+  const reportWait = useMemo(() => {
+    const line = publicReportWaitLine(room, debate, locale);
+    return line === null ? null : t(catalog, line.key, line.values);
+  }, [room, debate, locale, catalog]);
+  const actions = useMemo<LaneActions>(() => ({
+    signedIn: true, returnPath, planTier, busy: submitting, publicRef, level: linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide,
+    shareFor, startDig, writeReport, reportWait, alternative
+  }), [returnPath, planTier, submitting, publicRef, linkLevel, share, periodLine, typicalLine, suggestionsFor, digBriefWide, shareFor, startDig,
+    writeReport, reportWait, alternative]);
+  useEffect(() => {
+    onActions(actions);
+  }, [actions, onActions]);
+  useEffect(() => () => onActions(null), [onActions]);
+  return <>{dialogs}</>;
+}

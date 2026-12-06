@@ -65,14 +65,16 @@ describe("the map page given the server's first read", () => {
  * goes by the browser's own word: a phone gets the phone's layout from the start, never the desktop's map first.
  */
 describe("the map page as the server draws it", () => {
-  async function drawnByTheServer(phoneFirst: boolean | undefined, handOver: boolean): Promise<string> {
+  const TOTALS = { ais: 5, calls: 278, searches: 21, pages: 49, digs: 7, first_searches: 0 } as const;
+
+  async function drawnByTheServer(phoneFirst: boolean | undefined, handOver: boolean, totals: typeof TOTALS | null = null): Promise<string> {
     const runId = crypto.randomUUID();
     const { V4DebateClient } = await import("../../apps/ui/components/v4/V4DebateClient.js");
     return renderToString(
       <V4DebateClient id={runId} initialLevel="background" catalog={CATALOG} homeCatalog={{}} newDebateCatalog={{}}
         billingCatalog={{}} locale="en" crisisCountryHint={null}
         initialLoad={handOver ? { kind: "SERVED", runId, answer: seededAnswer(runId), story: seededStory(), level: "background" } : null}
-        {...(phoneFirst === undefined ? {} : { phoneFirst })} />
+        initialTotals={totals} {...(phoneFirst === undefined ? {} : { phoneFirst })} />
     );
   }
 
@@ -95,5 +97,15 @@ describe("the map page as the server draws it", () => {
     expect(desktop).toContain("m4DebLayout-desktop");
     expect(desktop).not.toContain("m4DebLayout-phone");
     expect(await drawnByTheServer(undefined, true)).toContain("m4DebLayout-desktop");
+  });
+
+  // The line used to arrive once the scripts had run and the page had read it, pushing the answer down under the reader.
+  it("holds the totals line when the server handed the totals over, and none without them", async () => {
+    const withTotals = await drawnByTheServer(true, true, TOTALS);
+    expect(withTotals).toContain("pd-totals");
+    expect(withTotals).toContain("278");
+    expect(await drawnByTheServer(true, true)).not.toContain("pd-totals");
+    // Totals without the debate's own read are not shown: the page has no finished debate to say them of.
+    expect(await drawnByTheServer(true, false, TOTALS)).not.toContain("pd-totals");
   });
 });
