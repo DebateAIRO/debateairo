@@ -3952,6 +3952,13 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.authenticate_session_t9_v3(text,timestamptz,timestamptz)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0232_public_listing.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION serve.read_public_listing(integer,integer)"
+      ]
     }
   ],
   "privilegeRevocations": [
