@@ -3338,8 +3338,8 @@ exists); the site password is on; no upload is running. Do 5.7 (your staff key) 
 the API, and with the window open the open pages would show an error meanwhile.
 
 **What opens, for reading only:** the home page, `/pricing`, `/terms` and `/privacy` (with their versions pages),
-`/legal`, `/contact`, `/cookies`, `/providers`, `/ai-transparency`, `/privacy/us-health-data`, `/cancel` and `/withdraw`,
-and the files these pages load (scripts, fonts, the icon, the ANPC badge). NETOPIA's logo needs nothing from the window: the
+`/legal`, `/contact`, `/about`, `/cookies`, `/providers`, `/ai-transparency`, `/privacy/us-health-data`, `/cancel` and
+`/withdraw`, and the files these pages load (scripts, fonts, the icon, the ANPC badge). NETOPIA's logo needs nothing from the window: the
 visitor's browser loads it from NETOPIA's own server. The form on `/cancel` works too: it mails a link only to an
 account that has a plan. While the window is open, every answer tells search engines not to list the page.
 
@@ -3365,7 +3365,7 @@ WB='# review window begin: the public pages answer strangers without the site pa
 wopen() { grep -qE 'review_locked|review_quiet|review window begin' "$1"; }
 wstrip() { awk -v b="$WB" -v e="$WE" '{ t = $0; sub(/^[ \t]+/, "", t) } t == b { s = 1; n++; next } s && t == e { s = 0; next } s { next } t == "basic_auth @review_locked {" { print substr($0, 1, length($0) - length(t)) "basic_auth {"; c++; next } { print } END { if (n != 1 || s || c != 1) exit 1 }' "$1"; }
 # What the window opens. A stranger is a request that sends no password and no site cookie. A stranger may read the public pages and the files they load (GET or HEAD, the raw request line exactly one of these addresses, with at most a plain query) and send the two /cancel requests (POST, exactly these two addresses). Raw means as sent: no dot segment, no double slash, no capital letter and no escaped slash can turn a closed address into an open one.
-PAT='^(/|/pricing|/terms|/terms/versions|/terms/versions/[0-9a-f]+|/privacy|/privacy/versions|/privacy/versions/[0-9a-f]+|/privacy/us-health-data|/legal|/cookies|/providers|/ai-transparency|/cancel|/withdraw|/contact|/icon[.]svg|/consumer-protection/anpc-sal[.]png|/payment-marks/(netopia|visa|mastercard)[.]svg|/_next/static(/([A-Za-z0-9_~-]|%5[BbDd])([A-Za-z0-9._~-]|%5[BbDd])*)+)([?][A-Za-z0-9._~%+=&-]*)?$'
+PAT='^(/|/pricing|/terms|/terms/versions|/terms/versions/[0-9a-f]+|/privacy|/privacy/versions|/privacy/versions/[0-9a-f]+|/privacy/us-health-data|/legal|/cookies|/providers|/ai-transparency|/cancel|/withdraw|/contact|/about|/icon[.]svg|/consumer-protection/anpc-sal[.]png|/payment-marks/(netopia|visa|mastercard)[.]svg|/_next/static(/([A-Za-z0-9_~-]|%5[BbDd])([A-Za-z0-9._~-]|%5[BbDd])*)+)([?][A-Za-z0-9._~%+=&-]*)?$'
 STRANGER='{http.request.header.Authorization} == "" && !({http.request.header.Cookie}.matches("(?i)__host-debateai-"))'
 PAGE='({http.request.method} == "GET" || {http.request.method} == "HEAD") && {http.request.orig_uri}.matches("'"$PAT"'")'
 CANCEL='{http.request.method} == "POST" && ({http.request.orig_uri} == "/api/v1/billing/cancel-link" || {http.request.orig_uri} == "/api/v1/billing/cancel-by-token")'
@@ -3394,7 +3394,7 @@ BAD=''; bad() { echo "CHECK_FAILED: $1"; BAD=yes; }
 probes() {
   local P X CC ST V SC D
   # Open to a stranger.
-  for P in / '/?tab=public' /pricing '/pricing?country=RO' /terms '/terms?lang=ro' /terms/versions /privacy '/privacy?lang=ro' /privacy/versions /privacy/us-health-data /legal /contact /cookies /providers /ai-transparency /cancel /withdraw /icon.svg /consumer-protection/anpc-sal.png; do [ "$(code "$U$P")" = 200 ] || bad "$P does not answer 200 without the password"; done
+  for P in / '/?tab=public' /pricing '/pricing?country=RO' /terms '/terms?lang=ro' /terms/versions /privacy '/privacy?lang=ro' /privacy/versions /privacy/us-health-data /legal /contact /about /cookies /providers /ai-transparency /cancel /withdraw /icon.svg /consumer-protection/anpc-sal.png; do [ "$(code "$U$P")" = 200 ] || bad "$P does not answer 200 without the password"; done
   [ "$(code -I "$U/terms")" = 200 ] || bad "HEAD /terms does not answer 200"
   [ "$(code -H 'Cookie: debateai.locale=ro' "$U/terms")" = 200 ] || bad "the language cookie closes /terms"
   [ "$(body -H 'Accept-Language: ro-RO,ro;q=0.9' "$U/" | grep -c '<html lang="ro"' || true)" -gt 0 ] || echo "LOOK: a browser that prefers Romanian does not get the home page in Romanian (the window does not decide this): ask before you write to NETOPIA"
@@ -3490,7 +3490,7 @@ rm -f "$RW.lines"
 HP=$(body "$U/")
 echo "NETOPIA's logo on the open home page: $(grep -oE 'src="https://mny[.]ro/np-black-0[.]svg[?]id=[0-9]+"' <<<"$HP" | grep -c . || true) time(s) for the light theme, $(grep -oE 'src="https://mny[.]ro/np-white-0[.]svg[?]id=[0-9]+"' <<<"$HP" | grep -c . || true) for the dark (1 and 1: shown; 0 and 0: this release has no logo id: ask before you enrol the point of sale, 5.8b)"
 echo "the plans page shows the test-mode note: $(body "$U/pricing" | grep -c 'Test mode:' || true) time(s)"
-echo "open now to strangers: the home page, /pricing, Terms and Privacy with their versions, /legal, /contact, /cookies, /providers, /ai-transparency, /privacy/us-health-data, /cancel and /withdraw, their files, and the /cancel form"
+echo "open now to strangers: the home page, /pricing, Terms and Privacy with their versions, /legal, /contact, /about, /cookies, /providers, /ai-transparency, /privacy/us-health-data, /cancel and /withdraw, their files, and the /cancel form"
 echo REVIEW_OPEN_DONE
 exit 0
 ```
@@ -3645,7 +3645,7 @@ WB='# review window begin: the public pages answer strangers without the site pa
 wopen() { grep -qE 'review_locked|review_quiet|review window begin' "$1"; }
 wstrip() { awk -v b="$WB" -v e="$WE" '{ t = $0; sub(/^[ \t]+/, "", t) } t == b { s = 1; n++; next } s && t == e { s = 0; next } s { next } t == "basic_auth @review_locked {" { print substr($0, 1, length($0) - length(t)) "basic_auth {"; c++; next } { print } END { if (n != 1 || s || c != 1) exit 1 }' "$1"; }
 # What the window opens. A stranger is a request that sends no password and no site cookie. A stranger may read the public pages and the files they load (GET or HEAD, the raw request line exactly one of these addresses, with at most a plain query) and send the two /cancel requests (POST, exactly these two addresses). Raw means as sent: no dot segment, no double slash, no capital letter and no escaped slash can turn a closed address into an open one.
-PAT='^(/|/pricing|/terms|/terms/versions|/terms/versions/[0-9a-f]+|/privacy|/privacy/versions|/privacy/versions/[0-9a-f]+|/privacy/us-health-data|/legal|/cookies|/providers|/ai-transparency|/cancel|/withdraw|/contact|/icon[.]svg|/consumer-protection/anpc-sal[.]png|/payment-marks/(netopia|visa|mastercard)[.]svg|/_next/static(/([A-Za-z0-9_~-]|%5[BbDd])([A-Za-z0-9._~-]|%5[BbDd])*)+)([?][A-Za-z0-9._~%+=&-]*)?$'
+PAT='^(/|/pricing|/terms|/terms/versions|/terms/versions/[0-9a-f]+|/privacy|/privacy/versions|/privacy/versions/[0-9a-f]+|/privacy/us-health-data|/legal|/cookies|/providers|/ai-transparency|/cancel|/withdraw|/contact|/about|/icon[.]svg|/consumer-protection/anpc-sal[.]png|/payment-marks/(netopia|visa|mastercard)[.]svg|/_next/static(/([A-Za-z0-9_~-]|%5[BbDd])([A-Za-z0-9._~-]|%5[BbDd])*)+)([?][A-Za-z0-9._~%+=&-]*)?$'
 STRANGER='{http.request.header.Authorization} == "" && !({http.request.header.Cookie}.matches("(?i)__host-debateai-"))'
 PAGE='({http.request.method} == "GET" || {http.request.method} == "HEAD") && {http.request.orig_uri}.matches("'"$PAT"'")'
 CANCEL='{http.request.method} == "POST" && ({http.request.orig_uri} == "/api/v1/billing/cancel-link" || {http.request.orig_uri} == "/api/v1/billing/cancel-by-token")'
@@ -3793,7 +3793,7 @@ same() { # same <method> <path as sent> <request line the echo server must see>
 J='Content-Type: application/json'; OR='Origin: https://dezbatere.ro'; SC="Cookie: __Host-debateai-session=$(printf 'A%.0s' $(seq 1 43))"
 # 8. The window open.
 start window
-for P in / '/?tab=public' /pricing '/pricing?country=RO&postal_code=10001' /terms '/terms?lang=ro' /terms/versions /terms/versions/0123abcd /privacy /privacy/versions /privacy/versions/0123abcd /privacy/us-health-data /legal /contact /cookies /providers /ai-transparency /cancel /withdraw '/icon.svg?a1b2c3' /_next/static/chunks/main-1a2b.js /_next/static/media/a34f-s.p.woff2 /_next/static/chunks/app/terms/versions/%5Bsha256%5D/page-1a2b.js /consumer-protection/anpc-sal.png '/terms?_rsc=1ld0r'; do probe open GET "$P"; done
+for P in / '/?tab=public' /pricing '/pricing?country=RO&postal_code=10001' /terms '/terms?lang=ro' /terms/versions /terms/versions/0123abcd /privacy /privacy/versions /privacy/versions/0123abcd /privacy/us-health-data /legal /contact /about /cookies /providers /ai-transparency /cancel /withdraw '/icon.svg?a1b2c3' /_next/static/chunks/main-1a2b.js /_next/static/media/a34f-s.p.woff2 /_next/static/chunks/app/terms/versions/%5Bsha256%5D/page-1a2b.js /consumer-protection/anpc-sal.png '/terms?_rsc=1ld0r'; do probe open GET "$P"; done
 probe open HEAD /
 probe open GET /terms -H 'RSC: 1' -H 'Next-Router-State-Tree: %5B%22%22%5D'
 probe open GET /terms -H 'Cookie: debateai.locale=ro'
@@ -3899,8 +3899,8 @@ your identity, checks your shop's profile (it looks at the open site), and sends
 **4. What to tell NETOPIA** (in your own words, with the enrolment):
 - The site is https://dezbatere.ro.
 - The home page, the plans with prices, the Terms and the Privacy Policy (each with its versions page), the company
-  details and contact page, the cookie policy, the AI model providers, the AI transparency notice, Cancel and Withdraw
-  can be read without a password.
+  details and contact page, the About page, the cookie policy, the AI model providers, the AI transparency notice,
+  Cancel and Withdraw can be read without a password.
 - With the review window: sign-in, account creation, debates and the order page ask for an access password for now.
   They open to everyone later, after the contract.
 - With 6b, instead of the line above: no page of the site asks for an access password; anyone can create an account,

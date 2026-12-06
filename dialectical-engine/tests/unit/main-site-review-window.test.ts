@@ -124,7 +124,8 @@ describe('the addresses the window opens', () => {
     '/pricing?country=CA&postal_code=K1A+0B1', '/pricing?country=GB&postal_code=SW1A%201AA', '/terms', '/terms?lang=ro',
     '/terms?_rsc=1ld0r', '/terms/versions', `/terms/versions/${'a'.repeat(64)}`, '/privacy', '/privacy?lang=fr',
     '/privacy/versions', `/privacy/versions/${'0'.repeat(64)}`, '/privacy/us-health-data', '/legal', '/cookies',
-    '/providers', '/ai-transparency', '/cancel', '/withdraw', '/contact', '/icon.svg', '/icon.svg?a1b2c3d4',
+    '/providers', '/ai-transparency', '/cancel', '/withdraw', '/contact', '/about', '/about?lang=ro',
+    '/icon.svg', '/icon.svg?a1b2c3d4',
     '/consumer-protection/anpc-sal.png', '/payment-marks/netopia.svg', '/payment-marks/visa.svg',
     '/payment-marks/mastercard.svg', '/_next/static/chunks/main-app-1a2b3c.js', '/_next/static/css/abc123.css',
     '/_next/static/media/a34f9d1faa5f3315-s.p.woff2', '/_next/static/iCOIa4MxzDAQrqMXi5_oc/_buildManifest.js',
@@ -149,7 +150,7 @@ describe('the addresses the window opens', () => {
     '/_next/data/x/settings.json', '/_next/image?url=%2Ficon.svg&w=64&q=75', '/payment-marks/amex.svg',
     '/payment-marks/visa.SVG', '/consumer-protection/', '/icon.svg/', '/icon.svgx', '/terms\n', '/terms ', '/terms%20',
     '/pricingx', '/legal/x', '/cancel/x', '/withdraw/', '/privacy/us-health-data/x', '/terms;x', '/terms?lang=ro;x',
-    '/contact/', '/contact/x', '/contacts'
+    '/contact/', '/contact/x', '/contacts', '/about/', '/about/x', '/aboutx', '/About', '/about%2F', '/about/..'
   ];
 
   it('opens every public address and none of the closed ones, the tricks included', () => {
@@ -169,7 +170,7 @@ describe('the addresses the window opens', () => {
       '/ai-transparency': 'apps/ui/app/ai-transparency/page.tsx', '/cancel': 'apps/ui/app/cancel/page.tsx',
       '/withdraw': 'apps/ui/app/withdraw/page.tsx',
       // Owner, 29 Nov 2026: the company's facts the reviewers check moved from the footer to /contact.
-      '/contact': 'apps/ui/app/contact/page.tsx', '/icon[.]svg': 'apps/ui/app/icon.svg',
+      '/contact': 'apps/ui/app/contact/page.tsx', '/about': 'apps/ui/app/about/page.tsx', '/icon[.]svg': 'apps/ui/app/icon.svg',
       '/consumer-protection/anpc-sal[.]png': 'apps/ui/public/consumer-protection/anpc-sal.png',
       // Served by Caddy's payment-marks rule where a site has one (the release guide's PM2), and drawn only without
       // NETOPIA's hosted logo; elsewhere the address reaches the website's not-found page.
@@ -192,14 +193,13 @@ describe('the addresses the window opens', () => {
     '/login?next=%2Fdebates': 'sign-in stays behind the site password',
     '/sign-up': 'sign-up stays behind the site password',
     '/settings': 'an account page; a stranger has no account',
-    '/help': 'the help assistant; the footer hides its link while the help check answers 401',
-    // Owner, 4 Dec 2026: the footer links the About page while its words are still slots (apps/ui/lib/about/placeholder.ts).
-    '/about': 'its words are not written yet; the window opens it when they are'
+    '/help': 'the help assistant; the footer hides its link while the help check answers 401'
   };
   const PUBLIC_SOURCES = [
     'apps/ui/app/page.tsx', 'apps/ui/app/not-found.tsx', 'apps/ui/app/pricing/page.tsx', 'apps/ui/app/cancel/page.tsx',
     'apps/ui/app/withdraw/page.tsx', 'apps/ui/app/terms/page.tsx', 'apps/ui/app/privacy/page.tsx',
-    'apps/ui/app/legal/page.tsx', 'apps/ui/app/contact/page.tsx', 'apps/ui/components/SiteFooter.tsx', 'apps/ui/components/AiNotice.tsx',
+    'apps/ui/app/legal/page.tsx', 'apps/ui/app/contact/page.tsx', 'apps/ui/app/about/page.tsx', 'apps/ui/components/SiteFooter.tsx',
+    'apps/ui/components/AiNotice.tsx',
     'apps/ui/components/legal/LegalBodies.tsx', 'apps/ui/components/legal/LegalArchiveBodies.tsx',
     'apps/ui/components/legal/LegalPageLayout.tsx', 'apps/ui/components/consent/CookieBar.tsx',
     'apps/ui/components/consent/CookiePreferencesCard.tsx', 'apps/ui/components/landing/LandingChrome.tsx',
