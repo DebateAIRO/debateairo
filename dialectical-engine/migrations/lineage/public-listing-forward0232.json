@@ -1,0 +1,18 @@
+{
+  "version": "public-listing-forward0232-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0231_session_check_without_a_write.sql",
+    "manifestSha256": "ab758787857effb1acab658aed9f1533e294cfc7d5a4a37a6ef553e5df9549a3",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0232_public_listing.sql",
+    "sha256": "b1fea8ad3aff2f8053e783707f956541fb3d9107406860c542979b6466f0d004"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

@@ -197,3 +197,7 @@ tests/integration/remembered-device-0208.test.ts
 tests/integration/gate-reopen-0209.test.ts
 # The indexes by debate (0210 to 0230): each index is there, valid and on its table, and a read by its first column is answered by a search of it, not by reading the whole table.
 tests/integration/debate-indexes-0210.test.ts
+# A session checked without a write (0231): a session used within the minute is answered as v2 would answer it without a lock or a write, an older one is written as before, and every refusal is seen at once.
+tests/integration/session-check-0231.test.ts
+# The list of public debates (0232): after each publish, unpublish, HIDE, REPUBLISH, takedown and erasure the table and its count equal what the old statement chose, the read returns the old statement's pages and total, the fill is right for debates made before the step, the tables hold no text, and no login reads them directly.
+tests/integration/public-listing-0232.test.ts

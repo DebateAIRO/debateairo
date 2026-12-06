@@ -231,6 +231,8 @@ describe("S5 sessions on real PostgreSQL", () => {
       idleExpiresAt: new Date(now.getTime() + 30_000),
       absoluteExpiresAt: absolute
     });
+    // Last used over a minute ago, so the lookup writes (0231 answers a session used within the minute from its stored row).
+    await database.pool.query("UPDATE identity.session SET created_at=created_at-interval '2 minutes',last_seen_at=last_seen_at-interval '2 minutes' WHERE session_id=$1", [sessionId]);
     const refreshed = await repository.authenticateSession({
       tokenHash: hash("a"), occurredAt: refreshAt,
       idleExpiresAt: new Date(now.getTime() + 14 * 86_400_000)

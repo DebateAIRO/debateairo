@@ -150,6 +150,8 @@ const NO_PUBLICATION_STORIES: PublicationStoryReader = Object.freeze({
 
 /** A diagnostic the log may carry: an identifier-shaped code or class name, never free text. */
 const STORY_READ_DIAGNOSTIC_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+/** How many debates of a public list page are read at once (each holds one connection of the API's system pool). */
+const LIST_READS_AT_ONCE = 4;
 
 /**
  * What a failed publish-time story read logs: the error's typed code, or its
@@ -1186,13 +1188,29 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }>> {
     if (this.publicReadsHeld()) return Object.freeze({ items: Object.freeze([]), total: 0 });
     const page = await this.repository.listPublicRefs(limit, offset);
+    // The page's debates are read side by side, at most LIST_READS_AT_ONCE at a time, and kept in the page's order. Each read
+    // takes its own shared lease and so its own connection of the API's system pool (8 connections, shared with the
+    // background loops and other requests' cross-account reads): 4 at a time leaves that pool half free.
+    const debates: (PublicDebate | null)[] = new Array<PublicDebate | null>(page.refs.length).fill(null);
+    let next = 0;
+    // A read that fails fails the list, as when they were read one after another; the other readers then start no new read.
+    let failed = false;
+    const reader = async (): Promise<void> => {
+      while (!failed && next < page.refs.length) {
+        const place = next;
+        next += 1;
+        // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
+        debates[place] = await this.readPublicDebate(page.refs[place]!).catch((error: unknown) => {
+          if (error instanceof MadeByNewerReleaseError) return null;
+          failed = true;
+          throw error;
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LIST_READS_AT_ONCE, page.refs.length) }, reader));
     const items = [];
-    for (const publicationRef of page.refs) {
-      // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
-      const debate = await this.readPublicDebate(publicationRef).catch((error: unknown) => {
-        if (error instanceof MadeByNewerReleaseError) return null;
-        throw error;
-      });
+    for (const [place, publicationRef] of page.refs.entries()) {
+      const debate = debates[place] ?? null;
       if (debate === null) continue;
       // The row's "how sure" mix (owner, 30 Nov 2026), counted from the page just read by the contract's one public rule, the
       // rule the page itself counts with, so the row and its page agree. None for a debate published without its tree.

@@ -63,6 +63,7 @@ import { persistTerminalRun } from "../support/settledRun.js";
 import { wirePacket } from "../support/framed-packet.js";
 import { stubChatBody } from "../support/preview-gate-stubs.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { refreshPublicListing } from "../support/public-listing.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 let database: TestDatabase;
@@ -112,6 +113,8 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
     for (const [sql, values] of statements) await seed.query(sql, [...values]);
     await seed.query("COMMIT");
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+  // Replica mode switched 0232's trigger off: the public list is rebuilt from what was seeded.
+  await refreshPublicListing(database.pool);
 }
 
 const POINT = "cccccccc-0000-4000-8000-000000000001";

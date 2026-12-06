@@ -12,6 +12,7 @@ import { buildApi, type AskApplication } from "../../apps/api/src/index.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { TEST_APP_ORIGIN, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
 import { httpIdentityFor, loginApiPools, provisionRlsLogins, seedSessionAccount, type ApiTestPools, type RlsTestAccount } from "../support/rls-logins.js";
+import { refreshPublicListing } from "../support/public-listing.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 const NAMES = ["ana", "ben", "cat", "dan", "eve", "fay", "gus"] as const;
@@ -36,6 +37,8 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
     for (const [sql, values] of statements) await seed.query(sql, [...values]);
     await seed.query("COMMIT");
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+  // Replica mode switched 0232's trigger off: the public list is rebuilt from what was seeded.
+  await refreshPublicListing(database.pool);
 }
 const EVENT = `INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
   VALUES ($1,$2,$3,$4,$5,2,$6,now(),ledger.allocate_sequence())`;

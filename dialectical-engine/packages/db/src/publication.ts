@@ -728,24 +728,13 @@ export class PostgresPublicationRepository {
     upvotes: Readonly<Record<string, number>>;
   }>> {
     return crossAccount("X10", async () => {
-      const result = await this.pool.query<{ publication_ref: string | null; total: string }>(`
-        WITH latest AS (
-          SELECT DISTINCT ON (event.run_id)
-            event.run_id,event.publication_ref,event.state,event.at_seq
-          FROM core.run_visibility_event AS event
-          ORDER BY event.run_id,event.at_seq DESC
-        ), published AS (
-          SELECT publication_ref,at_seq FROM latest WHERE state='PUBLISHED' AND NOT identity.public_review_held(publication_ref)
-        ), page AS (
-          SELECT publication_ref,at_seq FROM published
-          ORDER BY at_seq DESC,publication_ref
-          LIMIT $1 OFFSET $2
-        )
-        SELECT page.publication_ref,(SELECT count(*) FROM published)::text AS total
-        FROM (SELECT 1) AS one
-        LEFT JOIN page ON true
-        ORDER BY page.at_seq DESC NULLS LAST,page.publication_ref
-      `, [limit, offset]);
+      // 0232's list, kept current by the database: one page of the debates public now and not held, newest first, and the
+      // stored total, whatever the number of debates on the site. One row with no id when the page is empty.
+      const result = await this.pool.query<{ publication_ref: string | null; total: string }>(
+        `SELECT listing.publication_ref,listing.total::text AS total
+         FROM serve.read_public_listing($1,$2) WITH ORDINALITY AS listing(publication_ref,total,place)
+         ORDER BY listing.place`,
+        [limit, offset]);
       const refs = Object.freeze(result.rows.flatMap((row) => row.publication_ref === null
         ? [] : [row.publication_ref]));
       const upvotes: Record<string, number> = {};

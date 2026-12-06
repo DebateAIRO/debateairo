@@ -145,7 +145,8 @@ describe("0203: a session survives a change of its browser line", () => {
 
   it("C-C the API calls only the new lookups, and hands them no browser line", () => {
     const repository = read("packages/db/src/sessions.ts");
-    expect(repository).toContain('"SELECT * FROM identity.authenticate_session_t9_v2($1,$2,$3)"');
+    // 0231's lookup took over the ordinary request; it hands every request it cannot answer from the stored row to 0203's v2.
+    expect(repository).toContain('"SELECT * FROM identity.authenticate_session_t9_v3($1,$2,$3)"');
     expect(repository).toContain('"SELECT * FROM identity.authenticate_account_erasure_status_session_v2($1,$2)"');
     expect(repository).not.toMatch(/identity\.authenticate_session_t9\(|identity\.authenticate_account_erasure_status_session\(/u);
     const service = read("apps/api/src/sessions.ts");
