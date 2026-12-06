@@ -1084,6 +1084,13 @@ describe('spending-gate notices', () => {
       }
     });
 
+    it('names as re-openable from the page exactly the halts the gate lets the website re-open, three a day', () => {
+      const source = readFileSync(new URL('../../packages/providers/ops/preview_budget_authority.py', import.meta.url), 'utf8');
+      const listed = /^REOPENABLE_REASONS = frozenset\(\{([^}]*)\}\)$/m.exec(source)?.[1]?.match(/[a-z_]+/g) ?? [];
+      expect([...listed].sort()).toEqual([...reopenable].sort());
+      expect(source).toMatch(/^WEB_REOPEN_DAY_LIMIT = 3$/m);
+    });
+
     it('links to the Gates tab once, after the reason and before the command, saying whether the page may re-open this halt', async () => {
       for (const kind of gates) {
         for (const reason of [...gateReasons(), 'some_new_reason']) {
