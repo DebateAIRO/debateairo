@@ -507,6 +507,7 @@ has none yet ("Money: DeepInfra's share of the team total"). Proposed GO values:
 | `max_final_writer_calls` | `1` | Length guidance LG-B (2026-10-15): how many final-writer calls (the answer writer and checker, the storyteller and the story checker) may be on their way at once. Each may send up to 1 MiB and ask the model's own maximum (GLM, DeepSeek, Qwen 131,072 tokens; MiMo 65,536), held under its own cap of $0.75. Without this member the gate refuses every final-writer request; the app of the LG-B release then reads that the gate offers no final-writer tier (`/remaining`) and keeps its final writers at the standard caps. An app older than LG-B (R17) cannot read the `/remaining` answer of a gate whose GO names it, so the live gates get it only in phase 2 of "Length guidance LG-B (2026-10-15): installing this change". `activate` then checks that 9 x $0.14211072 + 1 x $0.50878464 (MiMo) = $1.78778112 ($1.79) fits in the pot. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
 | `predecessor_ledger_sha256` | v2 state hash | Optional. Records which v2 state this pot follows. Written down only; never checked. |
+| `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes ("Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Each uid must also be in `allowed_peer_uids`. Left out, no one may, and the page shows the re-open command instead of a button. |
 
 The two file hashes (`bridge_sha256`, `helper_sha256`) are computed here from the installed files. `DAILY_BUDGET` and
 `DAILY_CALLS` are the owner's two figures; they go on the server only.
@@ -1149,6 +1150,60 @@ them, and the gate reads each missing one as 0, so nothing in the state needs ch
 To go back, per gate, as "Redeploy (2026-10-12)" says: `stop`, the three files from that gate's copy folder back,
 restart, `activate`. The older code keeps the new counts in the state as they are and does not read them.
 
+## Re-open from the Team page: installing this change
+
+The Owner's Team page has a Gates tab. It shows each gate's state, why it stopped, today's counts and its past halts,
+and for some halts a button that re-opens the gate with the Owner's passkey touch. The page asks each gate through two
+new requests on the gate's own socket: `/state` only reads, and `/reopen` re-opens. The gate itself decides, every time,
+whether a re-open is allowed. It says yes only when all of these hold:
+- the gate's GO names the API in `reopen_peer_uids` (below);
+- the halt is one where no money is in doubt: `provider_unreachable`, `provider_no_credit`, `operator_stop` (a `stop`)
+  or `refused_or_lost_calls_limit`, and no other kind of halt came after the last `activate` or website re-open;
+- the GO on disk is exactly the one root last activated (so never in the middle of a redeploy);
+- the 31 days root opened have not run out (a re-open never moves them);
+- fewer than three website re-opens on this gate this Bucharest day;
+- the gate's service is running and not stopping.
+Every other halt shows the reason and the `activate` command on the page, with no button. A website re-open does what
+`activate` does to the counts (the streaks and today's refused-or-lost count go back to 0) and changes nothing else.
+`activate` leaves the website's count as it is.
+
+This change is in `preview_budget_authority.py`, so the gate's hash changes again in every GO. It comes in the same
+upload as "No halt for one odd answer", and the same six steps install both, on every installed gate (DeepInfra,
+Anthropic, Perplexity, Amazon Bedrock and NanoGPT), one gate at a time. A gate whose GO does not name
+`reopen_peer_uids` works exactly as before, and the page shows no button for it.
+
+The button, per gate, only with the owner's yes for that gate: between step 4 and step 5 (the gate is stopped), add
+`reopen_peer_uids` to that gate's GO with the API's uid, the one already in `allowed_peer_uids` for the API (994),
+never the runner's (992). The block first checks that the GO is that gate's (else `WRONG_GO: stop here`) and that 994
+is in its `allowed_peer_uids` (else `API_NOT_ALLOWED: stop here`). The `diff` is for reading. The `cmp` line is the
+check: it compares the two GOs without that one key, prints `ONLY_NAMED_FIELDS_CHANGED` and only then installs the new
+GO; otherwise it prints `GO_NOT_REPLACED: stop here`. Set `GO` from the table of "Redeploy (2026-10-12)" (Amazon
+Bedrock and NanoGPT: their own READMEs' "Names") and `PROVIDER` to that gate's name (`deepinfra`, `anthropic`,
+`perplexity`, `bedrock` or `nanogpt`):
+
+```sh
+jq -e --arg n "$PROVIDER" '.provider==$n' "$GO" >/dev/null || { echo "WRONG_GO: stop here"; false; }
+jq -e '.allowed_peer_uids | index(994) != null' "$GO" >/dev/null || { echo "API_NOT_ALLOWED: stop here"; false; }
+umask 077
+jq '.reopen_peer_uids=[994]' "$GO" > "$GO.new"
+diff <(jq -S . "$GO") <(jq -S . "$GO.new") || true
+cmp <(jq -S 'del(.reopen_peer_uids)' "$GO") <(jq -S 'del(.reopen_peer_uids)' "$GO.new") && echo ONLY_NAMED_FIELDS_CHANGED && install -o root -g root -m 0600 "$GO.new" "$GO" && rm "$GO.new" && jq -c '{provider,allowed_peer_uids,reopen_peer_uids}' "$GO" || { echo "GO_NOT_REPLACED: stop here"; false; }
+```
+
+The last line printed must show this gate's name, the same `allowed_peer_uids` as before and `[994]`. Then steps 5
+and 6 as written: step 6's `activate` takes the GO with the new member, and from then on the page may offer the button
+for this gate. On a gate that already runs this release, the member alone needs no service restart: `stop`, the block,
+`activate` (owner's yes). Until that `activate` the gate refuses every call, and the page offers no button: a GO
+changed on disk, even by this one member, waits for root.
+
+To take the button away from a gate: `stop`, the same block with `jq 'del(.reopen_peer_uids)' "$GO"` in place of the
+`.reopen_peer_uids=[994]` line, then `activate`. To go back to the older gate files, put that gate's GO from the same
+copy folder back with them, as "Redeploy (2026-10-12)" says: the older code refuses a GO that names `reopen_peer_uids`
+(`ROOT_GO_INVALID`), and the copy of step 1 was taken before the member was added.
+
+Each website re-open writes one journal line (`preview_provider_gate_reopened`, with the reason and the asking uid)
+and shows in `status`: `today_web_reopens` and `reopens` (Daily operations).
+
 ## Daily operations
 
 **How much did we spend today? Is the gate open?** This only reads; it writes nothing. Look at:
@@ -1161,6 +1216,8 @@ restart, `activate`. The older code keeps the new counts in the state as they ar
   `vendor_cost_unreported_streak` and `today_vendor_cost_unreported`): the counts that halt only when they pile up ("One
   odd answer is not a halt");
 - `state`, `reason` and `halts`;
+- `today_web_reopens` and `reopens`: how many times the Team page re-opened the gate today (at most three) and the newest
+  of those re-opens (when, the halt it cleared, and the asking uid);
 - `window_open` and `open_until_utc`;
 - `enabled_models`.
 
@@ -1201,9 +1258,19 @@ restart, `activate`. The older code keeps the new counts in the state as they ar
 
 The running gate picks this up on the next call. No restart is needed.
 
+**From the Team page.** On a gate whose GO names the API in `reopen_peer_uids` ("Re-open from the Team page:
+installing this change"), the Owner may re-open these four halts from the Gates tab instead, with a passkey touch:
+`provider_unreachable`, `provider_no_credit`, `operator_stop` and `refused_or_lost_calls_limit`. Do the checks above
+first, as for `activate`. The page offers its button only when the gate allows it: at most three times a Bucharest
+day, never when a halt of another kind came after the last `activate` or website re-open, never after the 31 days,
+and never while the GO on disk is not the one last activated. For every other halt the page shows the reason and the
+command above.
+
 **Emergency off.** Two levels, as in v2. Level 1 is instant (no new paid call starts; re-open with
 `activate`). Level 2 stops the service (up to about 22 minutes: a call already running may take
-its whole 20 minutes; `TimeoutStopSec=1300`).
+its whole 20 minutes; `TimeoutStopSec=1300`). Level 1 can be undone from the Team page on a gate whose GO names the
+API in `reopen_peer_uids`: a `stop` is one of the halts the page may re-open. Level 2 cannot be undone from the page:
+only root starts the service again. So if the website itself may be in the wrong hands, use level 2.
 
 ```sh
 /usr/bin/python3 -I /opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-deepinfra-authority-v3
