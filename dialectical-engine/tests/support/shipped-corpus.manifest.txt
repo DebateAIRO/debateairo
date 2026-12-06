@@ -891,7 +891,7 @@ apps/ui/components/v4/useV4Ready.tsx
 apps/ui/content-security-policy.d.mts
 apps/ui/content-security-policy.mjs
 apps/ui/edge-upgrade.mjs
-apps/ui/lib/about/placeholder.ts
+apps/ui/lib/about/people.ts
 apps/ui/lib/ageConfirmation.ts
 apps/ui/lib/aiCostApi.ts
 apps/ui/lib/aiDisclosure.ts
