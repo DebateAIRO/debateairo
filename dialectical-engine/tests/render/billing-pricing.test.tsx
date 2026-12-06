@@ -80,24 +80,28 @@ async function renderPricing(searchParams?: Record<string, string | string[]>): 
   return new JSDOM(renderToStaticMarkup(page)).window.document;
 }
 /**
- * The design (45-plans.js Pricing): the paid plan is one slab with three sizes to pick (`.pl-tile[data-plan]`, a radio
- * each); what a size changes (its quota line, our price and the tax apart, its button) is written once per size in
- * `.pl-v-<id>`; Free is the strip under the slab (`article[data-plan="FREE"]`).
+ * The plans as the landing draws them (owner, 4 Dec 2026: the landing's plans on this page too): the paid plan is one
+ * slab with three sizes to pick (`.tile[data-plan]`, a radio each), each tile with its price and, under it, our price
+ * and the tax apart (`.tTax`); what a size changes (its quota line, how it compares with Free, what the price still
+ * needs, its ring figure, its button) is written once per size in `.pv-<id>`; Free is the strip under the slab
+ * (`article[data-plan="FREE"]`).
  */
 const PAID = ["PLUS", "PRO", "MAX"] as const;
-const tile = (document: Document, id: string) => document.querySelector(`.pl-tile[data-plan="${id}"]`);
+const tile = (document: Document, id: string) => document.querySelector(`.tile[data-plan="${id}"]`);
 const paidCards = (document: Document) => PAID.map((id) => tile(document, id)!);
-/** What the size changes: its quota line, its split line and its button. */
-const detail = (document: Document, id: string) => [...document.querySelectorAll(`.pl-v-${id}`)];
+/** What the size changes: its quota line, its work line, its note, its ring figure and its button. */
+const detail = (document: Document, id: string) => [...document.querySelectorAll(`.pv-${id.toLowerCase()}`)];
 const detailText = (document: Document, id: string) => detail(document, id).map((part) => part.textContent).join(" ");
 /** A size's price as the tile sets it: the amount large and the words under it ("$21.25" and "a month"). */
 const price = (card: Element | null) => {
-  const amount = card?.querySelector(".pl-tAmt")?.textContent;
-  return amount === undefined ? null : `${amount} ${card?.querySelector(".pl-tPer")?.textContent ?? ""}`.trim();
+  const amount = card?.querySelector(".tAmt")?.textContent;
+  return amount === undefined ? null : `${amount} ${card?.querySelector(".tPer")?.textContent ?? ""}`.trim();
 };
-/** The small line under a size's quota while it is picked: our price and the tax apart, or that no tax is added. */
-const taxLine = (document: Document, id: string) => document.querySelector(`.pl-v-${id} .pl-split`);
-const choose = (document: Document, id: string) => document.querySelector<HTMLAnchorElement>(`.pl-v-${id} a.pl-go`);
+/** The small line under a size's price in its own tile: our price and the tax apart, or that no tax is added. */
+const taxLine = (document: Document, id: string) => tile(document, id)?.querySelector(".tTax") ?? null;
+/** What the size picked says under its quota in place of a price: what the price still needs, or that it is closed. */
+const sizeNote = (document: Document, id: string) => document.querySelector(`.pv-${id.toLowerCase()}.pNote`)?.textContent ?? "";
+const choose = (document: Document, id: string) => document.querySelector<HTMLAnchorElement>(`a.go.pv-${id.toLowerCase()}`);
 
 describe("P18 /pricing", () => {
   beforeEach(() => {
@@ -129,13 +133,13 @@ describe("P18 /pricing", () => {
     mocks.getBillingPlans.mockResolvedValue(TEXAS);
     const document = await renderPricing();
     // The design: the three paid sizes on the slab, in price order, then Free under it.
-    const cards = [...document.querySelectorAll("[data-plan]")];
+    const cards = [...document.querySelectorAll("[data-landing-plans] [data-plan]")];
     expect(cards.map((card) => card.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX", "FREE"]);
     // The sizes are one radio group, named, with the middle one picked when the page arrives.
     const group = document.querySelector('[role="radiogroup"]')!;
     expect(group.getAttribute("aria-label")).toBe(billingEnglish["billing.pricing.paidPlans"]);
     expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => [radio.value, radio.checked]))
-      .toEqual([["PLUS", false], ["PRO", true], ["MAX", false]]);
+      .toEqual([["plus", false], ["pro", true], ["max", false]]);
     const plus = tile(document, "PLUS")!;
     // The total a month comes first, in the large price: the price the buyer pays, with the place's tax in it.
     // With the size picked, smaller: our price and that tax apart, with the rate and the place.
@@ -153,10 +157,14 @@ describe("P18 /pricing", () => {
     expect(detailText(document, "PRO")).toContain("More than 50 times the AI work of a Free month. About 6 on any one day.");
     expect(detailText(document, "MAX")).toContain("About 180 researched debates a month");
     expect(detailText(document, "MAX")).toContain("More than 250 times the AI work of a Free month. About 30 on any one day.");
-    expect(document.body.textContent).not.toMatch(/the Plus quota|small monthly quota|debaters/u);
-    // One quota bar is one Plus quota: each size hands the meter its multiple.
-    const tray = document.querySelector<HTMLElement>("[data-pricing-cards]")!;
-    expect(["PLUS", "PRO", "MAX"].map((id) => tray.style.getPropertyValue(`--pl-n-${id}`))).toEqual(["1", "3", "15"]);
+    expect(document.body.textContent).not.toMatch(/small monthly quota|debaters/u);
+    // The landing's quota ring (owner, 2 Dec 2026), here too: each size hands the ring its multiple of Plus, and the
+    // ring's middle says it ("15×" over "the Plus quota").
+    const slab = document.querySelector<HTMLElement>("[data-pricing-cards]")!;
+    expect(["plus", "pro", "max"].map((id) => slab.style.getPropertyValue(`--qr-${id}`))).toEqual(["1", "3", "15"]);
+    expect(document.querySelectorAll("[data-quota-ring]")).toHaveLength(1);
+    expect(document.querySelector(".qrX .pv-max [aria-hidden]")?.textContent).toBe("15×");
+    expect(document.querySelector(".plans")?.getAttribute("data-plan")).toBe("pro");
     const free = document.querySelector('[data-plan="FREE"]')!;
     expect(free.textContent).toContain("About 5 quick debates a month");
     expect(free.textContent).toContain(billingEnglish["billing.pricing.freeFeatures"]);
@@ -216,9 +224,8 @@ describe("P18 /pricing", () => {
     expect(`${plus.textContent} ${detailText(document, "PLUS")}`).not.toContain("$");
     expect(tile(document, "PRO")?.textContent).toContain(formatMoney("en", "302.50", "RON"));
     expect(document.body.textContent).toContain(CURRENCY_NOTE);
-    // The note follows the cards.
-    const cards = document.querySelector("[data-pricing-cards]")!;
-    expect(cards.nextElementSibling?.textContent).toBe(CURRENCY_NOTE);
+    // The note follows the plans.
+    expect(document.querySelector(".plansPanel")?.nextElementSibling?.textContent).toBe(CURRENCY_NOTE);
   });
 
   it("shows every paid price as the total with the tax in it, and our price and that tax apart under it (Terms §12)", async () => {
@@ -227,12 +234,12 @@ describe("P18 /pricing", () => {
     const plus = tile(document, "PLUS")!;
     // The price the buyer pays comes first, in the large price.
     expect(price(plus)).toBe("€23.80 a month");
-    // Under the size's quota, in the small split style: our price and the tax on it apart, with the rate and the country.
+    // Under the price in the size's own tile, smaller: our price and the tax on it apart, with the rate and the country
+    // (as the cards said it before the redesign), and not a second time under the quota of the size picked.
     const split = taxLine(document, "PLUS");
-    expect(split?.className).toBe("pl-split");
-    expect(split?.previousElementSibling?.className).toBe("pl-work");
-    expect(split?.previousElementSibling?.previousElementSibling?.className).toBe("pl-q");
+    expect(split?.previousElementSibling?.className).toBe("tPer");
     expect(split?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
+    expect(PAID.map((id) => sizeNote(document, id))).toEqual(["", "", ""]);
     expect(price(tile(document, "PRO"))).toBe("€59.50 a month");
     expect(taxLine(document, "PRO")?.textContent).toBe("€50.00 + €9.50 MwSt. (19%, Germany)");
     expect(price(tile(document, "MAX"))).toBe("€238.00 a month");
@@ -240,7 +247,7 @@ describe("P18 /pricing", () => {
     // The free plan has no tax line at all.
     const free = document.querySelector('[data-plan="FREE"]')!;
     expect(free.textContent).not.toMatch(/MwSt\.|No tax added|\+/u);
-    expect(free.querySelector(".pl-split")).toBeNull();
+    expect(free.querySelector(".tTax")).toBeNull();
     expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxQuestionIncluded"]);
     expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxAnswerIncluded"]);
     // The place form (sign-up's region picker) shows the country the cards are priced for, and asks no postal code
@@ -287,14 +294,15 @@ describe("P18 /pricing", () => {
     for (const [plans, prompt] of cases) {
       mocks.getBillingPlans.mockResolvedValue(plans);
       const document = await renderPricing();
-      // One sentence on the slab says what the price still needs, in place of any figure.
-      expect(document.querySelector(".slab .pl-need")?.textContent, prompt).toBe(prompt);
+      // The size picked says what the price still needs, in place of any figure (each size says the same).
+      expect(PAID.map((id) => sizeNote(document, id)), prompt).toEqual([prompt, prompt, prompt]);
       for (const id of PAID) {
         const card = tile(document, id)!;
-        expect(card.querySelector(".pl-tAmt"), prompt).toBeNull();
+        expect(card.querySelector(".tAmt"), prompt).toBeNull();
         // No price and no "a month" beside one: the tile is the size's name alone ("a month" in the size's detail is
         // the count of debates, which is no price).
-        expect(card.querySelector(".pl-tPer"), prompt).toBeNull();
+        expect(card.querySelector(".tPer"), prompt).toBeNull();
+        expect(card.querySelector(".tTax"), prompt).toBeNull();
         expect(card.textContent, prompt).not.toMatch(/a month/u);
         expect(`${card.textContent} ${detailText(document, id)}`, prompt).not.toMatch(/\$|€|RON|\+|No tax added/u);
         // The way to each plan stays.
@@ -403,8 +411,8 @@ describe("P18 /pricing", () => {
 
 /**
  * Before the checkout: the plans list says (`purchase`) whether the paid plans can be bought from the place and by the
- * account. A place closed for payment shows one sentence on the slab in place of every paid price, its tax line and the
- * choose buttons; an account not invited to buy keeps the prices and reads the sentence in place of the buttons. Either
+ * account. A place closed for payment shows one sentence under the size picked in place of every paid price, its tax line
+ * and the choose buttons; an account not invited to buy keeps the prices and reads the sentence in place of the buttons. Either
  * way no card leads to the checkout, and Free is as before. OPEN, or an answer that says nothing, is today's page.
  */
 describe("/pricing says before the checkout when the paid plans cannot be bought", () => {
@@ -428,7 +436,9 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
   const checkoutLinks = (document: Document) => [...document.querySelectorAll("a[href], form[action]")]
     .map((element) => element.getAttribute("href") ?? element.getAttribute("action") ?? "")
     .filter((target) => target.includes("/checkout"));
-  const sentences = (document: Document) => [...document.querySelectorAll(".pl-need")].map((line) => line.textContent);
+  /** The sentences said in place of a price or the buttons: each size's own (the same for all), counted once. */
+  const sentences = (document: Document) => [...new Set([...document.querySelectorAll(".pNote")]
+    .map((line) => line.textContent ?? "").filter((line) => line !== ""))];
   const expectFreeAsBefore = (document: Document) => {
     const free = document.querySelector('[data-plan="FREE"]')!;
     expect(free.textContent).toContain("0.00 a month");
@@ -449,9 +459,9 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
     const document = await renderPricing();
     const sentence = "Paid plans aren't available in South Korea yet. You can keep using the Free plan.";
     expect(billingEnglish["billing.pricing.countryClosed"]).toBe("Paid plans aren't available in {country} yet. You can keep using the Free plan.");
-    // Said once, on the slab where the price would be.
+    // Said under the size picked, where the tax line and the price would be (each size says the same).
     expect(sentences(document)).toEqual([sentence]);
-    expect(document.querySelector(".slab > .pl-need")?.textContent).toBe(sentence);
+    expect(PAID.map((id) => sizeNote(document, id))).toEqual([sentence, sentence, sentence]);
     for (const id of PAID) {
       expect(price(tile(document, id)), id).toBeNull();
       expect(tile(document, id)?.classList.contains("bare"), id).toBe(true);
@@ -502,8 +512,8 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
     expect(price(tile(document, "MAX"))).toBe("€238.00 a month");
     expect(taxLine(document, "PLUS")?.textContent).toBe("€20.00 + €3.80 MwSt. (19%, Germany)");
     expect(sentences(document)).toEqual([billingEnglish["billing.checkout.invitedBuyersOnly"]]);
-    expect(document.querySelector(".pl-foot > .pl-need")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
-    expect(document.querySelector(".pl-gos")).toBeNull();
+    expect(document.querySelector(".pFoot > .pNote")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
+    expect(document.querySelector(".pGo")).toBeNull();
     for (const id of PAID) expect(choose(document, id), id).toBeNull();
     expect(checkoutLinks(document)).toEqual([]);
     expectFreeAsBefore(document);
