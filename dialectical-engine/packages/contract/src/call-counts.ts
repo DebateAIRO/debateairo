@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CALL_KINDS, type CallKind } from "./call-kinds.js";
 
 /*
  * The counts of AI calls by what they were for (./run-calls.ts says what a call is and what each kind means). Here, apart from
@@ -6,8 +7,7 @@ import { z } from "zod";
  * importing each other in a circle. Counts only.
  */
 
-export const CALL_KINDS = Object.freeze(["WEB", "ARGUING", "SCORING", "CHECKING", "SUMMING", "ANSWER", "STORY", "OTHER"] as const);
-export type CallKind = typeof CALL_KINDS[number];
+export { CALL_KINDS, type CallKind };
 
 /** The most calls or retries one kind may count. */
 export const CALL_COUNT_LIMITS = Object.freeze({ countMax: 100_000 });

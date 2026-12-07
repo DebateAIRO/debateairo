@@ -1,5 +1,5 @@
 import { ContractHttpError, type ContractClient } from '@debateai/contract';
-import { clearPhoneCompletionDraft } from './phoneCompletionDraft';
+import { clearPhoneCompletionDraft } from './phoneCompletionDraftClear.js';
 import { announceSessionChange } from '../components/support/sessionChange';
 import { clearStoredSupportConversation } from '../components/support/conversation';
 import { clearPendingExport } from './dataExportPending';

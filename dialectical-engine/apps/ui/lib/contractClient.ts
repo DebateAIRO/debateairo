@@ -7,8 +7,13 @@
  * page also downloaded those screens' adapter, labels and English lines. lib/api.ts still exports everything here, so
  * a file that needs both reads lib/api.ts as before; a file that is on every page reads this one
  * (tests/architecture/every-page-scripts.test.ts).
+ *
+ * The client's maker, with every route's schemas, is a script of its own that arrives apart from the page
+ * (lib/contractClientLate.ts). Until it is here, `contractClient` is a stand-in: each call waits for the maker and then
+ * goes out through the real client, so no caller can tell the two apart except by the wait.
  */
-import { ContractHttpError, createContractClient, type ContractClient } from "@debateai/contract";
+import { ContractHttpError, type ContractClient } from "@debateai/contract";
+import { clientPartNow, fetchClientPart, fetchClientPartForPage, type ClientPart } from "./contractClientLate.js";
 import { noteReleaseHeader, withNewerVersionWatch } from "./v3/releaseWatch.js";
 
 /**
@@ -250,17 +255,79 @@ export function shareInFlightGets(fetchImplementation: typeof fetch): typeof fet
   }) as typeof fetch;
 }
 
+/**
+ * Every member of the client is a function that answers with a promise, which is what lets a stand-in take its place:
+ * a call that waits for the maker's script looks to its caller like a call that waits for the network. A member that
+ * answered at once would not survive the wait, so adding one fails here, at build time.
+ */
+type MembersThatAnswerAtOnce = {
+  [Name in keyof ContractClient]: ContractClient[Name] extends (...args: never[]) => Promise<unknown> ? never : Name
+}[keyof ContractClient];
+const EVERY_MEMBER_ANSWERS_WITH_A_PROMISE: [MembersThatAnswerAtOnce] extends [never] ? true : false = true;
+void EVERY_MEMBER_ANSWERS_WITH_A_PROMISE;
+
+/**
+ * The client while its maker's script is on its way. Each member is one function, made once, so it keeps one identity
+ * for the page's whole life. Called before the script is here, it waits for it and then calls the real client; called
+ * after, it calls the real client at once. A script that cannot be fetched fails the call the way the network being
+ * down does (NETWORK_FAILURE), and the next call fetches again.
+ *
+ * It stands over an empty target and refuses writes, as the real client (frozen, under the newer-version watch) does.
+ * `then` and symbols are never members, so the stand-in is not taken for a promise.
+ */
+function lateContractClient(make: (part: ClientPart) => ContractClient): ContractClient {
+  let made: ContractClient | null = null;
+  const real = (part: ClientPart): ContractClient => (made ??= make(part));
+  const members = new Map<string, (...args: unknown[]) => unknown>();
+  const call = (client: ContractClient, name: string, args: unknown[]): unknown => {
+    const member: unknown = Reflect.get(client, name, client);
+    if (typeof member !== "function") throw new TypeError(`contractClient.${name} is not a function`);
+    return Reflect.apply(member, client, args);
+  };
+  const memberOf = (property: PropertyKey): unknown => {
+    if (typeof property !== "string" || property === "then") return undefined;
+    const part = clientPartNow();
+    if (part !== null && typeof Reflect.get(real(part), property) !== "function") return Reflect.get(real(part), property);
+    let member = members.get(property);
+    if (member === undefined) {
+      member = (...args: unknown[]) => {
+        const now = clientPartNow();
+        if (now !== null) return call(real(now), property, args);
+        return fetchClientPart().then(
+          (arrived) => call(real(arrived), property, args),
+          (failure: unknown) => {
+            throw new ContractHttpError("NETWORK_FAILURE", 0, failure instanceof Error ? failure.message : "Network failure");
+          }
+        );
+      };
+      members.set(property, member);
+    }
+    return member;
+  };
+  return new Proxy({} as ContractClient, {
+    get: (_target, property) => memberOf(property),
+    has: (_target, property) => {
+      const part = clientPartNow();
+      return part !== null ? Reflect.has(real(part), property) : typeof property === "string" && property !== "then";
+    },
+    set: () => false,
+    defineProperty: () => false,
+    deleteProperty: () => false,
+    preventExtensions: () => false
+  });
+}
+
 export function createBrowserContractClient(
   fetchImplementation: typeof fetch = fetch,
   apiBase: string = API_BASE
 ): ContractClient {
   const contractOrigin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
+  const sameOriginFetch = createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation));
   // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also shows the note.
-  return withNewerVersionWatch(createContractClient(
-    contractOrigin,
-    createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation)),
-    { mode: "cookie" }
-  ));
+  const make = (part: ClientPart): ContractClient =>
+    withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie" }));
+  const part = clientPartNow();
+  return part === null ? lateContractClient(make) : make(part);
 }
 
 export const contractClient: ContractClient = createBrowserContractClient();
@@ -298,3 +365,6 @@ export function isNotFound(failure: unknown): boolean {
 export async function validateSession(client: ContractClient = contractClient): Promise<void> {
   await client.readSession();
 }
+
+// The maker's script for this page: at once when the browser holds a session, else once the page has loaded.
+fetchClientPartForPage(!holdsNoSession());

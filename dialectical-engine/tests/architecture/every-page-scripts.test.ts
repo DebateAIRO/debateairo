@@ -9,11 +9,12 @@
  * The walk: from the layout, through server files to the first "use client" file, and from there through every import
  * that is not type-only. Files of other packages are not followed.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const UI = resolve(import.meta.dirname, "../../apps/ui");
+const CONTRACT = resolve(import.meta.dirname, "../../packages/contract/src");
 const ENDINGS = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts", "/index.tsx"];
 
 function fileAt(base: string): string | null {
@@ -30,11 +31,12 @@ function fileOf(from: string, named: string): string | null {
   return null;
 }
 
-type Read = Readonly<{ imports: readonly string[]; browser: boolean }>;
+type Read = Readonly<{ imports: readonly string[]; contractNames: readonly string[]; browser: boolean }>;
 
 function read(file: string): Read {
   const source = readFileSync(file, "utf8");
   const imports: string[] = [];
+  const contractNames: string[] = [];
   const statement = /(?:^|\n)\s*(import|export)\s+(type\s+)?([^'"]*?)\s*(?:from\s*)?["']([^"']+)["']/gu;
   for (const found of source.matchAll(statement)) {
     if (found[2] !== undefined) continue;
@@ -44,8 +46,15 @@ function read(file: string): Read {
     if (typesOnly) continue;
     if (found[1] === "export" && !found[0].includes("from")) continue;
     imports.push(found[4]!);
+    if (found[4] === "@debateai/contract") {
+      // The values a file reads from the contract: `{ A, type B, C as D }` gives A and C; `* as all` gives `*`.
+      const listed = /^\{[^}]*\}$/u.test(names) ? names.slice(1, -1).split(",").map((name) => name.trim()) : ["*"];
+      for (const name of listed) {
+        if (name !== "" && !name.startsWith("type ")) contractNames.push(name.split(/\s+as\s+/u)[0]!);
+      }
+    }
   }
-  return { imports, browser: /^\s*["']use client["']/u.test(source) };
+  return { imports, contractNames, browser: /^\s*["']use client["']/u.test(source) };
 }
 
 /** Every file of the website the browser gets with `entry`, each with the chain of imports that brings it. */
@@ -70,6 +79,57 @@ function browserFilesOf(entry: string): ReadonlyMap<string, readonly string[]> {
   return reached;
 }
 
+/** The values of the contract that the browser files reached from `entry` read, each with the files that read it. */
+function contractValuesOf(reached: ReadonlyMap<string, readonly string[]>): ReadonlyMap<string, readonly string[]> {
+  const values = new Map<string, string[]>();
+  for (const file of reached.keys()) {
+    for (const name of read(file).contractNames) values.set(name, [...(values.get(name) ?? []), relative(UI, file)]);
+  }
+  return values;
+}
+
+/** True when a file of the contract reads the schema library, itself or through a file it imports a value from. */
+function readsSchemaLibrary(file: string, seen: Set<string> = new Set()): boolean {
+  const path = join(CONTRACT, file);
+  if (seen.has(path)) return false;
+  seen.add(path);
+  for (const named of read(path).imports) {
+    if (named === "zod") return true;
+    const next = named.startsWith(".") ? fileAt(resolve(dirname(path), named)) : null;
+    if (next !== null && next.startsWith(CONTRACT) && readsSchemaLibrary(relative(CONTRACT, next), seen)) return true;
+  }
+  return false;
+}
+
+/*
+ * The contract's values a page may read without the schema library coming with it, each with the file that holds it.
+ * Every other value of the contract lives beside schemas: one such import in a file every page gets sends every page
+ * the schemas of that file and the library that runs them (about 29 kB compressed for the library alone).
+ */
+const WITHOUT_SCHEMAS: Readonly<Record<string, string>> = {
+  ContractHttpError: "http-error.ts",
+  MADE_BY_NEWER_RELEASE: "http-error.ts",
+  CALL_KINDS: "call-kinds.ts",
+  harmHelplineFor: "harm-helpline.ts"
+};
+
+describe("the contract's values that come without the schema library", () => {
+  it.each(Object.entries(WITHOUT_SCHEMAS))("%s lives in %s, which reads no schema library", (name, file) => {
+    expect(readFileSync(join(CONTRACT, file), "utf8")).toMatch(new RegExp(`export (?:const|class|function) ${name}\\b`, "u"));
+    expect(readsSchemaLibrary(file)).toBe(false);
+  });
+
+  it("the walk finds the schema library where it is", () => {
+    expect(readsSchemaLibrary("call-counts.ts")).toBe(true);
+    expect(readsSchemaLibrary("index.ts")).toBe(true);
+  });
+
+  it("the files they moved out of still export them", () => {
+    expect(readFileSync(join(CONTRACT, "index.ts"), "utf8")).toMatch(/export \{ MADE_BY_NEWER_RELEASE \};/u);
+    expect(readFileSync(join(CONTRACT, "call-counts.ts"), "utf8")).toMatch(/export \{ CALL_KINDS, type CallKind \};/u);
+  });
+});
+
 describe("what every page sends to the browser", () => {
   const reached = browserFilesOf("app/layout.tsx");
   const chainTo = (file: string): string => (reached.get(join(UI, file)) ?? []).join(" -> ");
@@ -93,7 +153,11 @@ describe("what every page sends to the browser", () => {
     // The layout needs the sign-in pages' catalogue provider, not the sign-in screen, its threads and its English lines.
     "components/AuthShell.tsx",
     "components/ui/ThreadsCanvas.tsx",
-    "components/ui/threads.mjs"
+    "components/ui/threads.mjs",
+    // The API client's maker and every route's schemas arrive apart from the page (lib/contractClientLate.ts).
+    "lib/contractClientPart.ts",
+    // Signing out forgets the phone-completion draft (lib/phoneCompletionDraftClear.ts); it does not check one.
+    "lib/phoneCompletionDraft.ts"
   ])("%s is not sent with every page", (file) => {
     expect(chainTo(file), `brought in by: ${chainTo(file)}`).toBe("");
   });
@@ -101,6 +165,32 @@ describe("what every page sends to the browser", () => {
   it("the sign-in pages' English lines are not sent with every page", () => {
     const withEnglish = [...reached.keys()].filter((file) => /messages\/en\/auth\.json/u.test(readFileSync(file, "utf8")));
     expect(withEnglish.map((file) => relative(UI, file))).toEqual([]);
+  });
+
+  it("no file sent with every page reads a value of the contract that brings the schemas", () => {
+    const values = contractValuesOf(reached);
+    const allowed = ["ContractHttpError", "MADE_BY_NEWER_RELEASE"];
+    const others = [...values].filter(([name]) => !allowed.includes(name)).map(([name, files]) => `${name} (${files.join(", ")})`);
+    expect(others).toEqual([]);
+    expect([...values.keys()].sort()).toEqual(allowed);
+  });
+
+  it("the client's maker is reached by the one late import, and by nothing else", () => {
+    const late = readFileSync(join(UI, "lib/contractClientLate.ts"), "utf8");
+    expect(late).toMatch(/import\("\.\/contractClientPart\.js"\)/u);
+    const naming: string[] = [];
+    const walk = (folder: string): void => {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+        const path = join(folder, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/\.(?:tsx?|mjs)$/u.test(entry.name) && /contractClientPart/u.test(readFileSync(path, "utf8"))) naming.push(relative(UI, path));
+      }
+    };
+    walk(UI);
+    expect(naming, "only the late import names the maker's file").toEqual(["lib/contractClientLate.ts"]);
+    expect(readFileSync(join(UI, "lib/phoneCompletionDraft.ts"), "utf8"))
+      .toMatch(/export \{ PHONE_COMPLETION_DRAFT_KEY, clearPhoneCompletionDraft \};/u);
   });
 
   it("the older file still exports the client, for the files that need both", () => {
@@ -149,5 +239,28 @@ describe("what the ask page sends before a question is started", () => {
     expect(late).toMatch(/import\("@\/components\/v4\/V4PendingMap"\)/u);
     expect(readFileSync(join(UI, "components/v4/V4DigSuggest.tsx"), "utf8")).toMatch(/export \{ V4MoneyLines \} from "@\/components\/v4\/V4MoneyLines"/u);
     expect(readFileSync(join(UI, "lib/api.ts"), "utf8")).toMatch(/export \* from "\.\/askApi\.js";/u);
+  });
+});
+
+
+/*
+ * The landing page (/) is the first page a phone opens. Signed out it calls nothing, so it gets no schema and no schema
+ * library: the few values of the contract it reads are the ones that live in files without schemas.
+ */
+describe("what the landing page sends to the browser", () => {
+  const reached = browserFilesOf("app/page.tsx");
+
+  it("walks the landing page's browser parts (the walk itself works)", () => {
+    expect(reached.size).toBeGreaterThan(60);
+  });
+
+  it("reads only the contract's values that come without the schema library", () => {
+    const values = contractValuesOf(reached);
+    const others = [...values].filter(([name]) => !(name in WITHOUT_SCHEMAS)).map(([name, files]) => `${name} (${files.join(", ")})`);
+    expect(others).toEqual([]);
+  });
+
+  it("does not get the client's maker among its first scripts", () => {
+    expect(reached.has(join(UI, "lib/contractClientPart.ts"))).toBe(false);
   });
 });
