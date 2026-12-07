@@ -7,7 +7,8 @@ import {
   type QuestionLanguageChoice, type QuestionNotStarted
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
-import { COOKIE_SESSION_MARKER, contractClient, createDebate } from "@/lib/api";
+import { createDebate } from "@/lib/askApi";
+import { COOKIE_SESSION_MARKER, contractClient } from "@/lib/contractClient";
 import { readAskRoom, useAskRoom, waitingRoomOf, type AskRoom } from "@/lib/billing/room";
 import {
   classifyRequestFailure,

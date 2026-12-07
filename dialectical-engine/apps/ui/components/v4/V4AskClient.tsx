@@ -14,12 +14,12 @@ import { alreadyWaitingShown, RoomNotice } from "@/components/billing/RoomNotice
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { useQuestionRefusal } from "@/components/QuestionRefusal";
 import { V4AskGate, type V4Session } from "@/components/v4/V4AskGate";
-import { V4MoneyLines } from "@/components/v4/V4DigSuggest";
+import { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
 import { V4LevelTabs } from "@/components/v4/V4LevelTabs";
 import { unDot } from "./V4MapUndoNote";
-import { V4PendingMap } from "@/components/v4/V4PendingMap";
+import { V4PendingMap } from "@/components/v4/V4PendingMapLazy";
 import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
 import { V4StartBar, type StartBarState } from "@/components/v4/V4StartBar";
 import { V4AskQuestions, type SetAsideAnswer } from "@/components/v4/V4AskQuestions";

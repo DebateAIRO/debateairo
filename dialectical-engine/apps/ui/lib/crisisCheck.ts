@@ -15,6 +15,7 @@
  * script waits for it; a script that cannot be fetched stops the press (components/CrisisSupport.tsx).
  */
 import type { detectCrisis, warmCrisisCheck } from "@debateai/contract";
+import { afterPageLoad } from "./afterPageLoad.js";
 
 /** The check, once its script is here. */
 export type CrisisCheck = Readonly<{
@@ -56,44 +57,13 @@ export function loadCrisisCheck(fetchPart: FetchPart = fetchThePart): Promise<Cr
   return fetching;
 }
 
-/** How long a busy page may put the fetch off where the browser says when it is idle (ms). */
-const IDLE_WAIT_MS = 2000;
-/** The rest after the page's load where the browser does not say (ms): the page's own first work goes first. */
-const REST_MS = 200;
-
-type IdleWindow = Window & {
-  requestIdleCallback?: (run: () => void, options?: { timeout: number }) => number;
-  cancelIdleCallback?: (handle: number) => void;
-};
-
 /**
  * Fetches the check once the page has loaded (the browser's `load`), in idle time, so the fetch never competes with the
- * page's own files and first paint. A failed fetch is left alone: the next press tries again. Returns what stops it (the
- * page part that asked is gone). Outside a browser it does nothing.
+ * page's own files and first paint (lib/afterPageLoad.ts). A failed fetch is left alone: the next press tries again.
+ * Returns what stops it (the page part that asked is gone). Outside a browser it does nothing.
  */
 export function fetchCrisisCheckAfterLoad(fetchPart: FetchPart = fetchThePart): () => void {
-  if (typeof window === "undefined" || typeof document === "undefined") return () => {};
-  const view = window as IdleWindow;
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idle: number | undefined;
-  const fetchNow = (): void => {
-    timer = undefined;
-    idle = undefined;
-    if (!cancelled) void loadCrisisCheck(fetchPart).catch(() => {});
-  };
-  const begin = (): void => {
-    window.removeEventListener("load", begin);
-    if (cancelled || here !== null) return;
-    if (typeof view.requestIdleCallback === "function") idle = view.requestIdleCallback(fetchNow, { timeout: IDLE_WAIT_MS });
-    else timer = setTimeout(fetchNow, REST_MS);
-  };
-  if (document.readyState === "complete") begin();
-  else window.addEventListener("load", begin);
-  return () => {
-    cancelled = true;
-    window.removeEventListener("load", begin);
-    if (timer !== undefined) clearTimeout(timer);
-    if (idle !== undefined) view.cancelIdleCallback?.(idle);
-  };
+  return afterPageLoad(() => {
+    if (here === null) void loadCrisisCheck(fetchPart).catch(() => {});
+  });
 }

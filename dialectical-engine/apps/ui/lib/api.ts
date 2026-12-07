@@ -1,26 +1,8 @@
 import {
-  AskParentSchema,
-  AskRequestSchema,
-  PublicDigParentSchema,
-  SavedQuestionIdSchema,
-  StartCheckSchema,
-  StartPathsSchema,
-  ContractHttpError,
-  DepthParamsSchema,
-  PLAN_TIERS,
   type Answer,
   type ArgumentLanguage,
-  type AskParent,
-  type PublicDigParent,
-  type PurposeLines,
-  type AskRequest,
   type ContractClient,
-  type DepthParams,
-  type QuestionLanguageChoice,
-  type RunProjection,
-  type SiteLanguage,
-  type StartCheck,
-  type StartPaths
+  type RunProjection
 } from "@debateai/contract";
 import type {
   DebateAdaptiveDepthApprovalRequest,
@@ -34,10 +16,8 @@ import type {
   WorkerStatus
 } from "./types.js";
 import { readAnswerFloor, type AnswerFloorRead } from "./v3/floorAnswer.js";
-import { QuestionLanguageChoiceNeededError } from "./v3/requestFailure.js";
 import { readAnswerMapView, type AnswerMapViewRead } from "./v3/mapView.js";
-import { API_BASE, contractClient, COOKIE_SESSION_MARKER, isNotFound, readBrowserCsrfCookie } from "./contractClient.js";
-import { isModelStrength } from "./modelStrength.js";
+import { API_BASE, contractClient, isNotFound, readBrowserCsrfCookie, requireToken } from "./contractClient.js";
 import {
   adaptiveDepthUnavailable,
   debateDetailFromAnswer,
@@ -56,14 +36,6 @@ import type { MessageCatalog } from "./i18n/translate.js";
  * from here too.
  */
 export * from "./contractClient.js";
-
-function requireToken(token?: string | null): string {
-  const resolved = token ?? COOKIE_SESSION_MARKER;
-  if (resolved === null || resolved.length === 0) {
-    throw new ContractHttpError("SESSION_REQUIRED", 401, "Every V3 read is asker-scoped; sign in first.");
-  }
-  return resolved;
-}
 
 /**
  * `questionLanguage` is the language the run read recorded for the question
@@ -312,168 +284,8 @@ export function saveSettings(): Promise<never> {
   return Promise.reject(new Error("V3_HAS_NO_SETTINGS_WRITE: deployment configuration is register-governed, not UI-writable."));
 }
 
-type AskConfig = Record<string, unknown>;
-
-function requiredString(config: AskConfig, key: string): string {
-  const value = config[key];
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error(`ASK_FIELD_REQUIRED: ${key} must be supplied explicitly; the UI invents no ask values.`);
-  }
-  return value.trim();
-}
-
-function requiredInteger(config: AskConfig, key: string, minimum: number): number {
-  const value = config[key];
-  if (typeof value !== "number" || !Number.isInteger(value) || value < minimum) {
-    throw new Error(`ASK_FIELD_REQUIRED: ${key} must be an explicit whole number; the UI invents no ask values.`);
-  }
-  return value;
-}
-
-function optionalLines(config: AskConfig, key: string): string[] {
-  const value = config[key];
-  if (value === undefined || value === null) return [];
-  if (Array.isArray(value) && value.every((line): line is string => typeof line === "string")) {
-    return value.filter((line) => line.trim().length > 0);
-  }
-  throw new Error(`ASK_FIELD_REQUIRED: ${key} must be a list of lines when supplied.`);
-}
-
-const RISK_TIERS = new Set(["casual", "standard", "high-stakes"]);
-const BUDGET_TIERS = new Set(["low", "medium", "high"]);
-const PLAN_TIERS_SET: ReadonlySet<string> = new Set(PLAN_TIERS);
-
-/**
- * Side-by-side spec §13 (Task S12): the settings version the page's room read named, sent back so the API can ask the
- * person to choose again if the version changed under the page. Absent sends nothing (an older page's ask).
+/*
+ * Starting a debate (createDebate and the ask's own outcomes) lives in lib/askApi.ts, so the pages a person asks on can
+ * start one without this file's older debate functions. Everything there is exported from here too.
  */
-function optionalSettingsVersion(config: AskConfig): AskRequest["settings_version"] {
-  const value = config.settings_version;
-  if (value === undefined || value === null) return undefined;
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  throw new Error("ASK_FIELD_REQUIRED: settings_version must be a positive whole number when supplied.");
-}
-
-/** A21: optional — absent means the deployment's default strength; anything else must be a known strength. */
-function optionalModelStrength(config: AskConfig): AskRequest["model_strength"] {
-  const value = config.model_strength;
-  if (value === undefined || value === null) return undefined;
-  if (isModelStrength(value)) return value;
-  throw new Error("ASK_FIELD_REQUIRED: model_strength must be ECONOMY, BALANCED or BEST when supplied.");
-}
-
-/**
- * Debate shape P2c (spec 2026-10-12 §3.2): depth mode, scrutiny and answer length (and V4's reading level) ride beside
- * the depth in `depth_params`, each only when the page chose it. A missing one means the API's
- * default, so older callers keep working. The contract's own field schema decides what is
- * valid, so the page never restates the choices.
- */
-function optionalDepthChoice<K extends "depthMode" | "scrutiny" | "answerLength" | "readingLevel">(
-  config: AskConfig,
-  configKey: "depth_mode" | "scrutiny" | "answer_length" | "reading_level",
-  key: K
-): Partial<Pick<DepthParams, K>> {
-  const value = config[configKey];
-  if (value === undefined || value === null) return {};
-  const parsed = DepthParamsSchema.shape[key].safeParse(value);
-  if (!parsed.success || parsed.data === undefined) {
-    throw new Error(`ASK_FIELD_REQUIRED: ${configKey} must be one of the offered choices when supplied.`);
-  }
-  return { [key]: parsed.data } as Partial<Pick<DepthParams, K>>;
-}
-
-/**
- * Question language (spec 2026-10-13): the server found a real mix and offers a one-language version
- * (`QuestionLanguageChoiceNeededError`), or refuses a stale answer to an offer with a 409
- * (`isQuestionLanguageCheckStale`). Both live in `./v3/requestFailure.ts` so a page can read them
- * without this module; they are re-exported here as the ask's own outcomes.
- */
-export { isQuestionLanguageCheckStale, QuestionLanguageChoiceNeededError } from "./v3/requestFailure.js";
-/** Side-by-side spec §13 (Task S12): the ask's 409 "the settings changed under the page" (`./v3/requestFailure.ts`). */
-export { isAskSettingsChanged } from "./v3/requestFailure.js";
-
-/**
- * Builds the V3 ask strictly from user-supplied fields (S14 precedent: every
- * contract value is explicit input — no hidden defaults, no invented
- * numbers). Missing or malformed fields fail loudly before any network call.
- */
-export async function createDebate(
-  topic: string,
-  config: AskConfig,
-  token: string,
-  client: ContractClient = contractClient,
-  /**
-   * Question language (spec 2026-10-13): the page's language, and the person's answer to an offer
-   * when there is one. Absent, the ask is today's ask, sent by today's call.
-   */
-  language?: Readonly<{ siteLanguage: SiteLanguage; choice?: QuestionLanguageChoice }>,
-  /** Plan 2026-10-30 W3-4: a dig names the debate it digs, its places, mode and picks (AskParentSchema). */
-  parent?: AskParent,
-  /** Decision 5 of 31 Oct: the debate's place, time and purpose lines, structured, whatever the page's language. */
-  purposeLines?: PurposeLines,
-  /** Decision 13: a dig on someone's public debate instead of `parent`, and that this Free ask showed the notice. */
-  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true }>,
-  /**
-   * V4 start step, Task 68 (read-d2, choose-d2): Start's hand-over: the check of Next, the chosen paths and the carry-on box,
-   * each only when present (none: today's ask, byte for byte). Each is parsed by its contract schema first, so a lane that
-   * does not parse is refused before anything is sent.
-   */
-  startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string }>
-): Promise<{ id: string; public_dig_not_joined?: boolean }> {
-  const riskTier = requiredString(config, "risk_tier");
-  if (!RISK_TIERS.has(riskTier)) throw new Error("ASK_FIELD_REQUIRED: risk_tier must be casual, standard, or high-stakes.");
-  const planTier = requiredString(config, "plan_tier");
-  if (!PLAN_TIERS_SET.has(planTier)) throw new Error("ASK_FIELD_REQUIRED: plan_tier must be free or premium.");
-  const tierSource = requiredString(config, "tier_source");
-  if (tierSource !== "ASKER" && tierSource !== "MACHINE_DEFAULT") {
-    throw new Error("ASK_FIELD_REQUIRED: tier_source must identify an asker choice or machine default.");
-  }
-  const tierProvenanceRef = requiredString(config, "tier_provenance_ref");
-  const budgetTier = requiredString(config, "composition_budget_tier");
-  if (!BUDGET_TIERS.has(budgetTier)) throw new Error("ASK_FIELD_REQUIRED: composition_budget_tier must be low, medium, or high.");
-  const asOf = new Date(requiredString(config, "as_of"));
-  if (Number.isNaN(asOf.valueOf())) throw new Error("ASK_FIELD_REQUIRED: as_of must be an explicit date and time.");
-  const modelStrength = optionalModelStrength(config);
-  const settingsVersion = optionalSettingsVersion(config);
-  const ask: AskRequest = {
-    question_line: topic,
-    plan_tier: planTier as AskRequest["plan_tier"],
-    risk_tier: riskTier as AskRequest["risk_tier"],
-    tier_source: tierSource,
-    tier_provenance_ref: tierProvenanceRef,
-    composition_budget_tier: budgetTier as AskRequest["composition_budget_tier"],
-    depth_params: {
-      depth: requiredInteger(config, "depth", 0),
-      ...optionalDepthChoice(config, "depth_mode", "depthMode"),
-      ...optionalDepthChoice(config, "scrutiny", "scrutiny"),
-      ...optionalDepthChoice(config, "answer_length", "answerLength"),
-      // V4 reading level (owner N6, 2026-10-29): the reader the final writers write for, beside the answer length.
-      ...optionalDepthChoice(config, "reading_level", "readingLevel")
-    },
-    decision_scope: requiredString(config, "decision_scope"),
-    as_of: asOf.toISOString(),
-    steering_presets: optionalLines(config, "steering_presets"),
-    steering_annotations: optionalLines(config, "steering_annotations"),
-    ...(modelStrength === undefined ? {} : { model_strength: modelStrength }),
-    ...(language === undefined ? {} : { site_language: language.siteLanguage }),
-    ...(language?.choice === undefined ? {} : { question_language_choice: language.choice }),
-    ...(purposeLines === undefined ? {} : { purpose_lines: purposeLines }),
-    ...(settingsVersion === undefined ? {} : { settings_version: settingsVersion }),
-    ...(parent === undefined ? {} : { parent: AskParentSchema.parse(parent) }),
-    ...(publicLane?.publicParent === undefined ? {} : { public_parent: PublicDigParentSchema.parse(publicLane.publicParent) }),
-    ...(publicLane?.freePublicNotice === true ? { free_public_notice: true as const } : {}),
-    ...(startLane?.startCheck === undefined ? {} : { start_check: StartCheckSchema.parse(startLane.startCheck) }),
-    ...(startLane?.startPaths === undefined ? {} : { start_paths: StartPathsSchema.parse(startLane.startPaths) }),
-    ...(startLane?.carryOnToReport === undefined ? {} : { carry_on_to_report: AskRequestSchema.shape.carry_on_to_report.parse(startLane.carryOnToReport) }),
-    // V4 start step, Task 76f (saved-questions spec §3.7): the question not started yet this ask starts from, last (absent: today's bytes).
-    ...(startLane?.savedQuestionId === undefined ? {} : { saved_question_id: SavedQuestionIdSchema.parse(startLane.savedQuestionId) })
-  };
-  requireToken(token);
-  if (language === undefined) {                                   // today's call, unchanged
-    const accepted = await client.submitAsk(ask);
-    return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}) };
-  }
-  const outcome = await client.submitAskOrLanguageChoice(ask);
-  if (outcome.kind === "LANGUAGE_CHOICE_NEEDED") throw new QuestionLanguageChoiceNeededError(outcome.offer);
-  return { id: outcome.accepted.run_ref, ...(outcome.accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}) };
-}
+export * from "./askApi.js";
