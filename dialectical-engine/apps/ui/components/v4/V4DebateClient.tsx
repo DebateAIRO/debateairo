@@ -1463,16 +1463,26 @@ function V4Debate({
   const startPicksDig = digQueue.startDig;
   const offerCrisisHelp = ask.offerCrisisHelp;
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
-    // A dig started from its brief: what the person wrote in it (an edited question, an answer of their own) is read for crisis words now.
-    if (brief !== undefined && brief.ownWords.length > 0 && offerCrisisHelp(brief.ownWords)) return;
-    const paths = startPathsFor(target);
-    if (paths === undefined) {
-      startPicksDig(target, brief);
-      return;
-    }
-    const written = digRowWords();
-    if (written.length > 0 && offerCrisisHelp(written)) return;
-    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
+    // The crisis check answers within the press when its script is here, so the dig starts within the press, as before. Only
+    // when the script is still on its way (lib/crisisCheck.ts) does the dig wait for the check's answer on the person's words.
+    void (async (): Promise<void> => {
+      // A dig started from its brief: what the person wrote in it (an edited question, an answer of their own) is read for crisis words now.
+      if (brief !== undefined && brief.ownWords.length > 0) {
+        const inCrisis = offerCrisisHelp(brief.ownWords);
+        if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+      }
+      const paths = startPathsFor(target);
+      if (paths === undefined) {
+        startPicksDig(target, brief);
+        return;
+      }
+      const written = digRowWords();
+      if (written.length > 0) {
+        const inCrisis = offerCrisisHelp(written);
+        if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+      }
+      queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
+    })();
   }, [startPathsFor, digRowWords, startPicksDig, offerCrisisHelp, queueDig, sentDigMode]);
   // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
   const [openBrief, setOpenBrief] = useState<Readonly<{ place: string; at: number }> | null>(null);

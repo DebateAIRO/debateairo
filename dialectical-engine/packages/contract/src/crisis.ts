@@ -18,7 +18,7 @@ export type { CrisisLexicon, CrisisSignal } from "./crisis-lexicon/index.js";
  * question ("Should assisted dying be legal?", "Does social media raise teen suicide rates?")
  * is not a crisis and still becomes a debate; the models' own prompt rule covers those.
  */
-export const CRISIS_SUPPORT_OFFERED = "CRISIS_SUPPORT_OFFERED" as const;
+export { CRISIS_SUPPORT_OFFERED } from "./crisis-code.js";
 
 /** Names the phrase lists in force; bump with any lexicon change. */
 export const CRISIS_CHECK_VERSION = "debateai.crisis-check.v2" as const;

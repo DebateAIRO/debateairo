@@ -922,6 +922,9 @@ apps/ui/lib/contentSecurityPolicy.test.mjs
 apps/ui/lib/crisisLineDirectory.ts
 apps/ui/lib/crisisLines.ts
 apps/ui/lib/crisisNames.generated.ts
+apps/ui/lib/crisisAnswer.ts
+apps/ui/lib/crisisCheck.ts
+apps/ui/lib/crisisCheckPart.ts
 apps/ui/lib/crisisWarmUp.ts
 apps/ui/lib/dataExportPending.ts
 apps/ui/lib/debateHeaderOverflow.ts
@@ -1329,6 +1332,7 @@ packages/contract/src/crisis-lexicon/types.ts
 packages/contract/src/crisis-lexicon/uk.ts
 packages/contract/src/crisis-lexicon/vi.ts
 packages/contract/src/crisis-lexicon/zh.ts
+packages/contract/src/crisis-code.ts
 packages/contract/src/crisis.ts
 packages/contract/src/dig-brief.ts
 packages/contract/src/dig-result.ts

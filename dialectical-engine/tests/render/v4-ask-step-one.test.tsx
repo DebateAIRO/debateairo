@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askQuestionMaxBytes } from "@debateai/contract";
+import { askQuestionMaxBytes, detectCrisis } from "@debateai/contract";
 
 /*
  * The ask page's step 1 after the owner's screen review (3 Nov 2026): ask-d1 D (a signed-out visitor sees the real page,
@@ -42,7 +42,10 @@ vi.mock("@/components/v4/V4Header", () => ({
 vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({
     planTier: "premium", freePublicNotice: false, room: ask.room, submitting: false, dialogs: null,
-    submit: (...args: unknown[]) => ask.submit(...args), ensureConsent: async () => true, flagsCrisis: () => false
+    submit: (...args: unknown[]) => ask.submit(...args), ensureConsent: async () => true, flagsCrisis: () => false,
+    // The hook reads the words for crisis itself now (the page no longer does, since the check's script is fetched after the page).
+    // Here the stand-in answers with the real check, as the hook does once its script is there.
+    offerCrisisHelp: () => false, readsAsCrisisNow: (text: string) => detectCrisis(text).crisis
   })
 }));
 // "Just answer it" waits out its Undo window before the send; here the window is 0 and a case that needs the send lets

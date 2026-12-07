@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useGo, markNavigationPending } from "@/lib/navigationPending";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
-  askQuestionMaxBytes, detectCrisis, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
+  askQuestionMaxBytes, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
   type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary, type TypicalShare
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
@@ -1080,9 +1080,20 @@ function V4AskForm({
   // V, 2026-09-30 (ask-f3: "even signed out"): words of a person in crisis get the help numbers before any sign-in step.
   // The page stays and nothing is sent: useV4Ask's own first check opens the help screen and stops there.
   const helpBeforeSignIn = (event: MouseEvent<HTMLAnchorElement>): void => {
-    if (trimmed.length === 0 || !detectCrisis(trimmed).crisis) return;
+    if (trimmed.length === 0) return;
+    const crisis = ask.readsAsCrisisNow(trimmed);
+    if (crisis === false) return;
     event.preventDefault();
-    void ask.submit(trimmed, "quick", "ask");
+    if (crisis === true) {
+      void ask.submit(trimmed, "quick", "ask");
+      return;
+    }
+    // The check's script has not arrived yet (lib/crisisCheck.ts): the link waits for the check's answer, then goes where it
+    // was going. Words of a person in crisis open the help screen instead; a check that cannot be made stays on the page.
+    const href = event.currentTarget.href;
+    void Promise.resolve(ask.offerCrisisHelp([trimmed])).then((stopped) => {
+      if (!stopped) window.location.assign(href);
+    });
   };
   // ask-d1: the signed-out Next, which Enter presses too (ask-f17).
   const signInNext = useRef<HTMLAnchorElement>(null);
@@ -1099,8 +1110,9 @@ function V4AskForm({
   const gettingReady = planLoading && !helpFirst;
 
   /** ask-f3: crisis words get the help screen first, whatever their length; nothing else happens (no consent, no AI, no step). */
-  function helpFirstAt(words: string): boolean {
-    return words.length > 0 && detectCrisis(words).crisis && ask.offerCrisisHelp([words]);
+  // Its answer comes within the press when the check's script is here, and as a promise when it is still on its way.
+  function helpFirstAt(words: string): boolean | Promise<boolean> {
+    return words.length > 0 && ask.offerCrisisHelp([words]);
   }
 
   // ask-f17: Enter presses Next on a computer; a phone (a coarse pointer, read once mounted) keeps its new line.
@@ -1343,9 +1355,10 @@ function V4AskForm({
    * line under Next, ask-f8); a plan still unknown is read once more (read-f3); then its Undo window. Step 1 has
    * no card, so it sends the line alone, as a quick look, and the map says the AIs are choosing what to look into.
    */
-  function justAnswer(): void {
+  async function justAnswer(): Promise<void> {
     if (nextPressRef.current !== "IDLE") return;
-    if (helpFirstAt(trimmed)) return;
+    const inCrisis = helpFirstAt(trimmed);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || quickTooLong || sessionUnknown || stepOneHeld) return;
     if (continuesStopped()) return;
     void pressQuick();
@@ -1393,7 +1406,8 @@ function V4AskForm({
    */
   async function goOn(): Promise<void> {
     if (nextPressRef.current !== "IDLE" || startFlight.current) return;
-    if (helpFirstAt(trimmed)) return;
+    const inCrisis = helpFirstAt(trimmed);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || sessionUnknown || stepOneHeld) return;
     if (continuesStopped()) return;
     setRefusal(null);
@@ -1517,7 +1531,8 @@ function V4AskForm({
   async function pressStart(chosenBy: "PERSON" | "AIS"): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     const line = sentLine;
-    if (ask.offerCrisisHelp([line, ...ownPathWords])) return;
+    const inCrisis = ask.offerCrisisHelp([line, ...ownPathWords]);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (barState !== "READY") return;
     const press: StartPress = chosenBy === "PERSON" ? "start" : "just";
     startFlight.current = true;
@@ -1698,12 +1713,15 @@ function V4AskForm({
    * verifies (NEEDS_READING), marked to be read again (Back, then Next). Pick up puts step 1's entry behind step 2's (`push`);
    * a reload is already on step 2's entry.
    */
-  function openSaved(read: SavedQuestionRead, push: boolean): "OPENED" | "UNREADABLE" | "HELP" {
+  async function openSaved(read: SavedQuestionRead, push: boolean): Promise<"OPENED" | "UNREADABLE" | "HELP"> {
     const checked = SavedQuestionDocSchema.safeParse(read.doc);
     const kept = checked.success ? keptOfSaved(read.doc as SavedQuestionDoc) : null;
     if (!checked.success || kept === null) return "UNREADABLE";
     const own = savedQuestionOwnWords(read.doc as SavedQuestionDoc);
-    if (own.some((words) => detectCrisis(words).crisis) && ask.offerCrisisHelp([...own])) return "HELP";
+    // The check's script may still be on its way (a reload opens a saved question as the page opens): it is waited for.
+    const inCrisis = own.length > 0 && ask.offerCrisisHelp([...own]);
+    if (inCrisis === true) return "HELP";
+    if (inCrisis !== false && (await inCrisis || !alive.current)) return "HELP";
     const words = keptLineOf(kept);
     if (push) {
       window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words }), "");
@@ -1743,7 +1761,7 @@ function V4AskForm({
         return;
       }
       if (!alive.current) return;
-      if (openSaved(read, true) === "UNREADABLE") {
+      if (await openSaved(read, true) === "UNREADABLE") {
         const title = savedList?.find((one) => one.id === id)?.question;
         if (title !== undefined) setQuestion(title);
       }
@@ -1783,7 +1801,8 @@ function V4AskForm({
       }
       if (!live) return;
       setReopening(null);
-      if (read !== null && openSavedNow.current(read, false) === "OPENED") return;
+      const opened = read === null ? null : await openSavedNow.current(read, false);
+      if (!live || opened === "OPENED") return;
       setQuestion(words);
       window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words }), "",
         stepOneAddress(window.location.pathname, window.location.search));
@@ -2298,7 +2317,7 @@ function V4AskForm({
                   : { shown: true, ready: !justGreyed, busy: checkingPlan === "quick", ...(stepOneWhy === undefined ? {} : { describedBy: stepOneWhy }),
                     label: checkingPlan === "quick" ? t(catalog, "v4.ask.checkingPlan")
                       : gettingReady ? t(catalog, "v4.ask.gettingReady") : t(catalog, "v4.ask.justAnswer"),
-                    onPress: justAnswer }}
+                    onPress: () => void justAnswer() }}
                 // ask-f8: after a declined consent, right under Next; "Show it again" is a fresh press of Next.
                 // Task 76c (read-f2): after Back, "Your paths are kept. Press Next to see them." right under Next too.
                 declined={<>

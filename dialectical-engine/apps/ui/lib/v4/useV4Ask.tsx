@@ -18,6 +18,7 @@ import {
 } from "@/lib/v3/requestFailure";
 import { isSensitiveDataConsentRefusal, useSensitiveDataConsent } from "@/components/SensitiveDataConsent";
 import { isCrisisSupportRefusal, useCrisisSupport } from "@/components/CrisisSupport";
+import { crisisAnswerForAll, type CrisisAnswer } from "@/lib/crisisAnswer";
 import { questionRefusalOf, useQuestionRefusal, type RefusalAlternative } from "@/components/QuestionRefusal";
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
@@ -176,7 +177,12 @@ export function useV4Ask(input: Readonly<{
    * The crisis check on a dig's own views at its click, before its Undo window starts: true
    * when any of `words` reads as a person in crisis, and the help screen (in `dialogs`, the same one the send uses) opened.
    */
-  offerCrisisHelp(words: readonly string[]): boolean;
+  offerCrisisHelp(words: readonly string[]): CrisisAnswer;
+  /**
+   * The crisis check's answer on this text if its script is here, null if it is not; it never waits. For a press that must
+   * be answered within the press itself (a link about to leave the page).
+   */
+  readsAsCrisisNow(text: string): boolean | null;
   room: AskRoom | null;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
@@ -337,7 +343,9 @@ export function useV4Ask(input: Readonly<{
     // V, 2026-09-30: a question that reads as a person in crisis gets help numbers, never a debate — before anything else.
     // ASK-4: a dig's question is AI-written text around a question that already passed this check, so that text is not read here. The
     // person's own views in a dig are their words: the owner, 1 Nov: the same pop-up on public digs and on own views on the map.
-    if (crisisWordsOf(origin, question, parent, startOwnWords).some((words) => now.crisis.offerIfCrisis(words))) return STOPPED;
+    // Within the press when the check's script is here; a wait only when it is still on its way (CrisisSupport.tsx).
+    const inCrisis = crisisAnswerForAll(now.crisis.offerIfCrisis, crisisWordsOf(origin, question, parent, startOwnWords));
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return STOPPED;
     if (question.length < QUESTION_MIN_LENGTH) return { kind: "REFUSED", message: t(now.catalog, "v4.askError.tooShort") };
     // Task 68: a hand-over is for the line pressed (the page passes the box's line as both); another line is a page fault,
     // refused before anything is sent, so the check of Next never goes with a line it was not handed for.
@@ -562,6 +570,7 @@ export function useV4Ask(input: Readonly<{
   // ASK-3: the same test the crisis check runs, so a short message in crisis can still reach the help numbers.
   // Read each render (not memoised): it turns true once the crisis patterns finish warming up, like /new's Start.
   const flagsCrisis = crisis.flags;
+  const readsAsCrisisNow = crisis.readsAsCrisisNow;
 
   const dialogs = (
     <>
@@ -577,11 +586,12 @@ export function useV4Ask(input: Readonly<{
 
   const ensureConsent = React.useCallback(() => live.current.consent.ensureConsent(), []);
   // dig-f9: the send's own crisis check (the same patterns and help screen), run on a dig's own views at its click.
-  const offerCrisisHelp = React.useCallback((words: readonly string[]) => words.some((text) => live.current.crisis.offerIfCrisis(text)), []);
+  const offerCrisisHelp = React.useCallback(
+    (words: readonly string[]): CrisisAnswer => crisisAnswerForAll((text) => live.current.crisis.offerIfCrisis(text), words), []);
   // Task 68: the check's own screen for a refusal met outside a send (the same screen a refused send opens).
   const showRefusal = React.useCallback((error: unknown) => live.current.questionRefusal.offer(error), []);
   return {
-    submit, showRefusal, ensureConsent, flagsCrisis, offerCrisisHelp, room, refreshRoom, planTier, planState, planIsFree, freePublicNotice,
+    submit, showRefusal, ensureConsent, flagsCrisis, readsAsCrisisNow, offerCrisisHelp, room, refreshRoom, planTier, planState, planIsFree, freePublicNotice,
     submitting, dialogs
   };
 }
