@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
-import { contractClient, holdsNoSession } from "@/lib/api";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
 

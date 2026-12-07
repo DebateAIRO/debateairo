@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, RunVisibility } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";

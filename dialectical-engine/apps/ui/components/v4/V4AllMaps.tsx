@@ -10,7 +10,7 @@ import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useGo } from "@/lib/navigationPending";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";

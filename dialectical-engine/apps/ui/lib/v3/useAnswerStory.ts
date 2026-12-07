@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ContractHttpError, type AnswerStory, type ContractClient } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 
 /**
  * The owner page's story poll (spec 2026-09-26 §10). The first read is

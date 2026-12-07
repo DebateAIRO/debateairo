@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ageConfirmationHref, ageConfirmationRequired } from "@/lib/ageConfirmation";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
-import { COOKIE_SESSION_MARKER, validateSession } from "@/lib/api";
+import { COOKIE_SESSION_MARKER, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInHrefFor, currentReturnPath } from "@/lib/signInWayBack";
 import { Says, Spinner } from "@/components/ui/kit";

@@ -28,6 +28,15 @@ export default defineConfig({
      * is there from the start. The real file is tested by path in tests/render/crisis-check-loader.test.tsx.
      */
     { find: /^@\/lib\/crisisCheck$/, replacement: resolve(import.meta.dirname, "tests/render/stubs/crisis-check.ts") },
+    /*
+     * The browser's API client lives in apps/ui/lib/contractClient.ts so the parts on every page can read it without
+     * the older debate functions of lib/api.ts, which exports the client too (phone loading, 7 Dec 2026). Tests have
+     * always put their stand-in client on lib/api.ts, so where a part of the site names the client's own file a test is
+     * handed lib/api.ts: one stand-in still reaches every part. lib/api.ts itself reads the real file (`./`, never handed
+     * over), and a test
+     * that wants the real file names it by path from tests/.
+     */
+    { find: /^(?:@\/lib\/|(?:\.\.\/)+(?:lib\/)?)contractClient(?:\.js)?$/, replacement: resolve(import.meta.dirname, "apps/ui/lib/api.ts") },
     { find: "@", replacement: resolve(import.meta.dirname, "apps/ui") },
     { find: "react", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react") },
     { find: "react-dom", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react-dom") }

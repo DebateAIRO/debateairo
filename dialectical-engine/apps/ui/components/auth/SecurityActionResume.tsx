@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ContractHttpError, type PublicationRefusalStatement, type PublicationReviewState } from '@debateai/contract';
 import { PublicationStatement } from '../PublicationControl';
 import type { ContractClient, StepUpAuthorizationRequest, StepUpResponse } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { takeSocialStepUp } from '@/lib/socialStepUpHandoff';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';

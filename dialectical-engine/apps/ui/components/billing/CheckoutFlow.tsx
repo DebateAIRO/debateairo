@@ -10,7 +10,7 @@ import { I, Note, Says, State, Tile } from "@/components/ui/kit";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { ageConfirmationHref } from "@/lib/ageConfirmation";
 import { focusIsLost } from "@/lib/focusGuard";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { phonePrefill, phoneTyped } from "@/lib/billing/callingCodes";
 import { checkoutFailureKey } from "@/lib/billing/checkoutFailure";
 import { COUNTRY_CODES } from "@/lib/billing/countries";

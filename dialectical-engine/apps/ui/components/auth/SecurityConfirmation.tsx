@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ContractHttpError, EVERYDAY_CONFIRMATION_ACTIONS, PASSKEY_NOT_YET_TRUSTED, type AuthMethodsResponse, type ContractClient, type EmailConfirmAuthorization, type StepUpAuthorizationRequest, type StepUpResponse } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';

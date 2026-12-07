@@ -8,7 +8,7 @@ import {
   type DigLinkRecord,
   type DigLinks
 } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import { findOpenQuestion, findPath } from "./mapModel.js";
 import type { DigLink, SeenSnapshot, V4Map } from "./types.js";
 

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { ContractClient, ModerationStatement } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { AuthGate } from "@/components/AuthGate";
 import { SettingsNav, SettingsPage, type SettingsNavLabels } from "@/components/settings/SettingsFrame";
 import { Facts, I, Note, Says, Tile, type FactItem, type IconName } from "@/components/ui/kit";

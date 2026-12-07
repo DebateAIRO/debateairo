@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { IconName } from '@/components/ui/kit';
 import { AUTH_TITLE_ID, AuthAlert, Check, Choice } from './AuthParts';
 import type { ContractClient, StepUpAuthorizationRequest } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
 import { hasNoRecoveryCodes, lockoutNeed, type LockoutNeed } from '@/lib/lockoutRisk';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';

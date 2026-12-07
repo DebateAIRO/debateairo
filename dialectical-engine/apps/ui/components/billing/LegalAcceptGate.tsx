@@ -9,7 +9,7 @@ import { useLegalDocumentSummary } from "@/components/consent/useLegalDocument";
 import { endSession } from "@/lib/endSession";
 import { focusIsLost } from "@/lib/focusGuard";
 import { CardGo, I, Tile } from "@/components/ui/kit";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 

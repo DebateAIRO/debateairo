@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSelectedAuthCatalog } from '@/components/AuthShell';
 import { AuthScreen, Statement } from '@/components/auth/AuthParts';
 import { takeFragmentToken } from '@/lib/mfaEnrollment';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { t } from '@/lib/i18n/translate';
 export default function VerifyRecoveryEmailPage() {

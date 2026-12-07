@@ -3,7 +3,7 @@ import {
   ContractHttpError, DigSuggestionSchema, WEB_CONTRACT_LIMITS,
   type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection, type PublicRefusalReason
 } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import type { AskRoom } from "../billing/room.js";
 import type { DigUndoEntry } from "./digUndo.js";
 import { digUpToPercent } from "./money.js";

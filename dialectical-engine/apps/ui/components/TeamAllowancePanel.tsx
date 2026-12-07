@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, type TeamAllowancePage } from "@debateai/contract";
 import { createTeamAllowanceClient, type TeamAllowanceClient, type TeamAllowanceGift } from "../lib/teamAllowanceApi.js";
 import { dollarsToMicros, formatDollars } from "../lib/teamLimitApi.js";
-import { holdsNoStaffSession } from "../lib/api.js";
+import { holdsNoStaffSession } from "../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";

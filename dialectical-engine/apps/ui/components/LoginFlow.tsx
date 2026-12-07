@@ -20,7 +20,7 @@ import { matchingSecurityGrant } from '@/lib/securityConfirmation';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import { ageConfirmationHref, ageConfirmationRequired } from '@/lib/ageConfirmation';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';

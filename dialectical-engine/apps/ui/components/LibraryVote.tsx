@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import type { PublicVoteAnswer } from "@debateai/contract";
 import { announce } from "@/components/Toast";
-import { contractClient, holdsNoSession } from "@/lib/api";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { I, VoteArrow } from "@/components/ui/kit";

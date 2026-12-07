@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type JSX, type ReactNode } from "react";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { ContractHttpError } from "@debateai/contract";
 import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState } from "@debateai/contract";
 import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components/auth/SecurityConfirmation';

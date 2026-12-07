@@ -1,5 +1,5 @@
 import type { ContractClient } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { carriedMatch, ownWords, parseDigDetail, sameItemText, sameParentText, type DigDetail, type DigItemKind } from "./askText.js";
 import { uniqueOpenQuestions } from "./mapModel.js";

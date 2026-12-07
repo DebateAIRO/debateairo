@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ContractHttpError, type AiCostDebate, type AiCostPage } from "@debateai/contract";
 import { createAiCostClient, type AiCostClient } from "../../lib/aiCostApi.js";
-import { holdsNoStaffSession } from "../../lib/api.js";
+import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";

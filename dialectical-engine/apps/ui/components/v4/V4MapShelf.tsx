@@ -7,6 +7,7 @@ import { PendingMark } from "@/components/ui/PendingMark";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { allMapsHref } from "@/lib/v4/allMaps";
 import { readMapShelf, shelfCardHref, shelfDigHref, shelfStateText, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
@@ -34,14 +35,8 @@ export const SHELF_MAX = 5;
 /** Digs shown under a card (the newest); the rest are on the map itself. */
 const SHELF_DIGS_MAX = 2;
 
-/**
- * The address of "All my maps": a view of the ask page (`?maps=all`), so no new page route is needed. A level handed in is
- * accepted and unused (the 5 Nov reading-level ruling).
- */
-export const ALL_MAPS_PARAM = "maps";
-export function allMapsHref(_level?: ReadingLevel | null): string {
-  return `/debates?${ALL_MAPS_PARAM}=all`;
-}
+/* The address of "All my questions" lives in lib/v4/allMaps.ts (the top bar reads it on every page); still exported here. */
+export { ALL_MAPS_PARAM, allMapsHref } from "@/lib/v4/allMaps";
 
 export type ShelfLoad =
   | Readonly<{ status: "LOADING" }>

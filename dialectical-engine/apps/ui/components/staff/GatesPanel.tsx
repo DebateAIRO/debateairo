@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, GateReopenRefusalSchema, type GateName, type GatesPage, type GateState } from "@debateai/contract";
 import { createGatesClient, type GatesClient } from "../../lib/gatesApi.js";
-import { holdsNoStaffSession } from "../../lib/api.js";
+import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { focusIsLost, isFocusParked } from "../../lib/focusGuard.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ContractClient } from "@debateai/contract";
 import { exhaustive } from "@debateai/kernel";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { readBillingUsage, type BillingUsage } from "@/lib/billing/usage";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
