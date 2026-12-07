@@ -254,7 +254,7 @@ function host(releases: Release[], options: Options = {}) {
     // Decision 12: the open-work read asks whether 0143 is on the database first; the public server's is past it.
     if (sql.includes("to_regprocedure('identity.run_work_is_parked")) return result("t\n");
     if (sql.includes("core.work_item")) return result("0\n");
-    if (sql.includes("current_setting('max_connections')")) return result("320|3|10\n");
+    if (sql.includes("current_setting('max_connections')")) return result("500|3|10\n");
     throw new Error(`unexpected SQL ${sql}`);
   };
 
@@ -532,7 +532,7 @@ describe("release.mjs: the preview's release tools with the public server's layo
     expect(Object.fromEntries(check.out.checks.map((entry: { name: string; detail: string }) => [entry.name, entry.detail]))).toEqual({
       // The N-1 baseline names the preview's live release; the public server pins no commit to compare it with (A2).
       N1_HEADERS: "new: 0002_b.sql", N1_BASELINE: "not compared on this server (the baseline names the preview's live release)", CURRENT_PINNED: "old-v1", PREVIOUS_RETIRED: "all retired", GATES_ACTIVE: "no gates on this server",
-      GATE_ROWS_N1: "no gates on this server", CONNECTIONS: "max 320, free 307", DISK: "40.0 GB free", MEMORY: "7812 MiB available",
+      GATE_ROWS_N1: "no gates on this server", CONNECTIONS: "max 500, free 487", DISK: "40.0 GB free", MEMORY: "7812 MiB available",
       HATCHET: "active", NO_MAINTENANCE: "none", SLOT_FREE: "slot B", LIFECYCLE_FILES: "the release tools run from the operator checkout",
       // Side-by-side spec §13 (S15): this server has no settings operator until Phase 3 (plan D11).
       SETTINGS: "not planned on this server (the settings operator comes with Phase 3)"

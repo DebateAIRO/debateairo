@@ -32,9 +32,9 @@ const admit = (rooms: readonly ScopeRoom[], extra: Extra = {}) => decideAdmissio
 });
 
 describe("side-by-side C8 decideAdmission's hold", () => {
-  it("the site's cap is the runners' own capacity: 8 debates", () => {
+  it("the site's cap is the runners' own capacity: 16 debates", () => {
     expect(SITE_CONCURRENT_DEBATES).toBe(RUNNER_CAPACITY.concurrentRuns);
-    expect(SITE_CONCURRENT_DEBATES).toBe(8);
+    expect(SITE_CONCURRENT_DEBATES).toBe(16);
   });
 
   it("SITE_BUSY with every room FITS: WAIT for the next tick on the site's day, the hold named as the cause", () => {

@@ -1067,8 +1067,8 @@ SB3, never later: from SB3 to the end of DR6 only the brakes may run (the order 
 run `activate`, and install the Amazon gate's units and its address drop-in (one of the two exceptions to "install no
 new drop-in"). Have ready first:
 - your two figures for the Amazon gate's GO (its daily pot and its daily number of calls), typed only on the server
-  (install step 5; write them nowhere else). The pot is written with exactly two decimals and at most two digits
-  before the point; the calls are a whole number from 1 to 5000, with no comma or space. A pot above the caps file's
+  (install step 5; write them nowhere else). The pot is written with exactly two decimals and at most three digits
+  before the point; the calls are a whole number from 1 to 200000, with no comma or space. A pot above the caps file's
   per-GO cap is refused at `init` (`ROOT_GO_INVALID`); a calls figure that breaks the step's `jq` line leaves an empty
   GO (`ROOT_GO_REQUIRED`). Install step 5's first block prints on your screen the range of pots `activate` accepts, as
   POTS did in the preparation: below it `activate` refuses `CONCURRENCY_EXCEEDS_BUDGET`, above it
@@ -5337,7 +5337,7 @@ For everyone together, per day:
 - each gate GO's `daily_budget_usd`, `max_paid_posts_per_day`, `max_concurrent_calls` and `open_days`;
 - the caps file's `max_go_budget_usd` and `team_total_budget_usd` (the hard fuse);
 - `dailyCeilingMicros` and `perRunCeilingMicros` of the published site version;
-- the site's cap of 8 debates at once, and the worst-case estimate before each start.
+- the site's cap of 16 debates at once, and the worst-case estimate before each start.
 
 For each account:
 - with billing on: Free's `monthly_credit_micros`, `reserve_micros` and `finish_overflow_micros`, and the paid plans'

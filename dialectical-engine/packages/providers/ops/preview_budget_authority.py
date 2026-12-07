@@ -189,9 +189,8 @@ What bounds the unbilled refusals if a vendor billed them after all (none is eve
 itself): while a model is cooling, at most one call for it per window reaches the vendor (the trial),
 plus the calls already in flight when the cool-off began; when no model is cooling, nothing limits
 the rate but the concurrency: at most max_concurrent_calls calls are in flight at once, and two busy
-refusals of one model start its cool-off. Over a day the count is bounded only by the day ledger's
-size (DAY_LEDGER_RESERVE_BYTES; past it every reservation is refused DAY_LEDGER_FULL), and every one
-stays on that ledger. The halt watcher (deploy/preview-gate/v2/gate_watch.py) emails the owner once
+refusals of one model start its cool-off. Over a day nothing else bounds their count, and every one
+stays on that day's record. The halt watcher (deploy/preview-gate/v2/gate_watch.py) emails the owner once
 per gate per Bucharest day when today_unbilled_releases reaches its threshold (default 100), so the
 owner can check the vendor's billing page; nothing is halted for it.
 A probe (root, one deliberate call) is never refused for a cool-off, but its outcome counts.
@@ -208,6 +207,20 @@ RESERVATION_MISMATCH: refused before any reservation: this model or this price i
 an upload an older release's debate may still ask for a row or a price the new GO no longer carries; the app
 reads either as that model sitting out, never as money). Every other refusal, among them every
 failure after a reservation, is the opaque PREVIEW_TEST_AUTHORITY_STOPPED.
+
+The day's record: one open file per Bucharest day (team-ledger-<day>.json) and, on a day with many calls, closed
+parts beside it (team-ledger-<day>.part-<number>.json). Every reservation and every settlement reads and rewrites the
+open file under the lock, so the open file must stay small: once it holds CLOSE_AFTER_ENTRIES finished calls, the next
+reservation moves them into the day's next part (close_part) and the open file keeps their sums (its 'closed' member:
+the entries, the held amount, the counts, the spend per model, the hash of the newest part). A part is written once and
+never again; each names the one before it by the hash of its exact bytes. A call still on its way, an uncertain one and
+a refused request always stay in the open file, which is where recovery, a halt and the refused-or-lost count read them.
+The pot, the day's call count and every figure of status add the open file's entries to the closed sums, so they read
+the same as when the day was one file, and a call's id is refused as a duplicate wherever its entry lies (ClosedIds). A
+day that never reaches CLOSE_AFTER_ENTRIES finished calls is one file, byte for byte as before the parts. The open
+file of a day with parts carries its own schema (DAY_PARTS_SCHEMA), so gate code from before the parts refuses that day
+outright (LEDGER_INVALID) and never reads the open file as the whole day. The open file is refused past
+DAY_LEDGER_RESERVE_BYTES (DAY_LEDGER_FULL), which only calls on their way or in doubt can fill.
 
 Team total: one GO's daily_budget_usd is at most the per-GO cap, and activate (root, in a shell, so outside every unit's
 sandbox) also adds the daily_budget_usd of the other provider gates' GO files (GATE_PATHS) and refuses when the sum is over
@@ -289,7 +302,14 @@ SERVE_POLL_SECONDS = 0.5  # How often the accept loop checks for a stop (bounds 
 # message may be up to 3 MiB.
 MAX_IPC_BYTES = 3 * 1024 * 1024
 IPC_READ_TIMEOUT_SECONDS = 10  # Each header or body read on the 0666 socket.
-MAX_IPC_CONNECTIONS = 32  # Connections beyond this are closed unread, without a thread.
+# Connections beyond this are closed unread, without a thread. At least twice the calls at once and 32 more: at an
+# upload two releases' runners each send up to max_concurrent_calls (the second half waits for a slot), and the
+# website's reads and token counts need the rest. One connection is one thread, and a thread has at most four files
+# open at a time: its own socket and either the vendor's socket and the resolver's, or the folder, the lock and one
+# state file while it reads or writes the record (a token count takes no call slot, so any connection may hold a
+# vendor socket). Four times this figure and 32 for the process itself stay under the 1,024 open files a service has
+# by default; a unit test holds both sums.
+MAX_IPC_CONNECTIONS = 240
 # Provably unsent calls (PROVIDER_NOT_REACHED) and not-busy unbilled errors (PROVIDER_ERROR_UNBILLED)
 # with no settled reply in between before the gate halts (provider_unreachable). A vendor's busy
 # unbilled refusal (PROVIDER_REFUSED_UNBILLED) neither grows nor resets this count (2026-10-12).
@@ -319,9 +339,17 @@ COOL_OFF_MAX_SECONDS = 600  # ... up to ten minutes.
 # today's COOL_OFF_MAX_SECONDS is clamped to it when read (cooling_clamped), never refused, so a later,
 # lower maximum can never make the state unreadable (CONTROL_INVALID would block stop and status too).
 COOLING_RECORD_MAX_SECONDS = 600
-# A GO's max_concurrent_calls is 1 to this (owner ruling, 2026-10-10: "10 at once"). Gate v2 kept its
-# own bound of 8 in its own installed bytes (its GO binds them by hash); this code refuses every v2 GO.
-MAX_CONCURRENT_CALLS = 10
+# A GO's max_concurrent_calls is 1 to this. What bounds it is this process: every call in flight is a thread that
+# takes the one lock twice, and MAX_IPC_CONNECTIONS above must hold two runners' calls. The vendor's own limit and
+# the pot (CONCURRENCY_EXCEEDS_BUDGET) bound each gate's figure below it. Gate v2 kept its own bound of 8 in its own
+# installed bytes (its GO binds them by hash); this code refuses every v2 GO.
+MAX_CONCURRENT_CALLS = 100
+# A GO's max_paid_posts_per_day is 1 to this. A day this long is about 200 MiB of closed parts, which a starting
+# process reads once for their ids in about a second; a call costs the same work as on the day's first calls.
+MAX_PAID_POSTS_PER_DAY = 200000
+# A GO's daily_budget_usd as text: two decimals, at most three digits before the point. The figures that bound it are
+# the owner's, on the server only (read_caps).
+GO_BUDGET_PATTERN = re.compile(r'(0|[1-9][0-9]{0,2})\.[0-9]{2}')
 STOPPED = 'PREVIEW_TEST_AUTHORITY_STOPPED'
 # Codes the caller may see. PROVIDER_NOT_REACHED, PROVIDER_REFUSED_UNBILLED and PROVIDER_ERROR_UNBILLED
 # mean this call's hold is already released and nothing was billed (not reached; the vendor was busy;
@@ -360,6 +388,16 @@ PROBE_EXCERPT_CHARS = 80
 # (status counts them as today_booked_max).
 BOOKED_MAX = 'settled_reserved_max'
 ENTRY_STATES = ('pending', 'settled', 'uncertain', 'released_unbilled', BOOKED_MAX)
+# The day's record in parts (module docstring, "The day's record"). A call's entry is closed into a part only in one of
+# these states, when it is no longer in flight and was not booked as a refused request (refused_before reads those).
+CLOSABLE_STATES = ('settled', 'released_unbilled', BOOKED_MAX)
+CLOSE_AFTER_ENTRIES = 256  # This many closable entries in the open file are closed into the day's next part.
+DAY_PARTS_SCHEMA = 'preview-provider-budget-day-v4'  # The open file of a day that has closed parts.
+DAY_PART_SCHEMA = 'preview-provider-budget-day-part-v1'  # One closed part.
+CLOSED_MEMBERS = frozenset({'parts', 'entries', 'held_usd', 'unbilled_releases', 'booked_max', 'booked_max_usd',
+                            'vendor_cost_unreported', 'by_model', 'last_sha256'})
+CLOSED_IDS_DAYS_KEPT = 3  # Days whose closed ids one process keeps per gate: today, and the days calls in flight began on.
+HALT_ENTRY_PARTS_READ = 2  # /state looks for a halt's entry in the open file, then in this many of the day's newest parts.
 # What the transport raises when the connection fails or times out after the request may have been
 # sent (socket timeouts, resets, TLS errors, a closed or cut reply). Only these are booked at the
 # reservation; anything else after the reservation stays uncertain and halts.
@@ -821,9 +859,9 @@ def valid_go(go):
         and isinstance(go['target_host'], str) and re.fullmatch(r'[A-Za-z0-9.-]{1,128}', go['target_host'])
         and isinstance(uids, list) and uids and all(type(uid) is int and uid >= 0 for uid in uids)
         and reopen_peer_uids_valid(go)
-        and isinstance(budget, str) and re.fullmatch(r'(0|[1-9][0-9]?)\.[0-9]{2}', budget)
+        and isinstance(budget, str) and GO_BUDGET_PATTERN.fullmatch(budget)
         and Decimal('0.01') <= Decimal(budget) <= read_caps()[0]
-        and _int_in(go['max_paid_posts_per_day'], 1, 5000) and _int_in(go['max_concurrent_calls'], 1, MAX_CONCURRENT_CALLS)
+        and _int_in(go['max_paid_posts_per_day'], 1, MAX_PAID_POSTS_PER_DAY) and _int_in(go['max_concurrent_calls'], 1, MAX_CONCURRENT_CALLS)
         and ('max_final_writer_calls' not in go or (_int_in(go['max_final_writer_calls'], 1, go['max_concurrent_calls'])
                                                     and final_writer_models_valid(profile, go['enabled_models'])))
         and _int_in(go['open_days'], 1, 31)
@@ -860,11 +898,196 @@ def day_ledger_name(day):
     return 'team-ledger-' + day + '.json'
 
 
+def part_name(day, number):
+    """The file of one closed part of a day's record: parts are numbered from 1."""
+    return day_ledger_name(day)[:-len('.json')] + '.part-%05d.json' % number
+
+
+NO_CLOSED_PARTS = types.MappingProxyType({
+    'parts': 0, 'entries': 0, 'held_usd': '0', 'unbilled_releases': 0, 'booked_max': 0, 'booked_max_usd': '0',
+    'vendor_cost_unreported': 0, 'by_model': types.MappingProxyType({}), 'last_sha256': None})
+
+
+def closed_of(ledger):
+    """What the day's open file carries of its closed parts (its 'closed' member): how many parts and entries, their
+    held amount, their counts and their spend per model, and the hash of the newest part. A day without parts: zeros."""
+    return ledger.get('closed') or NO_CLOSED_PARTS
+
+
+def _count(value):
+    return type(value) is int and value >= 0
+
+
+def _amount_text(value):
+    return isinstance(value, str) and helper.decimal_amount(value) is not None
+
+
+def closed_valid(closed):
+    """The shape of an open file's 'closed' member (absent on a day without parts)."""
+    if closed is None:
+        return True
+    if not isinstance(closed, dict) or set(closed) != CLOSED_MEMBERS:
+        return False
+    by_model = closed['by_model']
+    return bool(
+        _count(closed['parts']) and closed['parts'] >= 1 and _count(closed['entries']) and closed['entries'] >= 1
+        and all(_count(closed[name]) and closed[name] <= closed['entries']
+                for name in ('unbilled_releases', 'booked_max', 'vendor_cost_unreported'))
+        and _amount_text(closed['held_usd']) and _amount_text(closed['booked_max_usd'])
+        and isinstance(by_model, dict) and all(
+            isinstance(model, str) and isinstance(row, dict) and set(row) == {'spend_usd', 'posts'}
+            and _amount_text(row['spend_usd']) and _count(row['posts']) for model, row in by_model.items())
+        and isinstance(closed['last_sha256'], str) and re.fullmatch(r'[0-9a-f]{64}', closed['last_sha256']))
+
+
+def closable(entry_id, entry, in_flight):
+    """Whether a call's entry may leave the open file for a closed part: its outcome is final (CLOSABLE_STATES; never a
+    pending or an uncertain one, which recovery and a halt still read), its id is no longer in flight, and it was not
+    booked as a refused request (refused_before looks for those in the open file)."""
+    return (entry['state'] in CLOSABLE_STATES and entry_id not in in_flight
+            and entry.get('reason') != REFUSED_REQUEST_REASON)
+
+
+def read_part(dir_fd, day, number):
+    """(the closed part's document, the hash of its exact bytes). A part that is missing, too large, of another day or
+    number, or not a part at all: LEDGER_PART_INVALID."""
+    try:
+        fd = helper.secure_open(dir_fd, part_name(day, number), os.O_RDONLY)
+        with os.fdopen(fd, 'rb') as stream:
+            raw = stream.read(DAY_LEDGER_BYTES + 1)
+        part = json.loads(raw) if len(raw) <= DAY_LEDGER_BYTES else None
+    except (SafetyError, OSError, ValueError, RecursionError):
+        raise SafetyError('LEDGER_PART_INVALID') from None
+    if not (isinstance(part, dict) and part.get('schema') == DAY_PART_SCHEMA and part.get('day') == day
+            and part.get('part') == number and isinstance(part.get('entries'), dict) and part['entries']):
+        raise SafetyError('LEDGER_PART_INVALID')
+    return part, sha_bytes(raw)
+
+
+class ClosedIds:
+    """In this process: the ids of the calls in each day's closed parts, so a call's id is refused as a duplicate
+    (DUPLICATE_OPERATION) wherever its entry now lies, without reading the parts again for every call.
+
+    The files are the record and this is only a copy of their ids: a process that has none for a day reads that day's
+    parts once (of), checking each part against the hash the next one and the open file carry, and the count the open
+    file carries. Later it reads only the parts closed since. A part the open file names is never written again, so
+    reading one needs no lock. Kept for CLOSED_IDS_DAYS_KEPT days per gate folder.
+    """
+
+    def __init__(self):
+        self._guard = threading.Lock()
+        self._days = {}  # (gate folder, day) -> (parts, hash of the newest part, ids)
+        self.reading_ahead = threading.Lock()  # One thread at a time reads a day's parts ahead (read_closed_ids_ahead).
+
+    def known(self, private, day):
+        with self._guard:
+            return (str(private), day) in self._days
+
+    def of(self, private, dir_fd, ledger):
+        """The ids in the closed parts the given open file names, reading whatever parts this process has not read."""
+        closed, key = closed_of(ledger), (str(private), ledger['day'])
+        with self._guard:
+            parts, newest, ids = self._days.get(key, (0, None, frozenset()))
+        if parts > closed['parts'] or (parts == closed['parts'] and newest != closed['last_sha256']):
+            parts, newest, ids = 0, None, frozenset()  # Not the record this copy was made from: read it all again.
+        if parts < closed['parts']:
+            ids = set(ids)
+            for number in range(parts + 1, closed['parts'] + 1):
+                part, part_sha = read_part(dir_fd, ledger['day'], number)
+                if part.get('previous_sha256') != newest or not ids.isdisjoint(part['entries']):
+                    raise SafetyError('LEDGER_PART_INVALID')
+                ids.update(part['entries'])
+                newest = part_sha
+            if newest != closed['last_sha256'] or len(ids) != closed['entries']:
+                raise SafetyError('LEDGER_PART_INVALID')
+            self.keep(private, ledger['day'], closed['parts'], newest, ids)
+        elif not self.known(private, ledger['day']):
+            self.keep(private, ledger['day'], parts, newest, ids)
+        return ids
+
+    def keep(self, private, day, parts, newest, ids):
+        with self._guard:
+            self._days[(str(private), day)] = (parts, newest, frozenset(ids))
+            mine = sorted(key for key in self._days if key[0] == str(private))
+            for key in mine[:-CLOSED_IDS_DAYS_KEPT]:
+                del self._days[key]
+
+
+CLOSED_IDS = ClosedIds()
+
+
+def read_closed_ids_ahead(private, now):
+    """Before a reservation takes the lock: a process that has not yet read today's closed parts (a serve just started,
+    a probe) reads them here, holding the lock only for the open file, so a long day's parts are never read while every
+    other call waits. One thread reads; the calls that arrive meanwhile wait for it here, holding nothing, and then find
+    the ids read. Nothing is read when this process already has today's ids. A failure here is left to the reservation
+    itself, which reads under its lock whatever is still missing and refuses on a part it cannot trust."""
+    try:
+        day = bucharest_day(current(now))
+        if CLOSED_IDS.known(private, day):
+            return
+        with CLOSED_IDS.reading_ahead:
+            if CLOSED_IDS.known(private, day):
+                return
+            with TeamStore(private, shared=True) as store:
+                ledger = store.ledger(day)
+            dir_fd = helper.private_dir_fd(private)
+            try:
+                CLOSED_IDS.of(private, dir_fd, ledger)
+            finally:
+                os.close(dir_fd)
+    except (SafetyError, OSError):
+        pass
+
+
+def close_part(store, control, ledger):
+    """Under the lock, before a reservation: once the open file holds CLOSE_AFTER_ENTRIES closable entries, all of them
+    move into the day's next closed part, and the open file keeps their sums (closed_of) beside the entries still
+    open. True when a part was closed.
+
+    The part is written first and the open file second. Until the open file names it, a part is not part of the
+    record: dying between the two writes leaves every entry in the open file, and the next reservation writes that
+    part again. A part the open file names is never written again. So every file the gate writes for a call stays
+    about as small as on a day's first calls, however many calls the day has had.
+    """
+    in_flight = control['in_flight']
+    closing = {entry_id: entry for entry_id, entry in ledger['entries'].items() if closable(entry_id, entry, in_flight)}
+    if len(closing) < CLOSE_AFTER_ENTRIES:
+        return False
+    before, part = closed_of(ledger), {'entries': closing}
+    data = helper.encode_json({'schema': DAY_PART_SCHEMA, 'day': ledger['day'], 'zone': TEAM_DAY_ZONE,
+                               'part': before['parts'] + 1, 'previous_sha256': before['last_sha256'], 'entries': closing})
+    if len(data) > DAY_LEDGER_BYTES:
+        raise SafetyError('DAY_LEDGER_FULL')
+    # The sums of the part alone (each function reads a document without closed parts as zeros), added to the day's.
+    by_model = {model: (Decimal(row['spend_usd']), row['posts']) for model, row in before['by_model'].items()}
+    for model, row in spend_by_model(part).items():
+        spend, posts = by_model.get(model, (Decimal(0), 0))
+        by_model[model] = (spend + Decimal(row['spend_usd']), posts + row['posts'])
+    closed = {'parts': before['parts'] + 1, 'entries': before['entries'] + len(closing),
+              'held_usd': format(Decimal(before['held_usd']) + day_spend(part), 'f'),
+              'unbilled_releases': before['unbilled_releases'] + unbilled_releases(part),
+              'booked_max': before['booked_max'] + booked_max(part)[0],
+              'booked_max_usd': format(Decimal(before['booked_max_usd']) + booked_max(part)[1], 'f'),
+              'vendor_cost_unreported': before['vendor_cost_unreported'] + sum(
+                  1 for entry in closing.values() if vendor_cost_unreported(entry)),
+              'by_model': {model: {'spend_usd': format(spend, 'f'), 'posts': posts}
+                           for model, (spend, posts) in sorted(by_model.items())},
+              'last_sha256': sha_bytes(data)}
+    ids = CLOSED_IDS.of(store.private, store.dir_fd, ledger)  # Before anything is written: the parts so far are sound.
+    helper.write_bytes(store.dir_fd, part_name(ledger['day'], closed['parts']), data)
+    ledger.update(schema=DAY_PARTS_SCHEMA, closed=closed,
+                  entries={entry_id: entry for entry_id, entry in ledger['entries'].items() if entry_id not in closing})
+    store.save_ledger(ledger)
+    CLOSED_IDS.keep(store.private, ledger['day'], closed['parts'], closed['last_sha256'], set(ids) | set(closing))
+    return True
+
+
 def day_spend(ledger):
     """Held amounts of every entry reserved on this day: pending, settled, booked at the reservation and
     uncertain. A released_unbilled entry holds exactly 0 (its reservation stays recorded beside it); a
     settled_reserved_max entry holds exactly its reservation."""
-    total = Decimal(0)
+    total = Decimal(closed_of(ledger)['held_usd'])
     for entry in ledger['entries'].values():
         held = helper.decimal_amount(entry.get('held_usd')) if isinstance(entry, dict) else None
         reserved = helper.decimal_amount(entry.get('reserved_usd')) if isinstance(entry, dict) else None
@@ -884,18 +1107,20 @@ def day_spend(ledger):
 
 def unbilled_releases(ledger):
     """Today's refusals released as unbilled (kept on the record at $0)."""
-    return sum(1 for entry in ledger['entries'].values() if entry['state'] == 'released_unbilled')
+    return closed_of(ledger)['unbilled_releases'] + sum(
+        1 for entry in ledger['entries'].values() if entry['state'] == 'released_unbilled')
 
 
 def booked_max(ledger):
     """Today's calls booked at their reservation (settled_reserved_max): (count, amount)."""
-    booked = [entry for entry in ledger['entries'].values() if entry['state'] == BOOKED_MAX]
-    return len(booked), sum((helper.decimal_amount(entry['held_usd']) for entry in booked), Decimal(0))
+    booked, closed = [entry for entry in ledger['entries'].values() if entry['state'] == BOOKED_MAX], closed_of(ledger)
+    return closed['booked_max'] + len(booked), sum((helper.decimal_amount(entry['held_usd']) for entry in booked),
+                                                   Decimal(closed['booked_max_usd']))
 
 
 def paid_posts(ledger):
     """Today's calls that count toward max_paid_posts_per_day: every entry but the unbilled releases."""
-    return len(ledger['entries']) - unbilled_releases(ledger)
+    return closed_of(ledger)['entries'] + len(ledger['entries']) - unbilled_releases(ledger)
 
 
 def validate_control(control):
@@ -1059,8 +1284,11 @@ class TeamStore:
         if not helper.file_exists(self.dir_fd, name):
             return {'schema': DAY_SCHEMA, 'day': day, 'zone': TEAM_DAY_ZONE, 'entries': {}}
         ledger = helper.read_json(self.dir_fd, name, DAY_LEDGER_BYTES)
-        if not isinstance(ledger, dict) or ledger.get('schema') != DAY_SCHEMA or ledger.get('day') != day \
-                or not isinstance(ledger.get('entries'), dict):
+        # A day with closed parts carries its own schema, so gate code from before the parts refuses it (and with it
+        # every call of that day) instead of reading the open file as the whole day.
+        if not isinstance(ledger, dict) or ledger.get('day') != day or not isinstance(ledger.get('entries'), dict) \
+                or ledger.get('schema') != (DAY_PARTS_SCHEMA if 'closed' in ledger else DAY_SCHEMA) \
+                or 'closed' in ledger and (ledger['closed'] is None or not closed_valid(ledger['closed'])):
             raise SafetyError('LEDGER_INVALID')
         day_spend(ledger)
         return ledger
@@ -1148,7 +1376,7 @@ def vendor_cost_unreported(entry):
 def spend_by_model(ledger):
     """Today's held amount and call count per model (every entry records its model). Unbilled
     releases are counted apart (day_summary's today_unbilled_releases)."""
-    totals = {}
+    totals = {model: (Decimal(row['spend_usd']), row['posts']) for model, row in closed_of(ledger)['by_model'].items()}
     for entry in ledger['entries'].values():
         if entry['state'] == 'released_unbilled':
             continue
@@ -1176,13 +1404,16 @@ def day_summary(control, ledger, moment):
             'today_booked_max': booked_max(ledger)[0], 'today_booked_max_usd': format(booked_max(ledger)[1], 'f'),
             # The soft counts: replies priced from their counts alone, answers not handed over, refused or lost calls.
             'vendor_cost_unreported_streak': control_count(control, 'vendor_cost_unreported_streak'),
-            'today_vendor_cost_unreported': sum(1 for entry in ledger['entries'].values() if vendor_cost_unreported(entry)),
+            'today_vendor_cost_unreported': closed_of(ledger)['vendor_cost_unreported'] + sum(
+                1 for entry in ledger['entries'].values() if vendor_cost_unreported(entry)),
             'undelivered_streak': control_count(control, 'undelivered_streak'),
             'today_undelivered': day_count(control, 'undelivered', ledger['day']),
             'today_refused_or_lost': day_count(control, 'refused_or_lost', ledger['day']),
             'in_flight': len(control['in_flight']),
             'today_uncertain': sum(1 for entry in ledger['entries'].values() if entry['state'] == 'uncertain'),
             'today_by_model': spend_by_model(ledger),
+            # The day's record: its closed parts (0 on a day with few calls); an uncertain entry is never closed.
+            'today_closed_parts': closed_of(ledger)['parts'],
             'halts': control.get('halts', []), 'halts_dropped': control.get('halts_dropped', 0),
             # The website's re-opens (POST /reopen): today's count (the halt watcher reads it) and the kept records.
             'today_web_reopens': web_reopens_today(control, ledger['day']), 'reopens': control.get('reopens', [])}
@@ -1234,7 +1465,7 @@ def other_gate_budget(path, provider, owner_uid=0):
         os.close(fd)
     budget = go.get('daily_budget_usd') if isinstance(go, dict) else None
     if not (isinstance(go, dict) and go.get('schema') == GO_SCHEMA and go.get('provider') == provider
-            and isinstance(budget, str) and re.fullmatch(r'(0|[1-9][0-9]?)\.[0-9]{2}', budget)
+            and isinstance(budget, str) and GO_BUDGET_PATTERN.fullmatch(budget)
             and Decimal('0.01') <= Decimal(budget) <= read_caps()[0]):
         raise SafetyError('TEAM_TOTAL_UNVERIFIABLE')
     return Decimal(budget)
@@ -1410,6 +1641,7 @@ def reserve_call(private, go, go_sha, input, reserved, row, host, peer_uid, now,
     # Spec 2026-10-12 section 4.5: the entry records the level the BODY carried ('default' for no member).
     # validate_request accepted these exact bytes for this GO's profile, so they parse.
     requested_effort = effort_word(helper.PROFILES[go['provider']].body_effort(json.loads(input['requestBody'])))
+    read_closed_ids_ahead(private, now)
     with TeamStore(private) as store:
         control = store.control()
         if control['state'] == 'halted':
@@ -1432,8 +1664,10 @@ def reserve_call(private, go, go_sha, input, reserved, row, host, peer_uid, now,
             raise SafetyError('AUTHORITY_EXPIRED')
         day = bucharest_day(moment)
         ledger = store.ledger(day)
+        close_part(store, control, ledger)
         entry_id = entry_id_of(go, input, probe)
-        if entry_id in ledger['entries'] or entry_id in control['in_flight']:
+        if entry_id in ledger['entries'] or entry_id in control['in_flight'] \
+                or entry_id in CLOSED_IDS.of(store.private, store.dir_fd, ledger):
             raise SafetyError('DUPLICATE_OPERATION')
         if paid_posts(ledger) >= go['max_paid_posts_per_day']:
             raise SafetyError('DAILY_CALL_LIMIT_REACHED')
@@ -2267,10 +2501,12 @@ def shown_events(records, with_entry=False):
     return shown
 
 
-def halt_entry_of(control, read_ledger):
+def halt_entry_of(control, read_ledger, read_closed=None):
     """halt_entry_facts of the entry the current halt names, or None. Only a halted gate whose current halt names an entry
     reads anything: the ledger of the halt's Bucharest day, then the one of the day before (an entry is on the ledger of
-    the day its call was reserved), so at most two."""
+    the day its call was reserved), so at most two. A halt nearly always names an entry of the open file. The one that
+    may not: an answer that was recorded and then could not be handed over, when another call's reservation closed a
+    part between the two. read_closed (the day's ledger, the id) then finds it in the day's newest parts."""
     index = current_halt_index(control)
     entry_id = control['halts'][index].get('entry_id') if index is not None else None
     halted = _moment_of(control.get('halted_at'))
@@ -2278,9 +2514,26 @@ def halt_entry_of(control, read_ledger):
         return None
     day = halted.astimezone(ZoneInfo(TEAM_DAY_ZONE)).date()
     for name in (day.isoformat(), (day - timedelta(days=1)).isoformat()):
-        entry = read_ledger(name)['entries'].get(entry_id)
+        ledger = read_ledger(name)
+        entry = ledger['entries'].get(entry_id)
+        if not isinstance(entry, dict) and read_closed is not None:
+            entry = read_closed(ledger, entry_id)
         if isinstance(entry, dict):
             return halt_entry_facts(entry)
+    return None
+
+
+def newest_closed_entry(dir_fd, ledger, entry_id):
+    """The entry with this id in the day's HALT_ENTRY_PARTS_READ newest closed parts, or None. Read-only, for /state: a
+    part that cannot be read answers None here (a reservation is what refuses on it)."""
+    parts = closed_of(ledger)['parts']
+    for number in range(parts, max(0, parts - HALT_ENTRY_PARTS_READ), -1):
+        try:
+            entry = read_part(dir_fd, ledger['day'], number)[0]['entries'].get(entry_id)
+        except SafetyError:
+            return None
+        if isinstance(entry, dict):
+            return entry
     return None
 
 
@@ -2316,7 +2569,8 @@ def state_read(store, control, on_disk, moment, slots, host, platform, private, 
             'today': today, 'enabled_models': list(control['enabled_models']),
             'counts': {name: summary[name] for name in STATE_COUNTS},
             'halts': events[::-1][:STATE_HALTS_SHOWN], 'halts_total': len(halts) + control_count(control, 'halts_dropped'),
-            'halt_entry': halt_entry_of(control, read_ledger) if halted else None,
+            'halt_entry': (halt_entry_of(control, read_ledger, lambda ledger, entry_id: newest_closed_entry(
+                store.dir_fd, ledger, entry_id)) if halted else None),
             'reopen': None,  # This peer's own block (state_answer).
             'reopens': reopens[::-1][:STATE_REOPENS_SHOWN],
             'server_command': '/usr/bin/python3 -I %s activate --private %s --go %s' % (BRIDGE_PATH, private, go_path)}

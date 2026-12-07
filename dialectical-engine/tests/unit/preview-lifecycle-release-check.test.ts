@@ -102,7 +102,7 @@ function host(options: Options = {}) {
     current: OLD_KEY as string | null,
     gates: {} as Record<string, string>, digests: DIGESTS as readonly object[],
     snapshot: { schema: GATE_FILES_SCHEMA, releaseKey: OLD_KEY, label: OLD, recordedAt: SWITCHED_AT, gates: DIGESTS } as object | null | 'unreadable',
-    connections: { maxConnections: 320, reserved: 3, inUse: 60 }, diskFree: 40e9, memAvailableKb: 9 * 1024 * 1024,
+    connections: { maxConnections: 500, reserved: 3, inUse: 60 }, diskFree: 40e9, memAvailableKb: 9 * 1024 * 1024,
     units: {} as Record<string, string>, paths: [] as string[], answering: [] as number[], lockFails: false,
     events: {} as Record<string, { kind: string; recordedAt: string; reason: string | null }[]>,
     runner: { Result: 'success', ExecMainStatus: '0', InvocationID: invocation } as Record<string, string>,
@@ -334,8 +334,10 @@ describe('the release check (side-by-side spec §12 step 4)', () => {
     const draining = await run({}, { releases: { [PREV]: { key: PREV_KEY, slot: 'B', state: 'DRAINING' }, [OLD]: { key: OLD_KEY, slot: 'A', state: 'CURRENT', manifest: OLDER } } });
     expect(named(draining, 'PREVIOUS_RETIRED')).toMatchObject({ detail: `${PREV}: DRAINING` });
     expect(named(await run({}, { gates: { deepinfra: 'halted', anthropic: 'unknown' } }), 'GATES_ACTIVE')).toMatchObject({ detail: 'deepinfra: halted, anthropic: unknown' });
-    expect(named(await run({}, { connections: { maxConnections: 320, reserved: 3, inUse: 198 } }), 'CONNECTIONS')).toMatchObject({ ok: false, detail: 'max 320, free 119' });
-    expect(named(await run({}, { connections: { maxConnections: 320, reserved: 3, inUse: 197 } }), 'CONNECTIONS')).toMatchObject({ ok: true, detail: 'max 320, free 120' });
+    expect(named(await run({}, { connections: { maxConnections: 500, reserved: 3, inUse: 348 } }), 'CONNECTIONS')).toMatchObject({ ok: false, detail: 'max 500, free 149' });
+    expect(named(await run({}, { connections: { maxConnections: 500, reserved: 3, inUse: 347 } }), 'CONNECTIONS')).toMatchObject({ ok: true, detail: 'max 500, free 150' });
+    // A server still at the limit of before the sixteen places: refused however many connections are free.
+    expect(named(await run({}, { connections: { maxConnections: 320, reserved: 3, inUse: 10 } }), 'CONNECTIONS')).toMatchObject({ ok: false, detail: 'max 320, free 307' });
     expect(named(await run({}, { diskFree: 15e9 }), 'DISK')).toMatchObject({ ok: true });
     expect(named(await run({}, { memAvailableKb: 4 * 1024 * 1024 }), 'MEMORY')).toMatchObject({ ok: true });
     expect(named(await run({}, { paths: ['/run/reboot-required'] }), 'NO_MAINTENANCE')).toMatchObject({ ok: false, detail: 'reboot required' });
@@ -405,12 +407,12 @@ describe('the release check (side-by-side spec §12 step 4)', () => {
     deps.run = async (argv: string[], opts: { env: Record<string, string>; stdin?: Buffer }) => {
       if (!argv.includes('postgres')) return baseRun(argv, opts);
       calls.push({ argv, stdin: opts.stdin!.toString('utf8') });
-      return result('320|3|42\n');
+      return result('500|3|42\n');
     };
-    expect(named(await releaseCheck({ ...args, deps }), 'CONNECTIONS')).toMatchObject({ ok: true, detail: 'max 320, free 275' });
+    expect(named(await releaseCheck({ ...args, deps }), 'CONNECTIONS')).toMatchObject({ ok: true, detail: 'max 500, free 455' });
     expect(calls[0]!.argv.slice(0, 4)).toEqual(['/usr/sbin/runuser', '-u', 'postgres', '--']);
     expect(calls[0]!.stdin).toContain("current_setting('max_connections')");
-    deps.run = async (argv: string[], opts: { env: Record<string, string> }) => (argv.includes('postgres') ? result('SET\n320|3|42\n') : baseRun(argv, opts));
+    deps.run = async (argv: string[], opts: { env: Record<string, string> }) => (argv.includes('postgres') ? result('SET\n500|3|42\n') : baseRun(argv, opts));
     expect(named(await releaseCheck({ ...args, deps }), 'CONNECTIONS')).toMatchObject({ ok: false, detail: 'CONNECTIONS_UNREADABLE' });
   });
 
