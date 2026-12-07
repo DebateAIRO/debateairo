@@ -556,7 +556,8 @@ Read the lines just before `STAFFCHECK_DONE`:
 `the AI check for publication and reports` is the AI check that lets a finished Free debate go public and that reads
 each press of the public Report button (5.1b says why it matters; both need publishing on, 5.9). It is Claude Haiku 5.5 through the Anthropic gate:
 the API holds no key for it, and the API file's `SUPPORT_MODEL_TARGET_JSON` plays no part on this server (it stays
-absent). The line says `on, through the Anthropic gate` when the running release sends the check that way and the API
+absent). The help chat goes the same way, once SUPPORTON (5.11) has switched it on.
+The line says `on, through the Anthropic gate` when the running release sends the check that way and the API
 file names the gate's socket. Otherwise it says `off:` and why; before the upload of a release that sends the check
 through the gate, `off: this release has no way to it` is expected. `on` means the API will ask the gate; whether the
 gate lets it through, AICHECK (6b.1) reads.
@@ -5033,6 +5034,93 @@ runs, anything else while it is stopped), `Caddy's health check sends the edge s
 `HEALTHBACK_DONE`. With the file before live already, it says so and puts back only the kept copies with HEALTH2's
 edit, or, with none, changes nothing; when Caddy has not started on that file since it was put in place, it says so and
 restarts Caddy first, judged as above. HEALTH1 can then run again.
+
+### 5.11 The help chat on (SUPPORTON), and off again (SUPPORTOFF)
+
+**What it is.** The help chat is the assistant behind the **Help** button and the help page. It answers only while its
+settings say it is on and name a model the API can reach. On this server the API holds no AI key, so the help chat
+answers the way the AI check for publication and reports does: Claude Haiku 5.5 through the Anthropic gate (the API
+file's `SUPPORT_MODEL_TARGET_JSON` stays absent here too). Until SUPPORTON has run once, the help chat's settings were
+never set up, and every question gets "The support assistant is switched off at the moment."
+
+**What it changes.** SUPPORTON writes one new version of the help chat's settings into the database, in the role the
+database keeps for that (`debateai_support_config_operator`). The first time it sets up all sixteen settings: on, the
+model `anthropic` (the gate), and the limits per visitor, per account and per day (500 help chat calls a day at most).
+After that it changes only what differs: on again, or the model renamed to the gate. Nothing restarts: the API reads its
+settings again within a second. Each version is kept for good, so SUPPORTOFF and SUPPORTON can run as often as needed.
+The help chat keeps no conversation: nothing a visitor writes is stored.
+
+**What it costs.** Each answer is one Claude Haiku 5.5 call through the Anthropic gate, at the gate's lowest level. It
+counts in the gate's pot and day's calls beside the debates' calls and the checks, and takes one of the gate's few
+slots for the seconds it runs. When the gate's day is used up, or its slots stay full for a minute, the visitor reads
+that the assistant cannot answer right now; the gate's own brakes (6.5) stop the help chat with everything else.
+
+**Before.** Run it after an upload of a release that answers the help chat through the gate (it says so if the running
+release cannot). AICHECK (6b.1) should end with `AICHECK_DONE`: the help chat needs exactly what it reads (the socket
+in the API file, a GO that lets the API's user call the gate and enables `claude-haiku-5-5`, the gate active with its
+window open). Never during an upload: the names file refuses while one is under way.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/main-site/names.sh
+# SUPPORTON: the help chat switched on, answering through the Anthropic gate: its settings set up the first time, else switched on and named the gate. No restart; prints no amount.
+SW=deploy/preview-auth-dev/v1/support-switch.ts
+SP() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAtq -v ON_ERROR_STOP=1 "$@"; }
+[ -f "$CAPI/dialectical-engine/$SW" ] && [ -f "$CAPI/dialectical-engine/apps/api/src/support/gate-model.ts" ] || { echo "SUPPORTON_NOT_DONE: the running release cannot answer the help chat through the Anthropic gate (the upload of a release that can comes first); nothing changed"; exit 1; }
+aion || { echo "SUPPORTON_NOT_DONE: the API file names no Anthropic gate socket, so the help chat would have no model (AICHECK, 6b.1, says more); nothing changed: ask"; exit 1; }
+RV=$(sed -n 's/^REGISTER_VERSION=//p' "$A")
+[[ "$RV" =~ ^[1-9][0-9]*$ ]] || { echo "SUPPORTON_NOT_DONE: the API file does not name one REGISTER_VERSION; nothing changed: ask"; exit 1; }
+ST=$(SP -c "SET ROLE debateai_support_config_operator; SELECT support_register_version || E'\t' || base_register_version || E'\t' || configuration::text FROM register.read_support_configuration_status();") || { echo "SUPPORTON_NOT_DONE: the help chat's settings could not be read (the database's line is above); nothing changed: ask"; exit 1; }
+SQL=$(cd "$CAPI/dialectical-engine" && printf '%s' "$ST" | "$N" --import tsx "$SW" on "$RV") || { echo "SUPPORTON_NOT_DONE: support-switch.ts refused (its code is above); nothing changed: ask"; exit 1; }
+if [ -n "$SQL" ]; then
+  OUT=$(printf '%s' "$SQL" | SP -f -) || { echo "SUPPORTON_NOT_DONE: the database refused the change (its line is above); nothing changed: ask"; exit 1; }
+  echo "written: the help chat's settings version ${OUT%%|*} (changed: ${OUT#*|})"
+  sleep 3
+fi
+C=$(curl -s -m 15 -o - -w '\n%{http_code}' "https://$HOST/api/v1/support/status" || true)
+case "$(tail -n 1 <<<"$C")" in
+  200) K=$(head -n 1 <<<"$C" | jq -r '.configuration.kind // empty' 2>/dev/null || true)
+       [ "$K" = AVAILABLE ] || { echo "SUPPORTON_NOT_DONE: the settings are written, but the API still reads them as ${K:-unreadable}: ask"; exit 1; }
+       echo "the API reads the help chat's settings: AVAILABLE";;
+  401) echo "the API's answer is behind the site password: try the help chat in the browser (below)";;
+  *) echo "SUPPORTON_NOT_DONE: the settings are written, but https://$HOST/api/v1/support/status answered $(tail -n 1 <<<"$C"): ask"; exit 1;;
+esac
+echo SUPPORTON_DONE
+exit 0
+```
+
+Expect one line saying what it does (`… set up for the first time …`, `… switched on …`, or `… on already …; nothing
+changed`), a `written:` line when it wrote, `the API reads the help chat's settings: AVAILABLE`, then `SUPPORTON_DONE`.
+Then try it: open the site, press **Help**, and ask "How do I start a debate?". An answer that names the help pages is
+the help chat working. "cannot answer right now" means the gate refused or did not answer in time: run AICHECK (6b.1),
+then ask again a minute later. Any `SUPPORTON_NOT_DONE`: nothing changed unless the line says the settings are written;
+ask.
+
+SUPPORTOFF is the help chat's own brake. It writes one new version with the help chat off, and changes nothing else;
+the next question gets "switched off". SUPPORTON switches it on again.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/main-site/names.sh
+# SUPPORTOFF: the help chat switched off (one new version of its settings, nothing else). No restart.
+SW=deploy/preview-auth-dev/v1/support-switch.ts
+SP() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAtq -v ON_ERROR_STOP=1 "$@"; }
+[ -f "$CAPI/dialectical-engine/$SW" ] || { echo "SUPPORTOFF_NOT_DONE: the running release has no $SW (its help chat cannot be on through this guide); nothing changed"; exit 1; }
+RV=$(sed -n 's/^REGISTER_VERSION=//p' "$A")
+[[ "$RV" =~ ^[1-9][0-9]*$ ]] || { echo "SUPPORTOFF_NOT_DONE: the API file does not name one REGISTER_VERSION; nothing changed: ask"; exit 1; }
+ST=$(SP -c "SET ROLE debateai_support_config_operator; SELECT support_register_version || E'\t' || base_register_version || E'\t' || configuration::text FROM register.read_support_configuration_status();") || { echo "SUPPORTOFF_NOT_DONE: the help chat's settings could not be read (the database's line is above); nothing changed: ask"; exit 1; }
+SQL=$(cd "$CAPI/dialectical-engine" && printf '%s' "$ST" | "$N" --import tsx "$SW" off "$RV") || { echo "SUPPORTOFF_NOT_DONE: support-switch.ts refused (its code is above); nothing changed: ask"; exit 1; }
+if [ -n "$SQL" ]; then
+  OUT=$(printf '%s' "$SQL" | SP -f -) || { echo "SUPPORTOFF_NOT_DONE: the database refused the change (its line is above); the help chat is still on: ask at once"; exit 1; }
+  echo "written: the help chat's settings version ${OUT%%|*} (changed: ${OUT#*|})"
+fi
+echo SUPPORTOFF_DONE
+exit 0
+```
+
+Expect `the help chat is switched off …` and a `written:` line, or `… off already; nothing changed`, then
+`SUPPORTOFF_DONE`. On `the help chat is still on: ask at once`, the gate's brakes (6.5) stop it meanwhile.
+
 
 ---
 

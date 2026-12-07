@@ -227,7 +227,10 @@ import { createSynthesisAnswerAccess } from "./synthesis-check/hold.js";
 import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, synthesisCheckOffFlagPath } from "./synthesis-check/transport.js";
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
-import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createPreviewPublicationJudgeTransport } from "./publication-check/gate-transport.js";
+import {
+  ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createContentCheckGateCall,
+  createPreviewPublicationJudgeTransport
+} from "./publication-check/gate-transport.js";
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
@@ -281,6 +284,7 @@ import { SupportRelayQueue } from "./support/queue.js";
 import { SupportDegradedState } from "./support/degraded.js";
 import { SupportMessageLimiter } from "./support/memory-limits.js";
 import { createMemorySupportCallRecords } from "./support/memory-call-records.js";
+import { createSupportGateModel, SUPPORT_GATE_ANSWER_TIMEOUT_MS, SUPPORT_GATE_MODEL_REF } from "./support/gate-model.js";
 
 const environment = loadApiEnvironment();
 // NV-11: custody (keys, store, cleanup) is separate from serving; see publicationCustodyOf.
@@ -1800,6 +1804,15 @@ const publicationCheckPolicy = await boot.run("publication-check-policy", () => 
 const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
   : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
+// The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
+// chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support
+// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer.
+if (contentCheckRoute.kind === "GATE") {
+  supportModels.set(SUPPORT_GATE_MODEL_REF, createSupportGateModel({
+    send: createContentCheckGateCall({ fetch: contentCheckRoute.fetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
+    cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED"
+  }));
+}
 const publicationJudgeOffFlag = environment.DEPLOYMENT_MODE === "hosted" ? null : publicationJudgeOffFlagPath(environment.API_PORT);
 const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.kind === "GATE"
   ? createPreviewPublicationJudgeTransport({ fetch: contentCheckRoute.fetch, reportDiagnostic: reportSupportDiagnostic })
@@ -2003,6 +2016,8 @@ const supportAnswers = createSupportAnswerService({
   queue: supportRelayQueue,
   degraded: supportDegraded,
   noSourceCheck: { timeoutMs: supportNoSourceCheckPolicy.timeoutMs },
+  // On the gate the probe that may close the degraded circuit is a real answer, so it gets an answer's time.
+  ...(contentCheckRoute.kind === "GATE" ? { halfOpenProbeTimeoutMs: SUPPORT_GATE_ANSWER_TIMEOUT_MS } : {}),
   modelFor: () => supportAdmittedModel
 });
 /**

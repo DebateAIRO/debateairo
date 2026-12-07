@@ -17,13 +17,17 @@ import {
 } from "@debateai/providers";
 import { createPublicationContentCheck, type PublicationCheckRecord, type PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import {
-  contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createPreviewPublicationJudgeTransport
+  CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
 import { runSynthesisCheck, type SynthesisCheckDeps } from "../../apps/api/src/synthesis-check/check.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createPreviewSynthesisCheckTransport } from "../../apps/api/src/synthesis-check/transport.js";
 import { SynthesisCheckWorker } from "../../apps/api/src/synthesis-check/worker.js";
+import { supportDraftAnswerInstruction, structuredInstruction } from "../../apps/api/src/support/answer.js";
+import { createSupportGateModel, SUPPORT_GATE_MODEL_REF } from "../../apps/api/src/support/gate-model.js";
+import { buildSupportDraftAnswerPrompt } from "../../apps/api/src/support/prompt.js";
 
 const MARKER = /DEBATEAI-FENCE-([0-9a-f]{32})/u;
 const QUOTE = "Queues at the pier run long at rush hour.";
@@ -592,5 +596,73 @@ describe("the synthesis check through the Anthropic gate", () => {
     expect(await run()).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "DEADLINE" } });
     await gate.settled();
     expect(gate.state).toMatchObject({ sent: 0, cancelledBeforeSending: 1, lostReplies: 0 });
+  });
+});
+
+describe("the support chat through the Anthropic gate", () => {
+  /** The largest packet the chat can send: the instruction at its bound, in Romanian, and a visitor message at its 2000-character limit. */
+  function largestPacket() {
+    const lead = structuredInstruction("ro");
+    const context = "ă".repeat(24_000 - [...lead].length - 2);
+    return buildSupportDraftAnswerPrompt({ instruction: supportDraftAnswerInstruction(context, "ro"), visitorMessage: "ș".repeat(2_000) }).packet;
+  }
+  /** Composed as main.ts composes it: the content checks' gate call, and its cut-off failure named. */
+  const supportModel = (fetch: typeof globalThis.fetch, timeoutMs?: number) => createSupportGateModel({
+    send: createContentCheckGateCall({ fetch }),
+    cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED",
+    ...(timeoutMs === undefined ? {} : { timeoutMs })
+  });
+  const packet = () => buildSupportDraftAnswerPrompt({
+    instruction: supportDraftAnswerInstruction("[S1] Open the new debate page to start your first debate.", "en"),
+    visitorMessage: "How do I start my first debate?"
+  }).packet;
+
+  it("answers through the gate under the gate's ref: Claude Haiku 5.5 at its lowest level, no key, the vendor's token counts", async () => {
+    const gate = await standInGate({ vendor: () => ({ status: 200, body: message("{\"kind\":\"answer\"}") }) });
+    const model = supportModel(gate.fetch);
+    expect(SUPPORT_GATE_MODEL_REF).toBe("anthropic");
+    expect(SUPPORT_GATE_MODEL_REF).toBe(CONTENT_CHECK_GATE_PROVIDER_REF);
+    expect(await model.complete({ packet: packet(), language: "en" })).toEqual({ text: "{\"kind\":\"answer\"}", usage: { input_tokens: 900, output_tokens: 40 } });
+    await gate.settled();
+    const body = JSON.parse(gate.state.envelopes[0]!.requestBody) as Record<string, unknown>;
+    expect(body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 16_000, output_config: { effort: "low" } });
+    expect(gate.state.envelopes[0]!.requestBody).not.toMatch(/sk-ant-|x-api-key/u);
+    for (const sent of gate.headers) expect([...sent.keys()].filter((name) => ["authorization", "x-api-key"].includes(name))).toEqual([]);
+    expect(realGateVerdicts(gate.state.envelopes)).toEqual([{ accepted: true, model: "claude-haiku-5-5" }]);
+  });
+
+  it("the largest packet the chat can build is a standard call the real gate accepts", async () => {
+    const gate = await standInGate({ vendor: () => ({ status: 200, body: message("{}") }) });
+    await supportModel(gate.fetch).complete({ packet: largestPacket(), language: "ro" });
+    await gate.settled();
+    expect(realGateVerdicts(gate.state.envelopes)).toEqual([{ accepted: true, model: "claude-haiku-5-5" }]);
+  });
+
+  it.each([
+    ["the day's pot used up", { refuse: "TEAM_DAILY_BUDGET_REACHED" }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["a vendor status passed on", { vendor: () => ({ status: 529, body: "{}" }) }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{\"kind\":", { stop: "max_tokens" }) }) }, "SUPPORT_MODEL_LENGTH_EXCEEDED"]
+  ] as const)("%s is the chat's typed failure, never a half answer", async (_name, behaviour, code) => {
+    const gate = await standInGate(behaviour);
+    await expect(supportModel(gate.fetch).complete({ packet: packet(), language: "en" })).rejects.toMatchObject({ code });
+    await gate.settled();
+  });
+
+  it("a packet the frame builder did not make never leaves the process", async () => {
+    const gate = await standInGate({});
+    await expect(supportModel(gate.fetch).complete({
+      packet: { messages: [{ role: "user", content: "hello" }] } as never, language: "en" })).rejects.toMatchObject({ code: expect.stringMatching(/^PROMPT_FRAME_/u) });
+    expect(gate.state.envelopes).toEqual([]);
+  });
+
+  it("a call still in the gate's queue when the answer's time runs out is UNAVAILABLE, and the gate sends nothing for it", async () => {
+    const gate = await standInGate({ queueMs: 1_500 });
+    await expect(supportModel(gate.fetch, 300).complete({ packet: packet(), language: "en" }))
+      .rejects.toMatchObject({ code: "SUPPORT_MODEL_UNAVAILABLE" });
+    await gate.settled();
+    expect(gate.state).toMatchObject({ sent: 0, cancelledBeforeSending: 1 });
   });
 });

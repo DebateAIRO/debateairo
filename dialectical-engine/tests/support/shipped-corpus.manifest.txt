@@ -263,6 +263,7 @@ apps/api/src/support/crisis-first.ts
 apps/api/src/support/degraded.ts
 apps/api/src/support/draft-screens.ts
 apps/api/src/support/escalation.ts
+apps/api/src/support/gate-model.ts
 apps/api/src/support/incidents.ts
 apps/api/src/support/index.ts
 apps/api/src/support/keys.ts
