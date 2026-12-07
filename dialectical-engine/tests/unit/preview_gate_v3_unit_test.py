@@ -251,6 +251,29 @@ class UnitFileTests(unittest.TestCase):
         self.assertIn("folder: GATE_FOLDER, privateDir: '%s', go: '%s', unit: GATE_UNIT" % (PRIVATE, GO), text)
         self.assertNotIn('team-budget-v2', text)
 
+    def test_readme_says_how_to_install_more_calls_at_once_and_the_days_record_in_parts(self):
+        readme = (V3 / 'README.md').read_text()
+        start = readme.index("## More calls at once, and the day's record in parts: installing this change")
+        section = readme[start:readme.index('## Daily operations', start)]
+        for text in ('team-ledger-<day>.part-00001.json', 'today_closed_parts', 'LEDGER_PART_INVALID',
+                     '| `max_concurrent_calls` | 1 to 10 | 1 to 128 |', '| `max_paid_posts_per_day` | 1 to 5000 | 1 to 200000 |',
+                     'gate_load_check.py" --gate-folder "$G" --calls-at-once "$N"', 'LOAD_CHECK_OK', 'LOAD_CHECK_SLOW',
+                     # The GO is edited by named members only, checked before it is installed.
+                     ".bridge_sha256=$b | .helper_sha256=$h | .max_concurrent_calls=$n | .max_paid_posts_per_day=$c | .daily_budget_usd=$d",
+                     'ONLY_NAMED_FIELDS_CHANGED', 'GO_NOT_REPLACED: stop here',
+                     # The way back, and what the older gate does with a day in parts.
+                     'LEDGER_INVALID', 'ROOT_GO_INVALID', 'Restart the runner only after every gate is `active` again'):
+            self.assertIn(text, section)
+        self.assertEqual(section.count("del(.bridge_sha256,.helper_sha256,.max_concurrent_calls,.max_paid_posts_per_day,.daily_budget_usd)"), 2)
+        # No pot and no day's call figure of any gate is written here: they are the owner's, on the server.
+        self.assertNotRegex(section, r'daily_budget_usd[^|\n]*[0-9]+\.[0-9]{2}')
+        self.assertTrue((V3 / 'gate_load_check.py').is_file())
+        # The limits the section names are the gate's own.
+        gate = (V3.parents[2] / 'packages/providers/ops/preview_budget_authority.py').read_text()
+        for line in ('MAX_CONCURRENT_CALLS = 128\n', 'MAX_PAID_POSTS_PER_DAY = 200000\n', 'MAX_IPC_CONNECTIONS = 288\n',
+                     'CLOSE_AFTER_ENTRIES = 256 '):
+            self.assertIn(line, gate)
+
     def test_readme_names_the_same_paths_and_the_proposed_go(self):
         readme = (V3 / 'README.md').read_text()
         for name in (OPERATOR, PRIVATE, GO, SOCKET, 'preview-provider-budget-go-v3', 'max_concurrent_calls', GLM, DEEPSEEK, MIMO, QWEN, ' probe ', 'preview:qwen-3-8-flash',

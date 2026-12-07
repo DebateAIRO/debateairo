@@ -231,7 +231,7 @@ DeepInfra's share of the team total"). Proposed values:
 | `allowed_peer_uids` | `[994, 992]` | The API (994) and the runner (992), as for the other gates. |
 | `daily_budget_usd` | the owner's figure | The owner's Perplexity pot. With the other gates' pots it may not pass the team total. |
 | `max_paid_posts_per_day` | the owner's figure | A second fuse: the pot divided by the price of a search. |
-| `max_concurrent_calls` | `10` | 10 x $0.001 = $0.01 must fit in the pot. |
+| `max_concurrent_calls` | `10` | 10 x $0.001 = $0.01 must fit in the pot. A GO may ask for 1 to 128; a search answers in about a second, so 10 at once already carry several searches a second. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
 | `reopen_peer_uids` | left out here; `[994]` later, only with the owner's yes (README.md, "Re-open from the Team page: installing this change") | Optional. Who may re-open this gate from the Team page after a halt where no money is in doubt: the API (994) only, never the runner (992). Left out, no one may, and the page shows the re-open command instead of a button. |
 

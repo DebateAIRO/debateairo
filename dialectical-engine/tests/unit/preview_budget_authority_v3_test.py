@@ -231,17 +231,27 @@ class GoV3Tests(GateTest):
         with self.refused('CONCURRENCY_EXCEEDS_BUDGET'):
             gate.activate()
 
-    def test_ten_at_once_is_the_v3_bound_and_eleven_is_refused(self):
-        # Owner ruling 2026-10-10: "10 at once" for the DeepInfra gate.
-        self.assertEqual(bridge.MAX_CONCURRENT_CALLS, 10)
+    def test_a_go_may_ask_for_1_to_128_calls_at_once_and_the_pot_must_cover_them(self):
+        self.assertEqual(bridge.MAX_CONCURRENT_CALLS, 128)
         gate = self.gate()
-        for limit in (1, 9, 10):
+        for limit in (1, 10, 100, 128):
             with self.subTest(limit=limit):
                 self.assertEqual(bridge.read_go(gate.write_go(name='ok.json', max_concurrent_calls=limit))
                                  ['max_concurrent_calls'], limit)
-        for limit in (0, 11, 12, 100, True, 10.0, '10'):
+        for limit in (0, 129, 200, 1000, True, 10.0, '10'):
             with self.subTest(limit=limit), self.refused('ROOT_GO_INVALID'):
                 bridge.read_go(gate.write_go(name='bad.json', max_concurrent_calls=limit))
+        # The pot rule is the same at any figure: 128 x MiMo's worst case (0.14211072) = 18.19017216.
+        for budget, ok in (('18.19', False), ('18.20', True)):
+            with self.subTest(budget=budget, limit=128):
+                gate = self.gate(enabled_models=ALL, daily_budget_usd=budget, max_concurrent_calls=128)
+                gate.init()
+                if ok:
+                    self.assertEqual(gate.activate()['state'], 'active')
+                    self.assertEqual(gate.slots.limit, 128)
+                else:
+                    with self.refused('CONCURRENCY_EXCEEDS_BUDGET'):
+                        gate.activate()
         # The pot check still holds at 10: 10 x MiMo's worst case (0.14211072) = 1.4211072.
         for budget, ok in (('1.42', False), ('1.43', True), ('11.00', True)):
             with self.subTest(budget=budget):
@@ -271,9 +281,31 @@ class GoV3Tests(GateTest):
                 bridge.read_go(path)
 
     def test_the_serve_socket_backlog_holds_every_slot_at_once(self):
-        # socketserver's default listen backlog is 5; ten callers connecting together must all queue.
+        # socketserver's default listen backlog is 5; every caller connecting together must queue.
         self.assertGreaterEqual(bridge.UnixThreadingServer.request_queue_size, bridge.MAX_CONCURRENT_CALLS + 1)
         self.assertEqual(bridge.UnixThreadingServer.request_queue_size, bridge.MAX_IPC_CONNECTIONS)
+
+    def test_the_connections_cover_two_runners_and_stay_under_a_services_open_files(self):
+        calls, connections = bridge.MAX_CONCURRENT_CALLS, bridge.MAX_IPC_CONNECTIONS
+        # At an upload two releases' runners each send up to the gate's calls at once; the website's reads need the rest.
+        self.assertGreaterEqual(connections, 2 * calls + 32)
+        # Every connection holds its socket. A call in flight also holds the vendor's socket and, for a moment, the
+        # resolver's; while it reads or writes the record, the folder, the lock and one state file. 32 for the process
+        # itself. systemd gives a service 1,024 open files unless its unit says otherwise, and the gates' units do not.
+        self.assertLessEqual(connections + 5 * calls + 32, 1024)
+        for unit in sorted((SOURCE.parents[3] / 'deploy/preview-gate/v3/systemd').glob('*-budget.service')):
+            self.assertNotIn('LimitNOFILE', unit.read_text(), unit.name)
+
+    def test_a_go_may_ask_for_1_to_200000_calls_a_day(self):
+        self.assertEqual(bridge.MAX_PAID_POSTS_PER_DAY, 200000)
+        gate = self.gate()
+        for limit in (1, 5000, 5001, 200000):
+            with self.subTest(limit=limit):
+                self.assertEqual(bridge.read_go(gate.write_go(name='ok.json', max_paid_posts_per_day=limit))
+                                 ['max_paid_posts_per_day'], limit)
+        for limit in (0, 200001, 1000000, True, 5000.0, '5000'):
+            with self.subTest(limit=limit), self.refused('ROOT_GO_INVALID'):
+                bridge.read_go(gate.write_go(name='bad.json', max_paid_posts_per_day=limit))
 
     def test_enabling_another_model_takes_a_new_go_and_activate(self):
         gate = self.gate().ready()
@@ -2494,6 +2526,31 @@ class ServerCapsTests(GateTest):
         for member in ('max_go_budget_usd', 'team_total_budget_usd'):
             with self.subTest(member=member), self.refused('ROOT_GO_INVALID'):
                 bridge.read_go(gate.write_go(name='own.json', daily_budget_usd='22.00', **{member: '99.00'}))
+
+    def test_a_pot_may_have_three_digits_before_the_point_and_the_servers_file_still_bounds_it(self):
+        self.write_caps(max_go='550.00', total='990.00')
+        gate = self.gate()
+        for budget in ('99.00', '110.00', '550.00'):
+            with self.subTest(budget=budget):
+                self.assertEqual(bridge.read_go(gate.write_go(name='ok.json', daily_budget_usd=budget))['daily_budget_usd'], budget)
+        for budget in ('550.01', '990.00', '1100.00', '0110.00', '110.0', '110'):
+            with self.subTest(budget=budget), self.refused('ROOT_GO_INVALID'):
+                bridge.read_go(gate.write_go(name='over.json', daily_budget_usd=budget))
+        # Another gate's pot of three digits is read for the team total, and the total still refuses.
+        self.write_caps(max_go='550.00', total='770.00')
+        gate = self.gate(daily_budget_usd='440.00')
+        gate.init()
+        self.other_go(gate, 'anthropic', '330.00')
+        self.assertEqual(gate.activate()['state'], 'active')
+        self.other_go(gate, 'anthropic', '330.01')
+        gate.clock.set('2026-10-08T09:00:01+00:00')
+        bridge.halt(gate.private, 'operator_stop', now=gate.clock)
+        with self.refused('TEAM_TOTAL_BUDGET_EXCEEDED'):
+            gate.activate()
+        # Under caps of two digits, a pot of three is refused as before: the file on the server decides.
+        self.write_caps()
+        with self.refused('ROOT_GO_INVALID'):
+            bridge.read_go(gate.write_go(name='old-caps.json', daily_budget_usd='110.00'))
 
     def test_a_sum_above_the_team_total_refuses_at_the_same_refusal(self):
         self.write_caps()
