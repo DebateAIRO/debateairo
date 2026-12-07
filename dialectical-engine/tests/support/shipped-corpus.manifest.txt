@@ -927,6 +927,8 @@ apps/ui/lib/billing/usage.ts
 apps/ui/lib/consent.ts
 apps/ui/lib/consumerWebAuthn.ts
 apps/ui/lib/contractClient.ts
+apps/ui/lib/contractClientLate.ts
+apps/ui/lib/contractClientPart.ts
 apps/ui/lib/contentSecurityPolicy.test.mjs
 apps/ui/lib/crisisLineDirectory.ts
 apps/ui/lib/crisisLines.ts
@@ -1060,6 +1062,7 @@ apps/ui/lib/observability/logger.ts
 apps/ui/lib/observability/suspiciousScoring.ts
 apps/ui/lib/passkeyNames.ts
 apps/ui/lib/phoneCompletionDraft.ts
+apps/ui/lib/phoneCompletionDraftClear.ts
 apps/ui/lib/previewAskProxyCeiling.ts
 apps/ui/lib/previewBuyersApi.ts
 apps/ui/lib/previewPlanRoster.test.mjs
@@ -1303,6 +1306,7 @@ packages/contract/src/auth-shared.ts
 packages/contract/src/billing-address.ts
 packages/contract/src/branches.ts
 packages/contract/src/call-counts.ts
+packages/contract/src/call-kinds.ts
 packages/contract/src/client.ts
 packages/contract/src/consumer-auth.ts
 packages/contract/src/crisis-lexicon/ar.ts

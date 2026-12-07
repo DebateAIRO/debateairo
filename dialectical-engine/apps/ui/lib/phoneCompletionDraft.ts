@@ -1,5 +1,6 @@
 import { AskRequestSchema, AskRoomQuerySchema, DepthParamsSchema, ContractHttpError, type ContractClient } from '@debateai/contract';
-export const PHONE_COMPLETION_DRAFT_KEY = 'debateai.phone-completion-draft.v1';
+import { PHONE_COMPLETION_DRAFT_KEY, clearPhoneCompletionDraft, notePhoneDraftWritten, phoneDraftRevision } from './phoneCompletionDraftClear.js';
+export { PHONE_COMPLETION_DRAFT_KEY, clearPhoneCompletionDraft };
 export const PHONE_COMPLETION_DRAFT_MS = 15 * 60_000;
 const MAX_BYTES = 32_768;
 export type PhoneDraftForm = {
@@ -14,7 +15,6 @@ export type SubmittedPhoneDraft = { topic: string; config: Record<string, unknow
     depth_mode?: 'fixed' | 'adaptive'; scrutiny?: 'standard' | 'deep' | 'exhaustive'; answer_length?: 'short' | 'standard' | 'detailed';
 } };
 export type PhoneCompletionDraft = { version: 1; id: string; owner: string; created_at: number; expires_at: number; phase: 'phone-required' | 'updated' | 'draft'; form: PhoneDraftForm; submitted: SubmittedPhoneDraft };
-let revision = 0;
 const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: unknown, names: string[]): v is Record<string, unknown> => plain(v) && Object.keys(v).length === names.length && names.every(name => Object.hasOwn(v, name));
 const oneOf = (value: unknown, values: readonly unknown[]) => values.includes(value);
@@ -65,10 +65,6 @@ function validForm(value: unknown): value is PhoneDraftForm {
 function validRecord(value: unknown): value is PhoneCompletionDraft {
     return keys(value,['version','id','owner','created_at','expires_at','phase','form','submitted']) && value.version === 1 && typeof value.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.id) && typeof value.owner === 'string' && value.owner.length > 0 && value.owner.length <= 256 && typeof value.created_at === 'number' && Number.isFinite(value.created_at) && value.created_at <= Date.now() && typeof value.expires_at === 'number' && value.expires_at - value.created_at === PHONE_COMPLETION_DRAFT_MS && value.expires_at > Date.now() && oneOf(value.phase,['phone-required','updated','draft']) && validForm(value.form) && validSubmitted(value.submitted);
 }
-export function clearPhoneCompletionDraft(): void {
-    revision++;
-    try { if (typeof window !== 'undefined') window.sessionStorage.removeItem(PHONE_COMPLETION_DRAFT_KEY); } catch {}
-}
 function readRecord(): PhoneCompletionDraft | null {
     if (typeof window === 'undefined') return null;
     try {
@@ -85,7 +81,7 @@ function writeRecord(value: PhoneCompletionDraft): void {
     const text = JSON.stringify(value);
     if (!validRecord(value) || new TextEncoder().encode(text).byteLength > MAX_BYTES) throw new Error('PHONE_DRAFT_INVALID');
     window.sessionStorage.setItem(PHONE_COMPLETION_DRAFT_KEY, text);
-    revision++;
+    notePhoneDraftWritten();
 }
 export function phoneCompletionDraftForOwner(owner: string): PhoneCompletionDraft | null {
     const value = readRecord();
@@ -94,32 +90,32 @@ export function phoneCompletionDraftForOwner(owner: string): PhoneCompletionDraf
 }
 export async function ownedPhoneCompletionDraft(client: Pick<ContractClient,'readSession'>, isCurrent:()=>boolean): Promise<PhoneCompletionDraft | null> {
     const value = readRecord(); if (!value) return null;
-    const epoch = revision;
+    const epoch = phoneDraftRevision();
     try {
         const session = await client.readSession();
-        if (!isCurrent() || epoch !== revision) return null;
+        if (!isCurrent() || epoch !== phoneDraftRevision()) return null;
         const current = phoneCompletionDraftForOwner(session.asker_id);
         return current?.id === value.id ? current : null;
     } catch (failure) {
-        if (isCurrent() && epoch === revision && failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403)) clearPhoneCompletionDraft();
+        if (isCurrent() && epoch === phoneDraftRevision() && failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403)) clearPhoneCompletionDraft();
         return null;
     }
 }
 export async function savePhoneCompletionDraft(client: Pick<ContractClient,'readSession'>, form:()=>PhoneDraftForm, submitted:SubmittedPhoneDraft, isCurrent:()=>boolean):Promise<boolean> {
-    const epoch = revision;
+    const epoch = phoneDraftRevision();
     let session;
     try { session = await client.readSession(); }
     catch (failure) {
-        if (isCurrent() && epoch === revision && failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403)) clearPhoneCompletionDraft();
+        if (isCurrent() && epoch === phoneDraftRevision() && failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403)) clearPhoneCompletionDraft();
         throw failure;
     }
-    if (!isCurrent() || epoch !== revision) return false;
+    if (!isCurrent() || epoch !== phoneDraftRevision()) return false;
     const existing = phoneCompletionDraftForOwner(session.asker_id);
-    if (!isCurrent() || epoch !== revision) return false;
+    if (!isCurrent() || epoch !== phoneDraftRevision()) return false;
     const now = Date.now();
     const sameRequest = existing && JSON.stringify(existing.submitted) === JSON.stringify(submitted);
     const value:PhoneCompletionDraft={version:1,id:sameRequest ? existing.id : crypto.randomUUID(),owner:session.asker_id,created_at:sameRequest ? existing.created_at : now,expires_at:sameRequest ? existing.expires_at : now+PHONE_COMPLETION_DRAFT_MS,phase:'phone-required',form:form(),submitted};
-    if (!isCurrent() || epoch !== revision) return false;
+    if (!isCurrent() || epoch !== phoneDraftRevision()) return false;
     writeRecord(value);
     if (!isCurrent()) { clearPhoneCompletionDraft(); return false; }
     const url = new URL(window.location.href); url.searchParams.delete('topic');

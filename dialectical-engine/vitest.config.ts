@@ -39,6 +39,12 @@ export default defineConfig({
      * that wants the real file names it by path from tests/.
      */
     { find: /^(?:@\/lib\/|(?:\.\.\/)+(?:lib\/)?)contractClient(?:\.js)?$/, replacement: resolve(import.meta.dirname, "apps/ui/lib/api.ts") },
+    /*
+     * The client's maker is a script fetched apart from the page (apps/ui/lib/contractClientLate.ts); a test cannot say
+     * when it arrives, so tests get the maker from the start. The fetching and the wait have their own tests
+     * (tests/unit/late-contract-client.test.ts).
+     */
+    { find: /^(?:@\/lib\/|\.\/)contractClientLate(?:\.js)?$/, replacement: resolve(import.meta.dirname, "tests/render/stubs/contract-client-late.ts") },
     // Starting a debate lives in apps/ui/lib/askApi.ts for the same reason, and is handed over the same way.
     { find: /^(?:@\/lib\/|(?:\.\.\/)+(?:lib\/)?)askApi(?:\.js)?$/, replacement: resolve(import.meta.dirname, "apps/ui/lib/api.ts") },
     { find: "@", replacement: resolve(import.meta.dirname, "apps/ui") },

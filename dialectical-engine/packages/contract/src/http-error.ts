@@ -12,6 +12,14 @@ export type ContractErrorCode =
   | "NETWORK_FAILURE"
   | "INVALID_RESPONSE";
 
+/**
+ * The server's code for "a newer release made this" (side-by-side uploads spec 2026-10-21 §5, §6; plan C14). It lives
+ * here, beside the error class, and not beside its schema in index.ts: the website's note about a newer version is on
+ * every page and needs only this word, and reading it from index.ts sent every page all of that file's schemas (phone
+ * loading, 7 Dec 2026). index.ts exports it as before.
+ */
+export const MADE_BY_NEWER_RELEASE = "MADE_BY_NEWER_RELEASE" as const;
+
 /** What a 422 ASK_ALREADY_WAITING says about the person's waiting run. */
 export type ContractWaitingRefusal = Readonly<{ runRef: string; waitsUntil: string; waitsFor?: "OWN_DEBATES" }>;
 

@@ -1,4 +1,5 @@
 import { passwordResetEndpointContracts, passwordResetContractSchemas } from "./password-reset.js";
+import { MADE_BY_NEWER_RELEASE } from "./http-error.js";
 import { mfaRecoveryEndpointContracts, backupEmailEndpointContracts, mfaRecoveryContractSchemas, recoveryPermitEndpointContracts, recoveryPermitContractSchemas } from "./mfa-recovery.js";
 export * from "./password-reset.js";
 export * from "./mfa-recovery.js";
@@ -431,7 +432,7 @@ export type AskAlreadyWaiting = z.infer<typeof AskAlreadyWaitingSchema>;
  * a newer release than the API answering it — the site shows "open it on the current site", never a 404 or a crash.
  * Sent on debate reads only (a run, its answer, a public debate): the page's sentence says "this debate".
  */
-export const MADE_BY_NEWER_RELEASE = "MADE_BY_NEWER_RELEASE" as const;
+export { MADE_BY_NEWER_RELEASE };
 export const MadeByNewerReleaseSchema = z.object({
   error: z.literal(MADE_BY_NEWER_RELEASE),
   message: z.literal(MADE_BY_NEWER_RELEASE)
