@@ -110,7 +110,7 @@ describe("a \"+ N more to explore\" item (wait-d1)", () => {
     // The design draws the catalogue's leading "+" as a plus mark (10-ask "more"), so the button's words start at the count.
     await click(buttonNamed(`${MORE_TITLES.length} more to explore`));
     expect(panel().classList.contains("m4Panel-more")).toBe(true);
-    await click(buttonsNamed(CATALOG["v4.paths.digThis"]!, panel())[1]!);
+    await click([...panel().querySelectorAll<HTMLButtonElement>("button.m4MoreCard")][1]!);
     expect(page().querySelector(".m4Undo .m4UndoLine")).not.toBeNull();
     expect(harness.submit).not.toHaveBeenCalled();
     await advance(DIG_UNDO_MS + 100);

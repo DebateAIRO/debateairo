@@ -1198,22 +1198,44 @@ function MoreBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const { panel } = props;
   const run = panel.map.phase === "RUN";
   const dig = run ? undefined : panel.onDigMore;
+  const ids = useId();
   return (
     <>
       <p className="t2 m4PanelHint">{t(panel.catalog, run ? "v4.paths.moreLater" : "v4.paths.moreHint")}</p>
-      <ul className="mp-pRows mp-pMore m4PanelRows">
-        {props.resolved.items.map((item) => (
-          <li key={item.id} className="stack g8 m4MoreItem">
-            <span className="row g8">
-              <span className="b m4PanelRowTitle" data-ai-generated="true">{item.title}</span>
-              {item.isNew ? <span className="tag m4MoreNew">{t(panel.catalog, "v4.paths.moreNew")}</span> : null}
-            </span>
-            <p className="sm t2 m4PanelText" data-ai-generated="true">{item.question}</p>
-            {dig === undefined ? null : (
-              <button type="button" className="btn out sm m4Btn m4MoreDig" onClick={() => dig(item)}>{t(panel.catalog, "v4.paths.digThis")}</button>
-            )}
-          </li>
-        ))}
+      {/* Owner, 6 Dec 2026 (draft "B. Two threads" v6): each item is one lit card, and the whole card is its dig button. The
+          button's name is "Dig into this" and the title, its description the question. Until something can be dug the card
+          is not a button and its tile is the plain one: an orange tile alone asks the person to act. */}
+      <ul className="mp-pMore m4MoreCards">
+        {props.resolved.items.map((item, index) => {
+          const id = `${ids}-${index}`;
+          const inside = (
+            <>
+              <span className="m4MoreHead">
+                <Tile icon="search" kind={dig === undefined ? "" : "ask"} size="sm" />
+                <span id={`${id}-t`} className="b m4MoreTitle" data-ai-generated="true">{item.title}</span>
+              </span>
+              <span id={`${id}-q`} className="sm t2 m4MoreQ" data-ai-generated="true">{item.question}</span>
+              {dig === undefined && !item.isNew ? null : (
+                <span className="m4MoreFoot">
+                  {dig === undefined ? null : <span id={`${id}-go`} className="m4MoreGo">{t(panel.catalog, "v4.paths.digThis")}<I.right /></span>}
+                  {item.isNew ? <span className="tag m4MoreNew">{t(panel.catalog, "v4.paths.moreNew")}</span> : null}
+                </span>
+              )}
+            </>
+          );
+          return (
+            <li key={item.id}>
+              {dig === undefined ? (
+                <div className="m4MoreCard lit is-still">{inside}</div>
+              ) : (
+                <button type="button" className="m4MoreCard lit" aria-labelledby={`${id}-go ${id}-t`} aria-describedby={`${id}-q`}
+                  onClick={() => dig(item)}>
+                  {inside}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );
