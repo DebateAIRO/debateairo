@@ -41,7 +41,8 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
   // Task 75d: the level the page hands the ask hook is the level its asks are sent at.
   useV4Ask: (options: { readingLevel?: unknown }) => {
     submitted.levels.push(options.readingLevel);
-    return { planTier: "premium", submit: async (...args: unknown[]) => { submitted.calls.push([...args, options.readingLevel]); return { kind: "STOPPED" }; }, ensureConsent: async () => true, flagsCrisis: () => false, room: null, submitting: false, dialogs: null };
+    return { planTier: "premium", submit: async (...args: unknown[]) => { submitted.calls.push([...args, options.readingLevel]); return { kind: "STOPPED" }; }, ensureConsent: async () => true, flagsCrisis: () => false,
+      offerCrisisHelp: () => false, readsAsCrisisNow: () => false, room: null, submitting: false, dialogs: null };
   }
 }));
 

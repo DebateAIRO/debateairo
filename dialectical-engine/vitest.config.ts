@@ -22,6 +22,12 @@ export default defineConfig({
       find: /^@\/components\/v4\/V4PublicLaneSignedInLazy$/,
       replacement: resolve(import.meta.dirname, "apps/ui/components/v4/V4PublicLaneSignedIn.tsx")
     },
+    /*
+     * The self-harm check's script is fetched after the page, and a press waits for it (apps/ui/lib/crisisCheck.ts; phone
+     * loading, 7 Dec 2026). A test cannot say when a fetched script arrives, so a test is handed a stand-in whose check
+     * is there from the start. The real file is tested by path in tests/render/crisis-check-loader.test.tsx.
+     */
+    { find: /^@\/lib\/crisisCheck$/, replacement: resolve(import.meta.dirname, "tests/render/stubs/crisis-check.ts") },
     { find: "@", replacement: resolve(import.meta.dirname, "apps/ui") },
     { find: "react", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react") },
     { find: "react-dom", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react-dom") }

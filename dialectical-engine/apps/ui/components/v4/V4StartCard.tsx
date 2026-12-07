@@ -318,7 +318,7 @@ export type V4StartCardProps = Readonly<{
   catalog: MessageCatalog;
   locale: string;
   /** The page's crisis check on the person's own words: true when it opened the help screen (then nothing is added). */
-  offerIfCrisis(text: string): boolean;
+  offerIfCrisis(text: string): boolean | Promise<boolean>;
   /**
    * Task 74's "Make this my question": called once the plan took the card's question (the card sends MAKE_MY_QUESTION with
    * the line the check read), so the page puts the card's question in the box.
@@ -710,7 +710,7 @@ function V4StartOwnPath(props: Readonly<{
   wider: StartShare | null;
   send(action: PathPlanAction): PathPlanRefusal | null;
   fitOwn(text: string): Promise<string | null>;
-  offerIfCrisis(text: string): boolean;
+  offerIfCrisis(text: string): boolean | Promise<boolean>;
 }>) {
   const { plan, widths, catalog } = props;
   const [text, setText] = useState("");
@@ -768,7 +768,8 @@ function V4StartOwnPath(props: Readonly<{
       return;
     }
     // Crisis words: the page opens only the help screen; nothing is added and no fit is asked.
-    if (props.offerIfCrisis(words)) return;
+    const inCrisis = props.offerIfCrisis(words);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (holdsOwn(planNow.current, words)) {
       setText("");
       setError(null);

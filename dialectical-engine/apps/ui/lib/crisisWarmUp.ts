@@ -1,4 +1,4 @@
-import { warmCrisisCheck } from "@debateai/contract";
+import { loadCrisisCheck } from "@/lib/crisisCheck";
 
 /*
  * When the crisis check's patterns are made ready (phone loading, 6 Dec 2026).
@@ -14,6 +14,9 @@ import { warmCrisisCheck } from "@debateai/contract";
  *     already there (`want()`).
  * It then works in short slices: in the browser's idle time where the browser offers it (it yields to a tap, a key and
  * a frame), otherwise a few milliseconds of work with a longer rest after each.
+ *
+ * The check's script is fetched after the page (lib/crisisCheck.ts), so the warm-up first asks for it: usually it is
+ * there already, and a sign of writing that comes before it fetches it at once.
  *
  * The check itself does not depend on any of this: a press of Start runs the whole check, warm or not.
  */
@@ -48,17 +51,19 @@ export type CrisisWarmUp = Readonly<{
 
 /**
  * Warms the crisis check when the page has loaded and the person is about to write; calls `onWarm` once every pattern
- * is ready. `warm` is the contract's resumable warm-up (given here so a test can stand in for it).
+ * is ready. `warm` is the contract's resumable warm-up, given by a test to stand in for it; absent, it is the fetched
+ * check's own, asked for when the warm-up begins.
  */
 export function crisisWarmUp(
   onWarm: () => void,
-  warm: (keepGoing: () => boolean) => boolean = warmCrisisCheck
+  warm?: (keepGoing: () => boolean) => boolean
 ): CrisisWarmUp {
   // Outside a browser there is no page to wait for and nobody about to write: nothing is warmed, and a check still runs whole.
   if (typeof window === "undefined" || typeof document === "undefined") return { want: () => {}, cancel: () => {} };
   const view = window as IdleWindow;
   let cancelled = false;
   let wanted = false;
+  let warmNow = warm;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let idle: number | undefined;
 
@@ -67,7 +72,8 @@ export function crisisWarmUp(
     idle = undefined;
     if (cancelled) return;
     const until = performance.now() + budgetMs;
-    if (warm(() => performance.now() < until)) onWarm();
+    if (warmNow === undefined) return;
+    if (warmNow(() => performance.now() < until)) onWarm();
     else next();
   };
   const next = (): void => {
@@ -83,7 +89,16 @@ export function crisisWarmUp(
   };
   const begin = (): void => {
     window.removeEventListener("load", begin);
-    if (!cancelled) next();
+    if (cancelled) return;
+    if (warmNow !== undefined) {
+      next();
+      return;
+    }
+    // A script that cannot be fetched leaves nothing to warm; a press of Start still asks for the check itself.
+    void loadCrisisCheck().then((check) => {
+      warmNow = check.warm;
+      if (!cancelled) next();
+    }, () => {});
   };
   const stopListening = (): void => {
     document.removeEventListener("focusin", onSign, true);
