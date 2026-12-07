@@ -4,6 +4,7 @@ import { TypedDomainError, backupCheckerCallSiteKey } from "@debateai/kernel";
 import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debateai/providers";
 import {
   runStoryLoop,
+  storyBackupCheckerOf,
   storyCallSiteKey,
   type StoryCallRecord,
   type StoryCheckerVerdict,
@@ -547,9 +548,9 @@ describe("the loop's first round (the backup storyteller runs rounds 3 and 4)", 
 });
 
 /**
- * The backup checker. When the checker's own call cannot be completed (one of the backup writer's four signals, or its call site
- * already spent by an earlier copy of the run), the loop asks the wrapper for one model of another company, which runs the same
- * check; that backup then checks the rest of this loop. A checker that answered, a money stop, a stopped run and anything unknown
+ * The backup checker. When the checker's own call cannot be completed (one of the backup writer's four signals, a call that ended
+ * cut off at its output limit always counting as out of room, or its call site already spent by an earlier copy of the run), the
+ * loop asks the wrapper for one model of another company, which runs the same check; that backup then checks the rest of this loop. A checker that answered, a money stop, a stopped run and anything unknown
  * never ask for one. Without the dependency the loop is exactly as before.
  */
 describe("the backup checker", () => {
@@ -589,6 +590,9 @@ describe("the backup checker", () => {
     return { deps, picks, checks };
   }
   const spent = (): TypedDomainError => new TypedDomainError("CALL_BUDGET_EXHAUSTED", "subject");
+  /** A call that may send once, its one reply cut off at the output limit: what the gateway throws for it. */
+  const singleCutOff = (): ProviderContentUnacceptedError => new ProviderContentUnacceptedError(1, "LENGTH_EXCEEDED", "cut off", "artifact:cut",
+    "ledger:cut", { cutOffs: 1, lastAtLowestLevel: true });
 
   it.each([
     ["UNREACHABLE", (): unknown => new ProviderCallFailedError(new Error("socket hang up"), 2, "FAILED", "ledger:dead")],
@@ -612,6 +616,25 @@ describe("the backup checker", () => {
   });
 
   it.each([
+    ["the one send of a call that may send once", (): unknown => singleCutOff()],
+    ["twice, the second above the lowest thinking level", (): unknown => new ProviderContentUnacceptedError(2, "LENGTH_EXCEEDED", "cut off",
+      "artifact:cut", "ledger:cut", { cutOffs: 2, lastAtLowestLevel: false })]
+  ] as const)("a checker cut off (%s) is out of room: one backup checks the same draft", async (_name, failure) => {
+    const signal = "OUT_OF_ROOM";
+    const double = recorder({ checkFails: () => failure() });
+    const backup = withBackup(double);
+    const outcome = await runStoryLoop({ maxRounds: 2 }, backup.deps);
+    expect(outcome).toEqual({
+      outcome: "READY", body: storyFor(1), reservation: null, servedRound: 1, laterFailure: null,
+      rounds: [{ round: 1, writer: writerRecord(1), checker: backupRecord(1), satisfied: true, objection: null, checkerBackup: { signal } }]
+    });
+    // The pick names the company that wrote this draft, so the backup is of another one.
+    expect(backup.picks).toEqual([{ round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal }]);
+    expect(backup.checks).toEqual([{ round: 1, candidate: storyFor(1) }]);
+    expect(double.checks).toEqual([{ round: 1, candidate: storyFor(1) }]);
+  });
+
+  it.each([
     ["a money stop", (): unknown => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "The story has spent its envelope")],
     ["the day's money", (): unknown => new TypedDomainError("DAILY_COST_ENVELOPE_REACHED", "The day is spent")],
     ["the run's attempt ceiling", (): unknown => new TypedDomainError("RUN_COST_ENVELOPE_EXHAUSTED", "The run is spent")],
@@ -619,8 +642,6 @@ describe("the backup checker", () => {
     ["an erased run", (): unknown => new TypedDomainError("PRIVATE_CONTENT_ERASED", "erased")],
     ["a lost claim", (): unknown => new TypedDomainError("RUNNER_CLAIM_LOST", "lost")],
     ["a reply the parser refused after the gateway took it", (): unknown => new TypedDomainError("PATH_REWRITE_CHECKER_CONTENT_INVALID", "PARSED")],
-    ["a single cut-off", (): unknown => new ProviderContentUnacceptedError(1, "LENGTH_EXCEEDED", "cut off", "artifact:cut", "ledger:cut",
-      { cutOffs: 1, lastAtLowestLevel: false })],
     ["a plain error", (): unknown => new Error("bug")]
   ])("%s asks for no backup: the outcome is exactly today's", async (_name, failure) => {
     const today = await runStoryLoop({ maxRounds: 2 }, recorder({ checkFails: () => failure() }).deps);
@@ -699,6 +720,42 @@ describe("the backup checker", () => {
     expect(picks).toEqual([{ round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "UNUSABLE" },
       { round: 1, writerRef: WRITER_LINEAGE.provider_ref, signal: "UNUSABLE", failedRefs: ["provider:second"] }]);
     expect(double.checks).toHaveLength(1);
+  });
+
+  it("the planned checker unusable, the first backup cut off on its one send: the next company checks the same draft, and each choice is logged", async () => {
+    const double = recorder({ checkFails: () => contentRefused() });
+    const member = (ref: string, maker: string) => Object.freeze({ provider: { call: async () => { throw new Error("unused"); } }, providerRef: ref, maker });
+    // The run's members in their order: the writer, the planned checker, then four other companies.
+    const members = [member(WRITER_LINEAGE.provider_ref, WRITER_LINEAGE.maker), member(CHECKER_LINEAGE.provider_ref, CHECKER_LINEAGE.maker),
+      member("provider:second", "maker:second"), member("provider:third", "maker:third"), member("provider:fourth", "maker:fourth")];
+    const lineageOf = (ref: string): MakerLineage => Object.freeze({ ...BACKUP_LINEAGE, maker: ref.replace("provider", "maker"), provider_ref: ref });
+    const asked: string[] = [];
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const deps: StoryLoopDependencies = {
+      ...double.deps,
+      backupChecker: storyBackupCheckerOf({
+        candidates: members, checkerRef: CHECKER_LINEAGE.provider_ref, step: "INVESTIGATION_REPORT_ANSWER_CHECK",
+        log: (event, detail) => { logged.push({ event, detail }); },
+        checkWith: (maker) => async ({ round }) => {
+          asked.push(maker.providerRef);
+          if (maker.providerRef === "provider:second") throw singleCutOff();
+          return { artifactRef: `artifact:${maker.providerRef}`, callSiteKey: backupCheckerCallSiteKey(storyCallSiteKey("CHECKER", round)),
+            lineage: lineageOf(maker.providerRef), verdict: SATISFIED };
+        }
+      })
+    };
+    const outcome = await runStoryLoop({ maxRounds: 2 }, deps);
+    expect(outcome).toMatchObject({ outcome: "READY", body: storyFor(1), servedRound: 1 });
+    // The round records why the backup that answered was asked: the one before it ran out of room.
+    expect(outcome.rounds).toEqual([{ round: 1, writer: writerRecord(1), satisfied: true, objection: null, checkerBackup: { signal: "OUT_OF_ROOM" },
+      checker: { artifactRef: "artifact:provider:third", callSiteKey: "STORY:CHECKER:1:BACKUP", lineage: lineageOf("provider:third") } }]);
+    expect(asked).toEqual(["provider:second", "provider:third"]);
+    expect(double.checks).toHaveLength(1);
+    expect(logged).toEqual([
+      { event: "STORY_CHECKER_BACKUP_USED", detail: { step: "INVESTIGATION_REPORT_ANSWER_CHECK", round: 1, signal: "UNUSABLE",
+        firstModel: CHECKER_LINEAGE.provider_ref, backupModel: "provider:second" } },
+      { event: "STORY_CHECKER_BACKUP_USED", detail: { step: "INVESTIGATION_REPORT_ANSWER_CHECK", round: 1, signal: "OUT_OF_ROOM",
+        firstModel: CHECKER_LINEAGE.provider_ref, failedModels: ["provider:second"], backupModel: "provider:third" } }]);
   });
 
   it("a money stop on a backup asks no further one: the rule of which endings are no signal holds for every backup", async () => {

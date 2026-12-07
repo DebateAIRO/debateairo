@@ -169,6 +169,10 @@ describe("the backup storyteller's pick", () => {
  * The backup checker's signals: the backup writer's four, read by the same function, and one of its own. A checker's call site is
  * used once in one copy of a run, so its allowance can only be spent when an earlier copy spent it (SPENT_EARLIER): a resumed run
  * then reaches the same backup again. Every way a call ends that another model would meet as well is no signal.
+ *
+ * One reading differs from the writer's: a checker's call that ended cut off is OUT_OF_ROOM however often it was cut. A checker's
+ * call may be a single send (the report's and the rewrite's checks on the shared gates), so "cut off twice" can never be met
+ * there, and what was cut is the model's own thinking before a short verdict, which another company's model need not repeat.
  */
 describe("the backup checker's signals", () => {
   it("names the four writer's signals and SPENT_EARLIER, frozen, and two log codes", () => {
@@ -182,12 +186,28 @@ describe("the backup checker's signals", () => {
       new ProviderCallFailedError(new Error("socket hang up"), 2, "FAILED", "ledger:dead"),
       new ProviderCallFailedError(new Error("deadline"), 2, "TIMED_OUT", "ledger:slow"),
       new ProviderContentUnacceptedError(2, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off", "artifact:cut", "ledger:cut", { cutOffs: 2, lastAtLowestLevel: true }),
-      new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off", "artifact:cut", "ledger:cut", { cutOffs: 1, lastAtLowestLevel: false }),
+      new ProviderContentUnacceptedError(2, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off", "artifact:cut", "ledger:cut", { cutOffs: 1, lastAtLowestLevel: false }),
       new ProviderContentUnacceptedError(2, "SCHEMA_FAILED", "[]", "artifact:bad", "ledger:bad"),
       new ProviderContentUnacceptedError(2, "PARSE_FAILED", "not json", "artifact:bad", "ledger:bad")
     ];
     expect(failures.map(storyCheckerBackupSignalOf)).toEqual(failures.map(storyBackupSignalOf));
-    expect(failures.map(storyCheckerBackupSignalOf)).toEqual(["UNREACHABLE", "TOO_SLOW", "OUT_OF_ROOM", null, "UNUSABLE", "UNUSABLE"]);
+    expect(failures.map(storyCheckerBackupSignalOf)).toEqual(["UNREACHABLE", "TOO_SLOW", "OUT_OF_ROOM", "UNUSABLE", "UNUSABLE", "UNUSABLE"]);
+  });
+
+  it("a checker's call that ended cut off is OUT_OF_ROOM however often it was cut, where the writer's rule gives no signal", () => {
+    const cut = (attempts: number, facts: { cutOffs: number; lastAtLowestLevel: boolean } | null) => new ProviderContentUnacceptedError(
+      attempts, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut", facts);
+    const endings = [
+      // The one send of a call that may send once, cut off: the report's check on a shared gate.
+      cut(1, { cutOffs: 1, lastAtLowestLevel: true }),
+      cut(1, { cutOffs: 1, lastAtLowestLevel: false }),
+      // Cut off twice, the second above the lowest thinking level.
+      cut(2, { cutOffs: 2, lastAtLowestLevel: false }),
+      // The gateway gave no facts (a wrapper's own refusal).
+      cut(1, null)
+    ];
+    expect(endings.map(storyBackupSignalOf)).toEqual([null, null, null, null]);
+    expect(endings.map(storyCheckerBackupSignalOf)).toEqual(["OUT_OF_ROOM", "OUT_OF_ROOM", "OUT_OF_ROOM", "OUT_OF_ROOM"]);
   });
 
   it("SPENT_EARLIER for the call site's own allowance, which the writer's rule does not read", () => {

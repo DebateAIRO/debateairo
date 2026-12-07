@@ -4,6 +4,7 @@ import { TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError, replyLanguageCheck } f
 import {
   OpenAICompatibleProviderGateway,
   PREVIEW_STORY_REPAIR_CONTRACT_IDS,
+  ProviderContentUnacceptedError,
   buildFramedPrompt,
   buildFramedRepairPrompt,
   createPreviewGuardedFetch,
@@ -27,6 +28,8 @@ import {
   STORY_BODY_PROSE,
   buildStoryRevisionPrompt,
   classifyStoryContent,
+  storyBackupSignalOf,
+  storyCheckerBackupSignalOf,
   type StoryMaterialIndex
 } from "@debateai/story";
 
@@ -387,5 +390,51 @@ describe("story v4: the preview's story repair check accepts contracts v4", () =
     ["the v4 storyteller id on the checker's site", () => checkerSite("story.storyteller.v4")]
   ] as const)("%s keeps one attempt per call", async (_name, makeRequest) => {
     expect((await forwarded(makeRequest())).maxAttemptsThisCall).toBe(1);
+  });
+});
+
+/**
+ * A report's check on a shared gate. Its call may send once: its key is the report's own, not a story site's, and it runs on the
+ * story lane, so neither repair try applies to it, and it has no retry with more room. A reply cut off at the output limit therefore
+ * ends the call after that one send. The writer's rule reads that ending as no signal; the checker's rule reads it as out of room,
+ * so the write-and-check loop asks a model of another company.
+ */
+describe("a report's check on the shared gate, cut off at its output limit", () => {
+  /** A report's bound for a check (INVESTIGATION_REPORT_POLICY.checkerBound in @debateai/register); the rewrite's check is sent with it here too. */
+  const CHECKER_BOUND = { maxAttempts: 3, tokenCeiling: 8192, deadlineMs: 300_000 };
+  function reportCheck(callSiteKey: string): ProviderCallRequest {
+    const framed = buildFramedPrompt({
+      contract: { contractId: "report.answer-check.v5", instruction: "Check the synthetic answer.", answerForm: "Return one JSON object." },
+      material: [{ name: "answer", content: "One synthetic answer." }]
+    });
+    return {
+      runId: "run:synthetic", subjectItemId: "report:synthetic", callSiteKey, role: "EVALUATOR", lane: "story", bound: CHECKER_BOUND,
+      contractHash: "contract:synthetic-report", providerRef: "preview:fixture-a", packet: framed.packet, preferredResponseFormat: "json_object",
+      classifyContent: (content) => {
+        try { JSON.parse(content); return { parseStatus: "PARSED", parseError: null }; }
+        catch { return { parseStatus: "PARSE_FAILED", parseError: "not json" }; }
+      },
+      buildRepairPacket: rejected => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
+    };
+  }
+
+  it.each(["INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", "INVESTIGATION_REPORT:STORY_CHECK:2:BACKUP",
+    "PATH_REWRITE:CHECKER:1:BACKUP"])("%s may send once, at the output limit it asked for, with no retry that asks for more room", async (callSiteKey) => {
+    const effective = await forwarded(reportCheck(callSiteKey));
+    expect(effective.maxAttemptsThisCall).toBe(1);
+    expect(effective.bound.tokenCeiling).toBe(CHECKER_BOUND.tokenCeiling);
+    expect(effective.lengthRetry).toBeUndefined();
+  });
+
+  it("one send, cut off: the call ends there, and only the checker's rule reads the ending as a reason to ask another company", async () => {
+    const harness = nativeHarness(["{\"satisfied\": fal"], ["length"]);
+    const error: unknown = await harness.gateway.call(reportCheck("INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP")).then(() => null, (thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
+    const refused = error as ProviderContentUnacceptedError;
+    expect({ attempts: refused.attempts, status: refused.lastParseStatus, outOfRoom: refused.outOfRoom }).toEqual({
+      attempts: 1, status: "LENGTH_EXCEEDED", outOfRoom: { cutOffs: 1, lastAtLowestLevel: true } });
+    expect(harness.executions).toHaveLength(1);
+    expect(storyBackupSignalOf(refused)).toBeNull();
+    expect(storyCheckerBackupSignalOf(refused)).toBe("OUT_OF_ROOM");
   });
 });

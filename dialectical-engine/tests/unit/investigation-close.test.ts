@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { InvestigationReportStorySchema } from "@debateai/contract";
 import type { PathRewriteEntry } from "@debateai/db";
 import {
-  ANTHROPIC_DOSSIER_FIRST_SYSTEM, ProviderCallFailedError, anthropicMessagesRequestBody, previewThinkingStepOf, readPromptFrame, type ProviderCallRequest
+  ANTHROPIC_DOSSIER_FIRST_SYSTEM, PROVIDER_CONTENT_LENGTH_EXCEEDED, ProviderCallFailedError, ProviderContentUnacceptedError, anthropicMessagesRequestBody, previewThinkingStepOf, readPromptFrame, type ProviderCallRequest
 } from "@debateai/providers";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, closingReservesOf } from "@debateai/register";
 import { engineContractHash, ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
@@ -521,6 +521,51 @@ describe("the report's checker cannot be reached", () => {
     expect(logged.filter((entry) => entry.event === "STORY_CHECKER_BACKUP_USED").map((entry) => entry.detail)).toEqual([
       expect.objectContaining({ step: "INVESTIGATION_REPORT_ANSWER_CHECK", round: 1, signal: "UNREACHABLE", firstModel: "ref-glm", backupModel: "ref-qwen" }),
       expect.objectContaining({ step: "INVESTIGATION_REPORT_STORY_CHECK", round: 1, signal: "UNREACHABLE", firstModel: "ref-glm", backupModel: "ref-qwen" })]);
+  });
+
+  it("GLM's reply unusable and DeepSeek's one send cut off: the next company checks, and the version is written, not failed", async () => {
+    // A report's check may send once, so a reply that stays unreadable ends the call, and so does a reply cut off at the output limit.
+    const unusable = (): never => { throw new ProviderContentUnacceptedError(1, "PARSE_FAILED", "not json", "artifact:bad", "ledger:bad"); };
+    const cutOff = (): never => {
+      throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",
+        { cutOffs: 1, lastAtLowestLevel: true });
+    };
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: unusable, deepseek: cutOff, qwen: satisfiedCheck });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", failureCode: null, answerRounds: 1, storyRounds: 1 });
+    expect(store.records[0]!.checkerLineage).toMatchObject({ maker: "Alibaba", provider_ref: "ref-qwen" });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_ANSWER_FAILED")).toEqual([]);
+    // Each step asks its own backups in the run's order: DeepSeek first, then Qwen at the same backup call site, never DeepSeek twice.
+    const sites = ["INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", "INVESTIGATION_REPORT:STORY_CHECK:1:BACKUP"];
+    expect(vendors.deepseek!.requests.map((request) => request.callSiteKey)).toEqual(sites);
+    expect(vendors.qwen!.requests.map((request) => request.callSiteKey)).toEqual(sites);
+    expect(vendors.qwen!.requests.map((request) => request.packet)).toEqual(vendors.glm.requests.map((request) => request.packet));
+    expect(logged.filter((entry) => entry.event.startsWith("STORY_CHECKER_BACKUP_")).map((entry) => [entry.event, entry.detail])).toEqual(
+      ["INVESTIGATION_REPORT_ANSWER_CHECK", "INVESTIGATION_REPORT_STORY_CHECK"].flatMap((step) => [
+        ["STORY_CHECKER_BACKUP_USED", expect.objectContaining({ step, round: 1, signal: "UNUSABLE", firstModel: "ref-glm", backupModel: "ref-deepseek" })],
+        ["STORY_CHECKER_BACKUP_USED", expect.objectContaining({ step, round: 1, signal: "OUT_OF_ROOM", firstModel: "ref-glm",
+          failedModels: ["ref-deepseek"], backupModel: "ref-qwen" })]]));
+  });
+
+  it("every company's check cut off or unusable: the version fails as before, and the log says no company was left", async () => {
+    const cutOff = (): never => {
+      throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",
+        { cutOffs: 1, lastAtLowestLevel: true });
+    };
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: cutOff, deepseek: cutOff, qwen: cutOff });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE" });
+    // Each company once, then none left: the failure the person sees is the last checker's.
+    expect([vendors.glm.requests.length, vendors.deepseek!.requests.length, vendors.qwen!.requests.length]).toEqual([1, 1, 1]);
+    expect(logged.filter((entry) => entry.event.startsWith("STORY_CHECKER_BACKUP_")).map((entry) => [entry.event, entry.detail.signal, entry.detail.backupModel])).toEqual([
+      ["STORY_CHECKER_BACKUP_USED", "OUT_OF_ROOM", "ref-deepseek"], ["STORY_CHECKER_BACKUP_USED", "OUT_OF_ROOM", "ref-qwen"],
+      ["STORY_CHECKER_BACKUP_UNAVAILABLE", "OUT_OF_ROOM", undefined]]);
+    expect(logged.find((entry) => entry.event === "INVESTIGATION_REPORT_ANSWER_FAILED")?.detail).toMatchObject({
+      failureCode: "STORY_CHECK_UNAVAILABLE", cause: "PROVIDER_CONTENT_UNACCEPTED" });
   });
 
   it("the closing's reserve admits the backup as any other call: one that does not fit is refused before it is sent", async () => {
