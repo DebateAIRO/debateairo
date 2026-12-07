@@ -370,7 +370,8 @@ pool is 16 x 3 + 8 = 56 and one runner 58 with its keep-alive pool. Nothing else
 * **The limit is in** `deploy/postgres/postgresql.hardening.conf` (`max_connections = 500`). It takes effect only at a
   Postgres restart. The website program and the runner do not survive that restart with their pools (problem 9 of
   section 7), so it is made with the site paused and no debate running, and the programs are started again after it.
-  After the restart `SHOW max_connections;` must return 500.
+  The step is DBLIMIT in `deploy/preview-lifecycle/v1/README.md` ("The database's connection limit"), with its
+  read-only DBLIMIT_LOOK before it. After the restart `SHOW max_connections;` must return 500.
 * **The order matters.** The database goes to 500 first; the release with 16 places is uploaded after. The upload's own
   check refuses to start a second release beside the first unless the server allows 500 connections and 150 are free
   (`CONNECTIONS` in `deploy/preview-lifecycle/v1/release-check.mjs`; one release is 132 at most). The server runs that
