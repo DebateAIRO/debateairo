@@ -1,5 +1,6 @@
 import { passwordResetEndpointContracts, passwordResetContractSchemas } from "./password-reset.js";
 import { MADE_BY_NEWER_RELEASE } from "./http-error.js";
+import { RUN_VISIBILITY_PUBLIC_STAGES } from "./run-visibility-stages.js";
 import { mfaRecoveryEndpointContracts, backupEmailEndpointContracts, mfaRecoveryContractSchemas, recoveryPermitEndpointContracts, recoveryPermitContractSchemas } from "./mfa-recovery.js";
 export * from "./password-reset.js";
 export * from "./mfa-recovery.js";
@@ -207,15 +208,8 @@ export function expansionDepthMaxFor(preview: boolean): number {
 export const ExpansionDepthSchema = z.number().int().min(EXPANSION_DEPTH_MIN).max(EXPANSION_DEPTH_MAX);
 export type ExpansionDepth = z.infer<typeof ExpansionDepthSchema>;
 
-/**
- * The largest question an ask may carry, in UTF-8 bytes: the API refuses a
- * larger one, and the boot check (B9, budget spec §2.10) prices the first
- * position's own call at it. A function, not an exported number: numbers live
- * in register rows or inside functions.
- */
-export function askQuestionMaxBytes(): number {
-  return 8_192;
-}
+// The largest question an ask may carry lives in ./ask-question-size.ts (phone loading, 7 Dec 2026); exported here as before.
+export { askQuestionMaxBytes } from "./ask-question-size.js";
 
 /**
  * The ruled domain, DERIVED from the bound above. Selectors and option lists
@@ -1647,11 +1641,8 @@ export const PublicationTransitionSchema = z.object({
   state: z.enum(["PRIVATE", "PUBLISHED"]),
   public_ref: z.uuid().nullable()
 }).strict();
-/**
- * The stages beside PRIVATE that the website's public mark names (apps/ui/lib/v4/publicState.ts): before the check (WILL_BE_PUBLIC,
- * BEING_CHECKED) and after it (KEPT_PRIVATE). Exactly the website's list, because the visibility read below is strict.
- */
-export const RUN_VISIBILITY_PUBLIC_STAGES = ["WILL_BE_PUBLIC", "BEING_CHECKED", "KEPT_PRIVATE"] as const;
+// The stages the website's public mark names live in ./run-visibility-stages.ts (phone loading, 7 Dec 2026); exported here as before.
+export { RUN_VISIBILITY_PUBLIC_STAGES };
 /**
  * GET /v1/runs/{id}/visibility: the publish's own two fields and, security review F2, `dig`: sent (true) only for a dig, which is never published,
  * so the page offers no Publish for it. The publish's 201 keeps the two fields alone.
