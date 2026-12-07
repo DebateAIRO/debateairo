@@ -3,7 +3,7 @@ import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debat
 import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
 import {
-  countryName, debatesText, formatMoney, formatNetPlusTax, formatPlanMoney, planName, pricedTax, purchaseNotice, sizeWorkText,
+  countryName, debatesText, formatMoney, formatPlanMoney, formatTaxAdded, planName, pricedTax, purchaseNotice, sizeWorkText,
   taxInPrice, unpricedReason, type BillingPlansPurchase, type PricedTax
 } from "@/lib/billing/format";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -14,7 +14,7 @@ import { PlansMotion } from "./PlansMotion";
  * The plans (build/landing/gen.js, Plans): the paid plan is one thing in three sizes, so it is one slab with a
  * size to pick; Free sits under it; the country the prices are for opens the tray. The prices are the plans list's own,
  * in the currency the place pays in (spec 2026-10-05 §2.16.1), and Terms §12 holds here as on the pricing page: a paid
- * price as our price plus the place's tax ("RON 100 + 21"), with the total under it, never one before tax alone.
+ * price as our price with the place's tax after it ("RON 100 (+21 VAT)"), with the total under it, never one before tax alone.
  * With no priced place the sizes show no figure and say what the price still needs. Where the plans list says they
  * cannot be bought (`purchase`), as on the pricing page: a place closed for payment shows no figure and says so in place
  * of the price and the choose links; an account not invited to buy keeps the prices and the sentence takes the links'
@@ -74,31 +74,31 @@ function perMonthWords(catalog: MessageCatalog): string {
 }
 
 /**
- * A priced paid size's figure and the small line under it (owner, 6 Dec 2026: "RON 100 + 21 a month", not the total
- * with an explanation). Where the place adds tax: our price plus that tax as the figure, and the total with the tax
- * named under it, so the price the buyer pays is still written out (Terms §12). Where it adds none: the price, and that
- * no tax is added there. A total that cannot be split (never one the API sends) shows alone.
+ * A priced paid size's figure and the small line under it (owner, 7 Dec 2026: "RON 100 (+21 VAT) a month", the tax in
+ * brackets at half the price's size and fainter). Where the place adds tax: our price, the tax after it with its name,
+ * and the total with the tax named under it, so the price the buyer pays is still written out (Terms §12). Where it adds
+ * none: the price, and that no tax is added there. A total that cannot be split (never one the API sends) shows alone.
  */
 function sizePrice(
   catalog: MessageCatalog, locale: string, currency: BillingCurrency, tax: BillingPlansTax, included: boolean,
   total: string, net: string
-): { amount: string; plus: boolean; line: string | null } {
-  const whole = { amount: formatPlanMoney(locale, total, currency), plus: false };
+): { amount: string; vat: string | null; line: string | null } {
+  const whole = { amount: formatPlanMoney(locale, total, currency), vat: null };
   if (!included) return { ...whole, line: t(catalog, "billing.pricing.noTaxAdded", { country: countryName(locale, tax.country) }) };
   const taxAmount = taxInPrice(total, net);
-  const split = taxAmount === null ? null : formatNetPlusTax(locale, net, taxAmount, currency);
-  if (split === null) return { ...whole, line: null };
+  const vat = taxAmount === null ? null : formatTaxAdded(locale, taxAmount, tax.tax_name);
+  if (vat === null) return { ...whole, line: null };
   return {
-    amount: split, plus: true,
+    amount: formatPlanMoney(locale, net, currency), vat,
     line: t(catalog, "billing.pricing.totalWithTax", { total: formatPlanMoney(locale, total, currency), taxName: tax.tax_name })
   };
 }
 
-/** The figure in its tile, its " + " a step quieter than the amounts (owner, 6 Dec 2026). */
-const Amount = ({ text, plus }: { text: string; plus: boolean }): JSX.Element => {
-  const at = plus ? text.indexOf(" + ") : -1;
-  return at < 0 ? <>{text}</> : <>{text.slice(0, at)} <span className="tPlus">+</span> {text.slice(at + 3)}</>;
-};
+/**
+ * How many full-size characters a figure takes, for the shared size the three tiles fit (landing.css, --amt-len): the
+ * bracketed tax is set at half size, so it counts half, with its space.
+ */
+const figureLength = (amount: string, vat: string | null): number => amount.length + (vat === null ? 0 : (vat.length + 1) / 2);
 
 const TICK = (
   <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -197,7 +197,7 @@ function PlansTray({
     return {
       id: plan.plan_id.toLowerCase(), planId: plan.plan_id, name, fill: ringFill(plan.allowance_vs_plus),
       ring: ringWords(billing, locale, plan.allowance_vs_plus),
-      amount: shown === null ? null : shown.amount, plus: shown?.plus ?? false,
+      amount: shown === null ? null : shown.amount, vat: shown?.vat ?? null,
       // Under the figure in the size's own tile: the total with the tax named, or that the place adds none.
       tax: shown === null ? null : shown.line,
       // With no priced place every size says what the price still needs; never a figure before tax.
@@ -208,7 +208,7 @@ function PlansTray({
   });
   const perMonth = perMonthWords(billing);
   // The three figures share one size, the longest's, so none leaves its tile (landing.css, .tAmt).
-  const amountLength = Math.max(0, ...sizes.map((size) => size.amount?.length ?? 0));
+  const amountLength = Math.max(0, ...sizes.map((size) => size.amount === null ? 0 : figureLength(size.amount, size.vat)));
   // The countries we serve, in the reader's language; the priced country too when it is not among them (a connection's).
   const listed: readonly string[] = SERVED_REGION_COUNTRY_CODES;
   const countries = (place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])
@@ -244,7 +244,9 @@ function PlansTray({
                 <span className="tDot" aria-hidden="true">{TICK}</span>
                 {size.amount === null ? null : (
                   <>
-                    <span className="tAmt"><Roll text={size.amount}><Amount text={size.amount} plus={size.plus} /></Roll></span>
+                    <span className="tAmt"><Roll text={size.amount}>
+                      {size.amount}{size.vat === null ? null : <span className="tVat"> {size.vat}</span>}
+                    </Roll></span>
                     <span className="tPer">{perMonth}</span>
                     {size.tax === null ? null : <span className="tTax">{size.tax}</span>}
                   </>
