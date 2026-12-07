@@ -387,6 +387,8 @@
   "v4.map.noPaths": "עדיין אין מסלולים להצגה.",
   "v4.paths.looking": "בבדיקה",
   "v4.paths.failed": "לא הצלחנו לסיים את הבדיקה של זה. שאר הדיון המשיך.",
+  "v4.paths.lineAll": "לקריאת הכול",
+  "v4.paths.lineLess": "הצגת פחות",
   "v4.paths.answerSoFar": "התשובה כאן עד עכשיו",
   "v4.paths.asks": "מה זה שואל",
   "v4.paths.viewpoints": "מה זה מאחד",

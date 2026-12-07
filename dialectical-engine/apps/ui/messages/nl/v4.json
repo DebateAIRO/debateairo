@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Nog geen paden om te tonen.",
   "v4.paths.looking": "Wordt onderzocht",
   "v4.paths.failed": "We konden het onderzoek hiernaar niet afronden. De rest van het debat ging door.",
+  "v4.paths.lineAll": "Alles lezen",
+  "v4.paths.lineLess": "Minder tonen",
   "v4.paths.answerSoFar": "Het antwoord hier tot nu toe",
   "v4.paths.asks": "Wat dit vraagt",
   "v4.paths.viewpoints": "Wat het samenbrengt",

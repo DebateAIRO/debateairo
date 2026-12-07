@@ -387,6 +387,8 @@
   "v4.map.noPaths": "Aucune piste à afficher pour le moment.",
   "v4.paths.looking": "Examen en cours",
   "v4.paths.failed": "Nous n’avons pas pu terminer l’examen de cette piste. Le reste du débat s’est poursuivi.",
+  "v4.paths.lineAll": "Tout lire",
+  "v4.paths.lineLess": "Afficher moins",
   "v4.paths.answerSoFar": "La réponse jusqu’ici",
   "v4.paths.asks": "Ce que cette piste demande",
   "v4.paths.viewpoints": "Ce qu’elle réunit",

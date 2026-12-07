@@ -380,6 +380,8 @@
   "v4.map.noPaths": "No paths to show yet.",
   "v4.paths.looking": "Looking into it",
   "v4.paths.failed": "We couldn't finish looking into this. The rest of the debate went on.",
+  "v4.paths.lineAll": "Read it all",
+  "v4.paths.lineLess": "Show less",
   "v4.paths.answerSoFar": "The answer here so far",
   "v4.paths.asks": "What this asks",
   "v4.paths.viewpoints": "What it brings together",

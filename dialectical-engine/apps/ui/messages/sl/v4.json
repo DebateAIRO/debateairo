@@ -394,6 +394,8 @@
   "v4.map.noPaths": "Poti za prikaz še ni.",
   "v4.paths.looking": "Raziskuje se",
   "v4.paths.failed": "Raziskovanja tega nismo mogli končati. Preostanek razprave se je nadaljeval.",
+  "v4.paths.lineAll": "Preberi vse",
+  "v4.paths.lineLess": "Prikaži manj",
   "v4.paths.answerSoFar": "Dosedanji odgovor na tem mestu",
   "v4.paths.asks": "Kaj to sprašuje",
   "v4.paths.viewpoints": "Kaj združuje",

@@ -387,6 +387,8 @@
   "v4.map.noPaths": "Încă nu există căi de afișat.",
   "v4.paths.looking": "Se cercetează",
   "v4.paths.failed": "Nu am putut încheia cercetarea acestei căi. Restul dezbaterii a continuat.",
+  "v4.paths.lineAll": "Citește tot",
+  "v4.paths.lineLess": "Restrânge",
   "v4.paths.answerSoFar": "Răspunsul de până acum",
   "v4.paths.asks": "Ce întreabă",
   "v4.paths.viewpoints": "Ce reunește",
