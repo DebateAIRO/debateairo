@@ -408,6 +408,8 @@
   "v4.map.noPaths": "لا مسارات لعرضها بعد.",
   "v4.paths.looking": "جارٍ البحث فيه",
   "v4.paths.failed": "تعذّر علينا إكمال البحث في هذا. واستمرت بقية المناظرة.",
+  "v4.paths.lineAll": "اقرأ الكل",
+  "v4.paths.lineLess": "عرض أقل",
   "v4.paths.answerSoFar": "الإجابة هنا حتى الآن",
   "v4.paths.asks": "ما يسأل عنه هذا",
   "v4.paths.viewpoints": "ما يجمعه",

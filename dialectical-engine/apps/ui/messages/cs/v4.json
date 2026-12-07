@@ -394,6 +394,8 @@
   "v4.map.noPaths": "Zatím nejsou žádné cesty k zobrazení.",
   "v4.paths.looking": "Zkoumá se",
   "v4.paths.failed": "Zkoumání této cesty se nepodařilo dokončit. Zbytek debaty pokračoval.",
+  "v4.paths.lineAll": "Přečíst vše",
+  "v4.paths.lineLess": "Zobrazit méně",
   "v4.paths.answerSoFar": "Dosavadní odpověď v této části",
   "v4.paths.asks": "Na co se ptá",
   "v4.paths.viewpoints": "Co spojuje",

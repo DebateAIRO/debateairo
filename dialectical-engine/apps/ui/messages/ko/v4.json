@@ -373,6 +373,8 @@
   "v4.map.noPaths": "아직 표시할 경로가 없습니다.",
   "v4.paths.looking": "살펴보는 중",
   "v4.paths.failed": "이 부분은 끝까지 살펴보지 못했습니다. 토론의 나머지는 계속 진행되었습니다.",
+  "v4.paths.lineAll": "전체 읽기",
+  "v4.paths.lineLess": "간략히 보기",
   "v4.paths.answerSoFar": "지금까지 이 부분의 답변",
   "v4.paths.asks": "이 경로가 묻는 것",
   "v4.paths.viewpoints": "이 경로가 아우르는 것",

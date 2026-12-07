@@ -387,6 +387,8 @@
   "v4.map.noPaths": "Todavía no hay caminos que mostrar.",
   "v4.paths.looking": "En estudio",
   "v4.paths.failed": "No pudimos terminar de estudiar esto. El resto del debate continuó.",
+  "v4.paths.lineAll": "Leer todo",
+  "v4.paths.lineLess": "Mostrar menos",
   "v4.paths.answerSoFar": "La respuesta aquí, hasta ahora",
   "v4.paths.asks": "Qué se pregunta aquí",
   "v4.paths.viewpoints": "Qué reúne",

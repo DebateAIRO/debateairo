@@ -394,6 +394,8 @@
   "v4.map.noPaths": "Kol kas nėra krypčių, kurias būtų galima parodyti.",
   "v4.paths.looking": "Nagrinėjama",
   "v4.paths.failed": "Nepavyko iki galo išnagrinėti šios krypties. Kita debatų dalis vyko toliau.",
+  "v4.paths.lineAll": "Skaityti viską",
+  "v4.paths.lineLess": "Rodyti mažiau",
   "v4.paths.answerSoFar": "Kol kas čia atsakymas toks",
   "v4.paths.asks": "Ko ji klausia",
   "v4.paths.viewpoints": "Ką ji sujungia",

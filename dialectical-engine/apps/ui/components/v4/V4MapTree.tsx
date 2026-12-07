@@ -29,6 +29,7 @@ import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
 import { digViewResult } from "@/lib/v4/digResult";
 import { V4TrustBar } from "./V4TrustBar";
+import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
 
 /*
@@ -666,6 +667,9 @@ export function V4PathCard(props: Readonly<{
   const title = pathTitle(path, catalog);
   const line = path.line.replace(/\s+/gu, " ").trim();
   const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog} />;
+  // V 2026-12-07: the line under the title stops after four lines; "Read it all" opens the rest (V4PathLineFold).
+  const showLine = !looking && state !== "FAILED" && !compact && line.length > 0 && line !== branch?.title;
+  const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine", extra: { "data-ai-generated": "true" } });
   // The redesign (12-map.js pathCard / runCard, and the phone's .mp-phList card): one living card, the same element from the
   // wait to the answer, whose one button holds all its words; the path's dots are laid over its state line.
   const box = cx(
@@ -687,7 +691,7 @@ export function V4PathCard(props: Readonly<{
     </span>
   );
   return (
-    <div className={box} data-path-card={path.id}>
+    <div className={box} data-path-card={path.id} ref={(element) => { fold.hostRef.current = element; }}>
       <button
         type="button"
         className="mp-cbMain m4PathCardMain"
@@ -719,9 +723,7 @@ export function V4PathCard(props: Readonly<{
           </span>
         ) : (
           <>
-            {!compact && line.length > 0 && line !== branch?.title
-              ? <span className="sm t2 m4PathCardLine" data-ai-generated="true">{line}</span>
-              : null}
+            {showLine ? fold.line : null}
             <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} word={path.trust ?? null} />
             <span className="mp-cFoot">
               <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
@@ -740,6 +742,7 @@ export function V4PathCard(props: Readonly<{
         {compact && props.changed && marks.tag === null ? <NewDot catalog={catalog} /> : null}
         <LevelWords level={2} catalog={catalog} />
       </button>
+      {showLine ? fold.toggle : null}
       {dots}
     </div>
   );
@@ -1426,8 +1429,8 @@ export function V4MapTree(props: MapPiecesProps) {
                       );
                     }
                     const { title, body } = pathCardWords(path, catalog);
-                    return (
-                      <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
+                    // V 2026-12-07: the line under the title stops after four lines; "Read it all" opens the rest (V4PathLineFold).
+                    const card = (lineNode: ReactNode) => (
                         <button
                           type="button"
                           className={cx("card tight mp-path m4MapPath", m4Ground("SETTLED"), selected && "on m4MapSelected", props.reveal?.has(id) === true && "m4Reveal")}
@@ -1445,7 +1448,7 @@ export function V4MapTree(props: MapPiecesProps) {
                             </span>
                           ) : null}
                           <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} lang={props.textLang} />
-                          {body === null ? null : <span className="sm t2 m4PathCardLine" data-ai-generated="true" {...textLangOf(props.textLang)}>{body}</span>}
+                          {lineNode}
                           <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
@@ -1459,6 +1462,20 @@ export function V4MapTree(props: MapPiecesProps) {
                           {groundLeft ? <GroundLeftMark catalog={catalog} /> : null}
                           <LevelWords level={2} catalog={catalog} />
                         </button>
+                    );
+                    return (
+                      <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
+                        {body === null ? card(null) : (
+                          <PathLineFoldHost text={body} pathId={path.id} catalog={catalog} className="sm t2 m4PathCardLine"
+                            extra={{ "data-ai-generated": "true", ...textLangOf(props.textLang) }}>
+                            {(lineFold) => (
+                              <div className="m4PathCardHost" ref={(element) => { lineFold.hostRef.current = element; }}>
+                                {card(lineFold.line)}
+                                {lineFold.toggle}
+                              </div>
+                            )}
+                          </PathLineFoldHost>
+                        )}
                         <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)}
                           subs={props.subPaths?.(path.id) ?? []} />
                       </li>

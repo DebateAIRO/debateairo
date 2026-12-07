@@ -373,6 +373,8 @@
   "v4.map.noPaths": "表示できる道筋はまだありません。",
   "v4.paths.looking": "調査中",
   "v4.paths.failed": "この部分の調査を完了できませんでした。ディベートのほかの部分は続行されました。",
+  "v4.paths.lineAll": "すべて読む",
+  "v4.paths.lineLess": "閉じる",
   "v4.paths.answerSoFar": "この部分の現時点の回答",
   "v4.paths.asks": "問うていること",
   "v4.paths.viewpoints": "まとめている視点",

@@ -373,6 +373,8 @@
   "v4.map.noPaths": "Chưa có nhánh nào để hiển thị.",
   "v4.paths.looking": "Đang tìm hiểu",
   "v4.paths.failed": "Chúng tôi không thể hoàn tất việc tìm hiểu này. Phần còn lại của cuộc tranh luận vẫn tiếp tục.",
+  "v4.paths.lineAll": "Đọc toàn bộ",
+  "v4.paths.lineLess": "Thu gọn",
   "v4.paths.answerSoFar": "Câu trả lời ở đây cho đến lúc này",
   "v4.paths.asks": "Nhánh này hỏi gì",
   "v4.paths.viewpoints": "Những gì nhánh này gộp lại",
