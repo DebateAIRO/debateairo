@@ -828,6 +828,7 @@ apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4Header.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
+apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
