@@ -122,6 +122,25 @@ describe("a \"+ N more to explore\" item (wait-d1)", () => {
       picks: [{ kind: "HELPS_MAIN_QUESTION", suggestion_id: "more-kp07", place: "more-kp07", text: KP07.question }]
     });
   });
+
+  it("phone: tapping it in the Map sheet opens the list, though the list has no address of its own", async () => {
+    // The browser's Back as it really is: the sheet's step goes, and popstate follows later as a task of its own, on the
+    // address that is left.
+    vi.spyOn(window.history, "back").mockImplementation(() => {
+      setTimeout(() => window.dispatchEvent(new PopStateEvent("popstate", { state: null })), 0);
+    });
+    const runId = crypto.randomUUID();
+    harness.answer = v2Answer(runId);
+    await mountMap(375, runId);
+    await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
+    expect(page().querySelector(".m4DebSheet")).not.toBeNull();
+    await click(buttonNamed(`${MORE_TITLES.length} more to explore`));
+    await advance(10);
+    expect(page().querySelector(".m4DebSheet")).toBeNull();
+    expect(panel().classList.contains("m4Panel-more")).toBe(true);
+    expect(panel().querySelectorAll(".m4MoreCard")).toHaveLength(MORE_TITLES.length);
+    expect(window.location.search).toBe("");
+  });
 });
 
 describe("the main answer's trust word (Task 61's word, said once and the same everywhere on the screen)", () => {
