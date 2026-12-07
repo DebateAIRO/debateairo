@@ -75,6 +75,7 @@ import { SynthesisCheckHoldSchema, SynthesisFlagSchema, RemovalNoticeTakeSchema 
 export * from "./synthesis-check.js";
 import { PublicationReviewSummarySchema } from "./publication-review.js";
 export * from "./publication-review.js";
+export * from "./publication-review-snapshot.js";
 export * from "./romania-address.js";
 export * from "./billing-address.js";
 

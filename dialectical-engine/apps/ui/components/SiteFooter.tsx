@@ -40,7 +40,9 @@ function AnpcSalBadge({ size = "lg" }: { size?: "sm" | "lg" }) {
   // The design's placeholder box (.ph) holds ANPC's own pictogram: small in the one-line footer, full in the full one.
   return (
     <a className={size === "sm" ? "anpcSm" : "ph anpc anpcLg"} href={ADR_URL} target="_blank" rel="noopener noreferrer" title={ANPC_SAL_TITLE} lang="ro">
-      <img src={ANPC_SAL_SRC} alt={ANPC_SAL_ALT} width={337} height={88} />
+      {/* The footer is the last thing on a page: the picture is fetched when the footer comes near the screen, not ahead of
+          the page's own text (without this the server asked every page to fetch it first, 35 kB before anything showed). */}
+      <img src={ANPC_SAL_SRC} alt={ANPC_SAL_ALT} width={337} height={88} loading="lazy" decoding="async" />
     </a>
   );
 }

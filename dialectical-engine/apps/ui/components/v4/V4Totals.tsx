@@ -31,11 +31,17 @@ export function V4Totals(props: Readonly<{ totals: RunTotals | null | undefined;
 /**
  * The owner's line for one of their own debates or digs, read once its answer stands (GET /v1/runs/{id}/calls, the same
  * read the paths' calls come from). Nothing while it is read, or when it cannot be.
+ *
+ * `first` (phone loading, 6 Dec 2026): the totals as the page's server read them with the debate, shown until the page's
+ * own read answers. With them the line is in the page the server sends; without, it arrived once the scripts had run and
+ * pushed the answer down under a reader who had already begun it.
  */
-export function V4RunTotals(props: Readonly<{ runId: string | null; ready: boolean; catalog: MessageCatalog; locale: string; className?: string }>) {
+export function V4RunTotals(props: Readonly<{
+  runId: string | null; ready: boolean; catalog: MessageCatalog; locale: string; className?: string; first?: RunTotals | null;
+}>) {
   const calls = useRunCalls(props.runId, props.ready);
   return (
-    <V4Totals totals={calls?.totals} catalog={props.catalog} locale={props.locale}
+    <V4Totals totals={calls?.totals ?? (props.ready ? props.first : null)} catalog={props.catalog} locale={props.locale}
       {...(props.className === undefined ? {} : { className: props.className })} />
   );
 }

@@ -10,6 +10,18 @@ export default defineConfig({
     },
     { find: "next/headers", replacement: resolve(import.meta.dirname, "tests/render/stubs/next-headers.ts") },
     { find: "next/navigation", replacement: resolve(import.meta.dirname, "tests/render/stubs/next-navigation.ts") },
+    /*
+     * Two parts of the site are fetched late, each through a small file of its own that waits for the part's script
+     * (phone loading, 6 Dec 2026). The site's server waits for the script before it sends the page; a test that draws a
+     * page in one pass cannot, and one that draws in a browser stand-in would pass or fail by how fast the script was
+     * read. So a test is handed the part itself where the site names the waiting file. The waiting files are checked on
+     * their own in tests/render/lazy-parts.test.tsx, which names them by path.
+     */
+    { find: /^@\/components\/LibraryComposerLazy$/, replacement: resolve(import.meta.dirname, "apps/ui/components/LibraryComposer.tsx") },
+    {
+      find: /^@\/components\/v4\/V4PublicLaneSignedInLazy$/,
+      replacement: resolve(import.meta.dirname, "apps/ui/components/v4/V4PublicLaneSignedIn.tsx")
+    },
     { find: "@", replacement: resolve(import.meta.dirname, "apps/ui") },
     { find: "react", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react") },
     { find: "react-dom", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react-dom") }
