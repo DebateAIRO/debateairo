@@ -401,6 +401,8 @@
   "v4.map.noPaths": "Għad m’hemmx toroq x’nuru.",
   "v4.paths.looking": "Qed inħarsu lejha",
   "v4.paths.failed": "Ma stajniex nispiċċaw inħarsu lejn dan. Il-bqija tad-dibattitu kompla.",
+  "v4.paths.lineAll": "Aqra kollox",
+  "v4.paths.lineLess": "Uri inqas",
   "v4.paths.answerSoFar": "It-tweġiba hawn s’issa",
   "v4.paths.asks": "X’tistaqsi din",
   "v4.paths.viewpoints": "X’tiġbor flimkien",

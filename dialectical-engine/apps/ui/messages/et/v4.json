@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Veel pole suundi, mida näidata.",
   "v4.paths.looking": "Uurimine käib",
   "v4.paths.failed": "Me ei saanud selle uurimist lõpetada. Ülejäänud väitlus jätkus.",
+  "v4.paths.lineAll": "Loe kõik",
+  "v4.paths.lineLess": "Näita vähem",
   "v4.paths.answerSoFar": "Vastus siin seni",
   "v4.paths.asks": "Mida see küsib",
   "v4.paths.viewpoints": "Mida see kokku toob",

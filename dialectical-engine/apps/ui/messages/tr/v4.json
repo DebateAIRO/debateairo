@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Henüz gösterilecek yol yok.",
   "v4.paths.looking": "Araştırılıyor",
   "v4.paths.failed": "Bunu araştırmayı tamamlayamadık. Tartışmanın geri kalanı devam etti.",
+  "v4.paths.lineAll": "Tamamını oku",
+  "v4.paths.lineLess": "Daha az göster",
   "v4.paths.answerSoFar": "Burada şu ana kadarki yanıt",
   "v4.paths.asks": "Bu neyi soruyor",
   "v4.paths.viewpoints": "Neleri bir araya getiriyor",

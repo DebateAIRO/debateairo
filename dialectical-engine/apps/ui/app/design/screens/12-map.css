@@ -164,6 +164,20 @@
 .card.mp-cb > label.mp-cbPick{max-width:calc(100% - 36px)}
 /* the room the laid-over control takes in the card's last line, so the words never run under it */
 .mp-cbRoom{flex:none;display:inline-block}
+/* V 2026-12-07 (V4PathLineFold): a path card's line stops after four lines and fades out; "Read it all", laid over the room the line
+   keeps under it, opens the rest. The line grows to its own height (max-height, set in px while it moves, none once open) and the
+   fade goes; the fade is a mask, so it fades into whatever the card stands on (selected, hovered, dark or light) */
+.m4PathLine{display:block;overflow:hidden;max-height:4lh;transition:max-height .42s cubic-bezier(.23,1,.32,1)}
+.m4PathLineFaded{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent)}
+.m4LineRoom{display:block;height:44px;margin-top:-4px}
+.m4PathCardHost{position:relative;min-width:0}
+.m4LineToggle{position:absolute;inset-inline-start:18px;z-index:2;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.9375rem;font-weight:500;line-height:1;cursor:pointer;transition:background-color .15s var(--ease),transform .15s var(--ease)}
+.m4LineToggle:hover{background:var(--raised)}
+.m4LineToggle:active{transform:scale(.97)}
+.m4LineToggle:focus-visible{outline:2px solid var(--pro);outline-offset:2px}
+.m4LineToggle > svg{width:14px;height:14px;transition:transform .3s cubic-bezier(.23,1,.32,1)}
+.m4LineToggle[aria-expanded="true"] > svg{transform:rotate(180deg)}
+@media (prefers-reduced-motion: reduce){.m4PathLine,.m4LineToggle,.m4LineToggle > svg{transition:none}}
 /* a real checkbox kept for the behaviour, visually hidden, drawn by .chkBox (k.chk) */
 .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
 .chk:has(> input:disabled){cursor:not-allowed}

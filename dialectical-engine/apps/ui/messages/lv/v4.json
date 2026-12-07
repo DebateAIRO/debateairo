@@ -387,6 +387,8 @@
   "v4.map.noPaths": "Vēl nav ceļu, ko parādīt.",
   "v4.paths.looking": "Tiek pētīts",
   "v4.paths.failed": "Šo izpētīt līdz galam neizdevās. Pārējā debašu daļa turpinājās.",
+  "v4.paths.lineAll": "Lasīt visu",
+  "v4.paths.lineLess": "Rādīt mazāk",
   "v4.paths.answerSoFar": "Atbilde šeit līdz šim",
   "v4.paths.asks": "Ko tas jautā",
   "v4.paths.viewpoints": "Ko tas apvieno",

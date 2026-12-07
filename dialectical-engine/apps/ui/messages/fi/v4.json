@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Näytettäviä polkuja ei vielä ole.",
   "v4.paths.looking": "Tutkitaan",
   "v4.paths.failed": "Emme saaneet tämän tutkimista valmiiksi. Muu väittely jatkui.",
+  "v4.paths.lineAll": "Lue kaikki",
+  "v4.paths.lineLess": "Näytä vähemmän",
   "v4.paths.answerSoFar": "Tämän kohdan vastaus tähän mennessä",
   "v4.paths.asks": "Mitä tämä kysyy",
   "v4.paths.viewpoints": "Mitä se kokoaa yhteen",

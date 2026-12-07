@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Noch keine Pfade zu zeigen.",
   "v4.paths.looking": "Wird untersucht",
   "v4.paths.failed": "Wir konnten die Untersuchung hierzu nicht abschließen. Der Rest der Debatte lief weiter.",
+  "v4.paths.lineAll": "Alles lesen",
+  "v4.paths.lineLess": "Weniger anzeigen",
   "v4.paths.answerSoFar": "Die Antwort hier bisher",
   "v4.paths.asks": "Was hier gefragt wird",
   "v4.paths.viewpoints": "Was hier zusammenkommt",

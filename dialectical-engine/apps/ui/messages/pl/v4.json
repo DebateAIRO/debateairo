@@ -394,6 +394,8 @@
   "v4.map.noPaths": "Nie ma jeszcze ścieżek do pokazania.",
   "v4.paths.looking": "Trwa badanie",
   "v4.paths.failed": "Nie udało nam się dokończyć badania tej ścieżki. Reszta debaty toczyła się dalej.",
+  "v4.paths.lineAll": "Czytaj całość",
+  "v4.paths.lineLess": "Pokaż mniej",
   "v4.paths.answerSoFar": "Dotychczasowa odpowiedź w tym miejscu",
   "v4.paths.asks": "O co pyta",
   "v4.paths.viewpoints": "Co łączy",
