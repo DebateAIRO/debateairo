@@ -249,7 +249,7 @@ describe("the money rule over the real ledger", () => {
 });
 
 describe("the month pause, from the runner's record to the person's Continue", () => {
-  it("paused at the wall, Continue before the reset is refused; after it, recorded once and the runner goes on", async () => {
+  it("paused at the wall, Continue is refused while the month is full; with room, recorded once and the runner goes on", async () => {
     const person = await account();
     const debate = await run(person);
     const resumableAt = new Date(Date.now() + 60_000);
@@ -257,14 +257,16 @@ describe("the month pause, from the runner's record to the person's Continue", (
     const apiSide = new PostgresDigModelRepository(asking(person));
     expect(await runnerSide.recordPause({ runId: debate, reason: "MONTH_WALL", resumableAt, plannedCalls: 3, plannedSearches: 2, plannedMicros: 0 }))
       .toBe("RECORDED");
+    const full = { monthHasRoom: async () => false };
     const room = { monthHasRoom: async () => true };
-    expect(await continuePausedRun({ ownerRef: person.ownerRef, runId: debate, now: new Date() }, apiSide, room))
+    expect(await continuePausedRun({ ownerRef: person.ownerRef, runId: debate, now: new Date() }, apiSide, full))
       .toEqual({ kind: "UNTIL_RESET", until: resumableAt.toISOString() });
     expect((await apiSide.readPause(person.ownerRef, debate))?.state).toBe("PAUSED");
     const stranger = await account();
-    expect((await continuePausedRun({ ownerRef: stranger.ownerRef, runId: debate, now: new Date(resumableAt.getTime() + 1) },
+    expect((await continuePausedRun({ ownerRef: stranger.ownerRef, runId: debate, now: new Date() },
       new PostgresDigModelRepository(asking(stranger)), room)).kind).toBe("NOT_FOUND");
-    expect(await continuePausedRun({ ownerRef: person.ownerRef, runId: debate, now: new Date(resumableAt.getTime() + 1) }, apiSide, room))
+    // The month has room before its reset: the debate continues at once.
+    expect(await continuePausedRun({ ownerRef: person.ownerRef, runId: debate, now: new Date() }, apiSide, room))
       .toEqual({ kind: "CONTINUING" });
     // W3-8: a second press is idempotent (CONTINUING again, nothing recorded again).
     expect((await continuePausedRun({ ownerRef: person.ownerRef, runId: debate, now: new Date(resumableAt.getTime() + 1) }, apiSide, room)).kind)

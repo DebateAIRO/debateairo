@@ -22,7 +22,7 @@ they hide the Anthropic key folder (install step 3a, which comes BEFORE the Anth
   future"). So the near-term setup is two gates: DeepInfra (GLM, DeepSeek, MiMo, Qwen) and this
   Anthropic gate (Claude Haiku). Google comes later, with its own gate.
 - **Daily split of the team total:** each gate's pot and day's call count are the owner's figures, in its GO on the
-  server and nowhere in this repository (R22 decision 18); DeepInfra runs 10 at once and Anthropic 2. One GO may ask at
+  server and nowhere in this repository (R22 decision 18); at their first installs DeepInfra ran 10 calls at once and Anthropic 2 (each gate's figure is its GO's `max_concurrent_calls`, 1 to 100). One GO may ask at
   most the per-GO cap, and each gate's `activate` refuses if the GO files add up to more than the team total. Both caps
   are in the caps file on the server (README.md, "Money: DeepInfra's share of the team total").
 - **Web search (plan 2026-10-30):** a third gate, Perplexity (README-perplexity.md), with its own pot. This gate's two units are re-installed from that release first, so

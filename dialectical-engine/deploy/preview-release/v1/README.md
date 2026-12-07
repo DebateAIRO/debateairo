@@ -3484,8 +3484,8 @@ practice), or S-5's `scp` run again, brings the server's six-row `settings.env` 
 
 **Before piece 1, have ready:**
 - the two figures for the Amazon gate's GO (`README-bedrock.md`, install step 5): its daily pot and its daily number of
-  calls. They are typed on the server only. The pot is written with exactly two decimals and at most two digits before
-  the point, the calls as a whole number from 1 to 5000 with no comma or space; any other form
+  calls. They are typed on the server only. The pot is written with exactly two decimals and at most three digits before
+  the point, the calls as a whole number from 1 to 200000 with no comma or space; any other form
   makes `init` refuse (`ROOT_GO_INVALID`, or `ROOT_GO_REQUIRED` when the number breaks the GO line). POTS, before the
   upload ("The step before Start, switched on in the upload"), prints on the screen only the range of pots `activate`
   accepts: from the smallest pot that carries four calls in flight (below it, `CONCURRENCY_EXCEEDS_BUDGET`) to what the
@@ -5937,7 +5937,7 @@ upload that brings it"). Without it the new website would not start.
 ### SB2. The practice (on the Mac; owner rule: before every upload)
 
 As "The practice" of the hosted-base recipe, on exactly `REV`, with the live register exported from the server, at a
-quiet hour (it shares the gates' slots and daily pots with users, and counts toward the cap of 8 debates; on the
+quiet hour (it shares the gates' slots and daily pots with users, and counts toward the cap of 16 debates; on the
 upload day itself it spends from the same day's pots as the team member's test debate after the switch, and POTS and
 the gates' own refusals then say whether room is left). Its steps
 are the practice guide's S-0 to S-7, S-3b included (`tools/preview-practice/README.md`): S-3b copies the server's

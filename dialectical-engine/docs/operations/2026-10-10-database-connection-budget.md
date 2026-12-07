@@ -104,7 +104,7 @@ ORDER BY 4 DESC;
 
 | What people do | Limit | What happens past it |
 |---|---|---|
-| Start a debate | 8 running at once | The next ones wait. If a debate takes about 5 minutes: debates 9–16 wait up to ~5 min, 17–24 up to ~10 min. A debate still waiting after 30 minutes fails. In a steady flow that is about 100 debates an hour. |
+| Start a debate | 8 running at once (16 since section 9) | The next ones wait. If a debate takes about 5 minutes: debates 9–16 wait up to ~5 min, 17–24 up to ~10 min. A debate still waiting after 30 minutes fails. In a steady flow that is about 100 debates an hour. |
 | Read pages, watch a live debate | 78 connections, each held for milliseconds per page | Roughly a few hundred people active at the same moment before waits go from milliseconds to seconds; past 5 s the page says "busy, try again" |
 
 The debate length and the cost of each page are guesses. A load test on the preview would replace them with
@@ -186,7 +186,7 @@ cursors or temporary tables were found):
 
 Fire when either is true:
 
-* **Connections in use above 240** (three quarters of 320, the limit during the side-by-side transition; 150 at 200), for two minutes in a row:
+* **Connections in use above 375** (three quarters of 500, the limit since section 9; 240 at 320, 150 at 200), for two minutes in a row:
 
 ```sql
 SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend';
@@ -341,3 +341,45 @@ press that opens the report); the merge's moderation and flag mail timer runs on
 `max_connections` stays 320. One release at the old 200 is 171 of 197, 26 free (section 1). One API and one runner are
 now 15 pools that can cancel (13 API pools with the dev menu off, plus the runner's 2), 30 for two releases, and the 38
 free connections cover one cancellation for each of them at the same moment. No other pool size changed.
+
+## 9. Sixteen places (limit 500)
+
+The site runs 16 debates and digs at once (8 before). Each place is 3 connections of the runner's main pool, so that
+pool is 16 x 3 + 8 = 56 and one runner 58 with its keep-alive pool. Nothing else changed: one website program is still
+74 at most.
+
+| Who | Connections at most |
+|---|---|
+| Website program (API), two releases at 74 each | 148 |
+| Debate runner, two releases at 58 each | 116 |
+| Hatchet (its role's limit) | 50 |
+| Migrator (its role's limit) | 3 |
+| Owner's commands | about 10 |
+| **Sum of ceilings** | **327** |
+| Left free | 170 (497 = 500 less the administrator's 3) |
+
+327 does not fit the 317 that a limit of 320 gives, so the limit is 500.
+
+* **Why 500 and not just enough.** Of the 170 left free, 38 are the room this plan has always kept: one cancelled query
+  for each pool at the same moment, and the owner's own login during an incident. The other 132 are room for more
+  places: one more place is 6 connections (3 in each of two releases), so the site can go from 16 to 38 places with no
+  further database restart. A higher limit by itself costs a few megabytes of shared memory; a connection costs real
+  memory only once a pool opens it.
+* **What 16 places carry.** With the guess of section 6 (a debate of about 5 minutes) a steady flow is about 200
+  debates an hour; debates 17 to 32 wait up to about 5 minutes for a place. A person's own share stays 5 at once.
+* **The limit is in** `deploy/postgres/postgresql.hardening.conf` (`max_connections = 500`). It takes effect only at a
+  Postgres restart. The website program and the runner do not survive that restart with their pools (problem 9 of
+  section 7), so it is made with the site paused and no debate running, and the programs are started again after it.
+  The step is DBLIMIT in `deploy/preview-lifecycle/v1/README.md` ("The database's connection limit"), with its
+  read-only DBLIMIT_LOOK before it. After the restart `SHOW max_connections;` must return 500.
+* **The order matters.** The database goes to 500 first; the release with 16 places is uploaded after. The upload's own
+  check refuses to start a second release beside the first unless the server allows 500 connections and 150 are free
+  (`CONNECTIONS` in `deploy/preview-lifecycle/v1/release-check.mjs`; one release is 132 at most). The server runs that
+  check from its shared tools folder, so the upload that brings the 16 places is still checked against 320 and the
+  operator keeps the order by hand; every upload after it is held by the check.
+* **The alert in section 5** fires above 375 connections while the limit is 500 (three quarters, as before).
+* **Going back** to 8 places is a code change (the runner's pool shrinks with it) and needs no database change: a limit
+  of 500 with the old pools only leaves more room.
+
+The guard: `tests/architecture/database-connection-budget.test.ts` holds the sum, the 170, the 38 that stay free, the
+config line and the upload check's two figures in step.

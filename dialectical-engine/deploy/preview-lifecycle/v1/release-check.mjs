@@ -51,8 +51,11 @@ import { planSettingsForSwitch, readSettingsStatus } from './settings-version.mj
 
 /** The checks, in the order the verdict lists them (side-by-side plan D, Task D11). */
 export const CHECK_NAMES = Object.freeze(['N1_HEADERS', 'N1_BASELINE', 'CURRENT_PINNED', 'PREVIOUS_RETIRED', 'GATES_ACTIVE', 'GATE_ROWS_N1', 'CONNECTIONS', 'DISK', 'MEMORY', 'HATCHET', 'NO_MAINTENANCE', 'SLOT_FREE', 'LIFECYCLE_FILES', 'SETTINGS']);
-/** Two of everything (plan D, connection budget): the server allows 320 connections and at least 120 are free. */
-export const MIN_MAX_CONNECTIONS = 320, MIN_FREE_CONNECTIONS = 120;
+/**
+ * Two of everything (plan D, connection budget): the server allows 500 connections and at least 150 are free. One
+ * release's API and runner hold 132 at most since the site has 16 places (packages/db/src/pool-budget.ts).
+ */
+export const MIN_MAX_CONNECTIONS = 500, MIN_FREE_CONNECTIONS = 150;
 /** At least 15 GB free on `/` and 4 GiB of MemAvailable before a second release starts beside the first. */
 export const MIN_DISK_FREE_BYTES = 15e9, MIN_MEM_AVAILABLE_BYTES = 4 * 1024 ** 3;
 /** Ubuntu's flag for a pending reboot: infrastructure maintenance waits for it (spec §12 step 4). */

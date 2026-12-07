@@ -353,7 +353,7 @@ describe("NV-48 the constant and the production gate", () => {
     expect(gate.ownerConcurrentDebates).toBe(OWNER_CONCURRENT_DEBATES);
     expect(typeof gate.ownerActiveDebates).toBe("function");
     expect(new PostgresAskAdmissionGate({ releaseKey: RELEASE, hosted: false, siteConcurrentDebates: 1 }).ownerConcurrentDebates).toBe(1);
-    for (const ownerConcurrentDebates of [0, 9]) {
+    for (const ownerConcurrentDebates of [0, SITE_CONCURRENT_DEBATES + 1]) {
       expect(() => new PostgresAskAdmissionGate({ releaseKey: RELEASE, hosted: false, ownerConcurrentDebates }))
         .toThrowError("ASK_ADMISSION_GATE_INVALID");
     }

@@ -190,7 +190,7 @@ const SITE_CONCURRENT_DEBATES_LOCK = "SELECT pg_advisory_xact_lock(hashtextexten
  *   admits while a switch moves the traffic away waits in line (SWITCHING) instead of starting on the old release.
  *   Side-by-side spec §13 (Task S11): given the version the decision would start on, this release must also have
  *   passed it (0124's `register.settings_version_passed`), else SWITCHING too.
- * - `activeDebates` — the runs with a READY or CLAIMED job, across every release; at `siteConcurrentDebates` (8, the
+ * - `activeDebates` — the runs with a READY or CLAIMED job, across every release; at `siteConcurrentDebates` (the
  *   runners' own capacity) the question waits in line (SITE_BUSY). The day lock does NOT serialize it: two decisions on
  *   either side of midnight UTC hold different day keys. So the room counts under one constant site-wide transaction
  *   lock (`SITE_CONCURRENT_DEBATES_LOCK`) on the same transaction, taken after the day and person locks, held to the

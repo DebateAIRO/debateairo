@@ -77,7 +77,8 @@ function roomOf(releaseKey: string): AskRoom {
     closeBasisPoints: 9_500,
     waitingLinePerPerson: 1,
     clock: () => now,
-    gate: new PostgresAskAdmissionGate({ releaseKey, hosted: false })
+    // The cases below fill eight places: the gate is built with that many, whatever the site's own figure is.
+    gate: new PostgresAskAdmissionGate({ releaseKey, hosted: false, siteConcurrentDebates: 8 })
   });
 }
 

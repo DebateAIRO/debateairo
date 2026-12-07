@@ -626,8 +626,8 @@ await refusePreviewOutsiderWork({
   ...postgresRunnerPreviewTeamGateStore(pool, environment.RELEASE_KEY),
   log: (line) => console.warn(JSON.stringify(line))
 });
-// Connection budget (2026-10-10, owner ruling): at most 8 debates at once, each
-// holding two of the pool's connections; the rest wait in Hatchet's queue
+// Connection budget: at most RUNNER_CAPACITY.concurrentRuns debates at once, each
+// holding its share of the pool's connections; the rest wait in Hatchet's queue
 // (packages/db/src/pool-budget.ts). Unset, Hatchet hands one worker 100.
 const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns });
 await worker.registerWorkflows([task]);

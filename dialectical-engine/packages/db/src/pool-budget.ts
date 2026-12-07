@@ -45,7 +45,14 @@
  * merge's moderation and flag mail timer runs one statement at a time outside any
  * request. The second V4 merge's carry-on tick runs single-flight outside any
  * request, its digs started one after another, and its calls before Start are
- * charged on the request's own pool. None needs more. max_connections stays 320.
+ * charged on the request's own pool. None needs more. max_connections stayed 320.
+ *
+ * Sixteen places: the runner takes 16 debates at once (8 before), so its pool is 16 × 3 + 8 = 56 and one runner 58;
+ * two releases 2 × (74 + 58) = 264, 327 in all, which no longer fits 317. The server's limit is therefore 500
+ * (3 kept for the superuser, so 497): 170 stay free, of which 38 are the room kept for cancelled queries and the
+ * owner's own login as before, and 132 are room for more places later without a further Postgres restart (each place
+ * costs 6: 3 in each of two releases). The raise takes effect only at a Postgres restart, made before a release with
+ * 16 places starts; the upload's check asks for 500 (deploy/preview-lifecycle/v1/release-check.mjs).
  *
  * The plan, the per-pool audit and the arithmetic:
  * docs/operations/2026-10-10-database-connection-budget.md; the guard that keeps
@@ -139,7 +146,7 @@ export const SUPPORT_CONTROL_PLANE_POOL = budget("support:control", 2, 200);
 export const LEASE_LOCK_WAITS = Object.freeze({ sharedMs: 4_000, exclusiveMs: 2_000 });
 
 /**
- * Debates one runner process runs at once. Each holds its content lease for
+ * Debates and digs one runner process runs at once: the site's places. Each holds its content lease for
  * the whole debate and takes a second connection for spend and memory reads;
  * since a debate's AI calls run at the same time (spec
  * docs/superpowers/specs/2026-10-12-parallel-calls-design.md §3.6) their ledger
@@ -149,7 +156,7 @@ export const LEASE_LOCK_WAITS = Object.freeze({ sharedMs: 4_000, exclusiveMs: 2_
  * debate's writes never costs a debate its claim. Further debates wait in
  * Hatchet's queue.
  */
-export const RUNNER_CAPACITY = Object.freeze({ concurrentRuns: 8 });
+export const RUNNER_CAPACITY = Object.freeze({ concurrentRuns: 16 });
 
 /**
  * Side-by-side uploads spec 2026-10-21 §9, §13 (plan C task C8): the debates the whole site runs at once, across every
