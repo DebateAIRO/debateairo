@@ -256,7 +256,7 @@ class UnitFileTests(unittest.TestCase):
         start = readme.index("## More calls at once, and the day's record in parts: installing this change")
         section = readme[start:readme.index('## Daily operations', start)]
         for text in ('team-ledger-<day>.part-00001.json', 'today_closed_parts', 'LEDGER_PART_INVALID',
-                     '| `max_concurrent_calls` | 1 to 10 | 1 to 128 |', '| `max_paid_posts_per_day` | 1 to 5000 | 1 to 200000 |',
+                     '| `max_concurrent_calls` | 1 to 10 | 1 to 100 |', '| `max_paid_posts_per_day` | 1 to 5000 | 1 to 200000 |',
                      'gate_load_check.py" --gate-folder "$G" --calls-at-once "$N"', 'LOAD_CHECK_OK', 'LOAD_CHECK_SLOW',
                      # The GO is edited by named members only, checked before it is installed.
                      ".bridge_sha256=$b | .helper_sha256=$h | .max_concurrent_calls=$n | .max_paid_posts_per_day=$c | .daily_budget_usd=$d",
@@ -270,7 +270,7 @@ class UnitFileTests(unittest.TestCase):
         self.assertTrue((V3 / 'gate_load_check.py').is_file())
         # The limits the section names are the gate's own.
         gate = (V3.parents[2] / 'packages/providers/ops/preview_budget_authority.py').read_text()
-        for line in ('MAX_CONCURRENT_CALLS = 128\n', 'MAX_PAID_POSTS_PER_DAY = 200000\n', 'MAX_IPC_CONNECTIONS = 288\n',
+        for line in ('MAX_CONCURRENT_CALLS = 100\n', 'MAX_PAID_POSTS_PER_DAY = 200000\n', 'MAX_IPC_CONNECTIONS = 240\n',
                      'CLOSE_AFTER_ENTRIES = 256 '):
             self.assertIn(line, gate)
 

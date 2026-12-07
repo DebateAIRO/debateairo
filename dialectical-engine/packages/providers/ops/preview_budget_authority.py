@@ -302,12 +302,14 @@ SERVE_POLL_SECONDS = 0.5  # How often the accept loop checks for a stop (bounds 
 # message may be up to 3 MiB.
 MAX_IPC_BYTES = 3 * 1024 * 1024
 IPC_READ_TIMEOUT_SECONDS = 10  # Each header or body read on the 0666 socket.
-# Connections beyond this are closed unread, without a thread. Twice the calls at once and 32 more: at an upload two
-# releases' runners each send up to max_concurrent_calls (the second half waits for a slot), and the website's reads
-# need the rest. One connection is one thread and at most five open files (its socket, the vendor's, and the lock, the
-# folder and one state file while it reads or writes the record), so this many connections with every slot busy stay
-# under the 1,024 open files a service has by default; a unit test holds both sums.
-MAX_IPC_CONNECTIONS = 288
+# Connections beyond this are closed unread, without a thread. At least twice the calls at once and 32 more: at an
+# upload two releases' runners each send up to max_concurrent_calls (the second half waits for a slot), and the
+# website's reads and token counts need the rest. One connection is one thread, and a thread has at most four files
+# open at a time: its own socket and either the vendor's socket and the resolver's, or the folder, the lock and one
+# state file while it reads or writes the record (a token count takes no call slot, so any connection may hold a
+# vendor socket). Four times this figure and 32 for the process itself stay under the 1,024 open files a service has
+# by default; a unit test holds both sums.
+MAX_IPC_CONNECTIONS = 240
 # Provably unsent calls (PROVIDER_NOT_REACHED) and not-busy unbilled errors (PROVIDER_ERROR_UNBILLED)
 # with no settled reply in between before the gate halts (provider_unreachable). A vendor's busy
 # unbilled refusal (PROVIDER_REFUSED_UNBILLED) neither grows nor resets this count (2026-10-12).
@@ -338,10 +340,10 @@ COOL_OFF_MAX_SECONDS = 600  # ... up to ten minutes.
 # lower maximum can never make the state unreadable (CONTROL_INVALID would block stop and status too).
 COOLING_RECORD_MAX_SECONDS = 600
 # A GO's max_concurrent_calls is 1 to this. What bounds it is this process: every call in flight is a thread that
-# takes the one lock twice, and the open files of MAX_IPC_CONNECTIONS above. The vendor's own limit and the pot
-# (CONCURRENCY_EXCEEDS_BUDGET) bound each gate's figure below it. Gate v2 kept its own bound of 8 in its own installed
-# bytes (its GO binds them by hash); this code refuses every v2 GO.
-MAX_CONCURRENT_CALLS = 128
+# takes the one lock twice, and MAX_IPC_CONNECTIONS above must hold two runners' calls. The vendor's own limit and
+# the pot (CONCURRENCY_EXCEEDS_BUDGET) bound each gate's figure below it. Gate v2 kept its own bound of 8 in its own
+# installed bytes (its GO binds them by hash); this code refuses every v2 GO.
+MAX_CONCURRENT_CALLS = 100
 # A GO's max_paid_posts_per_day is 1 to this. A day this long is about 200 MiB of closed parts, which a starting
 # process reads once for their ids in about a second; a call costs the same work as on the day's first calls.
 MAX_PAID_POSTS_PER_DAY = 200000
@@ -395,6 +397,7 @@ DAY_PART_SCHEMA = 'preview-provider-budget-day-part-v1'  # One closed part.
 CLOSED_MEMBERS = frozenset({'parts', 'entries', 'held_usd', 'unbilled_releases', 'booked_max', 'booked_max_usd',
                             'vendor_cost_unreported', 'by_model', 'last_sha256'})
 CLOSED_IDS_DAYS_KEPT = 3  # Days whose closed ids one process keeps per gate: today, and the days calls in flight began on.
+HALT_ENTRY_PARTS_READ = 2  # /state looks for a halt's entry in the open file, then in this many of the day's newest parts.
 # What the transport raises when the connection fails or times out after the request may have been
 # sent (socket timeouts, resets, TLS errors, a closed or cut reply). Only these are booked at the
 # reservation; anything else after the reservation stays uncertain and halts.
@@ -2498,10 +2501,12 @@ def shown_events(records, with_entry=False):
     return shown
 
 
-def halt_entry_of(control, read_ledger):
+def halt_entry_of(control, read_ledger, read_closed=None):
     """halt_entry_facts of the entry the current halt names, or None. Only a halted gate whose current halt names an entry
     reads anything: the ledger of the halt's Bucharest day, then the one of the day before (an entry is on the ledger of
-    the day its call was reserved), so at most two."""
+    the day its call was reserved), so at most two. A halt nearly always names an entry of the open file. The one that
+    may not: an answer that was recorded and then could not be handed over, when another call's reservation closed a
+    part between the two. read_closed (the day's ledger, the id) then finds it in the day's newest parts."""
     index = current_halt_index(control)
     entry_id = control['halts'][index].get('entry_id') if index is not None else None
     halted = _moment_of(control.get('halted_at'))
@@ -2509,9 +2514,26 @@ def halt_entry_of(control, read_ledger):
         return None
     day = halted.astimezone(ZoneInfo(TEAM_DAY_ZONE)).date()
     for name in (day.isoformat(), (day - timedelta(days=1)).isoformat()):
-        entry = read_ledger(name)['entries'].get(entry_id)
+        ledger = read_ledger(name)
+        entry = ledger['entries'].get(entry_id)
+        if not isinstance(entry, dict) and read_closed is not None:
+            entry = read_closed(ledger, entry_id)
         if isinstance(entry, dict):
             return halt_entry_facts(entry)
+    return None
+
+
+def newest_closed_entry(dir_fd, ledger, entry_id):
+    """The entry with this id in the day's HALT_ENTRY_PARTS_READ newest closed parts, or None. Read-only, for /state: a
+    part that cannot be read answers None here (a reservation is what refuses on it)."""
+    parts = closed_of(ledger)['parts']
+    for number in range(parts, max(0, parts - HALT_ENTRY_PARTS_READ), -1):
+        try:
+            entry = read_part(dir_fd, ledger['day'], number)[0]['entries'].get(entry_id)
+        except SafetyError:
+            return None
+        if isinstance(entry, dict):
+            return entry
     return None
 
 
@@ -2547,7 +2569,8 @@ def state_read(store, control, on_disk, moment, slots, host, platform, private, 
             'today': today, 'enabled_models': list(control['enabled_models']),
             'counts': {name: summary[name] for name in STATE_COUNTS},
             'halts': events[::-1][:STATE_HALTS_SHOWN], 'halts_total': len(halts) + control_count(control, 'halts_dropped'),
-            'halt_entry': halt_entry_of(control, read_ledger) if halted else None,
+            'halt_entry': (halt_entry_of(control, read_ledger, lambda ledger, entry_id: newest_closed_entry(
+                store.dir_fd, ledger, entry_id)) if halted else None),
             'reopen': None,  # This peer's own block (state_answer).
             'reopens': reopens[::-1][:STATE_REOPENS_SHOWN],
             'server_command': '/usr/bin/python3 -I %s activate --private %s --go %s' % (BRIDGE_PATH, private, go_path)}

@@ -231,24 +231,24 @@ class GoV3Tests(GateTest):
         with self.refused('CONCURRENCY_EXCEEDS_BUDGET'):
             gate.activate()
 
-    def test_a_go_may_ask_for_1_to_128_calls_at_once_and_the_pot_must_cover_them(self):
-        self.assertEqual(bridge.MAX_CONCURRENT_CALLS, 128)
+    def test_a_go_may_ask_for_1_to_100_calls_at_once_and_the_pot_must_cover_them(self):
+        self.assertEqual(bridge.MAX_CONCURRENT_CALLS, 100)
         gate = self.gate()
-        for limit in (1, 10, 100, 128):
+        for limit in (1, 10, 99, 100):
             with self.subTest(limit=limit):
                 self.assertEqual(bridge.read_go(gate.write_go(name='ok.json', max_concurrent_calls=limit))
                                  ['max_concurrent_calls'], limit)
-        for limit in (0, 129, 200, 1000, True, 10.0, '10'):
+        for limit in (0, 101, 128, 1000, True, 10.0, '10'):
             with self.subTest(limit=limit), self.refused('ROOT_GO_INVALID'):
                 bridge.read_go(gate.write_go(name='bad.json', max_concurrent_calls=limit))
-        # The pot rule is the same at any figure: 128 x MiMo's worst case (0.14211072) = 18.19017216.
-        for budget, ok in (('18.19', False), ('18.20', True)):
-            with self.subTest(budget=budget, limit=128):
-                gate = self.gate(enabled_models=ALL, daily_budget_usd=budget, max_concurrent_calls=128)
+        # The pot rule is the same at any figure: 100 x MiMo's worst case (0.14211072) = 14.211072.
+        for budget, ok in (('14.21', False), ('14.22', True)):
+            with self.subTest(budget=budget, limit=100):
+                gate = self.gate(enabled_models=ALL, daily_budget_usd=budget, max_concurrent_calls=100)
                 gate.init()
                 if ok:
                     self.assertEqual(gate.activate()['state'], 'active')
-                    self.assertEqual(gate.slots.limit, 128)
+                    self.assertEqual(gate.slots.limit, 100)
                 else:
                     with self.refused('CONCURRENCY_EXCEEDS_BUDGET'):
                         gate.activate()
@@ -287,12 +287,17 @@ class GoV3Tests(GateTest):
 
     def test_the_connections_cover_two_runners_and_stay_under_a_services_open_files(self):
         calls, connections = bridge.MAX_CONCURRENT_CALLS, bridge.MAX_IPC_CONNECTIONS
-        # At an upload two releases' runners each send up to the gate's calls at once; the website's reads need the rest.
+        self.assertEqual((calls, connections), (100, 240))
+        # At an upload two releases' runners each send up to the gate's calls at once; the website's reads and token
+        # counts need the rest.
         self.assertGreaterEqual(connections, 2 * calls + 32)
-        # Every connection holds its socket. A call in flight also holds the vendor's socket and, for a moment, the
-        # resolver's; while it reads or writes the record, the folder, the lock and one state file. 32 for the process
-        # itself. systemd gives a service 1,024 open files unless its unit says otherwise, and the gates' units do not.
-        self.assertLessEqual(connections + 5 * calls + 32, 1024)
+        # A connection's thread has at most four files open at a time: its socket and either the vendor's socket and the
+        # resolver's, or the folder, the lock and one state file. Any connection may hold a vendor socket, because a token
+        # count takes no call slot. 32 for the process itself. systemd gives a service 1,024 open files unless its unit
+        # says otherwise, and the gates' units do not.
+        self.assertLessEqual(4 * connections + 32, 1024)
+        self.assertIn('if slots.tripped:', SOURCE.read_text().split('def count_tokens(')[1].split('\ndef ')[0])
+        self.assertNotIn('slots.acquire', SOURCE.read_text().split('def count_tokens(')[1].split('\ndef ')[0])
         for unit in sorted((SOURCE.parents[3] / 'deploy/preview-gate/v3/systemd').glob('*-budget.service')):
             self.assertNotIn('LimitNOFILE', unit.read_text(), unit.name)
 

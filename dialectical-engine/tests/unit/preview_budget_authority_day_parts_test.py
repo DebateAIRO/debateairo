@@ -391,6 +391,33 @@ class FailureTests(DayPartsTest):
         path.write_text(json.dumps(good))
         self.assertEqual(gate.call('op-3')['status'], 200)
 
+    def test_the_state_page_still_shows_a_halts_entry_that_was_closed_just_before_the_halt(self):
+        # An answer was recorded, another call's reservation closed it into a part, and only then did handing it over
+        # fail for the fifth time in a row: the halt names an entry that is no longer in the open file.
+        self.close_after(1)
+        gate = self.gate().ready()
+        for number in range(1, 5):
+            gate.call('op-%d' % number, charge='0.004')
+        self.assertNotIn(ENTRY + 'op-3', gate.day(DAY)['entries'])
+
+        def halt_entry(name):
+            gate.activate()
+            gate.clock.set(bridge.iso(gate.clock() + bridge.timedelta(seconds=1)))  # Each halt at its own moment.
+            bridge.halt(gate.private, 'ipc_or_delivery_failure', now=gate.clock, entry_id=ENTRY + name)
+            view = bridge.state_snapshot(gate.private, gate.go_path, gate.slots, gate.clock, HOST, 'linux')[2]
+            return view['halt_entry']
+        bridge.halt(gate.private, 'operator_stop', now=gate.clock)
+        self.assertEqual(self.parts(gate), ['team-ledger-2026-10-08.part-%05d.json' % number for number in (1, 2, 3)])
+        for name in ('op-4', 'op-3', 'op-2'):  # The open file, then the two newest parts.
+            with self.subTest(entry=name):
+                self.assertEqual({key: halt_entry(name)[key] for key in ('model', 'entry_state')},
+                                 {'model': MODEL, 'entry_state': 'settled'})
+        self.assertIsNone(halt_entry('op-1'))  # Older than the parts /state reads: shown without its facts, as before.
+        self.assertIsNone(halt_entry('no-such-call'))
+        (gate.private / 'team-ledger-2026-10-08.part-00003.json').unlink()
+        self.assertIsNone(halt_entry('op-3'))  # A part that cannot be read never breaks the page.
+        self.assertEqual(bridge.HALT_ENTRY_PARTS_READ, 2)
+
     def test_a_call_lost_by_a_dead_process_is_booked_on_a_day_that_has_parts(self):
         self.close_after(2)
         gate = self.gate().ready()

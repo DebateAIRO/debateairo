@@ -156,7 +156,7 @@ The `stat` line must print `600 root:root`. To change a cap: lower a pot first i
 the same way, then `stop` and `activate` each gate whose check you want run again; no restart is needed.
 
 Each pot is checked once more when it is opened: the calls that may run at the same time must fit in the pot. With
-N = `max_concurrent_calls` (10 here; a GO may ask for 1 to 128) and F = `max_final_writer_calls` (0 when the GO does not name
+N = `max_concurrent_calls` (10 here; a GO may ask for 1 to 100) and F = `max_final_writer_calls` (0 when the GO does not name
 it; 1 since length guidance LG-B), that is (N - F) x the largest standard worst case of the switched-on models + F x
 their largest final-writer worst case. `activate` refuses a GO that does not pass (`CONCURRENCY_EXCEEDS_BUDGET`). The
 sums for this GO:
@@ -502,7 +502,7 @@ has none yet ("Money: DeepInfra's share of the team total"). Proposed GO values:
 | `allowed_peer_uids` | `[994, 992]` | The API (994) and the runner (992), as in v2. No one else may ask. |
 | `daily_budget_usd` | the owner's figure | DeepInfra's share of the team total. A string with two decimals and at most three digits before the point; at most the per-GO cap (the caps file above), and `activate` checks the sum with the other gates' GOs against the team total. |
 | `max_paid_posts_per_day` | the owner's figure | A second fuse on the number of paid calls: a whole number from 1 to 200000. Refusals kept as unbilled ($0) do not count. |
-| `max_concurrent_calls` | `10` | Owner ruling ("10 at once") for the first install; a v3 GO may ask for 1 to 128 (v2 stays at most 8; "More calls at once, and the day's record in parts" below). 10 x $0.1421 (MiMo) = $1.42 must fit in the pot. Since LG-B, with one final writer: 9 x $0.1421 + 1 x $0.5088 = $1.79. |
+| `max_concurrent_calls` | `10` | Owner ruling ("10 at once") for the first install; a v3 GO may ask for 1 to 100 (v2 stays at most 8; "More calls at once, and the day's record in parts" below). 10 x $0.1421 (MiMo) = $1.42 must fit in the pot. Since LG-B, with one final writer: 9 x $0.1421 + 1 x $0.5088 = $1.79. |
 | `max_final_writer_calls` | `1` | Length guidance LG-B (2026-10-15): how many final-writer calls (the answer writer and checker, the storyteller and the story checker) may be on their way at once. Each may send up to 1 MiB and ask the model's own maximum (GLM, DeepSeek, Qwen 131,072 tokens; MiMo 65,536), held under its own cap of $0.75. Without this member the gate refuses every final-writer request; the app of the LG-B release then reads that the gate offers no final-writer tier (`/remaining`) and keeps its final writers at the standard caps. An app older than LG-B (R17) cannot read the `/remaining` answer of a gate whose GO names it, so the live gates get it only in phase 2 of "Length guidance LG-B (2026-10-15): installing this change". `activate` then checks that 9 x $0.14211072 + 1 x $0.50878464 (MiMo) = $1.78778112 ($1.79) fits in the pot. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
 | `predecessor_ledger_sha256` | v2 state hash | Optional. Records which v2 state this pot follows. Written down only; never checked. |
@@ -1227,7 +1227,7 @@ on their way and the newest finished ones. Once it holds 256 finished calls, the
 beside it (`team-ledger-<day>.part-00001.json`, then `-00002` and so on), and the open file keeps their sums: how many
 calls, how much money, the counts and the spend per model. A closed part is written once and never changed; each names
 the one before it by its hash, and the open file names the newest. So the file the gate rewrites for a call stays small
-all day. Measured the same way after 200,000 calls in a day: 128 calls at once wait under one second.
+all day. Measured the same way after 200,000 calls in a day: 100 calls at once wait about one second.
 
 Nothing you read changes: the pot, the day's call count, `status` and the Team page's Gates tab add the closed sums to
 the open file's calls. `status` has one new line, `today_closed_parts` (0 on a day with fewer than 256 finished calls;
@@ -1240,11 +1240,12 @@ still answers: ask before you touch anything.
 
 | GO member | Before | Now | What bounds it |
 |---|---|---|---|
-| `max_concurrent_calls` | 1 to 10 | 1 to 128 | The gate's own work per call (the load check below measures it on the server), the vendor's own limit, and the pot rule above (`CONCURRENCY_EXCEEDS_BUDGET`), which is unchanged. |
+| `max_concurrent_calls` | 1 to 10 | 1 to 100 | The gate's own work per call (the load check below measures it on the server), the vendor's own limit, and the pot rule above (`CONCURRENCY_EXCEEDS_BUDGET`), which is unchanged. |
 | `max_paid_posts_per_day` | 1 to 5000 | 1 to 200000 | A day that long is about 200 MiB of closed parts in the gate's state folder. |
 | `daily_budget_usd` | at most two digits before the point | at most three | The owner's two figures in the caps file ("Money: DeepInfra's share of the team total"), as before. Nothing changes until that file allows more. |
 
-The gate also takes 288 connections at once (32 before): twice the most calls at once, and room for the website's reads.
+The gate also takes 240 connections at once (32 before): twice the most calls at once, and room for the website's
+reads. With four open files for each, that stays under the 1,024 a service may have open, so no unit changes.
 
 **How to choose a gate's calls at once.** Not more than the site can use (places x the calls one debate may have on
 their way at that vendor), well under what the vendor itself allows, and not more than the load check passes on the
