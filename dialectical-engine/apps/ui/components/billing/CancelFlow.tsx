@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { Note, Says, Tile } from "@/components/ui/kit";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
 

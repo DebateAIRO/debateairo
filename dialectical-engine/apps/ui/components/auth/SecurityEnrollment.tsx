@@ -7,7 +7,7 @@ import { I } from '@/components/ui/kit';
 import { Choice } from './AuthParts';
 import { Fold } from '@/components/ui/live';
 import type { AuthenticationResponse, ConsumerRegistrationCredential, ContractClient, PasskeyRegistrationOptionsResponse, RecoveryEnrollmentOptionsResponse, TotpEnrollmentResponse } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';

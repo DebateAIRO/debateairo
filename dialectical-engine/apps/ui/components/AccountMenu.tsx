@@ -2,7 +2,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ContractClient } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { endSession, type EndSessionClient } from '@/lib/endSession';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';

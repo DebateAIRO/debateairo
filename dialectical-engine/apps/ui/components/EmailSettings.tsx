@@ -7,7 +7,7 @@ import {
   type ContractClient,
   type EmailChangePending
 } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components/auth/SecurityConfirmation';

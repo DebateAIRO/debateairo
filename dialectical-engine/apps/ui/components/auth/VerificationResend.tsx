@@ -4,7 +4,7 @@ import type { ContractClient } from "@debateai/contract";
 import { AuthShell } from "@/components/AuthShell";
 import { EmailPendingScreen } from "@/components/auth/EmailPendingScreen";
 import { InlineFieldMessage, useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { emailShape } from "@/lib/authFormValidation";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";

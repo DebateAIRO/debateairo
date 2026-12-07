@@ -30,7 +30,7 @@ import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { V4MapSeed } from "@/components/v4/V4MapSeed";
 import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";

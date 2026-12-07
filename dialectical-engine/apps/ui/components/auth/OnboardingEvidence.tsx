@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
 import { ContractHttpError, type ContractClient, type OnboardingRequirementsResponse } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { catalogLocale, type LocaleCode } from '@/lib/i18n/locales';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { loadClientLegalDocument } from '@/components/consent/useLegalDocument';

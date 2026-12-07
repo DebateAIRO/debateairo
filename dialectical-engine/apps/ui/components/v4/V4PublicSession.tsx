@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { V4Header } from "@/components/v4/V4Header";
-import { validateSession } from "@/lib/api";
+import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 
 /*

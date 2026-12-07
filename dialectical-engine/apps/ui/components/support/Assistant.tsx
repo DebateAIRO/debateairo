@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { redactSupportText } from "@debateai/kernel";
 import type { SupportAction } from "@debateai/support-kb/catalog";
 import { resolveSupportActions } from "@debateai/support-kb/navigation";
-import { forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/api.js";
+import { forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
 import { requestPreferences } from "../../lib/consent.js";
 import { Beam,CardGo,I,State,Tile,type IconName,type TileKind } from "../ui/kit";
 import { ThreadsHost } from "../ui/ThreadsCanvas";

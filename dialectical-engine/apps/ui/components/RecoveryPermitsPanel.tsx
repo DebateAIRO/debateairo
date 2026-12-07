@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, type RecoveryPermitsPage } from "@debateai/contract";
 import { createRecoveryPermitsClient, type RecoveryPermitRequest, type RecoveryPermitsClient } from "../lib/recoveryPermitsApi.js";
-import { holdsNoStaffSession } from "../lib/api.js";
+import { holdsNoStaffSession } from "../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";

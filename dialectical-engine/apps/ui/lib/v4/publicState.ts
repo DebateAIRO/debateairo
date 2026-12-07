@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { PublicRefusalReasonSchema, RUN_VISIBILITY_PUBLIC_STAGES, type ContractClient, type OwnerPublicChanges, type PublicRefusalReason } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 
 /*
  * V4 screen review (owner picks 3 Nov 2026), public-f26 and journey-f20: a debate's public state, for the small grey

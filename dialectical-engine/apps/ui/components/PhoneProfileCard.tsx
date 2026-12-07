@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import type { AccountPhoneProfile, ContractClient, StepUpAuthorizationRequest } from '@debateai/contract';
 import { normalizeManualPhone } from '@debateai/kernel/manualPhone';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { SecurityConfirmation, type SecurityConfirmationClient } from './auth/SecurityConfirmation';

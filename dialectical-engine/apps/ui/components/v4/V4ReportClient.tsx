@@ -19,7 +19,7 @@ import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip"
 import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
-import { isNotFound } from "@/lib/api";
+import { isNotFound } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";

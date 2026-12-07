@@ -614,6 +614,7 @@ apps/ui/components/AlsoRaisedList.tsx
 apps/ui/components/AnswerHonestyDrawer.tsx
 apps/ui/components/ArgumentFocusView.tsx
 apps/ui/components/AuthGate.tsx
+apps/ui/components/AuthCatalogProvider.tsx
 apps/ui/components/AuthShell.tsx
 apps/ui/components/BackupEmailVerification.tsx
 apps/ui/components/BetaNotice.tsx
@@ -920,6 +921,7 @@ apps/ui/lib/billing/serverBilling.ts
 apps/ui/lib/billing/usage.ts
 apps/ui/lib/consent.ts
 apps/ui/lib/consumerWebAuthn.ts
+apps/ui/lib/contractClient.ts
 apps/ui/lib/contentSecurityPolicy.test.mjs
 apps/ui/lib/crisisLineDirectory.ts
 apps/ui/lib/crisisLines.ts
@@ -1141,6 +1143,7 @@ apps/ui/lib/v3/tokenUnlock.ts
 apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts
+apps/ui/lib/v4/allMaps.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts

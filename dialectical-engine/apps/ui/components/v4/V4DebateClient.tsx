@@ -67,7 +67,7 @@ import { useV4Ready } from "@/components/v4/useV4Ready";
 import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
 import { phoneBarJob, picksPlaceOf, placeOf as digPlaceOf, showChoices, type PhoneTarget } from "@/components/v4/mapDigHelpers";
-import { contractClient, isNotFound } from "@/lib/api";
+import { contractClient, isNotFound } from "@/lib/contractClient";
 import { isSignedOut, signInHrefHere } from "@/lib/signInWayBack";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords, parseDigQuestion } from "@/lib/v4/askText";

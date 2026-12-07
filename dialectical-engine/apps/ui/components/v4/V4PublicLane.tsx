@@ -27,7 +27,7 @@ import { replayHighlight } from "@/lib/v4/highlight";
 import { publicReportButtonState, publicReportHref, publicReportWriting, reportShown } from "@/lib/v4/publicReport";
 import { focusInPlace, useFocusHandOff, type FocusHandOff } from "@/lib/v4/useFocusHandOff";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";

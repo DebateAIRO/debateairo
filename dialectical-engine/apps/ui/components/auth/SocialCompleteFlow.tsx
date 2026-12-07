@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ContractClient, LocaleCode, CatalogLocaleCode, StepUpResponse, SocialStepUpStatusResponse, SocialLoginStatusResponse, AuthenticationResponse } from '@debateai/contract';
 import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '@debateai/kernel';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { createConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { ownedPhoneCompletionDraft } from '@/lib/phoneCompletionDraft';

@@ -25,7 +25,7 @@ import {
   type StartStepNoneReason,
   type StartStepRoom
 } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,

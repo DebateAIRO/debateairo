@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import { askAgainContinuable, askAgainQuestion } from "./failedRun.js";
 import type { ReadingLevel } from "./types.js";

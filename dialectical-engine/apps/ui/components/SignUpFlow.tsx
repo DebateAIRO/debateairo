@@ -17,7 +17,7 @@ import { canadaLegalLocale, canadaLegalSwitch, type CanadaLegalLocale } from '@/
 import { PrivacyPolicyModal } from '@/components/consent/PrivacyPolicyModal';
 import { TermsOfServiceModal } from '@/components/consent/TermsOfServiceModal';
 import { useLegalDocumentSummary } from '@/components/consent/useLegalDocument';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { validateSignup, type SignupFieldErrors } from '@/lib/authFormValidation';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { catalogLocale } from '@/lib/i18n/locales';

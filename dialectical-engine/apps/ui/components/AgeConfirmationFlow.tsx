@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { AgeConfirmBox } from "@/components/auth/AgeConfirmBox";
 import { I, Note } from "@/components/ui/kit";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { safeReturnPath } from "@/lib/returnPath";
 import authEnglish from "@/messages/en/auth.json";

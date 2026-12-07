@@ -2,7 +2,7 @@
 
 import { I, Tile } from "@/components/ui/kit";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { readAskRoom, type AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";

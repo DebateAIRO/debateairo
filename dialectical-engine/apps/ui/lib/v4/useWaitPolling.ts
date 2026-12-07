@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { holdsNoSession } from "../api.js";
+import { holdsNoSession } from "../contractClient.js";
 
 /*
  * How a waiting page asks the server for news. It checks at once, then

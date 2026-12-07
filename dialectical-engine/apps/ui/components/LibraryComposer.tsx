@@ -2,7 +2,7 @@
 
 import { useGo } from "@/lib/navigationPending";
 import { useCallback, useRef, useState } from "react";
-import { contractClient, validateSession } from "@/lib/api";
+import { contractClient, validateSession } from "@/lib/contractClient";
 import { RoomNotice } from "@/components/billing/RoomNotice";
 import { useAskRoom, waitingRoomOf, type AskRoomQuery } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";

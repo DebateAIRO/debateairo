@@ -5,7 +5,7 @@ import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { CrisisHelpNumbers } from "@/components/CrisisHelp";
 import { Tile, type IconName, type TileKind } from "@/components/ui/kit";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 type NoticeProps = Readonly<{

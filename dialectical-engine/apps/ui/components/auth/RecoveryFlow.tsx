@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
 import type { ContractClient, ConsumerRecoveryProofResponse } from '@debateai/contract';
-import { contractClient } from '@/lib/api';
+import { contractClient } from '@/lib/contractClient';
 import { takeFragmentToken } from '@/lib/mfaEnrollment';
 import { safeReturnPath } from '@/lib/returnPath';
 import { signInEmailShape } from '@/lib/authFormValidation';

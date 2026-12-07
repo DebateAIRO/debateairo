@@ -9,7 +9,7 @@ import {
   type InvestigationReportVersion,
   type RunProjection
 } from "@debateai/contract";
-import { API_BASE, contractClient, createSameOriginFetch, isNotFound } from "../api.js";
+import { API_BASE, contractClient, createSameOriginFetch, isNotFound } from "../contractClient.js";
 import { DIG_PROGRESS_ABSENT, digProgressPath, parseDigProgress, type DigProgressRead } from "./digProgress.js";
 import { quotaUntouched } from "./failedRun.js";
 import { buildV4Map, isFinishedRewrite } from "./mapModel.js";

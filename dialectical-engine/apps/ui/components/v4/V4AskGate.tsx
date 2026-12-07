@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { ageConfirmationHref, ageConfirmationRequired } from "@/lib/ageConfirmation";
 import { ContractHttpError } from "@debateai/contract";
-import { contractClient, validateSession } from "@/lib/api";
+import { contractClient, validateSession } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 

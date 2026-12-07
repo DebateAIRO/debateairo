@@ -1,5 +1,5 @@
 import { DIG_LEVEL_MAX, RunTotalsSchema, type AnswerIndex, type ContractClient, type RunTotals } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digPicksOf, ownWords, parseDigDetail } from "./askText.js";
 import { digParentOf, type IndexEntry } from "./digIndex.js";

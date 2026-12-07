@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useRef, type ReactNode } from "react";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import authEnglish from "@/messages/en/auth.json";
+import { AuthCatalogContext } from "@/components/AuthCatalogProvider";
 import { BrandMark } from "@/components/TopBar";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ModeToggle } from "@/components/ModeToggle";
@@ -14,19 +15,11 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t } from "@/lib/i18n/translate";
 import { COMPANY } from "@/lib/legal/pages";
 
-/**
- * The reader's `auth` catalogue for the client-only auth routes (/enroll-mfa and
- * its /verify-email entry), SERVED WITH THE SERVER RENDER by those routes'
- * layouts (FIX-DEBATE-CATALOGS follow-up 4, review F5). It replaces 35 client
- * `import()` chunks behind an English first state, so the enrolment page paints
- * in the reader's locale on its first render and never falls back to English
- * when a chunk fails.
+/*
+ * The provider of the reader's `auth` catalogue lives in components/AuthCatalogProvider.tsx, so the root layout can mount
+ * it without bringing this screen to every page; it is still exported from here for the auth routes' own layouts.
  */
-const AuthCatalogContext = createContext<MessageCatalog | null>(null);
-
-export function AuthCatalogProvider({ catalog, children }: { catalog: MessageCatalog; children: ReactNode }) {
-  return <AuthCatalogContext.Provider value={catalog}>{children}</AuthCatalogContext.Provider>;
-}
+export { AuthCatalogProvider } from "@/components/AuthCatalogProvider";
 
 export function useSelectedAuthCatalog(locale: LocaleCode): MessageCatalog {
   const served = useContext(AuthCatalogContext);

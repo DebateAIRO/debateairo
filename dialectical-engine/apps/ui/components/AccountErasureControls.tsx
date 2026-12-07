@@ -5,7 +5,7 @@ import {
   ContractHttpError,
   type ContractClient
 } from "@debateai/contract";
-import { contractClient, holdsNoSession } from "@/lib/api";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components/auth/SecurityConfirmation';

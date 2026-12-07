@@ -1,4 +1,4 @@
-import { AuthCatalogProvider } from '@/components/AuthShell';
+import { AuthCatalogProvider } from '@/components/AuthCatalogProvider';
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Fira_Sans, Piazzolla } from "next/font/google";

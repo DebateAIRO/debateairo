@@ -9,7 +9,7 @@ import {
   type TypicalShare,
   type UsageBorrow
 } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import { readAskRoom, type AskRoom, type AskRoomQuery } from "../billing/room.js";
 import { dateLocale, formatDate, formatNumber } from "../i18n/translate.js";
 import { CLOCK_24H } from "./clock.js";

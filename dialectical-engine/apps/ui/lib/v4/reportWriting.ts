@@ -1,5 +1,5 @@
 import type { Answer, ContractClient, InvestigationReports, PathsChangedSince, PublicRefusalReason } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
 import type { DigView } from "./types.js";
 

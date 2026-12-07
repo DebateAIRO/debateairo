@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Answer, AnswerContribution, AnswerStory, ContractClient, DigLinks, OwnPublicDebate, PublicDebate, RunProjection } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 import { readDigRecords, readLastVisit } from "./accountMemory.js";
 import { diffSnapshots, snapshotItems } from "./changes.js";
 import { loadStory } from "./load.js";

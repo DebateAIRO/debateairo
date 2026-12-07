@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CALL_KINDS, type CallCount, type ContractClient, type RunCalls } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 
 /*
  * The owner's read of how many AI calls a debate or a dig made, and its totals with the digs below it (GET /v1/runs/{id}/calls).
