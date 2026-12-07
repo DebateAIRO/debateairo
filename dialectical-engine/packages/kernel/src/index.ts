@@ -515,12 +515,7 @@ export * from "./web-sentences.js";
 export * from "./support-credentials.js";
 export * from "./support-text-views.js";
 
-export class TypedDomainError extends Error {
-  constructor(readonly code: string, message: string) {
-    super(message);
-    this.name = "TypedDomainError";
-  }
-}
+export { TypedDomainError } from "./typed-domain-error.js";
 
 const SUPPORT_SECRET_LIKE_PATTERN =
   /(?:\b(?:sk|key)-[A-Za-z0-9_-]+\b|\b(?:code|cod(?:ul)?)\s+\d{6}\b|\b\d{6}\b|\b[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+\b|\b[A-Za-z0-9_-]{32,}\b)/giu;

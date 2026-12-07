@@ -1,6 +1,4 @@
-// The house typed error lives in the package's index; it is used only inside the functions below, so this module and
-// the index may import each other (nothing here reads it while the modules load).
-import { TypedDomainError } from "./index.js";
+import { TypedDomainError } from "./typed-domain-error.js";
 
 /**
  * THE RELEASE KEY (side-by-side uploads spec 2026-10-21 §1-§2; INTERFACE "Shared code").

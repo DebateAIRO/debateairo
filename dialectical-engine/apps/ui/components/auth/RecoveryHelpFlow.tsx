@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ContractHttpError, createRecoveryPermitClient, type ContractClient, type RecoveryPermitClient, type RecoveryPermitOpened, type StepUpAuthorizationRequest } from '@debateai/contract';
 import { API_BASE, contractClient, createRecoveryFetch } from '@/lib/contractClient';
-import { signInEmailShape } from '@/lib/authFormValidation';
+import { signInEmailShape } from '@/lib/emailShape';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
 import { formatDate, formatDateAndTime, t, type MessageCatalog } from '@/lib/i18n/translate';
 import type { LocaleCode } from '@/lib/i18n/locales';

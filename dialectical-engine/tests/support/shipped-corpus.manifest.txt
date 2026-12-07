@@ -942,6 +942,7 @@ apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
 apps/ui/lib/debateTreeUtils.ts
 apps/ui/lib/edgeUpgrade.test.mjs
+apps/ui/lib/emailShape.ts
 apps/ui/lib/endSession.ts
 apps/ui/lib/failedStepsApi.ts
 apps/ui/lib/focusGuard.ts
@@ -1632,6 +1633,7 @@ packages/kernel/src/staff-access.ts
 packages/kernel/src/start-step-limits.ts
 packages/kernel/src/support-credentials.ts
 packages/kernel/src/support-text-views.ts
+packages/kernel/src/typed-domain-error.ts
 packages/kernel/src/web-sentences.ts
 packages/ledger/src/index.ts
 packages/legal-manifest/src/index.ts

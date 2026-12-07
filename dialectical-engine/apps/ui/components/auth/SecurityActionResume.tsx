@@ -12,7 +12,7 @@ import type { LocaleCode } from '@/lib/i18n/locales';
 import { SecurityConfirmation } from './SecurityConfirmation';
 import { StTile, bareWords } from '../settings/SettingsFrame';
 import { I } from '../ui/kit';
-import { emailShape } from '@/lib/authFormValidation';
+import { emailShape } from '@/lib/emailShape';
 import { refusalMessage } from '../DataExportCard';
 import { formatDate } from '@/lib/i18n/translate';
 import { publishFailureOf } from '@/lib/publication/publishDebate';

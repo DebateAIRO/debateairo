@@ -264,3 +264,22 @@ describe("what the landing page sends to the browser", () => {
     expect(reached.has(join(UI, "lib/contractClientPart.ts"))).toBe(false);
   });
 });
+
+/*
+ * Sign-in and recovery check only an address. Sign-up also checks a phone number, with the phone-number rules of every
+ * country (about 28 kB compressed). The two address shapes live in lib/emailShape.ts, so a page that checks only an
+ * address does not get those rules.
+ */
+describe("what the sign-in and recovery pages send to the browser", () => {
+  it.each(["app/login/page.tsx", "app/recover/page.tsx", "app/recover/help/page.tsx"])("%s does not get sign-up's phone-number check", (page) => {
+    const reached = browserFilesOf(page);
+    expect(reached.size).toBeGreaterThan(40);
+    expect((reached.get(join(UI, "lib/authFormValidation.ts")) ?? []).join(" -> ")).toBe("");
+    const phoneReaders = [...reached.keys()].filter((file) => /@debateai\/kernel\/manualPhone/u.test(readFileSync(file, "utf8")));
+    expect(phoneReaders.map((file) => relative(UI, file))).toEqual([]);
+  });
+
+  it("sign-up's checks still export the two address shapes", () => {
+    expect(readFileSync(join(UI, "lib/authFormValidation.ts"), "utf8")).toMatch(/export \{ emailShape, signInEmailShape \};/u);
+  });
+});
