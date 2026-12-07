@@ -1249,6 +1249,8 @@ apps/ui/lib/v4/web.ts
 apps/ui/middleware.ts
 apps/ui/next-env.d.ts
 apps/ui/next.config.mjs
+apps/ui/own-chunks.d.mts
+apps/ui/own-chunks.mjs
 apps/ui/release-edge.d.mts
 apps/ui/release-edge.mjs
 apps/ui/report-worker.mjs
