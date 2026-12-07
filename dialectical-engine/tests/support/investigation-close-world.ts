@@ -24,7 +24,9 @@ export const OWN_VIEW = "Winter ferries run half empty, so the pier is only need
 export const PRICES: Readonly<Record<string, ProviderTargetPrice>> = Object.freeze({
   "ref-haiku": Object.freeze({ inputMicrosPerMillionTokens: 100_000, outputMicrosPerMillionTokens: 500_000 }),
   "ref-glm": Object.freeze({ inputMicrosPerMillionTokens: 150_000, outputMicrosPerMillionTokens: 500_000 }),
-  "ref-qwen": Object.freeze({ inputMicrosPerMillionTokens: 113_000, outputMicrosPerMillionTokens: 382_000 })
+  "ref-qwen": Object.freeze({ inputMicrosPerMillionTokens: 113_000, outputMicrosPerMillionTokens: 382_000 }),
+  // Made up, a multiple of eleven each.
+  "ref-deepseek": Object.freeze({ inputMicrosPerMillionTokens: 121_000, outputMicrosPerMillionTokens: 451_000 })
 });
 
 const point = (id: string, text: string, disputed = false, side: "for" | "against" = "for") =>
@@ -156,7 +158,7 @@ export function fittingStory(packet: PromptPacket): string {
 export type Vendor = { requests: ProviderCallRequest[] };
 export type Script = (packet: PromptPacket, call: number) => string;
 
-function vendor(name: "Anthropic" | "Z.AI" | "Alibaba", model: string, script: Script) {
+function vendor(name: "Anthropic" | "Z.AI" | "Alibaba" | "DeepSeek", model: string, script: Script) {
   const state: Vendor & { provider: { call: (request: ProviderCallRequest) => Promise<ProviderCallResult> } } = {
     requests: [],
     provider: {
@@ -181,15 +183,17 @@ function vendor(name: "Anthropic" | "Z.AI" | "Alibaba", model: string, script: S
 export const satisfiedCheck: Script = (packet) => (contractOf(packet).startsWith("report.story-check.") ? SATISFIED_STORY : SATISFIED);
 
 /**
- * Haiku writes (answer and story from the material), GLM checks (satisfied unless scripted otherwise). Qwen, a third company, is a
- * member only when the test scripts it (the backup checker's tests); every other test runs on the two.
+ * Haiku writes (answer and story from the material), GLM checks (satisfied unless scripted otherwise). DeepSeek and Qwen, a third and
+ * a fourth company, are members only when the test scripts them (the backup checker's tests), DeepSeek before Qwen in the run's
+ * order; every other test runs on the two.
  */
-export function team(scripts: Partial<{ haiku: Script; glm: Script; qwen: Script }> = {}) {
+export function team(scripts: Partial<{ haiku: Script; glm: Script; deepseek: Script; qwen: Script }> = {}) {
   const haiku = vendor("Anthropic", "claude-haiku-5-5", scripts.haiku ?? ((packet) =>
     contractOf(packet).startsWith("report.story") ? fittingStory(packet) : contractOf(packet).startsWith("answer-update.") ? fittingUpdate() : fittingAnswer()));
   const glm = vendor("Z.AI", "zai-org/GLM-5.3-Flash", scripts.glm ?? satisfiedCheck);
+  const deepseek = scripts.deepseek === undefined ? undefined : vendor("DeepSeek", "deepseek-ai/DeepSeek-V4.1-Flash", scripts.deepseek);
   const qwen = scripts.qwen === undefined ? undefined : vendor("Alibaba", "Qwen/Qwen3.8-Flash", scripts.qwen);
-  return { haiku, glm, qwen };
+  return { haiku, glm, deepseek, qwen };
 }
 
 /* ----------------------------------------------------------------- the store and the settings */
@@ -233,6 +237,7 @@ export function settingsOver(input: Readonly<{
   const members = [
     { provider: charging(vendors.haiku.provider), providerRef: "ref-haiku", maker: "Anthropic" },
     { provider: charging(vendors.glm.provider), providerRef: "ref-glm", maker: "Z.AI" },
+    ...(vendors.deepseek === undefined ? [] : [{ provider: charging(vendors.deepseek.provider), providerRef: "ref-deepseek", maker: "DeepSeek" }]),
     ...(vendors.qwen === undefined ? [] : [{ provider: charging(vendors.qwen.provider), providerRef: "ref-qwen", maker: "Alibaba" }])
   ];
   const read = (): InvestigationReportsRead => ({ investigation_id: INVESTIGATION, root_run_id: ROOT,

@@ -105,6 +105,13 @@ export function pickBackupStoryteller(input: Readonly<{
  * function, or SPENT_EARLIER. A checker's call site is used once in one copy of a run, and the gateway counts attempts per call
  * site, so a call refused because its site's allowance is spent (CALL_BUDGET_EXHAUSTED) means an earlier copy of this run spent
  * it. Reading that as a signal lets a resumed run reach the same backup again, whose recorded answer it then replays.
+ *
+ * OUT_OF_ROOM is read more widely for a checker than for a writer: any checker call that ended cut off at its output limit gives
+ * it, however many of its sends were cut and at whatever thinking level. The writer's rule waits for two cut-offs because a
+ * writer's call sends again with more room by itself. A checker's call may be a single send (on the shared gates the report's and
+ * the path rewrite's checks send once), so a second cut-off can never come there, and without this reading one cut-off ended the
+ * step with no check while other companies' models stood unasked. A checker's verdict is short; what fills the limit is
+ * the model's own thinking, which a model of another company need not repeat.
  */
 export const STORY_CHECKER_BACKUP_SIGNALS = Object.freeze([...STORY_BACKUP_SIGNALS, "SPENT_EARLIER"] as const);
 export type StoryCheckerBackupSignal = typeof STORY_CHECKER_BACKUP_SIGNALS[number];
@@ -124,6 +131,8 @@ const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
 export function storyCheckerBackupSignalOf(error: unknown): StoryCheckerBackupSignal | null {
   const signal = storyBackupSignalOf(error);
   if (signal !== null) return signal;
+  // A cut-off the writer's rule reads as no signal (one cut-off, two above the lowest level, or no facts given) is one here.
+  if (error instanceof ProviderContentUnacceptedError && error.lastParseStatus === PROVIDER_CONTENT_LENGTH_EXCEEDED) return "OUT_OF_ROOM";
   return error instanceof TypedDomainError && error.code === CALL_SITE_ALLOWANCE_SPENT ? "SPENT_EARLIER" : null;
 }
 
