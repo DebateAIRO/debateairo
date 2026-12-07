@@ -468,6 +468,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.paths.tag.EDITED",
   "v4.paths.tag.ADDED",
   "v4.paths.trustWord",
+  // V 2026-12-07 (canvas option A): the fold's "Read it all" / "Show less" on a path card's long line.
+  "v4.paths.lineAll",
+  "v4.paths.lineLess",
   "v4.paths.mainTrust",
   "v4.paths.running",
   "v4.paths.step.FINDING_SOURCES",
