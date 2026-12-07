@@ -852,6 +852,7 @@ apps/ui/components/v4/V4PublicDig.tsx
 apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
 apps/ui/components/v4/V4PublicLaneSignedIn.tsx
+apps/ui/components/v4/V4PublicLaneSignedInLazy.tsx
 apps/ui/components/v4/V4PublicMark.tsx
 apps/ui/components/v4/V4PublicOwner.tsx
 apps/ui/components/v4/V4PublicPage.tsx

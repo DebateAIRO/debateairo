@@ -15,6 +15,10 @@ import type { LibraryComposer as Composer } from "@/components/LibraryComposer";
  * React's own `lazy`, not next/dynamic: next/dynamic asks the browser to fetch the script ahead with a <link> that carries
  * no nonce, and the site's content security policy refuses such a link (an error in the console on every visit, and
  * nothing fetched ahead anyway).
+ *
+ * The tests are handed LibraryComposer.tsx in this file's place (vitest.config.ts): a test that draws a page in one pass
+ * cannot wait for a script, where the site's server does. This file's own drawing is checked in
+ * tests/render/lazy-parts.test.tsx.
  */
 const Loaded = lazy(() => import("@/components/LibraryComposer").then((part) => ({ default: part.LibraryComposer })));
 

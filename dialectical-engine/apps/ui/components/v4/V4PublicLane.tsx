@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { WEB_CONTRACT_LIMITS, type DigSuggestion, type OwnPublicDebate, type PublicDebate, type PublicRefusalReason } from "@debateai/contract";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
@@ -35,6 +35,7 @@ import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
+import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
@@ -148,12 +149,6 @@ export function placeKeyOf(path: PublicPathView): string {
 
 const LaneContext = createContext<LaneActions | null>(null);
 
-/**
- * A signed-in reader's presses (V4PublicLaneSignedIn.tsx), fetched when a signed-in reader is on the page: it brings the ask
- * hook and, with it, the self-harm check's lists, which a reader who is not signed in never needs (phone loading, 6 Dec 2026).
- */
-const SignedInActions = lazy(() => import("@/components/v4/V4PublicLaneSignedIn").then((part) => ({ default: part.SignedInActions })));
-
 /** public-f23: who made each dig on the page, by the dig's reference, so a deeper level can say "From Quiet Heron's dig". */
 const DigMakersContext = createContext<ReadonlyMap<string, string | null>>(new Map());
 
@@ -184,10 +179,8 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
   if (outer !== null) return <>{children}</>;
   return (
     <DigMakersContext.Provider value={makers}>
-      {/* Fetched only for a signed-in reader (see SignedInActions above); nothing shows in its place while it is on its way. */}
-      {signedIn === true
-        ? <Suspense fallback={null}><SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /></Suspense>
-        : null}
+      {/* Its script is fetched only for a signed-in reader (V4PublicLaneSignedInLazy.tsx); nothing shows in its place while it is on its way. */}
+      {signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
       {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
       <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}

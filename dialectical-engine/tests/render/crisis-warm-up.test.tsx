@@ -202,9 +202,15 @@ describe("a page without a question box does not carry the crisis lists", () => 
   // so only that part needs the ask hook and, with it, the check and its lists.
   it("a public debate's page fetches the asking part only for a signed-in reader", () => {
     const lane = read("apps/ui/components/v4/V4PublicLane.tsx");
-    expect(lane).toMatch(/lazy\(\(\) => import\("@\/components\/v4\/V4PublicLaneSignedIn"\)/u);
+    expect(lane).toContain('import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";');
+    expect(lane).not.toMatch(/from "@\/components\/v4\/V4PublicLaneSignedIn"/u);
     expect(lane).not.toMatch(/useV4Ask|CrisisSupport/u);
-    expect(lane).toMatch(/signedIn === true\s*\? <Suspense fallback=\{null\}><SignedInActions /u);
+    expect(lane).toMatch(/signedIn === true \? <SignedInActions /u);
+    const lazy = read("apps/ui/components/v4/V4PublicLaneSignedInLazy.tsx");
+    expect(lazy).toMatch(/lazy\(\(\) => import\("@\/components\/v4\/V4PublicLaneSignedIn"\)/u);
+    // Only its type is imported plainly: a type costs the browser nothing.
+    expect(lazy.match(/^import (?!type ).*V4PublicLaneSignedIn"/gmu)).toBeNull();
+    expect(lazy).not.toMatch(/from "next\/dynamic"/u);
     expect(read("apps/ui/components/v4/V4PublicLaneSignedIn.tsx")).toContain('from "@/lib/v4/useV4Ask"');
   });
 
