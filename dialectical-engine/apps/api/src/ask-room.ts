@@ -1279,6 +1279,20 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
   }
 
   /**
+   * The carry-on's look before each dig: whether one more debate of this person could start now, by places alone: the person
+   * under their share of the site's places and the site under its own. Unlocked and on no decision's transaction, so it only
+   * informs: the dig step's locked decision counts again and may still put the dig in line. True with no gate.
+   */
+  async hasFreePlace(ownerRef: string): Promise<boolean> {
+    const gate = this.#options.gate;
+    if (gate === undefined) return true;
+    const pool = this.#options.lockPool;
+    if (gate.ownerActiveDebates !== undefined && gate.ownerConcurrentDebates !== undefined
+      && await gate.ownerActiveDebates(pool, ownerRef) >= gate.ownerConcurrentDebates) return false;
+    return await gate.activeDebates(pool) < gate.siteConcurrentDebates;
+  }
+
+  /**
    * V4 start step, Task 56 (the carry-on's stop-early rule): a dig's whole share of today, the same sum the room read shows as the
    * dig's share (`readRoom`): the question's estimate at its own version, plus the dig's web part and the updates that follow it.
    * Deciding nothing and writing nothing; never the bare estimate `precheck` answers.

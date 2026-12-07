@@ -283,6 +283,43 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     }
   }, 1_800_000);
 
+  // A world of its own, where one person runs two debates at once: the look for a free place is the room's own, counting the
+  // person's live debates in the database.
+  it("no free place for the third dig: two digs, nothing in line, the third once a place is free, then one report on all three", async () => {
+    await world.stop();
+    world = await startR22World({ startStep: "ON", ownerConcurrentDebates: 2 });
+    world.setScript(panelAgrees);
+    const ana = await world.account("carry-places", PAID);
+    const { runId: root } = await startPathDebate(ana, "Should Harbour Town plant lime trees on the quay?", { settings: PREMIUM, width: 3, carryOn: true });
+    await settleAll();
+    const errors = vi.spyOn(console, "error");
+    try {
+      expect(await world.api.carryOnTick()).toEqual({ begun: 1, digs: 2, pressed: 0, waiting: 1 });
+      expect(errors.mock.calls.map(([line]) => String(line))).toContain(JSON.stringify({ event: "api.carry_on.waiting_for_place", digs: 2 }));
+    } finally {
+      errors.mockRestore();
+    }
+    expect((await digsOf(root)).map((dig) => dig.places)).toEqual([["path:b1"], ["path:b2"]]);
+    // The third dig was never asked, so nothing of the person's waits in line: their own next question could still wait there.
+    expect(await q("SELECT run_id FROM core.run_waiting_v WHERE owner_ref = $1", [ana.ownerRef])).toEqual([]);
+    // Both digs still run: the next tick starts nothing and presses nothing.
+    expect(await world.api.carryOnTick()).toEqual({ begun: 0, digs: 0, pressed: 0, waiting: 1 });
+    expect(await closingsOf(root)).toBe(0);
+    await settleAll();
+    // Places are free: the path still owed a dig gets it, and the report waits for that dig.
+    expect(await world.api.carryOnTick()).toEqual({ begun: 0, digs: 1, pressed: 0, waiting: 1 });
+    expect((await digsOf(root)).map((dig) => dig.places)).toEqual(pathIds(3).map((pathId) => [`path:${pathId}`]));
+    expect(await markOf(root)).toBe("BEGUN");
+    await settleAll();
+    expect(await world.api.carryOnTick()).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });
+    expect(await closingsOf(root)).toBe(1);
+    expect(await markOf(root)).toBe("DONE");
+    await settleAll();
+    expect((await ana.client.readInvestigation(root)).versions.map((version) => version.state)).toEqual(["READY"]);
+    expect(await world.api.carryOnTick()).toEqual(ZERO);
+    expect(await digsOf(root)).toHaveLength(3);
+  }, 1_800_000);
+
   it("stops early when the day's share runs out: two digs (the reserve kept), NO_ROOM, then the report on the reserve", async () => {
     const ana = await world.account("carry-share", PAID);
     const { runId: root } = await startPathDebate(ana, "Should Harbour Town put solar panels on the fish market?", { settings: PREMIUM, width: 5, carryOn: true });
