@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { API_CONTENT_SECURITY_POLICY } from "./content-security-policy.mjs";
+import { OwnChunksPlugin } from "./own-chunks.mjs";
 import { readGitHead, resolveBuildReleaseCode } from "./release-edge.mjs";
 
 // Side-by-side spec §7 (plan C12): the release code this build is, the same one `release-edge.mjs --stamp` writes
@@ -73,13 +74,16 @@ const nextConfig = {
       ...(process.env.NODE_ENV === "production" ? [builtFilesAreKept()] : [])
     ];
   },
-  webpack(config) {
+  webpack(config, { isServer, dev, webpack }) {
     config.resolve.extensionAlias = {
       ...(config.resolve.extensionAlias ?? {}),
       ".js": [".ts", ".tsx", ".js"],
       ".mjs": [".mts", ".mjs"],
       ".cjs": [".cts", ".cjs"]
     };
+    // A built page asks the browser for its own scripts, not the home page's as well (own-chunks.mjs). The browser
+    // build writes those lists; a development server keeps Next's own.
+    if (!isServer && !dev) config.plugins.push(new OwnChunksPlugin(webpack));
     return config;
   }
 };
