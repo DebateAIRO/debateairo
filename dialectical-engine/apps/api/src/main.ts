@@ -939,7 +939,7 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
   return Object.freeze({ room, spend, estimator, entitlements, personAllowance, billingPlans });
 });
 const askRoom = askRoomComposition?.room;
-// Side-by-side final fix wave P7: hosted without the room, the site's cap of 8 debates and the SWITCHING hold (both read
+// Side-by-side final fix wave P7: hosted without the room, the site's cap of debates at once and the SWITCHING hold (both read
 // in the room's decision) do not hold. One content-free boot line on stderr; never a refusal.
 const noSiteCapLine = siteCapBootLine({
   hosted: environment.DEPLOYMENT_MODE === "hosted", roomComposed: askRoom !== undefined

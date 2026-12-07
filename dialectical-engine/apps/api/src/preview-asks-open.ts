@@ -3,7 +3,7 @@ import type { PreviewAsksOpenTo } from "@debateai/providers";
 export type PreviewAsksOpenBootInput = Readonly<{
   /** The parsed PREVIEW_ASKS_OPEN_TO: undefined keeps the team rule, and nothing here is checked. */
   asksOpen: PreviewAsksOpenTo | undefined;
-  /** The ask room was composed: the site's daily ceiling, its 8 debates at once and each person's window hold. */
+  /** The ask room was composed: the site's daily ceiling, its debates at once and each person's window hold. */
   roomComposed: boolean;
   /** The payment system billing runs on, or null when billing is off (the provider-only mode included). */
   paymentEnvironment: "sandbox" | "live" | null;
