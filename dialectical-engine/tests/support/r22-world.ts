@@ -168,6 +168,7 @@ export type R22World = Awaited<ReturnType<typeof startR22World>>;
  *    (lean Free too with `startStep: "ON"`), the private hosted billing and each gate's /remaining figures; without both files it
  *    refuses PRIVATE_FILES_ABSENT before anything starts. It never runs with the step "OFF".
  *  - `spendLowersRemaining`, `refuseOverConcurrency`: the gate doubles' (tests/support/preview-gate-stubs.ts, Task 85).
+ *  - `ownerConcurrentDebates`: the debates one person may have live at once; absent: the site's own figure.
  */
 export type R22WorldOptions = Readonly<{
   log?: (line: string) => void;
@@ -175,6 +176,7 @@ export type R22WorldOptions = Readonly<{
   register?: "MADE_UP" | "PRIVATE";
   spendLowersRemaining?: boolean;
   refuseOverConcurrency?: boolean;
+  ownerConcurrentDebates?: number;
 }>;
 
 /** The owner's two private files, both named, else PRIVATE_FILES_ABSENT (a file that is named but unreadable throws its own code). */
@@ -347,7 +349,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
   const estimatorFor = async (version: number) => (await admissionCache.admissionSettingsFor(version)).estimator!;
   const askRoom = new AskRoom({ lockPool: apiPoolOf("roomDecision"), spend, line: new RunWaitRepository(apiPool), estimator, estimatorFor, personAllowance, entitlements, billingPlans, funding: personAllowance,
     dailyCeilingMicros: money.siteCostEnvelopePolicy.dailyCeilingMicros, closeBasisPoints, waitingLinePerPerson: readiness.band.waitingLinePerPerson,
-    gate: new PostgresAskAdmissionGate({ releaseKey: environment.RELEASE_KEY, hosted: false, siteVersion: nextVersion }) });
+    gate: new PostgresAskAdmissionGate({ releaseKey: environment.RELEASE_KEY, hosted: false, siteVersion: nextVersion,
+      ...(options.ownerConcurrentDebates === undefined ? {} : { ownerConcurrentDebates: options.ownerConcurrentDebates }) }) });
   const askBilling = Object.freeze({ plans: billingPlans, funding: personAllowance, entitlements, coarseFit: Object.freeze({ personAllowance, spend, estimator, estimatorFor }), clock: () => new Date() });
   const previewTeamUserIds: string[] = [];
   /** What the API handed the job system: the runner's work, in order. `settle` takes it. */

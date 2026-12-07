@@ -2361,10 +2361,11 @@ export interface ApiOptions {
    */
   readonly carryOn?: CarryOnPorts["marks"];
   /**
-   * V4 start step, Task 56: the one room (`AskRoom`, the same object as `askRoom`), for the carry-on's unlocked look before each dig
-   * and the dig's whole share of today (`digShareMicros`). Absent (local mode, billing off): no dig is stopped for room.
+   * V4 start step, Task 56: the one room (`AskRoom`, the same object as `askRoom`), for the carry-on's unlocked look before each dig,
+   * the dig's whole share of today (`digShareMicros`) and the look for a free place (`hasFreePlace`). Absent (local mode, billing
+   * off): no dig is stopped for room or made to wait for a place.
    */
-  readonly carryOnRoom?: Pick<AskRoom, "precheck" | "digShareMicros">;
+  readonly carryOnRoom?: Pick<AskRoom, "precheck" | "digShareMicros" | "hasFreePlace">;
   // V4 start step
   /**
    * V4 start step, Task 79c (owner answer Q33 A, 5 Nov): the first pick's words of a dig made on someone else's public page, for its
@@ -6681,6 +6682,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const preview = await room.precheck(question);
         return Object.freeze({ preview, digMicros: await room.digShareMicros(question) });
       },
+      placeFree: async (asker) => options.carryOnRoom === undefined ? true : options.carryOnRoom.hasFreePlace(asker.ownerRef),
+      // One memory for the API's whole life: the ticks of this process share it.
+      passes: new Map(),
       askPreflight: async (asker) => {
         const refused = await askPreflight(Object.freeze({ session: asker.session,
           owner: Object.freeze({ ownerRef: asker.ownerRef, userId: asker.userId }), edgeCountry: null }));
