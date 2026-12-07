@@ -4,7 +4,7 @@ import type { ContractClient, ConsumerRecoveryProofResponse } from '@debateai/co
 import { contractClient } from '@/lib/contractClient';
 import { takeFragmentToken } from '@/lib/mfaEnrollment';
 import { safeReturnPath } from '@/lib/returnPath';
-import { signInEmailShape } from '@/lib/authFormValidation';
+import { signInEmailShape } from '@/lib/emailShape';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import type { LocaleCode } from '@/lib/i18n/locales';
 import { KnownPasswordRecoveryLink } from '../KnownPasswordRecoveryLink';

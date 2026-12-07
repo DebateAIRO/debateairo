@@ -25,7 +25,7 @@ import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from '@/l
 import { namePasskeysForAccount } from '@/lib/passkeyNames';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode, sixDigitCodeToSend } from '@/lib/sixDigitCode';
-import { signInEmailShape } from '@/lib/authFormValidation';
+import { signInEmailShape } from '@/lib/emailShape';
 import { formatDate, t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
 import authEnglish from '@/messages/en/auth.json';
