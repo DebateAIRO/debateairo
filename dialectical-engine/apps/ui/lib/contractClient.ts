@@ -281,6 +281,15 @@ export function readBrowserCsrfCookie(
 /** What stands where a session token once stood: the session is the browser's HttpOnly cookie. */
 export const COOKIE_SESSION_MARKER = "cookie-session";
 
+/** The session a read is made with: the cookie's marker unless a token is handed in; an empty one is refused. */
+export function requireToken(token?: string | null): string {
+  const resolved = token ?? COOKIE_SESSION_MARKER;
+  if (resolved === null || resolved.length === 0) {
+    throw new ContractHttpError("SESSION_REQUIRED", 401, "Every V3 read is asker-scoped; sign in first.");
+  }
+  return resolved;
+}
+
 export function isNotFound(failure: unknown): boolean {
   return failure instanceof ContractHttpError && failure.code === "NOT_FOUND";
 }

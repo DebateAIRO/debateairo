@@ -842,6 +842,7 @@ apps/ui/components/v4/V4MapSeed.tsx
 apps/ui/components/v4/V4MapShelf.tsx
 apps/ui/components/v4/V4MapTree.tsx
 apps/ui/components/v4/V4MapUndoNote.tsx
+apps/ui/components/v4/V4MoneyLines.tsx
 apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4Outline.tsx
@@ -849,6 +850,7 @@ apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
 apps/ui/components/v4/V4PathRewrite.tsx
 apps/ui/components/v4/V4PendingMap.tsx
+apps/ui/components/v4/V4PendingMapLazy.tsx
 apps/ui/components/v4/V4PicksClearedNote.tsx
 apps/ui/components/v4/V4PointAngles.tsx
 apps/ui/components/v4/V4PublicDig.tsx
@@ -898,10 +900,12 @@ apps/ui/content-security-policy.d.mts
 apps/ui/content-security-policy.mjs
 apps/ui/edge-upgrade.mjs
 apps/ui/lib/about/people.ts
+apps/ui/lib/afterPageLoad.ts
 apps/ui/lib/ageConfirmation.ts
 apps/ui/lib/aiCostApi.ts
 apps/ui/lib/aiDisclosure.ts
 apps/ui/lib/api.ts
+apps/ui/lib/askApi.ts
 apps/ui/lib/authCodeAttempt.ts
 apps/ui/lib/authFormValidation.ts
 apps/ui/lib/authNavigationGuard.ts

@@ -22,6 +22,8 @@ export default defineConfig({
       find: /^@\/components\/v4\/V4PublicLaneSignedInLazy$/,
       replacement: resolve(import.meta.dirname, "apps/ui/components/v4/V4PublicLaneSignedIn.tsx")
     },
+    // The ask page's map after Start is fetched late the same way (7 Dec 2026), and handed over the same way.
+    { find: /^@\/components\/v4\/V4PendingMapLazy$/, replacement: resolve(import.meta.dirname, "apps/ui/components/v4/V4PendingMap.tsx") },
     /*
      * The self-harm check's script is fetched after the page, and a press waits for it (apps/ui/lib/crisisCheck.ts; phone
      * loading, 7 Dec 2026). A test cannot say when a fetched script arrives, so a test is handed a stand-in whose check
@@ -37,6 +39,8 @@ export default defineConfig({
      * that wants the real file names it by path from tests/.
      */
     { find: /^(?:@\/lib\/|(?:\.\.\/)+(?:lib\/)?)contractClient(?:\.js)?$/, replacement: resolve(import.meta.dirname, "apps/ui/lib/api.ts") },
+    // Starting a debate lives in apps/ui/lib/askApi.ts for the same reason, and is handed over the same way.
+    { find: /^(?:@\/lib\/|(?:\.\.\/)+(?:lib\/)?)askApi(?:\.js)?$/, replacement: resolve(import.meta.dirname, "apps/ui/lib/api.ts") },
     { find: "@", replacement: resolve(import.meta.dirname, "apps/ui") },
     { find: "react", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react") },
     { find: "react-dom", replacement: resolve(import.meta.dirname, "apps/ui/node_modules/react-dom") }

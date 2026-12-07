@@ -6,7 +6,8 @@ import { AiNotice } from "@/components/AiNotice";
 import { CSSProperties, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, expansionDepthMaxFor, type QuestionLanguageChoice } from "@debateai/contract";
-import { createDebate, contractClient } from "@/lib/api";
+import { createDebate } from "@/lib/askApi";
+import { contractClient } from "@/lib/contractClient";
 import { modelDot } from "@/lib/models";
 import {
   classifyRequestFailure,
