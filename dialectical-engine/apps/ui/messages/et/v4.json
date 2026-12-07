@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Olete selle kuu kvoodi ära kasutanud. Uued küsimused ja süvauuringud saavad alata {date}. Oma aruande saate ikka kirjutada.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Olete selle kuu kvoodi ära kasutanud. Uued küsimused ja süvauuringud saavad alata {date}.",
   "v4.money.paused": "Peatatud: selle kuu kvoot on ära kasutatud. Saate jätkata alates {date}.",
-  "v4.money.pausedReady": "Teie uus kuu on alanud.",
+  "v4.money.pausedReady": "Teie kuus on jälle ruumi.",
   "v4.pause.continuesOn": "Jätkub {date}",
   "v4.pause.digCard": "Süvauuring · peatatud kuni {date}",
   "v4.pause.digCardReady": "Süvauuring · valmis jätkama",

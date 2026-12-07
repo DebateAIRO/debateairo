@@ -12,7 +12,7 @@ import { TEST_APP_ORIGIN } from "../support/httpSession.js";
 import {
   CARRY_ON_PRESS_ANYWAY_MS, CARRY_ON_TICK_LIMITS, carryOnAskerOf, carryOnDigAskOf, carryOnDigOf, carryOnDigPicksOf, carryOnDigQuestionLine,
   carryOnHasRoom, carryOnTick, pressCarryOnReport, runCarryOnToReport, topDigSuggestionOf, type AskAsOwnerOutcome, type CarryOnDigRoom,
-  type CarryOnPorts, type WriteReportAsOwnerOutcome
+  type CarryOnPasses, type CarryOnPorts, type WriteReportAsOwnerOutcome
 } from "../../apps/api/src/carry-on.js";
 import { AskRoom, type RoomQuestion, type RoomWindowUse } from "../../apps/api/src/ask-room.js";
 import { recordCarryOnDueSafely } from "../../apps/runner/src/index.js";
@@ -106,6 +106,10 @@ type Fake = Readonly<{
   plan?: Readonly<{ free: boolean; reserveInsideMicros: number }>;
   report?: (call: number) => Readonly<{ public: boolean; closings: number; waiting: number }>;
   roomForDig?: (call: number, ask: AskRequest) => CarryOnDigRoom | null;
+  /** Whether the person has a free place at this look (the looks counted from 1); absent: always. */
+  placeFree?: (call: number) => boolean;
+  /** The process's memory of the passes; absent: a new, empty one. */
+  passes?: CarryOnPasses;
   askPreflight?: (call: number) => Readonly<{ allowed: true }> | Readonly<{ allowed: false; code: string }>;
   askAsOwner?: (call: number, ask: AskRequest) => AskAsOwnerOutcome;
   write?: (call: number) => WriteReportAsOwnerOutcome;
@@ -133,6 +137,8 @@ function fakePorts(fake: Fake = {}) {
     readAnswer: async () => { next("readAnswer"); return fake.answer === undefined ? FIVE : fake.answer; },
     planOf: async () => { next("planOf"); return fake.plan ?? { free: false, reserveInsideMicros: 40_000 }; },
     roomForDig: async (_asker, ask) => { const n = next("roomForDig"); return fake.roomForDig === undefined ? null : fake.roomForDig(n, ask); },
+    placeFree: async () => { const n = next("placeFree"); return fake.placeFree === undefined ? true : fake.placeFree(n); },
+    passes: fake.passes ?? new Map(),
     askPreflight: async () => { const n = next("askPreflight"); return fake.askPreflight === undefined ? { allowed: true } : fake.askPreflight(n); },
     askAsOwner: async (asker, ask) => {
       const n = next("askAsOwner");
@@ -223,7 +229,7 @@ describe("carryOnDigAskOf and carryOnDigQuestionLine: the dig's ask, as the pers
 
   it("the press-anyway wait is the runner's own give-up wait", () => {
     expect(CARRY_ON_PRESS_ANYWAY_MS).toBe(INVESTIGATION_CLOSE_DEFAULTS.giveUpWaitingMs);
-    expect(CARRY_ON_TICK_LIMITS).toEqual({ due: 10, begun: 50 });
+    expect(CARRY_ON_TICK_LIMITS).toEqual({ due: 10, begun: 50, remembered: 5_000 });
   });
 
   it("acts as the person, on the first debate's own identity session, with no live sign-in", () => {
@@ -319,6 +325,45 @@ describe("runCarryOnToReport: one dig into each path's top suggestion, through t
   it("a dig the room puts in line waits like the person's own; no further dig starts", async () => {
     const { ports } = fakePorts({ askAsOwner: (n) => n === 2 ? { kind: "ACCEPTED", status: 202, body: { run_ref: "made-up", status: "WAITING" } } : ACCEPTED });
     expect(await runCarryOnToReport(DUE, ports)).toEqual({ kind: "STARTED", digs: 2, stop: "NO_ROOM" });
+  });
+
+  // A person runs only so many debates at once, and so does the site. While no place is free the pass waits at that pick, and a
+  // later tick goes on from it.
+  it("no free place: the pass stops there (NO_PLACE), asks nothing more, and names the pick to go on from", async () => {
+    const { ports, named, lines, asks } = fakePorts({ placeFree: (n) => n <= 3 });
+    expect(await runCarryOnToReport(DUE, ports)).toEqual({ kind: "STARTED", digs: 3, stop: "NO_PLACE", next: 3 });
+    expect(asks.map((ask) => carryOnDigOf(ask).pathId)).toEqual(["b1", "b2", "b3"]);
+    expect([named("placeFree"), named("roomForDig"), named("askPreflight")]).toEqual([4, 3, 3]);
+    expect(lines).toEqual([JSON.stringify({ event: "api.carry_on.waiting_for_place", digs: 3 })]);
+  });
+
+  it("taken up again: still no place reads nothing of the debate; a free place digs the paths still owed one, from that pick", async () => {
+    const waiting = fakePorts({ placeFree: () => false });
+    expect(await runCarryOnToReport(DUE, waiting.ports, { from: 3, known: true })).toEqual({ kind: "STARTED", digs: 0, stop: "NO_PLACE", next: 3 });
+    expect(waiting.calls).toEqual(["placeFree"]);
+    const free = fakePorts();
+    expect(await runCarryOnToReport(DUE, free.ports, { from: 3, known: true })).toEqual({ kind: "STARTED", digs: 2, stop: null });
+    expect(free.asks.map((ask) => carryOnDigOf(ask).pathId)).toEqual(["b4", "b5"]);
+  });
+
+  it("taken up again: the debate's digs still running count as started, so the reserve is kept as on the first tick", async () => {
+    // 200_000 - 110_000 used - 40_000 reserve = 50_000 left: room for two digs of 25_000, and for none while two still run.
+    const look = () => room("START", 25_000, [["PERSON_DAY", 200_000, 110_000]]);
+    const running = fakePorts({ roomForDig: look, report: () => ({ public: false, closings: 0, waiting: 2 }) });
+    expect(await runCarryOnToReport(DUE, running.ports, { from: 2, known: true })).toEqual({ kind: "STARTED", digs: 0, stop: "NO_ROOM" });
+    const one = fakePorts({ roomForDig: look, report: () => ({ public: false, closings: 0, waiting: 1 }) });
+    expect(await runCarryOnToReport(DUE, one.ports, { from: 2, known: true })).toEqual({ kind: "STARTED", digs: 1, stop: "NO_ROOM" });
+  });
+
+  it("a pass this process never ran is taken up only while digs of the debate still run, and skips the paths already dug", async () => {
+    for (const report of [{ public: false, closings: 0, waiting: 0 }, { public: true, closings: 0, waiting: 0 }]) {
+      const none = fakePorts({ report: () => report });
+      expect(await runCarryOnToReport(DUE, none.ports, { from: 0, known: false })).toEqual({ kind: "NOT_RESUMED" });
+      expect([none.named("placeFree"), none.named("askAsOwner")]).toEqual([0, 0]);
+    }
+    const running = fakePorts({ report: () => ({ public: false, closings: 0, waiting: 2 }), askAsOwner: (n) => n <= 3 ? thrown("CARRY_ON_DIG_TAKEN") : ACCEPTED });
+    expect(await runCarryOnToReport(DUE, running.ports, { from: 0, known: false })).toEqual({ kind: "STARTED", digs: 2, stop: null });
+    expect(running.named("askAsOwner")).toBe(5);
   });
 
   it("Free: one dig in all, on the first path that has one", async () => {
@@ -440,6 +485,65 @@ describe("carryOnTick: claims what is due, digs, presses, one line of counts", (
     ports.readAnswer = async () => { throw new Error("made-up read failure"); };
     expect(await carryOnTick(ports, NOW)).toEqual({ begun: 1, digs: 0, pressed: 1, waiting: 0 });
     expect(done).toEqual([ROOT]);
+  });
+
+  it("no free place: the report waits for the paths still owed a dig; later ticks go on from that pick, then press once", async () => {
+    const passes: CarryOnPasses = new Map();
+    const first = fakePorts({ claim: [DUE], begun: [DUE], passes, placeFree: (n) => n <= 3 });
+    expect(await carryOnTick(first.ports, NOW)).toEqual({ begun: 1, digs: 3, pressed: 0, waiting: 1 });
+    expect([first.named("writeReportAsOwner"), first.named("readReport")]).toEqual([0, 1]);
+    expect([...passes]).toEqual([[ROOT, 3]]);
+    // Still no place: one look, nothing read, not pressed.
+    const second = fakePorts({ begun: [DUE], passes, placeFree: () => false });
+    expect(await carryOnTick(second.ports, NOW)).toEqual({ begun: 0, digs: 0, pressed: 0, waiting: 1 });
+    expect(second.calls).toEqual(["claimCarryOnDue", "readCarryOnBegun", "placeFree"]);
+    // Places free again: the two paths still owed a dig, then the report waits for them like any digs.
+    const third = fakePorts({ begun: [DUE], passes, report: () => ({ public: false, closings: 0, waiting: 2 }) });
+    expect(await carryOnTick(third.ports, NOW)).toEqual({ begun: 0, digs: 2, pressed: 0, waiting: 1 });
+    expect(third.asks.map((ask) => carryOnDigOf(ask).pathId)).toEqual(["b4", "b5"]);
+    expect([...passes]).toEqual([[ROOT, "ENDED"]]);
+    // Settled: pressed once, no dig asked again, and nothing of the run remembered.
+    const fourth = fakePorts({ begun: [DUE], passes });
+    expect(await carryOnTick(fourth.ports, NOW)).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });
+    expect([fourth.named("askAsOwner"), fourth.named("placeFree")]).toEqual([0, 0]);
+    expect(fourth.done).toEqual([ROOT]);
+    expect(passes.size).toBe(0);
+  });
+
+  it("a look for a place that throws while the pass waits for one: logged by code, not pressed, the pass kept for the next tick", async () => {
+    const passes: CarryOnPasses = new Map([[ROOT, 3]]);
+    const { ports, named, lines } = fakePorts({ begun: [DUE], passes });
+    ports.placeFree = async () => { throw new Error("made-up pool timeout"); };
+    expect(await carryOnTick(ports, NOW)).toEqual({ begun: 0, digs: 0, pressed: 0, waiting: 1 });
+    expect([named("readReport"), named("writeReportAsOwner")]).toEqual([0, 0]);
+    expect([...passes]).toEqual([[ROOT, 3]]);
+    expect(lines[0]).toBe(JSON.stringify({ event: "api.carry_on.digs_failed", code: "UNTYPED" }));
+    expect(lines.join("\n")).not.toContain("made-up pool timeout");
+  });
+
+  it("after a restart (nothing remembered) a run with digs still running gets the digs it is owed; one with none is only pressed", async () => {
+    const running = fakePorts({ begun: [DUE], report: () => ({ public: false, closings: 0, waiting: 1 }),
+      askAsOwner: (n) => n <= 3 ? thrown("CARRY_ON_DIG_TAKEN") : ACCEPTED });
+    expect(await carryOnTick(running.ports, NOW)).toEqual({ begun: 0, digs: 2, pressed: 0, waiting: 1 });
+    expect([...running.ports.passes]).toEqual([[ROOT, "ENDED"]]);
+    const settled = fakePorts({ begun: [DUE] });
+    expect(await carryOnTick(settled.ports, NOW)).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });
+    expect(settled.named("askAsOwner")).toBe(0);
+  });
+
+  it("six hours after BEGUN no further dig starts: the report is pressed on what is there", async () => {
+    const late: CarryOnDue = Object.freeze({ ...DUE, begunAt: new Date(NOW.getTime() - CARRY_ON_PRESS_ANYWAY_MS) });
+    const { ports, named, done } = fakePorts({ begun: [late], passes: new Map([[ROOT, 3]]), report: () => ({ public: false, closings: 0, waiting: 1 }) });
+    expect(await carryOnTick(ports, NOW)).toEqual({ begun: 0, digs: 0, pressed: 1, waiting: 0 });
+    expect([named("placeFree"), named("askAsOwner")]).toEqual([0, 0]);
+    expect(done).toEqual([ROOT]);
+  });
+
+  it("remembers at most CARRY_ON_TICK_LIMITS.remembered runs: the oldest are forgotten first", async () => {
+    const passes: CarryOnPasses = new Map(Array.from({ length: CARRY_ON_TICK_LIMITS.remembered + 5 }, (_, at) => [`made-up-run-${String(at)}`, "ENDED" as const]));
+    expect(await carryOnTick(fakePorts({ passes }).ports, NOW)).toEqual({ begun: 0, digs: 0, pressed: 0, waiting: 0 });
+    expect(passes.size).toBe(CARRY_ON_TICK_LIMITS.remembered);
+    expect([passes.has("made-up-run-4"), passes.has("made-up-run-5")]).toEqual([false, true]);
   });
 
   // Task 56e (owner answer 11: "If the account is no longer active, the digs stop and the report is still written"): the person's own

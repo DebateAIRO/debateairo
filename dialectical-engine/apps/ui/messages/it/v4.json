@@ -769,7 +769,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Hai esaurito la quota di questo mese. Nuove domande e approfondimenti possono partire il {date}. Puoi comunque scrivere il tuo rapporto.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Hai esaurito la quota di questo mese. Nuove domande e approfondimenti possono partire il {date}.",
   "v4.money.paused": "In pausa: la quota di questo mese è esaurita. Puoi continuare dal {date}.",
-  "v4.money.pausedReady": "È iniziato il tuo nuovo mese.",
+  "v4.money.pausedReady": "Nel tuo mese c’è di nuovo spazio.",
   "v4.pause.continuesOn": "Continua il {date}",
   "v4.pause.digCard": "Approfondimento · in pausa fino al {date}",
   "v4.pause.digCardReady": "Approfondimento · pronto a continuare",

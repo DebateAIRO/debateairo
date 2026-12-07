@@ -15,10 +15,10 @@ import {
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
 
 /**
- * NV-48 (security audit run 3) — ONE ACCOUNT HOLDS AT MOST TWO OF THE SITE'S EIGHT PLACES. With the room composed, the
+ * NV-48 (security audit run 3) — ONE ACCOUNT HOLDS AT MOST ITS SHARE OF THE SITE'S PLACES. With the room composed, the
  * locked decision and the waker's start count the asker's own live debates (a READY or CLAIMED job) on the decision's
- * own transaction, after the release check and before the site count. At the person's share (OWNER_CONCURRENT_DEBATES,
- * a quarter of SITE_CONCURRENT_DEBATES) a further question waits in line as the person's own wait (PERSON_BUSY, recorded
+ * own transaction, after the release check and before the site count. At the person's share (OWNER_CONCURRENT_DEBATES
+ * on the site; these fakes give a share of two of eight places) a further question waits in line as the person's own wait (PERSON_BUSY, recorded
  * PERSON with its recheck at the next whole minute), never as a site-like SITE_BUSY that would hold everyone back; the
  * waker leaves it in line (PERSON_FULL) and records every one of the person's waiting runs again. Over fakes shaped like
  * tests/unit/side-by-side-site-cap.test.ts. Embedded-Postgres proof: tests/integration/owner-concurrent-debates.test.ts.
@@ -319,6 +319,20 @@ describe("NV-48 the room's options", () => {
     expect(() => new AskRoom({ ...options, gate: gateOf({ ownerConcurrentDebates: 8, ownerActiveDebates: count }) })).not.toThrow();
   });
 
+  it("hasFreePlace, the carry-on's look: no place at the person's share or at the site's cap, on no decision's transaction", async () => {
+    const atShare = arrange({ live: { [A]: 2 } });
+    expect(await atShare.room.hasFreePlace(A)).toBe(false);
+    expect(atShare.asked).toEqual(["owner:other"]);
+    expect(await atShare.room.hasFreePlace(B)).toBe(true);
+    expect(atShare.asked).toEqual(["owner:other", "owner:other", "active:other"]);
+    expect(await arrange({ live: { [A]: 1 }, otherLive: 7 }).room.hasFreePlace(A)).toBe(false);
+    const noShare = arrange({ ownerMembers: false, live: { [A]: 7 } });
+    expect(await noShare.room.hasFreePlace(A)).toBe(true);
+    expect(noShare.asked).toEqual(["active:other"]);
+    const { gate: _gate, ...withoutGate } = noShare.options;
+    expect(await new AskRoom(withoutGate).hasFreePlace(A)).toBe(true);
+  });
+
   it("a gate with neither decides as before: no person's share", async () => {
     const { decideAs, asked } = arrange({ ownerMembers: false });
     for (let index = 0; index < 3; index += 1) {
@@ -329,9 +343,9 @@ describe("NV-48 the room's options", () => {
 });
 
 describe("NV-48 the constant and the production gate", () => {
-  it("the share is a quarter of the site's places: 2 of 8", () => {
-    expect(OWNER_CONCURRENT_DEBATES).toBe(2);
-    expect(OWNER_CONCURRENT_DEBATES).toBe(Math.floor(SITE_CONCURRENT_DEBATES / 4));
+  it("the share is five, the width a paid debate starts on, and fewer than the site's places", () => {
+    expect(OWNER_CONCURRENT_DEBATES).toBe(5);
+    expect(OWNER_CONCURRENT_DEBATES).toBeLessThan(SITE_CONCURRENT_DEBATES);
   });
 
   it("PostgresAskAdmissionGate carries the share by default, at most the site's cap, and refuses one outside 1..cap", () => {

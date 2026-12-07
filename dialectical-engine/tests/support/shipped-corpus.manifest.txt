@@ -263,6 +263,7 @@ apps/api/src/support/crisis-first.ts
 apps/api/src/support/degraded.ts
 apps/api/src/support/draft-screens.ts
 apps/api/src/support/escalation.ts
+apps/api/src/support/gate-model.ts
 apps/api/src/support/incidents.ts
 apps/api/src/support/index.ts
 apps/api/src/support/keys.ts
@@ -830,6 +831,7 @@ apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4Header.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
+apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx

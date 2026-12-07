@@ -775,7 +775,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Kvoto za ta mesec ste porabili. Nova vprašanja in poglobitve se lahko začnejo {date}. Svoje poročilo lahko še vedno napišete.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Kvoto za ta mesec ste porabili. Nova vprašanja in poglobitve se lahko začnejo {date}.",
   "v4.money.paused": "Na premoru: kvota za ta mesec je porabljena. Nadaljujete lahko od {date}.",
-  "v4.money.pausedReady": "Vaš novi mesec se je začel.",
+  "v4.money.pausedReady": "V vaši kvoti za ta mesec je spet prostor.",
   "v4.pause.continuesOn": "Nadaljuj {date}",
   "v4.pause.digCard": "Poglobitev · na premoru do {date}",
   "v4.pause.digCardReady": "Poglobitev · pripravljena za nadaljevanje",

@@ -163,6 +163,27 @@ describe("B7a GET /v1/asks/room on the wire", () => {
     for (const figure of ["123457", "99981", "4321"]) expect(response.body).not.toContain(figure);
   });
 
+  it("says in a word whether the estimate fits in a close month that is the wall, and nothing for any other room", async () => {
+    const wallMonth: PersonWindow = Object.freeze({ ...month(10_000), finishBasisPoints: 10_000, finishOverflowMicros: 10_000, keepsReserveMicros: 0 });
+    const mayPause = await readRoute(roomWith({ windows: [wallMonth], ownerSpent: 8_000, estimate: 3_000 }));
+    expect(AskRoomResponseSchema.parse(mayPause.json())).toMatchObject({
+      room: "CLOSE", scope: "PERSON_MONTH", resets_at: MONTH_RESET.toISOString(), month_fit: "MAY_PAUSE"
+    });
+    const fits = await readRoute(roomWith({ windows: [wallMonth], ownerSpent: 9_600, estimate: 300 }));
+    expect(AskRoomResponseSchema.parse(fits.json())).toMatchObject({ room: "CLOSE", scope: "PERSON_MONTH", month_fit: "FITS" });
+    // A month that is not the wall for running work says nothing of it.
+    const other = await readRoute(roomWith({ windows: [month(10_000)], ownerSpent: 8_000, estimate: 3_000 }));
+    expect(other.json()).toMatchObject({ room: "CLOSE", scope: "PERSON_MONTH" });
+    expect(other.json()).not.toHaveProperty("month_fit");
+    // The word belongs to a CLOSE room named by the person's month, with its reset.
+    const close = { room: "CLOSE", scope: "PERSON_MONTH", resets_at: MONTH_RESET.toISOString(), waiting_run_ref: null, plan_id: null, month_fit: "FITS" };
+    expect(AskRoomResponseSchema.safeParse(close).success).toBe(true);
+    expect(AskRoomResponseSchema.safeParse({ ...close, scope: "PERSON_DAY" }).success).toBe(false);
+    expect(AskRoomResponseSchema.safeParse({ ...close, room: "FULL" }).success).toBe(false);
+    expect(AskRoomResponseSchema.safeParse({ ...close, resets_at: null }).success).toBe(false);
+    expect(AskRoomResponseSchema.safeParse({ ...close, month_fit: "WILL_RUN_IN_FULL" }).success).toBe(false);
+  });
+
   /**
    * Final review Part 1b, Important 1: a month full only because of the
    * person's own running debates answers FULL with the next tick and

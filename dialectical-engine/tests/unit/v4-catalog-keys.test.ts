@@ -1359,8 +1359,8 @@ describe("the owner's 3 Nov screen review", () => {
       "v4.panel.modeHint.thorough", "v4.money.borrowed.PERSON_DAY", "v4.money.borrowed.PERSON_WEEK",
       "v4.money.startsWait.PERSON_MONTH", "v4.money.paused"];
     for (const key of shares) expect(catalog[key], key).toMatch(/\bquota\b/u);
-    // wait-f5 (fail-pause track): after the reset the pause block says only "Your new month has started." with Continue.
-    expect(catalog["v4.money.pausedReady"]).toBe("Your new month has started.");
+    // wait-f5 (fail-pause track): once the month has room the pause block says only "Your month has room again." with Continue.
+    expect(catalog["v4.money.pausedReady"]).toBe("Your month has room again.");
   });
 
   // wait-f3 / map-f3's three "This takes a while." lines (the question's and the report's waits) went with the unused keys,

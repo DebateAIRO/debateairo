@@ -21,6 +21,8 @@ import type { SpendScope } from "./person-allowance.js";
  *  - The WALL for a running debate: real spend plus the next call's projection
  *    against the finish edge: the limit's share edge plus, on a billingPlans v4
  *    window, its fixed overflow in micro-units. Holds are not counted here.
+ *    A billingPlans v4 month has its own wall, `decideMonthWall`, measured
+ *    against real spend alone.
  */
 export type Room = "FITS" | "CLOSE" | "FULL";
 /**
@@ -251,8 +253,9 @@ export function decideAdmission(input: Readonly<{
 //     is shown as a share of today, not held).
 //  2. Running work is never stopped by the day or week: what it uses past them is BORROWED from the next day or week,
 //     which starts lower by that much. New starts wait for the reset.
-//  3. The month is the wall: no new start, and a running debate's remaining planned calls and searches pause. Only the
-//     calls already in flight may finish, within the month's tolerance (the old fixed overflow).
+//  3. The month is the wall: no new start, and a running debate's remaining planned calls and searches pause once what
+//     was really spent reaches it. Only the calls already in flight may finish, within the month's tolerance (the old
+//     fixed overflow).
 //  4. The final-answer reserve is always kept: a paid plan's reserve inside its month.
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -330,19 +333,26 @@ export function startLimitMicros(window: Readonly<{ limitMicros: number; keepsRe
 
 /**
  * THE MONTH WALL for one call while a debate is argued (money rule point 3). The wall's edge is the month's limit less
- * the reserve kept inside it. A call is WITHIN when the month (real spend plus the run's other calls in flight, both in
- * `spentMicros`) is still below that edge, AND its own projected maximum stays within the edge plus the tolerance for
- * calls in flight (billingPlans v4's `finish_overflow_micros`). Otherwise it WOULD_CROSS: the runner pauses
- * the debate's remaining planned work instead of sending it.
+ * the reserve kept inside it. A call is WITHIN when both hold:
+ *  - what was REALLY spent in the month (`spentMicros`) is still below that edge. The run's other calls in flight are
+ *    not spend yet, and are not read as spend: each is counted at the most it could cost, which is many times what a
+ *    call usually costs, so adding them here paused a debate with a good part of its month still unused;
+ *  - the most everything in flight could cost (`inFlightMicros`, the run's other calls, plus this call's own
+ *    `projectedMicros`) stays within the edge plus the tolerance for calls in flight (billingPlans v4's
+ *    `finish_overflow_micros`). So a month never ends further past its edge than that tolerance.
+ * Otherwise it WOULD_CROSS: the runner pauses the debate's remaining planned work instead of sending it.
  */
 export function decideMonthWall(input: Readonly<{
   spentMicros: number;
+  /** The projected maximum of the run's other calls in flight; absent: none. */
+  inFlightMicros?: number;
   projectedMicros: number;
   limitMicros: number;
   keepsReserveMicros?: number;
   toleranceMicros: number;
 }>): Wall {
   const spent = wholeMicros(input?.spentMicros, "BUDGET_WALL_SPENT_INVALID");
+  const inFlight = input.inFlightMicros === undefined ? 0n : wholeMicros(input.inFlightMicros, "BUDGET_WALL_IN_FLIGHT_INVALID");
   const projected = wholeMicros(input?.projectedMicros, "BUDGET_WALL_PROJECTION_INVALID");
   const limit = wholeMicros(input?.limitMicros, "BUDGET_WALL_LIMIT_INVALID");
   if (limit < 1n) throw new TypeError("BUDGET_WALL_LIMIT_INVALID");
@@ -350,7 +360,7 @@ export function decideMonthWall(input: Readonly<{
   const tolerance = wholeMicros(input.toleranceMicros, "BUDGET_WALL_OVERFLOW_INVALID");
   const edge = limit > reserve ? limit - reserve : 0n;
   if (spent >= edge) return "WOULD_CROSS";
-  return spent + projected <= edge + tolerance ? "WITHIN" : "WOULD_CROSS";
+  return spent + inFlight + projected <= edge + tolerance ? "WITHIN" : "WOULD_CROSS";
 }
 
 /**

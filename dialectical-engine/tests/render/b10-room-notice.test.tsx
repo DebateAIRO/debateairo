@@ -150,6 +150,10 @@ describe("RoomNotice picks exactly one sentence", () => {
   it.each([
     ["B when the site's day is close", room({ room: "CLOSE", scope: "SITE_DAY" }), en["newDebate.room.siteClose"]],
     ["P5 when a person window is close", room({ room: "CLOSE", scope: "PERSON_WEEK", plan_id: "PLUS" }), en["newDebate.room.personClose"]],
+    ["P5 when the month is close and says nothing of its fit", room({ room: "CLOSE", scope: "PERSON_MONTH", resets_at: RESET, plan_id: "PLUS" }),
+      en["newDebate.room.personClose"]],
+    ["the month's own sentence when the estimate fits in what is left", room({ room: "CLOSE", scope: "PERSON_MONTH", resets_at: RESET,
+      plan_id: "FREE", month_fit: "FITS" }), en["newDebate.room.personMonthCloseFits"]],
     ["A when the site's day is full", room({ room: "FULL", scope: "SITE_DAY", resets_at: RESET }), en["newDebate.room.siteFull"]]
   ])("shows %s, with no upgrade link", async (_name, value, expected) => {
     const container = await mount(<RoomNotice room={value as never} catalog={en} locale="en" />);
@@ -167,6 +171,21 @@ describe("RoomNotice picks exactly one sentence", () => {
     expect(container.querySelector(".roomNoticeText")?.textContent).toBe(timed(key));
     expect(container.querySelector("time")?.getAttribute("datetime")).toBe(RESET);
     expect(container.querySelector('a[href="/pricing"]')?.textContent).toBe(en["newDebate.room.upgradeLink"]);
+  });
+
+  it("says a debate that may not fit in the month pauses at the limit and from when it can be continued, promising no full run", async () => {
+    const container = await mount(<RoomNotice room={room({ room: "CLOSE", scope: "PERSON_MONTH", resets_at: RESET, plan_id: "FREE",
+      month_fit: "MAY_PAUSE" }) as never} catalog={en} locale="en" />);
+    expect(container.querySelector(".roomNoticeText")?.textContent).toBe(timed("newDebate.room.personMonthCloseMayPause"));
+    expect(container.querySelector("time")?.getAttribute("datetime")).toBe(RESET);
+    expect(container.querySelector(".roomNoticeText")?.textContent).toContain("pauses");
+    expect(container.querySelector('a[href="/pricing"]')).toBeNull();
+  });
+
+  it("no sentence about a close person window promises that the debate runs in full", () => {
+    for (const key of ["newDebate.room.personClose", "newDebate.room.personMonthCloseFits", "newDebate.room.personMonthCloseMayPause"]) {
+      expect(en[key], key).not.toMatch(/in full/iu);
+    }
   });
 
   it.each([

@@ -775,7 +775,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Vyčerpali ste kvótu na tento mesiac. Nové otázky a prehĺbenia môžete začať od {date}. Svoju správu môžete ešte napísať.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Vyčerpali ste kvótu na tento mesiac. Nové otázky a prehĺbenia môžete začať od {date}.",
   "v4.money.paused": "Pozastavené: kvóta na tento mesiac je vyčerpaná. Pokračovať môžete od {date}.",
-  "v4.money.pausedReady": "Váš nový mesiac sa začal.",
+  "v4.money.pausedReady": "Vo vašej kvóte na tento mesiac je opäť miesto.",
   "v4.pause.continuesOn": "Pokračovať od {date}",
   "v4.pause.digCard": "Prehĺbenie · pozastavené do {date}",
   "v4.pause.digCardReady": "Prehĺbenie · pripravené na pokračovanie",

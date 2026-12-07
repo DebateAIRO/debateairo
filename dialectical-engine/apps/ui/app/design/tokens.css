@@ -9,6 +9,10 @@
   --con:#E8701A; --con-text:#A84B05; --con-bg:#FCEEE4;
   --cta:#FF8A2A; --on-cta:#121826;
   --shine:#FFFFFF;
+  /* the gold level (Expert) on the ask page: the pricing Max golds; words keep 4.5:1 on the tab row */
+  --gold-word-1:#8F5F0C; --gold-word-2:#6B4307;
+  --gold-pill-1:#F8DF95; --gold-pill-2:#E2B544; --gold-pill-3:#B98522; --gold-ink:#121826;
+  --gold-glint:rgba(255,255,255,.6); --pill-shadow:rgba(18,24,38,.16);
   --thread-alpha:.42; --thread-fade:.012; --thread-blend:source-over; --thread-glow:10; --thread-corner:.5;
   --map-bg:var(--raised); --map-card:var(--surface); --hatch:rgba(94,103,121,.16);
   --f-display:var(--f-head);
@@ -26,6 +30,7 @@
     --con:#FF9A45; --con-text:#FF9A45; --con-bg:#3C322F;
     --cta:#FF9A45; --on-cta:#0E131D;
     --shine:#FFD6A8;
+    --gold-word-1:#F8DF95; --gold-word-2:#D9A62E;
     --thread-alpha:.36; --thread-fade:.012; --thread-blend:lighter; --thread-glow:16; --thread-corner:.46;
     --map-bg:var(--surface); --map-card:var(--raised); --hatch:rgba(139,149,168,.13);
     color-scheme:dark;
@@ -39,6 +44,7 @@
   --con:#FF9A45; --con-text:#FF9A45; --con-bg:#3C322F;
   --cta:#FF9A45; --on-cta:#0E131D;
   --shine:#FFD6A8;
+  --gold-word-1:#F8DF95; --gold-word-2:#D9A62E;
   --thread-alpha:.36; --thread-fade:.012; --thread-blend:lighter; --thread-glow:16; --thread-corner:.46;
     --map-bg:var(--surface); --map-card:var(--raised); --hatch:rgba(139,149,168,.13);
   color-scheme:dark;

@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Ihr Kontingent für diesen Monat ist aufgebraucht. Neue Fragen und Vertiefungen können am {date} starten. Ihren Bericht können Sie trotzdem schreiben.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Ihr Kontingent für diesen Monat ist aufgebraucht. Neue Fragen und Vertiefungen können am {date} starten.",
   "v4.money.paused": "Pausiert: Das Kontingent für diesen Monat ist aufgebraucht. Sie können ab {date} weitermachen.",
-  "v4.money.pausedReady": "Ihr neuer Monat hat begonnen.",
+  "v4.money.pausedReady": "In Ihrem Monat ist wieder Platz.",
   "v4.pause.continuesOn": "Weiter am {date}",
   "v4.pause.digCard": "Vertiefung · pausiert bis {date}",
   "v4.pause.digCardReady": "Vertiefung · bereit zum Weitermachen",

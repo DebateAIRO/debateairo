@@ -742,7 +742,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Kuota bulan ini sudah habis. Pertanyaan dan penelusuran baru dapat dimulai pada {date}. Anda tetap dapat menulis laporan Anda.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Kuota bulan ini sudah habis. Pertanyaan dan penelusuran baru dapat dimulai pada {date}.",
   "v4.money.paused": "Dijeda: kuota bulan ini sudah habis. Anda dapat melanjutkan mulai {date}.",
-  "v4.money.pausedReady": "Bulan baru Anda sudah dimulai.",
+  "v4.money.pausedReady": "Bulan Anda kembali memiliki ruang.",
   "v4.pause.continuesOn": "Lanjutkan pada {date}",
   "v4.pause.digCard": "Penelusuran · dijeda sampai {date}",
   "v4.pause.digCardReady": "Penelusuran · siap dilanjutkan",

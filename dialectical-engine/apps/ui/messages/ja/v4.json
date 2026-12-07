@@ -742,7 +742,7 @@
   "v4.money.startsWait.PERSON_MONTH": "今月の利用枠を使い切りました。新しい質問や掘り下げは{date}から始められます。レポートはこのまま作成できます。",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "今月の利用枠を使い切りました。新しい質問や掘り下げは{date}から始められます。",
   "v4.money.paused": "一時停止中：今月の利用枠を使い切りました。{date}から続行できます。",
-  "v4.money.pausedReady": "新しい月が始まりました。",
+  "v4.money.pausedReady": "今月の利用枠に再び空きができました。",
   "v4.pause.continuesOn": "{date}に続行",
   "v4.pause.digCard": "掘り下げ · {date}まで一時停止中",
   "v4.pause.digCardReady": "掘り下げ · 続行できます",

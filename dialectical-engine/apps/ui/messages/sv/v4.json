@@ -753,7 +753,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Du har använt månadens kvot. Nya frågor och fördjupningar kan starta den {date}. Du kan fortfarande skriva din rapport.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Du har använt månadens kvot. Nya frågor och fördjupningar kan starta den {date}.",
   "v4.money.paused": "Pausad: månadens kvot är slut. Du kan fortsätta från den {date}.",
-  "v4.money.pausedReady": "Din nya månad har börjat.",
+  "v4.money.pausedReady": "Det finns utrymme i månadens kvot igen.",
   "v4.pause.continuesOn": "Fortsätt den {date}",
   "v4.pause.digCard": "Fördjupning · pausad till den {date}",
   "v4.pause.digCardReady": "Fördjupning · redo att fortsätta",

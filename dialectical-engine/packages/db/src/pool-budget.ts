@@ -161,11 +161,13 @@ export const SITE_CONCURRENT_DEBATES: number = RUNNER_CAPACITY.concurrentRuns;
 
 /**
  * NV-48 (security audit run 3): the debates ONE person may have live at once (a READY or CLAIMED job) across every
- * release: a quarter of the site's places, so one account never holds more than two of the eight. Counted in the
+ * release: five, never more than the site's places. Five is the width a paid debate starts on (How wide's default), so
+ * "Let the AIs carry on to the report" starts one dig per path together; a wider debate's further digs start as the
+ * first ones end (the carry-on waits for a free place). One account still never holds every place of the site. Counted in the
  * spend-decision lock on the decision's own transaction (`AskAdmissionGate.ownerActiveDebates`); a further question of
  * that person waits in line as the person's own wait (PERSON_BUSY) and starts when one of their debates ends.
  */
-export const OWNER_CONCURRENT_DEBATES: number = Math.max(1, Math.floor(SITE_CONCURRENT_DEBATES / 4));
+export const OWNER_CONCURRENT_DEBATES: number = Math.min(5, SITE_CONCURRENT_DEBATES);
 
 export const RUNNER_DATABASE_POOLS = Object.freeze({
   runtime: budget("runner:runtime", RUNNER_CAPACITY.concurrentRuns * 3 + 8, 5_000),

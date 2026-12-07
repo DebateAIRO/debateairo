@@ -769,7 +769,7 @@
   "v4.money.startsWait.PERSON_MONTH": "Iskoristili ste kvotu za ovaj mjesec. Nova pitanja i produbljivanja mogu početi {date}. I dalje možete napisati izvješće.",
   "v4.money.startsWait.PERSON_MONTH_NO_REPORT": "Iskoristili ste kvotu za ovaj mjesec. Nova pitanja i produbljivanja mogu početi {date}.",
   "v4.money.paused": "Pauzirano: kvota za ovaj mjesec je iskorištena. Možete nastaviti od {date}.",
-  "v4.money.pausedReady": "Vaš novi mjesec je počeo.",
+  "v4.money.pausedReady": "U vašem mjesecu opet ima mjesta.",
   "v4.pause.continuesOn": "Nastavak {date}",
   "v4.pause.digCard": "Produbljivanje · pauzirano do {date}",
   "v4.pause.digCardReady": "Produbljivanje · spremno za nastavak",

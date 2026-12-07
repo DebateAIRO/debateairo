@@ -100,6 +100,39 @@ describe("SUP-06 automatic degraded state", () => {
     expect(degraded.isDegraded()).toEqual({ degraded: false });
   });
 
+  // A real model (Claude Haiku 5.5 through the Anthropic gate) cannot answer in 850 ms, so with the default the probe after
+  // one failed answer could never close the circuit: the chat stayed degraded until a restart. The API gives the probe
+  // its model's answer time on the gate route.
+  it("a probe given a model's answer time closes the circuit with an answer slower than the default bound", async () => {
+    const degraded = new SupportDegradedState();
+    let calls = 0;
+    const complete = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new SupportModelError("SUPPORT_MODEL_UNAVAILABLE");
+      await new Promise((done) => setTimeout(done, 1_200));
+      return { text: "Open the new debate page." };
+    });
+    let nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+    const make = (halfOpenProbeTimeoutMs?: number) => createSupportAnswerService({
+      entries: [ENTRY],degraded,modelFor: () => ({ complete }),clock: () => new Date(++nowMs),
+      ...(halfOpenProbeTimeoutMs === undefined ? {} : { halfOpenProbeTimeoutMs })
+    });
+    const request = {
+      text: "How do I start my first debate?",language: "en" as const,
+      detectedLanguage: "en" as const,overrideLanguage: null,modelRef: "anthropic",
+      receivedAt: new Date("2026-12-07T12:00:00.000Z")
+    };
+    await expect(make().respond(request)).resolves.toMatchObject({ outcome: "DEGRADED" });
+    // The default bound cuts the slow answer off and the circuit stays open.
+    await expect(make().respond({ ...request,receivedAt: new Date("2026-12-07T12:00:01.001Z") }))
+      .resolves.toMatchObject({ outcome: "DEGRADED" });
+    expect(degraded.isDegraded()).toMatchObject({ degraded: true });
+    // With the answer's time the same slow answer is served and the circuit closes.
+    await expect(make(5_000).respond({ ...request,receivedAt: new Date("2026-12-07T12:00:03.000Z") }))
+      .resolves.toMatchObject({ outcome: "ANSWER_GROUNDED" });
+    expect(degraded.isDegraded()).toEqual({ degraded: false });
+  });
+
   it("admits only one concurrent half-open probe", () => {
     const degraded = new SupportDegradedState();
     degraded.markUnavailable(new Date("2026-09-07T12:00:00.000Z"),"relay");

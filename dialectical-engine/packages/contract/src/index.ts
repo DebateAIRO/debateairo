@@ -603,6 +603,14 @@ export const StartStepRoomSchema = z.object({
 });
 export type StartStepRoom = z.infer<typeof StartStepRoomSchema>;
 
+/**
+ * A CLOSE room named by the person's month, under the money rule: FITS when what was used plus the estimate of what is
+ * read for stays within the month, MAY_PAUSE when it does not. The month is the wall for running work, so a debate
+ * started on MAY_PAUSE is likely to pause before it ends and to continue from the month's reset.
+ */
+export const RoomMonthFitSchema = z.enum(["FITS", "MAY_PAUSE"]);
+export type RoomMonthFit = z.infer<typeof RoomMonthFitSchema>;
+
 const CustomerAskRoomResponseSchema = z.object({
   room: z.enum(["FITS", "CLOSE", "FULL", "ALREADY_WAITING"]),
   scope: z.enum(["SITE_DAY", "PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH"]).nullable(),
@@ -634,6 +642,9 @@ const CustomerAskRoomResponseSchema = z.object({
   start_share_percent: DigSharePercentSchema.optional(),
   // W2-7 (money rule): new questions and digs wait for `resets_at` (RoomNewStartsSchema, ./web.ts); running work goes on.
   new_starts: RoomNewStartsSchema.optional(),
+  // The money rule: on a CLOSE room named by the person's month, whether the estimate of what is read for fits in what is
+  // left of that month (RoomMonthFitSchema). The month is the wall, so the page promises a full run to neither.
+  month_fit: RoomMonthFitSchema.optional(),
   // V4 start step, Task 14: the step before Start, present only when its switch is on for the read's plan.
   start_step: StartStepRoomSchema.optional(),
   // V4 start step, Task 79b: a path debate's dig's share for each number of paths (DigShareByPathsSchema), beside its own share.
@@ -659,6 +670,9 @@ const CustomerAskRoomResponseSchema = z.object({
   }
   if ((answer.room === "FULL" || answer.room === "ALREADY_WAITING") && answer.resets_at === null) {
     context.addIssue({ code: "custom", message: "a question that would wait says when it would start" });
+  }
+  if (answer.month_fit !== undefined && (answer.room !== "CLOSE" || answer.scope !== "PERSON_MONTH" || answer.resets_at === null)) {
+    context.addIssue({ code: "custom", message: "the month's fit comes with a CLOSE room named by the person's month, with its reset" });
   }
 });
 const InternalFundingUsageSchema = z.object({kind:z.literal("INTERNAL"),expires_at:z.iso.datetime()}).strict();
