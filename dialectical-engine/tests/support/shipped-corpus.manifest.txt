@@ -618,6 +618,7 @@ apps/ui/components/BackupEmailVerification.tsx
 apps/ui/components/BetaNotice.tsx
 apps/ui/components/ChallengePopover.tsx
 apps/ui/components/CheckRemovalNotice.tsx
+apps/ui/components/CrisisHelp.tsx
 apps/ui/components/CrisisSupport.tsx
 apps/ui/components/DataExportCard.tsx
 apps/ui/components/DebateCanvas.tsx
@@ -640,6 +641,7 @@ apps/ui/components/InvestigationDrawer.tsx
 apps/ui/components/KnownPasswordRecoveryLink.tsx
 apps/ui/components/LanguageSwitcher.tsx
 apps/ui/components/LibraryComposer.tsx
+apps/ui/components/LibraryComposerLazy.tsx
 apps/ui/components/LibraryLists.tsx
 apps/ui/components/LibraryVote.tsx
 apps/ui/components/LoginFlow.tsx
@@ -850,6 +852,8 @@ apps/ui/components/v4/V4PointAngles.tsx
 apps/ui/components/v4/V4PublicDig.tsx
 apps/ui/components/v4/V4PublicFlag.tsx
 apps/ui/components/v4/V4PublicLane.tsx
+apps/ui/components/v4/V4PublicLaneSignedIn.tsx
+apps/ui/components/v4/V4PublicLaneSignedInLazy.tsx
 apps/ui/components/v4/V4PublicMark.tsx
 apps/ui/components/v4/V4PublicOwner.tsx
 apps/ui/components/v4/V4PublicPage.tsx
@@ -919,6 +923,7 @@ apps/ui/lib/contentSecurityPolicy.test.mjs
 apps/ui/lib/crisisLineDirectory.ts
 apps/ui/lib/crisisLines.ts
 apps/ui/lib/crisisNames.generated.ts
+apps/ui/lib/crisisWarmUp.ts
 apps/ui/lib/dataExportPending.ts
 apps/ui/lib/debateHeaderOverflow.ts
 apps/ui/lib/debatePresentation.ts
@@ -1341,6 +1346,7 @@ packages/contract/src/mfa-recovery.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts
+packages/contract/src/publication-review-snapshot.ts
 packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts

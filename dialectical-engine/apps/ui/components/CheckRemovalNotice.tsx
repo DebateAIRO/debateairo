@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
-import { CrisisHelpNumbers } from "@/components/CrisisSupport";
+import { CrisisHelpNumbers } from "@/components/CrisisHelp";
 import { Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import { contractClient } from "@/lib/api";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";

@@ -11,7 +11,8 @@ import {
   type DigLinks,
   type DigSuggestion,
   type OwnerPublicChanges,
-  type RunProjection
+  type RunProjection,
+  type RunTotals
 } from "@debateai/contract";
 import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import { startThreads } from "@/components/ui/threads.mjs";
@@ -266,6 +267,17 @@ export type V4DebateClientProps = Readonly<{
    * page reads it itself. With it the map shows at once and that first read is not sent again.
    */
   initialLoad?: V4Load | null;
+  /**
+   * The browser called itself a phone when it asked for the page (app/v4/debate/[id]/page.tsx). The page the server draws,
+   * and the browser's first render of it, then use the phone's layout, so a phone never shows the desktop's map first.
+   * Absent or false: desktop first, as before.
+   */
+  phoneFirst?: boolean;
+  /**
+   * The debate's totals line as the page's server read it beside the debate (GET /v1/runs/{id}/calls); null or absent:
+   * none, and the line shows once the page has read it, as before. Only for the debate `initialLoad` is of.
+   */
+  initialTotals?: RunTotals | null;
 }>;
 
 /**
@@ -308,9 +320,12 @@ function useHandOff(id: string): StartHandOff | null {
   return next.handOff;
 }
 
-/** Desktop on the server render and the first paint; the real width is read once mounted. */
-function useLayout(): Layout {
-  const [layout, setLayout] = useState<Layout>("desktop");
+/**
+ * The server's guess on the server render and the first paint (a phone where the browser says it is one, else desktop); the
+ * real width is read once mounted.
+ */
+function useLayout(first: Layout): Layout {
+  const [layout, setLayout] = useState<Layout>(first);
   useEffect(() => {
     const phone = window.matchMedia(PHONE_QUERY);
     const mid = window.matchMedia(MID_QUERY);
@@ -417,9 +432,11 @@ function V4Debate({
   locale,
   crisisCountryHint,
   handOff,
-  initialLoad = null
+  initialLoad = null,
+  phoneFirst = false,
+  initialTotals = null
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
-  const layout = useLayout();
+  const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
 
   // ── The debate: poll the run until it is served or failed ─────────────────────────────────────────────────────────
@@ -2331,7 +2348,8 @@ function V4Debate({
                         (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
                     }} />
                 ) : null} />}
-              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals" />}
+              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
+                first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
               // The report older than the debate says so before its button, as on the public page; a report ready since the page
               // opened marks the button.
               report={runPhase ? null : <>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}

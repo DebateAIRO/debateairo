@@ -18,6 +18,7 @@ function deferred<T>(): Deferred<T> {
 
 const mocks = vi.hoisted(() => ({
   token: "t".repeat(43) as string | null,
+  headers: { "user-agent": "map-page-server-reads-test" } as Record<string, string>,
   client: {
     readSession: vi.fn(),
     readAgeConfirmation: vi.fn(),
@@ -25,7 +26,8 @@ const mocks = vi.hoisted(() => ({
     readRun: vi.fn(),
     readRunAnswer: vi.fn(),
     readAnswer: vi.fn(),
-    readAnswerStory: vi.fn()
+    readAnswerStory: vi.fn(),
+    readRunCalls: vi.fn()
   }
 }));
 
@@ -37,7 +39,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (name === "__Host-debateai-session" && mocks.token !== null ? { value: mocks.token } : undefined)
   }),
-  headers: async () => new Headers({ "user-agent": "map-page-server-reads-test" })
+  headers: async () => new Headers(mocks.headers)
 }));
 vi.mock("@/components/v4/V4DebateClient", () => ({ V4DebateClient: () => null }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
@@ -48,7 +50,9 @@ const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const ANSWER = { answer_id: "a-1", answer_version: 1, run_ref: RUN_ID } as const;
 const STORY = { answer_id: "a-1", status: "READY" } as const;
 
-type PageProps = Readonly<{ serverChecks: unknown; initialLoad: unknown }>;
+const TOTALS = { ais: 5, calls: 278, searches: 21, pages: 49, digs: 7, first_searches: 0 } as const;
+
+type PageProps = Readonly<{ serverChecks: unknown; initialLoad: unknown; phoneFirst: unknown; initialTotals: unknown }>;
 
 /** The props the page hands to the map's client component. */
 async function render(): Promise<PageProps> {
@@ -62,6 +66,7 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   mocks.token = "t".repeat(43);
+  mocks.headers = { "user-agent": "map-page-server-reads-test" };
   for (const method of Object.values(mocks.client)) method.mockReset();
   mocks.client.readSession.mockResolvedValue({ user: "someone" });
   mocks.client.readAgeConfirmation.mockResolvedValue({ status: "confirmed" });
@@ -69,6 +74,7 @@ beforeEach(() => {
   mocks.client.readRun.mockResolvedValue({ state: "SETTLED", reading_level: "background" });
   mocks.client.readRunAnswer.mockResolvedValue(ANSWER);
   mocks.client.readAnswerStory.mockResolvedValue(STORY);
+  mocks.client.readRunCalls.mockResolvedValue({ paths: [], totals: TOTALS });
   vi.stubEnv("DIALECTICAL_API_BASE", "http://api.invalid");
 });
 
@@ -137,5 +143,75 @@ describe("the map page's server reads", () => {
     expect(props.serverChecks).toBeNull();
     expect(props.initialLoad).toBeNull();
     for (const method of Object.values(mocks.client)) expect(method).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Phone loading (6 Dec 2026): the server draws the map into the page it sends, and has to pick a layout before any
+   * screen is measured. It goes by the browser's own word.
+   */
+  it("tells the page the browser is a phone from the browser's own word: the client hint first, else its description", async () => {
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+    expect((await render()).phoneFirst).toBe(false);
+    mocks.headers = { "user-agent": IPHONE };
+    expect((await render()).phoneFirst).toBe(true);
+    mocks.headers = { "user-agent": ANDROID };
+    expect((await render()).phoneFirst).toBe(true);
+    mocks.headers = { "user-agent": IPAD };
+    expect((await render()).phoneFirst).toBe(false);
+    // A browser that sends the hint is believed over its description (a phone asking for the desktop site).
+    mocks.headers = { "user-agent": ANDROID, "sec-ch-ua-mobile": "?0" };
+    expect((await render()).phoneFirst).toBe(false);
+    mocks.headers = { "user-agent": "something", "sec-ch-ua-mobile": "?1" };
+    expect((await render()).phoneFirst).toBe(true);
+  });
+
+  /*
+   * Phone loading (6 Dec 2026): the totals line ("5 AIs · 278 AI calls · …") is read beside the debate, so it is in the page
+   * the server sends and does not arrive later and push the answer down under the reader. It is an extra: it never holds the
+   * debate back, and it goes only with a finished debate.
+   */
+  it("reads the totals beside the debate and hands them over with a finished one", async () => {
+    const run = deferred<unknown>();
+    mocks.client.readRun.mockReturnValue(run.promise);
+    const page = render();
+    await flush();
+    // Asked before the run has answered: side by side, not after.
+    expect(mocks.client.readRunCalls).toHaveBeenCalledWith(RUN_ID);
+    run.resolve({ state: "SETTLED" });
+    expect((await page).initialTotals).toEqual(TOTALS);
+  });
+
+  it("hands over no totals for a running debate, a failed totals read or a read with none", async () => {
+    mocks.client.readRun.mockResolvedValue({ state: "RUNNING" });
+    expect((await render()).initialTotals).toBeNull();
+    mocks.client.readRun.mockResolvedValue({ state: "SETTLED", reading_level: "background" });
+    mocks.client.readRunCalls.mockRejectedValue(new Error("offline"));
+    const failed = await render();
+    expect(failed.initialTotals).toBeNull();
+    // The debate itself is handed over all the same.
+    expect(failed.initialLoad).toMatchObject({ kind: "SERVED", runId: RUN_ID });
+    mocks.client.readRunCalls.mockResolvedValue({ paths: [] });
+    expect((await render()).initialTotals).toBeNull();
+  });
+
+  it("does not hold the page for a totals read that is slow: the debate goes without them", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.client.readRunCalls.mockReturnValue(new Promise(() => {}));
+      const page = render();
+      await vi.advanceTimersByTimeAsync(399);
+      let done = false;
+      void page.then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      const props = await page;
+      expect(props.initialTotals).toBeNull();
+      expect(props.initialLoad).toMatchObject({ kind: "SERVED", runId: RUN_ID });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

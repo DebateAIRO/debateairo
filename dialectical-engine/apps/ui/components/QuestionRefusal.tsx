@@ -4,7 +4,7 @@ import * as React from "react";
 import { ContractHttpError, type QuestionNotStarted } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
-import { CrisisSupportDialog, HelpFind } from "@/components/CrisisSupport";
+import { CrisisSupportDialog, HelpFind } from "@/components/CrisisHelp";
 import { HarmHelpLine } from "@/components/HarmHelpLine";
 import { Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import { resolveCrisisCountry } from "@/lib/crisisLines";

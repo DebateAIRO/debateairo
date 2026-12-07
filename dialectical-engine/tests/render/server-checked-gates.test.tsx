@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TERMS_OF_SERVICE } from "../../apps/ui/lib/termsOfService.js";
@@ -10,7 +10,9 @@ import newDebateEnglish from "../../apps/ui/messages/en/newDebate.json" with { t
  * The map page's server reads the session, the one-time age check and the legal status with the session cookie and hands
  * the answer to the gates. With the server's confirmation the gates show the page without asking any of the three again;
  * without it (no cookie, a failed read, the age check owed, something to accept) they check in the browser exactly as
- * before. The first look in the browser is the same checking view the server drew, so nothing differs at hydration.
+ * before. Phone loading (6 Dec 2026): with the confirmation the server draws the page itself into what it sends, not the
+ * checking view, so the page shows before its scripts arrive; the browser's first render has the same confirmation and
+ * draws the same, so nothing differs at hydration.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -79,14 +81,51 @@ describe("AuthGate with the server's confirmation", () => {
     noReads();
   });
 
-  it("draws the checking view on the server, so the browser's first look matches it", () => {
+  it("draws the page on the server, never the checking view, so it shows before the page's scripts arrive", () => {
     const html = renderToString(
       <AuthGate catalog={newDebateEnglish} serverChecks={{ legalClear: true }} checkingView={<p>outline</p>}>
         {() => <p>the page</p>}
       </AuthGate>
     );
+    expect(html).toContain("the page");
+    expect(html).not.toContain("outline");
+  });
+
+  it("draws the checking view on the server when the legal status is not known to be clear", () => {
+    const html = renderToString(
+      <AuthGate catalog={newDebateEnglish} serverChecks={{ legalClear: false }} checkingView={<p>outline</p>}>
+        {() => <p>the page</p>}
+      </AuthGate>
+    );
     expect(html).toContain("outline");
     expect(html).not.toContain("the page");
+  });
+
+  it("draws the checking view on the server without the confirmation, as before", () => {
+    const html = renderToString(
+      <AuthGate catalog={newDebateEnglish} checkingView={<p>outline</p>}>{() => <p>the page</p>}</AuthGate>
+    );
+    expect(html).toContain("outline");
+    expect(html).not.toContain("the page");
+  });
+
+  it("the browser's first render over the server's page changes nothing and reports no mismatch", async () => {
+    const page = (
+      <AuthGate catalog={newDebateEnglish} serverChecks={{ legalClear: true }} checkingView={<p>outline</p>}>
+        {() => <p>the page</p>}
+      </AuthGate>
+    );
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(page);
+    document.body.append(host);
+    const before = host.innerHTML;
+    const mismatches: unknown[] = [];
+    let hydrated: Root | null = null;
+    await act(async () => { hydrated = hydrateRoot(host, page, { onRecoverableError: (error) => mismatches.push(error) }); });
+    expect(mismatches).toEqual([]);
+    expect(host.innerHTML).toBe(before);
+    noReads();
+    await act(async () => hydrated!.unmount());
   });
 
   it("still reads the legal status in the browser when the server could not say it is clear", async () => {
