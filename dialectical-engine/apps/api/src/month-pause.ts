@@ -6,12 +6,14 @@ import { exhaustive } from "@debateai/kernel";
  * PAUSE, the API's half. At the month wall the runner records a pause (identity.run_pause_event, 0134), stops the
  * debate's copy as a planned stop and releases its work item, which no runner claims or re-sends while the debate is
  * paused (apps/runner/src/month-pause.ts). The run read says so (`month_pause`), and the person presses Continue
- * (POST /v1/runs/{id}/continue) once the month has reset and the room code finds room in it (`monthHasRoom`); then 0134's
+ * (POST /v1/runs/{id}/continue) once the room code finds room in the month (`monthHasRoom`); then 0134's
  * resume_paused_run records it, the item is handed to its runner again (`ContinuedRunWake`) and that copy replays what was
  * finished and goes on (true resume: nothing it finished is paid again). A debate whose release is no longer this one is
  * handed over first (`RunHandoverPort`).
- * Before the reset, Continue is refused with RUN_PAUSED_UNTIL_RESET and changes nothing (an upgrade inside the month
- * does not lift a pause early: the contract's refusal names the reset).
+ * Room is the one condition. A month that is full has room again at its reset, so until then Continue is refused with
+ * RUN_PAUSED_UNTIL_RESET, which names the reset, and changes nothing. A month that has room before its reset (a larger
+ * plan bought inside it, or a pause recorded while part of the month was still unused) lets the debate continue at
+ * once: the date alone never holds a debate that the month can pay for.
  */
 export type RunPauseState = Readonly<{
   state: "NONE" | "PAUSED" | "RESUMED";
@@ -31,14 +33,14 @@ export interface MonthRoomReader {
 }
 
 /**
- * The run read's `month_pause`: present only while the debate's newest pause event is a pause. `can_continue` once the
- * month it waits for has begun (`now` at or past `until`) and has room.
+ * The run read's `month_pause`: present only while the debate's newest pause event is a pause. `until` is the reset of
+ * the month it was paused in; `can_continue` as soon as the person's month has room, before that reset or after it.
  */
-export function monthPauseOf(pause: RunPauseState | null, now: Date, monthHasRoom: boolean): MonthPause | null {
+export function monthPauseOf(pause: RunPauseState | null, monthHasRoom: boolean): MonthPause | null {
   if (pause === null || pause.state !== "PAUSED" || pause.resumable_at === null) return null;
   const until = new Date(pause.resumable_at);
   if (Number.isNaN(until.getTime())) throw new TypeError("RUN_PAUSE_ROW_INVALID");
-  return Object.freeze({ until: until.toISOString(), can_continue: now.getTime() >= until.getTime() && monthHasRoom });
+  return Object.freeze({ until: until.toISOString(), can_continue: monthHasRoom });
 }
 
 /**
@@ -121,9 +123,9 @@ export async function continuePausedRun(input: Readonly<{ ownerRef: string; runI
   const pause = await pauses.readPause(input.ownerRef, input.runId);
   if (pause === null) return Object.freeze({ kind: "NOT_FOUND" as const });
   if (pause.state === "RESUMED") return woken(input.runId, wake, log);
-  const shown = monthPauseOf(pause, input.now, false);
+  const shown = monthPauseOf(pause, false);
   if (shown === null) return Object.freeze({ kind: "NOT_PAUSED" as const });
-  if (input.now.getTime() < new Date(shown.until).getTime() || !(await room.monthHasRoom(input.ownerRef, input.now))) {
+  if (!(await room.monthHasRoom(input.ownerRef, input.now))) {
     return Object.freeze({ kind: "UNTIL_RESET" as const, until: shown.until });
   }
   const destination = handover === undefined ? null : await handover.destinationOf(input.runId);

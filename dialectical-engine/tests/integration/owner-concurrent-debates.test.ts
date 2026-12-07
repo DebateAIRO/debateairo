@@ -11,7 +11,7 @@ import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { createSystemTwin } from "../support/rls-logins.js";
 
 /**
- * NV-48 (security audit run 3) — ONE ACCOUNT HOLDS AT MOST TWO OF THE SITE'S EIGHT PLACES, over embedded Postgres. The
+ * NV-48 (security audit run 3) — ONE ACCOUNT HOLDS AT MOST ITS SHARE OF THE SITE'S PLACES, over embedded Postgres. The
  * production gate's count of a person's live debates (a READY or CLAIMED job, one per run) on the room decision pool's
  * login, by the run's owner as core.run_waiting_v reads it: the latest ownership event (as core.create_encrypted_run writes
  * one), else an `owner:` asker id. Then the real room and the real line: a person at their share waits as their own
@@ -139,7 +139,10 @@ async function noEventOwnerRun(ownerRef: string): Promise<string> {
 const questionOf = (ownerRef: string): RoomQuestion =>
   Object.freeze({ access: Object.freeze({ ownerRef, legacyAskerId: null }), settingsClass: CLASS });
 
-/** A room as main.ts builds it over the real line and spend store, with the production gate and its default share. */
+/**
+ * A room as main.ts builds it over the real line and spend store, with the production gate. Its share here is two, not the
+ * site's own figure, so two live debates fill it.
+ */
 function roomOf(overrides: Partial<AskRoomOptions>): AskRoom {
   const pool = fixture.database.pool;
   return new AskRoom({
@@ -152,7 +155,7 @@ function roomOf(overrides: Partial<AskRoomOptions>): AskRoom {
     dailyCeilingMicros: 10_000_000,
     closeBasisPoints: 9_500,
     waitingLinePerPerson: 1,
-    gate: new PostgresAskAdmissionGate({ releaseKey: R, hosted: false }),
+    gate: new PostgresAskAdmissionGate({ releaseKey: R, hosted: false, ownerConcurrentDebates: 2 }),
     ...overrides
   });
 }

@@ -66,7 +66,7 @@ describe("the report by email: the PDF", () => {
     asked.length = 0;
     drawn.inputs.length = 0;
     expect((await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "en", interfaceLocale: "en", now: NOW }, load)).kind).toBe("PDF");
-    expect(asked.some((one) => one.endsWith("/v4"))).toBe(false);
+    expect(asked.some((one) => one.endsWith("/debates"))).toBe(false);
     expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals).toBeNull();
   }, 120_000);
 

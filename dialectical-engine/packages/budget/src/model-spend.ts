@@ -1541,6 +1541,8 @@ export class CostEnvelopeGuard {
    * (zero without a counter): the site's day adds every run's on this runner,
    * a person's window only this run's. Another person's debate is not this
    * person's spend; this person's other debates race as they always have.
+   * A billingPlans v4 month does not add them to its spend: it holds them,
+   * with this call, to its tolerance (`decideMonthWall`).
    */
   async #assertSharedWall(
     wall: SharedWallInput,
@@ -1563,12 +1565,13 @@ export class CostEnvelopeGuard {
       // The money rule (owner, 31 Oct): a billingPlans v4 day or week never stops running work; what it uses past
       // the limit is borrowed from the next one (derived by the room code, never stored), so it is not asked here.
       if (window.borrows === true) continue;
-      // The month is the wall: below its edge (the limit less the reserve kept inside it) with this call's maximum
-      // inside the in-flight tolerance, or the debate's planned work pauses (MonthWallReachedError).
+      // The month is the wall: real spend below its edge (the limit less the reserve kept inside it), and the most this
+      // call and the run's other calls in flight could cost inside the in-flight tolerance, or the debate's planned work
+      // pauses (MonthWallReachedError). The calls in flight are not added to the spend: they are counted at their maximum.
       if (window.finishOverflowMicros !== undefined && window.scope === "PERSON_MONTH") {
         if (decideMonthWall({
-          spentMicros: await wall.owners.readOwnerSpentMicros(ownerRef, window.periodStart, window.resetsAt, window.funding, window.scope)
-            + inFlight.person,
+          spentMicros: await wall.owners.readOwnerSpentMicros(ownerRef, window.periodStart, window.resetsAt, window.funding, window.scope),
+          inFlightMicros: inFlight.person,
           projectedMicros,
           limitMicros: window.limitMicros,
           ...(window.keepsReserveMicros === undefined ? {} : { keepsReserveMicros: window.keepsReserveMicros }),

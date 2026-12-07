@@ -47,8 +47,7 @@ export async function sessionConfirmed(sessionToken: string): Promise<boolean> {
 }
 
 /**
- * The colleague's age gate (PR #41, 8k; ruling R3-2): an account created before the date-of-birth field owes a
- * one-time check, which the home page, AuthGate and LoginFlow show before anything else. A card page uses no AuthGate,
+ * The age gate: an account created before sign-up asked about age owes a one-time check, which the home page, AuthGate and LoginFlow show before anything else. A card page uses no AuthGate,
  * so it asks here, with the person's own session, exactly as apps/ui/app/page.tsx does: a failed read owes nothing
  * (the page has already checked the session itself through sessionConfirmed, and the interstitial re-reads on arrival).
  */

@@ -111,7 +111,7 @@ describe("the failed page (wait-f11, map-f30)", () => {
   });
 
   it("'Ask this again' names only the debate's id; the ask page reads the person's own words back", () => {
-    expect(askAgainHref("44444444-4444-4444-8444-444444444444")).toBe("/v4?again=44444444-4444-4444-8444-444444444444");
+    expect(askAgainHref("44444444-4444-4444-8444-444444444444")).toBe("/debates?again=44444444-4444-4444-8444-444444444444");
     expect(askAgainRunId("44444444-4444-4444-8444-444444444444")).toBe("44444444-4444-4444-8444-444444444444");
     expect(askAgainRunId(" 44444444-4444-4444-8444-44444444444A ")).toBe("44444444-4444-4444-8444-44444444444a");
     for (const bad of [undefined, null, "", "not-a-run", "Will AI tutors replace homework help?", "../v1/runs"]) expect(askAgainRunId(bad)).toBeNull();
@@ -264,7 +264,7 @@ describe("the month pause (wait-f2, wait-f5, map-f31, public-f16)", () => {
     ]) expect(line).not.toMatch(/\b\d{4}\b/u);
     expect(pauseSentence({ until: NEXT_MONTH, canContinue: false }, CATALOG, "en"))
       .toBe(`Paused: this month's quota is used up. You can continue from ${date}.`);
-    expect(pauseSentence({ until: NEXT_MONTH, canContinue: true }, CATALOG, "en")).toBe("Your new month has started.");
+    expect(pauseSentence({ until: NEXT_MONTH, canContinue: true }, CATALOG, "en")).toBe("Your month has room again.");
     expect(digPauseCardLine({ until: NEXT_MONTH, canContinue: false }, CATALOG, "en")).toBe(`Dig · paused until ${day}`);
     expect(digPauseCardLine({ until: NEXT_MONTH, canContinue: true }, CATALOG, "en")).toBe("Dig · ready to continue");
     expect(pausePhoneBar({ until: NEXT_MONTH, canContinue: true }, CATALOG, "en"))
@@ -306,7 +306,8 @@ describe("the owner's words (OWNER-PICKS-2026-11-03.md), word for word", () => {
       "v4.digFailed.keepsFailing": "This keeps failing. Write your report; it uses everything that finished.",
       // wait-f5, map-f31, wait-f2
       "v4.money.paused": "Paused: this month's quota is used up. You can continue from {date}.",
-      "v4.money.pausedReady": "Your new month has started.",
+      // Continue shows whenever the month has room, before its reset too, so the sentence names the room, not a new month.
+      "v4.money.pausedReady": "Your month has room again.",
       "v4.money.continueNote": "What is already done is not paid for again.",
       // The record's words (public-d4 A), which the owner's answers of 5 Nov (question 19 A) name for the greyed button before
       // the reset, and which the owner's third round quotes word for word ("Continue on 1 December"): owner-approved, pinned

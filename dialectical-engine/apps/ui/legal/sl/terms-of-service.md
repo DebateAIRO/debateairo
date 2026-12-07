@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Na kratko
-eyebrow: POGOJI UPORABE · v1.0 · VELJAVNI OD 4. DECEMBRA 2026
+eyebrow: POGOJI UPORABE · v1.0 · VELJAVNI OD 7. DECEMBRA 2026
 title: S čim soglašate
 lede: Pogodba med vami in družbo DMS Merchandise Shop S.R.L. v razumljivem jeziku. Devetnajst razdelkov in Priloga A — pomaknite se do konca.
 endMarker: KONEC POGOJEV · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 PRAVO, KI SE UPORABLJA
 -->
 
-**Version 1.0 · Effective 4. decembra 2026 · Prejšnje različice so na dezbatere.ro/terms/versions · Jezik: slovenščina.**
+**Version 1.0 · Effective 7. decembra 2026 · Prejšnje različice so na dezbatere.ro/terms/versions · Jezik: slovenščina.**
 
 **In short.** Stari morate biti najmanj 18 let. Dialectical Engine z modeli umetne inteligence oblikuje argumente in vse, kar ustvari, je lahko napačno — to ni nasvet. Na brezplačnem paketu so vaše razprave po zaključku javne, po preverjanju z umetno inteligenco; na plačljivem paketu so zasebne, razen če jih objavite. Ko je razprava javna, jo lahko prebere vsakdo, in ostane javna. Besedilo, ki ga pošljete, se posreduje ponudnikom umetne inteligence, navedenim v našem Registru ponudnikov, predvsem ponudniku DeepInfra, v Združenih državah. Pogoji družb DeepInfra in Anthropic jim ne dovoljujejo učenja modelov na njem. En model uporabljamo prek storitve NanoGPT; razdelek 8 pojasnjuje, česa o njem še nismo potrdili. Ponudnik spletnega iskanja prejme samo kratke iskalne fraze, ki jih napišejo modeli (razdelek 8). Nezakonito vsebino prijavite na support@dezbatere.ro, ne glede na to, ali imate račun. Uporablja se romunsko pravo, vendar ohranite varstvo potrošnikov po svojem lokalnem pravu.
 
@@ -42,13 +42,13 @@ Storitev Dialectical Engine upravlja **DMS Merchandise Shop S.R.L.**, družba, r
 | Prijava nezakonite vsebine | support@dezbatere.ro — glejte razdelek 10 |
 | Kontaktna točka za organe | office@dezbatere.ro — v romunščini in angleščini |
 | Odredbe o odstranitvi teroristične vsebine (Uredba (EU) 2021/784) | office@dezbatere.ro — naša kontaktna točka za te odredbe; v romunščini in angleščini; glejte razdelek 10 |
-| Predstavniki v drugih državah | Navedeni so v Prilogi A za regije, v katerih smo jih imenovali |
+| Predstavniki v drugih državah | Imenovali nismo nobenega. Če ga za katero regijo imenujemo, ga bo navedla Priloga A |
 
 Ti podatki so trajno prikazani tudi na spletnem mestu dezbatere.ro/legal. Vedno lahko stopite v stik z osebo, ne samo z našim pomočnikom; v razdelku 10 je pojasnjeno, kako.
 
 ## 2. Kje ponujamo Dialectical Engine
 
-Dialectical Engine ponujamo osebam, ki živijo v naslednjih državah in regijah: Evropska unija (27 držav) in Evropski gospodarski prostor (Norveška in Islandija), Moldavija, Združene države Amerike (razen zveznih držav Tennessee in Mississippi), Kanada, Avstralija, Nova Zelandija, Singapur, Japonska in Južna Koreja. Drugje ga ne ponujamo. Če živite zunaj teh držav, boste morda lahko dostopali do spletnega mesta, vendar storitve ne usmerjamo k vam, od vas ne sprejemamo plačil, ti Pogoji in naš Pravilnik o zasebnosti pa niso prilagojeni pravu vaše države. Priloga A določa, kaj velja v vsaki regiji, v kateri ponujamo storitev.
+Dialectical Engine ponujamo osebam, ki živijo v naslednjih državah in regijah: Evropska unija (27 držav), Norveška, Islandija, Moldavija, Združene države Amerike (razen zveznih držav Tennessee in Mississippi), Kanada, Avstralija, Nova Zelandija, Singapur, Japonska in Južna Koreja. Drugje ga ne ponujamo. Če živite zunaj teh držav, boste morda lahko dostopali do spletnega mesta, vendar storitve ne usmerjamo k vam, od vas ne sprejemamo plačil, ti Pogoji in naš Pravilnik o zasebnosti pa niso prilagojeni pravu vaše države. Priloga A določa, kaj velja v vsaki regiji, v kateri ponujamo storitev.
 
 ## 3. Sprejetje teh Pogojev
 
@@ -129,6 +129,8 @@ Ta pravila veljajo za vsebino, ki jo pošljete in objavite, ter za način uporab
 **Kako vaša vsebina doseže ponudnike umetne inteligence.** Za izvedbo razprave pošljemo besedilo enemu ali več zunanjim ponudnikom modelov. Ponudnik prejme vaše vprašanje, usmerjevalne opombe, ki jih nastavite, in izjave, ki jih sistem sestavi med razpravo — ponudnik torej vidi besedilo, izpeljano iz tega, kar ste vnesli, in zgrajeno okoli tega, ne samo vaših izvirnih besed. Nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu. Ko se razprava zaključi, njeno sintezo pošljemo tudi modelu, ki jo preveri glede štirih kategorij — morebitni terorizem, sovražni govor katere koli vrste, nagnjenja k samomoru ali škodovanju drugim ljudem in izdelava orožja ali drog — kot pojasnjuje razdelek 9. Zaključeno razpravo vidite šele, ko preverjanje odgovori, najpozneje dve minuti po koncu razprave, razen če jo preverjanje izbriše (razdelek 9). Preden se razprava začne, modelu, ki preveri, ali se razprava sme začeti, pošljemo tudi njeno vprašanje, brez česar koli, kar bi identificiralo vas (razdelka 7 in 10). Preden kar koli postane javno, besedilo, ki bi postalo javno, brez vašega psevdonima pošljemo tudi modelu, ki ga preveri (razdelek 9).
 
 **Kaj pošlje klepet s podporo.** Tudi pomočnik za podporo je model umetne inteligence. Ko mu pišete, vaše sporočilo pošljemo zunanjemu ponudniku modelov, Anthropic, da lahko njegov model umetne inteligence odgovori, skupaj s članki pomoči, na katerih temelji njegov odgovor. Pred pošiljanjem zakrijemo vse, kar je videti kot geslo, enkratna koda ali ključ. Tega, kar napišete v klepetu, ne hranimo, Anthropic pa lahko to hrani za obdobje, navedeno v našem Registru ponudnikov umetne inteligence (spodaj). Ne priložimo vašega e-poštnega naslova, identifikatorjev računa ali podatkov o plačilu, vendar model prejme vse drugo, kar vpišete v klepet, zato tja ne pišite ničesar, česar ne bi želeli, da prebere.
+
+**Modeli razprav in naša preverjanja prek ponudnika Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Irska), ki je naveden v Registru ponudnikov umetne inteligence, ponuja nekatere modele umetne inteligence, ki razpravo pišejo in ocenjujejo, v razpravah, ki iščejo po spletu, pa tudi berejo strani, ki jih je našlo iskanje. Izvaja tudi preverjanja, ki jih opisuje ta razdelek: preverjanje vprašanja, preden se razprava začne, sinteze zaključene razprave, besedila, preden postane javno, in poročila o javni razpravi. Preden se razprava začne, lahko eden od njegovih modelov predlaga vprašanja, ki vaše vprašanje naredijo jasnejše, in točke, ki jih je vredno raziskati. V skladu s svojimi pogoji Anthropic na besedilu ne uči modelov. Besedilo izbriše v 30 dneh in ga sme hraniti dlje le v primerih, ki jih navaja Register. Anthropic nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu.
 
 **Modeli razprav prek storitve DeepInfra.** Večina besedila razprave gre storitvi **DeepInfra** (Deep Infra Inc., Združene države), ki ponuja večino modelov umetne inteligence, ki razpravo pišejo in ocenjujejo, in je navedena v Registru ponudnikov umetne inteligence. DeepInfra te modele izvaja na lastnih strežnikih v Združenih državah in v skladu s svojimi pogoji besedila ne hrani ter na njem ne uči modelov. DeepInfra nikoli ne prejme vašega e-poštnega naslova, identifikatorjev računa, zapisov o sejah ali podatkov o plačilu.
 
@@ -223,7 +225,7 @@ Dialectical Engine ponuja brezplačen paket. Na voljo so trije plačljivi paketi
 
 **Pred plačilom** vam neposredno nad gumbom za plačilo prikažemo: paket; skupno ceno z veljavnim davkom; obračunsko obdobje; dejstvo, da se paket samodejno obnavlja do preklica; datum, ko se konča morebitno brezplačno preskusno obdobje, in znesek, ki vam bo nato zaračunan; ter način preklica. Pogoje obnavljanja potrdite z označitvijo ločenega polja. Na gumbu piše **Naroči in plačaj** (v romunščini *Abonați-vă și plătiți*). Na trajnem nosilcu vam pošljemo potrdilo, ki vsebuje iste informacije, te Pogoje in obrazec za odstop.
 
-**Opomniki.** E-poštno sporočilo vam pošljemo najmanj 5 dni pred pretvorbo brezplačnega preskusnega obdobja v plačljivi paket; najmanj enkrat letno pri trajajočih paketih; ter od 30 do 45 dni pred vsakim podaljšanjem za obdobje dvanajstih mesecev ali več. Vsak opomnik vključuje ceno, datum in povezavo za preklic.
+**Opomniki.** Vsak plačljivi paket traja en mesec in se podaljša vsak mesec; trenutno ne ponujamo niti brezplačnega preskusnega obdobja niti daljšega obdobja. Dokler vaš paket traja, vam opomnik po e-pošti pošljemo najmanj enkrat letno. Če bomo kdaj ponudili brezplačno preskusno obdobje ali obdobje dvanajstih mesecev ali več, vam bomo e-poštno sporočilo poslali najmanj 5 dni pred pretvorbo preskusnega obdobja v plačljivi paket ter od 30 do 45 dni pred podaljšanjem takega obdobja. Vsak opomnik vključuje ceno, datum in povezavo za preklic.
 
 **Preklic.** Naročnino lahko kadar koli prekličete v meniju **Nastavitve → Naročnina** z enim potrditvenim klikom ali na strani za preklic na dezbatere.ro/cancel, za katero se vam ni treba prijaviti. Preklic začne učinkovati ob koncu tekočega obračunskega obdobja, dostop pa obdržite do takrat. Preklica ne bomo otežili bolj, kot je bila otežena sklenitev naročnine.
 
@@ -269,7 +271,7 @@ Na trajnem nosilcu vas vnaprej obvestimo, kaj se spreminja in kdaj. Če ima spre
 
 ## 16. Intelektualna lastnina
 
-Sama storitev — programska oprema, sistem, način ocenjevanja, vmesnik, imeni Dialectical Engine in DebateAIRO ter naši logotipi — pripada nam ali našim dajalcem licenc. Ti Pogoji vam dajejo dovoljenje za uporabo storitve, ne pa lastništva nad njo.
+Sama storitev — programska oprema, sistem, način ocenjevanja, vmesnik, ime Dialectical Engine, ime DebateAIRO (tako imenujemo projekt, ki jo gradi) ter naši logotipi — pripada nam ali našim dajalcem licenc. Ti Pogoji vam dajejo dovoljenje za uporabo storitve, ne pa lastništva nad njo.
 
 Objavljene razprave lahko citirate in nanje dodajate povezave, če navedete Dialectical Engine kot vir in vključite povezavo do izvirne strani. Množično kopiranje, sistematično razmnoževanje javne zbirke in uporaba objavljenih razprav kot podatkov za učenje brez našega pisnega soglasja niso dovoljeni. Zbirka javnih razprav je kot zbirka naša: imamo pravice, ki jih zakon daje izdelovalcu podatkovne baze. Za vsako razpravo v njej še naprej veljata razdelka 8 in 9.
 

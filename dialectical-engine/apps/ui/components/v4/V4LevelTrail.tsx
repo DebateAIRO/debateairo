@@ -19,7 +19,7 @@ import { shortText } from "./V4MapTree";
  */
 
 function mapHref(runId: string, pathRef: string | null, level: ReadingLevel | null): string {
-  const base = `/v4/debate/${encodeURIComponent(runId)}`;
+  const base = `/debates/${encodeURIComponent(runId)}`;
   return levelHref(pathRef === null ? base : `${base}?path=${encodeURIComponent(pathRef)}`, level);
 }
 

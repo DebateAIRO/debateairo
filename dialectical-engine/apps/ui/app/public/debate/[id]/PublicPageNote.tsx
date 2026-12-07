@@ -39,7 +39,7 @@ export function PublicPageNote({ kind, v4Catalog, line, signedIn, waysOn = true,
       {waysOn ? (
         <>
           {signedIn ? <Link className="btn out" href="/?tab=public">{t(v4Catalog, "v4.public.otherDebates")}</Link> : null}
-          <Link className="btn cta" href="/v4">{t(v4Catalog, "v4.public.askYourOwn")}</Link>
+          <Link className="btn cta" href="/debates">{t(v4Catalog, "v4.public.askYourOwn")}</Link>
         </>
       ) : null}
     </>

@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Fil-qosor
-eyebrow: TERMINI TAS-SERVIZZ · v1.0 · EFFETTIVI 4 TA’ DIĊEMBRU 2026
+eyebrow: TERMINI TAS-SERVIZZ · v1.0 · EFFETTIVI 7 TA’ DIĊEMBRU 2026
 title: Dak li taqbel miegħu
 lede: Il-kuntratt bejnek u DMS Merchandise Shop S.R.L., b’lingwaġġ ċar. Dsatax-il taqsima u l-Anness A — niżżel sal-aħħar.
 endMarker: TMIEM IT-TERMINI · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 LIĠI APPLIKABBLI
 -->
 
-**Version 1.0 · Effective 4 ta’ Diċembru 2026 · Verżjonijiet preċedenti fuq dezbatere.ro/terms/versions · Lingwa: il-Malti.**
+**Version 1.0 · Effective 7 ta’ Diċembru 2026 · Verżjonijiet preċedenti fuq dezbatere.ro/terms/versions · Lingwa: il-Malti.**
 
 **In short.** Irid ikollok 18-il sena jew aktar. Dialectical Engine tibni argumenti b’mudelli tal-IA u dak kollu li tiġġenera jista’ jkun żbaljat — mhuwiex parir. Fuq il-pjan B’xejn, id-dibattiti tiegħek huma pubbliċi meta jintemmu, wara verifika bl-IA; fuq pjan bi ħlas, huma privati sakemm ma tippubblikahomx. Ladarba jkunu pubbliċi, kulħadd jista’ jaqra dibattitu, u jibqa’ pubbliku. It-test li tissottometti jintbagħat lill-fornituri tal-IA elenkati fir-Reġistru tal-Fornituri tagħna, prinċipalment lil DeepInfra, fl-Istati Uniti. It-termini ta’ DeepInfra u Anthropic ma jippermettulhomx iħarrġu mudelli fuqu. Mudell wieħed jasal għandna permezz ta’ NanoGPT; it-taqsima 8 tgħid x’għadna ma kkonfermajniex dwaru. Il-fornitur tat-tfittxija fuq il-web jirċievi biss il-frażijiet qosra ta’ tfittxija li jiktbu l-mudelli (taqsima 8). Irrapporta kontenut illegali fuq support@dezbatere.ro kemm jekk għandek kont kif ukoll jekk le. Tapplika l-liġi Rumena, iżda l-protezzjonijiet lokali tiegħek bħala konsumatur jibqgħu japplikaw għalik.
 
@@ -42,13 +42,13 @@ Dialectical Engine titħaddem minn **DMS Merchandise Shop S.R.L.**, kumpanija rr
 | Rapportar ta’ kontenut illegali | support@dezbatere.ro — ara t-taqsima 10 |
 | Punt ta’ kuntatt għall-awtoritajiet | office@dezbatere.ro — bir-Rumen u bl-Ingliż |
 | Ordnijiet ta’ tneħħija għal kontenut terroristiku (Regolament (UE) 2021/784) | office@dezbatere.ro — il-punt ta’ kuntatt tagħna għal dawn l-ordnijiet; bir-Rumen u bl-Ingliż; ara t-taqsima 10 |
-| Rappreżentanti f’pajjiżi oħra | Elenkati fl-Anness A għar-reġjuni fejn ħtarna wieħed |
+| Rappreżentanti f’pajjiżi oħra | Ma ħatarna lil ħadd. Jekk naħtru wieħed għal reġjun, l-Anness A jsemmih |
 
 Dawn id-dettalji jintwerew ukoll b’mod permanenti fuq is-sit fuq dezbatere.ro/legal. Dejjem tista’ tikkuntattja persuna, mhux biss lill-assistent tagħna; it-taqsima 10 tispjega kif.
 
 ## 2. Fejn noffru Dialectical Engine
 
-Noffru Dialectical Engine lil persuni li jgħixu fl-Unjoni Ewropea (27 pajjiż) u fiż-Żona Ekonomika Ewropea (in-Norveġja u l-Iżlanda), fil-Moldova, fl-Istati Uniti (ħlief Tennessee u Mississippi), fil-Kanada, fl-Awstralja, fiż-Żelanda l-Ġdida, f’Singapor, fil-Ġappun u fil-Korea t’Isfel. Ma noffruhiex band’oħra. Jekk tgħix barra dawk il-pajjiżi jaf tkun tista’ taċċessa s-sit, iżda aħna ma nindirizzawx is-servizz lilek, ma naċċettawx ħlas mingħandek, u dawn it-Termini u l-Politika dwar il-Privatezza tagħna mhumiex adattati għal-liġi ta’ pajjiżek. L-Anness A jistabbilixxi dak li japplika f’kull reġjun li naqdu.
+Noffru Dialectical Engine lil persuni li jgħixu fl-Unjoni Ewropea (27 pajjiż), fin-Norveġja, fl-Iżlanda, fil-Moldova, fl-Istati Uniti (ħlief Tennessee u Mississippi), fil-Kanada, fl-Awstralja, fiż-Żelanda l-Ġdida, f’Singapor, fil-Ġappun u fil-Korea t’Isfel. Ma noffruhiex band’oħra. Jekk tgħix barra dawk il-pajjiżi jaf tkun tista’ taċċessa s-sit, iżda aħna ma nindirizzawx is-servizz lilek, ma naċċettawx ħlas mingħandek, u dawn it-Termini u l-Politika dwar il-Privatezza tagħna mhumiex adattati għal-liġi ta’ pajjiżek. L-Anness A jistabbilixxi dak li japplika f’kull reġjun li naqdu.
 
 ## 3. Aċċettazzjoni ta’ dawn it-Termini
 
@@ -129,6 +129,8 @@ Jekk m’intix ċert jekk xi ħaġa hijiex permessa, staqsina qabel tippubblikah
 **Kif il-kontenut tiegħek jasal għand il-fornituri tal-IA.** Biex inħaddmu dibattitu nibagħtu test lil fornitur estern wieħed jew aktar tal-mudelli. Dak li jirċievi fornitur huwa l-mistoqsija tiegħek, l-annotazzjonijiet ta’ direzzjoni li tagħti, u dikjarazzjonijiet li tikkomponi l-magna matul id-dibattitu — għalhekk fornitur jara test derivat minn dak li ttajpjajt u mibni madwaru, mhux biss il-kliem oriġinali tiegħek. Qatt ma jirċievi l-indirizz elettroniku tiegħek, l-identifikaturi tal-kont tiegħek, ir-rekords tas-sessjoni tiegħek jew id-dettalji tal-ħlas tiegħek. Meta jintemm dibattitu, nibagħtu wkoll is-sinteżi tiegħu lil mudell li jivverifikaha għal erba’ kategoriji — terroriżmu possibbli, diskors ta’ mibegħda ta’ kull tip, tendenzi lejn is-suwiċidju jew lejn it-tagħmil ta’ ħsara lil persuni oħra, u fabbrikazzjoni ta’ armi jew drogi — kif tispjega t-taqsima 9. Tara d-dibattitu li jkun intemm ladarba dik il-verifika twieġeb, mhux aktar tard minn żewġ minuti wara li jintemm id-dibattitu, sakemm il-verifika ma tħassarhx (taqsima 9). Qabel ma jibda dibattitu, nibagħtu wkoll il-mistoqsija tiegħu, mingħajr xejn li jidentifikak, lil mudell li jivverifika jekk id-dibattitu jistax jibda (it-taqsimiet 7 u 10). Qabel ma xi ħaġa ssir pubblika, nibagħtu wkoll it-test li jkun se jsir pubbliku, mingħajr il-psewdonimu tiegħek, lil mudell li jivverifikah (taqsima 9).
 
 **X’tibgħat il-konverżazzjoni tal-appoġġ.** L-assistent tal-appoġġ huwa wkoll mudell tal-IA. Meta tiktiblu, nibagħtu l-messaġġ tiegħek lil fornitur estern tal-mudelli, Anthropic, biex il-mudell tal-IA tiegħu jkun jista’ jwieġeb, flimkien mal-artikli ta’ għajnuna li fuqhom jibbaża t-tweġiba tiegħu. Qabel ma nibagħtu, naħbu kull ħaġa li tidher qisha password, kodiċi li jintuża darba biss jew ċavetta. Ma nżommux dak li tikteb fil-konverżazzjoni, iżda Anthropic jista’ jżommu għall-perjodu li jgħid ir-Reġistru tal-Fornituri tal-IA tagħna (hawn taħt). Ma nżidux l-indirizz elettroniku tiegħek, l-identifikaturi tal-kont tiegħek jew id-dettalji tal-ħlas tiegħek, iżda l-mudell jirċievi kull ħaġa oħra li tikteb fil-konverżazzjoni, għalhekk tiktibx hemmhekk xi ħaġa li ma tridx li jaqra.
+
+**Mudelli tad-dibattitu u l-verifiki tagħna permezz ta’ Anthropic.** **Anthropic** (Anthropic Ireland, Limited, l-Irlanda), li huwa elenkat fir-Reġistru tal-Fornituri tal-IA, iservi wħud mill-mudelli tal-IA li jiktbu dibattitu u jiġġudikawh u, f’dibattiti li jfittxu fuq il-web, jaqraw il-paġni li sabet tfittxija. Iħaddem ukoll il-verifiki li tiddeskrivi din it-taqsima: ta’ mistoqsija qabel ma jibda dibattitu, tas-sinteżi ta’ dibattitu li jkun intemm, ta’ test qabel ma jsir pubbliku u ta’ rapport dwar dibattitu pubbliku. Qabel ma jibda dibattitu, wieħed mill-mudelli tiegħu jista’ jissuġġerixxi mistoqsijiet li jagħmlu tiegħek aktar ċara u punti li ta’ min jeżaminahom. Skont it-termini tiegħu, Anthropic ma jħarreġx mudelli fuq it-test. Iħassar it-test fi żmien 30 jum, u jista’ jżommu għal aktar żmien biss fil-każijiet li jsemmi r-Reġistru. Anthropic qatt ma jirċievi l-indirizz elettroniku tiegħek, l-identifikaturi tal-kont tiegħek, ir-rekords tas-sessjoni tiegħek jew id-dettalji tal-ħlas tiegħek.
 
 **Mudelli tad-dibattitu permezz ta’ DeepInfra.** Il-biċċa l-kbira tat-test ta’ dibattitu tmur għand **DeepInfra** (Deep Infra Inc., l-Istati Uniti), li jservi l-biċċa l-kbira tal-mudelli tal-IA li jiktbu dibattitu u jiġġudikawh u huwa elenkat fir-Reġistru tal-Fornituri tal-IA. DeepInfra imexxi dawn il-mudelli fuq is-servers tiegħu stess fl-Istati Uniti u, skont it-termini tiegħu, ma jaħżinx it-test u ma jħarreġx mudelli fuqu. DeepInfra qatt ma jirċievi l-indirizz elettroniku tiegħek, l-identifikaturi tal-kont tiegħek, ir-rekords tas-sessjoni tiegħek jew id-dettalji tal-ħlas tiegħek.
 
@@ -223,7 +225,7 @@ Dialectical Engine toffri pjan bla ħlas. Huma disponibbli tliet pjanijiet bi ħ
 
 **Qabel ma tħallas** nuruk, direttament ’il fuq mill-buttuna tal-ħlas: il-pjan; il-prezz totali inkluża t-taxxa applikabbli; il-perjodu tal-fatturazzjoni; li l-pjan jiġġedded awtomatikament sakemm jiġi kkanċellat; id-data meta jintemm kwalunkwe perjodu ta’ prova bla ħlas u kemm imbagħad ikollok tħallas; u kif tikkanċella. Tikkonferma t-termini tat-tiġdid billi timmarka kaxxa separata. Il-buttuna tgħid **Abbona u ħallas** (bir-Rumen, *Abonați-vă și plătiți*). Nibagħtulek konferma fuq mezz durabbli li jkun fiha l-istess informazzjoni, dawn it-Termini, u l-formola tal-irtirar.
 
-**Tfakkiriet.** Nibagħtulek messaġġ elettroniku mill-inqas 5 ijiem qabel ma perjodu ta’ prova bla ħlas jinbidel fi pjan bi ħlas; mill-inqas darba fis-sena għall-pjanijiet kontinwi; u bejn 30 u 45 jum qabel kwalunkwe tiġdid ta’ terminu ta’ tnax-il xahar jew aktar. Kull tfakkira tinkludi l-prezz, id-data, u ħolqa għall-kanċellazzjoni.
+**Tfakkiriet.** Kull pjan bi ħlas idum xahar u jiġġedded kull xahar; illum ma noffru l-ebda perjodu ta’ prova bla ħlas u l-ebda terminu itwal. Sakemm il-pjan tiegħek ikompli, nibagħtulek tfakkira b’messaġġ elettroniku mill-inqas darba fis-sena. Jekk xi darba noffru perjodu ta’ prova bla ħlas jew terminu ta’ tnax-il xahar jew aktar, nibagħtulek messaġġ elettroniku mill-inqas 5 ijiem qabel ma perjodu ta’ prova jinbidel fi pjan bi ħlas, u bejn 30 u 45 jum qabel ma jiġġedded terminu bħal dan. Kull tfakkira tinkludi l-prezz, id-data, u ħolqa għall-kanċellazzjoni.
 
 **Kanċellazzjoni.** Ikkanċella fi kwalunkwe ħin minn **Issettjar → Abbonament** bi klikk waħda ta’ konferma, jew permezz tal-paġna tal-kanċellazzjoni fuq dezbatere.ro/cancel, li ma titlobx li tidħol fil-kont. Il-kanċellazzjoni tidħol fis-seħħ fi tmiem il-perjodu ta’ fatturazzjoni attwali, u tibqa’ jkollok aċċess sa dak iż-żmien. Mhux se nagħmlu l-kanċellazzjoni aktar diffiċli milli kien l-abbonar.
 
@@ -269,7 +271,7 @@ Ngħidulek minn qabel, fuq mezz durabbli, x’inhu jinbidel u meta. Jekk il-bidl
 
 ## 16. Proprjetà intellettwali
 
-Is-servizz innifsu — is-software, il-magna, il-metodu tal-punteġġ, l-interfaċċa, l-ismijiet Dialectical Engine u DebateAIRO u l-logos tagħna — jappartjeni lilna jew lil-liċenzjanti tagħna. Dawn it-Termini jagħtuk permess tuża s-servizz, mhux sjieda tiegħu.
+Is-servizz innifsu — is-software, il-magna, il-metodu tal-punteġġ, l-interfaċċa, l-isem Dialectical Engine, l-isem DebateAIRO (l-isem tagħna għall-proġett li jibnih) u l-logos tagħna — jappartjeni lilna jew lil-liċenzjanti tagħna. Dawn it-Termini jagħtuk permess tuża s-servizz, mhux sjieda tiegħu.
 
 Tista’ tikkwota u tagħmel ħolqa għal dibattiti ppubblikati b’attribuzzjoni lil Dialectical Engine u b’ħolqa għall-paġna oriġinali. L-ikkupjar bil-massa, ir-riproduzzjoni sistematika tal-korpus pubbliku, u l-użu ta’ dibattiti ppubblikati bħala data għat-taħriġ mhumiex permessi mingħajr il-ftehim bil-miktub tagħna. Il-ġabra ta’ dibattiti pubbliċi, bħala ġabra, hija tagħna: aħna għandna d-drittijiet li l-liġi tagħti lill-produttur ta’ bażi tad-data. Kull dibattitu fiha jibqa’ soġġett għat-taqsimiet 8 u 9.
 

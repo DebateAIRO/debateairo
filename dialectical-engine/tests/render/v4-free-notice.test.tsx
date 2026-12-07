@@ -93,7 +93,7 @@ beforeEach(() => {
   server.reads = 0;
   // Task 76c: the page keeps its words, and after a send the started question, in this tab's history entry (answer Q3); each
   // case starts on a fresh entry.
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

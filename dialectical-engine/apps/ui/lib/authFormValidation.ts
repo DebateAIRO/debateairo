@@ -1,6 +1,6 @@
-import { checkDob, isMailAddress, meetsMinimumAge, type DobParts } from '@debateai/kernel';
+import { isMailAddress } from '@debateai/kernel';
 import { normalizeManualPhone } from '@debateai/kernel/manualPhone';
-export type SignupField = 'email' | 'phone' | 'password' | 'dateOfBirth' | 'privacy' | 'terms';
+export type SignupField = 'email' | 'phone' | 'password' | 'age' | 'privacy' | 'terms';
 export type SignupFieldErrors = Partial<Record<SignupField, string>>;
 /** The server's own address rule (packages/kernel/src/mail-address.ts), so the form never accepts what sign-up refuses. */
 export const emailShape = (email: string) => isMailAddress(email.trim());
@@ -14,7 +14,8 @@ export function validateSignup(input: {
     email: string;
     phone: string;
     password?: string;
-    dateOfBirth: DobParts;
+    /** The "I am 18 or over." box. */
+    age: boolean;
     privacy: boolean;
     terms: boolean;
 }): SignupFieldErrors {
@@ -32,8 +33,8 @@ export function validateSignup(input: {
     }
     if (input.password !== undefined && (input.password.length < 8 || input.password.length > 1024))
         errors.password = 'auth.signUp.passwordInvalid';
-    if (checkDob(input.dateOfBirth).code !== 'ok' || !meetsMinimumAge(input.dateOfBirth))
-        errors.dateOfBirth = 'auth.dob.underAge';
+    if (!input.age)
+        errors.age = 'auth.age.required';
     if (!input.privacy)
         errors.privacy = 'auth.signUp.privacyRequired';
     if (!input.terms)

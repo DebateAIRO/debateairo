@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
@@ -61,7 +62,7 @@ import {
  * R22 W5-1: the final report over the investigation (the debate and all its digs): "Write my report", its versions (newest
  * first, the current one marked), the chosen version under the approved sections (W0-1 §2.6) with its sources, and while the
  * newest is being written the page says so and reads it again. Once a finished version stands, "Keep digging" reopens it.
- * R22 decision 17: the current version downloads as its own plain PDF (app/v4/debate/[id]/report/pdf, made by code from the
+ * R22 decision 17: the current version downloads as its own plain PDF (app/debates/[id]/report/pdf, made by code from the
  * stored version). The route's HEAD says whether that PDF can be made: a language the fonts cannot print yet (Arabic)
  * offers the browser's Print instead, with a plain line.
  *
@@ -472,7 +473,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       if (!active) return;
       const root = read?.root_run_id ?? null;
       if (root !== null && root.toLowerCase() !== target.toLowerCase()) {
-        window.history.replaceState(null, "", `/v4/debate/${encodeURIComponent(root)}/report`);
+        window.history.replaceState(null, "", `/debates/${encodeURIComponent(root)}/report`);
         setTarget(root);
         return;
       }
@@ -559,7 +560,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const elsewhere = runId !== null && rootRunId !== null && rootRunId.toLowerCase() !== runId.toLowerCase();
   useEffect(() => {
     if (!elsewhere || rootRunId === null) return;
-    window.history.replaceState(null, "", `/v4/debate/${encodeURIComponent(rootRunId)}/report`);
+    window.history.replaceState(null, "", `/debates/${encodeURIComponent(rootRunId)}/report`);
     setTarget(rootRunId);
   }, [elsewhere, rootRunId]);
   // journey-f20: the debate's public stage, for the mark under its question. V4 start step, Task 56c (public-f25): read once here, so
@@ -659,9 +660,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const ownQuestion = map !== null ? ownWords(map.question) : null;
   const language = load.kind === "SERVED" ? load.language : null;
 
-  const mapHref = `/v4/debate/${encodeURIComponent(target)}`;
+  const mapHref = `/debates/${encodeURIComponent(target)}`;
   // A new question picks its own level on the first screen (owner, 5 Nov: it starts on "Plain words"), so no ?level= here.
-  const askHref = "/v4";
+  const askHref = "/debates";
   // Owner review 3 Nov (map-f30): a debate that did not finish has no map; the way back is to its page, which offers
   // "Ask this again". Review F5: only once the page knows it stays here (a failed dig's address moves to the first
   // question's report), so the header never names the wrong way back for a moment.
@@ -670,7 +671,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // R22 decision 17: whether the current version's PDF can be made. report-f11: the choice is drawn only once the check
   // has answered; a check that fails offers it (the download then says if it cannot be made); only a clear 404 hides it.
   const current = read?.current ?? null;
-  const pdfHref = runId === null ? null : `/v4/debate/${encodeURIComponent(runId)}/report/pdf`;
+  const pdfHref = runId === null ? null : `/debates/${encodeURIComponent(runId)}/report/pdf`;
   const [pdfCheck, setPdfCheck] = useState<"CHECKING" | "OFFERED" | "REFUSED">("CHECKING");
   useEffect(() => {
     setPdfCheck("CHECKING");
@@ -701,7 +702,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     setShareNote(null);
     try {
       await navigator.clipboard.writeText(publicRef !== null ? `${window.location.origin}${publicPageHref(publicRef)}`
-        : `${window.location.origin}/v4/debate/${encodeURIComponent(runId)}/report`);
+        : `${window.location.origin}/debates/${encodeURIComponent(runId)}/report`);
       if (alive.current) setShareNote("COPIED");
     } catch {
       if (alive.current) setShareNote("COPY_FAILED");
@@ -788,14 +789,14 @@ function ReportBody({ id, locale, catalog }: Readonly<{
                 acts={(
                   <>
                     {/* map-f30: back to the debate's own page, where "Ask this again" is; report-f10: Ask a new question. */}
-                    <Link className="btn" href={mapHref}>{t(catalog, "v4.report.backToQuestion")}</Link>
+                    <Link className="btn" href={mapHref}>{t(catalog, "v4.report.backToQuestion")}<PendingMark /></Link>
                     <Link className="btn out" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
                   </>
                 )} />
             ) : null}
             {notReadyShown && load.kind === "NOT_READY" && !load.failed ? (
               <Says icon="clock" kind="pair" h="h-sec" tag="p" title={t(catalog, "v4.report.notReady")}
-                acts={<Link className="btn out" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>} />
+                acts={<Link className="btn out" href={mapHref}>{t(catalog, "v4.report.backToMap")}<PendingMark /></Link>} />
             ) : null}
           </div>
         </article>
@@ -1292,7 +1293,7 @@ function ReportDigItem({ dig, catalog, language }: Readonly<{
     : view === null ? t(catalog, "v4.report.digUnknown") : t(catalog, `v4.report.digState.${view.state}`);
   const kind = view === undefined || view === null ? "wait" : view.state === "DONE" ? "done" : view.state === "FAILED" ? "bad" : view.state === "RUNNING" ? "run" : "wait";
   const done = view?.state === "DONE";
-  const href = `/v4/debate/${encodeURIComponent(dig.link.childRunId)}`;
+  const href = `/debates/${encodeURIComponent(dig.link.childRunId)}`;
   return (
     <li className="card rp-dig" data-report-dig="">
       <ul className="rp-digQs" {...aiListProps(language)}>
@@ -1679,7 +1680,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
           {canKeepDigging ? (
             <p className="sm t2">
               {t(catalog, "v4.investigation.digMore", { n: read.versions.length + 1 })}{" "}
-              <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}</Link>
+              <Link className="link" href={mapHref}>{t(catalog, "v4.report.backToMap")}<PendingMark /></Link>
             </p>
           ) : null}
           {/* A public debate's "Update my report": one plain line on what the press does. */}

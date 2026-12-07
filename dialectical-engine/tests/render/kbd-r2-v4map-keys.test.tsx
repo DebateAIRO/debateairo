@@ -197,7 +197,7 @@ describe("V4B-M3: what hangs under the question's card is made of ordinary Tab s
   const extra = (
     <div>
       <button type="button" className="tryNow">Try now</button>
-      <a href="/v4/ask">Back</a>
+      <a href="/debates/ask">Back</a>
     </div>
   );
   for (const kind of ["tree", "outline"] as const) {

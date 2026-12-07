@@ -27,17 +27,17 @@ describe("parseReadingLevel", () => {
 
 describe("levelHref", () => {
   it("adds the level to a plain path", () => {
-    expect(levelHref("/v4/debate/run-1", "plain")).toBe("/v4/debate/run-1?level=plain");
+    expect(levelHref("/debates/run-1", "plain")).toBe("/debates/run-1?level=plain");
   });
 
   it("keeps other parameters and the #part, and replaces an older level", () => {
-    expect(levelHref("/v4?topic=nuclear%20power#recent", "expert")).toBe("/v4?topic=nuclear+power&level=expert#recent");
-    expect(levelHref("/v4/debate/run-1?level=plain&x=1", "background")).toBe("/v4/debate/run-1?level=background&x=1");
+    expect(levelHref("/debates?topic=nuclear%20power#recent", "expert")).toBe("/debates?topic=nuclear+power&level=expert#recent");
+    expect(levelHref("/debates/run-1?level=plain&x=1", "background")).toBe("/debates/run-1?level=background&x=1");
   });
 
   it("leaves the path as it is when no level is chosen", () => {
-    expect(levelHref("/v4/debate/run-1?x=1", null)).toBe("/v4/debate/run-1?x=1");
-    expect(levelHref("/v4", "loud" as never)).toBe("/v4");
+    expect(levelHref("/debates/run-1?x=1", null)).toBe("/debates/run-1?x=1");
+    expect(levelHref("/debates", "loud" as never)).toBe("/debates");
   });
 });
 
@@ -82,7 +82,7 @@ describe("no browser storage (Decision A, S01-R17)", () => {
   });
 
   it("no file of the V4 pages writes browser storage or cookies (every file, not a hand-kept list: the review of 4 Nov)", () => {
-    const roots = ["lib/v4", "components/v4", "app/v4"].map((folder) => resolve(here, "../../apps/ui", folder));
+    const roots = ["lib/v4", "components/v4", "app/debates"].map((folder) => resolve(here, "../../apps/ui", folder));
     const files = roots.flatMap((root) => readdirSync(root, { recursive: true, encoding: "utf8" })
       .filter((name) => /\.(ts|tsx|js|mjs)$/u.test(name))
       .map((name) => resolve(root, name)));
@@ -140,7 +140,7 @@ describe("V4 start step, Task 82: the start step keeps nothing in the browser bu
 
   it("no other V4 file keeps anything in the tab's history entry: elsewhere a write changes the address alone (state null)", () => {
     // The reading level, a question's address, the report page and a public page write their address with a null state.
-    const files = ["lib/v4", "components/v4", "app/v4"].flatMap((folder) => readdirSync(resolve(ui, folder), { recursive: true, encoding: "utf8" })
+    const files = ["lib/v4", "components/v4", "app/debates"].flatMap((folder) => readdirSync(resolve(ui, folder), { recursive: true, encoding: "utf8" })
       .filter((name) => /\.(ts|tsx|js|mjs)$/u.test(name))
       .map((name) => `${folder}/${name}`));
     const keepers = files.filter((path) => HISTORY_STATE_WRITE.test(source(path)));

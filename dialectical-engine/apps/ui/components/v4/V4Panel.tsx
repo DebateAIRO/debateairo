@@ -1565,7 +1565,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
           <Link
             className="btn out sm mp-pSelf m4Btn"
             href={levelHref(
-              `/v4/debate/${encodeURIComponent(dig.link.childRunId)}`,
+              `/debates/${encodeURIComponent(dig.link.childRunId)}`,
               panel.linkLevel === undefined ? panel.readingLevel : panel.linkLevel
             )}
           >

@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Lyhyesti
-eyebrow: KÄYTTÖEHDOT · v1.0 · VOIMASSA 4. JOULUKUUTA 2026 ALKAEN
+eyebrow: KÄYTTÖEHDOT · v1.0 · VOIMASSA 7. JOULUKUUTA 2026 ALKAEN
 title: Mihin sitoudut
 lede: Sinun ja DMS Merchandise Shop S.R.L.:n välinen sopimus selkeällä kielellä. Yhdeksäntoista kohtaa ja liite A — vieritä loppuun.
 endMarker: KÄYTTÖEHTOJEN LOPPU · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 SOVELLETTAVA LAKI
 -->
 
-**Version 1.0 · Effective 4. joulukuuta 2026 · Aiemmat versiot osoitteessa dezbatere.ro/terms/versions · Kieli: suomi.**
+**Version 1.0 · Effective 7. joulukuuta 2026 · Aiemmat versiot osoitteessa dezbatere.ro/terms/versions · Kieli: suomi.**
 
 **In short.** Sinun on oltava vähintään 18-vuotias. Dialectical Engine muodostaa argumentteja tekoälymalleilla, ja kaikki sen tuottama voi olla virheellistä — se ei ole neuvontaa. Maksuttomassa tilauksessa väittelysi ovat valmistuttuaan julkisia tekoälytarkistuksen jälkeen; maksullisessa tilauksessa ne ovat yksityisiä, ellet julkaise niitä. Kun väittely on julkinen, kuka tahansa voi lukea sen, ja se pysyy julkisena. Lähettämäsi teksti toimitetaan palveluntarjoajarekisterissämme luetelluille tekoälypalveluntarjoajille, pääasiassa DeepInfralle Yhdysvalloissa. DeepInfran ja Anthropicin ehdot eivät salli niiden kouluttaa malleja sillä. Yksi malli tulee meille NanoGPT:n kautta; kohdassa 8 kerrotaan, mitä emme ole siitä vielä vahvistaneet. Verkkohakupalvelun tarjoaja saa vain lyhyet hakulausekkeet, jotka mallit kirjoittavat (kohta 8). Ilmoita lainvastaisesta sisällöstä osoitteeseen support@dezbatere.ro riippumatta siitä, onko sinulla tiliä. Sopimukseen sovelletaan Romanian lakia, mutta paikallinen kuluttajansuojasi säilyy.
 
@@ -42,13 +42,13 @@ Dialectical Engine -palvelua ylläpitää **DMS Merchandise Shop S.R.L.**, Roman
 | Lainvastaisesta sisällöstä ilmoittaminen | support@dezbatere.ro — katso kohta 10 |
 | Viranomaisten yhteyspiste | office@dezbatere.ro — romaniaksi ja englanniksi |
 | Terroristisen sisällön poistamismääräykset (asetus (EU) 2021/784) | office@dezbatere.ro — yhteyspisteemme näitä määräyksiä varten; romaniaksi ja englanniksi; katso kohta 10 |
-| Edustajat muissa maissa | Lueteltu liitteessä A niiden alueiden osalta, joille olemme nimittäneet edustajan |
+| Edustajat muissa maissa | Emme ole nimittäneet yhtään edustajaa. Jos nimitämme edustajan jollekin alueelle, se mainitaan liitteessä A |
 
 Nämä tiedot ovat myös pysyvästi nähtävillä sivustolla osoitteessa dezbatere.ro/legal. Saat aina yhteyden henkilöön etkä ainoastaan avustajaamme; kohdassa 10 kerrotaan, miten.
 
 ## 2. Missä tarjoamme Dialectical Engine -palvelua
 
-Tarjoamme Dialectical Engine -palvelua henkilöille, jotka asuvat Euroopan unionissa (27 maata) ja Euroopan talousalueella (Norja ja Islanti), Moldovassa, Yhdysvalloissa (lukuun ottamatta Tennesseetä ja Mississippiä), Kanadassa, Australiassa, Uudessa-Seelannissa, Singaporessa, Japanissa ja Etelä-Koreassa. Emme tarjoa sitä muualla. Jos asut näiden maiden ulkopuolella, saatat päästä sivustolle, mutta emme kohdista palvelua sinulle, emme ota sinulta vastaan maksuja, eikä näitä käyttöehtoja tai tietosuojakäytäntöämme ole mukautettu maasi lainsäädäntöön. Liitteessä A määritetään, mitä kullakin palvelemallamme alueella sovelletaan.
+Tarjoamme Dialectical Engine -palvelua henkilöille, jotka asuvat Euroopan unionissa (27 maata), Norjassa, Islannissa, Moldovassa, Yhdysvalloissa (lukuun ottamatta Tennesseetä ja Mississippiä), Kanadassa, Australiassa, Uudessa-Seelannissa, Singaporessa, Japanissa ja Etelä-Koreassa. Emme tarjoa sitä muualla. Jos asut näiden maiden ulkopuolella, saatat päästä sivustolle, mutta emme kohdista palvelua sinulle, emme ota sinulta vastaan maksuja, eikä näitä käyttöehtoja tai tietosuojakäytäntöämme ole mukautettu maasi lainsäädäntöön. Liitteessä A määritetään, mitä kullakin palvelemallamme alueella sovelletaan.
 
 ## 3. Näiden käyttöehtojen hyväksyminen
 
@@ -129,6 +129,8 @@ Jos et ole varma, onko jokin sallittua, kysy meiltä ennen sen julkaisemista.
 **Miten sisältösi päätyy tekoälypalveluntarjoajille.** Lähetämme väittelyn suorittamiseksi tekstiä yhdelle tai useammalle ulkoiselle mallipalveluntarjoajalle. Palveluntarjoaja saa kysymyksesi, asettamasi ohjaavat huomautukset ja väittelyn aikana järjestelmän koostamat lausumat — joten palveluntarjoaja näkee kirjoittamastasi tekstistä johdettua ja sen ympärille rakennettua tekstiä, ei ainoastaan alkuperäisiä sanojasi. Se ei koskaan saa sähköpostiosoitettasi, tilitunnisteitasi, istuntotietojasi tai maksutietojasi. Kun väittely päättyy, lähetämme sen synteesin myös mallille, joka tarkistaa sen neljän luokan osalta — mahdollinen terrorismi, vihapuhe missä tahansa muodossa, taipumukset itsemurhaan tai muiden ihmisten vahingoittamiseen sekä aseiden tai huumeiden valmistus — kuten kohta 9 selittää. Näet päättyneen väittelyn vasta, kun tuo tarkistus on vastannut, korkeintaan kaksi minuuttia väittelyn päättymisen jälkeen, ellei tarkistus poista sitä (kohta 9). Ennen väittelyn alkua lähetämme myös sen kysymyksen, ilman mitään, mikä tunnistaa sinut, mallille, joka tarkistaa, saako väittely alkaa (kohdat 7 ja 10). Ennen kuin mitään tulee julkiseksi, lähetämme myös tekstin, joka tulisi julkiseksi, ilman nimimerkkiäsi mallille, joka tarkistaa sen (kohta 9).
 
 **Mitä tukikeskustelu lähettää.** Tukipalveluavustaja on myös tekoälymalli. Kun kirjoitat sille, lähetämme viestisi ulkoiselle mallipalveluntarjoajalle, Anthropicille, jotta sen tekoälymalli voi vastata, yhdessä niiden ohjeartikkelien kanssa, joihin se perustaa vastauksensa. Ennen lähettämistä peitämme kaiken, mikä näyttää salasanalta, kertakäyttökoodilta tai avaimelta. Emme säilytä sitä, mitä kirjoitat tukikeskusteluun, mutta Anthropic voi säilyttää sen tekoälypalveluntarjoajarekisterissämme ilmoitetun ajan (jäljempänä). Emme liitä mukaan sähköpostiosoitettasi, tilitunnisteitasi tai maksutietojasi, mutta malli saa kaiken muun, mitä kirjoitat tukikeskusteluun, joten älä kirjoita sinne mitään, mitä et halua sen lukevan.
+
+**Väittelymallit ja tarkistuksemme Anthropicin kautta.** **Anthropic** (Anthropic Ireland, Limited, Irlanti), joka on lueteltu tekoälypalveluntarjoajarekisterissä, tarjoaa osan tekoälymalleista, jotka kirjoittavat ja arvioivat väittelyn sekä verkkoa hakevissa väittelyissä lukevat sivut, jotka haku löysi. Se tekee myös tässä kohdassa kuvatut tarkistukset: se tarkistaa kysymyksen ennen väittelyn alkua, päättyneen väittelyn synteesin, tekstin ennen kuin se tulee julkiseksi sekä julkisesta väittelystä tehdyn ilmoituksen. Ennen väittelyn alkua jokin sen malleista voi ehdottaa kysymyksiä, jotka tekevät kysymyksestäsi selkeämmän, sekä seikkoja, joita kannattaa selvittää. Ehtojensa mukaan Anthropic ei kouluta malleja tekstillä. Se poistaa tekstin 30 päivän kuluessa ja voi säilyttää sitä pidempään vain tapauksissa, jotka rekisterissä mainitaan. Anthropic ei koskaan saa sähköpostiosoitettasi, tilitunnisteitasi, istuntotietojasi tai maksutietojasi.
 
 **Väittelymallit DeepInfra-palvelun kautta.** Suurin osa väittelyn tekstistä menee palvelulle **DeepInfra** (Deep Infra Inc., Yhdysvallat), joka tarjoaa useimmat väittelyn kirjoittavat ja arvioivat tekoälymallit ja on lueteltu tekoälypalveluntarjoajarekisterissä. DeepInfra ajaa nämä mallit omilla palvelimillaan Yhdysvalloissa eikä ehtojensa mukaan tallenna tekstiä tai kouluta malleja sillä. DeepInfra ei koskaan saa sähköpostiosoitettasi, tilitunnisteitasi, istuntotietojasi tai maksutietojasi.
 
@@ -223,7 +225,7 @@ Dialectical Engine tarjoaa maksuttoman tilauksen. Saatavilla on kolme maksullist
 
 **Ennen maksamista** näytämme suoraan maksupainikkeen yläpuolella: tilauksen; kokonaishinnan sovellettavine veroineen; laskutuskauden; tiedon siitä, että tilaus uusiutuu automaattisesti peruuttamiseen asti; maksuttoman kokeilujakson päättymispäivän ja sen jälkeen veloitettavan määrän; sekä peruutustavan. Vahvistat uusimisehdot valitsemalla erillisen valintaruudun. Painikkeessa lukee **Tilaa ja maksa** (romaniaksi *Abonați-vă și plătiți*). Lähetämme sinulle pysyvällä välineellä vahvistuksen, joka sisältää samat tiedot, nämä käyttöehdot ja peruuttamislomakkeen.
 
-**Muistutukset.** Lähetämme sinulle sähköpostia vähintään 5 päivää ennen kuin maksuton kokeilujakso muuttuu maksulliseksi tilaukseksi; vähintään kerran vuodessa jatkuvien tilausten osalta; ja 30–45 päivää ennen vähintään 12 kuukauden pituisen kauden uusimista. Jokainen muistutus sisältää hinnan, päivämäärän ja peruutuslinkin.
+**Muistutukset.** Jokainen maksullinen tilaus kestää kuukauden ja uusiutuu joka kuukausi; tällä hetkellä emme tarjoa maksutonta kokeilujaksoa emmekä pidempää kautta. Niin kauan kuin tilauksesi jatkuu, lähetämme sinulle muistutuksen sähköpostitse vähintään kerran vuodessa. Jos joskus tarjoamme maksuttoman kokeilujakson tai vähintään 12 kuukauden pituisen kauden, lähetämme sinulle sähköpostia vähintään 5 päivää ennen kuin kokeilujakso muuttuu maksulliseksi tilaukseksi ja 30–45 päivää ennen tällaisen kauden uusimista. Jokainen muistutus sisältää hinnan, päivämäärän ja peruutuslinkin.
 
 **Peruuttaminen.** Peruuta milloin tahansa kohdassa **Asetukset → Tilaus** yhdellä vahvistusnapsautuksella tai osoitteessa dezbatere.ro/cancel olevalla peruutussivulla, joka ei edellytä kirjautumista. Peruutus tulee voimaan kuluvan laskutuskauden lopussa, ja käyttöoikeutesi säilyy siihen asti. Emme tee peruuttamisesta tilaamista vaikeampaa.
 
@@ -269,7 +271,7 @@ Ilmoitamme sinulle etukäteen pysyvällä välineellä, mikä muuttuu ja milloin
 
 ## 16. Immateriaalioikeudet
 
-Itse palvelu — ohjelmisto, järjestelmä, pisteytysmenetelmä, käyttöliittymä, nimet Dialectical Engine ja DebateAIRO sekä logomme — kuuluu meille tai lisenssinantajillemme. Nämä käyttöehdot antavat sinulle luvan käyttää palvelua, eivät sen omistusoikeutta.
+Itse palvelu — ohjelmisto, järjestelmä, pisteytysmenetelmä, käyttöliittymä, nimi Dialectical Engine, nimi DebateAIRO (nimemme Dialectical Enginea kehittävälle hankkeelle) sekä logomme — kuuluu meille tai lisenssinantajillemme. Nämä käyttöehdot antavat sinulle luvan käyttää palvelua, eivät sen omistusoikeutta.
 
 Voit lainata julkaistuja väittelyitä ja linkittää niihin, kun mainitset Dialectical Engine -palvelun lähteenä ja lisäät linkin alkuperäiselle sivulle. Julkisen aineiston massakopiointi ja järjestelmällinen jäljentäminen sekä julkaistujen väittelyiden käyttö koulutusaineistona on kielletty ilman kirjallista sopimustamme. Julkisten väittelyiden kokoelma kokoelmana on meidän: meillä on oikeudet, jotka laki antaa tietokannan valmistajalle. Kukin siihen sisältyvä väittely kuuluu edelleen kohtien 8 ja 9 piiriin.
 

@@ -1,10 +1,6 @@
 import { canonicalSignup, passedTurnstile } from "../support/turnstileFixtures.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
-import {
-  AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS,
-  AGE_REFUSAL_COOKIE_NAME
-} from "@debateai/contract";
 import { AGE_RULE_VERSION, MIN_AGE } from "@debateai/kernel";
 import {
   REGISTRATION_PUBLIC_RESPONSE,
@@ -21,10 +17,10 @@ import {
   testSessionHeaders
 } from "../support/httpSession.js";
 
-/* Age gate — the API half (Turn 8 implementation prompt: age-check before register, lockout
-   cookie, register never reached on refusal, one-time confirmation for existing accounts). */
+/* Age gate — the API half: register and the Google and Apple sign-up need the ticked "I am 18 or
+   over." box (`age_confirmed: true`) and nothing else about age; the one-time check of an existing
+   account takes the same box and records the check as passed, at 18, under the current rule version. */
 
-const LOCKOUT = `${AGE_REFUSAL_COOKIE_NAME}=refused; Path=/; Max-Age=${AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
 const TODAY = new Date(Date.UTC(2026, 8, 28, 12));
 
 function askApplication(): AskApplication {
@@ -53,75 +49,39 @@ function setCookies(response: { headers: Record<string, unknown> }): string[] {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("POST /v1/auth/age-check", () => {
-  const trusted = { origin: TEST_APP_ORIGIN };
-  async function check(dateOfBirth: unknown, headers: Record<string, string> = trusted) {
+  it("is gone: no date of birth is checked before sign-up any more", async () => {
     const { app } = registrationSpy();
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
     try {
-      return await api.inject({ method: "POST", url: "/v1/auth/age-check", headers, payload: { date_of_birth: dateOfBirth } });
+      const response = await api.inject({ method: "POST", url: "/v1/auth/age-check", headers: { origin: TEST_APP_ORIGIN }, payload: { date_of_birth: "1990-01-01" } });
+      expect(response.statusCode).toBe(404);
+      expect(setCookies(response)).toEqual([]);
     } finally {
       await api.close();
     }
-  }
-
-  it("allows exactly 18 today and sets no cookie", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
-    const response = await check("2008-09-28");
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ outcome: "allowed" });
-    expect(setCookies(response).some((cookie) => cookie.startsWith(AGE_REFUSAL_COOKIE_NAME))).toBe(false);
-  });
-
-  it("refuses 18 tomorrow with the 30-day httpOnly lockout cookie", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
-    const response = await check("2008-09-29");
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ outcome: "refused" });
-    expect(setCookies(response)).toContain(LOCKOUT);
-    expect(AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS).toBe(2_592_000);
-  });
-
-  it("keeps refusing while the lockout cookie is present, even for an adult date", async () => {
-    const response = await check("1980-01-01", { ...trusted, cookie: `${AGE_REFUSAL_COOKIE_NAME}=refused` });
-    expect(response.json()).toEqual({ outcome: "refused" });
-  });
-
-  it.each(["2001-02-31", "2001-02-29", "1890-03-14", "2999-01-01", "14/03/1998", "", 19980314])(
-    "refuses the malformed or impossible date %j as a bad request",
-    async (value) => {
-      const response = await check(value);
-      expect(response.statusCode).toBe(400);
-      expect(setCookies(response).some((cookie) => cookie.startsWith(AGE_REFUSAL_COOKIE_NAME))).toBe(false);
-    }
-  );
-
-  it("is held to the exact first-party Origin", async () => {
-    const response = await check("1990-01-01", {});
-    expect(response.statusCode).toBeGreaterThanOrEqual(400);
-    expect(response.body).not.toContain("allowed");
   });
 });
 
 describe("POST /v1/auth/register behind the age gate", () => {
-  const body = (dateOfBirth: string) => ({
+  const body = () => ({
     ...canonicalSignup,
     email: "alice@example.test", password: "password-123",
-    phone: "+40722123456", country: "RO", date_of_birth: dateOfBirth
+    phone: "+40722123456", country: "RO", age_confirmed: true
   });
 
-  it("passes an adult through with the canonical public acknowledgement", async () => {
+  it("passes the ticked box through with the canonical public acknowledgement", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
     const { app, calls } = registrationSpy();
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
     try {
-      const response = await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN }, payload: body("2008-09-28") });
+      const response = await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN }, payload: body() });
       expect(response.statusCode).toBe(202);
       expect(response.json()).toEqual({ ...REGISTRATION_PUBLIC_RESPONSE, retry_after_seconds: 60 });
       expect(response.body).toBe(
         '{"message":"If this address can be registered, verification instructions will arrive. Check your spam folder.","retry_after_seconds":60}'
       );
       expect(calls).toHaveLength(1);
-      // The service learns only that the gate passed; the date goes no further than the edge.
+      // The service learns only that the gate passed.
       expect(calls[0]).toEqual({
         email: "alice@example.test", password: "password-123",
         phone: "+40722123456", recoveryEmail: null, adultAffirmed: true
@@ -138,7 +98,7 @@ describe("POST /v1/auth/register behind the age gate", () => {
     const { app, calls } = registrationSpy();
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
     try {
-      const { phone: _omitted, ...withoutPhone } = body("1990-01-01");
+      const { phone: _omitted, ...withoutPhone } = body();
       const response = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: withoutPhone });
       expect(response.statusCode).toBe(202);
       // "" is the S04 register mount's "no phone" (its bytes are pinned); the service stores none for it.
@@ -153,11 +113,11 @@ describe("POST /v1/auth/register behind the age gate", () => {
     const { app, calls } = registrationSpy();
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
     try {
-      const spaced = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: { ...body("1990-01-01"), phone: "+40 722 123 456" } });
+      const spaced = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: { ...body(), phone: "+40 722 123 456" } });
       expect(spaced.statusCode).toBe(202);
       expect(calls[0]).toMatchObject({ phone: "+40722123456" });
       for (const phone of ["0712345678", "   "]) {
-        const refused = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: { ...body("1990-01-01"), phone } });
+        const refused = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: { ...body(), phone } });
         expect(refused.statusCode).toBe(400);
         expect(refused.json()).toMatchObject({ error: "AUTH_INPUT_INVALID" });
       }
@@ -173,8 +133,8 @@ describe("POST /v1/auth/register behind the age gate", () => {
     const proof = "a".repeat(43);
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN, uiApiProof: Buffer.from(proof) });
     try {
-      await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN, "cf-ipcountry": "RO", "x-debateai-ui-proof": proof }, payload: body("1990-01-01") });
-      await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN, "cf-ipcountry": "XX", "x-debateai-ui-proof": proof }, payload: body("1990-01-01") });
+      await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN, "cf-ipcountry": "RO", "x-debateai-ui-proof": proof }, payload: body() });
+      await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN, "cf-ipcountry": "XX", "x-debateai-ui-proof": proof }, payload: body() });
       expect(sources.map((source) => source.countryCode)).toEqual(["RO", undefined]);
       expect(sources[1]).not.toHaveProperty("countryCode");
     } finally {
@@ -182,52 +142,41 @@ describe("POST /v1/auth/register behind the age gate", () => {
     }
   });
 
-  it("never reaches registration while the lockout cookie is set", async () => {
+  it("ignores a lockout cookie an older date-of-birth refusal left in the browser", async () => {
     const { app, calls } = registrationSpy();
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
     try {
       const response = await api.inject({
         method: "POST", url: "/v1/auth/register",
-        headers: { origin: TEST_APP_ORIGIN, cookie: `${AGE_REFUSAL_COOKIE_NAME}=refused` }, payload: body("1990-01-01")
+        headers: { origin: TEST_APP_ORIGIN, cookie: "__Host-debateai-age-refusal=refused" }, payload: body()
       });
-      expect(response.statusCode).toBe(403);
-      expect(response.json()).toEqual({ error: "AUTH_AGE_REFUSED", message: "AUTH_AGE_REFUSED" });
-      expect(calls).toHaveLength(0);
-    } finally {
-      await api.close();
-    }
-  });
-
-  it("refuses 18 tomorrow at register itself with 403 and the lockout cookie, never reaching the service", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
-    const { app, calls } = registrationSpy();
-    const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
-    try {
-      const response = await api.inject({ method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN }, payload: body("2008-09-29") });
-      expect(response.statusCode).toBe(403);
-      expect(response.json()).toEqual({ error: "AUTH_AGE_REFUSED", message: "AUTH_AGE_REFUSED" });
-      expect(setCookies(response)).toContain(LOCKOUT);
-      expect(calls).toHaveLength(0);
+      expect(response.statusCode).toBe(202);
+      expect(calls).toHaveLength(1);
     } finally {
       await api.close();
     }
   });
 
   it.each([
-    ["no date, only the old affirmation", { adult_affirmed: true }],
-    ["an impossible date", { date_of_birth: "2001-02-29", adult_affirmed: true }],
-    ["a date in the wrong shape", { date_of_birth: "14/03/1998" }]
+    ["no box at all", {}],
+    ["no box, only the old affirmation", { adult_affirmed: true }],
+    ["an unticked box", { age_confirmed: false }],
+    ["a box sent as text", { age_confirmed: "true" }],
+    ["a box sent as a number", { age_confirmed: 1 }],
+    ["a date of birth instead of the box", { date_of_birth: "1990-01-01" }],
+    ["a date of birth beside the box", { age_confirmed: true, date_of_birth: "1990-01-01" }]
   ])("treats %s as invalid input and never reaches the service", async (_label, extra) => {
     const { app, calls } = registrationSpy();
     const api = buildApi({ application: askApplication(), turnstile: passedTurnstile, registration: app, allowedOrigin: TEST_APP_ORIGIN });
     try {
+      const { age_confirmed: _box, ...withoutBox } = body();
       const response = await api.inject({
         method: "POST", url: "/v1/auth/register", headers: { origin: TEST_APP_ORIGIN },
-        payload: { email: "alice@example.test", password: "password-123", recovery_email: "recovery@example.test", ...extra }
+        payload: { ...withoutBox, ...extra }
       });
       expect(response.statusCode).toBe(400);
       expect(response.json()).toMatchObject({ error: "AUTH_INPUT_INVALID" });
-      expect(setCookies(response).some((cookie) => cookie.startsWith(AGE_REFUSAL_COOKIE_NAME))).toBe(false);
+      expect(setCookies(response)).toEqual([]);
       expect(calls).toHaveLength(0);
     } finally {
       await api.close();
@@ -250,7 +199,7 @@ describe("the one-time confirmation for existing accounts", () => {
     });
   }
 
-  it("reports required, then confirmed after a passing date", async () => {
+  it("reports required, then confirmed after the ticked box, recorded as passed at 18 under the current rule", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
     const record = { outcome: "required" as "required" | "passed" | "refused", calls: [] as unknown[] };
     const api = buildApi({ application: askApplication(), sessions: sessions(record), allowedOrigin: TEST_APP_ORIGIN });
@@ -259,10 +208,12 @@ describe("the one-time confirmation for existing accounts", () => {
       expect(before.json()).toEqual({ status: "required" });
       const confirm = await api.inject({
         method: "POST", url: "/v1/auth/age-confirmation",
-        headers: testSessionHeaders(identity, true), payload: { date_of_birth: "2008-09-28" }
+        headers: testSessionHeaders(identity, true), payload: { age_confirmed: true }
       });
       expect(confirm.json()).toEqual({ outcome: "allowed" });
       expect(record.calls).toEqual([{ passed: true, minAgeApplied: MIN_AGE, countryCode: null, ruleVersion: AGE_RULE_VERSION }]);
+      expect(MIN_AGE).toBe(18);
+      expect(AGE_RULE_VERSION).toBe("age-gate/v2-single-min-age-18");
       const after = await api.inject({ method: "GET", url: "/v1/auth/age-confirmation", headers: testSessionHeaders(identity) });
       expect(after.json()).toEqual({ status: "confirmed" });
     } finally {
@@ -270,20 +221,38 @@ describe("the one-time confirmation for existing accounts", () => {
     }
   });
 
-  it("freezes on an under-age date: sessions end and the lockout cookie is set", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: TODAY });
+  it.each([
+    ["no box", {}],
+    ["an unticked box", { age_confirmed: false }],
+    ["a box sent as text", { age_confirmed: "true" }],
+    ["a date of birth", { date_of_birth: "1990-01-01" }],
+    ["a date of birth beside the box", { age_confirmed: true, date_of_birth: "1990-01-01" }]
+  ])("refuses %s as a bad request and records nothing", async (_label, payload) => {
     const record = { outcome: "required" as "required" | "passed" | "refused", calls: [] as unknown[] };
     const api = buildApi({ application: askApplication(), sessions: sessions(record), allowedOrigin: TEST_APP_ORIGIN });
     try {
       const response = await api.inject({
-        method: "POST", url: "/v1/auth/age-confirmation",
-        headers: testSessionHeaders(identity, true), payload: { date_of_birth: "2008-09-29" }
+        method: "POST", url: "/v1/auth/age-confirmation", headers: testSessionHeaders(identity, true), payload
       });
-      expect(response.json()).toEqual({ outcome: "refused" });
-      const cookies = setCookies(response);
-      expect(cookies).toContain(LOCKOUT);
-      expect(cookies.some((cookie) => cookie.startsWith("__Host-debateai-session=;"))).toBe(true);
-      expect(record.calls).toEqual([{ passed: false, minAgeApplied: 18, countryCode: null, ruleVersion: AGE_RULE_VERSION }]);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+      expect(record.calls).toHaveLength(0);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("answers an account refused by an older date-of-birth check as signed out", async () => {
+    const record = { outcome: "refused" as "required" | "passed" | "refused", calls: [] as unknown[] };
+    const api = buildApi({ application: askApplication(), sessions: sessions(record), allowedOrigin: TEST_APP_ORIGIN });
+    try {
+      const response = await api.inject({
+        method: "POST", url: "/v1/auth/age-confirmation", headers: testSessionHeaders(identity, true), payload: { age_confirmed: true }
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: "COOKIE_SESSION_REQUIRED" });
+      expect(setCookies(response).some((cookie) => cookie.startsWith("__Host-debateai-session=;"))).toBe(true);
+      expect(setCookies(response).some((cookie) => cookie.startsWith("__Host-debateai-age-refusal"))).toBe(false);
     } finally {
       await api.close();
     }
@@ -297,7 +266,7 @@ describe("the one-time confirmation for existing accounts", () => {
       expect(anonymous.statusCode).toBe(401);
       const noCsrf = await api.inject({
         method: "POST", url: "/v1/auth/age-confirmation",
-        headers: testSessionHeaders(identity), payload: { date_of_birth: "1990-01-01" }
+        headers: testSessionHeaders(identity), payload: { age_confirmed: true }
       });
       expect(noCsrf.statusCode).toBe(403);
       expect(record.calls).toHaveLength(0);

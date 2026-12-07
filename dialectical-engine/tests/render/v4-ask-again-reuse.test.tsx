@@ -143,7 +143,7 @@ describe("Next with the words unchanged continues the stopped debate; changed wo
     const box = await mountAsk(FAILED);
     expect(box.value).toBe(OWN);
     await press(CATALOG["v4.ask.continue"]!);
-    expect(mocks.push).toHaveBeenCalledWith(`/v4/debate/${RUN_ID}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates/${RUN_ID}`);
     expect(takeContinueHandOff(RUN_ID, Date.now())).toBe(true);
     expect(mocks.consent).not.toHaveBeenCalled();
     expect(mocks.clarify).not.toHaveBeenCalled();
@@ -154,14 +154,14 @@ describe("Next with the words unchanged continues the stopped debate; changed wo
     const box = await mountAsk(FAILED);
     await typeInto(box, `${OWN}  `);
     await press(CATALOG["v4.ask.continue"]!);
-    expect(mocks.push).toHaveBeenCalledWith(`/v4/debate/${RUN_ID}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates/${RUN_ID}`);
     expect(mocks.consent).not.toHaveBeenCalled();
   });
 
   it("'Just answer it' with the words unchanged continues it too, never a second debate", async () => {
     await mountAsk(FAILED);
     await press(CATALOG["v4.ask.justAnswer"]!);
-    expect(mocks.push).toHaveBeenCalledWith(`/v4/debate/${RUN_ID}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates/${RUN_ID}`);
     expect(mocks.submit).not.toHaveBeenCalled();
     expect(mocks.consent).not.toHaveBeenCalled();
   });

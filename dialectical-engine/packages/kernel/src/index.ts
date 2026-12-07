@@ -4,7 +4,7 @@ export * from "./argument-language.js";
 export * from "./reply-language.js";
 export * from "./process-talk.js";
 export * from "./question-language.js";
-export * from "./date-of-birth.js";
+export * from "./age-gate.js";
 export type * from "./staff-access.js";
 export type * from "./provider-funding.js";
 export * from "./region.js";

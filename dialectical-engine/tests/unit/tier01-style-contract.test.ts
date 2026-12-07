@@ -27,7 +27,7 @@ function sources(dir: string): string[] {
 describe("S01-C4 debate tier stylesheet contract", () => {
   test("the classic /new page and its tier cards are not served: /new goes to the ask page", () => {
     const page = read("app/new/page.tsx");
-    expect(page).toMatch(/redirect\(topic === "" \? "\/v4" : `\/v4\?topic=\$\{encodeURIComponent\(topic\)\}`\)/);
+    expect(page).toMatch(/redirect\(topic === "" \? "\/debates" : `\/debates\?topic=\$\{encodeURIComponent\(topic\)\}`\)/);
     expect(page).not.toMatch(/import[^;]*NewDebatePageClient/);
     const importers = [...sources("app"), ...sources("components")]
       .filter((path) => path !== "app/new/NewDebatePageClient.tsx" && /from ["'][^"']*NewDebatePageClient["']/.test(read(path)));

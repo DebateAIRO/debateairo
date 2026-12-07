@@ -229,7 +229,7 @@ beforeEach(() => {
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
-  window.history.replaceState({ __NA: true, tree: [1] }, "", "/v4");
+  window.history.replaceState({ __NA: true, tree: [1] }, "", "/debates");
 });
 afterEach(async () => {
   watcher?.disconnect();
@@ -547,15 +547,15 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
   });
 });
 
-// Design Document v2 (18b): Pick up pressed on "My questions" arrives as `/v4?pickup=<id>` (app/v4/page.tsx hands the id on once
+// Design Document v2 (18b): Pick up pressed on "My questions" arrives as `/debates?pickup=<id>` (app/debates/page.tsx hands the id on once
 // it reads as a saved question's). The ask page picks the question up once, as its own Pick up does, and the id leaves the address.
-describe("Pick up from My questions: /v4?pickup=<id>", () => {
+describe("Pick up from My questions: /debates?pickup=<id>", () => {
   const reads = (): number => accountCalls().filter((call) => call.method === "GET" && call.path === `${SAVED}/${PICKED}`).length;
   const listReads = (): number => accountCalls().filter((call) => call.method === "GET" && call.path === SAVED).length;
 
-  it("opens step 2 as it was left with one read and no AI call; the address drops the id, and Back is step 1 at /v4", async () => {
+  it("opens step 2 as it was left with one read and no AI call; the address drops the id, and Back is step 1 at /debates", async () => {
     keep();
-    window.history.replaceState({ __NA: true, tree: [1] }, "", `/v4?pickup=${PICKED}`);
+    window.history.replaceState({ __NA: true, tree: [1] }, "", `/debates?pickup=${PICKED}`);
     await mount(PICKED);
     await settle();
     expect(onStepTwo()).toBe(true);
@@ -564,11 +564,11 @@ describe("Pick up from My questions: /v4?pickup=<id>", () => {
     expect(rows()).toHaveLength(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
     expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED } });
-    expect(`${window.location.pathname}${window.location.search}`).toBe("/v4?step=2");
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/debates?step=2");
     await browserBack();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    expect(`${window.location.pathname}${window.location.search}`).toBe("/v4");
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/debates");
     expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
     // Once only: back on step 1 (the page's own Pick up is offered again) nothing is read by itself.
     await settle();
@@ -578,7 +578,7 @@ describe("Pick up from My questions: /v4?pickup=<id>", () => {
 
   it("the id leaves the address as the read goes out, and another parameter of the address stays", async () => {
     keep();
-    window.history.replaceState({ __NA: true, tree: [1] }, "", `/v4?level=expert&pickup=${PICKED}`);
+    window.history.replaceState({ __NA: true, tree: [1] }, "", `/debates?level=expert&pickup=${PICKED}`);
     let addressAtRead: string | null = null;
     const fetchNow = net.fetch;
     net.fetch = async (input, init) => {
@@ -591,20 +591,20 @@ describe("Pick up from My questions: /v4?pickup=<id>", () => {
     } finally {
       net.fetch = fetchNow;
     }
-    expect(addressAtRead).toBe("/v4?level=expert");
+    expect(addressAtRead).toBe("/debates?level=expert");
     expect(onStepTwo()).toBe(true);
-    expect(`${window.location.pathname}${window.location.search}`).toBe("/v4?step=2&level=expert");
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/debates?step=2&level=expert");
   });
 
   it("gone: step 1 stays, the list is read again, and the address no longer names it", async () => {
     net.list = [];
-    window.history.replaceState({ __NA: true, tree: [1] }, "", `/v4?pickup=${PICKED}`);
+    window.history.replaceState({ __NA: true, tree: [1] }, "", `/debates?pickup=${PICKED}`);
     await mount(PICKED);
     await settle();
     expect(onStepTwo()).toBe(false);
     expect(reads()).toBe(1);
     expect(listReads()).toBe(2);
-    expect(`${window.location.pathname}${window.location.search}`).toBe("/v4");
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/debates");
     expect(host!.querySelector(".a4NotStarted")).toBeNull();
     noAiCall();
   });
@@ -613,7 +613,7 @@ describe("Pick up from My questions: /v4?pickup=<id>", () => {
     keep();
     const { start_step: _step, ...withoutStep } = room();
     server.roomAnswer = () => Promise.resolve(withoutStep);
-    window.history.replaceState({ __NA: true, tree: [1] }, "", `/v4?pickup=${PICKED}`);
+    window.history.replaceState({ __NA: true, tree: [1] }, "", `/debates?pickup=${PICKED}`);
     await mount(PICKED);
     await settle();
     expect(onStepTwo()).toBe(false);
@@ -633,7 +633,7 @@ describe("Pick up from My questions: /v4?pickup=<id>", () => {
 describe("a reload on step 2 reopens it from the account (owner answer S1 A)", () => {
   it("a remount on ?step=2 whose entry holds the id: the same restore with no AI call", async () => {
     keep();
-    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/v4?step=2");
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
     await mount();
     expect(onStepTwo()).toBe(true);
     expect(callNames(accountCalls())).toEqual([`GET ${SAVED}/${PICKED}`]);
@@ -645,7 +645,7 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
   });
 
   it("GONE: step 1 with the entry's words, as Task 76c says", async () => {
-    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/v4?step=2");
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
     await mount();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);

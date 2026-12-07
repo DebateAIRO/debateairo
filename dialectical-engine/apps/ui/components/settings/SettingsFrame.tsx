@@ -9,8 +9,10 @@
  *
  * Words are never written here: every part takes its words from the caller, who reads them from the catalogue.
  */
+import Link from "next/link";
 import { useEffect, useState, type HTMLAttributes, type JSX, type ReactNode, type RefObject } from "react";
 import { I, cx, type IconName, type TileKind } from "@/components/ui/kit";
+import { PendingMark } from "@/components/ui/PendingMark";
 import { useDialogSurface } from "@/components/dialogSurface";
 
 /* ---------- icons the kit does not have (the kit's family: a 16 grid, a 1.5 stroke) ---------- */
@@ -133,7 +135,7 @@ export function SettingsNav({ page, secs = [], labels, card }: {
       <div className="menu st-more">
         {rest.map(([id, href]) => id === page
           ? <a key={id} className="on" href={href} aria-current="page"><span>{labels[id]}</span></a>
-          : <a key={id} href={href}><span>{labels[id]}</span><I.right /></a>)}
+          : <Link key={id} href={href}><span>{labels[id]}</span><PendingMark idle={<I.right />} /></Link>)}
       </div>
     </nav>
   );

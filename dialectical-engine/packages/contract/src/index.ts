@@ -602,6 +602,14 @@ export const StartStepRoomSchema = z.object({
 });
 export type StartStepRoom = z.infer<typeof StartStepRoomSchema>;
 
+/**
+ * A CLOSE room named by the person's month, under the money rule: FITS when what was used plus the estimate of what is
+ * read for stays within the month, MAY_PAUSE when it does not. The month is the wall for running work, so a debate
+ * started on MAY_PAUSE is likely to pause before it ends and to continue from the month's reset.
+ */
+export const RoomMonthFitSchema = z.enum(["FITS", "MAY_PAUSE"]);
+export type RoomMonthFit = z.infer<typeof RoomMonthFitSchema>;
+
 const CustomerAskRoomResponseSchema = z.object({
   room: z.enum(["FITS", "CLOSE", "FULL", "ALREADY_WAITING"]),
   scope: z.enum(["SITE_DAY", "PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH"]).nullable(),
@@ -633,6 +641,9 @@ const CustomerAskRoomResponseSchema = z.object({
   start_share_percent: DigSharePercentSchema.optional(),
   // W2-7 (money rule): new questions and digs wait for `resets_at` (RoomNewStartsSchema, ./web.ts); running work goes on.
   new_starts: RoomNewStartsSchema.optional(),
+  // The money rule: on a CLOSE room named by the person's month, whether the estimate of what is read for fits in what is
+  // left of that month (RoomMonthFitSchema). The month is the wall, so the page promises a full run to neither.
+  month_fit: RoomMonthFitSchema.optional(),
   // V4 start step, Task 14: the step before Start, present only when its switch is on for the read's plan.
   start_step: StartStepRoomSchema.optional(),
   // V4 start step, Task 79b: a path debate's dig's share for each number of paths (DigShareByPathsSchema), beside its own share.
@@ -658,6 +669,9 @@ const CustomerAskRoomResponseSchema = z.object({
   }
   if ((answer.room === "FULL" || answer.room === "ALREADY_WAITING") && answer.resets_at === null) {
     context.addIssue({ code: "custom", message: "a question that would wait says when it would start" });
+  }
+  if (answer.month_fit !== undefined && (answer.room !== "CLOSE" || answer.scope !== "PERSON_MONTH" || answer.resets_at === null)) {
+    context.addIssue({ code: "custom", message: "the month's fit comes with a CLOSE room named by the person's month, with its reset" });
   }
 });
 const InternalFundingUsageSchema = z.object({kind:z.literal("INTERNAL"),expires_at:z.iso.datetime()}).strict();
@@ -1202,15 +1216,12 @@ export type SessionList = z.infer<typeof SessionListSchema>;
 export const RevokeAllSessionsSchema = z.object({ revoked: z.number().int().nonnegative() }).strict();
 
 /**
- * Age gate (design document Turn 8 · 8d/8j/8k). The date of birth crosses the wire
- * only to be checked; it is never stored. `refused` sets the 30-day lockout cookie.
+ * Age gate: an account that still owes its one-time age check confirms it with the ticked
+ * "I am 18 or over." box, the same box sign-up asks for. Anything but `true` is refused.
  */
-export const AGE_REFUSAL_COOKIE_NAME = "__Host-debateai-age-refusal" as const;
-export const AGE_REFUSAL_COOKIE_VALUE = "refused" as const;
-export const AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
-export const DateOfBirthSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-export const AgeCheckRequestSchema = z.object({ date_of_birth: DateOfBirthSchema }).strict();
-export const AgeCheckResultSchema = z.object({ outcome: z.enum(["allowed", "refused"]) }).strict();
+export const AgeConfirmationRequestSchema = z.object({ age_confirmed: z.literal(true) }).strict();
+export type AgeConfirmationRequest = z.infer<typeof AgeConfirmationRequestSchema>;
+export const AgeCheckResultSchema = z.object({ outcome: z.literal("allowed") }).strict();
 export type AgeCheckResult = z.infer<typeof AgeCheckResultSchema>;
 export const AgeConfirmationStatusSchema = z.object({ status: z.enum(["required", "confirmed"]) }).strict();
 export type AgeConfirmationStatus = z.infer<typeof AgeConfirmationStatusSchema>;
@@ -2355,7 +2366,6 @@ export const contractInventory = Object.freeze({
     "POST /v1/account/social/step-up/status",
     "POST /v1/account/social/step-up/passkey-options",
     "POST /v1/account/social/step-up/complete",
-    "POST /v1/auth/age-check",
     "POST /v1/auth/register",
     "POST /v1/auth/verify-email",
     "POST /v1/auth/verify-email/password",
@@ -2541,7 +2551,7 @@ export const contractInventory = Object.freeze({
     AskRequestSchema, AskAcceptedSchema, AskAlreadyWaitingSchema, QuestionLanguageChoiceNeededSchema, AskRoomQuerySchema, AskRoomResponseSchema,
     BillingUsageResponseSchema, RunProjectionSchema, SessionSchema, SessionSummarySchema,
     SessionListSchema, RevokeAllSessionsSchema, VisibilityGrantActionSchema,
-    AgeCheckRequestSchema, AgeCheckResultSchema, AgeConfirmationStatusSchema, RegisterLegalDocumentsSchema,
+    AgeConfirmationRequestSchema, AgeCheckResultSchema, AgeConfirmationStatusSchema, RegisterLegalDocumentsSchema,
     LegalStatusResponseSchema, LegalAcceptRequestSchema, GeoAvailabilityResponseSchema, PublicAiProvidersResponseSchema,
     SensitiveDataConsentRequestSchema, SensitiveDataConsentStatusSchema,
     RunTargetedGrantActionSchema,

@@ -87,7 +87,7 @@ describe("the stopped page's words (Task 57g)", () => {
     expect(continueButton().className).toContain("m4BtnPrimary");
     expect(text()).toContain(LINE);
     expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
-    expect(linkHref(CHANGE)).toBe(`/v4?again=${runId}`);
+    expect(linkHref(CHANGE)).toBe(`/debates?again=${runId}`);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBeNull();
     // Beside the primary button, "Change the question" is the plain one.
     const change = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CHANGE)!;
@@ -109,7 +109,7 @@ describe("the stopped page's words (Task 57g)", () => {
     harness.run = failedRun(runId, { quota_used: "SOME" }, "RUNNER_EXECUTION_FAILED:CALL_BUDGET_EXHAUSTED");
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
-    expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBe(`/v4?again=${runId}`);
+    expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBe(`/debates?again=${runId}`);
     expect(linkHref(CHANGE)).toBeNull();
     expect(text()).toContain(CATALOG["v4.debate.askAgainNoteQuestion"]);
     expect(text()).not.toContain(LINE);
@@ -127,7 +127,7 @@ describe("the stopped page's words (Task 57g)", () => {
 
   it("V4FailedScreen without onContinue is the same markup as before, whatever note it is handed", async () => {
     const run = failedRun("7b000000-0000-4000-8000-000000000001", { quota_used: "SOME", continuable: true });
-    const base = { run, askAgainHref: "/v4?again=7b000000-0000-4000-8000-000000000001", askHref: "/v4", dig: null, catalog: CATALOG, homeCatalog: HOME };
+    const base = { run, askAgainHref: "/debates?again=7b000000-0000-4000-8000-000000000001", askHref: "/debates", dig: null, catalog: CATALOG, homeCatalog: HOME };
     const before = await draw(<V4FailedScreen {...base} />);
     const handed = await draw(<V4FailedScreen {...base} continueNote={<p>made-up note</p>} />);
     expect(handed).toBe(before);
@@ -158,7 +158,7 @@ describe("the owner's question 41 A (7 Nov): the grey line under 'Change the que
 
   it("with Continue and the picks kept: the picks' line", async () => {
     const run = failedRun("7b000000-0000-4000-8000-000000000002", { quota_used: "SOME", continuable: true });
-    const base = { run, askAgainHref: "/v4?again=7b000000-0000-4000-8000-000000000002", askHref: "/v4", dig: null, catalog: CATALOG, homeCatalog: HOME };
+    const base = { run, askAgainHref: "/debates?again=7b000000-0000-4000-8000-000000000002", askHref: "/debates", dig: null, catalog: CATALOG, homeCatalog: HOME };
     const withPicks = await draw(<V4FailedScreen {...base} onContinue={() => undefined} picksKept />);
     expect(withPicks).toContain(BOTH_WAYS_PICKS);
     expect(withPicks).not.toContain(CATALOG["v4.debate.askAgainNote"]);
@@ -169,7 +169,7 @@ describe("the owner's question 41 A (7 Nov): the grey line under 'Change the que
 
   it("without Continue: both old lines as they were", async () => {
     const run = failedRun("7b000000-0000-4000-8000-000000000003", { quota_used: "SOME" });
-    const base = { run, askAgainHref: "/v4?again=7b000000-0000-4000-8000-000000000003", askHref: "/v4", dig: null, catalog: CATALOG, homeCatalog: HOME };
+    const base = { run, askAgainHref: "/debates?again=7b000000-0000-4000-8000-000000000003", askHref: "/debates", dig: null, catalog: CATALOG, homeCatalog: HOME };
     const withPicks = await draw(<V4FailedScreen {...base} picksKept />);
     expect(withPicks).toContain(CATALOG["v4.debate.askAgainNote"]);
     expect(withPicks).not.toContain(BOTH_WAYS_PICKS);
@@ -205,7 +205,7 @@ describe("the owner's question 42 A (7 Nov): with Continue offered, the reason d
   it("the other reasons: NOT_STARTED and SET_ASIDE are cut the same way; a reason with no 'ask again' ending is as before", async () => {
     const screen = async (reason: string, quotaUsed: string) => {
       const run = failedRun("7b000000-0000-4000-8000-000000000004", { quota_used: quotaUsed, continuable: true }, reason);
-      return draw(<V4FailedScreen run={run} askAgainHref="/v4?again=7b000000-0000-4000-8000-000000000004" askHref="/v4" dig={null}
+      return draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000004" askHref="/debates" dig={null}
         onContinue={() => undefined} catalog={CATALOG} homeCatalog={HOME} />);
     };
     const notStarted = await screen("RUNNER_EXECUTION_FAILED:RUN_ROLE_ASSIGNMENT_INVALID", "NONE");
@@ -240,7 +240,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     expect(stopped.press).not.toHaveBeenCalled();
     // Nothing went away: the stopped page and its button stay, and no address changed.
     expect(buttonsNamed(CONTINUE)).toHaveLength(1);
-    expect(window.location.pathname).toBe(`/v4/debate/${runId}`);
+    expect(window.location.pathname).toBe(`/debates/${runId}`);
   });
 
   it("after the window: one POST continue, then the running debate on the same page", async () => {
@@ -260,7 +260,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     expect(stopped.press).toHaveBeenCalledWith(runId);
     expect(page().querySelector(".m4DebFailed")).toBeNull();
     expect(page().querySelector(".m4DebProgress")).not.toBeNull();
-    expect(window.location.pathname).toBe(`/v4/debate/${runId}`);
+    expect(window.location.pathname).toBe(`/debates/${runId}`);
   });
 
   it("RUN_NOT_CONTINUABLE: the stopped page stays and the button goes (the debate is read again)", async () => {
@@ -274,7 +274,7 @@ describe("the press: the shared Undo window, then one Continue", () => {
     expect(stopped.press).toHaveBeenCalledTimes(1);
     expect(page().querySelector(".m4DebFailed")).not.toBeNull();
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
-    expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBe(`/v4?again=${runId}`);
+    expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBe(`/debates?again=${runId}`);
   });
 
   it("no room left for the rest: the usual quota words, and the button stays", async () => {
@@ -391,7 +391,7 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     expect(text()).not.toContain(HOME["runFailure.STOPPED"]);
     expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
     expect(text()).not.toContain(LINE);
-    expect(linkHref(CHANGE)).toBe(`/v4?again=${runId}`);
+    expect(linkHref(CHANGE)).toBe(`/debates?again=${runId}`);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBeNull();
     const change = [...page().querySelectorAll("a")].find((link) => link.textContent?.trim() === CHANGE)!;
     expect(change.className).toContain("m4BtnPrimary");
@@ -402,7 +402,7 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
 
   it("with the picks kept: the picks' grey line from before Continue", async () => {
     const run = failedRun("7b000000-0000-4000-8000-000000000005", { quota_used: "SOME", keeps_failing: true });
-    const html = await draw(<V4FailedScreen run={run} askAgainHref="/v4?again=7b000000-0000-4000-8000-000000000005" askHref="/v4" dig={null}
+    const html = await draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000005" askHref="/debates" dig={null}
       picksKept catalog={CATALOG} homeCatalog={HOME} />);
     expect(html).toContain(CATALOG["v4.debate.askAgainNote"]);
     expect(html).not.toContain(BOTH_WAYS_PICKS);
@@ -423,7 +423,7 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     expect(stopped.press).toHaveBeenCalledTimes(1);
     expect(buttonsNamed(CONTINUE)).toHaveLength(0);
     expect(text()).toContain(KEEPS_FAILING_DEBATE);
-    expect(linkHref(CHANGE)).toBe(`/v4?again=${runId}`);
+    expect(linkHref(CHANGE)).toBe(`/debates?again=${runId}`);
   });
 
   /*
@@ -445,8 +445,8 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
 
   it("a dig's own page, AIs unavailable: its reason drops 'You can try it again in a while.' (the dig's 5 Nov keeps-failing form)", async () => {
     const run = failedRun("7b000000-0000-4000-8000-000000000006", { quota_used: "NONE", keeps_failing: true }, "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM");
-    const html = await draw(<V4FailedScreen run={run} askAgainHref="/v4?again=7b000000-0000-4000-8000-000000000006" askHref="/v4"
-      dig={{ backHref: "/v4/debate/7b000000-0000-4000-8000-000000000007" }} catalog={CATALOG} homeCatalog={HOME} />);
+    const html = await draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000006" askHref="/debates"
+      dig={{ backHref: "/debates/7b000000-0000-4000-8000-000000000007" }} catalog={CATALOG} homeCatalog={HOME} />);
     expect(html).toContain(CATALOG["v4.digFailed.unavailableKeepsFailing"]);
     expect(html).not.toContain("You can try it again in a while.");
     expect(html).toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
@@ -458,7 +458,7 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
    */
   it("AIs unavailable: the reason without 'Please try again in a while.', then the drafted line", async () => {
     const run = failedRun("7b000000-0000-4000-8000-000000000008", { quota_used: "NONE", keeps_failing: true }, "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM");
-    const html = await draw(<V4FailedScreen run={run} askAgainHref="/v4?again=7b000000-0000-4000-8000-000000000008" askHref="/v4" dig={null}
+    const html = await draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000008" askHref="/debates" dig={null}
       catalog={CATALOG} homeCatalog={HOME} />);
     expect(html).toContain(CATALOG["v4.failed.keepsFailingReason.MODELS_UNAVAILABLE"]);
     expect(html).not.toContain(HOME["runFailure.MODELS_UNAVAILABLE"]);

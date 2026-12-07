@@ -5,9 +5,9 @@ import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionH
 
 /**
  * R22 W3-8 (the money rule, owner 31 Oct 2026) — CONTINUE ON A MONTH-PAUSED DEBATE, POST /v1/runs/{id}/continue. The
- * owner only (another account's debate is the closed 404); before the month's reset refused with 409
- * RUN_PAUSED_UNTIL_RESET and its `until`, nothing recorded and nobody woken; after it the resume is recorded once, the
- * debate's runner is woken and the answer is CONTINUING; a second press is idempotent (CONTINUING, nothing recorded
+ * owner only (another account's debate is the closed 404); while the month has no room refused with 409
+ * RUN_PAUSED_UNTIL_RESET and its `until` (the month's reset), nothing recorded and nobody woken; with room, before
+ * that reset or after it, the resume is recorded once, the debate's runner is woken and the answer is CONTINUING; a second press is idempotent (CONTINUING, nothing recorded
  * again). A debate never paused has nothing to continue (409 RUN_NOT_PAUSED).
  */
 
@@ -16,7 +16,7 @@ const OTHER = testHttpIdentity("continue-route-other");
 const RUN = "44444444-4444-4444-8444-444444444444";
 const NEVER_PAUSED = "55555555-5555-4555-8555-555555555555";
 
-function apiWith(untilMs: number) {
+function apiWith(untilMs: number, monthHasRoom = true) {
   let state: "PAUSED" | "RESUMED" = "PAUSED";
   const until = new Date(untilMs).toISOString();
   const resume = vi.fn(async (ownerRef: string, runId: string) => {
@@ -38,7 +38,7 @@ function apiWith(untilMs: number) {
           : runId === NEVER_PAUSED ? { state: "NONE" as const, resumable_at: null } : null,
       resume
     },
-    monthRoom: { monthHasRoom: async () => true },
+    monthRoom: { monthHasRoom: async () => monthHasRoom },
     continuedRunWake: { wake }
   });
   return { api, resume, wake, until };
@@ -67,8 +67,18 @@ describe("POST /v1/runs/{id}/continue", () => {
     await api.close();
   });
 
-  it("before the reset: 409 RUN_PAUSED_UNTIL_RESET with the reset, nothing recorded, nobody woken", async () => {
-    const { api, resume, wake, until } = apiWith(Date.now() + 86_400_000);
+  it("a month with room before its reset: CONTINUING at once, the date alone holds nothing", async () => {
+    const { api, resume, wake } = apiWith(Date.now() + 86_400_000);
+    const response = await press(api, OWNER);
+    expect(response.statusCode).toBe(200);
+    expect(RunContinuedSchema.parse(response.json())).toEqual({ state: "CONTINUING" });
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(wake).toHaveBeenCalledWith(RUN);
+    await api.close();
+  });
+
+  it("a full month: 409 RUN_PAUSED_UNTIL_RESET with the reset, nothing recorded, nobody woken", async () => {
+    const { api, resume, wake, until } = apiWith(Date.now() + 86_400_000, false);
     const response = await press(api, OWNER);
     expect(response.statusCode).toBe(409);
     expect(RunContinueRefusedSchema.parse(response.json())).toEqual({ error: "RUN_PAUSED_UNTIL_RESET", message: "RUN_PAUSED_UNTIL_RESET", until });
@@ -171,7 +181,8 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
   const STOPPED: Facts = Object.freeze({ state: "FAILED", terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", content_live: true,
     waived: false, settled: false, paused: false, reopened: false, failed_continues: 0 });
 
-  function failedApi(facts: Facts, options: Readonly<{ room?: boolean; pause?: "NONE" | "PAUSED" | "RESUMED"; untilMs?: number }> = {}) {
+  function failedApi(facts: Facts, options: Readonly<{ room?: boolean; pause?: "NONE" | "PAUSED" | "RESUMED"; untilMs?: number;
+    monthHasRoom?: boolean }> = {}) {
     let current = facts;
     const reopen = vi.fn(async (ownerRef: string, runId: string) => {
       if (ownerRef !== OWNER.authenticated.ownerRef || runId !== FAILED_RUN) return "NOT_OWNED" as const;
@@ -193,7 +204,7 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
           : { state: options.pause ?? "NONE", resumable_at: options.pause === "PAUSED" ? until : null },
         resume
       },
-      monthRoom: { monthHasRoom: async () => true },
+      monthRoom: { monthHasRoom: async () => options.monthHasRoom ?? true },
       continuedRunWake: { wake },
       failedRunContinue: {
         store: {
@@ -298,11 +309,11 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
     await api.close();
   });
 
-  it("a month-paused debate is today's: before the reset 409 RUN_PAUSED_UNTIL_RESET, after it the month's resume; never re-opened", async () => {
+  it("a month-paused debate is today's: a full month 409 RUN_PAUSED_UNTIL_RESET, with room the month's resume; never re-opened", async () => {
     // Paused as the runner leaves it (claim let go, never FAILED); a continued debate that reached the wall; and one whose item failed later.
     for (const paused of [{ ...STOPPED, state: "OPEN" as const, terminal_reason: null, paused: true },
       { ...STOPPED, state: "OPEN" as const, terminal_reason: null, paused: true, reopened: true }, { ...STOPPED, paused: true }]) {
-      const early = failedApi(paused, { pause: "PAUSED", untilMs: Date.now() + 86_400_000 });
+      const early = failedApi(paused, { pause: "PAUSED", untilMs: Date.now() + 86_400_000, monthHasRoom: false });
       const refused = await pressFailed(early.api, OWNER);
       expect(refused.statusCode).toBe(409);
       expect(RunContinueRefusedSchema.parse(refused.json())).toEqual({ error: "RUN_PAUSED_UNTIL_RESET", message: "RUN_PAUSED_UNTIL_RESET", until: early.until });

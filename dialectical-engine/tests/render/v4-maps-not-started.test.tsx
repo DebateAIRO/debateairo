@@ -7,9 +7,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * Design Document v2, screen "18b V4 My questions": "Not started yet" closes the My questions page (`/v4?maps=all`), under the
+ * Design Document v2, screen "18b V4 My questions": "Not started yet" closes the My questions page (`/debates?maps=all`), under the
  * list and its "Show more": the questions the account keeps, each with Pick up and Delete. Pick up goes to the ask page, which
- * opens the question (`/v4?pickup=<id>`; the ask page's side is in v4-pick-up.test.tsx). Delete is the ask page's own (the
+ * opens the question (`/debates?pickup=<id>`; the ask page's side is in v4-pick-up.test.tsx). Delete is the ask page's own (the
  * shared Undo note and its window, then one DELETE; v4-saved-questions.test.tsx has the ask page's cases). The page, the block,
  * the note and the delete hook are the real ones; the saved-question calls are the real contract client's over a fetch
  * stand-in; the session, the header's account parts, the router and the maps read are stood in. Every text is made up.
@@ -91,7 +91,7 @@ beforeEach(() => {
   net.list = [B, C];
   shelf.more = true;
   router.push.mockReset();
-  window.history.replaceState(null, "", "/v4?maps=all");
+  window.history.replaceState(null, "", "/debates?maps=all");
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -195,18 +195,18 @@ describe("'Not started yet' on My questions (Design Document v2, 18b)", () => {
     expect(note()).toBeNull();
   });
 
-  it("Pick up goes to the ask page with only the question's id (/v4?pickup=<id>); this page reads no saved question itself", async () => {
+  it("Pick up goes to the ask page with only the question's id (/debates?pickup=<id>); this page reads no saved question itself", async () => {
     await mount();
     const before = net.calls.length;
     await click(buttonNamed("Pick up", lineOf(C.question))!);
-    expect(router.push.mock.calls).toEqual([[`/v4?pickup=${C.id}`]]);
-    expect(pickUpHref(C.id)).toBe(`/v4?pickup=${C.id}`);
+    expect(router.push.mock.calls).toEqual([[`/debates?pickup=${C.id}`]]);
+    expect(pickUpHref(C.id)).toBe(`/debates?pickup=${C.id}`);
     expect(net.calls.slice(before)).toEqual([]);
     expect(listed()).toEqual([B.question, C.question]);
   });
 });
 
-describe("the address's id (app/v4/page.tsx hands the ask page only a saved question's id)", () => {
+describe("the address's id (app/debates/page.tsx hands the ask page only a saved question's id)", () => {
   it("a lowercase uuid passes as it is; anything else is ignored", () => {
     expect(pickUpIdOf(B.id)).toBe(B.id);
     for (const other of [undefined, null, "", "11", "not-an-id", B.id.toUpperCase(), `${B.id} `, `${B.id}/..`, `${B.id}?x=1`, "<script>"]) {

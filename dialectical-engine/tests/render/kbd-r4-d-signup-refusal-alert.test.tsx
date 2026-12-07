@@ -17,6 +17,7 @@ import auth from "../../apps/ui/messages/en/auth.json";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
 import { guardSettled, pressByKeyboard, startFocusGuard, submitByKeyboard } from "./kbd-guard-harness";
+import "./legal-texts-loaded.js";
 
 let root: Root | null = null;
 let stop: () => void = () => undefined;
@@ -48,19 +49,13 @@ async function fill(register: ReturnType<typeof vi.fn>, region: [string, string?
   main.id = "main-content";
   document.body.append(main);
   root = createRoot(main);
-  await act(async () => { root!.render(<SignUpFlow turnstile={{ siteKey: "test-site", nonce: "test-nonce" }} client={{ register, checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" }) }} reloadPage={vi.fn()} /> as ReactNode); });
+  await act(async () => { root!.render(<SignUpFlow turnstile={{ siteKey: "test-site", nonce: "test-nonce" }} client={{ register }} reloadPage={vi.fn()} /> as ReactNode); });
   await settled();
-  await type("dob-d", "01");
-  await type("dob-m", "01");
-  await type("dob-y", "1990");
   await pickRegion(...region);
-  // Both boxes ticked the way a person ticks them (each opens its document, then "I have read it"), so Create account
-  // is not held back as unavailable.
-  for (const name of ["privacy-accepted", "terms-accepted"]) {
+  // The three boxes ticked the way a person ticks them (one click each), so Create account is not held back as unavailable.
+  for (const name of ["age-confirmed", "privacy-accepted", "terms-accepted"]) {
     await act(async () => field(name).click());
-    const acknowledge = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((node) => node.textContent === "I have read it");
-    expect(acknowledge, name).toBeDefined();
-    await act(async () => acknowledge!.click());
+    expect(field(name).checked, name).toBe(true);
   }
   await settled();
   expect(createAccount().getAttribute("aria-disabled")).toBeNull();

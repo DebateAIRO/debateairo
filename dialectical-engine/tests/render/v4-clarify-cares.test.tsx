@@ -64,7 +64,7 @@ afterEach(async () => {
   submitted.calls = [];
   clarify.asked = [];
   clarify.answer = async () => V2;
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 clarify.answer = async () => V2;
 

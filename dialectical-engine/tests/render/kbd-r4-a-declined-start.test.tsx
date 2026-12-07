@@ -226,7 +226,7 @@ beforeEach(() => {
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
-  window.history.replaceState({ __NA: true, tree: [1] }, "", "/v4");
+  window.history.replaceState({ __NA: true, tree: [1] }, "", "/debates");
 });
 afterEach(async () => {
   watcher?.disconnect();

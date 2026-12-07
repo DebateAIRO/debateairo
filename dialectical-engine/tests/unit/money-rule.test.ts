@@ -240,6 +240,35 @@ const outcome = (value: unknown) => Promise.resolve(value).then(() => "ADMITTED"
 const bodyCall = (guard: CostEnvelopeGuard) => guard.providerSeam({ runId: "run-1", price: PRICE, requireReportedUsage: true, phase: "BODY" })
   .assertCallAllowed(PROJECTION);
 
+describe("a CLOSE room named by the month says whether the estimate fits in what is left", () => {
+  const now = at("2026-10-20T12:00:00.000Z");
+  const early = at("2026-10-02T12:00:00.000Z");
+
+  it("Free at 80% with a debate estimated at more than the rest: MAY_PAUSE, with the month's reset", async () => {
+    const month = windowsOf("FREE", now)[0]!;
+    const answer = await roomWith({ plan: "FREE", charges: [{ at: early, runId: "run-0", micros: 264_000 }], now }).readRoom(QUESTION);
+    expect(answer).toMatchObject({ room: "CLOSE", scope: "PERSON_MONTH", monthFit: "MAY_PAUSE", resetsAt: month.resetsAt });
+  });
+
+  it("a paid month past its close edge with room for the estimate: FITS", async () => {
+    const answer = await roomWith({ plan: "PLUS", charges: [{ at: early, runId: "run-0", micros: 5_900_000 }], now }).readRoom(QUESTION);
+    expect(answer).toMatchObject({ room: "CLOSE", scope: "PERSON_MONTH", monthFit: "FITS" });
+  });
+
+  it("the same month with less than the estimate left: MAY_PAUSE", async () => {
+    const answer = await roomWith({ plan: "PLUS", charges: [{ at: early, runId: "run-0", micros: 6_100_000 }], now }).readRoom(QUESTION);
+    expect(answer).toMatchObject({ room: "CLOSE", scope: "PERSON_MONTH", monthFit: "MAY_PAUSE" });
+  });
+
+  it("a room that fits, a full one, and a CLOSE day say nothing about the month's fit", async () => {
+    expect((await roomWith({ plan: "PLUS", charges: [], now }).readRoom(QUESTION)).monthFit).toBeUndefined();
+    expect((await roomWith({ plan: "FREE", charges: [{ at: early, runId: "run-0", micros: 330_000 }], now }).readRoom(QUESTION)).monthFit).toBeUndefined();
+    const day = await roomWith({ plan: "PLUS", charges: [{ at: at("2026-10-20T01:00:00.000Z"), runId: "run-0", micros: 700_000 }], now }).readRoom(QUESTION);
+    expect(day).toMatchObject({ room: "CLOSE", scope: "PERSON_DAY" });
+    expect(day.monthFit).toBeUndefined();
+  });
+});
+
 describe("running work passes the day and the week, and the borrow is computed", () => {
   // 10 Oct: the day (10 Oct), the week (from 8 Oct) and the month (from 1 Oct) each start at their own instant.
   const now = at("2026-10-10T12:00:00.000Z");
@@ -312,6 +341,18 @@ describe("the month wall pauses the remaining calls", () => {
     expect(wall(6_160_000, 0)).toBe("WOULD_CROSS");
   });
 
+  it("the run's other calls in flight are not spend: they share the tolerance with the call, and never move the wall", () => {
+    const wall = (spentMicros: number, inFlightMicros: number, projectedMicros: number) => decideMonthWall({ spentMicros, inFlightMicros,
+      projectedMicros, limitMicros: 6_600_000, keepsReserveMicros: 440_000, toleranceMicros: 220_000 });
+    // One micro-unit below the wall, with others in flight worth far more than the room left: still sent.
+    expect(wall(6_159_999, 200_000, 20_001)).toBe("WITHIN");
+    // Everything in flight at its maximum would end the month past the wall plus the tolerance: not sent.
+    expect(wall(6_159_999, 200_000, 20_002)).toBe("WOULD_CROSS");
+    // At the wall on real spend, nothing is sent, in flight or not.
+    expect(wall(6_160_000, 0, 0)).toBe("WOULD_CROSS");
+    expect(() => wall(0, -1, 0)).toThrow("BUDGET_WALL_IN_FLIGHT_INVALID");
+  });
+
   // W3-8: the pause is durable. Nothing waits in memory: at the wall the call ends with the planned stop
   // RUN_MONTH_PAUSED (the runner releases the claim; the database keeps the debate paused until Continue).
   it("the runner records the pause once, with the planned work left, and ends the call with the planned stop", async () => {
@@ -381,7 +422,7 @@ describe("the month wall pauses the remaining calls", () => {
   });
 });
 
-describe("Continue: refused before the reset, after it the debate resumes without paying twice", () => {
+describe("Continue: refused while the month has no room, with room the debate resumes without paying twice", () => {
   const until = "2026-11-01T00:00:00.000Z";
   function pauses(state: "NONE" | "PAUSED" | "RESUMED" | null) {
     const resume = vi.fn(async () => "RECORDED" as const);
@@ -390,12 +431,14 @@ describe("Continue: refused before the reset, after it the debate resumes withou
   }
   const room = (has: boolean) => ({ monthHasRoom: vi.fn(async () => has) });
 
-  it("before the reset: refused with the reset, nothing recorded", async () => {
-    const { port, resume } = pauses("PAUSED");
-    expect(await continuePausedRun({ ownerRef: OWNER, runId: "run-1", now: at("2026-10-31T23:59:59.000Z") }, port, room(true)))
-      .toEqual({ kind: "UNTIL_RESET", until });
-    expect(resume).not.toHaveBeenCalled();
-    expect(monthPauseOf({ state: "PAUSED", resumable_at: until }, at("2026-10-31T23:59:59.000Z"), true)).toEqual({ until, can_continue: false });
+  it("a full month, before its reset or after it: refused with the reset, nothing recorded", async () => {
+    for (const now of ["2026-10-31T23:59:59.000Z", "2026-11-01T00:00:01.000Z"]) {
+      const { port, resume } = pauses("PAUSED");
+      expect(await continuePausedRun({ ownerRef: OWNER, runId: "run-1", now: at(now) }, port, room(false)))
+        .toEqual({ kind: "UNTIL_RESET", until });
+      expect(resume).not.toHaveBeenCalled();
+    }
+    expect(monthPauseOf({ state: "PAUSED", resumable_at: until }, false)).toEqual({ until, can_continue: false });
   });
 
   it("after the reset, with room: CONTINUING, recorded once; the run read offers it", async () => {
@@ -403,7 +446,14 @@ describe("Continue: refused before the reset, after it the debate resumes withou
     expect(await continuePausedRun({ ownerRef: OWNER, runId: "run-1", now: at("2026-11-01T00:00:01.000Z") }, port, room(true)))
       .toEqual({ kind: "CONTINUING" });
     expect(resume).toHaveBeenCalledTimes(1);
-    expect(monthPauseOf({ state: "PAUSED", resumable_at: until }, at("2026-11-01T00:00:01.000Z"), true)).toEqual({ until, can_continue: true });
+    expect(monthPauseOf({ state: "PAUSED", resumable_at: until }, true)).toEqual({ until, can_continue: true });
+  });
+
+  it("a month with room before its reset (a larger plan, or a pause with part of the month unused): the debate continues at once", async () => {
+    const { port, resume } = pauses("PAUSED");
+    expect(await continuePausedRun({ ownerRef: OWNER, runId: "run-1", now: at("2026-10-20T12:00:00.000Z") }, port, room(true)))
+      .toEqual({ kind: "CONTINUING" });
+    expect(resume).toHaveBeenCalledTimes(1);
   });
 
   it("not paused, or not the person's: nothing to continue", async () => {

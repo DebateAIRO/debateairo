@@ -9,6 +9,7 @@ import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { pickRegion } from "../support/signupRegion.js";
 import english from "../../apps/ui/messages/en/auth.json";
 import romanian from "../../apps/ui/messages/ro/auth.json";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a
@@ -50,21 +51,15 @@ async function mountRegion(locale = "en"): Promise<void> {
   }
   await act(async () => root.render(<Controlled />));
 }
-const checkAge = vi.fn();
 const register = vi.fn();
 async function mountFlow(key = "initial"): Promise<void> {
-  checkAge.mockReset().mockResolvedValue({ outcome: "allowed" });
   register.mockReset().mockResolvedValue({ message: "Registration sent", retry_after_seconds:60 });
-  await act(async () => root.render(<SignUpFlow key={key} catalog={english} turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={{ checkAge, register }} />));
+  await act(async () => root.render(<SignUpFlow key={key} catalog={english} turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={{ register }} />));
 }
 async function fillFlow(): Promise<void> {
-  for (const [name, value] of [["dob-d", "01"], ["dob-m", "01"], ["dob-y", "1990"]] as const) {
-    const input = query<HTMLInputElement>(`input[name="${name}"]`);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
+  // The age box first, with a real click: its re-render would reset the fields assigned directly below.
+  const age = query<HTMLInputElement>('input[name="age-confirmed"]');
+  if (!age.checked) await act(async () => age.click());
   for (const [name, value] of [["email", "person@example.test"], ["phone", "+40722123456"], ["password", "Passw0rd!"]] as const) {
     query<HTMLInputElement>(`input[name="${name}"]`).value = value;
   }
@@ -99,13 +94,12 @@ afterEach(async () => {
 });
 
 describe("RegionField artboard states", () => {
-  it("E1 places one region field between password and date of birth", async () => {
+  it("E1 places one region field between password and the age box", async () => {
     await mountFlow();
     const form = query<HTMLFormElement>('form[data-form="signup"]');
     const confirmation = query("#signup-password");
     const region = query("#signup-region-trigger");
-    // 2026-11-28 redesign: the date of birth is the design's fieldset (.au-dob, its first box named dob-…).
-    const date = query('input[name^="dob-"]');
+    const date = query('input[name="age-confirmed"]');
     expect(form.querySelectorAll(".regionField")).toHaveLength(1);
     expect(confirmation.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(region.compareDocumentPosition(date) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -327,9 +321,7 @@ describe("RegionField artboard states", () => {
     for (const name of ["privacy-accepted", "terms-accepted"]) {
       query<HTMLInputElement>(`input[name="${name}"]`).checked = false;
       await act(async () => query<HTMLInputElement>(`input[name="${name}"]`).click());
-      const acknowledge = all<HTMLButtonElement>('[role="dialog"] button').find((button) => button.textContent === "I have read it");
-      expect(acknowledge).toBeDefined();
-      await act(async () => acknowledge!.click());
+      expect(query<HTMLInputElement>(`input[name="${name}"]`).checked).toBe(true);
     }
     const button = query<HTMLButtonElement>("button.authPrimary");
     expect(isLocked(button)).toBe(true);
@@ -346,7 +338,6 @@ describe("RegionField artboard states", () => {
     await mountFlow();
     await fillFlow();
     await submitFlow();
-    expect(checkAge).not.toHaveBeenCalled();
     expect(register).not.toHaveBeenCalled();
   });
 

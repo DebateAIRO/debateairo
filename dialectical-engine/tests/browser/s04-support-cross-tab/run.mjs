@@ -306,14 +306,6 @@ async function member(c, kind, ctx) {
     await b.locator("#login-code").fill("123456");
     p = finished((r, pth) => pth === "/api/v1/auth/login" && r.method() === "POST" && (r.postData() ?? "").includes("challenge_token"));
     await b.locator("button.authPrimary").click({ noWaitAfter: true });
-  } else if (kind === "AGE-REFUSED") {
-    // tab B is on `/` with the age form (the account answers `required`)
-    const young = String(new Date().getUTCFullYear() - 10);
-    await b.locator('input[name="dob-m"]').fill("01");
-    await b.locator('input[name="dob-d"]').fill("15");
-    await b.locator('input[name="dob-y"]').fill(young);
-    p = finished((r, pth) => pth === "/api/v1/auth/age-confirmation" && r.method() === "POST");
-    await b.locator('form.authForm button[type="submit"]').click({ noWaitAfter: true });
   } else {
     // tab B is on /settings
     const sel = kind === "LOGOUT" ? b.getByRole("button", { name: "Sign out", exact: true })
@@ -330,7 +322,7 @@ async function member(c, kind, ctx) {
 
 /** Build tab A's conversation for an R01/R03 member, and put tab B where the member starts. */
 async function setupMember(c, kind) {
-  const email = kind === "AGE-REFUSED" ? `age.${c.tag}@s04.test` : `x.${c.tag}@s04.test`;
+  const email = `x.${c.tag}@s04.test`;
   const ctx = { email };
   if (kind !== "SIGNIN") {
     const s = await bFetch(c, "signin", email);
@@ -341,8 +333,7 @@ async function setupMember(c, kind) {
   await ackConsent(c.a);
   await sendA(c, c.marker);
   c.step = "tab B to the member's page";
-  if (kind === "AGE-REFUSED") { await c.b.goto(`${ORIGIN}/`, { waitUntil: "load" }); await c.b.locator('input[name="dob-y"]').waitFor({ state: "visible", timeout: 10000 }); }
-  else if (kind !== "SIGNIN") { await c.b.goto(`${ORIGIN}/settings`, { waitUntil: "load" }); await c.b.locator("#active-sessions-heading").waitFor({ state: "visible", timeout: 10000 }); }
+  if (kind !== "SIGNIN") { await c.b.goto(`${ORIGIN}/settings`, { waitUntil: "load" }); await c.b.locator("#active-sessions-heading").waitFor({ state: "visible", timeout: 10000 }); }
   return ctx;
 }
 
@@ -362,7 +353,6 @@ async function injectEraseAt(c, doneAt) {
 async function sessionChanged(c, kind) {
   const has = (await c.context.cookies(ORIGIN)).some((k) => k.name === "__Host-debateai-session" && k.value !== "");
   if (kind === "SIGNIN" ? !has : has) return `the member did not change the session (session cookie ${has ? "still set" : "absent"} after ${kind})`;
-  if (kind === "AGE-REFUSED" && !(await c.context.cookies(ORIGIN)).some((k) => k.name === "__Host-debateai-age-refusal")) return "the age check was not refused (no refusal cookie)";
   return null;
 }
 
@@ -379,7 +369,8 @@ async function waitAbsent(c, doneAt, bound) {
 }
 
 // ---------- the cases ----------
-const MEMBERS = ["SIGNIN", "LOGOUT", "REVOKE-THIS", "REVOKE-ALL", "AGE-REFUSED"];
+// The age check is the "I am 18 or over." box: it always passes and ends no session, so it is no member here.
+const MEMBERS = ["SIGNIN", "LOGOUT", "REVOKE-THIS", "REVOKE-ALL"];
 const cases = [];
 for (const m of MEMBERS) for (const state of ["visible", "hidden-flag"]) cases.push({ id: `R01-${m}-${state}`, run: (c) => runR01(c, m, state) });
 cases.push({ id: "R03-SIGNOUT", run: (c) => runR03(c, "LOGOUT") });

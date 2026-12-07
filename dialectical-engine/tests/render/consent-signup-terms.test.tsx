@@ -2,19 +2,17 @@
 vi.mock("@/components/auth/TurnstileChallenge", async()=>{const {useEffect}=await import("react");return {TurnstileChallenge:({onToken}:{onToken:(token:string)=>void})=>{useEffect(()=>onToken("test-proof"),[onToken]);return null;}};});
 
 /**
- * The Terms of Service row of the sign-up consent group (design artboard 8a, third row).
+ * The Terms of Service row of the sign-up consent group (its third row, under the age box and the
+ * privacy row).
  *
- * Added when the Terms became a document in the product: the row is the privacy row's twin
- * and follows the same ONE CLICK RULE — any click on the empty row OPENS the Terms and ticks
- * nothing; the ONLY route that ticks the box is the modal's `I have read it` (enabled as soon
- * as the Terms open, no scrolling asked); every dismissal leaves the box empty. The Terms box is a gate on the same submit,
- * refused from FormData exactly like the privacy box. (The 18+ row that once opened the group
- * is gone: the age gate replaced it with the date-of-birth field, Turn 8 — two rows remain.)
+ * The row is the privacy row's twin: it starts empty and one click on the box or on its sentence
+ * ticks it, with no document opened. The name "Terms of Service" opens the Terms for whoever wants
+ * to read them; opening and closing them ticks nothing, and their own `I have read it` ticks the
+ * box too. The Terms box is a gate on the same submit, refused from FormData like the privacy box.
  *
- * The privacy row's own behaviour stays pinned in `consent-signup-modal.test.tsx`; this file
- * pins what is NEW: the third row, the Terms dialog being the one that opens, the two dialogs
- * being distinguishable, and the two-box gate. Idioms are the sign-up suites' — `.click()`
- * inside `act` for every box, the scroll metrics shadowed on `HTMLElement.prototype`.
+ * The privacy row's own behaviour stays pinned in `consent-signup-modal.test.tsx`; this file pins
+ * the third row, the Terms dialog being the one that opens, the two dialogs being distinguishable,
+ * and the three-box gate. Idioms are the sign-up suites' — `.click()` inside `act` for every box.
  */
 
 import { act, useEffect } from "react";
@@ -23,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { DISPLAYED_LEGAL_EN } from "../support/signupLegal.js";
 import { pickRegion } from "../support/signupRegion.js";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a
@@ -133,25 +132,20 @@ function expectTermsOpen(): void {
   expect(document.getElementById("policy-modal-title"), "the policy stays closed").toBeNull();
 }
 
-/** The one lawful route to a ticked terms box. */
+/** The Terms row's own document control: the one way the Terms open from the form. */
+function termsControl(): HTMLElement {
+  return rows()[2]!.querySelector<HTMLElement>(".consentPolicyLink")!;
+}
+
+/** The Terms read and accepted through their own `I have read it`. */
 async function acknowledgeTerms(): Promise<void> {
   metrics.scrollTop = TOP.scrollTop;
-  await clickElement(field("terms-accepted"));
+  await clickElement(termsControl());
   expectTermsOpen();
-  // The region is still at its top (`TOP`, end not in view): no scrolling is asked for.
   expect(isLocked(dialogButton("I have read it")), "enabled on arrival, without scrolling").toBe(false);
   await clickElement(dialogButton("I have read it"));
   expect(field("terms-accepted").checked, "acknowledging must tick the terms box").toBe(true);
   expect(dialog(), "acknowledging must close the Terms").toBeNull();
-}
-
-/** The privacy row's lawful route, for the cases that need both boxes. */
-async function acknowledgePolicy(): Promise<void> {
-  metrics.scrollTop = TOP.scrollTop;
-  await clickElement(field("privacy-accepted"));
-  expect(dialog()!.getAttribute("aria-labelledby")).toBe("policy-modal-title");
-  await clickElement(dialogButton("I have read it"));
-  expect(field("privacy-accepted").checked, "acknowledging must tick the privacy box").toBe(true);
 }
 
 async function submit(): Promise<void> {
@@ -163,30 +157,8 @@ async function submit(): Promise<void> {
   await settle();
 }
 
-/** Type into a controlled text input the way React sees it (prototype setter + `input`). */
-async function type(name: string, value: string): Promise<void> {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(name), value);
-    field(name).dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-/* Age gate replaced the 18+ box (Turn 8): an adult date of birth, typed the way React sees it. */
-async function fillAdultDateOfBirth(): Promise<void> {
-  await type("dob-d", "01");
-  await type("dob-m", "01");
-  await type("dob-y", "1990");
-}
-
-async function mount(client?: {
-  register: ReturnType<typeof vi.fn>;
-  checkAge: ReturnType<typeof vi.fn>;
-}): Promise<void> {
-  /* A fresh fake per mount, so `checkAge` is reset exactly like `register`. */
-  const stub = client ?? {
-    register: vi.fn(),
-    checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" })
-  };
+async function mount(client?: { register: ReturnType<typeof vi.fn> }): Promise<void> {
+  const stub = client ?? { register: vi.fn() };
   await act(async () => root!.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={stub} />));
   await settle();
   await pickRegion("RO");
@@ -210,46 +182,48 @@ describe("sign-up — the Terms of Service row", () => {
     vi.unstubAllGlobals();
   });
 
-  // Rewritten to two rows: the age gate replaced the 18+ row (Turn 8).
-  it("renders two rows — privacy, terms — in that order, one required box each", async () => {
+  it("renders three rows — age, privacy, terms — in that order, one required empty box each", async () => {
     await mount();
 
     const consentRows = rows();
-    expect(consentRows).toHaveLength(2);
-    expect(document.querySelector('input[name="adult-affirmed"]'), "the 18+ box is gone").toBeNull();
+    expect(consentRows).toHaveLength(3);
+    expect(document.querySelector('input[name="adult-affirmed"]'), "the old 18+ box name is gone").toBeNull();
+    const age = field("age-confirmed");
     const privacy = field("privacy-accepted");
     const terms = field("terms-accepted");
-    expect(consentRows[0]!.contains(privacy)).toBe(true);
-    expect(consentRows[1]!.contains(terms)).toBe(true);
-    expect(consentRows[1]!.contains(privacy)).toBe(false);
+    expect(consentRows[0]!.contains(age)).toBe(true);
+    expect(consentRows[1]!.contains(privacy)).toBe(true);
+    expect(consentRows[2]!.contains(terms)).toBe(true);
+    expect(consentRows[2]!.contains(privacy)).toBe(false);
     expect(privacy.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     );
-
-    expect(terms.type).toBe("checkbox");
-    expect(terms.required).toBe(true);
-    expect(isLocked(terms)).toBe(false);
-    expect(terms.checked).toBe(false);
+    for (const box of [age, privacy, terms]) {
+      expect(box.type).toBe("checkbox");
+      expect(box.required).toBe(true);
+      expect(isLocked(box)).toBe(false);
+      expect(box.checked).toBe(false);
+    }
+    expect(consentRows[0]!.textContent?.trim()).toBe("I am 18 or over.");
+    expect(document.querySelectorAll('input[name^="dob-"]'), "no date of birth is asked").toHaveLength(0);
     expect(document.querySelectorAll("form")).toHaveLength(1);
   });
 
-  // Two sentences now: the age gate replaced the 18+ row (Turn 8).
-  it("carries the two sentences verbatim, each control a non-submitting button", async () => {
+  it("carries the two document sentences verbatim, each control a non-submitting button, and no line on how to tick", async () => {
     await mount();
 
     const consentRows = rows();
-    // 2026-11-28 redesign: the row also holds the design's line on how to tick the box (auth.signUp.privacyHow and
-    // termsHow), so the sentence is read from its own paragraph, the box's name (aria-labelledby).
-    expect(consentRows[0]!.querySelector(".consentText")!.textContent?.trim()).toBe(PRIVACY_ROW_TEXT);
-    expect(consentRows[1]!.querySelector(".consentText")!.textContent?.trim()).toBe(TERMS_ROW_TEXT);
+    expect(consentRows[1]!.querySelector(".consentText")!.textContent?.trim()).toBe(PRIVACY_ROW_TEXT);
+    expect(consentRows[2]!.querySelector(".consentText")!.textContent?.trim()).toBe(TERMS_ROW_TEXT);
+    expect(document.body.textContent, "nothing asks to open a document before ticking").not.toMatch(/To tick this box|open and tick/);
 
-    const policyControl = consentRows[0]!.querySelector(".consentPolicyLink");
+    const policyControl = consentRows[1]!.querySelector(".consentPolicyLink");
     expect(policyControl!.textContent).toBe("Privacy Policy");
     expect(policyControl!.getAttribute("type")).toBe("button");
-    const termsControl = consentRows[1]!.querySelector(".consentPolicyLink");
-    expect(termsControl, "missing the Terms of Service control").not.toBeNull();
-    expect(termsControl!.textContent).toBe("Terms of Service");
-    expect(termsControl!.getAttribute("type")).toBe("button");
+    const termsLink = consentRows[2]!.querySelector(".consentPolicyLink");
+    expect(termsLink, "missing the Terms of Service control").not.toBeNull();
+    expect(termsLink!.textContent).toBe("Terms of Service");
+    expect(termsLink!.getAttribute("type")).toBe("button");
   });
 
   it("names the terms box by its own sentence", async () => {
@@ -263,55 +237,54 @@ describe("sign-up — the Terms of Service row", () => {
     expect(labelledBy).not.toBe(field("privacy-accepted").getAttribute("aria-labelledby"));
   });
 
-  it("opens the Terms — never the policy — from the empty box, and ticks nothing", async () => {
+  it("ticks the Terms box from the empty box with one click, opening nothing", async () => {
     await mount();
 
     await clickElement(field("terms-accepted"));
 
-    expectTermsOpen();
-    expect(field("terms-accepted").checked, "the box must stay unticked").toBe(false);
+    expect(dialog(), "no document opens").toBeNull();
+    expect(field("terms-accepted").checked, "one click ticks it").toBe(true);
     expect(field("privacy-accepted").checked, "the privacy box is untouched").toBe(false);
-    expect(isLocked(createAccountButton())).toBe(true);
   });
 
-  // The terms row is now the second row: the age gate replaced the 18+ row (Turn 8).
-  it("opens the Terms from the row's sentence and from the Terms of Service control", async () => {
+  it("ticks from the row's sentence, and opens the Terms — never the policy — from the Terms of Service control", async () => {
     await mount();
-    const row = rows()[1]!;
+    const row = rows()[2]!;
 
     await clickElement(row.querySelector<HTMLElement>(".consentText")!);
-    expectTermsOpen();
-    expect(field("terms-accepted").checked).toBe(false);
-    await clickElement(closeControl());
     expect(dialog()).toBeNull();
+    expect(field("terms-accepted").checked).toBe(true);
+    await clickElement(row.querySelector<HTMLElement>(".consentText")!);
+    expect(field("terms-accepted").checked, "a second click unticks").toBe(false);
 
-    await clickElement(row.querySelector<HTMLElement>(".consentPolicyLink")!);
+    await clickElement(termsControl());
     expectTermsOpen();
-    expect(field("terms-accepted").checked).toBe(false);
+    expect(field("terms-accepted").checked, "opening the Terms ticks nothing").toBe(false);
   });
 
-  it("leaves the box empty on every dismissal: the close control, the backdrop, Escape", async () => {
+  it("leaves the box as it was on every dismissal: the close control, the backdrop, Escape", async () => {
     await mount();
 
-    await clickElement(field("terms-accepted"));
+    await clickElement(termsControl());
     await clickElement(closeControl());
     expect(dialog(), "× closes the Terms").toBeNull();
     expect(field("terms-accepted").checked).toBe(false);
     expect(document.activeElement, "focus returns to the terms input").toBe(field("terms-accepted"));
 
-    await clickElement(field("terms-accepted"));
+    await clickElement(termsControl());
     await clickElement(document.querySelector<HTMLElement>(".scrim.cc-in")!);
     expect(dialog(), "a backdrop click closes the Terms").toBeNull();
     expect(field("terms-accepted").checked).toBe(false);
 
     await clickElement(field("terms-accepted"));
+    await clickElement(termsControl());
     await pressEscape();
     expect(dialog(), "Escape closes the Terms").toBeNull();
-    expect(field("terms-accepted").checked).toBe(false);
+    expect(field("terms-accepted").checked, "a ticked box stays ticked").toBe(true);
     expect(document.activeElement, "focus returns to the terms input").toBe(field("terms-accepted"));
   });
 
-  it("ticks the box only through I have read it, closes, and returns focus", async () => {
+  it("ticks the box from the opened Terms' I have read it too, closes, and returns focus", async () => {
     await mount();
 
     await acknowledgeTerms();
@@ -319,69 +292,42 @@ describe("sign-up — the Terms of Service row", () => {
     expect(document.activeElement, "focus returns to the terms input").toBe(field("terms-accepted"));
   });
 
-  // The terms row is now the second row: the age gate replaced the 18+ row (Turn 8).
-  it("unchecks a ticked terms row directly, with no modal", async () => {
-    await mount();
-    await acknowledgeTerms();
-
-    await clickElement(rows()[1]!.querySelector<HTMLElement>(".consentText")!);
-
-    expect(field("terms-accepted").checked, "the box must uncheck").toBe(false);
-    expect(dialog(), "unchecking must open no dialog").toBeNull();
-  });
-
-  it("offers an enabled I have read it on every open of the Terms, without scrolling", async () => {
-    await mount();
-    await clickElement(field("terms-accepted"));
-    expect(isLocked(dialogButton("I have read it")), "enabled on the first open").toBe(false);
-    await clickElement(closeControl());
-
-    metrics.scrollTop = TOP.scrollTop;
-    await clickElement(field("terms-accepted"));
-
-    expectTermsOpen();
-    expect(isLocked(dialogButton("I have read it")), "enabled again on reopen").toBe(false);
-    expect(field("terms-accepted").checked).toBe(false);
-  });
-
-  // Rewritten to the two-box gate: the age gate replaced the 18+ box (Turn 8), and the date of
-  // birth does not gate the button.
-  it("keeps Create account disabled until both boxes are ticked", async () => {
+  it("keeps Create account disabled until the three boxes are ticked, each with one click", async () => {
     await mount();
     await pickRegion("RO");
 
-    await acknowledgePolicy();
-    expect(field("privacy-accepted").checked).toBe(true);
-    expect(isLocked(createAccountButton()), "one of two boxes: still disabled").toBe(true);
+    await clickElement(field("age-confirmed"));
+    await clickElement(field("privacy-accepted"));
+    expect(isLocked(createAccountButton()), "two of three boxes: still disabled").toBe(true);
 
-    await acknowledgeTerms();
-    expect(isLocked(createAccountButton()), "both boxes: enabled").toBe(false);
+    await clickElement(field("terms-accepted"));
+    expect(isLocked(createAccountButton()), "all three: enabled").toBe(false);
+    expect(dialog(), "no document was opened").toBeNull();
 
-    await clickElement(rows()[1]!.querySelector<HTMLElement>(".consentText")!);
+    await clickElement(rows()[2]!.querySelector<HTMLElement>(".consentText")!);
     expect(field("terms-accepted").checked).toBe(false);
     expect(isLocked(createAccountButton()), "unticking the Terms disables it again").toBe(true);
   });
 
-  // Rewritten to both boxes plus an adult date of birth: the age gate replaced the 18+ box (Turn 8).
-  it("refuses a scripted submit with the Terms box empty, and registers with both ticked", async () => {
+  it("refuses a scripted submit with the Terms box empty, and registers with all three ticked", async () => {
     const register = vi.fn().mockResolvedValue({ message: "sent", retry_after_seconds: 60 });
-    const checkAge = vi.fn().mockResolvedValue({ outcome: "allowed" });
-    await mount({ register, checkAge });
+    await mount({ register });
 
-    // First: its re-renders would reset the controlled fields assigned directly below.
-    await fillAdultDateOfBirth();
     await pickRegion("RO");
     field("email").value = "person@example.test";
     field("phone").value = "+40712345678";
     field("password").value = "Correct horse 7!";
+    field("age-confirmed").checked = true;
     field("privacy-accepted").checked = true;
     await submit();
     expect(register, "an empty Terms box must refuse the registration").not.toHaveBeenCalled();
 
+    // The refused submit re-rendered the controlled age box back to its state; it is ticked again here.
+    field("age-confirmed").checked = true;
     field("terms-accepted").checked = true;
     await submit();
     expect(register).toHaveBeenCalledTimes(1);
-    expect(register).toHaveBeenCalledWith(expect.objectContaining({email:"person@example.test",password:"Correct horse 7!",phone:"+40712345678",country: "RO", date_of_birth:"1990-01-01",...DISPLAYED_LEGAL_EN,turnstile_token:"test-proof"}));
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({email:"person@example.test",password:"Correct horse 7!",phone:"+40712345678",country: "RO", age_confirmed:true,...DISPLAYED_LEGAL_EN,turnstile_token:"test-proof"}));
     expect(document.querySelector('input[name="terms-accepted"]')).toBeNull();
   });
 });

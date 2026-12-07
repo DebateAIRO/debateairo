@@ -114,7 +114,7 @@ export default async function ContactPage() {
             <Way icon="mail" kind="tell" title={t(legal, "legal.contact.email")} value={COMPANY.emails.general}
               text={t(legal, "legal.notice.contact.usersFor")} more={t(legal, "legal.contact.emailMore")} href={mailHref(COMPANY.emails.general)} />
             <Way icon="phone" kind="tell" title={t(legal, "legal.contact.call")} value={COMPANY.phone}
-              text={t(legal, "legal.contact.callFor")} more={t(legal, "legal.contact.callMore")} href={phoneHref(COMPANY.phone)} />
+              text={`${t(legal, "legal.contact.callFor")} ${t(legal, "legal.notice.contact.phoneHoursValue")}.`} more={t(legal, "legal.contact.callMore")} href={phoneHref(COMPANY.phone)} />
             <WhenSupportOffered>
               <Way icon="chat" kind="pair" title={t(legal, "legal.contact.assistant")} value={t(legal, "legal.contact.assistantWhere")}
                 text={t(legal, "legal.contact.assistantFor")} more={t(legal, "legal.contact.assistantMore")} href="/help" ltr={false} />

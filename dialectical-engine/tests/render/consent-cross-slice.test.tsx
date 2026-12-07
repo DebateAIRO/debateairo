@@ -9,6 +9,7 @@ import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { CookieConsent } from "../../apps/ui/components/consent/CookieConsent.js";
 import { openSurfaceCount } from "../../apps/ui/components/consent/modalSemantics.js";
 import consentEnglish from "../../apps/ui/messages/en/consent.json" with { type: "json" };
+import "./legal-texts-loaded.js";
 
 const EN = consentEnglish as Record<string, string>;
 const WHAT_WE_STORE = EN["consent.bar.whatWeStore"]!;
@@ -93,6 +94,9 @@ const bar = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[role="region"][aria-label="${EN["consent.bar.label"]}"]`);
 const privacyBox = (): HTMLInputElement =>
   document.querySelector<HTMLInputElement>('input[name="privacy-accepted"]')!;
+/** The Privacy Policy name in the privacy row's sentence: the one control that opens the sign-up's policy. */
+const privacyLink = (): HTMLElement =>
+  privacyBox().closest(".consentRow")!.querySelector<HTMLElement>(".consentPolicyLink")!;
 const press = (key: string): void => {
   act(() => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -107,8 +111,7 @@ const activate = (b: HTMLButtonElement): void => {
 
 /** BOTH slices mounted in ONE document, the way `layout.tsx:45-49` composes them. */
 async function mountBoth(): Promise<void> {
-  /* A fresh fake per mount, so `checkAge` is reset exactly like `register`. */
-  const client = { register: vi.fn(), checkAge: vi.fn().mockResolvedValue({ outcome: "allowed" }) };
+  const client = { register: vi.fn() };
   await act(async () => {
     root!.render(
       <div className="appShell">
@@ -126,8 +129,8 @@ async function mountBoth(): Promise<void> {
 describe("cross-slice integration — both consent surfaces in one document", () => {
   it("P1 · both slices' surfaces coexist in one document", async () => {
     await mountBoth();
-    // Two rows (privacy, terms): the age gate replaced the 18+ row (Turn 8).
-    expect(document.querySelectorAll(".consentGroup .consentRow").length, "S02 rows").toBe(2);
+    // Three rows: the age box, privacy, terms.
+    expect(document.querySelectorAll(".consentGroup .consentRow").length, "S02 rows").toBe(3);
     expect(bar(), "S01 cookie bar").not.toBeNull();
     expect(dialogs().length, "no dialog open at rest").toBe(0);
   });
@@ -164,7 +167,7 @@ describe("cross-slice integration — both consent surfaces in one document", ()
     press("Escape");
 
     await act(async () => {
-      privacyBox().click();
+      privacyLink().click();
     });
     expect(policy(), "the consent-mode policy is open").not.toBeNull();
     // The policy's own root is its dim (the `.scrim` that wraps the `.lm` dialog), and the cookie card is closed by now:
@@ -203,7 +206,7 @@ describe("cross-slice integration — both consent surfaces in one document", ()
     expect(openSurfaceCount(), "one surface on the stack").toBe(1);
 
     await act(async () => {
-      privacyBox().click();
+      privacyLink().click();
     });
     expect(policy(), "the sign-up policy is open OVER the card").not.toBeNull();
     expect(openSurfaceCount(), "two surfaces on the stack").toBe(2);
@@ -262,7 +265,7 @@ describe("cross-slice integration — both consent surfaces in one document", ()
   it("P6 · with the policy opened FIRST, Escape closes the cookie card — the one opened LAST", async () => {
     await mountBoth();
     await act(async () => {
-      privacyBox().click(); // the sign-up policy FIRST
+      privacyLink().click(); // the sign-up policy FIRST
     });
     expect(policy(), "the sign-up policy is open").not.toBeNull();
     activate(labelled(WHAT_WE_STORE)); // the cookie card SECOND
@@ -283,7 +286,7 @@ describe("cross-slice integration — both consent surfaces in one document", ()
    *
    * The reviewer's version recorded the DEFECT's aftermath (the bar back, the policy still
    * trapping focus). This one records the shipped outcome: the surface that closes is the one
-   * the visitor was last in, the card underneath is still open with its twenty-two rows, and focus
+   * the visitor was last in, the card underneath is still open with its twenty-one rows, and focus
    * returns to the control that opened the policy — the privacy checkbox in the sign-up card,
    * which is still on the page.
    */
@@ -292,18 +295,18 @@ describe("cross-slice integration — both consent surfaces in one document", ()
 
     await mountBoth();
     activate(labelled(WHAT_WE_STORE));
-    expect(rows(), "the card's twenty-two rows are present").toBe(22);
+    expect(rows(), "the card's twenty-one rows are present").toBe(21);
 
     await act(async () => {
-      privacyBox().click();
+      privacyLink().click();
     });
     press("Escape");
 
     expect(policy(), "the policy closed").toBeNull();
     expect(card(), "the card is still there").not.toBeNull();
     expect(bar(), "the bar has not come back underneath it").toBeNull();
-    expect(rows(), "and the card still shows its twenty-two rows").toBe(22);
-    expect(document.activeElement, "focus returns to the control that opened the policy").toBe(
+    expect(rows(), "and the card still shows its twenty-one rows").toBe(21);
+    expect(document.activeElement, "focus returns to the box the opened policy is about").toBe(
       privacyBox()
     );
 

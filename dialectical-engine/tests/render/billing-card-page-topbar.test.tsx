@@ -13,7 +13,9 @@ import { setPathname } from "next/navigation";
 vi.mock("../../apps/ui/node_modules/next/link.js", () => ({
   default: ({ children, ...props }: { children: ReactNode; href: string }) => (
     <a data-client-navigation="next/link" {...props}>{children}</a>
-  )
+  ),
+  // The pressed link's spinner (components/ui/PendingMark.tsx) reads its link's state: no page is on its way here.
+  useLinkStatus: () => ({ pending: false })
 }));
 vi.mock("@/lib/api", () => ({ contractClient: { readSession: async () => ({ session_id: "synthetic-authenticated" }) } }));
 
@@ -39,7 +41,7 @@ function topBarLinks(document: Document): readonly (HTMLAnchorElement | null | u
   return [
     document.querySelector<HTMLAnchorElement>('header.topbar a.brand'),
     document.querySelector<HTMLAnchorElement>('header.topbar a.btn.cta'),
-    document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/v4?maps=all"]'),
+    document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/debates?maps=all"]'),
     document.querySelector<HTMLAnchorElement>('a[role="menuitem"][href="/settings"]')
   ];
 }
@@ -55,7 +57,7 @@ describe("N19 the card pages' top bar is the site's own", () => {
       expect(brand?.getAttribute("aria-label")).toBe("Dialectical Engine — home");
       // The wordmark leads home (the header has no Library link); Ask leads to the ask page.
       expect(brand?.getAttribute("href")).toBe("/");
-      expect(ask?.getAttribute("href")).toBe("/v4");
+      expect(ask?.getAttribute("href")).toBe("/debates");
       expect(questions).not.toBeNull();
       expect(settings).not.toBeNull();
       // No card page is special any more (spec 2026-10-05 §2.18): the brand and Ask use next/link everywhere.

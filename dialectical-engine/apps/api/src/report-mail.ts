@@ -73,7 +73,7 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
 /** The mail's params: the report's link, and why a file is missing, as flags. */
 export function reportMailParams(input: Readonly<{ appUrl: string; rootRunId: string; missing: "LANGUAGE" | "SIZE" | "FAILED" | null }>): Record<string, string> {
   return {
-    reportUrl: new URL(`/v4/debate/${encodeURIComponent(input.rootRunId)}/report`, input.appUrl).toString(),
+    reportUrl: new URL(`/debates/${encodeURIComponent(input.rootRunId)}/report`, input.appUrl).toString(),
     pdfLanguage: input.missing === "LANGUAGE" ? "true" : "false",
     pdfTooLarge: input.missing === "SIZE" ? "true" : "false"
   };

@@ -7,6 +7,7 @@ import { OnboardingEvidenceService } from '../../apps/api/src/onboarding-evidenc
 import type { AuditContextHasher } from '@debateai/crypto';
 import { hashToken } from '@debateai/crypto';
 import { currentDocument } from '@debateai/legal-manifest';
+import { AGE_RULE_VERSION } from '@debateai/kernel';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
 let db: TestDatabase, authorization: Pool, registration: Pool;
 const source = { ipArgon2id: 'argon2id-audit:v1:' + 'ab'.repeat(32), userAgentArgon2id: 'argon2id-audit:v1:' + 'cd'.repeat(32) }, proof = () => hashToken('verification', randomBytes(32).toString('base64url'));
@@ -86,7 +87,14 @@ describe('pending onboarding independent email-proof authority', () => {
         await db.pool.query('UPDATE identity.verification_token_credential SET token_hash=$1 WHERE token_hash=$2', [tokenHash, a.tokenHash]);
         const input = { enrollment_token: token, locale: 'en', terms: currentDocument('TERMS', 'en'), privacy: currentDocument('PRIVACY', 'en'), terms_accepted: true, privacy_acknowledged: true, adult_affirmed: true };
         expect(await evidence.status('PENDING', { enrollment_token: token, locale: 'en' }, requestSource)).toMatchObject({ status: 'pending_mfa', age_confirmation_required: true, legal_acceptance_required: true });
-        await evidence.complete('PENDING', { ...input, date_of_birth: '1990-01-01' }, requestSource);
+        // The age check is owed, so a completion without the ticked "I am 18 or over." box is refused and records nothing.
+        await expect(evidence.complete('PENDING', input, requestSource)).rejects.toThrow('AUTH_INPUT_INVALID');
+        await expect(evidence.complete('PENDING', { ...input, age_confirmed: false }, requestSource)).rejects.toThrow();
+        expect((await db.pool.query('SELECT count(*)::int n FROM identity.age_check WHERE user_id=$1', [a.user])).rows[0].n).toBe(0);
+        await evidence.complete('PENDING', { ...input, age_confirmed: true }, requestSource);
+        // The record says only: passed, at 18, under the current rule version, with the country and the time.
+        expect((await db.pool.query('SELECT outcome,min_age_applied,rule_version,country_code FROM identity.age_check WHERE user_id=$1', [a.user])).rows)
+            .toEqual([{ outcome: 'passed', min_age_applied: 18, rule_version: AGE_RULE_VERSION, country_code: 'RO' }]);
         await evidence.complete('PENDING', input, requestSource);
         expect(await evidence.status('PENDING', { enrollment_token: token, locale: 'en' }, requestSource)).toMatchObject({ age_confirmation_required: false, legal_acceptance_required: false });
         expect((await db.pool.query('SELECT count(*)::int n FROM legal.acceptance WHERE owner_ref=(SELECT owner_ref FROM identity."user" WHERE user_id=$1)', [a.user])).rows[0].n).toBe(3);

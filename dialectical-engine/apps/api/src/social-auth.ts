@@ -8,7 +8,6 @@ import { AuthFlowError, type AuthSourceAdmission, type RegistrationService, type
 import type { AuthenticatedSession, ConsumerSessionProducer } from './sessions.js';
 import { SocialProviders, socialAuthorizationUrl, type SocialProvider, type SocialProviderConfiguration } from './social-providers/provider.js';
 import { socialName } from './social-providers/oidc.js';
-import { dobFromIso, meetsMinimumAge } from '@debateai/kernel';
 import { socialHash } from './social-providers/hashes.js';
 export const SOCIAL_BROWSER_COOKIE = '__Host-debateai-social-browser';
 export const SOCIAL_FLOW_COOKIE = '__Host-debateai-social-flow';
@@ -154,8 +153,8 @@ export class SocialAuthService implements SocialAuthApplication {
     }
     async completeSignup(input: unknown, source: RegistrationSource, admission: AuthSourceAdmission): Promise<SocialRegistrationResult> {
         const p = parseConsumerSecurityInput(CompleteSocialSignupRequestSchema, input);
-        const birth = dobFromIso(p.date_of_birth);
-        if (!admission || !birth || !meetsMinimumAge(birth))
+        // The schema admits only the ticked "I am 18 or over." box (age_confirmed: true).
+        if (!admission || p.age_confirmed !== true)
             throw new AuthFlowError('AUTH_INPUT_INVALID');
         try {
             const authority = await this.authority(p.continuation_token, source);

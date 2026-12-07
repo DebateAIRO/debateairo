@@ -2,7 +2,6 @@ import { canonicalSignup, passedTurnstile } from "../support/turnstileFixtures.j
 import { describe, expect, it, vi } from "vitest";
 import { REGION_COUNTRY_CODES, US_STATE_CODES } from "@debateai/kernel";
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue } from "@debateai/register";
-import { AGE_REFUSAL_COOKIE_NAME } from "@debateai/contract";
 import type { GeoLookup } from "@debateai/geo";
 import { buildApi, type AskApplication } from "../../apps/api/src/index.js";
 import { CountryGate } from "../../apps/api/src/country-gate.js";
@@ -65,12 +64,12 @@ describe("registration region API", () => {
     expect(register).not.toHaveBeenCalled();
     await instance.close();
   });
-  it("C9 rejects malformed region before the age refusal cookie", async () => {
+  it("C9 rejects malformed region before the age box is read", async () => {
     const { instance, register } = api();
-    const response = await post(instance, REGISTER_BODY, "81.196.20.30", { cookie: `${AGE_REFUSAL_COOKIE_NAME}=refused` });
+    const response = await post(instance, { ...REGISTER_BODY, age_confirmed: false }, "81.196.20.30");
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual(invalid);
-    expect(cookies(response).some((cookie) => cookie.startsWith(AGE_REFUSAL_COOKIE_NAME))).toBe(false);
+    expect(cookies(response)).toEqual([]);
     expect(register).not.toHaveBeenCalled();
     await instance.close();
   });
@@ -120,9 +119,9 @@ describe("registration region API", () => {
     expect(country.audit.recordCountryGateRefusal.mock.calls[0]?.[0]).toMatchObject({ country: "RU" });
     expect((await post(instance, { ...REGISTER_BODY, country: "XX" }, "5.45.1.1")).statusCode).toBe(403);
     expect((await post(instance, { ...REGISTER_BODY, country: "XX" })).statusCode).toBe(400);
-    const declared = await post(instance, { ...REGISTER_BODY, country: "KE", date_of_birth: "2020-01-01" });
+    const declared = await post(instance, { ...REGISTER_BODY, country: "KE", age_confirmed: false });
     expect(declared.statusCode).toBe(403); expect(declared.json()).toEqual({ error: "COUNTRY_SIGNUP_UNAVAILABLE" });
-    expect(cookies(declared).some((cookie) => cookie.startsWith(AGE_REFUSAL_COOKIE_NAME))).toBe(false);
+    expect(cookies(declared)).toEqual([]);
     await instance.close();
   });
   it("C13 permits a closed declared country when no gate is composed", async () => {

@@ -93,7 +93,7 @@ describe("0198: the report by email", () => {
     expect(channel.messages).toHaveLength(1);
     const { mail, raw } = channel.messages[0]!;
     expect(mail).toMatchObject({ to: ADDRESS, templateId: "REPORT_READY", locale: "en",
-      params: { reportUrl: `${APP}/v4/debate/${root}/report`, pdfLanguage: "false", pdfTooLarge: "false" } });
+      params: { reportUrl: `${APP}/debates/${root}/report`, pdfLanguage: "false", pdfTooLarge: "false" } });
     expect(mail.params).not.toHaveProperty("publicUrl");
     expect([...mailAttachmentFactsOf(mail.attachments ?? [])]).toContain("REPORT_PDF");
     expect(raw).toContain('filename="debate-harbour-2026-11-29.pdf"');
@@ -183,7 +183,7 @@ describe("0198: the report by email", () => {
       [visitor.ownerRef])).rows[0]!.publication_ref;
     const { mail } = channel.messages[0]!;
     expect(mail).toMatchObject({ to: "otto@example.test" });
-    expect(mail.params).toEqual({ reportUrl: `${APP}/v4/debate/${publicRoot}/report`, pdfLanguage: "false", pdfTooLarge: "false" });
+    expect(mail.params).toEqual({ reportUrl: `${APP}/debates/${publicRoot}/report`, pdfLanguage: "false", pdfTooLarge: "false" });
     // The person asked for the report; the public page is not named, in either part of the mail.
     const rendered = renderMail(mail.templateId, mail.locale, mail.params, { attached: mailAttachmentFactsOf(mail.attachments ?? []) });
     for (const part of [rendered.text, rendered.html]) {

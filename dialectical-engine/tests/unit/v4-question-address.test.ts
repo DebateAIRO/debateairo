@@ -23,7 +23,7 @@ const answer = (): Answer => seed.answer({
 }) as Answer;
 const story = () => seed.story("aaaa1111-1111-4111-8111-111111111111", "READY", "2026-10-27T15:41:00.000Z");
 const map = () => buildV4Map({ runId: RUN, answer: answer(), story: story() });
-const PAGE = `/v4/debate/${RUN}`;
+const PAGE = `/debates/${RUN}`;
 
 describe("the open question in the address", () => {
   it("reads ?path=, ?open= and ?dig=, and none of them is the main question", () => {

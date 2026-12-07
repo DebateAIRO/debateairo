@@ -40,7 +40,7 @@ describe("auth registration contract client", () => {
     }) as typeof fetch;
     const client = createContractClient("https://api.debateai.test", fetchImplementation);
 
-    await expect(client.register({email:"person@example.test",password:"correct horse battery staple",phone:"+40712345678",country: "RO", date_of_birth:"1990-01-01",terms:{version:"2.0",sha256:"a".repeat(64)},privacy:{version:"3.0",sha256:"b".repeat(64)},locale:"en",ui_locale:"en",time_zone:"Europe/Bucharest",turnstile_token:"test-proof"})).resolves.toEqual({ message: REGISTRATION_MESSAGE, retry_after_seconds: 60 });
+    await expect(client.register({email:"person@example.test",password:"correct horse battery staple",phone:"+40712345678",country: "RO", age_confirmed:true,terms:{version:"2.0",sha256:"a".repeat(64)},privacy:{version:"3.0",sha256:"b".repeat(64)},locale:"en",ui_locale:"en",time_zone:"Europe/Bucharest",turnstile_token:"test-proof"})).resolves.toEqual({ message: REGISTRATION_MESSAGE, retry_after_seconds: 60 });
     await expect(client.resendVerification(RESEND_INPUT))
       .resolves.toEqual({ message: RESEND_MESSAGE, retry_after_seconds: 60 });
     await expect(client.startRecovery("person@example.test"))
@@ -55,7 +55,7 @@ describe("auth registration contract client", () => {
         password: "correct horse battery staple",
         phone: "+40712345678",
         ui_locale: "en", time_zone: "Europe/Bucharest",turnstile_token:"test-proof",
-        country: "RO", date_of_birth: "1990-01-01",
+        country: "RO", age_confirmed: true,
         terms: { version: "2.0", sha256: "a".repeat(64) },
         privacy: { version: "3.0", sha256: "b".repeat(64) },
         locale: "en"
@@ -95,7 +95,7 @@ describe("auth registration contract client", () => {
       password: "correct horse battery staple",
       phone: "+40722123456",
       ui_locale: "en-US", time_zone: "America/New_York", turnstile_token: "test-proof",
-      date_of_birth: "1990-01-01",
+      age_confirmed: true,
       terms: { version: "2.0", sha256: "a".repeat(64) },
       privacy: { version: "3.0", sha256: "b".repeat(64) },
       locale: "en",
@@ -110,7 +110,7 @@ describe("auth registration contract client", () => {
       (async () => Response.json({ message: "That account already exists." }, { status: 202 })) as typeof fetch
     );
 
-    await expect(client.register({email:"person@example.test",password:"password",phone:"+40712345678",country: "RO", date_of_birth:"1990-01-01",terms:{version:"2.0",sha256:"a".repeat(64)},privacy:{version:"3.0",sha256:"b".repeat(64)},locale:"en",ui_locale:"en",time_zone:null,turnstile_token:"test-proof"}))
+    await expect(client.register({email:"person@example.test",password:"password",phone:"+40712345678",country: "RO", age_confirmed:true,terms:{version:"2.0",sha256:"a".repeat(64)},privacy:{version:"3.0",sha256:"b".repeat(64)},locale:"en",ui_locale:"en",time_zone:null,turnstile_token:"test-proof"}))
       .rejects.toMatchObject({ code: "INVALID_RESPONSE", status: 202 });
   });
 
@@ -146,7 +146,7 @@ describe("auth registration contract client", () => {
 
 const REGISTRATION_INPUT = {
   email: "person@example.test", password: "correct horse battery staple", phone: "+40722123456",
-  country: "RO", date_of_birth: "1990-01-01",
+  country: "RO", age_confirmed: true,
   terms: { version: "2.0", sha256: "a".repeat(64) },
   privacy: { version: "3.0", sha256: "b".repeat(64) },
   locale: "en", ui_locale: "en-US", time_zone: "America/New_York", turnstile_token: "test-proof"
@@ -189,7 +189,7 @@ describe("streamlined consumer auth boundary", () => {
     expect(bodies).toEqual([
       {
         email: "person@example.test", password: "correct horse battery staple", phone: "+40722123456",
-        country: "RO", date_of_birth: "1990-01-01", terms: { version: "2.0", sha256: "a".repeat(64) },
+        country: "RO", age_confirmed: true, terms: { version: "2.0", sha256: "a".repeat(64) },
         privacy: { version: "3.0", sha256: "b".repeat(64) }, locale: "en", ui_locale: "en-US",
         time_zone: "America/New_York", turnstile_token: "test-proof"
       },
@@ -381,4 +381,33 @@ it('publishes the optional sign-in and recovery-start proof fields, bounded like
     '#/components/schemas/LoginBeginRequestSchema', '#/components/schemas/LoginCompleteRequestSchema'
   ]);
   expect((openapi as Record<string, any>).components.schemas.LoginBeginRequestSchema.required).not.toContain('turnstile_token');
+});
+
+describe("the age box on the wire", () => {
+  it("sign-up and the Google and Apple sign-up take only the literal ticked box, never a date of birth", () => {
+    for (const schema of [contract.RegisterRequestSchema, contract.CompleteSocialSignupRequestSchema]) {
+      const base = schema === contract.RegisterRequestSchema
+        ? REGISTRATION_INPUT
+        : (({ password: _password, ...rest }) => ({ ...rest, continuation_token: "h".repeat(43) }))(REGISTRATION_INPUT);
+      expect(schema.safeParse(base).success).toBe(true);
+      const { age_confirmed: _box, ...withoutBox } = base;
+      expect(schema.safeParse(withoutBox).success).toBe(false);
+      for (const box of [false, "true", 1, null]) expect(schema.safeParse({ ...base, age_confirmed: box }).success).toBe(false);
+      expect(schema.safeParse({ ...withoutBox, date_of_birth: "1990-01-01" }).success).toBe(false);
+    }
+  });
+
+  it("the one-time check of an older account posts the ticked box alone", async () => {
+    const calls: { path: string; body: unknown }[] = [];
+    const client = createContractClient("https://api.debateai.test", (async (input, init) => {
+      calls.push({ path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) });
+      return Response.json({ outcome: "allowed" });
+    }) as typeof fetch);
+    await expect(client.confirmAge()).resolves.toEqual({ outcome: "allowed" });
+    expect(calls).toEqual([{ path: "/v1/auth/age-confirmation", body: { age_confirmed: true } }]);
+    expect(contract.AgeConfirmationRequestSchema.safeParse({ age_confirmed: false }).success).toBe(false);
+    expect(contract.AgeConfirmationRequestSchema.safeParse({ date_of_birth: "1990-01-01" }).success).toBe(false);
+    expect("checkAge" in client).toBe(false);
+    expect((openapi as Record<string, any>).paths["/v1/auth/age-check"]).toBeUndefined();
+  });
 });

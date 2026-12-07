@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { openPointPathOf, type OpenNowItem, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
-import type { V4Map, V4Selection } from "@/lib/v4/types";
+import { basisKey, TRUST_WORDS, type V4Map, type V4Selection } from "@/lib/v4/types";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
@@ -96,6 +97,25 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
 }
 
 /**
+ * What each of the four trust words means, folded under the key. This page is where most readers first meet the words, so
+ * their meaning is one press away from them. The sentences are the report's own, so a word means the same on both pages.
+ */
+function TrustWordsMeaning({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  return (
+    <Fold head={t(catalog, "v4.public.wordsMean")} className="pd-words">
+      <dl className="pd-wordsList" data-public-words-mean>
+        {TRUST_WORDS.map((word) => (
+          <div key={word}>
+            <dt className="b">{t(catalog, `v4.trust.${word}`)}</dt>
+            <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED") : `v4.report.word.${word}`)}</dd>
+          </div>
+        ))}
+      </dl>
+    </Fold>
+  );
+}
+
+/**
  * "How sure" beside the answer. The answer's own words lead: a path debate's own trust word for its answer (`branches.main_trust`, the
  * weakest-path rule, as the owner's map says it) and the storyteller's own sentence on how sure the answer is. The count of the points
  * (howSureSentence) speaks for the answer only when the debate has neither: a majority of agreed points can read "Mostly sure" over an
@@ -106,8 +126,11 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
   const confidence = map.confidence?.trim() ?? "";
   const story = confidence.length > 0 ? <p className="t2" {...aiText(storyLocale)} data-public-confidence>{confidence}</p> : null;
   const key = words ? (
-    <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
+    <>
+      <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
+      <TrustWordsMeaning catalog={catalog} />
+    </>
   ) : null;
   if (word === null && story === null) return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} />{key}</> : null;
   return (

@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Запитати",
   "chrome.yourAccount": "Ваш обліковий запис",
+  "v4.common.loading": "Завантаження…",
   "v4.header.used.PERSON_DAY": "Сьогодні: використано {percent}% вашої квоти",
   "v4.header.used.PERSON_WEEK": "Цього тижня: використано {percent}% вашої квоти",
   "v4.header.used.PERSON_MONTH": "Цього місяця: використано {percent}% вашої квоти",

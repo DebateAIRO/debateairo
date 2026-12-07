@@ -101,15 +101,21 @@ describe("sign-in copy says what to do", () => {
 
 describe("sign-up explains a disabled Create account", () => {
   it("names what is missing and stops naming it once done", async () => {
-    const host = await render(<SignUpFlow client={{ register: vi.fn(), checkAge: vi.fn() }} />);
+    const host = await render(<SignUpFlow client={{ register: vi.fn() }} />);
     const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => candidate.textContent === "Create account")!;
     expect(isLocked(button)).toBe(true);
     const hint = () => (button.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
     expect(hint()).toContain("Choose your country");
-    expect(hint()).toContain("tick both boxes");
+    expect(hint()).toContain("tick the boxes above");
+    expect(hint(), "ticking needs no document opened").not.toMatch(/open/i);
     await pickRegion("RO");
     expect(hint()).not.toContain("Choose your country");
-    expect(hint()).toContain("tick both boxes");
+    expect(hint()).toContain("tick the boxes above");
+    for (const name of ["age-confirmed", "privacy-accepted", "terms-accepted"]) {
+      await act(async () => host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.click());
+    }
+    expect(hint()).not.toContain("tick the boxes above");
+    expect(isLocked(button)).toBe(false);
   });
 });
 

@@ -53,7 +53,7 @@ async function account() {
 /** Design note 2026-10-09 item 3: a used code is no longer refilled, so a restart needs another saved code. */
 async function secondCode(a: Awaited<ReturnType<typeof account>>) { const code = generateRecoveryCode(2); await db.pool.query('INSERT INTO identity.recovery_code(recovery_code_id,user_id,code_slot,code_hash,created_at) VALUES($1,$2,2,$3,now())', [randomUUID(), a.userId, await hashRecoveryCode(argon2, code, mfaPolicy.recoveryCodes.argon2id)]); return code; }
 async function proof(a: Awaited<ReturnType<typeof account>>, code = a.code) { const send = await a.recovery.prepareStart({ email: a.email }, a.source); await send?.(); expect(a.delivered.at(-1)?.recipient).toBe(a.email); return a.recovery.prove({ token: a.delivered.at(-1)!.token, recovery_code: code, method: 'passkey' }, a.source); }
-async function accept(a: Awaited<ReturnType<typeof account>>, cap: string) { const status = await a.evidence.status('RECOVERY', { recovery_capability: cap, locale: 'en' }, a.source); await a.evidence.complete('RECOVERY', { recovery_capability: cap, locale: 'en', terms: currentDocument('TERMS', 'en'), privacy: currentDocument('PRIVACY', 'en'), terms_accepted: true, privacy_acknowledged: true, adult_affirmed: true, ...(status.age_confirmation_required ? { date_of_birth: '1990-01-01' } : {}) }, a.source); }
+async function accept(a: Awaited<ReturnType<typeof account>>, cap: string) { const status = await a.evidence.status('RECOVERY', { recovery_capability: cap, locale: 'en' }, a.source); await a.evidence.complete('RECOVERY', { recovery_capability: cap, locale: 'en', terms: currentDocument('TERMS', 'en'), privacy: currentDocument('PRIVACY', 'en'), terms_accepted: true, privacy_acknowledged: true, adult_affirmed: true, ...(status.age_confirmation_required ? { age_confirmed: true } : {}) }, a.source); }
 describe('real consumer recovery crypto and replacement journeys', () => {
     it('accepts both proofs only, completes one signed UV replacement, and denies old methods while gated', async () => {
         const a = await account(), p = await proof(a);
@@ -207,13 +207,12 @@ describe('real consumer recovery crypto and replacement journeys', () => {
     it('keeps stale displayed documents out of evidence and never extends the capability during completion', async () => {
         const a = await account(), p = await proof(a), before = (await db.pool.query('SELECT cap_issued_at,cap_expires_at,epoch FROM identity.consumer_recovery_gate WHERE user_id=$1', [a.userId])).rows[0];
         await a.evidence.status('RECOVERY', { recovery_capability: p.recovery_capability, locale: 'en' }, a.source);
-        await expect(a.evidence.complete('RECOVERY', { recovery_capability: p.recovery_capability, locale: 'en', terms: { version: '0.0', sha256: 'a'.repeat(64) }, privacy: currentDocument('PRIVACY', 'en'), terms_accepted: true, privacy_acknowledged: true, adult_affirmed: true, date_of_birth: '1990-01-01' }, a.source)).rejects.toThrow();
+        await expect(a.evidence.complete('RECOVERY', { recovery_capability: p.recovery_capability, locale: 'en', terms: { version: '0.0', sha256: 'a'.repeat(64) }, privacy: currentDocument('PRIVACY', 'en'), terms_accepted: true, privacy_acknowledged: true, adult_affirmed: true, age_confirmed: true }, a.source)).rejects.toThrow();
         expect((await db.pool.query('SELECT count(*)::int n FROM legal.acceptance WHERE owner_ref=$1', [a.ownerRef])).rows[0].n).toBe(0);
         await accept(a, p.recovery_capability);
         await accept(a, p.recovery_capability);
         expect((await db.pool.query('SELECT cap_issued_at,cap_expires_at,epoch FROM identity.consumer_recovery_gate WHERE user_id=$1', [a.userId])).rows[0]).toEqual(before);
         expect((await db.pool.query('SELECT count(*)::int n FROM legal.acceptance WHERE owner_ref=$1', [a.ownerRef])).rows[0].n).toBe(3);
-        expect(JSON.stringify((await db.pool.query('SELECT * FROM identity.age_check WHERE user_id=$1', [a.userId])).rows)).not.toContain('1990-01-01');
         await expect(a.evidence.status('PENDING', { enrollment_token: p.recovery_capability, locale: 'en' }, a.source)).rejects.toThrow();
     });
     it('offers only standalone passkey recovery when the stored password cannot pass selected-policy admission', async () => {

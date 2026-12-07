@@ -9,7 +9,7 @@ import { V4PublicFlag } from "./V4PublicFlag";
 import { V4CopyLink } from "./V4PublicMark";
 
 /*
- * The top of a debate's page, one component for both of its addresses: the owner's (`/v4/debate/<run id>`) and the public one
+ * The top of a debate's page, one component for both of its addresses: the owner's (`/debates/<run id>`) and the public one
  * (`/public/debate/<public ref>`), and for the owner's page while the debate still runs. The same debate shows the same head at both
  * addresses, in this order: the four steps (only while a debate runs); the question as the page's title; who asked it and when (with the
  * upvote count on a public debate); the owner's own lines (the Public / Private mark, what the question used), shown to

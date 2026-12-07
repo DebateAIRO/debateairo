@@ -362,7 +362,7 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     act(() => opener!.click());
 
     expect(card(), "the same card opens").not.toBeNull();
-    expect(card()!.querySelectorAll(".cc-item").length, "the twenty-two items").toBe(22);
+    expect(card()!.querySelectorAll(".cc-item").length, "the twenty-one items").toBe(21);
     expect(raw(), "opening the card writes nothing").toBe(before);
 
     // One panel, mounted once, in the page the SPEC names.

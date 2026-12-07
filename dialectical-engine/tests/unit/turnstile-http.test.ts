@@ -11,7 +11,7 @@ import { authPolicyFromRegisterRows, AUTH_POLICY_REGISTER_ROWS } from "@debateai
 import { RegistrationService, InProcessAuthRateLimiter, sourceContext, REGISTRATION_PUBLIC_RESPONSE, RESEND_PUBLIC_RESPONSE } from "../../apps/api/src/registration.js";
 
 const legal = { terms: { version: "2.0", sha256: "a".repeat(64) }, privacy: { version: "3.0", sha256: "b".repeat(64) } };
-export const signup = { email: "person@example.test", password: "password-123", phone: "+40 722 123 456", date_of_birth: "1990-01-01", country: "RO", ...legal, locale: "ro", ui_locale: "ro", time_zone: "Europe/Bucharest", turnstile_token: "fixture-proof" };
+export const signup = { email: "person@example.test", password: "password-123", phone: "+40 722 123 456", age_confirmed: true, country: "RO", ...legal, locale: "ro", ui_locale: "ro", time_zone: "Europe/Bucharest", turnstile_token: "fixture-proof" };
 const resend = { email: signup.email, locale: "ro", ui_locale: "ro", time_zone: null, turnstile_token: "resend-proof" };
 function harness(result: "passed" | "rejected" | "unavailable" | null = "passed") {
   const work: unknown[] = []; const proofs: unknown[] = [];
@@ -99,8 +99,8 @@ describe("mandatory proof at the public identity boundary", () => {
   });
   it("preserves cheap country and age refusals before verification", async () => {
     const { api, work, proofs } = harness();
-    try { const response = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: { ...signup, date_of_birth: "2020-01-01" } });
-      expect(response.statusCode).toBe(403); expect(response.headers["set-cookie"]).toBeDefined(); expect(work).toEqual([]); expect(proofs).toEqual([]);
+    try { const response = await api.inject({ headers: { origin: TEST_APP_ORIGIN }, method: "POST", url: "/v1/auth/register", payload: { ...signup, age_confirmed: false } });
+      expect(response.statusCode).toBe(400); expect(response.json()).toMatchObject({ error: "AUTH_INPUT_INVALID" }); expect(work).toEqual([]); expect(proofs).toEqual([]);
     } finally { await api.close(); }
   });
 });

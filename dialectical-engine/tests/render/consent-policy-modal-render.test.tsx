@@ -9,6 +9,7 @@ import {
 } from "../../apps/ui/components/consent/PrivacyPolicyModal.js";
 import { POLICY_JUMP, POLICY_SECTIONS } from "../../apps/ui/lib/privacyPolicy.js";
 import { legalEffectiveDay } from "../support/legalText.js";
+import "./legal-texts-loaded.js";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -200,7 +201,8 @@ describe("privacy policy modal — rendered", () => {
     // 58 again since section 5 gained its paragraph on DeepInfra on 16 November 2026.
     // 59 since section 5 gained its paragraph on Amazon (Privacy 3.16).
     // 61 since section 8 gained its paragraphs on the publication check and the Report button's check (Privacy 1.2).
-    expect(expectedParagraphs).toBe(61);
+    // 62 since section 5 gained its paragraph on the models and checks Anthropic serves.
+    expect(expectedParagraphs).toBe(62);
     // R22 item 15: section 2's and section 7's "Page settings and visits" rows add two. R22 decisions 35 and 36: the report's rows and the sealed original's row add three.
     // Privacy 3.12 (plan Task 83c): section 2's and section 7's "Questions not started yet" rows add two.
     // 0157 (Privacy 3.11, amended in place): three table rows more.
@@ -211,7 +213,8 @@ describe("privacy policy modal — rendered", () => {
     // Privacy 1.5: sections 2 and 7 each gain a row on reports by email.
     // Privacy 1.6: section 4 gains a row on emailing the report, section 7 two on the emailed codes and a session's steps.
     // Privacy 1.8: section 7 gains a row on remembered browsers, and section 13 the cookie that remembers one.
-    expect(expectedBullets).toBe(105);
+    // 104 since section 13's table lost the row of the under-age refusal cookie, which is no longer set.
+    expect(expectedBullets).toBe(104);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });

@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, createContractClient } from "@debateai/contract";
 import { SignUpFlow } from "../../apps/ui/components/SignUpFlow.js";
 import { AgeConfirmationFlow } from "../../apps/ui/components/AgeConfirmationFlow.js";
-import { resolveDobLocale } from "../../apps/ui/lib/dob/dobLocale.js";
 import english from "../../apps/ui/messages/en/auth.json";
 import german from "../../apps/ui/messages/de/auth.json";
 import { pickRegion } from "../support/signupRegion.js";
+import "./legal-texts-loaded.js";
 
 /**
  * Locked: natively disabled, or aria-disabled — a locked control that stays in the Tab order so a
@@ -19,7 +19,8 @@ import { pickRegion } from "../support/signupRegion.js";
 const isLocked = (control: HTMLButtonElement | HTMLSelectElement): boolean =>
   control.disabled || control.getAttribute("aria-disabled") === "true";
 
-/* Age gate — the sign-up flow (8a → 8j) and the existing-account interstitial (8k). */
+/* Age gate — sign-up and the existing-account check ask the age with one required "I am 18 or over." box, empty at
+   first. No date of birth is asked, and nothing is checked before register. */
 
 const REGISTRATION_MESSAGE =
   "If this address can be registered, verification instructions will arrive. Check your spam folder.";
@@ -29,12 +30,11 @@ let host: HTMLDivElement;
 let requests: { path: string; body: unknown }[];
 
 /** A real contract client over a recording fetch: the assertions are about the network. */
-function networkClient(ageOutcome: "allowed" | "refused", registerStatus = 202, registerBody: unknown = { message: REGISTRATION_MESSAGE, retry_after_seconds: 60 }) {
+function networkClient(registerStatus = 202, registerBody: unknown = { message: REGISTRATION_MESSAGE, retry_after_seconds: 60 }) {
   return createContractClient("https://app.debateai.test", (async (url: URL | string, init: RequestInit = {}) => {
     const path = new URL(String(url)).pathname;
     if(path==="/v1/auth/providers")return Response.json({providers:[]});
     requests.push({ path, body: init.body === undefined ? undefined : JSON.parse(String(init.body)) });
-    if (path === "/v1/auth/age-check") return Response.json({ outcome: ageOutcome });
     if (path === "/v1/auth/register") return Response.json(registerBody, { status: registerStatus });
     return Response.json({ error: "NOT_FOUND" }, { status: 404 });
   }) as typeof fetch);
@@ -49,24 +49,17 @@ async function setValue(name: string, value: string): Promise<void> {
   });
 }
 
-async function fillForm(dateOfBirth: readonly [string, string, string] | null): Promise<void> {
+/** Fills the form and ticks both document boxes with one click each; the age box only when `ageBox` says so. */
+async function fillForm(ageBox: boolean): Promise<void> {
   await setValue("email", "adult@example.test");
   await setValue("phone", "+40712345678");
   await setValue("password", "Correct horse 7!");
-  if (dateOfBirth !== null) {
-    await setValue("dob-d", dateOfBirth[0]);
-    await setValue("dob-m", dateOfBirth[1]);
-    await setValue("dob-y", dateOfBirth[2]);
-  }
   await pickRegion("RO");
-  for (const name of ["privacy-accepted", "terms-accepted"]) {
+  for (const name of ["privacy-accepted", "terms-accepted", ...(ageBox ? ["age-confirmed"] : [])]) {
     await act(async () => field(name).click());
-    const acknowledgement = [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-      .find((button) => button.textContent === "I have read it");
-    expect(acknowledgement, `missing ${name} acknowledgement`).toBeDefined();
-    await act(async () => acknowledgement!.click());
     expect(field(name).checked).toBe(true);
   }
+  expect(host.querySelector('[role="dialog"]'), "no document had to be opened").toBeNull();
 }
 
 async function submit(): Promise<void> {
@@ -90,153 +83,82 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("sign-up with the date of birth (8a)", () => {
-  it("places the date of birth after Password and before the privacy consent, with no 18+ box", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
+describe("sign-up with the age box", () => {
+  it("asks no date of birth: one required, empty \"I am 18 or over.\" box opens the consent group", async () => {
+    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient()} />));
     const form = host.querySelector("form")!;
-    const password=field("password");
-    const fieldset = form.querySelector("fieldset.au-dob")!;
-    const consent = form.querySelector(".consentGroup")!;
-    expect(password.compareDocumentPosition(fieldset) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(fieldset.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(form.querySelector('input[name="adult-affirmed"]')).toBeNull();
-    expect(form.querySelectorAll(".consentRow")).toHaveLength(2);
-    expect(form.textContent).not.toMatch(/18/);
-    expect(fieldset.closest(".authField")).not.toBeNull();
+    expect(form.querySelector("fieldset"), "no date-of-birth fieldset").toBeNull();
+    expect(form.querySelectorAll('input[name^="dob-"]')).toHaveLength(0);
+    const rows = form.querySelectorAll(".consentGroup .consentRow");
+    expect(rows).toHaveLength(3);
+    const box = field("age-confirmed");
+    expect(rows[0]!.contains(box)).toBe(true);
+    expect(box.type).toBe("checkbox");
+    expect(box.required).toBe(true);
+    expect(box.checked, "never pre-ticked").toBe(false);
+    expect(box.defaultChecked, "never pre-ticked").toBe(false);
+    const name = host.querySelector(`#${box.getAttribute("aria-labelledby")}`)!;
+    expect(name.textContent).toBe("I am 18 or over.");
+    expect(field("password").compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("checks the date on submit before any request", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
-    await fillForm(null);
+  it("keeps Create account unavailable while the age box is empty, and says to tick the boxes", async () => {
+    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient()} />));
+    await fillForm(false);
+    const button = host.querySelector<HTMLButtonElement>("button.authPrimary")!;
+    expect(isLocked(button)).toBe(true);
+    expect(host.querySelector("#signup-submit-hint")!.textContent).toBe(english["auth.signUp.consentHint"]);
+    expect(english["auth.signUp.consentHint"]).toBe("To create your account, tick the boxes above.");
+    await act(async () => field("age-confirmed").click());
+    expect(isLocked(button)).toBe(false);
+    expect(host.querySelector("#signup-submit-hint")).toBeNull();
+  });
+
+  it("refuses a scripted submit with the age box empty: the reason under the box, focus on it, no request", async () => {
+    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient()} />));
+    await fillForm(false);
     await submit();
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("Enter the day, month and year.");
     expect(requests).toEqual([]);
+    expect(host.querySelector("#signup-age-confirmed-error")!.textContent).toBe(english["auth.age.required"]);
+    expect(field("age-confirmed").getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field("age-confirmed"));
+    await act(async () => field("age-confirmed").click());
+    expect(host.querySelector("#signup-age-confirmed-error"), "ticking clears the reason").toBeNull();
   });
 
-  it("asks the age check first, then registers with the ISO date", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
-    await fillForm(["14", "03", "1998"]);
+  it("registers at once with age_confirmed: true and no date of birth, and asks nothing before", async () => {
+    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient()} />));
+    await fillForm(true);
     await submit();
-    expect(requests.map((request) => request.path)).toEqual(["/v1/auth/age-check", "/v1/auth/register"]);
-    expect(requests[0]!.body).toEqual({ date_of_birth: "1998-03-14" });
-    expect(requests[1]!.body).toMatchObject({ date_of_birth: "1998-03-14" });
-    expect(requests[1]!.body).not.toHaveProperty("adult_affirmed");
+    expect(requests.map((request) => request.path)).toEqual(["/v1/auth/register"]);
+    expect(requests[0]!.body).toMatchObject({ age_confirmed: true });
+    expect(requests[0]!.body).not.toHaveProperty("date_of_birth");
+    expect(requests[0]!.body).not.toHaveProperty("adult_affirmed");
     expect(host.querySelector('[role="status"]')!.textContent).toContain(english["auth.signUp.registrationSent"]);
   });
 
-  it("refuses a date under 18 on the form: the reason under the field, Create account disabled, no request", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 8, 29, 12)) });
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
-    await fillForm(["14", "03", "2012"]);
-    const message = host.querySelector("#dob-msg")!;
-    expect(message.textContent).toBe("You must be 18 or over in order for you to create an account.");
-    expect(message.getAttribute("data-state")).toBe("bad");
-    for (const name of ["dob-d", "dob-m", "dob-y"]) {
-      expect(field(name).getAttribute("aria-invalid")).toBe("true");
-      expect(field(name).getAttribute("aria-describedby")).toBe("dob-msg");
-    }
-    expect(isLocked(host.querySelector<HTMLButtonElement>("button.authPrimary")!)).toBe(true);
-    // A scripted submit gets no further than the disabled button would.
-    await submit();
-    expect(requests).toEqual([]);
-    expect(host.querySelector("form")).not.toBeNull();
-    vi.useRealTimers();
+  it("says the box in the reader's language, with the English sentence until it is translated (de)", async () => {
+    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} catalog={german} client={networkClient()} />));
+    const box = field("age-confirmed");
+    expect(host.querySelector(`#${box.getAttribute("aria-labelledby")}`)!.textContent).toBe(german["auth.age.confirm"]);
   });
 
-  it("holds the boundary: 18 tomorrow is refused on the form, exactly 18 today goes through", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 8, 29, 12)) });
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
-    await fillForm(["30", "09", "2008"]);
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("You must be 18 or over in order for you to create an account.");
-    await submit();
-    expect(requests).toEqual([]);
-    await setValue("dob-d", "29");
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("Valid date");
-    await submit();
-    expect(requests.map((request) => request.path)).toEqual(["/v1/auth/age-check", "/v1/auth/register"]);
-    expect(requests[0]!.body).toEqual({ date_of_birth: "2008-09-29" });
-    vi.useRealTimers();
-  });
-
-  it.each([
-    ["born in 1500", ["14", "03", "1500"], "Enter a year from 1900 onwards."],
-    ["born in the future", ["14", "03", "2030"], "That date is in the future."],
-    ["an impossible date", ["31", "02", "2001"], "That date doesn't exist. Check the day and month."]
-  ] as const)("refuses %s on the form as soon as the date is complete, and sends nothing", async (_label, date, text) => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 8, 29, 12)) });
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
-    await fillForm(date);
-    expect(host.querySelector("#dob-msg")!.textContent).toBe(text);
-    expect(host.querySelector("#dob-msg")!.getAttribute("data-state")).toBe("bad");
-    expect(isLocked(host.querySelector<HTMLButtonElement>("button.authPrimary")!)).toBe(true);
-    await submit();
-    expect(requests).toEqual([]);
-    vi.useRealTimers();
-  });
-
-  it("stays quiet while the date is still being typed", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} />));
-    await setValue("dob-d", "14");
-    await setValue("dob-m", "03");
-    await setValue("dob-y", "150");
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("");
-  });
-
-  it("names the minimum age in the reader's language (de)", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} catalog={german} dobLocale={resolveDobLocale("de")} client={networkClient("allowed")} />));
-    await setValue("dob-d", "01");
-    await setValue("dob-m", "01");
-    await setValue("dob-y", "2015");
-    expect(host.querySelector("#dob-msg")!.textContent)
-      .toBe("Sie müssen mindestens 18 Jahre alt sein, um ein Konto zu erstellen.");
-  });
-
-  it("on a server refusal (the lockout) shows only the refusal screen and never calls register", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("refused")} />));
-    await fillForm(["14", "03", "1998"]);
-    await submit();
-    expect(requests.map((request) => request.path)).toEqual(["/v1/auth/age-check"]);
-    expect(requests.some((request) => request.path === "/v1/auth/register")).toBe(false);
-    // The redesign (AgeRefused): a bare page with the wordmark and the foot line around one statement card; the card
-    // holds the one sentence and the one way home.
-    const card = host.querySelector('[data-screen="age-refusal"]')!;
-    const heading = card.querySelector("h1")!;
-    expect(heading.textContent).toBe("We can't create an account for you.");
-    const links = card.querySelectorAll("a");
-    expect(links).toHaveLength(1);
-    expect(links[0]!.textContent).toBe("Back to the home page");
-    expect(links[0]!.getAttribute("href")).toBe("/");
-    expect(host.querySelector("form")).toBeNull();
-    expect(host.textContent).not.toMatch(/\b18\b|try again|\bage\b|minimum|old/i);
-  });
-
-  it("shows the same refusal when register itself refuses the age", async () => {
+  it("has no refusal screen: an old AUTH_AGE_REFUSED answer is one more failed sign-up", async () => {
     await act(async () => root.render(
-      <SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed", 403, { error: "AUTH_AGE_REFUSED", message: "AUTH_AGE_REFUSED" })} />
+      <SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient(403, { error: "AUTH_AGE_REFUSED", message: "AUTH_AGE_REFUSED" })} />
     ));
-    await fillForm(["01", "01", "1990"]);
+    await fillForm(true);
     await submit();
-    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("We can't create an account for you.");
-  });
-
-  it("renders the refusal straight away while the lockout cookie is set (reload, back, second attempt)", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} client={networkClient("allowed")} refused />));
-    expect(host.querySelector("form")).toBeNull();
-    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("We can't create an account for you.");
-    expect(requests).toEqual([]);
-  });
-
-  it("speaks the reader's language on the refusal (de)", async () => {
-    await act(async () => root.render(<SignUpFlow turnstile={{siteKey:"test-site",nonce:"test-nonce"}} catalog={german} dobLocale={resolveDobLocale("de")} refused />));
-    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("Wir können kein Konto für Sie erstellen.");
-    expect(host.querySelector('[data-screen="age-refusal"] a')!.textContent).toBe("Zur Startseite");
+    expect(host.querySelector('[data-screen="age-refusal"]')).toBeNull();
+    expect(host.querySelector("form")).not.toBeNull();
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe(english["auth.signUp.creationFailed"]);
   });
 });
 
-describe("the existing-account interstitial (8k)", () => {
+describe("the existing-account check", () => {
   function fakeClient(overrides: Partial<{
     readAgeConfirmation: () => Promise<{ status: "required" | "confirmed" }>;
-    confirmAge: (date: string) => Promise<{ outcome: "allowed" | "refused" }>;
+    confirmAge: () => Promise<{ outcome: "allowed" }>;
   }> = {}) {
     return {
       readAgeConfirmation: vi.fn(overrides.readAgeConfirmation ?? (async () => ({ status: "required" as const }))),
@@ -244,52 +166,39 @@ describe("the existing-account interstitial (8k)", () => {
     };
   }
 
-  // The design's AgeCheck (25-gates) has no small label above the heading: the promise about the date is the blue notice.
-  it("shows the heading, the promise, the widget and one Confirm button", async () => {
+  it("shows the heading, what is kept, the empty age box and one Confirm button", async () => {
     const client = fakeClient();
     await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
-    expect(host.querySelector("h1")!.textContent).toBe("Confirm your date of birth to keep using Dialectical Engine");
-    expect(host.querySelector(".note.tell")!.textContent).toBe("We ask once. Only the result is kept, never the date.");
-    expect(host.querySelector("fieldset.gt-dob legend")!.textContent).toBe("Date of birth");
+    expect(host.querySelector("h1")!.textContent).toBe("Confirm your age to keep using Dialectical Engine");
+    expect(host.querySelector(".note.tell")!.textContent).toBe("We ask once and keep only your answer.");
+    expect(host.querySelector("fieldset")).toBeNull();
+    const box = field("age-confirmed");
+    expect(box.checked).toBe(false);
+    expect(box.required).toBe(true);
+    expect(host.querySelector(`#${box.getAttribute("aria-labelledby")}`)!.textContent).toBe("I am 18 or over.");
     const buttons = host.querySelectorAll('button[type="submit"]');
     expect(buttons).toHaveLength(1);
     expect(buttons[0]!.textContent).toBe("Confirm");
   });
 
-  it("continues on a pass", async () => {
+  it("sends the ticked box and continues", async () => {
     const onConfirmed = vi.fn();
     const client = fakeClient();
     await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={onConfirmed} onSignedOut={vi.fn()} />));
-    await setValue("dob-d", "14");
-    await setValue("dob-m", "03");
-    await setValue("dob-y", "1998");
+    await act(async () => field("age-confirmed").click());
     await submit();
-    expect(client.confirmAge).toHaveBeenCalledWith("1998-03-14");
+    expect(client.confirmAge).toHaveBeenCalledTimes(1);
+    expect(client.confirmAge).toHaveBeenCalledWith();
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 
-  it("freezes into the refusal on a fail", async () => {
-    const onConfirmed = vi.fn();
-    const client = fakeClient({ confirmAge: async () => ({ outcome: "refused" }) });
-    await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={onConfirmed} onSignedOut={vi.fn()} />));
-    await setValue("dob-d", "29");
-    await setValue("dob-m", "09");
-    await setValue("dob-y", "2010");
-    await submit();
-    expect(onConfirmed).not.toHaveBeenCalled();
-    expect(host.querySelector("#age-refusal-title")!.textContent).toBe("We can't create an account for you.");
-    expect(host.querySelector("form")).toBeNull();
-  });
-
-  it("validates before asking and never sends an invalid date", async () => {
+  it("sends nothing while the box is empty, says why under it and focuses it", async () => {
     const client = fakeClient();
     await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
-    await setValue("dob-d", "31");
-    await setValue("dob-m", "02");
-    await setValue("dob-y", "2001");
     await submit();
-    expect(host.querySelector("#dob-msg")!.textContent).toBe("That date doesn't exist. Check the day and month.");
     expect(client.confirmAge).not.toHaveBeenCalled();
+    expect(host.querySelector("#age-check-age-confirmed-error")!.textContent).toBe(english["auth.age.required"]);
+    expect(document.activeElement).toBe(field("age-confirmed"));
   });
 
   it("moves on when the account has nothing left to confirm, and to sign-in when signed out", async () => {
@@ -303,12 +212,19 @@ describe("the existing-account interstitial (8k)", () => {
     expect(onSignedOut).toHaveBeenCalledTimes(1);
   });
 
-  it("says so when the check itself fails, without refusing", async () => {
+  it("signs out when the session ended meanwhile", async () => {
+    const onSignedOut = vi.fn();
+    const client = fakeClient({ confirmAge: async () => { throw new ContractHttpError("COOKIE_SESSION_REQUIRED", 409, "no session"); } });
+    await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={vi.fn()} onSignedOut={onSignedOut} />));
+    await act(async () => field("age-confirmed").click());
+    await submit();
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the check itself fails, and keeps the form", async () => {
     const client = fakeClient({ confirmAge: async () => { throw new ContractHttpError("NETWORK_FAILURE", 0, "offline"); } });
     await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
-    await setValue("dob-d", "14");
-    await setValue("dob-m", "03");
-    await setValue("dob-y", "1998");
+    await act(async () => field("age-confirmed").click());
     await submit();
     expect(host.querySelector('[role="alert"]')!.textContent).toBe("The check could not be completed. Try again.");
     expect(host.querySelector("form")).not.toBeNull();

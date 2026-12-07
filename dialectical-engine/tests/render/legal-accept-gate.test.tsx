@@ -49,6 +49,7 @@ import { PRIVACY_POLICY } from "../../apps/ui/lib/privacyPolicy.js";
 import { TERMS_OF_SERVICE } from "../../apps/ui/lib/termsOfService.js";
 import newDebateEnglish from "../../apps/ui/messages/en/newDebate.json" with { type: "json" };
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import "./legal-texts-loaded.js";
 
 // These pages are only shown to a signed-in person: each test starts in a browser that holds a session's cookies.
 beforeEach(() => holdSessionCookies().drop);
@@ -308,7 +309,7 @@ describe("which signed-in pages the accept screen covers (paid plans L4)", () =>
   });
 
   it("shows the age gate's one-time interstitial FIRST: no legal status read while the age check is owed (R3-2)", async () => {
-    // PR #41: an account created before the date-of-birth field still owes its one-time age check. AuthGate sends
+    // An account created before sign-up asked about age still owes its one-time age check. AuthGate sends
     // it to the interstitial and renders nothing else, so the legal accept screen cannot appear before it.
     age.required.mockResolvedValue(true);
     mocks.client.getLegalStatus.mockResolvedValue(OWED_TERMS);

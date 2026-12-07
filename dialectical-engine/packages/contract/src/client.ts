@@ -426,8 +426,6 @@ export const INVESTIGATION_CLOSED = "INVESTIGATION_CLOSED" as const;
 export type InvestigationClosedRefusal = Readonly<{ error: typeof INVESTIGATION_CLOSED; message: typeof INVESTIGATION_CLOSED }>;
 
 export interface ContractClient {
-  /** Age gate: answers `refused` (and sets the lockout cookie) for anyone under the minimum age. */
-  checkAge(dateOfBirth: string): Promise<AgeCheckResult>;
   register(input: RegisterRequest): Promise<VerificationAck>;
   resendVerification(input: ResendVerificationRequest): Promise<VerificationAck>;
   /** `turnstileToken`: the widget proof, required by the server only under TURNSTILE_RECOVERY_REQUIRED. */
@@ -473,8 +471,8 @@ export interface ContractClient {
   forgetRememberedDevices(): Promise<ForgottenRememberedDevicesResponse>;
   /** Existing accounts without an age record answer `required` (the one-time 8k interstitial). */
   readAgeConfirmation(): Promise<AgeConfirmationStatus>;
-  /** `refused` freezes the account, ends its sessions and sets the lockout cookie. */
-  confirmAge(dateOfBirth: string): Promise<AgeCheckResult>;
+  /** Sends the ticked "I am 18 or over." box; the account's age check is then recorded as passed. */
+  confirmAge(): Promise<AgeCheckResult>;
   /** `required` until the account agrees, once, before its first debate. */
   readSensitiveDataConsent(): Promise<SensitiveDataConsentStatus>;
   /** Agrees to the current sensitive-data notice, shown in `locale`. */
@@ -656,7 +654,7 @@ export interface ContractClient {
   /** How many AI calls the debate's paths made, and what for: counts only (./run-calls.ts). */
   readRunCalls(runId: string): Promise<RunCalls>;
   /**
-   * R22 W3-8 (the money rule): Continue on a debate paused at the month wall. Pressed before the month reset it is
+   * R22 W3-8 (the money rule): Continue on a debate paused at the month wall. Pressed while the month has no room it is
    * refused and nothing changes: the 409 RUN_PAUSED_UNTIL_RESET body is answered as data, with its `until`. V4 start step, Task 57f: the
    * same route continues the person's own FAILED debate where it stopped; a failed debate it cannot continue (409 RUN_NOT_CONTINUABLE) and
    * one with no room left for the rest (409 RUN_CONTINUE_NO_ROOM) are answered as data too, nothing changed.
@@ -834,17 +832,12 @@ export function createContractClient(
       { method: "POST", body: JSON.stringify(StartCombineRequestSchema.parse(input)), ...(signal === undefined ? {} : { signal }) }),
     startPathFit: (input: StartFitRequest, signal?: AbortSignal) => request("/v1/asks/paths/fit", StartFitResponseSchema,
       { method: "POST", body: JSON.stringify(StartFitRequestSchema.parse(input)), ...(signal === undefined ? {} : { signal }) }),
-    checkAge: (dateOfBirth: string) => request(
-      "/v1/auth/age-check",
-      AgeCheckResultSchema,
-      { method: "POST", body: JSON.stringify({ date_of_birth: dateOfBirth }) }
-    ),
     register,
     readAgeConfirmation: () => request("/v1/auth/age-confirmation", AgeConfirmationStatusSchema),
-    confirmAge: (dateOfBirth: string) => request(
+    confirmAge: () => request(
       "/v1/auth/age-confirmation",
       AgeCheckResultSchema,
-      { method: "POST", body: JSON.stringify({ date_of_birth: dateOfBirth }) }
+      { method: "POST", body: JSON.stringify({ age_confirmed: true }) }
     ),
     readSensitiveDataConsent: () => request("/v1/account/sensitive-data-consent", SensitiveDataConsentStatusSchema),
     giveSensitiveDataConsent: (locale: string) => request(

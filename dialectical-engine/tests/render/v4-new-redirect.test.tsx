@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
  * V4 start step, Task 78 (spec 2026-11-03 §4.5 "The classic view"; decision record: V4 replaces V3): `/new` redirects
- * to `/v4`, a topic handed in by a link going along (`/v4?topic=…`, the first one, cut at 4000 like the ask page's own
+ * to `/debates`, a topic handed in by a link going along (`/debates?topic=…`, the first one, cut at 4000 like the ask page's own
  * cut); "Open in the classic view" leaves the ask page; old debates' classic pages still open, and the header can still
  * offer a classic view when a page hands it one (the map and report pages hand none).
  * The redesign: the account menu is the app's one top bar's (components/TopBar.tsx, above every page, kit.accountMenu),
@@ -46,7 +46,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 
 import NewDebatePage from "../../apps/ui/app/new/page.js";
-import V4AskPage from "../../apps/ui/app/v4/page.js";
+import V4AskPage from "../../apps/ui/app/debates/page.js";
 import DebatePage from "../../apps/ui/app/debate/[id]/page.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
@@ -90,7 +90,7 @@ beforeEach(() => {
   gate.session = "IN";
   resetRedirects();
   resetNotFoundCalls();
-  window.history.replaceState(null, "", "/v4");
+  window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
@@ -100,36 +100,36 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-describe("/new goes to /v4 (V4 replaces V3)", () => {
+describe("/new goes to /debates (V4 replaces V3)", () => {
   it("with no topic, to the ask page itself", async () => {
     await expect(NewDebatePage({})).rejects.toThrow("NEXT_REDIRECT");
-    expect(readRedirects()).toEqual(["/v4"]);
+    expect(readRedirects()).toEqual(["/debates"]);
   });
 
   it("with a topic, the topic goes along, written for the address", async () => {
     await expect(NewDebatePage({ searchParams: Promise.resolve({ topic: "Trams & buses?" }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(readRedirects()).toEqual(["/v4?topic=Trams%20%26%20buses%3F"]);
+    expect(readRedirects()).toEqual(["/debates?topic=Trams%20%26%20buses%3F"]);
   });
 
   it("a repeated topic keeps its first value, and an empty one carries nothing", async () => {
     await expect(NewDebatePage({ searchParams: Promise.resolve({ topic: ["Trams?", "Buses?"] }) })).rejects.toThrow("NEXT_REDIRECT");
     await expect(NewDebatePage({ searchParams: Promise.resolve({ topic: "" }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(readRedirects()).toEqual(["/v4?topic=Trams%3F", "/v4"]);
+    expect(readRedirects()).toEqual(["/debates?topic=Trams%3F", "/debates"]);
   });
 
   it("a topic longer than the ask page takes is cut at 4000, never refused", async () => {
     await expect(NewDebatePage({ searchParams: Promise.resolve({ topic: `${"a".repeat(4000)}TAIL` }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(readRedirects()).toEqual([`/v4?topic=${"a".repeat(4000)}`]);
+    expect(readRedirects()).toEqual([`/debates?topic=${"a".repeat(4000)}`]);
   });
 
   it("a cut through a character written in two halves (an emoji) drops the half, so the address can still be written", async () => {
     await expect(NewDebatePage({ searchParams: Promise.resolve({ topic: `${"a".repeat(3999)}🚋 trams` }) })).rejects.toThrow("NEXT_REDIRECT");
-    expect(readRedirects()).toEqual([`/v4?topic=${"a".repeat(3999)}`]);
+    expect(readRedirects()).toEqual([`/debates?topic=${"a".repeat(3999)}`]);
   });
 });
 
 // Review of Task 78 (5 Nov): the topic goes along only if the ask page reads it back. The landing page's question box
-// sends `/new?topic=…`, so the ask page itself (app/v4/page.tsx) is handed what the address it was sent to holds, as
+// sends `/new?topic=…`, so the ask page itself (app/debates/page.tsx) is handed what the address it was sent to holds, as
 // Next hands a page its query, and its box must start with the same words (Romanian, 3-byte script, the cut, an emoji).
 describe("the ask page starts with the words /new carried", () => {
   it.each([
@@ -141,7 +141,7 @@ describe("the ask page starts with the words /new carried", () => {
     await expect(NewDebatePage({ searchParams: Promise.resolve({ topic }) })).rejects.toThrow("NEXT_REDIRECT");
     const [address] = readRedirects();
     const url = new URL(address!, "https://ask.example.invalid");
-    expect(url.pathname).toBe("/v4");
+    expect(url.pathname).toBe("/debates");
     expect(url.searchParams.getAll("topic")).toHaveLength(1);
     const page = await V4AskPage({ searchParams: Promise.resolve({ topic: url.searchParams.get("topic")! }) });
     // The page is the ask client, then the help widget beside it (95-help-widget.js).

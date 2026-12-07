@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Go hachomair
-eyebrow: TÉARMAÍ SEIRBHÍSE · v1.0 · I bhFEIDHM 4 NOLLAIG 2026
+eyebrow: TÉARMAÍ SEIRBHÍSE · v1.0 · I bhFEIDHM 7 NOLLAIG 2026
 title: An méid lena n-aontaíonn tú
 lede: An conradh idir tú agus DMS Merchandise Shop S.R.L., i bhfriotal soiléir. Naoi rannán déag agus Iarscríbhinn A — scrollaigh go dtí an deireadh.
 endMarker: DEIREADH NA dTÉARMAÍ · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 AN DLÍ RIALAITHE
 -->
 
-**Version 1.0 · Effective 4 Nollaig 2026 · Leaganacha roimhe seo ag dezbatere.ro/terms/versions · Teanga: Gaeilge.**
+**Version 1.0 · Effective 7 Nollaig 2026 · Leaganacha roimhe seo ag dezbatere.ro/terms/versions · Teanga: Gaeilge.**
 
 **In short.** Ní mór duit a bheith 18 mbliana d'aois nó os a chionn. Tógann Dialectical Engine argóintí le samhlacha IS agus d'fhéadfadh gach rud a ghineann sé a bheith mícheart — ní comhairle é. Ar an bplean saor in aisce, bíonn do dhíospóireachtaí poiblí nuair a bhíonn siad críochnaithe, tar éis seiceála IS; ar phlean íoctha bíonn siad príobháideach mura bhfoilsíonn tú iad. Nuair a bhíonn díospóireacht phoiblí, is féidir le duine ar bith í a léamh, agus fanann sí poiblí. Seoltar téacs a chuireann tú isteach chuig na soláthraithe IS atá liostaithe inár gClár Soláthraithe, DeepInfra den chuid is mó, sna Stáit Aontaithe. Ní cheadaíonn téarmaí DeepInfra agus Anthropic dóibh samhlacha a oiliúint air. Tagann samhail amháin chugainn trí NanoGPT; insíonn rannán 8 cad nach bhfuil deimhnithe againn fós ina leith. Ní fhaigheann an soláthraí cuardaigh gréasáin ach na frásaí gearra cuardaigh a scríobhann na samhlacha (rannán 8). Tuairiscigh ábhar neamhdhleathach ag support@dezbatere.ro cibé acu atá cuntas agat nó nach bhfuil. Is é dlí na Rómáine an dlí rialaithe, ach coimeádann tú do chosaintí áitiúla tomhaltóra.
 
@@ -42,13 +42,13 @@ Tá Dialectical Engine á oibriú ag **DMS Merchandise Shop S.R.L.**, cuideachta
 | Ábhar neamhdhleathach a thuairisciú | support@dezbatere.ro — féach rannán 10 |
 | Pointe teagmhála d'údaráis | office@dezbatere.ro — Rómáinis agus Béarla |
 | Orduithe baint anuas maidir le hábhar sceimhlitheoireachta (Rialachán (AE) 2021/784) | office@dezbatere.ro — ár bpointe teagmhála le haghaidh na n-orduithe sin; Rómáinis agus Béarla; féach rannán 10 |
-| Ionadaithe i dtíortha eile | Liostaítear in Iarscríbhinn A iad do na réigiúin ina bhfuil ceann ceaptha againn |
+| Ionadaithe i dtíortha eile | Níl aon cheann ceaptha againn. Má cheapaimid ceann do réigiún, ainmneofar in Iarscríbhinn A é |
 
 Taispeántar na sonraí seo go buan ar an suíomh ag dezbatere.ro/legal freisin. Is féidir leat teagmháil a dhéanamh le duine i gcónaí, ní hamháin lenár gcúntóir; mínítear i rannán 10 conas é sin a dhéanamh.
 
 ## 2. Na háiteanna ina gcuirimid Dialectical Engine ar fáil
 
-Cuirimid Dialectical Engine ar fáil do dhaoine a bhfuil cónaí orthu san Aontas Eorpach (27 tír) agus sa Limistéar Eorpach Eacnamaíoch (an Iorua agus an Íoslainn), sa Mholdóiv, sna Stáit Aontaithe (ach amháin Tennessee agus Mississippi), i gCeanada, san Astráil, sa Nua-Shéalainn, i Singeapór, sa tSeapáin agus sa Chóiré Theas. Ní chuirimid ar fáil in aon áit eile é. Má tá cónaí ort lasmuigh de na tíortha sin, d'fhéadfá an suíomh a rochtain, ach ní dhírímid an tseirbhís ort, ní ghlacaimid íocaíocht uait, agus níl na Téarmaí seo ná ár mBeartas Príobháideachais curtha in oiriúint do dhlí do thíre. Leagtar amach in Iarscríbhinn A an méid a bhfuil feidhm aige i ngach réigiún dá bhfreastalaímid.
+Cuirimid Dialectical Engine ar fáil do dhaoine a bhfuil cónaí orthu san Aontas Eorpach (27 tír), san Iorua, san Íoslainn, sa Mholdóiv, sna Stáit Aontaithe (ach amháin Tennessee agus Mississippi), i gCeanada, san Astráil, sa Nua-Shéalainn, i Singeapór, sa tSeapáin agus sa Chóiré Theas. Ní chuirimid ar fáil in aon áit eile é. Má tá cónaí ort lasmuigh de na tíortha sin, d'fhéadfá an suíomh a rochtain, ach ní dhírímid an tseirbhís ort, ní ghlacaimid íocaíocht uait, agus níl na Téarmaí seo ná ár mBeartas Príobháideachais curtha in oiriúint do dhlí do thíre. Leagtar amach in Iarscríbhinn A an méid a bhfuil feidhm aige i ngach réigiún dá bhfreastalaímid.
 
 ## 3. Glacadh leis na Téarmaí seo
 
@@ -129,6 +129,8 @@ Mura bhfuil tú cinnte an gceadaítear rud éigin, cuir ceist orainn sula gcuire
 **An chaoi a sroicheann d'ábhar soláthraithe IS.** Chun díospóireacht a reáchtáil, seolaimid téacs chuig soláthraí seachtrach samhlacha amháin nó níos mó. Is iad do cheist, na nótaí stiúrtha a shocraíonn tú, agus ráitis a chumann an t-inneall le linn na díospóireachta a fhaigheann soláthraí — mar sin feiceann soláthraí téacs a dhíorthaítear ón méid a chlóscríobh tú agus a tógadh timpeall air, ní hamháin do bhunfhocail. Ní fhaigheann sé do sheoladh ríomhphoist, d'aitheantóirí cuntais, do thaifid sheisiúin ná do shonraí íocaíochta riamh. Nuair a chríochnaíonn díospóireacht, seolaimid a sintéis freisin chuig samhail a sheiceálann í le haghaidh ceithre chatagóir — sceimhlitheoireacht fhéideartha, óráid fhuatha de gach cineál, claonta féinmharfacha nó claonta chun dochar a dhéanamh do dhaoine eile, agus monarú arm nó drugaí — mar a mhíníonn rannán 9. Feiceann tú an díospóireacht chríochnaithe nuair a bhíonn freagra tugtha ag an tseiceáil sin, dhá nóiméad ar a mhéad tar éis don díospóireacht críochnú, mura scriosann an tseiceáil í (rannán 9). Sula dtosaíonn díospóireacht, seolaimid a ceist freisin, gan aon rud a aithníonn tú, chuig samhail a sheiceálann an bhféadfaidh an díospóireacht tosú (rannáin 7 agus 10). Sula mbíonn aon ní poiblí, seolaimid freisin an téacs a bheadh poiblí, gan d'ainm cleite, chuig samhail a sheiceálann é (rannán 9).
 
 **An méid a sheolann an comhrá tacaíochta.** Is samhail IS é an cúntóir tacaíochta freisin. Nuair a scríobhann tú chuige, seolaimid do theachtaireacht chuig soláthraí seachtrach samhlacha, Anthropic, ionas gur féidir lena shamhail IS freagra a thabhairt, mar aon leis na hailt chabhrach ar a mbunaíonn sí a freagra. Sula seolaimid í, ceilimid aon rud a bhfuil cuma pasfhocail, cóid aonuaire nó eochrach air. Ní choinnímid an méid a scríobhann tú sa chomhrá, ach féadfaidh Anthropic é a choinneáil ar feadh na tréimhse a luaitear inár gClár Soláthraithe IS (thíos). Ní chuirimid do sheoladh ríomhphoist, d'aitheantóirí cuntais ná do shonraí íocaíochta leis, ach faigheann an tsamhail gach rud eile a chlóscríobhann tú sa chomhrá, mar sin ná scríobh aon rud ansin nach mbeadh uait go léifeadh sí.
+
+**Samhlacha díospóireachta agus ár seiceálacha trí Anthropic.** Soláthraíonn **Anthropic** (Anthropic Ireland, Limited, Éire), atá liostaithe sa Chlár Soláthraithe IS, cuid de na samhlacha IS a scríobhann agus a bhreithníonn díospóireacht agus, i ndíospóireachtaí a chuardaíonn an gréasán, a léann na leathanaigh a d'aimsigh cuardach. Déanann sé freisin na seiceálacha a gcuirtear síos orthu sa rannán seo: seiceáil ar cheist sula dtosaíonn díospóireacht, ar shintéis díospóireachta críochnaithe, ar théacs sula mbíonn sé poiblí agus ar thuairisc ar dhíospóireacht phoiblí. Sula dtosaíonn díospóireacht, féadfaidh ceann dá shamhlacha ceisteanna a mholadh a dhéanann do cheist níos soiléire, agus pointí ar fiú iad a fhiosrú. Faoina théarmaí, ní oiliúnann Anthropic samhlacha ar an téacs. Scriosann sé an téacs laistigh de 30 lá, agus ní féidir leis é a choinneáil níos faide ach sna cásanna a luann an Clár. Ní fhaigheann Anthropic do sheoladh ríomhphoist, d'aitheantóirí cuntais, do thaifid sheisiúin ná do shonraí íocaíochta riamh.
 
 **Samhlacha díospóireachta trí DeepInfra.** Téann an chuid is mó de théacs díospóireachta chuig **DeepInfra** (Deep Infra Inc., na Stáit Aontaithe), a sholáthraíonn an chuid is mó de na samhlacha IS a scríobhann agus a bhreithníonn díospóireacht agus atá liostaithe sa Chlár Soláthraithe IS. Oibríonn DeepInfra na samhlacha seo ar a fhreastalaithe féin sna Stáit Aontaithe agus, faoina théarmaí, ní stórálann sé an téacs ná ní oiliúnann sé samhlacha air. Ní fhaigheann DeepInfra do sheoladh ríomhphoist, d'aitheantóirí cuntais, do thaifid sheisiúin ná do shonraí íocaíochta riamh.
 
@@ -223,7 +225,7 @@ Cuireann Dialectical Engine plean saor in aisce ar fáil. Tá trí phlean íocth
 
 **Sula n-íocann tú** taispeánaimid duit, díreach os cionn an chnaipe íocaíochta: an plean; an praghas iomlán lena n-áirítear an cháin is infheidhme; an tréimhse bhilleála; go n-athnuaitear an plean go huathoibríoch go dtí go gcealaítear é; an dáta a chríochnaíonn aon triail saor in aisce agus an méid a ghearrfar ort ansin; agus conas cealú. Deimhníonn tú na téarmaí athnuachana trí bhosca ar leith a thiceáil. Léitear **Liostáil agus íoc** ar an gcnaipe (sa Rómáinis, *Abonați-vă și plătiți*). Seolaimid deimhniú chugat ar mheán marthanach ina bhfuil an fhaisnéis chéanna, na Téarmaí seo, agus an fhoirm um tharraingt siar.
 
-**Meabhrúcháin.** Seolaimid ríomhphost chugat 5 lá ar a laghad sula n-iompaíonn triail saor in aisce ina plean íoctha; uair sa bhliain ar a laghad le haghaidh pleananna leanúnacha; agus idir 30 agus 45 lá roimh aon athnuachan ar théarma dhá mhí dhéag nó níos faide. Bíonn an praghas, an dáta, agus nasc cealaithe i ngach meabhrúchán.
+**Meabhrúcháin.** Maireann gach plean íoctha mí amháin agus déantar é a athnuachan gach mí; inniu ní thairgimid triail saor in aisce ná téarma níos faide. Fad a leanann do phlean ar aghaidh, seolaimid meabhrúchán chugat i ríomhphost uair sa bhliain ar a laghad. Má thairgimid riamh triail saor in aisce nó téarma dhá mhí dhéag nó níos faide, seolfaimid ríomhphost chugat 5 lá ar a laghad sula n-iompaíonn triail ina plean íoctha, agus idir 30 agus 45 lá sula ndéantar téarma den sórt sin a athnuachan. Bíonn an praghas, an dáta, agus nasc cealaithe i ngach meabhrúchán.
 
 **Cealú.** Cealaigh am ar bith ó **Socruithe → Síntiús** le clic deimhnithe amháin, nó tríd an leathanach cealaithe ag dezbatere.ro/cancel, nach gceanglaíonn ort síniú isteach. Tagann an cealú i bhfeidhm ag deireadh na tréimhse billeála reatha, agus coimeádann tú rochtain go dtí sin. Ní dhéanfaimid cealú níos deacra ná mar a bhí liostáil.
 
@@ -269,7 +271,7 @@ Insímid duit roimh ré, ar mheán marthanach, cad atá ag athrú agus cathain. 
 
 ## 16. Maoin intleachtúil
 
-Is linne nó lenár gceadúnóirí an tseirbhís féin — na bogearraí, an t-inneall, an modh scórála, an comhéadan, na hainmneacha Dialectical Engine agus DebateAIRO agus ár lógónna. Tugann na Téarmaí seo cead duit an tseirbhís a úsáid, ní úinéireacht uirthi.
+Is linne nó lenár gceadúnóirí an tseirbhís féin — na bogearraí, an t-inneall, an modh scórála, an comhéadan, an t-ainm Dialectical Engine, an t-ainm DebateAIRO (an t-ainm atá againn ar an tionscadal a thógann é) agus ár lógónna. Tugann na Téarmaí seo cead duit an tseirbhís a úsáid, ní úinéireacht uirthi.
 
 Féadfaidh tú díospóireachtaí foilsithe a lua agus nasc a dhéanamh leo ar choinníoll go dtugann tú aitheantas do Dialectical Engine agus go gcuireann tú nasc leis an leathanach bunaidh. Ní cheadaítear cóipeáil ar an mórchóir, atáirgeadh córasach ar an gcorpas poiblí, ná úsáid díospóireachtaí foilsithe mar shonraí oiliúna gan ár gcomhaontú i scríbhinn. Is linne an bailiúchán de dhíospóireachtaí poiblí, mar bhailiúchán: is againne atá na cearta a thugann an dlí do dhéantóir bunachair sonraí. Fanann gach díospóireacht ann faoi rannáin 8 agus 9.
 

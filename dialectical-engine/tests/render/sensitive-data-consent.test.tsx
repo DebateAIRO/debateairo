@@ -128,13 +128,13 @@ describe("the home composer asks before the first debate", () => {
     expect(mocks.createDebate).not.toHaveBeenCalled();
   });
 
-  it("agreeing records the consent in the interface language, then preserves the question for /new", async () => {
+  it("agreeing records the consent in the interface language, then preserves the question for the ask page", async () => {
     await startFromHome("ro");
     await click(agreeButton());
     expect(mocks.giveSensitiveDataConsent).toHaveBeenCalledWith("ro");
     expect(dialog()).toBeNull();
     expect(mocks.createDebate).not.toHaveBeenCalled();
-    expect(mocks.push).toHaveBeenCalledWith(`/new?topic=${encodeURIComponent(QUESTION)}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent(QUESTION)}`);
   });
 
   it("declining starts nothing, keeps what was typed, and says why", async () => {
@@ -181,7 +181,7 @@ describe("the home composer asks before the first debate", () => {
     mocks.readSensitiveDataConsent.mockResolvedValue({ status: "given" });
     await startFromHome();
     expect(dialog()).toBeNull();
-    expect(mocks.push).toHaveBeenCalledWith(`/new?topic=${encodeURIComponent(QUESTION)}`);
+    expect(mocks.push).toHaveBeenCalledWith(`/debates?topic=${encodeURIComponent(QUESTION)}`);
   });
 
 

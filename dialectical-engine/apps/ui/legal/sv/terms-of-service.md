@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Kort sagt
-eyebrow: ANVÄNDARVILLKOR · v1.0 · GÄLLER FRÅN 4 DECEMBER 2026
+eyebrow: ANVÄNDARVILLKOR · v1.0 · GÄLLER FRÅN 7 DECEMBER 2026
 title: Vad du godkänner
 lede: Avtalet mellan dig och DMS Merchandise Shop S.R.L., på ett lättbegripligt språk. Nitton avsnitt och bilaga A — rulla till slutet.
 endMarker: SLUT PÅ VILLKOREN · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 TILLÄMPLIG LAG
 -->
 
-**Version 1.0 · Effective 4 december 2026 · Tidigare versioner finns på dezbatere.ro/terms/versions · Språk: svenska.**
+**Version 1.0 · Effective 7 december 2026 · Tidigare versioner finns på dezbatere.ro/terms/versions · Språk: svenska.**
 
 **In short.** Du måste ha fyllt 18 år. Dialectical Engine bygger argument med AI-modeller, och allt som tjänsten genererar kan vara felaktigt — det är inte rådgivning. På det kostnadsfria abonnemanget är dina debatter offentliga när de är klara, efter en AI-kontroll; på ett betalabonnemang är de privata om du inte publicerar dem. När en debatt är offentlig kan vem som helst läsa den, och den förblir offentlig. Text som du skickar in överförs till de AI-leverantörer som anges i vårt register över AI-leverantörer, främst DeepInfra, i USA. Villkoren hos DeepInfra och Anthropic tillåter dem inte att träna modeller på den. En modell når oss via NanoGPT; avsnitt 8 anger vad vi ännu inte har bekräftat om den modellen. Leverantören av webbsökning får bara de korta sökfraser som modellerna skriver (avsnitt 8). Rapportera olagligt innehåll till support@dezbatere.ro, oavsett om du har ett konto eller inte. Rumänsk lag är tillämplig, men du behåller ditt lokala konsumentskydd.
 
@@ -42,13 +42,13 @@ Dialectical Engine drivs av **DMS Merchandise Shop S.R.L.**, ett bolag registrer
 | Rapportering av olagligt innehåll | support@dezbatere.ro — se avsnitt 10 |
 | Kontaktpunkt för myndigheter | office@dezbatere.ro — rumänska och engelska |
 | Avlägsnandeorder för terrorisminnehåll (förordning (EU) 2021/784) | office@dezbatere.ro — vår kontaktpunkt för sådana order; rumänska och engelska; se avsnitt 10 |
-| Företrädare i andra länder | Anges i bilaga A för de regioner där vi har utsett en företrädare |
+| Företrädare i andra länder | Vi har inte utsett någon. Om vi utser en för en region kommer bilaga A att ange den |
 
 Dessa uppgifter visas även permanent på webbplatsen på dezbatere.ro/legal. Du kan alltid nå en person, inte bara vår assistent; avsnitt 10 förklarar hur.
 
 ## 2. Var vi erbjuder Dialectical Engine
 
-Vi erbjuder Dialectical Engine till personer som bor i Europeiska unionen (27 länder) och Europeiska ekonomiska samarbetsområdet (Norge och Island), Moldavien, USA (förutom Tennessee och Mississippi), Kanada, Australien, Nya Zeeland, Singapore, Japan och Sydkorea. Vi erbjuder inte tjänsten på andra platser. Om du bor utanför dessa länder kan du kanske nå webbplatsen, men vi riktar inte tjänsten till dig, vi tar inte emot betalning från dig och dessa villkor och vår integritetspolicy är inte anpassade till lagstiftningen i ditt land. Bilaga A anger vad som gäller i varje region där vi tillhandahåller tjänsten.
+Vi erbjuder Dialectical Engine till personer som bor i Europeiska unionen (27 länder), Norge, Island, Moldavien, USA (förutom Tennessee och Mississippi), Kanada, Australien, Nya Zeeland, Singapore, Japan och Sydkorea. Vi erbjuder inte tjänsten på andra platser. Om du bor utanför dessa länder kan du kanske nå webbplatsen, men vi riktar inte tjänsten till dig, vi tar inte emot betalning från dig och dessa villkor och vår integritetspolicy är inte anpassade till lagstiftningen i ditt land. Bilaga A anger vad som gäller i varje region där vi tillhandahåller tjänsten.
 
 ## 3. Godkännande av dessa villkor
 
@@ -129,6 +129,8 @@ Om du är osäker på om något är tillåtet ska du fråga oss innan du publice
 **Hur ditt innehåll når AI-leverantörer.** För att genomföra en debatt skickar vi text till en eller flera externa modelleverantörer. Det en leverantör tar emot är din fråga, de styranteckningar som du har angett och uttalanden som motorn sammanställer under debatten — en leverantör ser således text som härrör från och har byggts kring det du skrev, inte bara dina ursprungliga ord. Leverantören tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter. När en debatt är avslutad skickar vi också dess syntes till en modell som kontrollerar den avseende fyra kategorier — möjlig terrorism, hatretorik av alla slag, tendenser till självmord eller till att skada andra människor samt tillverkning av vapen eller droger — såsom avsnitt 9 förklarar. Du ser den avslutade debatten först när den kontrollen har svarat, högst två minuter efter att debatten avslutats, om inte kontrollen raderar den (avsnitt 9). Innan en debatt startar skickar vi också dess fråga, utan något som identifierar dig, till en modell som kontrollerar om debatten får starta (avsnitt 7 och 10). Innan något blir offentligt skickar vi också den text som skulle bli offentlig, utan din pseudonym, till en modell som kontrollerar den (avsnitt 9).
 
 **Vad supportchatten skickar.** Supportassistenten är också en AI-modell. När du skriver till den skickar vi ditt meddelande till en extern modelleverantör, Anthropic, så att dess AI-modell kan svara, tillsammans med de hjälpartiklar som den grundar sitt svar på. Innan vi skickar maskerar vi allt som ser ut som ett lösenord, en engångskod eller en nyckel. Vi behåller inte det du skriver i chatten, men Anthropic kan behålla det under den tid som anges i vårt register över AI-leverantörer (nedan). Vi bifogar inte din e-postadress, dina kontoidentifierare eller dina betalningsuppgifter, men modellen tar emot allt annat du skriver i chatten, så skriv inte något där som du inte vill att den ska läsa.
+
+**Debattmodeller och våra kontroller via Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Irland), som finns med i vårt register över AI-leverantörer, tillhandahåller några av de AI-modeller som skriver och bedömer en debatt och, i debatter som söker på webben, läser de sidor som en sökning har hittat. Anthropic utför också de kontroller som det här avsnittet beskriver: av en fråga innan en debatt startar, av syntesen av en avslutad debatt, av en text innan den blir offentlig och av en rapport om en offentlig debatt. Innan en debatt startar kan en av Anthropics modeller föreslå frågor som gör din fråga tydligare och punkter som är värda att undersöka. Enligt sina villkor tränar Anthropic inte modeller på texten. Det raderar texten inom 30 dagar och får behålla den längre endast i de fall som registret anger. Anthropic tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter.
 
 **Debattmodeller via DeepInfra.** Det mesta av en debatts text går till **DeepInfra** (Deep Infra Inc., USA), som tillhandahåller de flesta av de AI-modeller som skriver och bedömer en debatt och som finns med i vårt register över AI-leverantörer. DeepInfra kör dessa modeller på egna servrar i USA och lagrar enligt sina villkor inte texten och tränar inte heller modeller på den. DeepInfra tar aldrig emot din e-postadress, dina kontoidentifierare, dina sessionsuppgifter eller dina betalningsuppgifter.
 
@@ -223,7 +225,7 @@ Dialectical Engine erbjuder ett kostnadsfritt abonnemang. Tre betalabonnemang, *
 
 **Innan du betalar** visar vi, direkt ovanför betalningsknappen: abonnemanget; totalpriset inklusive tillämplig skatt; faktureringsperioden; att abonnemanget förnyas automatiskt tills det sägs upp; vilket datum en eventuell kostnadsfri provperiod upphör och vilket belopp du därefter debiteras; samt hur du säger upp abonnemanget. Du bekräftar förnyelsevillkoren genom att markera en separat ruta. På knappen står **Beställ med betalningsskyldighet** (på rumänska *Abonați-vă și plătiți*). Vi skickar dig en bekräftelse på ett varaktigt medium med samma information, dessa villkor och ångerblanketten.
 
-**Påminnelser.** Vi skickar e-post till dig minst 5 dagar innan en kostnadsfri provperiod övergår till ett betalabonnemang; minst en gång om året för löpande abonnemang; och mellan 30 och 45 dagar före varje förnyelse av en avtalstid på tolv månader eller mer. Varje påminnelse innehåller priset, datumet och en länk för uppsägning.
+**Påminnelser.** Varje betalabonnemang löper i en månad och förnyas varje månad; i dag erbjuder vi ingen kostnadsfri provperiod och ingen längre avtalstid. Så länge ditt abonnemang fortsätter skickar vi dig en påminnelse via e-post minst en gång om året. Om vi någon gång erbjuder en kostnadsfri provperiod eller en avtalstid på tolv månader eller mer skickar vi e-post till dig minst 5 dagar innan en provperiod övergår till ett betalabonnemang och mellan 30 och 45 dagar innan en sådan avtalstid förnyas. Varje påminnelse innehåller priset, datumet och en länk för uppsägning.
 
 **Uppsägning.** Säg upp när som helst under **Inställningar → Abonnemang** med ett enda bekräftelseklick eller via uppsägningssidan på dezbatere.ro/cancel, som inte kräver att du loggar in. Uppsägningen träder i kraft vid slutet av den pågående faktureringsperioden, och du behåller åtkomsten fram till dess. Vi kommer inte att göra det svårare att säga upp än det var att teckna abonnemanget.
 
@@ -269,7 +271,7 @@ Vi underrättar dig i förväg, på ett varaktigt medium, om vad som ändras och
 
 ## 16. Immateriella rättigheter
 
-Själva tjänsten — programvaran, motorn, poängsättningsmetoden, gränssnittet, namnen Dialectical Engine och DebateAIRO samt våra logotyper — tillhör oss eller våra licensgivare. Dessa villkor ger dig tillstånd att använda tjänsten, inte äganderätt till den.
+Själva tjänsten — programvaran, motorn, poängsättningsmetoden, gränssnittet, namnet Dialectical Engine, namnet DebateAIRO (vårt namn på projektet som bygger tjänsten) samt våra logotyper — tillhör oss eller våra licensgivare. Dessa villkor ger dig tillstånd att använda tjänsten, inte äganderätt till den.
 
 Du får citera och länka till publicerade debatter med angivande av Dialectical Engine och en länk till originalsidan. Masskopiering, systematisk återgivning av det offentliga materialet och användning av publicerade debatter som träningsdata är inte tillåtna utan vårt skriftliga medgivande. Samlingen av offentliga debatter, som samling, är vår: vi har de rättigheter som lagen ger den som framställer en databas. Varje debatt i den omfattas fortfarande av avsnitt 8 och 9.
 

@@ -99,7 +99,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const localeDefinition = getLocale(locale);
   // Started first, so the one-line footer's plans read (at most one a minute) runs beside the catalogue loads.
   const lineBilling = lineFooterBilling();
-  const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth, v4] = await Promise.all([
+  const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth] = await Promise.all([
     loadNamespace(locale, "chrome"),
     loadNamespace(locale, "debateViews"),
     loadNamespace(locale, "support"),
@@ -113,17 +113,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // opens it (components/consent/useLegalDocument.ts).
     loadLegalDocument(locale, "privacy").then(summarizeLegalDocument),
     loadLegalDocument(locale, "terms").then(summarizeLegalDocument),
-    loadNamespace(locale, "auth"),
-    loadNamespace(locale, "v4")
+    loadNamespace(locale, "auth")
   ]);
-  // The legal document dialog says "Loading…" while its text is fetched: that one string of the v4 catalogue rides along.
-  const sharedCatalog = Object.freeze({
-    ...chrome,
-    ...debateViews,
-    ...support,
-    ...home,
-    "v4.common.loading": t(v4, "v4.common.loading")
-  });
+  // "Loading…" (v4.common.loading), which the legal document dialog and the waiting cards say, is in chrome itself.
+  const sharedCatalog = Object.freeze({ ...chrome, ...debateViews, ...support, ...home });
   const consent = Object.freeze({ ...consentNamespace, ...inventoryCopy(legalNamespace) });
 
   // F-08: the per-request nonce the middleware stamped on the request. Reading

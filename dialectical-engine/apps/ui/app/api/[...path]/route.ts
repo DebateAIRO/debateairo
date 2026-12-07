@@ -1,10 +1,5 @@
 import { previewAskProxyCeiling } from "../../../lib/previewAskProxyCeiling.js";
 import { AI_GENERATED_HEADER } from "../../../lib/aiDisclosure.js";
-import {
-  AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS,
-  AGE_REFUSAL_COOKIE_NAME,
-  AGE_REFUSAL_COOKIE_VALUE
-} from "@debateai/contract";
 import { installedUiApiProof, normalizeClientIp, TRUSTED_CLIENT_IP_HEADER, UI_API_PROOF_HEADER } from "../../../trusted-client-ip.mjs";
 import { requestFirstVisitLocale } from "../../../lib/i18n/acceptLanguage.js";
 import { isLocale } from "../../../lib/i18n/locales.js";
@@ -196,7 +191,7 @@ function filteredSessionCookies(raw: string | null, acceptLanguage: string | nul
   for (const member of (raw ?? "").split(";")) {
     const index = member.indexOf("=");
     if (index < 1) {
-      if ([...AUTH_COOKIE_NAMES, AGE_REFUSAL_COOKIE_NAME].some((name) => member.trim() === name)) return null;
+      if (AUTH_COOKIE_NAMES.some((name) => member.trim() === name)) return null;
       continue;
     }
     const name = member.slice(0, index).trim();
@@ -207,12 +202,6 @@ function filteredSessionCookies(raw: string | null, acceptLanguage: string | nul
     if (name === LOCALE_COOKIE_NAME) {
       if (!localeSeen && isLocale(value)) selected.set(name, value);
       localeSeen = true;
-      continue;
-    }
-    // Age gate (8j): the lockout travels only in its one constant value.
-    if (name === AGE_REFUSAL_COOKIE_NAME) {
-      if (selected.has(name) || value !== AGE_REFUSAL_COOKIE_VALUE) return null;
-      selected.set(name, value);
       continue;
     }
     // Social sign-in: forwarded as the API's exactCookie reads it (one occurrence, 43 characters);
@@ -233,7 +222,7 @@ function filteredSessionCookies(raw: string | null, acceptLanguage: string | nul
   // locale cookie names an offered language, so a second copy never makes the mails differ from the pages.
   const browserLocale = requestFirstVisitLocale(raw, acceptLanguage);
   if (browserLocale !== null) selected.set(LOCALE_COOKIE_NAME, browserLocale);
-  const pairs = [...AUTH_COOKIE_NAMES, AGE_REFUSAL_COOKIE_NAME, LOCALE_COOKIE_NAME, ...SOCIAL_COOKIE_NAMES].flatMap((name) => {
+  const pairs = [...AUTH_COOKIE_NAMES, LOCALE_COOKIE_NAME, ...SOCIAL_COOKIE_NAMES].flatMap((name) => {
     const value = selected.get(name) ?? social.get(name) ?? undefined;
     return value === undefined ? [] : [`${name}=${value}`];
   });
@@ -248,11 +237,6 @@ function lawfulSetCookie(value: string): boolean {
   const pairSeparator = pair.indexOf("=");
   if (pairSeparator < 1) return false;
   const name = pair.slice(0, pairSeparator);
-  if (name === AGE_REFUSAL_COOKIE_NAME) {
-    // Age gate (8j): exactly the API's lockout, nothing else under this name.
-    return value === `${AGE_REFUSAL_COOKIE_NAME}=${AGE_REFUSAL_COOKIE_VALUE}; Path=/; `
-      + `Max-Age=${AGE_REFUSAL_COOKIE_MAX_AGE_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
-  }
   if (name === STAFF_COOKIE_NAME || name === STAFF_CSRF_COOKIE_NAME) {
     if (value.split(";", 1)[0] !== pair) return false;
     const cookieValue = pair.slice(pairSeparator + 1);
@@ -307,7 +291,7 @@ function invalidAuthSetCookies(upstream: Headers): boolean {
   const seen = new Set<string>();
   for (const value of upstream.getSetCookie()) {
     const name = value.split("=", 1)[0]?.trim() ?? "";
-    if (![...AUTH_COOKIE_NAMES, AGE_REFUSAL_COOKIE_NAME, DEVICE_COOKIE_NAME].some((allowed) => allowed === name)) continue;
+    if (![...AUTH_COOKIE_NAMES, DEVICE_COOKIE_NAME].some((allowed) => allowed === name)) continue;
     if (seen.has(name) || !lawfulSetCookie(value)) return true;
     seen.add(name);
   }

@@ -18,14 +18,10 @@
 .gt-line{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:16px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
 /* a link that leads to help, with its mark */
 .gt-find{display:flex;align-items:center;gap:12px}
-.gt-dob{margin:0;padding:0;border:0;min-width:0}
-.gt-dob legend{padding:0;margin-bottom:16px}
-.gt-legend{display:flex;align-items:center;gap:12px}
 /* a document to read: one row of a card, its tile first */
 .gt-docs{display:grid;gap:12px}
 /* the shared .card.lead (a card that leads) also meets the type class .lead (18px, second text): held to the card's own type here */
 .card.gt-doc{flex-direction:row;align-items:center;gap:14px;font-size:1rem;line-height:1.5;color:inherit}
-.gt-dobRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:12px}
 /* arriving: the dim fades in while the dialog (the scrim's child, by the shared .rise) rises once */
 @keyframes gt-dim{from{opacity:0}}
 .gt-in{animation:gt-dim .3s var(--ease) backwards}
@@ -62,25 +58,6 @@
 /* the page-language offer on a debate page: a blue notice (we tell you) with its two buttons under the sentence */
 .gt-offer .gt-acts{margin-top:8px}
 
-/* The date of birth keeps its list picker beside each box (keyboard and pointer, decades for the year): the design's
-   AgeCheck leaves it out, so it takes the sign-up form's shape (.au-in .au-inBtn, 30-auth.css) and opens as a .pop. */
-.gt-dobRow .au-in .input{padding-right:40px}
-.gt-dobRow .au-inBtn{width:32px;padding:0}
-.gt-dobMsg.err{margin-top:8px}
-.gt-dobPop{top:calc(100% + 6px);inset-inline-start:0;min-width:0;width:max-content;max-width:min(320px,calc(100vw - 32px));display:flex;flex-direction:column;gap:6px}
-.gt-dobPop[data-anchor="end"]{inset-inline-start:auto;inset-inline-end:0}
-.gt-dobDecade{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 0 4px}
-.gt-dobDecade .ibtn{display:inline-grid;place-items:center;width:32px;height:32px;min-height:0;padding:0;border:1px solid var(--line-strong);border-radius:999px}
-.gt-dobDecade .ibtn svg{width:16px;height:16px}
-.gt-dobDecade .ibtn:disabled{opacity:.42;cursor:default}
-.gt-dobGrid{display:grid;gap:2px}
-.gt-dobCell{display:grid;place-items:center;min-width:36px;height:36px;padding:0 6px;border-radius:8px;font-size:.875rem;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;cursor:pointer;transition:background-color .2s var(--ease)}
-.gt-dobCell:hover{background:var(--raised)}
-.gt-dobCell[aria-selected="true"]{background:var(--ink);color:var(--surface);font-weight:600}
-.gt-dobCell[aria-disabled="true"]{background:none;color:var(--muted);opacity:.5;cursor:default}
-.gt-dobCell:focus-visible{outline:2px solid var(--pro);outline-offset:-2px;border-radius:8px}
-
 /* A document opens where it stands (the read-to-the-end window), so the card's one control is a button stretched over it. */
 .gt-doc .cardLink{cursor:pointer}
 .gt-docs .note{margin-bottom:4px}
-@media (prefers-reduced-motion:reduce){.gt-dobCell{transition:none}}

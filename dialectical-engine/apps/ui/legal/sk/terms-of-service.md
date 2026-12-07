@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Stručne
-eyebrow: PODMIENKY POSKYTOVANIA SLUŽBY · v1.0 · ÚČINNÉ OD 4. DECEMBRA 2026
+eyebrow: PODMIENKY POSKYTOVANIA SLUŽBY · v1.0 · ÚČINNÉ OD 7. DECEMBRA 2026
 title: S čím súhlasíte
 lede: Zmluva medzi vami a DMS Merchandise Shop S.R.L. zrozumiteľným jazykom. Devätnásť častí a príloha A — prejdite až na koniec.
 endMarker: KONIEC PODMIENOK · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 ROZHODNÉ PRÁVO
 -->
 
-**Version 1.0 · Effective 4. decembra 2026 · Predchádzajúce verzie na dezbatere.ro/terms/versions · Jazyk: slovenčina.**
+**Version 1.0 · Effective 7. decembra 2026 · Predchádzajúce verzie na dezbatere.ro/terms/versions · Jazyk: slovenčina.**
 
 **In short.** Musíte mať aspoň 18 rokov. Dialectical Engine vytvára argumenty pomocou modelov umelej inteligencie a všetko, čo vygeneruje, môže byť nesprávne — nejde o poradenstvo. V bezplatnom programe sú vaše debaty po dokončení verejné, po kontrole umelou inteligenciou; v platenom programe sú súkromné, pokiaľ ich nezverejníte. Keď je debata verejná, môže ju čítať ktokoľvek a zostáva verejná. Text, ktorý zadáte, sa odosiela poskytovateľom umelej inteligencie uvedeným v našom Registri poskytovateľov, najmä poskytovateľovi DeepInfra, v Spojených štátoch. Podmienky spoločností DeepInfra a Anthropic im nedovoľujú trénovať na ňom modely. Jeden model využívame prostredníctvom služby NanoGPT; časť 8 uvádza, čo sme o ňom zatiaľ nepotvrdili. Poskytovateľ vyhľadávania na webe dostáva iba krátke vyhľadávacie frázy, ktoré napíšu modely (časť 8). Nezákonný obsah nahláste na support@dezbatere.ro bez ohľadu na to, či máte účet. Rozhodným právom je rumunské právo, vaše miestne práva na ochranu spotrebiteľa vám však zostávajú zachované.
 
@@ -42,13 +42,13 @@ Službu Dialectical Engine prevádzkuje **DMS Merchandise Shop S.R.L.**, spoloč
 | Hlásenie nezákonného obsahu | support@dezbatere.ro — pozri časť 10 |
 | Kontaktné miesto pre orgány verejnej moci | office@dezbatere.ro — rumunčina a angličtina |
 | Príkazy na odstránenie teroristického obsahu (nariadenie (EÚ) 2021/784) | office@dezbatere.ro — naše kontaktné miesto pre tieto príkazy; rumunčina a angličtina; pozri časť 10 |
-| Zástupcovia v iných krajinách | Uvedení v prílohe A pre regióny, v ktorých sme zástupcu vymenovali |
+| Zástupcovia v iných krajinách | Žiadnych sme nevymenovali. Ak pre niektorý región zástupcu vymenujeme, uvedie ho príloha A |
 
 Tieto údaje sú tiež trvalo uvedené na webovej lokalite dezbatere.ro/legal. Vždy môžete kontaktovať človeka, nielen nášho asistenta; postup vysvetľuje časť 10.
 
 ## 2. Kde službu Dialectical Engine ponúkame
 
-Službu Dialectical Engine ponúkame osobám, ktoré žijú v týchto krajinách a regiónoch: Európska únia (27 krajín) a Európsky hospodársky priestor (Nórsko a Island), Moldavsko, Spojené štáty (okrem Tennessee a Mississippi), Kanada, Austrália, Nový Zéland, Singapur, Japonsko a Južná Kórea. Inde ju neponúkame. Ak žijete mimo týchto krajín, môžete mať prístup k webovej lokalite, službu však na vás nezameriavame, neprijímame od vás platby a tieto Podmienky ani naše Zásady ochrany osobných údajov nie sú prispôsobené právu vašej krajiny. Príloha A stanovuje, čo platí v jednotlivých regiónoch, v ktorých službu poskytujeme.
+Službu Dialectical Engine ponúkame osobám, ktoré žijú v týchto krajinách a regiónoch: Európska únia (27 krajín), Nórsko, Island, Moldavsko, Spojené štáty (okrem Tennessee a Mississippi), Kanada, Austrália, Nový Zéland, Singapur, Japonsko a Južná Kórea. Inde ju neponúkame. Ak žijete mimo týchto krajín, môžete mať prístup k webovej lokalite, službu však na vás nezameriavame, neprijímame od vás platby a tieto Podmienky ani naše Zásady ochrany osobných údajov nie sú prispôsobené právu vašej krajiny. Príloha A stanovuje, čo platí v jednotlivých regiónoch, v ktorých službu poskytujeme.
 
 ## 3. Prijatie týchto Podmienok
 
@@ -129,6 +129,8 @@ Ak si nie ste istí, či je niečo dovolené, opýtajte sa nás pred zverejnení
 **Ako sa váš obsah dostáva k poskytovateľom umelej inteligencie.** Na vedenie debaty posielame text jednému alebo viacerým externým poskytovateľom modelov. Poskytovateľ dostane vašu otázku, vami nastavené usmerňujúce poznámky a vyjadrenia, ktoré systém zostavuje v priebehu debaty — vidí teda text odvodený od toho, čo ste zadali, a vytvorený na tomto základe, nielen vaše pôvodné slová. Nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje. Keď debata skončí, odosielame jej syntézu aj modelu, ktorý ju kontroluje z hľadiska štyroch kategórií — možný terorizmus, nenávistné prejavy akéhokoľvek druhu, sklony k samovražde alebo k ubližovaniu iným ľuďom a výroba zbraní alebo drog — ako vysvetľuje časť 9. Dokončenú debatu uvidíte, až keď táto kontrola odpovie, najneskôr dve minúty po skončení debaty, pokiaľ ju kontrola neodstráni (časť 9). Skôr ako debata začne, odosielame aj jej otázku, bez čohokoľvek, čo by identifikovalo vás, modelu, ktorý kontroluje, či debata môže začať (časti 7 a 10). Predtým, ako sa čokoľvek stane verejným, odosielame aj text, ktorý by sa stal verejným, bez vášho pseudonymu, modelu, ktorý ho skontroluje (časť 9).
 
 **Čo posiela chat podpory.** Asistent podpory je tiež model umelej inteligencie. Keď mu napíšete, pošleme vašu správu externému poskytovateľovi modelov, Anthropic, aby jeho model umelej inteligencie mohol odpovedať, spolu s článkami pomoci, na ktorých zakladá svoju odpoveď. Pred odoslaním zamaskujeme všetko, čo vyzerá ako heslo, jednorazový kód alebo kľúč. To, čo v chate napíšete, neuchovávame, ale Anthropic to môže uchovávať počas doby uvedenej v našom Registri poskytovateľov umelej inteligencie (nižšie). Neprikladáme vašu e-mailovú adresu, identifikátory účtu ani platobné údaje, model však dostane všetko ostatné, čo do chatu napíšete, preto tam nepíšte nič, čo by ste nechceli, aby si prečítal.
+
+**Modely debát a naše kontroly prostredníctvom Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Írsko), ktorý je uvedený v Registri poskytovateľov umelej inteligencie, poskytuje niektoré z modelov umelej inteligencie, ktoré debatu píšu a posudzujú a v debatách, ktoré vyhľadávajú na webe, čítajú stránky nájdené vyhľadávaním. Vykonáva aj kontroly, ktoré opisuje táto časť: kontrolu otázky predtým, ako debata začne, syntézy dokončenej debaty, textu predtým, ako sa stane verejným, a správy o verejnej debate. Skôr ako debata začne, môže jeden z jeho modelov navrhnúť otázky, ktoré vašu otázku spresnia, a body, ktorými sa oplatí zaoberať. Podľa svojich podmienok Anthropic na texte netrénuje modely. Text vymaže do 30 dní a dlhšie ho smie uchovávať iba v prípadoch, ktoré uvádza Register. Anthropic nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje.
 
 **Modely debát prostredníctvom DeepInfra.** Väčšina textu debaty ide službe **DeepInfra** (Deep Infra Inc., Spojené štáty), ktorá poskytuje väčšinu modelov umelej inteligencie, ktoré debatu píšu a posudzujú, a je uvedená v Registri poskytovateľov umelej inteligencie. DeepInfra tieto modely prevádzkuje na vlastných serveroch v Spojených štátoch a podľa svojich podmienok text neuchováva ani na ňom netrénuje modely. DeepInfra nikdy nedostane vašu e-mailovú adresu, identifikátory účtu, záznamy relácií ani platobné údaje.
 
@@ -223,7 +225,7 @@ Dialectical Engine ponúka bezplatný program. K dispozícii sú tri platené pr
 
 **Pred zaplatením** vám priamo nad platobným tlačidlom zobrazíme: program; celkovú cenu vrátane príslušnej dane; fakturačné obdobie; skutočnosť, že sa program automaticky obnovuje až do zrušenia; dátum skončenia prípadného bezplatného skúšobného obdobia a sumu, ktorá vám potom bude účtovaná; a spôsob zrušenia. Podmienky obnovenia potvrdíte začiarknutím samostatného políčka. Tlačidlo je označené slovami **Predplatiť a zaplatiť** (v rumunčine *Abonați-vă și plătiți*). Na trvanlivom médiu vám zašleme potvrdenie obsahujúce rovnaké informácie, tieto Podmienky a formulár na odstúpenie.
 
-**Pripomenutia.** E-mail vám zašleme najmenej 5 dní pred prechodom bezplatného skúšobného obdobia na platený program; najmenej raz ročne pri pokračujúcich programoch; a 30 až 45 dní pred obnovením akéhokoľvek obdobia v dĺžke dvanástich mesiacov alebo viac. Každé pripomenutie obsahuje cenu, dátum a odkaz na zrušenie.
+**Pripomenutia.** Každý platený program trvá jeden mesiac a obnovuje sa každý mesiac; v súčasnosti neponúkame žiadne bezplatné skúšobné obdobie ani dlhšie obdobie. Kým váš program pokračuje, zašleme vám pripomenutie e-mailom najmenej raz ročne. Ak niekedy ponúkneme bezplatné skúšobné obdobie alebo obdobie v dĺžke dvanástich mesiacov alebo viac, zašleme vám e-mail najmenej 5 dní pred prechodom skúšobného obdobia na platený program a 30 až 45 dní pred obnovením takého obdobia. Každé pripomenutie obsahuje cenu, dátum a odkaz na zrušenie.
 
 **Zrušenie.** Program môžete kedykoľvek zrušiť v ponuke **Nastavenia → Predplatné** jedným potvrdzovacím kliknutím alebo prostredníctvom stránky na zrušenie na adrese dezbatere.ro/cancel, ktorá nevyžaduje prihlásenie. Zrušenie nadobúda účinnosť na konci aktuálneho fakturačného obdobia a dovtedy vám prístup zostáva. Zrušenie predplatného nebude náročnejšie než jeho uzavretie.
 
@@ -269,7 +271,7 @@ O tom, čo a kedy sa mení, vás vopred informujeme na trvanlivom médiu. Ak má
 
 ## 16. Duševné vlastníctvo
 
-Samotná služba — softvér, systém, metóda hodnotenia, rozhranie, názvy Dialectical Engine a DebateAIRO a naše logá — patrí nám alebo našim poskytovateľom licencií. Tieto Podmienky vám udeľujú oprávnenie službu používať, nie ju vlastniť.
+Samotná služba — softvér, systém, metóda hodnotenia, rozhranie, názov Dialectical Engine, názov DebateAIRO (tak nazývame projekt, ktorý ju vytvára) a naše logá — patrí nám alebo našim poskytovateľom licencií. Tieto Podmienky vám udeľujú oprávnenie službu používať, nie ju vlastniť.
 
 Zverejnené debaty môžete citovať a odkazovať na ne s uvedením Dialectical Engine a odkazu na pôvodnú stránku. Hromadné kopírovanie, systematické rozmnožovanie verejného súboru debát a použitie zverejnených debát ako trénovacích údajov nie sú bez našej písomnej dohody dovolené. Súbor verejných debát je ako súbor náš: máme práva, ktoré zákon priznáva zhotoviteľovi databázy. Každá debata v ňom sa naďalej riadi časťami 8 a 9.
 

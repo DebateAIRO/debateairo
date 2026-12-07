@@ -71,8 +71,8 @@ beforeEach(() => {
   server.levelReads = 0;
   server.levelSaves = 0;
   server.signedIn = true;
-  window.history.replaceState(null, "", `/v4/debate/${MAP}?level=expert`);
-  setPathname(`/v4/debate/${MAP}`);
+  window.history.replaceState(null, "", `/debates/${MAP}?level=expert`);
+  setPathname(`/debates/${MAP}`);
 });
 afterEach(async () => {
   if (root !== null) await act(async () => root!.unmount());
@@ -120,7 +120,7 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     await act(async () => header.querySelector<HTMLButtonElement>("button.av")!.click());
     expect(document.querySelector("[role=menu]")).not.toBeNull();
     expect(hrefs(document).filter((href) => href.includes("level="))).toEqual([]);
-    expect(hrefs(document)).toContain("/v4?maps=all");
+    expect(hrefs(document)).toContain("/debates?maps=all");
     expect(chosen).toEqual([]);
   });
 
@@ -129,12 +129,12 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     // is the app's top bar's (components/TopBar.tsx), so the report draws no account button of its own.
     const page = await mount(
       <aside>
-        <ReportBack catalog={CATALOG} href={`/v4/debate/${MAP}`} />
+        <ReportBack catalog={CATALOG} href={`/debates/${MAP}`} />
         <ReportShare catalog={CATALOG} share={[{ id: "print", label: CATALOG["v4.report.print"]!, onSelect: () => undefined }]} status={null} />
-        <ReportSteps catalog={CATALOG} mapHref={`/v4/debate/${MAP}`} />
+        <ReportSteps catalog={CATALOG} mapHref={`/debates/${MAP}`} />
       </aside>
     );
-    expect(page.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/v4/debate/${MAP}`);
+    expect(page.querySelector("[data-report-back]")!.getAttribute("href")).toBe(`/debates/${MAP}`);
     expect(page.querySelector(".v4RepLevel, [aria-pressed], select")).toBeNull();
     expect(page.textContent).not.toMatch(LEVEL_WORDS);
     expect(hrefs(page).filter((href) => href.includes("level="))).toEqual([]);
@@ -142,7 +142,7 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
   });
 
   it("All my maps has no level menu, never reads the account's level, and its links carry none", async () => {
-    window.history.replaceState(null, "", "/v4?maps=all");
+    window.history.replaceState(null, "", "/debates?maps=all");
     const page = await mount(<V4AllMaps catalog={CATALOG} newDebateCatalog={{}} locale="en" initialLevel={null} />);
     expect(page.querySelector(".mq-card")).not.toBeNull();
     expect(server.levelReads).toBe(0);
@@ -155,7 +155,7 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     expect(page.textContent).not.toMatch(LEVEL_WORDS);
     // The page's own links: each map, then its digs, each opening its question's map with the dig open (the design has no "new
     // question" button beside the title: the top bar's "Ask a question" is the way to one).
-    expect(hrefs(page)).toEqual([`/v4/debate/${MAP}`, `/v4/debate/${MAP}?dig=${DIG}`]);
+    expect(hrefs(page)).toEqual([`/debates/${MAP}`, `/debates/${MAP}?dig=${DIG}`]);
   });
 
   it("a level handed to All my maps or to the ask page's shelf goes on none of their links", async () => {
@@ -169,8 +169,8 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
         catalog={CATALOG} locale="en" level="expert"
       />
     );
-    expect(hrefs(shelf).sort()).toEqual([`/v4/debate/${MAP}`, "/v4?maps=all"].sort());
-    expect(allMapsHref("expert")).toBe("/v4?maps=all");
+    expect(hrefs(shelf).sort()).toEqual([`/debates/${MAP}`, "/debates?maps=all"].sort());
+    expect(allMapsHref("expert")).toBe("/debates?maps=all");
   });
 });
 
@@ -213,9 +213,10 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
       expect(brand.querySelector(".wm")!.textContent).toBe("Dialectical Engine");
       expect(brand.querySelector(".beta")!.textContent).toBe("Beta");
       expect(brand.getAttribute("href")).toBe(href);
-      // One row: the brand, then the bar's controls.
+      // One row: the brand (with, in a place kept beside it, the sign that another page is on its way), then the bar's controls.
       const row = page.querySelector("header.topbar > .topIn")!;
-      expect([...row.children].map((child) => child.className)).toEqual(["brand", "topNav"]);
+      expect([...row.children].map((child) => child.className)).toEqual(["topHome", "topNav"]);
+      expect([...row.children[0]!.children].map((child) => child.className)).toEqual(["brand", "topWait"]);
       // The bar's own links: signed in My questions and Help (no Library link: the wordmark leads there); signed out Pricing
       // and Help (and Log in, which a phone keeps). On a map page none of them is the current one.
       const links = [...row.querySelectorAll<HTMLAnchorElement>("nav.topNav a.topLink")];
@@ -239,7 +240,7 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
 
   it("the bar marks the page the person is on: My questions, the ask page (its Ask button), Help", async () => {
     const chrome = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
-    for (const [path, search, current] of [["/v4", "?maps=all", chrome["chrome.myQuestions"]], ["/help", "", chrome["chrome.help"]]] as const) {
+    for (const [path, search, current] of [["/debates", "?maps=all", chrome["chrome.myQuestions"]], ["/help", "", chrome["chrome.help"]]] as const) {
       setPathname(path);
       window.history.replaceState(null, "", `${path}${search}`);
       const page = await mount(<TopBar />);
@@ -250,11 +251,11 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
       root = null;
       host?.remove();
     }
-    setPathname("/v4");
-    window.history.replaceState(null, "", "/v4");
+    setPathname("/debates");
+    window.history.replaceState(null, "", "/debates");
     const page = await mount(<TopBar />);
     const ask = page.querySelector<HTMLAnchorElement>("a.btn[aria-current='page']")!;
-    expect(ask.getAttribute("href")).toBe("/v4");
+    expect(ask.getAttribute("href")).toBe("/debates");
     expect(ask.classList.contains("out")).toBe(true);
   });
 });

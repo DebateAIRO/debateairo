@@ -35,7 +35,7 @@ test("login offers passkeys and only server-offered secure continuations",()=>{
 });
 test("signup has one email, phone, password, age and displayed consent evidence",()=>{
  assert.doesNotMatch(signUp,/name="(?:confirm-email|confirm-password|recovery-email)"|localStorage|sessionStorage|failure\.message/);
- assert.match(signUp,/<PhoneField/);assert.match(signUp,/name="password"/);assert.match(signUp,/autoComplete="new-password"/);assert.match(signUp,/<DateOfBirthField/);assert.match(signUp,/validateSignup/);assert.match(signUp,/flight\.current/);assert.ok(signUp.indexOf('await client.checkAge')<signUp.indexOf('await client.register'));assert.match(signUp,/termsDocument\.sha256/);assert.match(signUp,/privacyDocument\.sha256/);assert.match(signUp,/name="privacy-accepted"/);assert.match(signUp,/name="terms-accepted"/);assert.match(signUp,/<EmailPendingScreen/);
+ assert.match(signUp,/<PhoneField/);assert.match(signUp,/name="password"/);assert.match(signUp,/autoComplete="new-password"/);assert.match(signUp,/<AgeConfirmBox idPrefix="signup"/);assert.match(signUp,/age_confirmed: true/);assert.doesNotMatch(signUp,/checkAge|date_of_birth|DateOfBirthField/);assert.match(signUp,/validateSignup/);assert.match(signUp,/flight\.current/);assert.match(signUp,/termsDocument\.sha256/);assert.match(signUp,/privacyDocument\.sha256/);assert.match(signUp,/name="privacy-accepted"/);assert.match(signUp,/name="terms-accepted"/);assert.match(signUp,/<EmailPendingScreen/);
 });
 
 test("auth screens share the reference hierarchy and replace the inline gate", () => {

@@ -62,7 +62,7 @@ describe("every opened question has its own address (journey-d4 A, map-f24)", ()
   it("opening a question adds one step; Back opens the one before; the main question has none", async () => {
     const runId = await mountMap();
     const start = window.history.length;
-    expect(window.location.pathname).toBe(`/v4/debate/${runId}`);
+    expect(window.location.pathname).toBe(`/debates/${runId}`);
     expect(params().get("path")).toBeNull();
     await openPath(PATHS.renew);
     const renewAddress = `${window.location.pathname}${window.location.search}`;
@@ -79,7 +79,7 @@ describe("every opened question has its own address (journey-d4 A, map-f24)", ()
     await traverseTo(renewAddress);
     expect(selectedCard()).toBe(pathTitleAt(PATHS.renew));
     // Back again: the main question.
-    await traverseTo(`/v4/debate/${runId}`);
+    await traverseTo(`/debates/${runId}`);
     expect(selectedCard()).toBeNull();
   });
 
@@ -112,7 +112,7 @@ describe("every opened question has its own address (journey-d4 A, map-f24)", ()
     expect(back).toHaveBeenCalledTimes(1);
     // Open again; the browser's Back closes it and stays on the question.
     await click(buttonNamed(CATALOG["v4.debate.mapButton"]!));
-    await traverseTo(`/v4/debate/${runId}`);
+    await traverseTo(`/debates/${runId}`);
     expect(page().querySelector(".m4DebSheet")).toBeNull();
     expect(params().get("path")).toBeNull();
     // A row of the sheet: its step becomes the question's, so the history grows by one in all.
@@ -290,7 +290,7 @@ describe("loading and an ended sign-in (map-f6, wait-f1)", () => {
     expect(text()).toContain(CATALOG["v4.debate.signedOut"]);
     expect(text()).not.toContain(CATALOG["v4.debate.reconnecting"]);
     const signIn = [...page().querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent === CATALOG["v4.debate.signIn"])!;
-    expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(`/v4/debate/${runId}?path=n-renew&level=plain`)}`);
+    expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(`/debates/${runId}?path=n-renew&level=plain`)}`);
   });
 
   it("a sign-in that ends during the wait replaces \"We lost touch\" with the sign-in card", async () => {

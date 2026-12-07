@@ -73,13 +73,13 @@ describe("the report by email: the sweep", () => {
     expect(memory.messages).toHaveLength(1);
     const { mail, raw } = memory.messages[0]!;
     expect(mail).toMatchObject({ to: ADDRESS, templateId: "REPORT_READY", locale: "en", messageId: WISH,
-      params: { reportUrl: `${APP}/v4/debate/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "false" } });
+      params: { reportUrl: `${APP}/debates/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "false" } });
     expect(mail.attachments).toEqual([{ filename: PDF.filename, contentType: "application/pdf", content: (PDF as Extract<ReportPdf, { kind: "PDF" }>).bytes }]);
     const text = textOf(mail);
     expect(text).toContain("Subject: Your report is ready");
     expect(text).toContain("The report you asked for is ready. It's attached to this email as a PDF.");
     // The report page is the mail's one button; the plain part prints its address under the button's words.
-    expect(text).toContain(`Read it on the site:\n${APP}/v4/debate/${ROOT}/report`);
+    expect(text).toContain(`Read it on the site:\n${APP}/debates/${ROOT}/report`);
     // The site's own words that an AI wrote the report and that it may be inaccurate, and that it is no professional advice.
     expect(text).toContain("This report was written by AI models from the debate's arguments and may be inaccurate.");
     expect(text).toContain("It is not medical, psychological, legal or financial advice, or any other professional advice.");
@@ -152,7 +152,7 @@ describe("the report by email: the sweep", () => {
     const { reconciler, channel } = sweepOf({ repository });
     await reconciler.reconcile();
     const { mail, raw } = (channel as MemoryTemplatedMailSender).messages[0]!;
-    expect(mail.params).toEqual({ reportUrl: `${APP}/v4/debate/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "false" });
+    expect(mail.params).toEqual({ reportUrl: `${APP}/debates/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "false" });
     const rendered = renderMail(mail.templateId, mail.locale, mail.params, { attached: mailAttachmentFactsOf(mail.attachments ?? []) });
     for (const part of [rendered.text, rendered.html, raw]) {
       expect(part).not.toContain(PUBLICATION);
@@ -194,7 +194,7 @@ describe("the report by email: the sweep", () => {
 
   it("the links are built from the site's address alone", () => {
     expect(reportMailParams({ appUrl: APP, rootRunId: ROOT, missing: "SIZE" }))
-      .toEqual({ reportUrl: `${APP}/v4/debate/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "true" });
+      .toEqual({ reportUrl: `${APP}/debates/${ROOT}/report`, pdfLanguage: "false", pdfTooLarge: "true" });
   });
 });
 

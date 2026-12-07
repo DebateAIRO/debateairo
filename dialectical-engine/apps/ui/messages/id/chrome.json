@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Tanya",
   "chrome.yourAccount": "Akun Anda",
+  "v4.common.loading": "Memuat…",
   "v4.header.used.PERSON_DAY": "Hari ini: {percent}% kuota Anda terpakai",
   "v4.header.used.PERSON_WEEK": "Minggu ini: {percent}% kuota Anda terpakai",
   "v4.header.used.PERSON_MONTH": "Bulan ini: {percent}% kuota Anda terpakai",

@@ -383,7 +383,7 @@ describe("item 12: a dig's own failed page says the map offers a try only when i
     await mountMap(1600, dig);
     await settle(50);
     // The way back to the map it was dug from (with the debate's level, as before).
-    expect(page().querySelector(`.m4DebFailed a[href^="/v4/debate/${parent}"]`)).not.toBeNull();
+    expect(page().querySelector(`.m4DebFailed a[href^="/debates/${parent}"]`)).not.toBeNull();
     return flat(page().querySelector(".m4DebFailed"));
   }
 

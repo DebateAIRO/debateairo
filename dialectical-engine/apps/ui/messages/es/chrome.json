@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Preguntar",
   "chrome.yourAccount": "Su cuenta",
+  "v4.common.loading": "Cargando…",
   "v4.header.used.PERSON_DAY": "Hoy: ha usado el {percent} % de su cuota",
   "v4.header.used.PERSON_WEEK": "Esta semana: ha usado el {percent} % de su cuota",
   "v4.header.used.PERSON_MONTH": "Este mes: ha usado el {percent} % de su cuota",

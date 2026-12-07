@@ -15,7 +15,7 @@ import { I, Tile } from "@/components/ui/kit";
  * (question 19 A, journey-f14, public-d4 A): where Continue will be, a greyed button "Continue on December 1" (no dashed
  * outline: dashed is kept for "New", journey-f2), focusable and named by that sentence, its visible reason. Pressing it
  * early sends nothing and adds no sentence: the sentence gets the 1-second highlight and focus stays. Once the server says
- * it may continue (`can_continue`, public-f16): "Your new month has started." and the same button is the live Continue
+ * it may continue (`can_continue`, public-f16): "Your month has room again." and the same button is the live Continue
  * (one element, so focus is never lost when the month turns). Both keep "What is already done is not paid for again."
  * Continue resumes the run itself (true resume); the page reads the run again and the pause goes.
  *

@@ -287,7 +287,7 @@ describe("API request limits (F-07, L1-F4)", () => {
       const overByLength = "p".repeat(AUTH_PASSWORD_MAX_BYTES + 1);
       const atLimit = "p".repeat(AUTH_PASSWORD_MAX_BYTES);
       const registerBody = (password: string) => ({
-        ...canonicalSignup, email: "alice@example.test", password, date_of_birth: "1990-01-01"
+        ...canonicalSignup, email: "alice@example.test", password, age_confirmed: true
       });
 
       for (const password of [overByBytes, overByLength]) {

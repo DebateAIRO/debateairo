@@ -212,7 +212,7 @@ describe("report-d5 A (owner, 3 Nov; built 9 Nov): Share › Copy link on a Free
       const copy = await copyItem(node);
       expect(flat(copy), name).toBe(CATALOG["v4.report.copyLink"]);
       await press(copy);
-      expect(writeText, name).toHaveBeenCalledWith(`${window.location.origin}/v4/debate/${runId}/report`);
+      expect(writeText, name).toHaveBeenCalledWith(`${window.location.origin}/debates/${runId}/report`);
     }
   });
 });

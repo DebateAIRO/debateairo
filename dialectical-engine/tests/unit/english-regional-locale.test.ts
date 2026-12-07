@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as locales from "../../apps/ui/lib/i18n/locales.js";
-import { resolveDobLocale } from "../../apps/ui/lib/dob/dobLocale.js";
 import { languageOfferLocale, questionLocale } from "../../apps/ui/lib/i18n/questionLocale.js";
 
-// These boundaries catch treating a formatting preference as a new translation catalog,
-// or letting a browser region override a reader's explicit formatting choice.
+// These boundaries catch treating a formatting preference as a new translation catalog.
 describe("regional English preferences", () => {
   it("serves 35 catalogs through 36 visible choices while keeping old en cookies valid", () => {
     expect(locales.LOCALES).toHaveLength(35);
@@ -41,17 +39,6 @@ describe("regional English preferences", () => {
         expect(regional.version).toBe(english.version);
       }
     }
-  });
-
-  it.each([
-    ["en-US", "en-GB,en;q=0.9", "en-US", ["m", "d", "y"]],
-    ["en-GB", "en-US,en;q=0.9", "en-GB", ["d", "m", "y"]],
-    // The redesign's round two (30 Nov 2026, 30-auth.js SignUp: Day, Month, Year): plain en reads DMY whatever the
-    // browser's region; only the reader's explicit English (US) choice reads MDY.
-    ["en", "en-US,en;q=0.9", "en-GB", ["d", "m", "y"]],
-    ["en", "en-GB,en;q=0.9", "en-GB", ["d", "m", "y"]]
-  ] as const)("uses %s with browser %s for formatting", (locale, browser, tag, order) => {
-    expect(resolveDobLocale(locale, browser)).toEqual({ tag, order, dir: "ltr" });
   });
 
   it("offers question-language changes only across catalog languages", () => {

@@ -109,6 +109,7 @@
   "chrome.navLabel": "Dialectical Engine",
   "chrome.askShort": "Postavite pitanje",
   "chrome.yourAccount": "Vaš račun",
+  "v4.common.loading": "Učitavanje…",
   "v4.header.used.PERSON_DAY": "Danas: iskorišteno {percent}% vaše kvote",
   "v4.header.used.PERSON_WEEK": "Ovaj tjedan: iskorišteno {percent}% vaše kvote",
   "v4.header.used.PERSON_MONTH": "Ovaj mjesec: iskorišteno {percent}% vaše kvote",

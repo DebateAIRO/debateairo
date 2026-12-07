@@ -75,7 +75,8 @@ describe("a focus mark that survives forced colours", () => {
 
   it("the old V4 stylesheets are gone, so none of their rules can take the ring away from live markup", () => {
     // app/v4/*.css: the V4 pages' stylesheets from before the redesign, retired on 28 Nov 2026 (the V4 pages draw the
-    // design's parts, styled by app/design alone). A sheet that came back there would sit outside the checks above.
-    expect(readdirSync(resolve(APP, "v4"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".css"))).toEqual([]);
+    // design's parts, styled by app/design alone). A sheet that came back there would sit outside the checks above. The
+    // V4 pages moved to app/debates on 6 Dec 2026, so that is the folder a sheet would come back to.
+    expect(readdirSync(resolve(APP, "debates"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".css"))).toEqual([]);
   });
 });

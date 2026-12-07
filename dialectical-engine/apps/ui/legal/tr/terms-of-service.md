@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Kısaca
-eyebrow: HİZMET KOŞULLARI · v1.0 · YÜRÜRLÜK TARİHİ 4 ARALIK 2026
+eyebrow: HİZMET KOŞULLARI · v1.0 · YÜRÜRLÜK TARİHİ 7 ARALIK 2026
 title: Kabul ettiğiniz hükümler
 lede: Sizinle DMS Merchandise Shop S.R.L. arasındaki sözleşme, sade bir dille. On dokuz bölüm ve Ek A — sonuna kadar kaydırın.
 endMarker: KOŞULLARIN SONU · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 UYGULANACAK HUKUK
 -->
 
-**Version 1.0 · Effective 4 Aralık 2026 · Önceki sürümler: dezbatere.ro/terms/versions · Dil: Türkçe.**
+**Version 1.0 · Effective 7 Aralık 2026 · Önceki sürümler: dezbatere.ro/terms/versions · Dil: Türkçe.**
 
 **In short.** En az 18 yaşında olmalısınız. Dialectical Engine, yapay zekâ modelleriyle argümanlar oluşturur ve ürettiği her şey yanlış olabilir — bunlar tavsiye değildir. Ücretsiz plandaki tartışmalarınız, tamamlandığında ve bir yapay zekâ kontrolünden geçtikten sonra herkese açık olur; ücretli planda ise siz yayımlamadıkça özeldir. Herkese açık olduktan sonra herkes bir tartışmayı okuyabilir ve tartışma herkese açık kalır. Gönderdiğiniz metin, Sağlayıcı Sicilimizde belirtilen yapay zekâ sağlayıcılarına, ağırlıklı olarak Amerika Birleşik Devletleri'ndeki DeepInfra'ya iletilir. DeepInfra ve Anthropic'in koşulları, bu metinle model eğitmelerine izin vermez. Bir model bize NanoGPT üzerinden ulaşır; bu model hakkında henüz neyi teyit etmediğimizi 8. bölüm açıklar. Web arama sağlayıcısı yalnızca modellerin yazdığı kısa arama ifadelerini alır (8. bölüm). Hesabınız olsun veya olmasın, hukuka aykırı içerikleri support@dezbatere.ro adresine bildirin. Romanya hukuku uygulanır; ancak yerel tüketici korumalarınız saklıdır.
 
@@ -42,13 +42,13 @@ Dialectical Engine, Romanya'da tescilli bir şirket olan **DMS Merchandise Shop 
 | Hukuka aykırı içerik bildirimi | support@dezbatere.ro — 10. bölüme bakınız |
 | Yetkili makamlar için irtibat noktası | office@dezbatere.ro — Romence ve İngilizce |
 | Terör içeriğine yönelik kaldırma emirleri (2021/784 sayılı AB Tüzüğü) | office@dezbatere.ro — bu emirler için irtibat noktamız; Romence ve İngilizce; 10. bölüme bakınız |
-| Diğer ülkelerdeki temsilciler | Temsilci atadığımız bölgeler için Ek A'da listelenmiştir |
+| Diğer ülkelerdeki temsilciler | Hiç temsilci atamadık. Bir bölge için temsilci atarsak, Ek A'da adı belirtilecektir |
 
 Bu bilgiler ayrıca dezbatere.ro/legal adresindeki sitede kalıcı olarak gösterilir. Yalnızca asistanımıza değil, her zaman bir kişiye ulaşabilirsiniz; bunun nasıl yapılacağı 10. bölümde açıklanmıştır.
 
 ## 2. Dialectical Engine'i nerelerde sunuyoruz
 
-Dialectical Engine'i Avrupa Birliği'nde (27 ülke) ve Avrupa Ekonomik Alanı'nda (Norveç, İzlanda), Moldova'da, Amerika Birleşik Devletleri'nde (Tennessee ve Mississippi hariç), Kanada'da, Avustralya'da, Yeni Zelanda'da, Singapur'da, Japonya'da ve Güney Kore'de yaşayan kişilere sunuyoruz. Başka yerlerde sunmuyoruz. Bu ülkelerin dışında yaşıyorsanız siteye erişebilmeniz mümkün olsa da hizmeti size yöneltmiyor, sizden ödeme kabul etmiyor ve bu Koşulları ve Gizlilik Politikamızı ülkenizin hukukuna uyarlamıyoruz. Hizmet verdiğimiz her bölgede neyin geçerli olduğu Ek A'da belirtilmiştir.
+Dialectical Engine'i Avrupa Birliği'nde (27 ülke), Norveç'te, İzlanda'da, Moldova'da, Amerika Birleşik Devletleri'nde (Tennessee ve Mississippi hariç), Kanada'da, Avustralya'da, Yeni Zelanda'da, Singapur'da, Japonya'da ve Güney Kore'de yaşayan kişilere sunuyoruz. Başka yerlerde sunmuyoruz. Bu ülkelerin dışında yaşıyorsanız siteye erişebilmeniz mümkün olsa da hizmeti size yöneltmiyor, sizden ödeme kabul etmiyor ve bu Koşulları ve Gizlilik Politikamızı ülkenizin hukukuna uyarlamıyoruz. Hizmet verdiğimiz her bölgede neyin geçerli olduğu Ek A'da belirtilmiştir.
 
 ## 3. Bu Koşulların kabulü
 
@@ -129,6 +129,8 @@ Bir şeye izin verilip verilmediğinden emin değilseniz, göndermeden önce biz
 **İçeriğiniz yapay zekâ sağlayıcılarına nasıl ulaşır.** Bir tartışmayı yürütmek için metni bir veya daha fazla harici model sağlayıcısına göndeririz. Sağlayıcının aldığı içerik; sorunuz, belirlediğiniz yönlendirme notları ve motorun tartışma sırasında oluşturduğu ifadelerdir — dolayısıyla sağlayıcı yalnızca ilk yazdığınız sözcükleri değil, yazdıklarınızdan türetilen ve bunların çevresinde oluşturulan metni de görür. E-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz. Bir tartışma bittiğinde sentezini, dört kategori bakımından — olası terörizm, her türlü nefret söylemi, intihara veya başkalarına zarar vermeye yönelik eğilimler ve silah veya uyuşturucu yapımı — kontrol eden bir modele de göndeririz; bunu 9. bölüm açıklar. Biten tartışmayı, bu kontrol yanıtladıktan sonra, en geç tartışma bittikten iki dakika sonra görürsünüz; kontrol onu silmedikçe (9. bölüm). Bir tartışma başlamadan önce sorusunu da, sizi tanımlayan hiçbir şey eklemeden, tartışmanın başlayıp başlayamayacağını kontrol eden bir modele göndeririz (7. ve 10. bölümler). Herhangi bir şey herkese açık hâle gelmeden önce, herkese açık olacak metni de takma adınız olmadan, onu kontrol eden bir modele göndeririz (9. bölüm).
 
 **Destek sohbeti neleri gönderir.** Destek asistanı da bir yapay zekâ modelidir. Ona yazdığınızda, Anthropic'in yapay zekâ modelinin yanıt verebilmesi için mesajınızı, modelin yanıtını dayandırdığı yardım makaleleriyle birlikte harici model sağlayıcısı Anthropic'e göndeririz. Göndermeden önce parolaya, tek kullanımlık koda veya anahtara benzeyen her şeyi maskeleriz. Sohbete yazdıklarınızı saklamayız, ancak Anthropic bunları Yapay Zekâ Sağlayıcı Sicilimizde (aşağıda) belirtilen süre boyunca saklayabilir. E-posta adresinizi, hesap tanımlayıcılarınızı veya ödeme bilgilerinizi eklemeyiz, ancak model sohbete yazdığınız diğer her şeyi alır; bu nedenle orada modelin okumasını istemeyeceğiniz hiçbir şey yazmayın.
+
+**Anthropic üzerinden tartışma modelleri ve kontrollerimiz.** Sağlayıcı Sicilimizde listelenen **Anthropic** (Anthropic Ireland, Limited, İrlanda), bir tartışmayı yazan ve değerlendiren yapay zekâ modellerinin bir kısmını sunar; bu modeller internette arama yapan tartışmalarda bir aramanın bulduğu sayfaları da okur. Anthropic, bu bölümün açıkladığı kontrolleri de yürütür: bir tartışma başlamadan önce sorunun, biten bir tartışmanın sentezinin, herkese açık hâle gelmeden önce bir metnin ve herkese açık bir tartışma hakkındaki bir bildirimin kontrolü. Bir tartışma başlamadan önce modellerinden biri, sorunuzu daha net hâle getiren sorular ve incelemeye değer noktalar önerebilir. Anthropic, koşulları gereği modelleri metinle eğitmez. Metni 30 gün içinde siler ve yalnızca Sicilde belirtilen durumlarda daha uzun süre saklayabilir. Anthropic e-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz.
 
 **DeepInfra üzerinden tartışma modelleri.** Bir tartışmanın metninin çoğu **DeepInfra**'ya (Deep Infra Inc., Amerika Birleşik Devletleri) gider; DeepInfra, bir tartışmayı yazan ve değerlendiren yapay zekâ modellerinin çoğunu sunar ve Sağlayıcı Sicilimizde listelenmiştir. DeepInfra bu modelleri Amerika Birleşik Devletleri'ndeki kendi sunucularında çalıştırır ve koşulları gereği metni saklamaz ve modelleri onunla eğitmez. DeepInfra e-posta adresinizi, hesap tanımlayıcılarınızı, oturum kayıtlarınızı veya ödeme bilgilerinizi hiçbir zaman almaz.
 
@@ -223,7 +225,7 @@ Dialectical Engine ücretsiz bir plan sunar. **Plus**, **Pro** ve **Max** adlı 
 
 **Ödeme yapmadan önce** size ödeme düğmesinin hemen üzerinde şunları gösteririz: planı; geçerli vergiler dâhil toplam fiyatı; faturalandırma dönemini; planın iptal edilene kadar otomatik yenileneceğini; varsa ücretsiz denemenin sona ereceği tarihi ve sonrasında tahsil edilecek tutarı ve nasıl iptal edileceğini. Ayrı bir kutuyu işaretleyerek yenileme koşullarını teyit edersiniz. Düğmenin üzerinde **Abone ol ve öde** (Romence, *Abonați-vă și plătiți*) yazar. Aynı bilgileri, bu Koşulları ve cayma formunu içeren bir teyidi kalıcı veri saklayıcısıyla size göndeririz.
 
-**Hatırlatmalar.** Ücretsiz denemenin ücretli plana dönüşmesinden en az 5 gün önce; devam eden planlar için yılda en az bir kez ve on iki ay veya daha uzun süreli bir dönemin yenilenmesinden 30 ila 45 gün önce size e-posta göndeririz. Her hatırlatma fiyatı, tarihi ve iptal bağlantısını içerir.
+**Hatırlatmalar.** Her ücretli plan bir ay sürer ve her ay yenilenir; bugün ne ücretsiz deneme ne de daha uzun süreli bir dönem sunuyoruz. Planınız devam ettiği sürece size yılda en az bir kez e-postayla hatırlatma göndeririz. Bir gün ücretsiz deneme veya on iki ay ya da daha uzun süreli bir dönem sunarsak, bir denemenin ücretli plana dönüşmesinden en az 5 gün önce ve böyle bir dönemin yenilenmesinden 30 ila 45 gün önce size e-posta göndeririz. Her hatırlatma fiyatı, tarihi ve iptal bağlantısını içerir.
 
 **İptal.** İstediğiniz zaman **Ayarlar → Abonelik** bölümünden tek bir teyit tıklamasıyla veya oturum açmanızı gerektirmeyen dezbatere.ro/cancel adresindeki iptal sayfasından iptal edebilirsiniz. İptal, mevcut faturalandırma döneminin sonunda hüküm doğurur ve o zamana kadar erişiminiz sürer. İptal işlemini abone olmaktan daha zor hâle getirmeyiz.
 
@@ -269,7 +271,7 @@ Neyin ne zaman değişeceğini kalıcı veri saklayıcısıyla önceden bildirir
 
 ## 16. Fikrî mülkiyet
 
-Hizmetin kendisi — yazılım, motor, puanlama yöntemi, arayüz, Dialectical Engine ve DebateAIRO adları ve logolarımız — bize veya lisans verenlerimize aittir. Bu Koşullar size hizmeti kullanma izni verir; hizmet üzerinde mülkiyet hakkı vermez.
+Hizmetin kendisi — yazılım, motor, puanlama yöntemi, arayüz, Dialectical Engine adı, DebateAIRO adı (Dialectical Engine'i geliştiren projeye verdiğimiz ad) ve logolarımız — bize veya lisans verenlerimize aittir. Bu Koşullar size hizmeti kullanma izni verir; hizmet üzerinde mülkiyet hakkı vermez.
 
 Yayımlanmış tartışmalardan, Dialectical Engine'e atıfta bulunarak ve özgün sayfaya bağlantı vererek alıntı yapabilir ve bağlantı paylaşabilirsiniz. Kamusal külliyatın toplu kopyalanmasına, sistematik biçimde çoğaltılmasına ve yayımlanmış tartışmaların eğitim verisi olarak kullanılmasına yazılı mutabakatımız olmadan izin verilmez. Herkese açık tartışmaların derlemesi, bir derleme olarak, bize aittir: hukukun bir veri tabanı yapımcısına tanıdığı haklara sahibiz. İçindeki her tartışma 8. ve 9. bölümlere tabi olmaya devam eder.
 

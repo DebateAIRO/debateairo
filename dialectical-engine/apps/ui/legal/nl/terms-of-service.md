@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: In het kort
-eyebrow: SERVICEVOORWAARDEN · v1.0 · VAN KRACHT OP 4 DECEMBER 2026
+eyebrow: SERVICEVOORWAARDEN · v1.0 · VAN KRACHT OP 7 DECEMBER 2026
 title: Waarmee u instemt
 lede: De overeenkomst tussen u en DMS Merchandise Shop S.R.L., in begrijpelijke taal. Negentien hoofdstukken en Bijlage A — scrol tot het einde.
 endMarker: EINDE VAN DE VOORWAARDEN · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 TOEPASSELIJK RECHT
 -->
 
-**Version 1.0 · Effective 4 december 2026 · Eerdere versies op dezbatere.ro/terms/versions · Taal: Nederlands.**
+**Version 1.0 · Effective 7 december 2026 · Eerdere versies op dezbatere.ro/terms/versions · Taal: Nederlands.**
 
 **In short.** U moet 18 jaar of ouder zijn. Dialectical Engine stelt met AI-modellen argumenten op en alles wat het genereert kan onjuist zijn — het is geen advies. Op het gratis abonnement worden uw debatten openbaar wanneer ze zijn afgerond, na een AI-controle; op een betaald abonnement zijn ze privé, tenzij u ze publiceert. Eenmaal openbaar kan iedereen een debat lezen, en het blijft openbaar. Tekst die u indient, wordt verzonden naar de AI-aanbieders in ons Register van aanbieders, voornamelijk DeepInfra, in de Verenigde Staten. De voorwaarden van DeepInfra en Anthropic staan hen niet toe daarop modellen te trainen. Eén model bereikt ons via NanoGPT; hoofdstuk 8 zegt wat wij daarover nog niet hebben bevestigd. De aanbieder van de zoekfunctie op het web ontvangt alleen de korte zoektermen die de modellen opstellen (hoofdstuk 8). Meld illegale inhoud via support@dezbatere.ro, ongeacht of u een account hebt. Het Roemeense recht is van toepassing, maar uw lokale consumentenbescherming blijft voor u gelden.
 
@@ -42,13 +42,13 @@ Dialectical Engine wordt geëxploiteerd door **DMS Merchandise Shop S.R.L.**, ee
 | Melden van illegale inhoud | support@dezbatere.ro — zie hoofdstuk 10 |
 | Contactpunt voor autoriteiten | office@dezbatere.ro — Roemeens en Engels |
 | Bevelen tot verwijdering van terroristische inhoud (Verordening (EU) 2021/784) | office@dezbatere.ro — ons contactpunt voor deze bevelen; Roemeens en Engels; zie hoofdstuk 10 |
-| Vertegenwoordigers in andere landen | Vermeld in Bijlage A voor de regio's waar wij er een hebben aangesteld |
+| Vertegenwoordigers in andere landen | Wij hebben er geen aangesteld. Als wij er een aanstellen voor een regio, vermeldt Bijlage A die |
 
 Deze gegevens worden ook permanent op de site getoond op dezbatere.ro/legal. U kunt altijd een persoon bereiken, niet alleen onze assistent; hoofdstuk 10 legt uit hoe.
 
 ## 2. Waar wij Dialectical Engine aanbieden
 
-Wij bieden Dialectical Engine aan personen die wonen in de Europese Unie (27 landen) en de Europese Economische Ruimte (Noorwegen en IJsland), Moldavië, de Verenigde Staten (behalve Tennessee en Mississippi), Canada, Australië, Nieuw-Zeeland, Singapore, Japan en Zuid-Korea. Wij bieden de dienst nergens anders aan. Als u buiten die landen woont, kunt u de site mogelijk bereiken, maar wij richten de dienst niet op u, aanvaarden geen betaling van u en deze Voorwaarden en ons Privacybeleid zijn niet aangepast aan het recht van uw land. Bijlage A bepaalt wat in elke door ons bediende regio van toepassing is.
+Wij bieden Dialectical Engine aan personen die wonen in de Europese Unie (27 landen), Noorwegen, IJsland, Moldavië, de Verenigde Staten (behalve Tennessee en Mississippi), Canada, Australië, Nieuw-Zeeland, Singapore, Japan en Zuid-Korea. Wij bieden de dienst nergens anders aan. Als u buiten die landen woont, kunt u de site mogelijk bereiken, maar wij richten de dienst niet op u, aanvaarden geen betaling van u en deze Voorwaarden en ons Privacybeleid zijn niet aangepast aan het recht van uw land. Bijlage A bepaalt wat in elke door ons bediende regio van toepassing is.
 
 ## 3. Aanvaarding van deze Voorwaarden
 
@@ -129,6 +129,8 @@ Als u twijfelt of iets is toegestaan, vraag het ons voordat u het plaatst.
 **Hoe uw inhoud AI-aanbieders bereikt.** Om een debat uit te voeren, sturen wij tekst naar een of meer externe modelaanbieders. Een aanbieder ontvangt uw vraag, de sturende annotaties die u instelt en verklaringen die de engine tijdens het debat opstelt — een aanbieder ziet dus tekst die is afgeleid van en opgebouwd rond wat u hebt ingevoerd, niet alleen uw oorspronkelijke woorden. De aanbieder ontvangt nooit uw e-mailadres, accountidentificatoren, sessiegegevens of betalingsgegevens. Wanneer een debat is afgerond, sturen wij de synthese ervan ook naar een model dat haar controleert op vier categorieën — mogelijk terrorisme, haatzaaiende uitlatingen van welke aard dan ook, neigingen tot zelfdoding of het schaden van andere mensen, en het maken van wapens of drugs — zoals hoofdstuk 9 uitlegt. U ziet het afgeronde debat zodra die controle heeft geantwoord, uiterlijk twee minuten nadat het debat is afgerond, tenzij de controle het verwijdert (hoofdstuk 9). Voordat een debat begint, sturen wij ook de vraag ervan, zonder iets wat u identificeert, naar een model dat controleert of het debat mag beginnen (hoofdstukken 7 en 10). Voordat iets openbaar wordt, sturen wij ook de tekst die openbaar zou worden, zonder uw pseudoniem, naar een model dat deze controleert (hoofdstuk 9).
 
 **Wat de ondersteuningschat verstuurt.** De ondersteuningsassistent is ook een AI-model. Wanneer u aan de assistent schrijft, sturen wij uw bericht naar een externe modelaanbieder, Anthropic, zodat zijn AI-model kan antwoorden, samen met de helpartikelen waarop het zijn antwoord baseert. Vóór het versturen maskeren wij alles wat eruitziet als een wachtwoord, een eenmalige code of een sleutel. Wij bewaren niet wat u in de chat schrijft, maar Anthropic kan het bewaren gedurende de periode die in ons Register van AI-aanbieders (hieronder) staat. Wij voegen uw e-mailadres, accountidentificatoren of betalingsgegevens niet toe, maar het model ontvangt alles wat u verder in de chat typt, dus schrijf daar niets wat u het model niet wilt laten lezen.
+
+**Debatmodellen en onze controles via Anthropic.** **Anthropic** (Anthropic Ireland, Limited, Ierland), dat in het Register van AI-aanbieders is vermeld, levert enkele van de AI-modellen die een debat schrijven en beoordelen en, in debatten die op het web zoeken, de pagina's lezen die een zoekopdracht heeft gevonden. Anthropic voert ook de controles uit die dit hoofdstuk beschrijft: van een vraag voordat een debat begint, van de synthese van een afgerond debat, van een tekst voordat deze openbaar wordt en van een rapport over een openbaar debat. Voordat een debat begint, kan een van zijn modellen vragen voorstellen die uw vraag duidelijker maken, en punten die het onderzoeken waard zijn. Volgens zijn voorwaarden traint Anthropic geen modellen op de tekst. Het verwijdert de tekst binnen 30 dagen en mag deze alleen langer bewaren in de gevallen die het Register noemt. Anthropic ontvangt nooit uw e-mailadres, accountidentificatoren, sessiegegevens of betalingsgegevens.
 
 **Debatmodellen via DeepInfra.** Het grootste deel van de tekst van een debat gaat naar **DeepInfra** (Deep Infra Inc., Verenigde Staten), dat de meeste AI-modellen levert die een debat schrijven en beoordelen en in het Register van AI-aanbieders is vermeld. DeepInfra laat deze modellen draaien op eigen servers in de Verenigde Staten en slaat de tekst volgens zijn voorwaarden niet op en traint er ook geen modellen op. DeepInfra ontvangt nooit uw e-mailadres, accountidentificatoren, sessiegegevens of betalingsgegevens.
 
@@ -223,7 +225,7 @@ Dialectical Engine biedt een gratis abonnement. Er zijn drie betaalde abonnement
 
 **Voordat u betaalt**, tonen wij u direct boven de betaalknop: het abonnement; de totale prijs inclusief toepasselijke belastingen; de factureringsperiode; dat het abonnement automatisch wordt verlengd totdat het wordt opgezegd; de datum waarop een eventuele gratis proefperiode eindigt en welk bedrag daarna in rekening wordt gebracht; en hoe u kunt opzeggen. U bevestigt de verlengingsvoorwaarden door een afzonderlijk vakje aan te vinken. Op de knop staat **Abonneren en betalen** (in het Roemeens *Abonați-vă și plătiți*). Wij sturen u op een duurzame gegevensdrager een bevestiging met dezelfde informatie, deze Voorwaarden en het modelformulier voor herroeping.
 
-**Herinneringen.** Wij sturen u ten minste 5 dagen voordat een gratis proefperiode in een betaald abonnement wordt omgezet een e-mail; ten minste eenmaal per jaar voor doorlopende abonnementen; en tussen 30 en 45 dagen vóór elke verlenging van een termijn van twaalf maanden of langer. Elke herinnering bevat de prijs, de datum en een opzeggingslink.
+**Herinneringen.** Elk betaald abonnement loopt één maand en wordt elke maand verlengd; op dit moment bieden wij geen gratis proefperiode en geen langere termijn aan. Zolang uw abonnement doorloopt, sturen wij u ten minste eenmaal per jaar een herinnering per e-mail. Als wij ooit een gratis proefperiode of een termijn van twaalf maanden of langer aanbieden, sturen wij u een e-mail ten minste 5 dagen voordat een proefperiode in een betaald abonnement wordt omgezet, en tussen 30 en 45 dagen vóór de verlenging van zo'n termijn. Elke herinnering bevat de prijs, de datum en een opzeggingslink.
 
 **Opzeggen.** Zeg te allen tijde via **Instellingen → Abonnement** op met één bevestigingsklik, of via de opzeggingspagina op dezbatere.ro/cancel, waarvoor u zich niet hoeft aan te melden. De opzegging wordt van kracht aan het einde van de lopende factureringsperiode en u behoudt tot dan toegang. Wij maken opzeggen niet moeilijker dan abonneren was.
 
@@ -269,7 +271,7 @@ Wij vertellen u vooraf, op een duurzame gegevensdrager, wat er verandert en wann
 
 ## 16. Intellectuele eigendom
 
-De dienst zelf — de software, de engine, de scoringsmethode, de interface, de namen Dialectical Engine en DebateAIRO en onze logo's — behoort ons of onze licentiegevers toe. Deze Voorwaarden geven u toestemming de dienst te gebruiken, geen eigendom ervan.
+De dienst zelf — de software, de engine, de scoringsmethode, de interface, de naam Dialectical Engine, de naam DebateAIRO (onze naam voor het project dat de dienst bouwt) en onze logo's — behoort ons of onze licentiegevers toe. Deze Voorwaarden geven u toestemming de dienst te gebruiken, geen eigendom ervan.
 
 U mag gepubliceerde debatten citeren en ernaar linken met naamsvermelding van Dialectical Engine en een link naar de oorspronkelijke pagina. Het zonder onze schriftelijke instemming in bulk kopiëren, systematisch reproduceren van het openbare corpus en gebruiken van gepubliceerde debatten als trainingsgegevens is niet toegestaan. De verzameling openbare debatten is, als verzameling, van ons: wij hebben de rechten die de wet aan de producent van een databank toekent. Elk debat daarin blijft onder de hoofdstukken 8 en 9 vallen.
 

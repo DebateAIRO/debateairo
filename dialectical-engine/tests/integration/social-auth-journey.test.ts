@@ -99,7 +99,7 @@ async function harness() {
     const signup = async (email?: string, region:{country:string;usState?:string}={country:'RO'}, phone: string | null = '+40212345678', sourceExtra: Readonly<{ italyLeg?: ItalyApprovalLeg }> = {}) => {
         const cb = await callback();
         const input = { continuation_token: cb.token, email: email ?? assertion.email, ...(phone === null ? {} : { phone }), country:region.country,
-            ...(region.usState===undefined?{}:{us_state:region.usState}), date_of_birth: '1990-01-01', terms, privacy,
+            ...(region.usState===undefined?{}:{us_state:region.usState}), age_confirmed: true, terms, privacy,
             locale: 'en', ui_locale: 'en', time_zone: 'Europe/Bucharest', turnstile_token: 'isolated-test-proof' };
         const declaredRegion=parseDeclaredRegion(input);
         if(declaredRegion===null)throw new Error('SYNTHETIC_SOCIAL_REGION_INVALID');
