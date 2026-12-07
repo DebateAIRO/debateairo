@@ -25,11 +25,13 @@ import { SUPPORT_GATE_MODEL_REF } from '../../../apps/api/src/support/gate-model
  * The first support configuration of this server: the production initializer's numbers
  * (docs/missions/2026-08-17-accounts-privacy-security/P3-02-…, "Support configuration rollout"), switched on, naming the gate.
  * The daily call cap counts the help chat's calls only; the gate's own daily pot bounds its money.
+ * One help-chat call at a time (production: 2): the gate has few slots, an owner's Publish check waits for none
+ * (publication-check/gate-transport.ts), and one answer may hold a slot for its whole time, so the chat keeps to one.
  */
 export const PREVIEW_SUPPORT_CONFIGURATION = Object.freeze({
   support_enabled: true,
   support_model_ref: SUPPORT_GATE_MODEL_REF,
-  support_relay_concurrency: 2,
+  support_relay_concurrency: 1,
   support_daily_call_cap: 500,
   support_limit_anon_msgs_10m: 20,
   support_limit_anon_msgs_24h: 100,

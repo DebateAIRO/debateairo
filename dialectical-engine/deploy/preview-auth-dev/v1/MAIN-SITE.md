@@ -5045,7 +5045,8 @@ never set up, and every question gets "The support assistant is switched off at 
 
 **What it changes.** SUPPORTON writes one new version of the help chat's settings into the database, in the role the
 database keeps for that (`debateai_support_config_operator`). The first time it sets up all sixteen settings: on, the
-model `anthropic` (the gate), and the limits per visitor, per account and per day (500 help chat calls a day at most).
+model `anthropic` (the gate), and the limits per visitor, per account and per day (500 help chat calls a day at most,
+and one at a time, so the chat never holds more than one of the gate's few slots).
 After that it changes only what differs: on again, or the model renamed to the gate. Nothing restarts: the API reads its
 settings again within a second. Each version is kept for good, so SUPPORTOFF and SUPPORTON can run as often as needed.
 The help chat keeps no conversation: nothing a visitor writes is stored.
