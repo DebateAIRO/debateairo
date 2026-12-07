@@ -653,8 +653,8 @@ describe("the support chat through the Anthropic gate", () => {
 
   it("a packet the frame builder did not make never leaves the process", async () => {
     const gate = await standInGate({});
-    await expect(supportModel(gate.fetch).complete({
-      packet: { messages: [{ role: "user", content: "hello" }] } as never, language: "en" })).rejects.toMatchObject({ code: expect.stringMatching(/^PROMPT_FRAME_/u) });
+    await expect(supportModel(gate.fetch).complete({ packet: { messages: [{ role: "user", content: "hello" }] } as never, language: "en" }))
+      .rejects.toMatchObject({ code: "PROMPT_FRAME_ABSENT" });
     expect(gate.state.envelopes).toEqual([]);
   });
 
