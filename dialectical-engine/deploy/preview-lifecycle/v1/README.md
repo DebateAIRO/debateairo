@@ -1186,6 +1186,226 @@ sequence" above:
    witness, which said `PASS`, and started the gateway by hand. The runner never starts at boot: RESTART_UP starts it
    by hand, once, last.
 
+## The database's connection limit (DBLIMIT_LOOK, DBLIMIT)
+
+PostgreSQL reads `max_connections` only when it starts, so a new limit needs a database restart, and the website
+program and the runner do not survive that restart with their pools. DBLIMIT therefore stops the site for a few
+minutes, changes the one line, and starts everything again. It is for the raise from 320 to 500 that sixteen places
+need (`docs/operations/2026-10-10-database-connection-budget.md`, section 9). Run it before a release with sixteen
+places starts; the release that runs before it works the same with 500.
+
+Both steps start from the names file, as the restart steps do. Run them as "How to run a server step" says
+(MAIN-SITE.md): DBLIMIT_LOOK the ordinary way, DBLIMIT as a detached run only, with the owner's yes for the minutes of
+downtime. Pick a quiet time: DBLIMIT refuses while a debate is queued, running or waiting, while a gate has a call in
+flight, and within 20 minutes of the nightly dump.
+
+### DBLIMIT_LOOK (read-only)
+
+```sh
+set -euo pipefail
+. /root/preview-archive/main-site/names.sh
+# DBLIMIT_LOOK: read-only. What DBLIMIT will find: the limit now and the one line that sets it, connections in use, debates at work, the gates, the units DBLIMIT stops and starts, memory. It prints names, states, counts and one config line; never an amount, a key, a password or an address.
+q() { psqlq "$1" 2>/dev/null || echo unread; }
+gline() { local G F P; for G in deepinfra anthropic perplexity bedrock nanogpt; do case "$G" in deepinfra) F=$GD; P=$PD;; anthropic) F=$GAN; P=$PAN;; perplexity) F=$GPX; P=$PPX;; bedrock) F=$GBR; P=$PBR;; *) F=$GNG; P=$PNG;; esac; printf '%s %s\n' "$G" "$(gs "$F" "$P" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight)"' 2>/dev/null || echo 'unread unread unread')"; done; }
+CF=$(q "SHOW config_file")
+echo "limit now: $(q "SHOW max_connections"); set by: $(q "SELECT source||', '||coalesce(sourcefile, '-')||', line '||coalesce(sourceline::text, '-') FROM pg_settings WHERE name = 'max_connections'")"
+echo "lines that set it in $CF: $(grep -cE '^[[:space:]]*max_connections[[:space:]]*=' "$CF" 2>/dev/null || echo unread); the line: $(grep -nE '^[[:space:]]*max_connections[[:space:]]*=' "$CF" 2>/dev/null | tr '\n' ';' || true)"
+echo "settings waiting for a restart: $(q "SELECT count(*) FROM pg_settings WHERE pending_restart"); files in error: $(q "SELECT count(*) FROM pg_file_settings WHERE error IS NOT NULL")"
+echo "connections in use: $(q "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'")"
+echo "debates queued or running: $(q "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLAIMED')"); waiting in line: $(q "SELECT count(*) FROM core.run_waiting_v")"
+gline | awk '{ print $1 " gate: state " $2 "; window open " $3 "; calls in flight " $4 }'
+for U in "$API" "$WEB" "$RUN" caddy debateai-preview-postgresql debateai-preview-hatchet debateai-preview-hatchet-gateway; do echo "$U: $(systemctl is-active "$U" 2>/dev/null || true)"; done
+echo "memory available: $(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo) MiB; free on /: $(df --output=avail -BG / | tail -n 1 | tr -dc 0-9) GB"
+echo "an unfinished DBLIMIT run: $([ -e "$M/dblimit/unfinished" ] && echo yes || echo no); another detached step: $(systemctl list-units 'ms-step-*' --no-legend --plain --state=active,activating,deactivating 2>/dev/null | grep -c . || true)"
+echo DBLIMIT_LOOK_DONE
+```
+
+Expect `limit now: 320`, set by the configuration file, exactly one line that sets it, nothing waiting for a restart
+and no file in error, no debate queued, running or waiting, five gate lines `active`, `true`, `0`, and the seven units
+`active`. After DBLIMIT the same look says `limit now: 500`.
+
+### DBLIMIT (detached)
+
+Only with the owner's yes. Its guards come first: if one fails, nothing changed and the site is up. Then it makes a
+fresh dump (the lifecycle guide's own backup line), keeps a copy of the config file and the list of units that run,
+and stops the website and the API,
+then the runner once nothing is queued or running, then Hatchet's gateway, Hatchet and PostgreSQL. It changes the one
+line, starts PostgreSQL and asks it for the limit. If PostgreSQL does not come back with 500, the copy of the file goes
+back and PostgreSQL starts on 320. Then Hatchet and its gateway start with the release guide's DR3 lines (the same
+container and address as before, the address in the gateway's allow list, the gateway witness's `PASS`), and the API,
+the website and the runner with RESTART_BACK's lines. At the end it names any unit that ran before and does not run
+now.
+
+If it stops after the site went down, its last line says so. Run DBLIMIT again as a detached run: it finds its own
+unfinished run and does one thing only, bringing everything back up in the same order, each part only when it does not
+run. It changes no limit on that second run.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/main-site/names.sh
+# DBLIMIT: PostgreSQL's max_connections from 320 to 500 (detached run only). Guards, a fresh dump, a copy of the config file; the website and the API stopped, the runner once nothing is queued or running, then the gateway, Hatchet and PostgreSQL; the one line changed; PostgreSQL started and asked (on a refusal the copy goes back and it starts on 320); Hatchet and the gateway (DR3's lines); the API, the website and the runner (RESTART_BACK's lines). Run again after a stop with the site down, it only brings everything back up.
+OLD=320; NEW=500
+SOCK=/run/debateai-v3-preview/postgresql; READY=/usr/lib/postgresql/18/bin/pg_isready
+MARK=$M/dblimit/unfinished
+SELF=$(sed -n 's|^0::.*/\(ms-step-[0-9]*\.service\)$|\1|p' "/proc/$$/cgroup" 2>/dev/null || true)
+nogo() { echo "DBLIMIT_NOT_DONE: $1 (nothing changed; the site is up)"; exit 1; }
+down() { echo "DBLIMIT_NOT_DONE: $1; the site is DOWN or partly up: run DBLIMIT again as a detached run (it only brings everything back up), then ask"; exit 1; }
+gline() { local G F P; for G in deepinfra anthropic perplexity bedrock nanogpt; do case "$G" in deepinfra) F=$GD; P=$PD;; anthropic) F=$GAN; P=$PAN;; perplexity) F=$GPX; P=$PPX;; bedrock) F=$GBR; P=$PBR;; *) F=$GNG; P=$PNG;; esac; printf '%s %s\n' "$G" "$(gs "$F" "$P" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight)"' 2>/dev/null || echo 'unread unread unread')"; done; }
+# Minutes until a timer next fires (as in RESTART_GO): off when the timer does not run, none when unread.
+nextin() { local n s=''; [ "$(systemctl is-active "$1" 2>/dev/null || true)" = active ] || { echo off; return 0; }
+  n=$(systemctl show -p NextElapseUSecRealtime --value "$1" 2>/dev/null || true); case "$n" in ''|n/a) ;; *) s=$(date -d "$n" +%s 2>/dev/null || true);; esac
+  if [ -n "$s" ]; then echo $(( (s - $(date +%s)) / 60 )); else echo none; fi; }
+pgwait() { local i; for i in $(seq 1 30); do "$READY" -q -h "$SOCK" -p 5434 && return 0; sleep 2; done; "$READY" -h "$SOCK" -p 5434; }
+# The units that ran before the stop and do not run now, on one line (empty: all of them run).
+notback() { local U; while IFS= read -r U; do [ -z "$U" ] || [ "$(systemctl is-active "$U" || true)" = active ] || printf '%s ' "$U"; done < "$RD/units-active"; }
+# Everything back up, each part only when it does not run: PostgreSQL (the kept copy of the config file goes back when it does not start), Hatchet and its gateway (DR3's lines), the API, the website, the runner (RESTART_BACK's lines). It sets WHY and returns 1 at the first part that does not come up. Its names are not local: the names file's functions run inside it, as they run in RESTART_BACK.
+bringup() {
+  CF0=$(cat "$RD/config-file")
+  if [ "$(systemctl is-active debateai-preview-postgresql || true)" != active ]; then systemctl start debateai-preview-postgresql || true; fi
+  if ! pgwait; then
+    if cmp -s "$RD/postgresql.conf.before" "$CF0"; then WHY="PostgreSQL does not start on its config file as it was before DBLIMIT"; return 1; fi
+    systemctl stop debateai-preview-postgresql || true; cp -p "$RD/postgresql.conf.before" "$CF0"; echo "PostgreSQL did not start: the config file is back as it was before DBLIMIT"
+    systemctl start debateai-preview-postgresql || true
+    pgwait || { WHY="PostgreSQL does not start, also not on the config file as it was before DBLIMIT"; return 1; }
+  fi
+  [ "$(psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration")" = "$(cat "$RD/ledger")" ] || { WHY="the ledger is not the one read before the stop"; return 1; }
+  if [ "$(systemctl is-active debateai-preview-hatchet || true)" != active ]; then systemctl start debateai-preview-hatchet || { WHY="Hatchet did not start"; return 1; }; fi
+  CID=; for i in $(seq 1 30); do CID=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=debateai-v3-preview --filter label=com.docker.compose.service=hatchet-lite || true); [ -n "$CID" ] && break; sleep 2; done
+  IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debateai-v3-preview-internal").IPAddress}}' 2>/dev/null || true)
+  [ -n "$CID" ] && [ "$(printf '%s\n%s\n' "$CID" "$IP")" = "$(cat "$RD/hatchet")" ] || { WHY="the Hatchet container or its address is not the one before the stop; the gateway is NOT started"; return 1; }
+  if [ "$(systemctl is-active debateai-preview-hatchet-gateway || true)" != active ]; then
+    ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
+    echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { WHY="Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started"; return 1; }
+    W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; WHY="the gateway witness did not say PASS; the gateway is NOT started"; return 1; }
+    systemctl start debateai-preview-hatchet-gateway.service || { WHY="the gateway did not start"; return 1; }
+  fi
+  for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active "debateai-preview-$U" || true)" = active ] || { WHY="debateai-preview-$U is not active"; return 1; }; done
+  if [ "$(systemctl is-active "$API" || true)" != active ]; then apistart || { WHY="the API did not start (above)"; return 1; }; fi
+  if [ "$(systemctl is-active "$WEB" || true)" != active ]; then webup || { WHY="the website did not start (above)"; return 1; }; fi
+  EK='000 none'; for i in $(seq 1 30); do EK=$(edgekey); [ "$EK" = "200 $KEY" ] && break; sleep 2; done
+  [ "$EK" = "200 $KEY" ] || { WHY="the edge does not answer from $KEY ($EK)"; return 1; }
+  PXN=$(sed -n 's/^PREVIEW_PROVIDER_TEST_CONFIG_JSON=//p' "$RF" | jq -r 'if .perplexity_budget_socket then "named" else "not named" end' 2>/dev/null || true); PXN=${PXN:-unread}
+  GNA=0; for U in provider-budget anthropic-budget; do [ "$(systemctl is-active "debateai-preview-$U" || true)" = active ] || GNA=$((GNA + 1)); done
+  [ "$PXN" = 'not named' ] || [ "$(systemctl is-active debateai-preview-perplexity-budget || true)" = active ] || GNA=$((GNA + 1))
+  gatesok && [ "$GNA" = 0 ] || { WHY="the website is up, but a gate the runner needs does not run, or a window is closed, so the runner is not started"; return 1; }
+  case "$(systemctl is-active "$RUN" || true)" in
+    inactive|failed)
+      T0=$(date +%s); systemctl start "$RUN" || echo "systemctl start $RUN returned non-zero"
+      for i in $(seq 1 80); do [ "$(journalctl -u "$RUN" --since "@$T0" -o cat --no-pager | grep -cE 'PREVIEW_RUNNER_(STARTED|STARTUP_REFUSED|STOPPED_ON_FAILURE|RETIRED)|PREVIEW_LIFECYCLE_PRESTART_REFUSED' || true)" -gt 0 ] && break; sleep 3; done
+      BADL=$(journalctl -u "$RUN" --since "@$T0" -o cat --no-pager | grep -E 'UNAUTHENTICATED|STARTUP_REFUSED|PRESTART_REFUSED|STOPPED_ON_FAILURE' || true)
+      # The runner's refusal lines are printed cut short, with any IPv4 address in them blanked: a step prints no address.
+      [ -z "$BADL" ] || { echo "$BADL" | cut -c1-300 | sed -E 's/[0-9]{1,3}([.][0-9]{1,3}){3}/<address>/g'; WHY="the website is up, but the runner refused to start (above)"; return 1; }
+      GU2=$(journalctl -u "$RUN" --since "@$T0" -o cat --no-pager | grep -o 'GATE_CAPACITY_UNREAD","gate":"[a-z]*"' | sed 's/.*"gate":"//; s/"$//' | LC_ALL=C sort -u | tr '\n' ' ' || true)
+      echo "gates the runner could not read at its start: ${GU2:-none}"
+      [ -z "$(printf '%s\n' $GU2 | grep -vx -e bedrock -e nanogpt || true)" ] || { WHY="the website is up, but the runner could not read a gate it needs (above)"; return 1; };;
+    *) echo "$RUN is already running";;
+  esac
+  [ "$(systemctl is-active "$RUN" || true)" = active ] || { WHY="the website is up, but the runner is not active"; return 1; }
+}
+[ -n "$SELF" ] || nogo "this step runs only as a detached run (MAIN-SITE.md, 'How to run a server step'): an ssh window that drops would leave the site down halfway"
+OTHER=$(systemctl list-units 'ms-step-*' --no-legend --plain --state=active,activating,deactivating 2>/dev/null | awk '{ print $1 }' | grep -vxF "$SELF" || true)
+[ -z "$OTHER" ] || nogo "another detached step still runs: read its log first"
+# An unfinished run: only bring everything back up, and say what the limit is.
+if [ -e "$MARK" ]; then
+  RD=$(cat "$MARK"); WHY=''
+  [ -s "$RD/config-file" ] && [ -s "$RD/postgresql.conf.before" ] && [ -s "$RD/ledger" ] && [ -s "$RD/hatchet" ] && [ -s "$RD/units-active" ] || { echo "DBLIMIT_NOT_DONE: the unfinished run's record $RD is not whole: ask now"; exit 1; }
+  echo "an unfinished DBLIMIT run ($RD): bringing everything back up, nothing else"
+  bringup || down "$WHY"
+  mv "$MARK" "$RD/unfinished.brought-back"
+  LIM=$(psqlq "SHOW max_connections" || echo unread); NB=$(notback)
+  [ -z "$NB" ] || { echo "DBLIMIT_NOT_DONE: the site is up on $KEY (max_connections $LIM), but these ran before the stop and do not run now: $NB: ask"; exit 1; }
+  if [ "$LIM" = "$NEW" ]; then echo "the site is up on $KEY; max_connections $LIM"; echo DBLIMIT_DONE; exit 0; fi
+  echo "DBLIMIT_NOT_DONE: the site is up on $KEY, and max_connections is $LIM, not $NEW: DBLIMIT_LOOK, then ask"; exit 1
+fi
+# 1. Guards.
+! pgrep -f '[/]usr/bin/unattended-upgrade' > /dev/null && ! pgrep -x dpkg > /dev/null && ! pgrep -x apt-get > /dev/null && ! pgrep -x apt > /dev/null || nogo "a package install runs now: wait until it has finished"
+for U in debateai-preview-team-unlock.service debateai-preview-backup.service; do case "$(systemctl is-active "$U" || true)" in active|activating|deactivating) nogo "$U runs now: let it end first";; esac; done
+[ ! -e /etc/debateai-v3-preview/lifecycle/maintenance-pending ] || nogo "the maintenance flag is there: a restart is under way (RESTART_UP first)"
+MA=$(lc release-check.mjs maintenance 2>&1) || { echo "$MA" | cut -c1-300; nogo "a release is draining: wait until it has retired"; }
+[ "$(psqlq "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLAIMED')" || echo unread)" = 0 ] || nogo "a debate is queued or running: pick a quieter time"
+[ "$(psqlq "SELECT count(*) FROM core.run_waiting_v" || echo unread)" = 0 ] || nogo "a debate is waiting in line: pick a quieter time"
+gatesok || nogo "a spending gate is not active with its window open"
+[ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 ] || nogo "a gate has a call in flight: pick a quieter time"
+for U in "$API" "$WEB" "$RUN" caddy debateai-preview-postgresql debateai-preview-hatchet debateai-preview-hatchet-gateway debateai-preview-provider-budget debateai-preview-anthropic-budget; do [ "$(systemctl is-active "$U" || true)" = active ] || nogo "$U does not run now: DBLIMIT_LOOK first"; done
+BKM=$(nextin debateai-preview-backup.timer); case "$BKM" in off) ;; none) nogo "when the nightly dump next runs is unread: ask";; *) [ "$BKM" -ge 20 ] || nogo "the nightly dump runs within 20 minutes ($BKM): wait until it has run";; esac
+for T in $(systemctl list-units --all --no-legend --plain --type=timer 'debateai-preview-runner-retire*' 2>/dev/null | awk '{ print $1 }' || true); do TM2=$(nextin "$T"); case "$TM2" in off|none) ;; *) [ "$TM2" -ge 20 ] || nogo "$T fires within 20 minutes: wait until it has fired";; esac; done
+[ "$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)" -ge 5 ] || nogo "less than 5 GB free on /"
+CF=$(psqlq "SHOW config_file") && [ -f "$CF" ] || nogo "PostgreSQL's config file is unread"
+LIM0=$(psqlq "SHOW max_connections" || echo unread)
+[ "$LIM0" != "$NEW" ] || nogo "max_connections is $NEW already: there is nothing to do"
+[ "$LIM0" = "$OLD" ] || nogo "max_connections is $LIM0, not $OLD: DBLIMIT_LOOK, then ask"
+[ "$(psqlq "SELECT sourcefile FROM pg_settings WHERE name = 'max_connections'" || echo unread)" = "$CF" ] || nogo "max_connections is not set by $CF: DBLIMIT_LOOK, then ask"
+[ "$(grep -cE '^[[:space:]]*max_connections[[:space:]]*=' "$CF")" = 1 ] && [ "$(grep -cE "^max_connections = $OLD([^0-9]|\$)" "$CF")" = 1 ] || nogo "$CF does not hold exactly one line 'max_connections = $OLD'"
+[ "$(psqlq "SELECT (SELECT count(*) FROM pg_settings WHERE pending_restart) + (SELECT count(*) FROM pg_file_settings WHERE error IS NOT NULL) + (SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL) + (SELECT count(*) FROM pg_ident_file_mappings WHERE error IS NOT NULL)" || echo unread)" = 0 ] || nogo "a PostgreSQL setting already waits for a restart, or one of its files has an error: this restart would apply it too"
+CID0=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=debateai-v3-preview --filter label=com.docker.compose.service=hatchet-lite || true)
+IP0=$(docker inspect "$CID0" --format '{{(index .NetworkSettings.Networks "debateai-v3-preview-internal").IPAddress}}' 2>/dev/null || true)
+[ -n "$CID0" ] && [ -n "$IP0" ] || nogo "the Hatchet container or its address is unread"
+[ -x "$READY" ] && [ -r /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs ] || nogo "pg_isready or the gateway witness is not where DR3's lines expect it"
+# 2. A fresh dump of the database while the site is up (the lifecycle guide's backup test line). It lands on this server's own disk.
+T1=$(date +%s); sleep 1
+systemctl start debateai-preview-backup.service || nogo "the fresh dump failed (journalctl -u debateai-preview-backup -n 20 -o cat): ask"
+BO=$(journalctl -u debateai-preview-backup --since "@$T1" -o cat --no-pager | grep '"event":"PREVIEW_BACKUP_OK"' | tail -n 1 || true)
+[ -n "$BO" ] || nogo "the fresh dump did not log PREVIEW_BACKUP_OK: ask"
+echo "a fresh dump before the stop: $(jq -r '.file // "unread"' <<<"$BO" 2>/dev/null || echo unread)"
+# 3. The record (root-only): the config file's path and a copy of it, the ledger, the Hatchet container and its address (in its own file, never printed).
+umask 077
+TS=$(date -u +%Y%m%dT%H%M%SZ); RD=$M/dblimit/$TS
+install -d -o root -g root -m 0700 "$M/dblimit"; [ ! -e "$RD" ] || nogo "$RD exists: run it again a second later"
+install -d -o root -g root -m 0700 "$RD"
+printf '%s\n' "$CF" > "$RD/config-file"; cp -p "$CF" "$RD/postgresql.conf.before"; printf '%s\n%s\n' "$CID0" "$IP0" > "$RD/hatchet"
+psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration" > "$RD/ledger"
+{ systemctl list-units --type=service,timer,socket,target --state=active --no-legend --plain 'debateai-*' 'caddy*' 'docker*' 'containerd*' | awk '{ print $1 }' | grep -vE '^debateai-preview-(alert|notice)@|^debateai-preview-team-unlock\.|^debateai-preview-backup\.service$|-(halt-watch|addresses)\.service$|^debateai-preview-runner-retire|^debateai-geoip-refresh\.service$|^debateai-notify-alarm\.service$|^ms-step-' | LC_ALL=C sort -u || true; } > "$RD/units-active"
+cmp -s "$CF" "$RD/postgresql.conf.before" && [ -s "$RD/ledger" ] && [ -s "$RD/units-active" ] || nogo "the record $RD could not be written whole"
+umask 022
+# 4. The website and the API, then the runner once nothing is queued or running (RESTART_GO's order). From the mark on, a second run only brings everything back up.
+printf '%s\n' "$RD" > "$MARK"; WHY=''
+echo "DOWNTIME START $(date -u)"
+systemctl stop "$WEB" "$API" || down "the stop of the website and the API failed"
+for U in "$WEB" "$API"; do case "$(systemctl is-active "$U" || true)" in inactive|failed) ;; *) down "$U still runs";; esac; done
+if [ "$(psqlq "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLAIMED')" || echo unread)" != 0 ] || [ "$(psqlq "SELECT count(*) FROM core.run_waiting_v" || echo unread)" != 0 ]; then
+  echo "a debate was admitted during the stop: the runner keeps running; the API and the website start again"
+  bringup || down "$WHY"
+  mv "$MARK" "$RD/unfinished.brought-back"
+  echo "DBLIMIT_NOT_DONE: a debate was admitted during the stop; the site is up again and max_connections is still $OLD: pick a quieter time (not running now: $(notback))"; exit 1
+fi
+systemctl stop "$RUN" || down "the stop of the runner failed"
+case "$(systemctl is-active "$RUN" || true)" in inactive|failed) ;; *) down "the runner still runs";; esac
+for i in $(seq 1 30); do [ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 ] && break; sleep 2; done
+[ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 ] || down "a gate still has a call in flight"
+[ "$(psqlq "SELECT count(*) FROM pg_stat_activity WHERE datname = 'debateai' AND backend_type = 'client backend' AND pid <> pg_backend_pid()" || echo unread)" = 0 ] || down "database clients are still connected with the website, the API and the runner stopped"
+# 5. The gateway, Hatchet and PostgreSQL stopped; the one line; PostgreSQL started and asked.
+systemctl stop debateai-preview-hatchet-gateway debateai-preview-hatchet debateai-preview-postgresql || down "a stop of the gateway, Hatchet or PostgreSQL failed"
+for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active "debateai-preview-$U" || true)" = inactive ] || down "debateai-preview-$U is not inactive (the config file is unchanged)"; done
+sed -i -E "s/^max_connections = $OLD([^0-9]|\$)/max_connections = $NEW\\1/" "$CF" || { cp -p "$RD/postgresql.conf.before" "$CF"; down "the edit of $CF failed, and the file is back as it was"; }
+[ "$(grep -cE '^[[:space:]]*max_connections[[:space:]]*=' "$CF")" = 1 ] && [ "$(grep -cE "^max_connections = $NEW([^0-9]|\$)" "$CF")" = 1 ] && diff <(grep -vE '^max_connections = ' "$RD/postgresql.conf.before") <(grep -vE '^max_connections = ' "$CF") > /dev/null && [ "$(stat -c '%a %U:%G' "$CF")" = "$(stat -c '%a %U:%G' "$RD/postgresql.conf.before")" ] || { cp -p "$RD/postgresql.conf.before" "$CF"; down "the edit was not exactly the one line, and the file is back as it was"; }
+systemctl start debateai-preview-postgresql || true
+if pgwait && [ "$(psqlq "SHOW max_connections" || echo unread)" = "$NEW" ]; then echo "PostgreSQL runs with max_connections $NEW"
+else systemctl stop debateai-preview-postgresql || true; cp -p "$RD/postgresql.conf.before" "$CF"; echo "PostgreSQL did not come back with max_connections $NEW: the config file is back at $OLD"; fi
+# 6. Everything back up.
+bringup || down "$WHY"
+mv "$MARK" "$RD/unfinished.brought-back"
+echo "DOWNTIME END $(date -u)"
+LIM=$(psqlq "SHOW max_connections" || echo unread); NB=$(notback)
+[ -z "$NB" ] || { echo "DBLIMIT_NOT_DONE: the site is up on $KEY (max_connections $LIM), but these ran before the stop and do not run now: $NB: ask"; exit 1; }
+[ "$LIM" = "$NEW" ] || { echo "DBLIMIT_NOT_DONE: the site is up on $KEY, but max_connections is $LIM, not $NEW (the journal says why: journalctl -u debateai-preview-postgresql -n 40 -o cat): ask"; exit 1; }
+[ "$(psqlq "SELECT count(*) FROM pg_settings WHERE pending_restart" || echo unread)" = 0 ] || { echo "DBLIMIT_NOT_DONE: the site is up and max_connections is $NEW, but a setting still waits for a restart: DBLIMIT_LOOK, then ask"; exit 1; }
+echo "the site is up on $KEY; the runner: $(systemctl is-active "$RUN" || true); max_connections $LIM; the config file before is $RD/postgresql.conf.before"
+echo DBLIMIT_DONE
+exit 0
+```
+
+Expect `a fresh dump before the stop: …`, `DOWNTIME START …`, `PostgreSQL runs with max_connections 500`, the API's and
+the website's start lines, the runner's line, `DOWNTIME END …`, `the site is up on <KEY>; …; max_connections 500; …`,
+then `DBLIMIT_DONE`. The site is down for a few minutes between the two DOWNTIME lines.
+
+`DBLIMIT_NOT_DONE: … (nothing changed; the site is up)` is a guard: settle what it names and run it again.
+`DBLIMIT_NOT_DONE: …; the site is DOWN or partly up: …` means run DBLIMIT again as a detached run at once: it brings
+everything back up and changes nothing else. If that second run also ends with `the site is DOWN or partly up`, ask
+with its line.
+
+To go back to 320 later, no step is needed for the site to work: every release runs with 500. The file as it was is
+kept in the record folder the last line names.
+
 ## The runner after an unplanned restart
 
 **What it is for.** When the host switches the server off and on (an unpaid renewal, a fault at the host), the boot
