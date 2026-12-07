@@ -110,7 +110,9 @@ const WITHOUT_SCHEMAS: Readonly<Record<string, string>> = {
   ContractHttpError: "http-error.ts",
   MADE_BY_NEWER_RELEASE: "http-error.ts",
   CALL_KINDS: "call-kinds.ts",
-  harmHelplineFor: "harm-helpline.ts"
+  harmHelplineFor: "harm-helpline.ts",
+  askQuestionMaxBytes: "ask-question-size.ts",
+  RUN_VISIBILITY_PUBLIC_STAGES: "run-visibility-stages.ts"
 };
 
 describe("the contract's values that come without the schema library", () => {
@@ -127,6 +129,8 @@ describe("the contract's values that come without the schema library", () => {
   it("the files they moved out of still export them", () => {
     expect(readFileSync(join(CONTRACT, "index.ts"), "utf8")).toMatch(/export \{ MADE_BY_NEWER_RELEASE \};/u);
     expect(readFileSync(join(CONTRACT, "call-counts.ts"), "utf8")).toMatch(/export \{ CALL_KINDS, type CallKind \};/u);
+    expect(readFileSync(join(CONTRACT, "index.ts"), "utf8")).toMatch(/export \{ askQuestionMaxBytes \} from "\.\/ask-question-size\.js";/u);
+    expect(readFileSync(join(CONTRACT, "index.ts"), "utf8")).toMatch(/export \{ RUN_VISIBILITY_PUBLIC_STAGES \};/u);
   });
 });
 
@@ -281,5 +285,47 @@ describe("what the sign-in and recovery pages send to the browser", () => {
 
   it("sign-up's checks still export the two address shapes", () => {
     expect(readFileSync(join(UI, "lib/authFormValidation.ts"), "utf8")).toMatch(/export \{ emailShape, signInEmailShape \};/u);
+  });
+});
+
+
+/*
+ * A public debate's page is where a phone lands from a shared link, most often signed out. The contract's main file
+ * (index.ts) holds every route's schemas and reads the staff-access rules: about 25 kB compressed that such a reader
+ * never uses (a signed-in reader gets them with the API client, after the page). The page read two small values from
+ * it, the question box's size and the public mark's stages; they live in files of their own now. This holds the page
+ * to it: no value its browser files read is defined in the main file, or in a file that reads the main file.
+ */
+describe("what a public debate's page sends to the browser", () => {
+  const reached = browserFilesOf("app/public/debate/[id]/page.tsx");
+  const contractFiles = readdirSync(CONTRACT).filter((name) => name.endsWith(".ts"));
+  /** The contract file that defines a value; null for a name the contract only passes on from another package. */
+  const definedIn = (name: string): string | null => contractFiles.find((file) =>
+    new RegExp(`export (?:const|class|function|async function) ${name}\\b`, "u").test(readFileSync(join(CONTRACT, file), "utf8"))) ?? null;
+  /** True when a file of the contract reads the main file, itself or through a file it imports a value from. */
+  const readsMainFile = (file: string, seen: Set<string> = new Set()): boolean => {
+    if (file === "index.ts") return true;
+    if (seen.has(file)) return false;
+    seen.add(file);
+    return read(join(CONTRACT, file)).imports.some((named) => {
+      const next = named.startsWith(".") ? fileAt(resolve(CONTRACT, named)) : null;
+      return next !== null && next.startsWith(CONTRACT) && readsMainFile(relative(CONTRACT, next), seen);
+    });
+  };
+
+  it("walks the page's browser parts (the walk itself works)", () => {
+    expect(reached.size).toBeGreaterThan(100);
+    expect(contractValuesOf(reached).size).toBeGreaterThan(30);
+    expect(definedIn("WEB_CONTRACT_LIMITS")).toBe("web.ts");
+    expect(definedIn("RiskTierSchema")).toBe("index.ts");
+    expect(readsMainFile("publication-review-snapshot.ts")).toBe(true);
+    expect(readsMainFile("web.ts")).toBe(false);
+  });
+
+  it("reads no value that is defined in the contract's main file or in a file that reads it", () => {
+    const fromMainFile = [...contractValuesOf(reached)]
+      .filter(([name]) => { const file = definedIn(name); return file !== null && readsMainFile(file); })
+      .map(([name, files]) => `${name} (${files.join(", ")})`);
+    expect(fromMainFile).toEqual([]);
   });
 });
