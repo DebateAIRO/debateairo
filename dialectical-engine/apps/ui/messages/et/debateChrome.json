@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "See väitlus maksaks rohkem, kui see sait ühe väitluse jaoks lubab.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinaator lükkas taotluse tagasi: ühe väitluse ülesande jaoks pole praegu ühtegi kättesaadavat tehisintellektimudelit. Proovige hiljem uuesti.",
   "debateChrome.condition.backupModelUsed": "Kui kavandatud tehisintellektimudelit ei saanud kasutada, asendas selle teine",
-  "debateChrome.aiNoticeLine": "Kõik selles väitluses, argumendid, hinnangud, hinded ja otsus, on loodud tehisintellektimudelitega, masinloetavalt märgistatud ning võivad olla ebatäpsed. See ei ole meditsiini-, psühholoogia-, õigus-, finants- ega muu kutsealane nõuanne."
+  "debateChrome.aiNoticeLine": "Kõik selles väitluses, argumendid, hinnangud, hinded ja otsus, on loodud tehisintellektimudelitega, masinloetavalt märgistatud ning võivad olla ebatäpsed. See ei ole meditsiini-, psühholoogia-, õigus-, finants- ega muu kutsealane nõuanne.",
+  "debateChrome.conditionReason.satOutOne": "Üks tehisintellektidest lõpetas vastamise ega osalenud selle väitluse ülejäänud osas.",
+  "debateChrome.conditionReason.satOutSome": "Mõned tehisintellektidest lõpetasid vastamise ega osalenud selle väitluse ülejäänud osas.",
+  "debateChrome.conditionReason.absentOne": "Ühega tehisintellektidest ei saadud selle väitluse alguses ühendust, seega see ei osalenud.",
+  "debateChrome.conditionReason.absentSome": "Mõnega tehisintellektidest ei saadud selle väitluse alguses ühendust, seega need ei osalenud.",
+  "debateChrome.conditionReason.oneCompany": "Kõik selle väitluse tehisintellektid olid ühelt ettevõttelt, seega ükski teise ettevõtte tehisintellekt vastust ei kontrollinud.",
+  "debateChrome.conditionReason.notDeeper": "Kuna tehisintellektid olid vaid ühelt ettevõttelt, ei läinud väitlus sügavamale.",
+  "debateChrome.conditionReason.memberNoAnswer": "Üks või mitu seda punkti kontrollinud tehisintellekti ei vastanud.",
+  "debateChrome.conditionReason.memberNotAsked": "Ühelt või mitmelt seda punkti kontrollivalt tehisintellektilt ei saanud küsida.",
+  "debateChrome.conditionReason.memberUnreadable": "Üks või mitu seda punkti kontrollinud tehisintellekti vastas kujul, mida ei saanud lugeda.",
+  "debateChrome.conditionReason.sameCompany": "Vastust samalt ettevõttelt, kust pärineb selle punkti esitanud tehisintellekt, ei arvestatud.",
+  "debateChrome.conditionReason.spendingLimit": "See väitlus jõudis oma kululimiidini.",
+  "debateChrome.conditionReason.callLimit": "See väitlus jõudis oma tehisintellekti päringute limiidini.",
+  "debateChrome.conditionReason.dayLimit": "Sait jõudis päeva kululimiidini.",
+  "debateChrome.conditionReason.quotaUsed": "Teie kvoot sai selle väitluse ajal otsa.",
+  "debateChrome.conditionReason.usageUnreported": "Üks tehisintellekti teenus ei teatanud, kui palju selle päringud kulutasid.",
+  "debateChrome.conditionReason.unknown": "Kõik üksikasjad on meie meeskonna käes."
 }

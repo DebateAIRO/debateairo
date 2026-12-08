@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Ibda l-pjan tiegħi issa. Nifhem li jekk nirtira fi żmien 14-il jum, inħallas biss għas-sehem mill-kreditu tal-pjan li nkun użajt.",
   "billing.checkout.withdrawalWhere": "Tista’ tirtira fi żmien {days}-il jum minn meta tabbona, mingħajr ma tagħti raġuni: fl-Issettjar, taħt Abbonament, agħfas “Irtira mill-kuntratt hawnhekk”, imbagħad “Ikkonferma r-reċess”.",
   "billing.checkout.withdrawalLink": "Kif tirtira, u l-formola mudell għall-irtirar",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Fuq pjan bi ħlas, it-tim tagħna jista’ jħares lejn kif ħadmu l-mudelli tal-IA fuq id-dibattiti privati tiegħek, biex isib l-iżbalji u jtejjeb it-tweġibiet. Tista’ titfi dan fl-Issettjar, taħt “Għinna ntejbu”.",
   "billing.checkout.continueToCard": "Abbona u ħallas",
   "billing.checkout.cardTitle": "Ħlas",
   "billing.checkout.cardNote": "Tħallas fuq il-paġna sigura ta’ NETOPIA Payments. In-numru tal-karta tiegħek qatt ma jasal fis-servers tagħna.",

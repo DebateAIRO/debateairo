@@ -314,5 +314,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Šīs debates izmaksātu vairāk, nekā šī vietne atļauj vienām debatēm.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinators pieprasījumu noraidīja: kādam no debašu uzdevumiem pašlaik nav sasniedzams neviens MI modelis. Mēģiniet vēlreiz vēlāk.",
   "debateChrome.condition.backupModelUsed": "Ja plānoto MI modeli nevarēja izmantot, tā vietā stājās cits",
-  "debateChrome.aiNoticeLine": "Visu šajās debatēs, argumentus, pārskatus, vērtējumus un spriedumu, ģenerē MI modeļi; saturs ir mašīnlasāmi marķēts un var būt neprecīzs. Tas nav medicīniska, psiholoģiska, juridiska, finanšu vai cita profesionāla konsultācija."
+  "debateChrome.aiNoticeLine": "Visu šajās debatēs, argumentus, pārskatus, vērtējumus un spriedumu, ģenerē MI modeļi; saturs ir mašīnlasāmi marķēts un var būt neprecīzs. Tas nav medicīniska, psiholoģiska, juridiska, finanšu vai cita profesionāla konsultācija.",
+  "debateChrome.conditionReason.satOutOne": "Viens no MI modeļiem pārstāja atbildēt un atlikušajā šo debašu daļā vairs nepiedalījās.",
+  "debateChrome.conditionReason.satOutSome": "Daži no MI modeļiem pārstāja atbildēt un atlikušajā šo debašu daļā vairs nepiedalījās.",
+  "debateChrome.conditionReason.absentOne": "Vienu no MI modeļiem nevarēja sasniegt, kad šīs debates sākās, tāpēc tas tajās nepiedalījās.",
+  "debateChrome.conditionReason.absentSome": "Dažus no MI modeļiem nevarēja sasniegt, kad šīs debates sākās, tāpēc tie tajās nepiedalījās.",
+  "debateChrome.conditionReason.oneCompany": "Visi šo debašu MI modeļi bija no viena uzņēmuma, tāpēc neviens cita uzņēmuma MI modelis atbildi nepārbaudīja.",
+  "debateChrome.conditionReason.notDeeper": "Tā kā MI modeļi bija tikai no viena uzņēmuma, debates neiedziļinājās vairāk.",
+  "debateChrome.conditionReason.memberNoAnswer": "Viens vai vairāki MI modeļi, kas pārbaudīja šo punktu, neatbildēja.",
+  "debateChrome.conditionReason.memberNotAsked": "Vienam vai vairākiem MI modeļiem, kas pārbaudīja šo punktu, nevarēja uzdot jautājumu.",
+  "debateChrome.conditionReason.memberUnreadable": "Viens vai vairāki MI modeļi, kas pārbaudīja šo punktu, atbildēja formā, ko nevarēja nolasīt.",
+  "debateChrome.conditionReason.sameCompany": "Atbilde no tā paša uzņēmuma, no kura ir šo punktu izvirzījušais MI modelis, netika ieskaitīta.",
+  "debateChrome.conditionReason.spendingLimit": "Šīs debates sasniedza savu izdevumu limitu.",
+  "debateChrome.conditionReason.callLimit": "Šīs debates sasniedza savu MI pieprasījumu limitu.",
+  "debateChrome.conditionReason.dayLimit": "Vietne sasniedza savu dienas izdevumu limitu.",
+  "debateChrome.conditionReason.quotaUsed": "Jūsu kvota beidzās, kamēr šīs debates notika.",
+  "debateChrome.conditionReason.usageUnreported": "Kāds MI pakalpojums neziņoja, cik daudz izmantoja tā pieprasījumi.",
+  "debateChrome.conditionReason.unknown": "Visa informācija par to ir mūsu komandai."
 }

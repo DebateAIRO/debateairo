@@ -159,6 +159,15 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
         say(t(catalog, "public.publication.publishedSuccess"), "tell");
         return;
       }
+      if (outcome.kind === "WAITING") {
+        // A check could not run: nothing is public yet, and the debate goes public by itself when its checks pass.
+        setAction(null);
+        setConfirming(null);
+        setAcknowledged(false);
+        focusNext.current = () => null;
+        say(t(catalog, "public.publication.waiting"), "tell");
+        return;
+      }
       // Keyboard audit 2026-11-12: the refusal shows at the top of the card, while the check below has emptied itself:
       // focus goes to the card's heading, the answer just under it (the removed-by-check notice takes focus itself).
       if (outcome.kind !== "REMOVED") focusNext.current = () => null;

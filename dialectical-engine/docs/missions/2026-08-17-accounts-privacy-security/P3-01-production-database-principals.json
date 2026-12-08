@@ -4016,6 +4016,35 @@
       "grants": [
         "EXECUTE ON FUNCTION staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0237_publish_waits.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)",
+        "EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.mark_publish_wait_seen(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_own_publish_waits(uuid,uuid[])",
+        "EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0237_publish_waits.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_publish_waits_due(integer)",
+        "EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer)",
+        "EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb)",
+        "EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid)",
+        "EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz,text)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0237_publish_waits.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.forget_erased_debate_publish_wait(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

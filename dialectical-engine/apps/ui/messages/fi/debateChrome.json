@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Tämä väittely maksaisi enemmän kuin sivusto sallii yhdelle väittelylle.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinaattori hylkäsi pyynnön: yhdelle väittelyn tehtävistä ei juuri nyt tavoiteta yhtään tekoälymallia. Yritä myöhemmin uudelleen.",
   "debateChrome.condition.backupModelUsed": "Kun suunniteltua tekoälymallia ei voitu käyttää, toinen tuli sen tilalle",
-  "debateChrome.aiNoticeLine": "Kaikki tässä väittelyssä, argumentit, arviot, pisteet ja ratkaisu, on tekoälymallien tuottamaa, koneellisesti luettavasti merkittyä ja mahdollisesti virheellistä. Se ei ole lääketieteellistä, psykologista, oikeudellista, taloudellista tai muuta ammatillista neuvontaa."
+  "debateChrome.aiNoticeLine": "Kaikki tässä väittelyssä, argumentit, arviot, pisteet ja ratkaisu, on tekoälymallien tuottamaa, koneellisesti luettavasti merkittyä ja mahdollisesti virheellistä. Se ei ole lääketieteellistä, psykologista, oikeudellista, taloudellista tai muuta ammatillista neuvontaa.",
+  "debateChrome.conditionReason.satOutOne": "Yksi tekoälymalleista lakkasi vastaamasta eikä osallistunut tämän väittelyn loppuun.",
+  "debateChrome.conditionReason.satOutSome": "Osa tekoälymalleista lakkasi vastaamasta eikä osallistunut tämän väittelyn loppuun.",
+  "debateChrome.conditionReason.absentOne": "Yhtä tekoälymalleista ei tavoitettu tämän väittelyn alkaessa, joten se ei osallistunut.",
+  "debateChrome.conditionReason.absentSome": "Osaa tekoälymalleista ei tavoitettu tämän väittelyn alkaessa, joten ne eivät osallistuneet.",
+  "debateChrome.conditionReason.oneCompany": "Kaikki tämän väittelyn tekoälymallit olivat samalta yhtiöltä, joten mikään toisen yhtiön tekoälymalli ei tarkistanut vastausta.",
+  "debateChrome.conditionReason.notDeeper": "Koska tekoälymallit olivat vain yhdeltä yhtiöltä, väittely ei mennyt syvemmälle.",
+  "debateChrome.conditionReason.memberNoAnswer": "Yksi tai useampi tätä kohtaa tarkistanut tekoälymalli ei vastannut.",
+  "debateChrome.conditionReason.memberNotAsked": "Yhdeltä tai useammalta tätä kohtaa tarkistaneelta tekoälymallilta ei voitu kysyä.",
+  "debateChrome.conditionReason.memberUnreadable": "Yksi tai useampi tätä kohtaa tarkistanut tekoälymalli vastasi muodossa, jota ei voitu lukea.",
+  "debateChrome.conditionReason.sameCompany": "Vastausta, joka tuli samalta yhtiöltä kuin tämän kohdan esittänyt tekoälymalli, ei laskettu mukaan.",
+  "debateChrome.conditionReason.spendingLimit": "Tämä väittely saavutti kulurajansa.",
+  "debateChrome.conditionReason.callLimit": "Tämä väittely saavutti tekoälykutsujen rajansa.",
+  "debateChrome.conditionReason.dayLimit": "Sivusto saavutti päivän kulurajansa.",
+  "debateChrome.conditionReason.quotaUsed": "Kiintiösi loppui kesken tämän väittelyn.",
+  "debateChrome.conditionReason.usageUnreported": "Tekoälypalvelu ei ilmoittanut, paljonko sen kutsut käyttivät.",
+  "debateChrome.conditionReason.unknown": "Tiimillämme on tästä kaikki tiedot."
 }

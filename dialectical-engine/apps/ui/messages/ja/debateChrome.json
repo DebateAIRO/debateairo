@@ -300,5 +300,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "このディベートは、このサイトが一つのディベートに認める費用を超えてしまいます。",
   "requestFailure.kind.MODEL_UNAVAILABLE": "コーディネーターがリクエストを拒否しました。ディベートの工程の一つに、現在利用できるAIモデルがありません。後でもう一度試してください。",
   "debateChrome.condition.backupModelUsed": "予定していたAIモデルを使用できなかった箇所では、別のモデルが代わりに担当しました",
-  "debateChrome.aiNoticeLine": "このディベートの論証、レビュー、スコア、判定はすべてAIモデルが生成し、機械可読の印が付きますが、不正確な場合があります。医療、心理、法律、金融その他の専門的助言ではありません。"
+  "debateChrome.aiNoticeLine": "このディベートの論証、レビュー、スコア、判定はすべてAIモデルが生成し、機械可読の印が付きますが、不正確な場合があります。医療、心理、法律、金融その他の専門的助言ではありません。",
+  "debateChrome.conditionReason.satOutOne": "AIの1つが回答しなくなり、このディベートの残りには参加しませんでした。",
+  "debateChrome.conditionReason.satOutSome": "いくつかのAIが回答しなくなり、このディベートの残りには参加しませんでした。",
+  "debateChrome.conditionReason.absentOne": "このディベートの開始時にAIの1つに接続できなかったため、そのAIは参加しませんでした。",
+  "debateChrome.conditionReason.absentSome": "このディベートの開始時にいくつかのAIに接続できなかったため、それらのAIは参加しませんでした。",
+  "debateChrome.conditionReason.oneCompany": "このディベートのAIはすべて同じ会社のものだったため、他社のAIは回答を確認していません。",
+  "debateChrome.conditionReason.notDeeper": "AIが1社のものだけだったため、ディベートはそれ以上掘り下げられませんでした。",
+  "debateChrome.conditionReason.memberNoAnswer": "この論点を確認しているAIのうち、1つ以上が回答しませんでした。",
+  "debateChrome.conditionReason.memberNotAsked": "この論点を確認しているAIのうち、1つ以上に問い合わせできませんでした。",
+  "debateChrome.conditionReason.memberUnreadable": "この論点を確認しているAIのうち、1つ以上が読み取れない形式で回答しました。",
+  "debateChrome.conditionReason.sameCompany": "この論点を出したAIと同じ会社からの回答は、数に入れていません。",
+  "debateChrome.conditionReason.spendingLimit": "このディベートは支出の上限に達しました。",
+  "debateChrome.conditionReason.callLimit": "このディベートはAI呼び出し回数の上限に達しました。",
+  "debateChrome.conditionReason.dayLimit": "サイト全体が今日の支出の上限に達しました。",
+  "debateChrome.conditionReason.quotaUsed": "このディベートの実行中に利用枠を使い切りました。",
+  "debateChrome.conditionReason.usageUnreported": "あるAIサービスが、呼び出しでの使用量を報告しませんでした。",
+  "debateChrome.conditionReason.unknown": "詳細はすべて当社チームが記録しています。"
 }

@@ -248,11 +248,11 @@
   "settings.sessions.remembered": "Prehliadače, v ktorých sa prihlasujete len heslom: {count}. Odvolanie všetkých relácií ich tiež zabudne.",
   "settings.sessions.forgetRemembered": "Zabudnúť zapamätané zariadenia",
   "settings.sessions.rememberedForgotten": "Zapamätané zariadenia boli zabudnuté. Každé prihlásenie bude opäť vyžadovať druhý krok.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Pomôžte nám zlepšovať sa",
+  "settings.improve.text": "Náš tím sa môže pozrieť, ako modely AI pracovali na vašich súkromných debatách, aby našiel chyby a zlepšil odpovede. Nič neopustí náš tím. Vypnúť to môžete kedykoľvek.",
+  "settings.improve.on": "Zapnuté.",
+  "settings.improve.offSince": "Vypnuté od {date}.",
+  "settings.improve.turnOff": "Vypnúť",
+  "settings.improve.turnOn": "Zapnúť",
+  "settings.improve.failed": "Nepodarilo sa to zmeniť. Skúste to prosím znova."
 }

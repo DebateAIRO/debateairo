@@ -300,5 +300,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "这场辩论的费用将超过本站对单场辩论允许的额度。",
   "requestFailure.kind.MODEL_UNAVAILABLE": "协调器拒绝了该请求：辩论中的某项任务目前没有可用的 AI 模型。请稍后重试。",
   "debateChrome.condition.backupModelUsed": "计划使用的 AI 模型无法使用时，已由另一个模型接替",
-  "debateChrome.aiNoticeLine": "本场辩论中的一切内容，包括论证、评审、评分和裁决，均由 AI 模型生成，带有机器可读标记，并且可能不准确。这不构成医疗、心理、法律、财务或其他专业建议。"
+  "debateChrome.aiNoticeLine": "本场辩论中的一切内容，包括论证、评审、评分和裁决，均由 AI 模型生成，带有机器可读标记，并且可能不准确。这不构成医疗、心理、法律、财务或其他专业建议。",
+  "debateChrome.conditionReason.satOutOne": "有一个 AI 停止了回答，没有再参与这场辩论的其余部分。",
+  "debateChrome.conditionReason.satOutSome": "有几个 AI 停止了回答，没有再参与这场辩论的其余部分。",
+  "debateChrome.conditionReason.absentOne": "这场辩论开始时，有一个 AI 无法连接，因此它没有参与。",
+  "debateChrome.conditionReason.absentSome": "这场辩论开始时，有几个 AI 无法连接，因此它们没有参与。",
+  "debateChrome.conditionReason.oneCompany": "这场辩论中的所有 AI 都来自同一家公司，因此没有其他公司的 AI 核查答案。",
+  "debateChrome.conditionReason.notDeeper": "由于 AI 都来自同一家公司，辩论没有进一步深入。",
+  "debateChrome.conditionReason.memberNoAnswer": "核查这一观点的 AI 中，有一个或多个没有回答。",
+  "debateChrome.conditionReason.memberNotAsked": "核查这一观点的 AI 中，有一个或多个无法被提问。",
+  "debateChrome.conditionReason.memberUnreadable": "核查这一观点的 AI 中，有一个或多个的回答格式无法读取。",
+  "debateChrome.conditionReason.sameCompany": "与提出这一观点的 AI 来自同一家公司的回答未被计入。",
+  "debateChrome.conditionReason.spendingLimit": "这场辩论已达到其支出上限。",
+  "debateChrome.conditionReason.callLimit": "这场辩论已达到其 AI 调用次数上限。",
+  "debateChrome.conditionReason.dayLimit": "本站已达到今天的支出上限。",
+  "debateChrome.conditionReason.quotaUsed": "这场辩论进行期间，您的额度已用完。",
+  "debateChrome.conditionReason.usageUnreported": "有一项 AI 服务没有报告其调用的用量。",
+  "debateChrome.conditionReason.unknown": "完整详情由我们团队保存。"
 }

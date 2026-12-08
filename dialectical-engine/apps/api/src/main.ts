@@ -37,6 +37,8 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
+import { PostgresPublishWaitRepository } from "@debateai/db";
+import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
 import {
@@ -2512,6 +2514,9 @@ const api = buildApi({
     }
   },
   synthesisPublishGate,
+  // Migration 0237: a Publish whose check could not run waits for its checks (./publish-wait.ts), on the request login inside the
+  // owner's own request; only where publishing is served.
+  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool)) }),
   synthesisAnswerAccess,
   allowedOrigin: environment.PUBLIC_APP_URL,
   ...(evaluatorDevMenu === undefined ? {} : {
@@ -2706,6 +2711,8 @@ if (publications !== undefined) {
   };
   // Where the Free sweep's next pass reads from, so it walks the whole list of waiting debates across its passes.
   const freePublicationCursor = freeSweepCursor();
+  // Migration 0237: the Publishes that wait for their checks, on the API's pool outside any request (its system login).
+  const publishWaitRepository = new PostgresPublishWaitRepository(pool);
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
       withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
@@ -2733,6 +2740,21 @@ if (publications !== undefined) {
           publish: (input) => publicContributions.publishFree({ runId: input.runId, publicationRef: input.publicationRef, grantTokenHash: input.grantTokenHash, content: input.content, presentedAt: input.presentedAt }),
           refuse: (runId) => publicContributions.refuseFree(runId) } });
     } });
+    // Migration 0237: the Publishes that wait for their checks, in the same pass and the same turns as the Free debates, with the same two
+    // checks. Each try is counted in the database before it calls any AI, and at most PUBLISH_WAIT_DEFAULTS.maxTries are made.
+    await sweepPublishWaits({ waits: publishWaitRepository, resting: () => judgeGate.resting(),
+      log: (event, detail) => { console.error(JSON.stringify({ event, ...detail })); },
+      publishOne: async (wait) => {
+        const session = ownerSession(wait.owner_ref, "00000000-0000-0000-0000-000000000000");
+        const ownership = { ownerRef: wait.owner_ref, legacyAskerId: null };
+        const lease = { run: <T>(use: () => Promise<T>) => application.withContentLease(wait.run_id, use),
+          readAnswer: () => application.readRunAnswer(wait.run_id, session, ownership) };
+        return publications.publishWaitingDebate({ runId: wait.run_id, answerId: wait.answer_id, answerVersion: wait.answer_version,
+          publicCopyDigest: wait.public_copy_digest,
+          owner: { userId: wait.user_id, ownerRef: wait.owner_ref }, source: { ip: "", userAgent: "", requestId: "publish-wait-sweep" },
+          contentCheck: sweepContentCheck, endCheck: freeEndCheck, lease,
+          store: { prepare: (runId, ref) => publishWaitRepository.prepare(runId, ref), publish: (input) => publishWaitRepository.publish(input) } });
+      } });
   }, () => freePublicationCursor.after !== null), () => console.error("[PUBLIC_PAGE_WORK_PENDING]"));
   publicPageTimer = gatedInterval(releaseWatcher, triggerPublicPage, PUBLIC_PAGE_SWEEP_DEFAULTS.everyMs);
   // Decision 36: sealed originals and reports' words past their six months.

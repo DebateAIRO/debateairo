@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Denne debat ville koste mere, end dette websted tillader for én debat.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinatoren afviste anmodningen: en af debattens opgaver har ingen AI-model, den kan nå lige nu. Prøv igen senere.",
   "debateChrome.condition.backupModelUsed": "Hvor en planlagt AI-model ikke kunne bruges, trådte en anden til",
-  "debateChrome.aiNoticeLine": "Alt i denne debat, argumenter, gennemgange, bedømmelser og konklusionen, er genereret af AI-modeller, maskinlæsbart markeret og kan være unøjagtigt. Det er ikke lægelig, psykologisk, juridisk, finansiel eller anden professionel rådgivning."
+  "debateChrome.aiNoticeLine": "Alt i denne debat, argumenter, gennemgange, bedømmelser og konklusionen, er genereret af AI-modeller, maskinlæsbart markeret og kan være unøjagtigt. Det er ikke lægelig, psykologisk, juridisk, finansiel eller anden professionel rådgivning.",
+  "debateChrome.conditionReason.satOutOne": "En af AI'erne holdt op med at svare og deltog ikke i resten af denne debat.",
+  "debateChrome.conditionReason.satOutSome": "Nogle af AI'erne holdt op med at svare og deltog ikke i resten af denne debat.",
+  "debateChrome.conditionReason.absentOne": "En af AI'erne kunne ikke nås, da denne debat startede, så den deltog ikke.",
+  "debateChrome.conditionReason.absentSome": "Nogle af AI'erne kunne ikke nås, da denne debat startede, så de deltog ikke.",
+  "debateChrome.conditionReason.oneCompany": "Alle AI'erne i denne debat kom fra samme virksomhed, så ingen AI fra en anden virksomhed tjekkede svaret.",
+  "debateChrome.conditionReason.notDeeper": "Med AI'er fra kun én virksomhed gik debatten ikke i dybden.",
+  "debateChrome.conditionReason.memberNoAnswer": "En eller flere af de AI'er, der tjekkede dette punkt, svarede ikke.",
+  "debateChrome.conditionReason.memberNotAsked": "En eller flere af de AI'er, der tjekkede dette punkt, kunne ikke spørges.",
+  "debateChrome.conditionReason.memberUnreadable": "En eller flere af de AI'er, der tjekkede dette punkt, svarede i en form, der ikke kunne læses.",
+  "debateChrome.conditionReason.sameCompany": "Et svar fra samme virksomhed som den AI, der kom med dette punkt, blev ikke talt med.",
+  "debateChrome.conditionReason.spendingLimit": "Denne debat nåede sin udgiftsgrænse.",
+  "debateChrome.conditionReason.callLimit": "Denne debat nåede sin grænse for AI-kald.",
+  "debateChrome.conditionReason.dayLimit": "Siden nåede sin udgiftsgrænse for dagen.",
+  "debateChrome.conditionReason.quotaUsed": "Din kvote slap op, mens denne debat kørte.",
+  "debateChrome.conditionReason.usageUnreported": "En AI-tjeneste oplyste ikke, hvor meget dens kald brugte.",
+  "debateChrome.conditionReason.unknown": "Vores team har alle detaljerne om dette."
 }

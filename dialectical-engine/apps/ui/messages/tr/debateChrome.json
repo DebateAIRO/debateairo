@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Bu tartışma, bu sitenin tek bir tartışma için izin verdiğinden daha fazlasına mal olur.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinatör isteği reddetti: Tartışmanın görevlerinden biri için şu anda erişilebilen bir yapay zekâ modeli yok. Daha sonra yeniden deneyin.",
   "debateChrome.condition.backupModelUsed": "Planlanan bir yapay zekâ modelinin kullanılamadığı yerde yerine başka biri geçti",
-  "debateChrome.aiNoticeLine": "Bu tartışmadaki her şey, yani argümanlar, değerlendirmeler, puanlar ve hüküm, yapay zekâ modelleri tarafından üretilir, makinece okunabilir biçimde işaretlenir ve hatalı olabilir. Tıbbi, psikolojik, hukuki, mali veya başka türde mesleki tavsiye değildir."
+  "debateChrome.aiNoticeLine": "Bu tartışmadaki her şey, yani argümanlar, değerlendirmeler, puanlar ve hüküm, yapay zekâ modelleri tarafından üretilir, makinece okunabilir biçimde işaretlenir ve hatalı olabilir. Tıbbi, psikolojik, hukuki, mali veya başka türde mesleki tavsiye değildir.",
+  "debateChrome.conditionReason.satOutOne": "Yapay zekâ modellerinden biri yanıt vermeyi bıraktı ve bu tartışmanın geri kalanına katılmadı.",
+  "debateChrome.conditionReason.satOutSome": "Yapay zekâ modellerinden bazıları yanıt vermeyi bıraktı ve bu tartışmanın geri kalanına katılmadı.",
+  "debateChrome.conditionReason.absentOne": "Bu tartışma başladığında yapay zekâ modellerinden birine ulaşılamadı, bu yüzden tartışmaya katılmadı.",
+  "debateChrome.conditionReason.absentSome": "Bu tartışma başladığında yapay zekâ modellerinden bazılarına ulaşılamadı, bu yüzden tartışmaya katılmadılar.",
+  "debateChrome.conditionReason.oneCompany": "Bu tartışmadaki tüm yapay zekâ modelleri tek bir şirketten geldi, bu yüzden yanıtı başka bir şirketin yapay zekâ modeli kontrol etmedi.",
+  "debateChrome.conditionReason.notDeeper": "Yapay zekâ modelleri yalnızca tek bir şirketten olduğu için tartışma daha derine inmedi.",
+  "debateChrome.conditionReason.memberNoAnswer": "Bu noktayı kontrol eden yapay zekâ modellerinden biri veya birkaçı yanıt vermedi.",
+  "debateChrome.conditionReason.memberNotAsked": "Bu noktayı kontrol eden yapay zekâ modellerinden birine veya birkaçına soru sorulamadı.",
+  "debateChrome.conditionReason.memberUnreadable": "Bu noktayı kontrol eden yapay zekâ modellerinden biri veya birkaçı okunamayan bir biçimde yanıt verdi.",
+  "debateChrome.conditionReason.sameCompany": "Bu noktayı ortaya koyan yapay zekâ modeliyle aynı şirketten gelen bir yanıt sayılmadı.",
+  "debateChrome.conditionReason.spendingLimit": "Bu tartışma harcama sınırına ulaştı.",
+  "debateChrome.conditionReason.callLimit": "Bu tartışma yapay zekâ çağrısı sınırına ulaştı.",
+  "debateChrome.conditionReason.dayLimit": "Site, günlük harcama sınırına ulaştı.",
+  "debateChrome.conditionReason.quotaUsed": "Bu tartışma sürerken kotanız doldu.",
+  "debateChrome.conditionReason.usageUnreported": "Bir yapay zekâ hizmeti, çağrılarının ne kadar kullandığını bildirmedi.",
+  "debateChrome.conditionReason.unknown": "Bunun tüm ayrıntıları ekibimizde."
 }

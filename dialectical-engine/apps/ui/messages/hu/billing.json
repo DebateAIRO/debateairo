@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Indítsák el most a csomagomat. Tudomásul veszem, hogy ha 14 napon belül elállok, csak a csomag kreditjének általam felhasznált részéért fizetek.",
   "billing.checkout.withdrawalWhere": "Az előfizetéstől számított {days} napon belül indokolás nélkül elállhat: a Beállításokban, az Előfizetés alatt nyomja meg az „Elállás a szerződéstől”, majd az „Elállás megerősítése” gombot.",
   "billing.checkout.withdrawalLink": "Az elállás módja és az elállási nyilatkozatminta",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Fizetős csomag esetén a csapatunk megnézheti, hogyan dolgoztak az MI-modellek az Ön privát vitáin, hogy hibákat találjon, és jobbá tegye a válaszokat. Ezt a Beállításokban, a „Segítsen nekünk fejlődni” résznél kapcsolhatja ki.",
   "billing.checkout.continueToCard": "Előfizetés és fizetés",
   "billing.checkout.cardTitle": "Fizetés",
   "billing.checkout.cardNote": "A NETOPIA Payments biztonságos oldalán fizet. A kártyaszáma soha nem jut el a szervereinkre.",

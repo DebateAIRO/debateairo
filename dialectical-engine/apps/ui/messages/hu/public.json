@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Engedélyezett vizsgálat: csak a tulajdonos számára, a nyilvános oldalon nem érhető el.",
   "public.publication.statusUnavailable": "A közzététel állapota nem érhető el.",
   "public.publication.publishedSuccess": "Közzétéve. A hivatkozás birtokában bárki elolvashatja, és a keresőmotorok indexelhetik.",
+  "public.publication.waiting": "A közzététel az ellenőrzésekre vár. Magától nyilvános lesz, amint azokon átmegy.",
   "public.publication.changeUnauthorized": "A közzététel módosítását nem engedélyeztük. Ellenőrizze újra a jelszavát és a hitelesítési kódját.",
   "public.publication.deletedCleaned": "A privát vitát töröltük. Titkosított tartalma mostantól sírkőbejegyzés, és nem olvasható.",
   "public.publication.deletionPending": "A privát vita törlése a kulcsok tartós eltávolítására vár.",

@@ -2596,9 +2596,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains every AI call of one debate 0236 after 0235 as an expand step that adds two functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: the read of one debate's calls and its door.
-    expect(names.slice(-2)).toEqual(["0235_ai_work_reading.sql", "0236_debate_ai_calls.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // The read of one debate's calls and its door. Found by name: publishing waits for its checks (0237) follows it.
+    const at = names.indexOf("0236_debate_ai_calls.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0235_ai_work_reading.sql", "0236_debate_ai_calls.sql", "0237_publish_waits.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/debate-ai-calls-forward0236.json")).toString("utf8"))).toEqual({
       version: "debate-ai-calls-forward0236-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2646,9 +2647,112 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and reading the AIs' work (0235, below) the one hundred and twenty-fifth, and every AI call of one debate (0236, below) the one hundred and twenty-sixth. A step is added");
-    // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0236: 0236, `debate-ai-calls-forward0236.json`, and", "0131 to 0236 keep 0130's"]) expect(flat, needle).toContain(needle);
+      "and reading the AIs' work (0235, below) the one hundred and twenty-fifth, and every AI call of one debate (0236, below) the one hundred and twenty-sixth,");
+    // The step after it (0237) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains publishing waits for its checks 0237 after 0236 as an expand step that adds one table and sixteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // A Publish whose checks could not run, kept as a wait the sweep tries again and publishes. Found by name, so a later step
+    // leaves this test as it is; while it is the chain head it also pins the list's end and the step-before pointer, below.
+    const at = names.indexOf("0237_publish_waits.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0236_debate_ai_calls.sql", "0237_publish_waits.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/publish-waits-forward0237.json")).toString("utf8"))).toEqual({
+      version: "publish-waits-forward0237-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0236_debate_ai_calls.sql", manifestSha256: sha256(await bytesOf("lineage/debate-ai-calls-forward0236.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0237_publish_waits.sql", sha256: sha256(await bytesOf("0237_publish_waits.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/publish-waits-forward0237.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: one table, sixteen functions and their grants; nothing of billing, nothing earlier altered, dropped or replaced.
+    const FUNCTIONS = ["identity.publish_wait_holds(uuid)", "identity.publish_wait_open_internal(uuid,uuid,uuid,text,integer,text)",
+      "identity.publish_wait_subject_internal(uuid)", "identity.claim_publish_wait(uuid)", "identity.mark_publish_wait_published(uuid,uuid)",
+      "identity.read_own_publish_wait(uuid,uuid)", "identity.mark_publish_wait_seen(uuid,uuid)", "identity.read_own_publish_waits(uuid,uuid[])",
+      "identity.cancel_publish_wait(uuid,uuid)", "identity.read_publish_waits_due(integer)", "identity.take_publish_wait_try(uuid,integer)",
+      "identity.end_publish_wait(uuid,text,jsonb)", "identity.forget_erased_debate_publish_wait(uuid)",
+      "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "core.prepare_waiting_publication(uuid,uuid)",
+      "core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz,text)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["identity.publish_wait"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.mark_publish_wait_seen(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_own_publish_waits(uuid,uuid[]) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_publish_waits_due(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_publish_wait(uuid) TO debateai_erasure_runtime;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE POLICY\b|\bDROP\b|\bCREATE TRIGGER\b/u);
+    // The only ALTER TABLE gives the step's own table its owner; the only CHECKs and the cascade are the new table's.
+    expect([...statements.matchAll(/\bALTER TABLE\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual(["ALTER TABLE identity.publish_wait OWNER TO %I', v_owner);"]);
+    // No question, answer or report text: the sealed snapshot it is handed is written once, and the refusal is the check's statement of
+    // codes, bounded in size.
+    expect(statements).not.toMatch(/\bquestion_line\b|\braw_text\b|\bparse_error\b/u);
+    expect(statements.match(/\bcontent_ciphertext\b/gu)).toHaveLength(1);
+    expect(statements).toContain("octet_length(refusal::text) <= 1024");
+    // The press keeps the wait only with a live session and an unconsumed PUBLISH grant for this debate, and consumes that grant.
+    expect(statements).toContain("AND step_grant.action = 'PUBLISH' AND step_grant.target_run_id = p_run_id AND step_grant.target_account_id IS NULL");
+    expect(statements).toContain("UPDATE identity.step_up_grant SET consumed_at = v_now WHERE step_up_grant_id = v_grant AND consumed_at IS NULL;");
+    // The tries are bounded in the table and counted before any AI is asked.
+    expect(statements).toContain("CHECK (tries BETWEEN 0 AND 12)");
+    expect(statements).toContain("p_max_tries NOT BETWEEN 1 AND 12");
+    // What must hold at every try and inside the publishing transaction: the session that pressed not signed out or revoked, no
+    // passkey of the account removed since the press, and the content under 0085's encryption version; the publish takes the
+    // press's locks in the press's order and compares the pen name.
+    expect(statements).toContain("WHERE session.session_id = wait.session_id AND identity_user.owner_ref = wait.owner_ref AND session.revoked_at IS NULL)");
+    expect(statements).toContain("WHERE identity_user.owner_ref = wait.owner_ref AND passkey.revoked_at >= wait.asked_at)");
+    expect(statements).toContain("AND run.content_encryption_version = 1)");
+    for (const name of ["core.open_publish_wait", "core.prepare_waiting_publication", "core.publish_waiting_debate"]) {
+      const body = statements.slice(statements.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`));
+      const own = body.slice(0, body.indexOf("\n$$;"));
+      const order = ["identity.lock_security_subjects(", "FROM core.run AS run WHERE run.run_id = p_run_id FOR UPDATE"]
+        .concat(name === "core.prepare_waiting_publication" ? ["identity.claim_publish_wait("] : ["identity.lock_account_t9_internal(",
+          name === "core.open_publish_wait" ? "identity.publish_wait_open_internal(" : "identity.claim_publish_wait("]);
+      const at = order.map((needle) => own.indexOf(needle));
+      expect(at.every((place) => place > 0), name).toBe(true);
+      expect([...at].sort((x, y) => x - y), name).toEqual(at);
+    }
+    expect(statements).toContain("IF v_account.pseudonym IS DISTINCT FROM p_expected_pseudonym THEN RETURN 'CHANGED'; END IF;");
+    const loader = await readFile(new URL("migration-forward0237.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0236_debate_ai_calls.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    expect(loader).toContain('"identity.publish_wait"');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Publishing waits for its checks (0237)"));
+    expect(section.startsWith("## Publishing waits for its checks (0237)")).toBe(true);
+    for (const needle of ["0236", "0237_publish_waits.sql", "publish-waits-forward0237.json", "packages/db/src/migration-forward0237.ts",
+      "MIGRATION_FORWARD0237_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
+      "PUBLISH_WAIT_OWNER_UNABLE", "identity.publish_wait", "tests/integration/publish-waits-0237.test.ts", "NOT_CHECKED", "plan_tier",
+      "revoked_at", "content_encryption_version", "lock_account_t9_internal", "CHANGED", "public_copy_digest", "debateai_erasure_runtime",
+      "identity.consumer_passkey_credential.revoked_at",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and publishing waits for its checks \(0237, below\) the one hundred and twenty-seventh[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0237_publish_waits.sql") {
+      expect(flat).toContain("(0237, below) the one hundred and twenty-seventh. A step is added");
+      for (const needle of ["(after 0237: 0237, `publish-waits-forward0237.json`, and", "0131 to 0237 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

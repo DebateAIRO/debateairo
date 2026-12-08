@@ -321,5 +321,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Ta razprava bi stala več, kot to spletno mesto dovoli za eno razpravo.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinator je zahtevo zavrnil: za eno od nalog razprave trenutno ni dosegljiv noben model UI. Poskusite pozneje.",
   "debateChrome.condition.backupModelUsed": "Kjer načrtovanega modela UI ni bilo mogoče uporabiti, ga je nadomestil drug",
-  "debateChrome.aiNoticeLine": "Vse v tej razpravi, argumente, preglede, ocene in razsodbo, ustvarjajo modeli UI; vsebina je strojno berljivo označena in je lahko netočna. Ne pomeni zdravstvenega, psihološkega, pravnega, finančnega ali drugega strokovnega nasveta."
+  "debateChrome.aiNoticeLine": "Vse v tej razpravi, argumente, preglede, ocene in razsodbo, ustvarjajo modeli UI; vsebina je strojno berljivo označena in je lahko netočna. Ne pomeni zdravstvenega, psihološkega, pravnega, finančnega ali drugega strokovnega nasveta.",
+  "debateChrome.conditionReason.satOutOne": "Eden od modelov UI je nehal odgovarjati in v preostanku te razprave ni več sodeloval.",
+  "debateChrome.conditionReason.satOutSome": "Nekateri modeli UI so nehali odgovarjati in v preostanku te razprave niso več sodelovali.",
+  "debateChrome.conditionReason.absentOne": "Eden od modelov UI ob začetku te razprave ni bil dosegljiv, zato ni sodeloval.",
+  "debateChrome.conditionReason.absentSome": "Nekateri modeli UI ob začetku te razprave niso bili dosegljivi, zato niso sodelovali.",
+  "debateChrome.conditionReason.oneCompany": "Vsi modeli UI v tej razpravi so bili iz enega podjetja, zato odgovora ni preveril noben model UI iz drugega podjetja.",
+  "debateChrome.conditionReason.notDeeper": "Z modeli UI iz samo enega podjetja razprava ni šla globlje.",
+  "debateChrome.conditionReason.memberNoAnswer": "Eden ali več modelov UI, ki preverjajo to točko, ni odgovorilo.",
+  "debateChrome.conditionReason.memberNotAsked": "Enemu ali več modelom UI, ki preverjajo to točko, ni bilo mogoče postaviti vprašanja.",
+  "debateChrome.conditionReason.memberUnreadable": "Eden ali več modelov UI, ki preverjajo to točko, je odgovorilo v obliki, ki je ni bilo mogoče prebrati.",
+  "debateChrome.conditionReason.sameCompany": "Odgovor iz istega podjetja kot model UI, ki je navedel to točko, ni bil upoštevan.",
+  "debateChrome.conditionReason.spendingLimit": "Ta razprava je dosegla svojo omejitev porabe.",
+  "debateChrome.conditionReason.callLimit": "Ta razprava je dosegla svojo omejitev klicev modelov UI.",
+  "debateChrome.conditionReason.dayLimit": "Spletno mesto je doseglo svojo dnevno omejitev porabe.",
+  "debateChrome.conditionReason.quotaUsed": "Vaša kvota je pošla med potekom te razprave.",
+  "debateChrome.conditionReason.usageUnreported": "Ena od storitev UI ni sporočila, koliko so porabili njeni klici.",
+  "debateChrome.conditionReason.unknown": "Vse podrobnosti o tem hrani naša ekipa."
 }

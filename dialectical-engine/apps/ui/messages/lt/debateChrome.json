@@ -321,5 +321,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Šie debatai kainuotų daugiau, nei ši svetainė leidžia vieniems debatams.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinatorius atmetė užklausą: vienai iš debatų užduočių šiuo metu nepasiekiamas nė vienas DI modelis. Bandykite vėliau.",
   "debateChrome.condition.backupModelUsed": "Kai suplanuoto DI modelio nepavyko panaudoti, jį pakeitė kitas",
-  "debateChrome.aiNoticeLine": "Viską šiuose debatuose, argumentus, peržiūras, įverčius ir verdiktą, generuoja DI modeliai; turinys pažymėtas kompiuterio skaitoma žyma ir gali būti netikslus. Tai nėra medicininė, psichologinė, teisinė, finansinė ar kitokia profesinė konsultacija."
+  "debateChrome.aiNoticeLine": "Viską šiuose debatuose, argumentus, peržiūras, įverčius ir verdiktą, generuoja DI modeliai; turinys pažymėtas kompiuterio skaitoma žyma ir gali būti netikslus. Tai nėra medicininė, psichologinė, teisinė, finansinė ar kitokia profesinė konsultacija.",
+  "debateChrome.conditionReason.satOutOne": "Vienas iš DI modelių nustojo atsakinėti ir likusioje šių debatų dalyje nebedalyvavo.",
+  "debateChrome.conditionReason.satOutSome": "Kai kurie DI modeliai nustojo atsakinėti ir likusioje šių debatų dalyje nebedalyvavo.",
+  "debateChrome.conditionReason.absentOne": "Prasidedant šiems debatams, vienas iš DI modelių buvo nepasiekiamas, todėl jis nedalyvavo.",
+  "debateChrome.conditionReason.absentSome": "Prasidedant šiems debatams, kai kurie DI modeliai buvo nepasiekiami, todėl jie nedalyvavo.",
+  "debateChrome.conditionReason.oneCompany": "Visi šių debatų DI modeliai buvo iš vienos bendrovės, todėl atsakymo netikrino joks kitos bendrovės DI modelis.",
+  "debateChrome.conditionReason.notDeeper": "Kai DI modeliai buvo tik iš vienos bendrovės, debatai nesigilino toliau.",
+  "debateChrome.conditionReason.memberNoAnswer": "Vienas ar keli šį punktą tikrinę DI modeliai neatsakė.",
+  "debateChrome.conditionReason.memberNotAsked": "Vieno ar kelių šį punktą tikrinusių DI modelių nepavyko paklausti.",
+  "debateChrome.conditionReason.memberUnreadable": "Vienas ar keli šį punktą tikrinę DI modeliai atsakė tokia forma, kurios nepavyko perskaityti.",
+  "debateChrome.conditionReason.sameCompany": "Atsakymas iš tos pačios bendrovės kaip šį punktą iškėlęs DI modelis nebuvo įskaičiuotas.",
+  "debateChrome.conditionReason.spendingLimit": "Šie debatai pasiekė savo išlaidų ribą.",
+  "debateChrome.conditionReason.callLimit": "Šie debatai pasiekė savo DI užklausų ribą.",
+  "debateChrome.conditionReason.dayLimit": "Svetainė pasiekė savo dienos išlaidų ribą.",
+  "debateChrome.conditionReason.quotaUsed": "Jūsų kvota baigėsi, kol vyko šie debatai.",
+  "debateChrome.conditionReason.usageUnreported": "Viena DI paslauga nepranešė, kiek sunaudojo jos užklausos.",
+  "debateChrome.conditionReason.unknown": "Visą informaciją apie tai saugo mūsų komanda."
 }

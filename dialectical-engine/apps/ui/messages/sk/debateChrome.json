@@ -321,5 +321,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Táto debata by stála viac, než táto stránka povoľuje na jednu debatu.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinátor požiadavku odmietol: pre jednu z úloh debaty teraz nie je dostupný žiadny model AI. Skúste to znova neskôr.",
   "debateChrome.condition.backupModelUsed": "Kde plánovaný model AI nebolo možné použiť, zastúpil ho iný",
-  "debateChrome.aiNoticeLine": "Všetko v tejto debate, teda argumenty, kontroly, hodnotenia a verdikt, je vytvorené modelmi AI, strojovo čitateľne označené a môže byť nepresné. Nejde o lekárske, psychologické, právne, finančné ani iné odborné poradenstvo."
+  "debateChrome.aiNoticeLine": "Všetko v tejto debate, teda argumenty, kontroly, hodnotenia a verdikt, je vytvorené modelmi AI, strojovo čitateľne označené a môže byť nepresné. Nejde o lekárske, psychologické, právne, finančné ani iné odborné poradenstvo.",
+  "debateChrome.conditionReason.satOutOne": "Jeden z modelov AI prestal odpovedať a vo zvyšku tejto debaty sa už nezapojil.",
+  "debateChrome.conditionReason.satOutSome": "Niektoré z modelov AI prestali odpovedať a vo zvyšku tejto debaty sa už nezapojili.",
+  "debateChrome.conditionReason.absentOne": "Jeden z modelov AI nebol na začiatku tejto debaty dostupný, takže sa jej nezúčastnil.",
+  "debateChrome.conditionReason.absentSome": "Niektoré z modelov AI neboli na začiatku tejto debaty dostupné, takže sa jej nezúčastnili.",
+  "debateChrome.conditionReason.oneCompany": "Všetky modely AI v tejto debate boli od jednej spoločnosti, takže odpoveď neskontroloval žiadny model AI od inej spoločnosti.",
+  "debateChrome.conditionReason.notDeeper": "S modelmi AI len od jednej spoločnosti debata nešla do hĺbky.",
+  "debateChrome.conditionReason.memberNoAnswer": "Jeden alebo viac modelov AI, ktoré kontrolovali tento bod, neodpovedali.",
+  "debateChrome.conditionReason.memberNotAsked": "Jeden alebo viac modelov AI, ktoré kontrolovali tento bod, sa nepodarilo osloviť.",
+  "debateChrome.conditionReason.memberUnreadable": "Jeden alebo viac modelov AI, ktoré kontrolovali tento bod, odpovedali v podobe, ktorú nebolo možné prečítať.",
+  "debateChrome.conditionReason.sameCompany": "Odpoveď od rovnakej spoločnosti ako model AI, ktorý tento bod uviedol, sa nezarátala.",
+  "debateChrome.conditionReason.spendingLimit": "Táto debata dosiahla svoj limit výdavkov.",
+  "debateChrome.conditionReason.callLimit": "Táto debata dosiahla svoj limit volaní AI.",
+  "debateChrome.conditionReason.dayLimit": "Stránka dosiahla svoj denný limit výdavkov.",
+  "debateChrome.conditionReason.quotaUsed": "Počas tejto debaty sa vyčerpala vaša kvóta.",
+  "debateChrome.conditionReason.usageUnreported": "Jedna zo služieb AI neuviedla, koľko jej volania spotrebovali.",
+  "debateChrome.conditionReason.unknown": "Úplné podrobnosti o tom má náš tím."
 }

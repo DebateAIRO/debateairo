@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Ξεκινήστε το πρόγραμμά μου τώρα. Κατανοώ ότι, αν υπαναχωρήσω εντός 14 ημερών, πληρώνω μόνο το μερίδιο της πίστωσης του προγράμματος που έχω χρησιμοποιήσει.",
   "billing.checkout.withdrawalWhere": "Μπορείτε να υπαναχωρήσετε εντός {days} ημερών από την εγγραφή, χωρίς να αναφέρετε λόγο: στις Ρυθμίσεις, στην ενότητα Συνδρομή, πατήστε «Πατήστε εδώ για υπαναχώρηση» και έπειτα «Επιβεβαίωση υπαναχώρησης».",
   "billing.checkout.withdrawalLink": "Πώς να υπαναχωρήσετε, και το υπόδειγμα εντύπου υπαναχώρησης",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Σε επί πληρωμή πρόγραμμα, η ομάδα μας μπορεί να δει πώς δούλεψαν τα μοντέλα ΤΝ στις ιδιωτικές σας αντιπαραθέσεις, για να βρει σφάλματα και να κάνει τις απαντήσεις καλύτερες. Μπορείτε να το απενεργοποιήσετε στις Ρυθμίσεις, στην ενότητα «Βοηθήστε μας να βελτιωθούμε».",
   "billing.checkout.continueToCard": "Συνδρομή και πληρωμή",
   "billing.checkout.cardTitle": "Πληρωμή",
   "billing.checkout.cardNote": "Πληρώνετε στην ασφαλή σελίδα της NETOPIA Payments. Ο αριθμός της κάρτας σας δεν φτάνει ποτέ στους διακομιστές μας.",

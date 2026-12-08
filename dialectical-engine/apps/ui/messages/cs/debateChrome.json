@@ -321,5 +321,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Tato debata by stála víc, než tento web povoluje na jednu debatu.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinátor požadavek odmítl: pro jednu z úloh debaty teď není dostupný žádný model AI. Zkuste to znovu později.",
   "debateChrome.condition.backupModelUsed": "Kde plánovaný model AI nešlo použít, zastoupil ho jiný",
-  "debateChrome.aiNoticeLine": "Vše v této debatě, tedy argumenty, kontroly, skóre i verdikt, je generováno modely AI, strojově čitelně označeno a může být nepřesné. Nejde o lékařské, psychologické, právní, finanční ani jiné odborné poradenství."
+  "debateChrome.aiNoticeLine": "Vše v této debatě, tedy argumenty, kontroly, skóre i verdikt, je generováno modely AI, strojově čitelně označeno a může být nepřesné. Nejde o lékařské, psychologické, právní, finanční ani jiné odborné poradenství.",
+  "debateChrome.conditionReason.satOutOne": "Jeden z modelů AI přestal odpovídat a ve zbytku této debaty už se nezapojil.",
+  "debateChrome.conditionReason.satOutSome": "Některé z modelů AI přestaly odpovídat a ve zbytku této debaty už se nezapojily.",
+  "debateChrome.conditionReason.absentOne": "Jeden z modelů AI nebyl na začátku této debaty dostupný, takže se jí nezúčastnil.",
+  "debateChrome.conditionReason.absentSome": "Některé z modelů AI nebyly na začátku této debaty dostupné, takže se jí nezúčastnily.",
+  "debateChrome.conditionReason.oneCompany": "Všechny modely AI v této debatě byly od jedné firmy, takže odpověď nezkontroloval žádný model AI od jiné firmy.",
+  "debateChrome.conditionReason.notDeeper": "S modely AI jen od jedné firmy debata nešla do hloubky.",
+  "debateChrome.conditionReason.memberNoAnswer": "Jeden nebo více modelů AI, které kontrolovaly tento bod, neodpověděly.",
+  "debateChrome.conditionReason.memberNotAsked": "Jeden nebo více modelů AI, které kontrolovaly tento bod, se nepodařilo oslovit.",
+  "debateChrome.conditionReason.memberUnreadable": "Jeden nebo více modelů AI, které kontrolovaly tento bod, odpověděly v podobě, kterou nebylo možné přečíst.",
+  "debateChrome.conditionReason.sameCompany": "Odpověď od stejné firmy jako model AI, který tento bod uvedl, se nezapočítala.",
+  "debateChrome.conditionReason.spendingLimit": "Tato debata dosáhla svého limitu útraty.",
+  "debateChrome.conditionReason.callLimit": "Tato debata dosáhla svého limitu volání AI.",
+  "debateChrome.conditionReason.dayLimit": "Web dosáhl svého denního limitu útraty.",
+  "debateChrome.conditionReason.quotaUsed": "Během této debaty se vyčerpala vaše kvóta.",
+  "debateChrome.conditionReason.usageUnreported": "Jedna ze služeb AI neuvedla, kolik její volání spotřebovala.",
+  "debateChrome.conditionReason.unknown": "Úplné podrobnosti k tomu má náš tým."
 }

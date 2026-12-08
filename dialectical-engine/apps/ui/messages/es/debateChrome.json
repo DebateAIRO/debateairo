@@ -314,5 +314,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Este debate costaría más de lo que este sitio permite para un debate.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "El coordinador rechazó la solicitud: una de las tareas del debate no tiene ningún modelo de IA al que pueda acceder en este momento. Inténtelo de nuevo más tarde.",
   "debateChrome.condition.backupModelUsed": "Donde no se pudo usar un modelo de IA previsto, otro ocupó su lugar",
-  "debateChrome.aiNoticeLine": "Todo el contenido de este debate, argumentos, revisiones, puntuaciones y veredicto, lo generan modelos de IA, lleva una marca legible por máquina y puede ser inexacto. No constituye asesoramiento médico, psicológico, jurídico, financiero ni ningún otro asesoramiento profesional."
+  "debateChrome.aiNoticeLine": "Todo el contenido de este debate, argumentos, revisiones, puntuaciones y veredicto, lo generan modelos de IA, lleva una marca legible por máquina y puede ser inexacto. No constituye asesoramiento médico, psicológico, jurídico, financiero ni ningún otro asesoramiento profesional.",
+  "debateChrome.conditionReason.satOutOne": "Una de las IA dejó de responder y no participó en el resto de este debate.",
+  "debateChrome.conditionReason.satOutSome": "Algunas de las IA dejaron de responder y no participaron en el resto de este debate.",
+  "debateChrome.conditionReason.absentOne": "No se pudo contactar con una de las IA cuando empezó este debate, así que no participó.",
+  "debateChrome.conditionReason.absentSome": "No se pudo contactar con algunas de las IA cuando empezó este debate, así que no participaron.",
+  "debateChrome.conditionReason.oneCompany": "Todas las IA de este debate eran de una misma empresa, así que ninguna IA de otra empresa comprobó la respuesta.",
+  "debateChrome.conditionReason.notDeeper": "Con IA de una sola empresa, el debate no profundizó más.",
+  "debateChrome.conditionReason.memberNoAnswer": "Una o más de las IA que comprueban este punto no respondieron.",
+  "debateChrome.conditionReason.memberNotAsked": "No se pudo preguntar a una o más de las IA que comprueban este punto.",
+  "debateChrome.conditionReason.memberUnreadable": "Una o más de las IA que comprueban este punto respondieron de una forma que no se pudo leer.",
+  "debateChrome.conditionReason.sameCompany": "No se contó una respuesta de la misma empresa que la IA que planteó este punto.",
+  "debateChrome.conditionReason.spendingLimit": "Este debate alcanzó su límite de gasto.",
+  "debateChrome.conditionReason.callLimit": "Este debate alcanzó su límite de llamadas a IA.",
+  "debateChrome.conditionReason.dayLimit": "El sitio alcanzó su límite de gasto del día.",
+  "debateChrome.conditionReason.quotaUsed": "Su cuota se agotó mientras este debate estaba en curso.",
+  "debateChrome.conditionReason.usageUnreported": "Un servicio de IA no informó de cuánto consumieron sus llamadas.",
+  "debateChrome.conditionReason.unknown": "Nuestro equipo guarda todos los detalles de esto."
 }

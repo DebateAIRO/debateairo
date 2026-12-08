@@ -19,6 +19,8 @@ export type DebateSummary = {
     asks_used: 0 | 1 | 2;
     visibility: "PRIVATE" | "PUBLISHED";
   } | null;
+  /** Migration 0237: a Publish of this debate waits for its checks, or the latest ended without publishing and was not seen yet. */
+  publish_wait?: "WAITING" | "NOT_PUBLISHED";
   /**
    * The row as "My questions" lays it out (lib/v4/homeList.ts): its words, where it opens, a public dig's mark, its totals line, and
    * the digs hung under it. Absent on a row the home page did not lay out.

@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Diese Debatte würde mehr kosten, als diese Website für eine Debatte erlaubt.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Der Koordinator hat die Anfrage abgelehnt: Für eine der Aufgaben der Debatte ist derzeit kein KI-Modell erreichbar. Versuchen Sie es später erneut.",
   "debateChrome.condition.backupModelUsed": "Wo ein geplantes KI-Modell nicht verwendet werden konnte, ist ein anderes eingesprungen",
-  "debateChrome.aiNoticeLine": "Sämtliche Inhalte dieser Debatte, also Argumente, Prüfungen, Bewertungen und das Urteil, werden von KI-Modellen erzeugt, maschinenlesbar gekennzeichnet und können fehlerhaft sein. Sie stellen keine medizinische, psychologische, rechtliche, finanzielle oder sonstige Fachberatung dar."
+  "debateChrome.aiNoticeLine": "Sämtliche Inhalte dieser Debatte, also Argumente, Prüfungen, Bewertungen und das Urteil, werden von KI-Modellen erzeugt, maschinenlesbar gekennzeichnet und können fehlerhaft sein. Sie stellen keine medizinische, psychologische, rechtliche, finanzielle oder sonstige Fachberatung dar.",
+  "debateChrome.conditionReason.satOutOne": "Eines der KI-Modelle hat nicht mehr geantwortet und am Rest dieser Debatte nicht mehr teilgenommen.",
+  "debateChrome.conditionReason.satOutSome": "Einige der KI-Modelle haben nicht mehr geantwortet und am Rest dieser Debatte nicht mehr teilgenommen.",
+  "debateChrome.conditionReason.absentOne": "Eines der KI-Modelle war beim Start dieser Debatte nicht erreichbar und hat daher nicht teilgenommen.",
+  "debateChrome.conditionReason.absentSome": "Einige der KI-Modelle waren beim Start dieser Debatte nicht erreichbar und haben daher nicht teilgenommen.",
+  "debateChrome.conditionReason.oneCompany": "Alle KI-Modelle in dieser Debatte stammten von einem Unternehmen, daher hat keine KI eines anderen Unternehmens die Antwort geprüft.",
+  "debateChrome.conditionReason.notDeeper": "Mit KI-Modellen von nur einem Unternehmen ging die Debatte nicht weiter in die Tiefe.",
+  "debateChrome.conditionReason.memberNoAnswer": "Mindestens eines der KI-Modelle, die diesen Punkt prüfen, hat nicht geantwortet.",
+  "debateChrome.conditionReason.memberNotAsked": "Mindestens eines der KI-Modelle, die diesen Punkt prüfen, konnte nicht gefragt werden.",
+  "debateChrome.conditionReason.memberUnreadable": "Mindestens eines der KI-Modelle, die diesen Punkt prüfen, hat in einer Form geantwortet, die nicht gelesen werden konnte.",
+  "debateChrome.conditionReason.sameCompany": "Eine Antwort vom selben Unternehmen wie die KI, die diesen Punkt vorgebracht hat, wurde nicht gezählt.",
+  "debateChrome.conditionReason.spendingLimit": "Diese Debatte hat ihr Ausgabenlimit erreicht.",
+  "debateChrome.conditionReason.callLimit": "Diese Debatte hat ihr Limit an KI-Aufrufen erreicht.",
+  "debateChrome.conditionReason.dayLimit": "Die Website hat ihr Ausgabenlimit für heute erreicht.",
+  "debateChrome.conditionReason.quotaUsed": "Ihr Kontingent war aufgebraucht, während diese Debatte lief.",
+  "debateChrome.conditionReason.usageUnreported": "Ein KI-Dienst hat nicht gemeldet, wie viel seine Aufrufe verbraucht haben.",
+  "debateChrome.conditionReason.unknown": "Unser Team hat die vollständigen Details dazu."
 }

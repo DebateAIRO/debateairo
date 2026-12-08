@@ -78,6 +78,10 @@ tests/integration/staff-rekey-permit.test.ts
 # 0186: the preview's approved buyers: only the Owner, the proof bound under TEAM_GRANT to the change, the cap, the locked tools,
 # the grants and the erasure on real Postgres; and the four Owner routes over HTTP on fake data ports.
 tests/integration/preview-buyers-0186.test.ts
+# Row-level security: every reader meant to see more than one account still sees two accounts on its own login, and every
+# database read in the code made without a person's key is one of the classified reads, so a new one fails here until
+# someone says why it may read across accounts. About a minute alone on the Mac.
+tests/integration/rls-readers.test.ts
 tests/integration/preview-buyers-http.test.ts
 # 0188: the Owner's permit for a locked-out account: the mailbox link and the password before any request, only the Owner with a proof
 # bound to that request, the daily limit, the 72 hours, what ends a permit, the finish link's uses, the grants and the erasure on real
@@ -212,3 +216,8 @@ tests/integration/ai-problems-0234.test.ts
 tests/integration/ai-work-reading-0235.test.ts
 # Every AI call of one debate (0236): on a tree of a root and two digs (healthy and failed calls, a second send, a backup checker, a runner-up, a backup writer, a repair) the order, each call's kind and way of sending, the 500-call page and its cursor, the problem calls alone, the three ids of one debate, the Owner with charges and an allowed member without them (refused while the reading is not offered), a member without it refused in the database, no table read whole, nothing a person or a model wrote, and the step applied twice.
 tests/integration/debate-ai-calls-0236.test.ts
+# Publishing waits for its checks (0237): a Publish whose check could not run kept as a wait with its grant consumed and nothing public;
+# a second press; a try that publishes by the Free debates' own two steps, one that is refused, one still unavailable and one flagged;
+# Stop waiting; a wait ended by a changed answer, an erased debate, a closing account, a Free plan and a change of hands; the bound of
+# tries; a money stop; who may call what; the account's deletion; and the step applied twice.
+tests/integration/publish-waits-0237.test.ts

@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Examinarea autorizată: disponibilă doar proprietarului, nu și pe pagina publică.",
   "public.publication.statusUnavailable": "Starea publicării nu este disponibilă.",
   "public.publication.publishedSuccess": "Publicat. Oricine are linkul îl poate citi, iar motoarele de căutare îl pot indexa.",
+  "public.publication.waiting": "Publicarea așteaptă verificările. Va deveni publică de la sine când acestea trec.",
   "public.publication.changeUnauthorized": "Modificarea publicării nu a fost autorizată. Verificați din nou parola și codul din aplicația de autentificare.",
   "public.publication.deletedCleaned": "Dezbaterea privată a fost ștearsă. Conținutul său criptat este acum un marcaj fără conținut și nu mai poate fi citit.",
   "public.publication.deletionPending": "Ștergerea dezbaterii private așteaptă finalizarea eliminării definitive a cheilor.",

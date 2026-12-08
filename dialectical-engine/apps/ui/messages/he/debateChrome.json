@@ -314,5 +314,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "הדיון הזה יעלה יותר ממה שהאתר הזה מתיר לדיון אחד.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "המתאם דחה את הבקשה: לאחת מהמשימות בדיון אין כרגע מודל בינה מלאכותית זמין. יש לנסות שוב מאוחר יותר.",
   "debateChrome.condition.backupModelUsed": "במקום שבו לא ניתן היה להשתמש במודל בינה מלאכותית מתוכנן, מודל אחר נכנס במקומו",
-  "debateChrome.aiNoticeLine": "כל תוכן הדיון, הטיעונים, הביקורות, הציונים וההכרעה, נוצר בידי מודלים של בינה מלאכותית, מסומן באופן קריא למכונה ועלול להיות שגוי. אין מדובר בייעוץ רפואי, פסיכולוגי, משפטי, פיננסי או מקצועי אחר."
+  "debateChrome.aiNoticeLine": "כל תוכן הדיון, הטיעונים, הביקורות, הציונים וההכרעה, נוצר בידי מודלים של בינה מלאכותית, מסומן באופן קריא למכונה ועלול להיות שגוי. אין מדובר בייעוץ רפואי, פסיכולוגי, משפטי, פיננסי או מקצועי אחר.",
+  "debateChrome.conditionReason.satOutOne": "אחד המודלים הפסיק לענות ולא השתתף בהמשך הדיון הזה.",
+  "debateChrome.conditionReason.satOutSome": "כמה מהמודלים הפסיקו לענות ולא השתתפו בהמשך הדיון הזה.",
+  "debateChrome.conditionReason.absentOne": "לא ניתן היה להגיע לאחד המודלים כשהדיון הזה התחיל, ולכן הוא לא השתתף בו.",
+  "debateChrome.conditionReason.absentSome": "לא ניתן היה להגיע לכמה מהמודלים כשהדיון הזה התחיל, ולכן הם לא השתתפו בו.",
+  "debateChrome.conditionReason.oneCompany": "כל המודלים בדיון הזה הגיעו מחברה אחת, ולכן אף מודל מחברה אחרת לא בדק את התשובה.",
+  "debateChrome.conditionReason.notDeeper": "כשכל המודלים היו מחברה אחת בלבד, הדיון לא העמיק יותר.",
+  "debateChrome.conditionReason.memberNoAnswer": "מודל אחד או יותר מאלה שבודקים את הנקודה הזו לא ענה.",
+  "debateChrome.conditionReason.memberNotAsked": "לא ניתן היה לשאול מודל אחד או יותר מאלה שבודקים את הנקודה הזו.",
+  "debateChrome.conditionReason.memberUnreadable": "מודל אחד או יותר מאלה שבודקים את הנקודה הזו ענה בצורה שלא ניתן היה לקרוא.",
+  "debateChrome.conditionReason.sameCompany": "תשובה מאותה חברה של המודל שהעלה את הנקודה הזו לא נספרה.",
+  "debateChrome.conditionReason.spendingLimit": "הדיון הזה הגיע למגבלת ההוצאה שלו.",
+  "debateChrome.conditionReason.callLimit": "הדיון הזה הגיע למגבלת הקריאות למודלים שלו.",
+  "debateChrome.conditionReason.dayLimit": "האתר הגיע למגבלת ההוצאה שלו להיום.",
+  "debateChrome.conditionReason.quotaUsed": "המכסה שלכם נגמרה בזמן שהדיון הזה רץ.",
+  "debateChrome.conditionReason.usageUnreported": "אחד משירותי המודלים לא דיווח כמה צרכו הקריאות אליו.",
+  "debateChrome.conditionReason.unknown": "הצוות שלנו שומר את כל הפרטים על כך."
 }

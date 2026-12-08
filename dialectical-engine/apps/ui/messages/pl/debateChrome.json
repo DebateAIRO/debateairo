@@ -321,5 +321,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Ta debata kosztowałaby więcej, niż ten serwis pozwala na jedną debatę.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordynator odrzucił żądanie: dla jednego z zadań debaty nie jest teraz osiągalny żaden model AI. Ponów próbę później.",
   "debateChrome.condition.backupModelUsed": "Tam, gdzie nie można było użyć zaplanowanego modelu AI, zastąpił go inny",
-  "debateChrome.aiNoticeLine": "Wszystko w tej debacie, czyli argumenty, recenzje, oceny i werdykt, jest generowane przez modele AI, oznaczone w sposób możliwy do odczytu maszynowego i może być niedokładne. Nie stanowi porady medycznej, psychologicznej, prawnej, finansowej ani żadnej innej porady zawodowej."
+  "debateChrome.aiNoticeLine": "Wszystko w tej debacie, czyli argumenty, recenzje, oceny i werdykt, jest generowane przez modele AI, oznaczone w sposób możliwy do odczytu maszynowego i może być niedokładne. Nie stanowi porady medycznej, psychologicznej, prawnej, finansowej ani żadnej innej porady zawodowej.",
+  "debateChrome.conditionReason.satOutOne": "Jeden z modeli AI przestał odpowiadać i nie brał udziału w dalszej części tej debaty.",
+  "debateChrome.conditionReason.satOutSome": "Niektóre modele AI przestały odpowiadać i nie brały udziału w dalszej części tej debaty.",
+  "debateChrome.conditionReason.absentOne": "Jeden z modeli AI był nieosiągalny, gdy ta debata się zaczęła, więc nie wziął w niej udziału.",
+  "debateChrome.conditionReason.absentSome": "Niektóre modele AI były nieosiągalne, gdy ta debata się zaczęła, więc nie wzięły w niej udziału.",
+  "debateChrome.conditionReason.oneCompany": "Wszystkie modele AI w tej debacie pochodziły od jednej firmy, więc żaden model AI innej firmy nie sprawdził odpowiedzi.",
+  "debateChrome.conditionReason.notDeeper": "Z modelami AI tylko jednej firmy debata nie poszła głębiej.",
+  "debateChrome.conditionReason.memberNoAnswer": "Co najmniej jeden z modeli AI sprawdzających ten punkt nie odpowiedział.",
+  "debateChrome.conditionReason.memberNotAsked": "Nie udało się zadać pytania co najmniej jednemu z modeli AI sprawdzających ten punkt.",
+  "debateChrome.conditionReason.memberUnreadable": "Co najmniej jeden z modeli AI sprawdzających ten punkt odpowiedział w formie, której nie dało się odczytać.",
+  "debateChrome.conditionReason.sameCompany": "Odpowiedź od tej samej firmy co model AI, który przedstawił ten punkt, nie została policzona.",
+  "debateChrome.conditionReason.spendingLimit": "Ta debata osiągnęła swój limit wydatków.",
+  "debateChrome.conditionReason.callLimit": "Ta debata osiągnęła swój limit wywołań AI.",
+  "debateChrome.conditionReason.dayLimit": "Serwis osiągnął swój dzienny limit wydatków.",
+  "debateChrome.conditionReason.quotaUsed": "Twoja pula skończyła się w trakcie tej debaty.",
+  "debateChrome.conditionReason.usageUnreported": "Jedna z usług AI nie podała, ile zużyły jej wywołania.",
+  "debateChrome.conditionReason.unknown": "Pełne szczegóły na ten temat ma nasz zespół."
 }

@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Spezzjoni awtorizzata: għas-sid biss, mhijiex disponibbli fil-paġna pubblika.",
   "public.publication.statusUnavailable": "L-istat tal-pubblikazzjoni mhuwiex disponibbli.",
   "public.publication.publishedSuccess": "Ippubblikat. Kull min għandu l-ħolqa jista’ jaqrah, u l-magni tat-tiftix jistgħu jindiċjawh.",
+  "public.publication.waiting": "Il-pubblikazzjoni qed tistenna l-verifiki tagħha. Se ssir pubblika waħedha meta jgħaddu.",
   "public.publication.changeUnauthorized": "Il-bidla fil-pubblikazzjoni ma ġietx awtorizzata. Erġa’ vverifika l-password u l-kodiċi tal-awtentikatur tiegħek.",
   "public.publication.deletedCleaned": "Id-dibattitu privat tħassar. Il-kontenut kriptat tiegħu issa huwa rekord ta’ qabar u ma jistax jinqara.",
   "public.publication.deletionPending": "It-tħassir tad-dibattitu privat qed jistenna t-tindif permanenti taċ-ċwievet.",

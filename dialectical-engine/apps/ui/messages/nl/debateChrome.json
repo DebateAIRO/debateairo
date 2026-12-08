@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Dit debat zou meer kosten dan deze site voor één debat toestaat.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "De coördinator heeft het verzoek afgewezen: voor een van de taken in het debat is momenteel geen AI-model bereikbaar. Probeer het later opnieuw.",
   "debateChrome.condition.backupModelUsed": "Waar een gepland AI-model niet kon worden gebruikt, nam een ander het over",
-  "debateChrome.aiNoticeLine": "Alles in dit debat, argumenten, beoordelingen, scores en het oordeel, is door AI-modellen gegenereerd, machineleesbaar gemarkeerd en kan onnauwkeurig zijn. Het is geen medisch, psychologisch, juridisch, financieel of ander professioneel advies."
+  "debateChrome.aiNoticeLine": "Alles in dit debat, argumenten, beoordelingen, scores en het oordeel, is door AI-modellen gegenereerd, machineleesbaar gemarkeerd en kan onnauwkeurig zijn. Het is geen medisch, psychologisch, juridisch, financieel of ander professioneel advies.",
+  "debateChrome.conditionReason.satOutOne": "Een van de AI’s stopte met antwoorden en deed niet meer mee aan de rest van dit debat.",
+  "debateChrome.conditionReason.satOutSome": "Enkele AI’s stopten met antwoorden en deden niet meer mee aan de rest van dit debat.",
+  "debateChrome.conditionReason.absentOne": "Een van de AI’s was niet bereikbaar toen dit debat begon en deed daarom niet mee.",
+  "debateChrome.conditionReason.absentSome": "Enkele AI’s waren niet bereikbaar toen dit debat begon en deden daarom niet mee.",
+  "debateChrome.conditionReason.oneCompany": "Alle AI’s in dit debat kwamen van één bedrijf, dus geen AI van een ander bedrijf heeft het antwoord gecontroleerd.",
+  "debateChrome.conditionReason.notDeeper": "Met AI’s van maar één bedrijf ging het debat niet dieper.",
+  "debateChrome.conditionReason.memberNoAnswer": "Een of meer van de AI’s die dit punt controleren, hebben niet geantwoord.",
+  "debateChrome.conditionReason.memberNotAsked": "Een of meer van de AI’s die dit punt controleren, konden niet worden gevraagd.",
+  "debateChrome.conditionReason.memberUnreadable": "Een of meer van de AI’s die dit punt controleren, antwoordden in een vorm die niet te lezen was.",
+  "debateChrome.conditionReason.sameCompany": "Een antwoord van hetzelfde bedrijf als de AI die dit punt maakte, is niet meegeteld.",
+  "debateChrome.conditionReason.spendingLimit": "Dit debat heeft zijn bestedingslimiet bereikt.",
+  "debateChrome.conditionReason.callLimit": "Dit debat heeft zijn limiet aan AI-aanroepen bereikt.",
+  "debateChrome.conditionReason.dayLimit": "De site heeft zijn bestedingslimiet voor vandaag bereikt.",
+  "debateChrome.conditionReason.quotaUsed": "Uw quotum raakte op terwijl dit debat liep.",
+  "debateChrome.conditionReason.usageUnreported": "Een AI-dienst heeft niet gemeld hoeveel zijn aanroepen hebben verbruikt.",
+  "debateChrome.conditionReason.unknown": "Ons team bewaart de volledige details hiervan."
 }

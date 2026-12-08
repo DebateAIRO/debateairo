@@ -314,5 +314,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Această dezbatere ar costa mai mult decât permite acest site pentru o dezbatere.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Coordonatorul a refuzat-o: pentru una dintre sarcinile dezbaterii nu este accesibil acum niciun model AI. Încercați din nou mai târziu.",
   "debateChrome.condition.backupModelUsed": "Acolo unde un model AI planificat nu a putut fi folosit, a intervenit altul",
-  "debateChrome.aiNoticeLine": "Tot conținutul acestei dezbateri, adică argumentele, evaluările, punctajele și verdictul, este generat de modele de IA, marcat într-un format care poate fi citit automat și poate conține inexactități. Nu reprezintă consultanță medicală, psihologică, juridică, financiară sau alt tip de consultanță profesională."
+  "debateChrome.aiNoticeLine": "Tot conținutul acestei dezbateri, adică argumentele, evaluările, punctajele și verdictul, este generat de modele de IA, marcat într-un format care poate fi citit automat și poate conține inexactități. Nu reprezintă consultanță medicală, psihologică, juridică, financiară sau alt tip de consultanță profesională.",
+  "debateChrome.conditionReason.satOutOne": "Unul dintre modelele IA a încetat să răspundă și nu a mai participat la restul acestei dezbateri.",
+  "debateChrome.conditionReason.satOutSome": "Unele dintre modelele IA au încetat să răspundă și nu au mai participat la restul acestei dezbateri.",
+  "debateChrome.conditionReason.absentOne": "Unul dintre modelele IA nu a putut fi contactat la începutul acestei dezbateri, așa că nu a participat.",
+  "debateChrome.conditionReason.absentSome": "Unele dintre modelele IA nu au putut fi contactate la începutul acestei dezbateri, așa că nu au participat.",
+  "debateChrome.conditionReason.oneCompany": "Toate modelele IA din această dezbatere au provenit de la aceeași companie, așa că niciun model IA de la altă companie nu a verificat răspunsul.",
+  "debateChrome.conditionReason.notDeeper": "Cu modele IA de la o singură companie, dezbaterea nu a mers mai în profunzime.",
+  "debateChrome.conditionReason.memberNoAnswer": "Unul sau mai multe dintre modelele IA care verifică acest punct nu au răspuns.",
+  "debateChrome.conditionReason.memberNotAsked": "Unul sau mai multe dintre modelele IA care verifică acest punct nu au putut fi întrebate.",
+  "debateChrome.conditionReason.memberUnreadable": "Unul sau mai multe dintre modelele IA care verifică acest punct au răspuns într-o formă care nu a putut fi citită.",
+  "debateChrome.conditionReason.sameCompany": "Un răspuns de la aceeași companie ca modelul IA care a formulat acest punct nu a fost luat în calcul.",
+  "debateChrome.conditionReason.spendingLimit": "Această dezbatere și-a atins limita de cheltuieli.",
+  "debateChrome.conditionReason.callLimit": "Această dezbatere și-a atins limita de apeluri către modelele IA.",
+  "debateChrome.conditionReason.dayLimit": "Site-ul și-a atins limita de cheltuieli pentru ziua de azi.",
+  "debateChrome.conditionReason.quotaUsed": "Cota dumneavoastră s-a epuizat în timp ce această dezbatere era în desfășurare.",
+  "debateChrome.conditionReason.usageUnreported": "Un serviciu IA nu a raportat cât au consumat apelurile sale.",
+  "debateChrome.conditionReason.unknown": "Echipa noastră păstrează toate detaliile despre acest lucru."
 }

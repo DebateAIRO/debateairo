@@ -335,5 +335,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "ستكلّف هذه المناظرة أكثر مما يسمح به هذا الموقع لمناظرة واحدة.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "رفض المنسّق الطلب: إحدى مهام المناظرة ليس لها حاليًا أي نموذج ذكاء اصطناعي يمكن الوصول إليه. أعد المحاولة لاحقًا.",
   "debateChrome.condition.backupModelUsed": "حيثما تعذّر استخدام نموذج ذكاء اصطناعي مخطط له، حلّ محله نموذج آخر",
-  "debateChrome.aiNoticeLine": "كل ما في هذه المناظرة، أي الحجج والمراجعات والدرجات والحكم، مولّد بنماذج الذكاء الاصطناعي وموسوم بما يمكن للآلة قراءته، وقد يكون غير دقيق. وهو ليس مشورة طبية أو نفسية أو قانونية أو مالية أو أي مشورة مهنية أخرى."
+  "debateChrome.aiNoticeLine": "كل ما في هذه المناظرة، أي الحجج والمراجعات والدرجات والحكم، مولّد بنماذج الذكاء الاصطناعي وموسوم بما يمكن للآلة قراءته، وقد يكون غير دقيق. وهو ليس مشورة طبية أو نفسية أو قانونية أو مالية أو أي مشورة مهنية أخرى.",
+  "debateChrome.conditionReason.satOutOne": "توقّف أحد نماذج الذكاء الاصطناعي عن الإجابة ولم يشارك في بقية هذه المناظرة.",
+  "debateChrome.conditionReason.satOutSome": "توقّف بعض نماذج الذكاء الاصطناعي عن الإجابة ولم تشارك في بقية هذه المناظرة.",
+  "debateChrome.conditionReason.absentOne": "تعذّر الوصول إلى أحد نماذج الذكاء الاصطناعي عند بدء هذه المناظرة، لذلك لم يشارك فيها.",
+  "debateChrome.conditionReason.absentSome": "تعذّر الوصول إلى بعض نماذج الذكاء الاصطناعي عند بدء هذه المناظرة، لذلك لم تشارك فيها.",
+  "debateChrome.conditionReason.oneCompany": "جاءت كل نماذج الذكاء الاصطناعي في هذه المناظرة من شركة واحدة، لذلك لم يتحقق من الإجابة أي نموذج من شركة أخرى.",
+  "debateChrome.conditionReason.notDeeper": "لأن نماذج الذكاء الاصطناعي كانت من شركة واحدة فقط، لم تتعمّق المناظرة أكثر.",
+  "debateChrome.conditionReason.memberNoAnswer": "لم يُجب نموذج أو أكثر من نماذج الذكاء الاصطناعي التي تتحقق من هذه النقطة.",
+  "debateChrome.conditionReason.memberNotAsked": "تعذّر سؤال نموذج أو أكثر من نماذج الذكاء الاصطناعي التي تتحقق من هذه النقطة.",
+  "debateChrome.conditionReason.memberUnreadable": "أجاب نموذج أو أكثر من نماذج الذكاء الاصطناعي التي تتحقق من هذه النقطة بصيغة تعذّرت قراءتها.",
+  "debateChrome.conditionReason.sameCompany": "لم تُحتسب إجابة جاءت من الشركة نفسها التي ينتمي إليها النموذج الذي طرح هذه النقطة.",
+  "debateChrome.conditionReason.spendingLimit": "بلغت هذه المناظرة حدّ الإنفاق الخاص بها.",
+  "debateChrome.conditionReason.callLimit": "بلغت هذه المناظرة حدّها من استدعاءات الذكاء الاصطناعي.",
+  "debateChrome.conditionReason.dayLimit": "بلغ الموقع حدّ الإنفاق الخاص به لهذا اليوم.",
+  "debateChrome.conditionReason.quotaUsed": "نفدت حصتك أثناء سير هذه المناظرة.",
+  "debateChrome.conditionReason.usageUnreported": "لم تُبلغ إحدى خدمات الذكاء الاصطناعي عن مقدار ما استهلكته استدعاءاتها.",
+  "debateChrome.conditionReason.unknown": "يحتفظ فريقنا بالتفاصيل الكاملة لهذا الأمر."
 }

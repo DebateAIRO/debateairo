@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Behörig granskning: endast för ägaren och inte tillgänglig på den offentliga sidan.",
   "public.publication.statusUnavailable": "Publiceringsstatusen är inte tillgänglig.",
   "public.publication.publishedSuccess": "Publicerad. Alla som har länken kan läsa debatten, och sökmotorer kan indexera den.",
+  "public.publication.waiting": "Publiceringen väntar på sina kontroller. Den blir offentlig av sig själv när de är godkända.",
   "public.publication.changeUnauthorized": "Ändringen av publiceringen godkändes inte. Kontrollera lösenordet och autentiseringskoden igen.",
   "public.publication.deletedCleaned": "Den privata debatten har raderats. Dess krypterade innehåll är nu en gravpost och kan inte läsas.",
   "public.publication.deletionPending": "Raderingen av den privata debatten väntar på beständig nyckelrensning.",

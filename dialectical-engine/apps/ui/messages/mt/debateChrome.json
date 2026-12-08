@@ -328,5 +328,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Dan id-dibattitu jiswa aktar milli jippermetti dan is-sit għal dibattitu wieħed.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Il-koordinatur irrifjuta t-talba: wieħed mill-kompiti tad-dibattitu m’għandu l-ebda mudell tal-IA li jista’ jilħaq bħalissa. Erġa’ pprova aktar tard.",
   "debateChrome.condition.backupModelUsed": "Fejn mudell tal-IA ppjanat ma setax jintuża, daħal ieħor minfloku",
-  "debateChrome.aiNoticeLine": "Kollox f’dan id-dibattitu, l-argumenti, ir-rieżamijiet, il-punteġġi u l-verdett, huwa ġġenerat minn mudelli tal-IA, immarkat b’mod li jista’ jinqara minn magna, u jista’ ma jkunx preċiż. Mhuwiex parir mediku, psikoloġiku, legali, finanzjarju jew parir professjonali ieħor."
+  "debateChrome.aiNoticeLine": "Kollox f’dan id-dibattitu, l-argumenti, ir-rieżamijiet, il-punteġġi u l-verdett, huwa ġġenerat minn mudelli tal-IA, immarkat b’mod li jista’ jinqara minn magna, u jista’ ma jkunx preċiż. Mhuwiex parir mediku, psikoloġiku, legali, finanzjarju jew parir professjonali ieħor.",
+  "debateChrome.conditionReason.satOutOne": "Wieħed mill-mudelli tal-IA waqaf iwieġeb u ma ħax sehem fil-bqija ta’ dan id-dibattitu.",
+  "debateChrome.conditionReason.satOutSome": "Xi wħud mill-mudelli tal-IA waqfu jwieġbu u ma ħadux sehem fil-bqija ta’ dan id-dibattitu.",
+  "debateChrome.conditionReason.absentOne": "Wieħed mill-mudelli tal-IA ma setax jintlaħaq meta beda dan id-dibattitu, għalhekk ma ħax sehem.",
+  "debateChrome.conditionReason.absentSome": "Xi wħud mill-mudelli tal-IA ma setgħux jintlaħqu meta beda dan id-dibattitu, għalhekk ma ħadux sehem.",
+  "debateChrome.conditionReason.oneCompany": "Il-mudelli tal-IA kollha f’dan id-dibattitu ġew mill-istess kumpanija, għalhekk l-ebda IA minn kumpanija oħra ma ċċekkjat it-tweġiba.",
+  "debateChrome.conditionReason.notDeeper": "B’mudelli tal-IA minn kumpanija waħda biss, id-dibattitu ma marx aktar fil-fond.",
+  "debateChrome.conditionReason.memberNoAnswer": "Wieħed jew aktar mill-mudelli tal-IA li qed jiċċekkjaw dan il-punt ma weġbux.",
+  "debateChrome.conditionReason.memberNotAsked": "Wieħed jew aktar mill-mudelli tal-IA li qed jiċċekkjaw dan il-punt ma setgħux jiġu mistoqsija.",
+  "debateChrome.conditionReason.memberUnreadable": "Wieħed jew aktar mill-mudelli tal-IA li qed jiċċekkjaw dan il-punt weġbu f’forma li ma setgħetx tinqara.",
+  "debateChrome.conditionReason.sameCompany": "Tweġiba mill-istess kumpanija tal-IA li għamlet dan il-punt ma ngħaddietx.",
+  "debateChrome.conditionReason.spendingLimit": "Dan id-dibattitu laħaq il-limitu tal-infiq tiegħu.",
+  "debateChrome.conditionReason.callLimit": "Dan id-dibattitu laħaq il-limitu tiegħu ta’ sejħiet lill-IA.",
+  "debateChrome.conditionReason.dayLimit": "Is-sit laħaq il-limitu tal-infiq tiegħu għal-lum.",
+  "debateChrome.conditionReason.quotaUsed": "Il-kwota tiegħek spiċċat waqt li dan id-dibattitu kien għaddej.",
+  "debateChrome.conditionReason.usageUnreported": "Servizz tal-IA ma rrappurtax kemm użaw is-sejħiet tiegħu.",
+  "debateChrome.conditionReason.unknown": "It-tim tagħna għandu d-dettalji kollha dwar dan."
 }

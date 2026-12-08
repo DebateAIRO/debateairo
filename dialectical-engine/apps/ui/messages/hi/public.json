@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "अधिकृत निरीक्षण: केवल स्वामी के लिए, सार्वजनिक पृष्ठ पर उपलब्ध नहीं।",
   "public.publication.statusUnavailable": "प्रकाशन स्थिति उपलब्ध नहीं है।",
   "public.publication.publishedSuccess": "प्रकाशित। लिंक वाला कोई भी व्यक्ति इसे पढ़ सकता है और खोज इंजन इसे अनुक्रमित कर सकते हैं।",
+  "public.publication.waiting": "प्रकाशन अपनी जाँचों की प्रतीक्षा कर रहा है। जाँचें पूरी होते ही यह अपने आप सार्वजनिक हो जाएगा।",
   "public.publication.changeUnauthorized": "प्रकाशन परिवर्तन अधिकृत नहीं हुआ। अपना पासवर्ड और प्रमाणक कोड फिर जाँचें।",
   "public.publication.deletedCleaned": "निजी वाद-विवाद हटा दिया गया। इसकी एन्क्रिप्टेड सामग्री अब केवल समाधि-चिह्न है और पढ़ी नहीं जा सकती।",
   "public.publication.deletionPending": "निजी वाद-विवाद हटाना स्थायी कुंजी सफ़ाई की प्रतीक्षा में है।",

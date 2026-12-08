@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Geautoriseerde inspectie: alleen voor de eigenaar, niet beschikbaar op de openbare pagina.",
   "public.publication.statusUnavailable": "De publicatiestatus is niet beschikbaar.",
   "public.publication.publishedSuccess": "Gepubliceerd. Iedereen met de link kan het lezen en zoekmachines kunnen het indexeren.",
+  "public.publication.waiting": "De publicatie wacht op haar controles. Ze wordt vanzelf openbaar zodra die geslaagd zijn.",
   "public.publication.changeUnauthorized": "De publicatiewijziging was niet geautoriseerd. Controleer uw wachtwoord en authenticatiecode opnieuw.",
   "public.publication.deletedCleaned": "Privédebat verwijderd. De versleutelde inhoud is nu een verwijderingsmarkering en kan niet worden gelezen.",
   "public.publication.deletionPending": "De verwijdering van het privédebat wacht op het definitief wissen van de sleutels.",

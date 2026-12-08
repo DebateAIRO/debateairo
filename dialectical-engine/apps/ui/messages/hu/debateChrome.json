@@ -307,5 +307,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Ez a vita többe kerülne, mint amennyit ez az oldal egy vitára enged.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "A koordinátor elutasította a kérést: a vita egyik feladatához jelenleg egyetlen MI-modell sem érhető el. Próbálja újra később.",
   "debateChrome.condition.backupModelUsed": "Ahol egy tervezett MI-modellt nem lehetett használni, egy másik lépett a helyére",
-  "debateChrome.aiNoticeLine": "Ebben a vitában mindent, az érveket, felülvizsgálatokat, pontszámokat és az ítéletet, MI-modellek hoznak létre; a tartalom géppel olvasható jelölést kap, és pontatlan lehet. Nem minősül orvosi, pszichológiai, jogi, pénzügyi vagy más szakmai tanácsadásnak."
+  "debateChrome.aiNoticeLine": "Ebben a vitában mindent, az érveket, felülvizsgálatokat, pontszámokat és az ítéletet, MI-modellek hoznak létre; a tartalom géppel olvasható jelölést kap, és pontatlan lehet. Nem minősül orvosi, pszichológiai, jogi, pénzügyi vagy más szakmai tanácsadásnak.",
+  "debateChrome.conditionReason.satOutOne": "Az egyik MI-modell nem válaszolt többé, és a vita hátralévő részében nem vett részt.",
+  "debateChrome.conditionReason.satOutSome": "Néhány MI-modell nem válaszolt többé, és a vita hátralévő részében nem vett részt.",
+  "debateChrome.conditionReason.absentOne": "Az egyik MI-modell nem volt elérhető, amikor ez a vita elkezdődött, ezért nem vett részt benne.",
+  "debateChrome.conditionReason.absentSome": "Néhány MI-modell nem volt elérhető, amikor ez a vita elkezdődött, ezért nem vettek részt benne.",
+  "debateChrome.conditionReason.oneCompany": "A vita összes MI-modellje egy cégtől származott, így egyetlen másik cégtől származó MI-modell sem ellenőrizte a választ.",
+  "debateChrome.conditionReason.notDeeper": "Mivel az MI-modellek csak egy cégtől származtak, a vita nem ment mélyebbre.",
+  "debateChrome.conditionReason.memberNoAnswer": "Az ezt a pontot ellenőrző MI-modellek közül egy vagy több nem válaszolt.",
+  "debateChrome.conditionReason.memberNotAsked": "Az ezt a pontot ellenőrző MI-modellek közül egyet vagy többet nem lehetett megkérdezni.",
+  "debateChrome.conditionReason.memberUnreadable": "Az ezt a pontot ellenőrző MI-modellek közül egy vagy több olyan formában válaszolt, amelyet nem lehetett beolvasni.",
+  "debateChrome.conditionReason.sameCompany": "Egy válasz nem számított bele, mert ugyanattól a cégtől jött, mint az ezt a pontot felvető MI-modell.",
+  "debateChrome.conditionReason.spendingLimit": "Ez a vita elérte a költségkeretét.",
+  "debateChrome.conditionReason.callLimit": "Ez a vita elérte az MI-hívások korlátját.",
+  "debateChrome.conditionReason.dayLimit": "Az oldal elérte a napi költségkeretét.",
+  "debateChrome.conditionReason.quotaUsed": "A kerete elfogyott, miközben ez a vita zajlott.",
+  "debateChrome.conditionReason.usageUnreported": "Egy MI-szolgáltatás nem jelentette, mennyit használtak fel a hívásai.",
+  "debateChrome.conditionReason.unknown": "Ennek minden részletét a csapatunk őrzi."
 }

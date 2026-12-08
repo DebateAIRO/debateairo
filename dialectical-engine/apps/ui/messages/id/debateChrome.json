@@ -300,5 +300,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Debat ini akan memakan biaya lebih besar daripada yang diizinkan situs ini untuk satu debat.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Koordinator menolak permintaan tersebut: salah satu tugas debat tidak memiliki model AI yang dapat dijangkau saat ini. Coba lagi nanti.",
   "debateChrome.condition.backupModelUsed": "Jika model AI yang direncanakan tidak dapat digunakan, model lain menggantikannya",
-  "debateChrome.aiNoticeLine": "Semua isi debat ini, yaitu argumen, tinjauan, skor, dan putusan, dihasilkan oleh model AI, diberi penanda yang dapat dibaca mesin, dan mungkin tidak akurat. Ini bukan nasihat medis, psikologis, hukum, atau keuangan, maupun nasihat profesional lainnya."
+  "debateChrome.aiNoticeLine": "Semua isi debat ini, yaitu argumen, tinjauan, skor, dan putusan, dihasilkan oleh model AI, diberi penanda yang dapat dibaca mesin, dan mungkin tidak akurat. Ini bukan nasihat medis, psikologis, hukum, atau keuangan, maupun nasihat profesional lainnya.",
+  "debateChrome.conditionReason.satOutOne": "Salah satu AI berhenti menjawab dan tidak ikut lagi dalam sisa debat ini.",
+  "debateChrome.conditionReason.satOutSome": "Beberapa AI berhenti menjawab dan tidak ikut lagi dalam sisa debat ini.",
+  "debateChrome.conditionReason.absentOne": "Salah satu AI tidak dapat dihubungi saat debat ini dimulai, sehingga tidak ikut serta.",
+  "debateChrome.conditionReason.absentSome": "Beberapa AI tidak dapat dihubungi saat debat ini dimulai, sehingga tidak ikut serta.",
+  "debateChrome.conditionReason.oneCompany": "Semua AI dalam debat ini berasal dari satu perusahaan, sehingga tidak ada AI dari perusahaan lain yang memeriksa jawabannya.",
+  "debateChrome.conditionReason.notDeeper": "Karena AI hanya berasal dari satu perusahaan, debat ini tidak menggali lebih dalam.",
+  "debateChrome.conditionReason.memberNoAnswer": "Satu atau beberapa AI yang memeriksa poin ini tidak menjawab.",
+  "debateChrome.conditionReason.memberNotAsked": "Satu atau beberapa AI yang memeriksa poin ini tidak dapat ditanyai.",
+  "debateChrome.conditionReason.memberUnreadable": "Satu atau beberapa AI yang memeriksa poin ini menjawab dalam bentuk yang tidak dapat dibaca.",
+  "debateChrome.conditionReason.sameCompany": "Jawaban dari perusahaan yang sama dengan AI yang membuat poin ini tidak dihitung.",
+  "debateChrome.conditionReason.spendingLimit": "Debat ini telah mencapai batas pengeluarannya.",
+  "debateChrome.conditionReason.callLimit": "Debat ini telah mencapai batas panggilan AI-nya.",
+  "debateChrome.conditionReason.dayLimit": "Situs telah mencapai batas pengeluarannya untuk hari ini.",
+  "debateChrome.conditionReason.quotaUsed": "Kuota Anda habis saat debat ini sedang berjalan.",
+  "debateChrome.conditionReason.usageUnreported": "Sebuah layanan AI tidak melaporkan berapa banyak yang dipakai oleh panggilannya.",
+  "debateChrome.conditionReason.unknown": "Tim kami menyimpan detail lengkapnya."
 }

@@ -300,5 +300,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Cuộc tranh luận này sẽ tốn nhiều hơn mức trang này cho phép đối với một cuộc tranh luận.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Bộ điều phối đã từ chối yêu cầu: một trong các việc của cuộc tranh luận hiện không có mô hình AI nào truy cập được. Hãy thử lại sau.",
   "debateChrome.condition.backupModelUsed": "Ở nơi không thể dùng mô hình AI dự kiến, một mô hình khác đã thay thế",
-  "debateChrome.aiNoticeLine": "Mọi nội dung trong cuộc tranh luận này, gồm lập luận, đánh giá, điểm số và phán quyết, đều do các mô hình AI tạo ra, được đánh dấu để máy đọc và có thể không chính xác. Đây không phải là tư vấn y tế, tâm lý, pháp lý hoặc tài chính, hay bất kỳ tư vấn chuyên môn nào khác."
+  "debateChrome.aiNoticeLine": "Mọi nội dung trong cuộc tranh luận này, gồm lập luận, đánh giá, điểm số và phán quyết, đều do các mô hình AI tạo ra, được đánh dấu để máy đọc và có thể không chính xác. Đây không phải là tư vấn y tế, tâm lý, pháp lý hoặc tài chính, hay bất kỳ tư vấn chuyên môn nào khác.",
+  "debateChrome.conditionReason.satOutOne": "Một AI đã ngừng trả lời và không tham gia phần còn lại của cuộc tranh luận này.",
+  "debateChrome.conditionReason.satOutSome": "Một số AI đã ngừng trả lời và không tham gia phần còn lại của cuộc tranh luận này.",
+  "debateChrome.conditionReason.absentOne": "Không thể kết nối với một AI khi cuộc tranh luận này bắt đầu, nên AI đó không tham gia.",
+  "debateChrome.conditionReason.absentSome": "Không thể kết nối với một số AI khi cuộc tranh luận này bắt đầu, nên các AI đó không tham gia.",
+  "debateChrome.conditionReason.oneCompany": "Tất cả AI trong cuộc tranh luận này đều đến từ một công ty, nên không có AI nào của công ty khác kiểm tra câu trả lời.",
+  "debateChrome.conditionReason.notDeeper": "Vì chỉ có AI của một công ty, cuộc tranh luận không đi sâu hơn.",
+  "debateChrome.conditionReason.memberNoAnswer": "Một hoặc nhiều AI kiểm tra điểm này đã không trả lời.",
+  "debateChrome.conditionReason.memberNotAsked": "Không thể hỏi một hoặc nhiều AI kiểm tra điểm này.",
+  "debateChrome.conditionReason.memberUnreadable": "Một hoặc nhiều AI kiểm tra điểm này đã trả lời ở dạng không đọc được.",
+  "debateChrome.conditionReason.sameCompany": "Một câu trả lời từ cùng công ty với AI đưa ra điểm này đã không được tính.",
+  "debateChrome.conditionReason.spendingLimit": "Cuộc tranh luận này đã chạm giới hạn chi tiêu.",
+  "debateChrome.conditionReason.callLimit": "Cuộc tranh luận này đã chạm giới hạn số lần gọi AI.",
+  "debateChrome.conditionReason.dayLimit": "Trang web đã chạm giới hạn chi tiêu trong ngày.",
+  "debateChrome.conditionReason.quotaUsed": "Bạn đã dùng hết hạn mức trong lúc cuộc tranh luận này đang chạy.",
+  "debateChrome.conditionReason.usageUnreported": "Một dịch vụ AI không báo cáo các lần gọi của nó đã dùng bao nhiêu.",
+  "debateChrome.conditionReason.unknown": "Nhóm của chúng tôi lưu giữ đầy đủ chi tiết về việc này."
 }
