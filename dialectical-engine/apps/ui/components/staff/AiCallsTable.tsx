@@ -16,7 +16,10 @@ export type AiCallsClient = Pick<AiProblemsClient, "readCalls" | "readReply">;
 type ReplyRow = Pick<AiProblemRow, "reply_ref">;
 type Filters = Readonly<{ step: string; model: string }>;
 const ALL: Filters = { step: "", model: "" };
-/** The columns of numbers run from the tokens' column to the one before Ids: tokens, the limit and, on the Owner's table, the charge. */
+/**
+ * The columns of numbers run from the tokens' column to the one before Ids: tokens, the tokens written to the prompt cache, the
+ * limit and, on the Owner's table, the charge.
+ */
 const TOKENS_AT = 7;
 type Shown = Readonly<{ kind: "shown"; page: AiCallsTab; rows: readonly AiCallRow[]; more: "idle" | "busy" | "failed" }>;
 type State = Readonly<{ kind: "busy" }> | Readonly<{ kind: "notFound" }> | Readonly<{ kind: "failed" }> | Shown;
@@ -109,10 +112,13 @@ export function AiCallsTable({ debateRef, client, catalog, locale, reading, onRe
     : `${t(catalog, `${K}.outcome.${row.outcome}`)} · ${t(catalog, `staff.aiProblems.kind.${row.kind}`)}`;
   const tokens = (row: AiCallRow) => [row.input_tokens, row.output_tokens, row.thinking_tokens, row.cached_tokens]
     .map((value) => value === null ? NOTHING : count(value)).join(" / ");
+  // Beside the tokens read from the vendor's prompt cache, the ones the call wrote to it (0238): a call that writes on every send
+  // and never reads its cache back shows here.
+  const written = (row: AiCallRow) => row.cache_write_tokens === null ? NOTHING : count(row.cache_write_tokens);
   /** A "Charged" cell, or nothing: a member the Owner allowed to read AI work is sent no charge, and their table has no such column. */
   const charged = (cell: ReactNode): ReactNode[] => page.money ? [cell] : [];
   const head = [t(catalog, `${K}.col.time`), t(catalog, `${K}.col.part`), t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`), t(catalog, `${K}.col.level`),
-    t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.sent`), t(catalog, `${K}.col.tokens`), t(catalog, `${K}.col.limit`),
+    t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.sent`), t(catalog, `${K}.col.tokens`), t(catalog, `${K}.col.cacheWrites`), t(catalog, `${K}.col.limit`),
     ...charged(t(catalog, `${K}.col.charged`)), t(catalog, `${K}.col.more`)];
 
   return <div className="stack g12" data-ai-calls={debateRef}>
@@ -141,7 +147,7 @@ export function AiCallsTable({ debateRef, client, catalog, locale, reading, onRe
             <span key="part">{parts.get(row.run_id) ?? t(catalog, `${K}.part.other`)}{row.run_id === page.root_run_id ? null
               : <>{" · "}<span className="sf-id">{shortId(row.run_id)}</span></>}</span>,
             <StepName key="step" name={row.name} words={row.words} code={row.step}/>, row.model, row.level ?? NOTHING,
-            ended(row), sentAs(row), tokens(row), row.limit === null ? NOTHING : count(row.limit),
+            ended(row), sentAs(row), tokens(row), written(row), row.limit === null ? NOTHING : count(row.limit),
             ...charged(row.charge_micros === null ? NOTHING : formatCost(locale, row.charge_micros)),
             <details key="more" data-ai-calls-ids><summary className="sm">{t(catalog, "staff.aiProblems.latest.more")}</summary>
               {row.site === null ? null : <p className="sm t2 sf-id">{t(catalog, "staff.aiProblems.latest.site", { site: row.site })}</p>}

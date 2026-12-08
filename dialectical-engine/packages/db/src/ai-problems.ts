@@ -9,8 +9,9 @@ import { reportQuery } from "./ai-cost.js";
  * server offers the reading, with no charge in a member's answer. Run on the
  * API's billing role, as the AI cost reads are, in its own transaction under the same time limit (`reportQuery`). Ids, codes, counts,
  * amounts and times only. The answer comes back as the database wrote it; the API arranges it (`@debateai/budget`'s
- * buildAiProblemsPage) and checks it against the contract. Beside it, every AI call of one debate (migration 0236,
- * staff.read_debate_ai_calls), behind the same door rule, arranged by buildAiCallsPage.
+ * buildAiProblemsPage) and checks it against the contract. Beside it, every AI call of one debate (migration 0236, read through
+ * 0238's staff.read_debate_ai_calls_v2, which adds what each call wrote to the vendor's prompt cache), behind the same door rule,
+ * arranged by buildAiCallsPage.
  */
 export class PostgresAiProblemsRepository {
   constructor(private readonly pool: Pool) {}
@@ -28,9 +29,10 @@ export class PostgresAiProblemsRepository {
    * Every AI call of one debate's tree (migration 0236), through the same door rule: the debate named by its own id, a dig's or its
    * public page's; the next 500 calls in the order they ended after the call `after` names (null for the first page); with
    * `problems`, the problem calls only. Null when the id names no debate. A reader's answer carries no charge (`money` false).
+   * Each call also says what it wrote to the vendor's prompt cache (0238's door; 0236's stays for the release before).
    */
   async readDebateCalls(context: StaffContext, tokenHash: string, ref: string, after: number | null, problems: boolean, offered: boolean): Promise<unknown> {
-    return (await reportQuery<{ calls: unknown }>(this.pool, "SELECT staff.read_debate_ai_calls($1::jsonb,$2,$3::uuid,$4::bigint,$5,$6) AS calls",
+    return (await reportQuery<{ calls: unknown }>(this.pool, "SELECT staff.read_debate_ai_calls_v2($1::jsonb,$2,$3::uuid,$4::bigint,$5,$6) AS calls",
       [context, tokenHash, ref, after, problems, offered]))?.calls ?? null;
   }
 }

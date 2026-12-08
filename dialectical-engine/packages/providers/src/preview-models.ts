@@ -175,7 +175,40 @@ export type PreviewModelRow = Readonly<{
    * like `partnerServed`. tests/unit/partner-served-line-up.test.ts pins the set of marked models.
    */
   replaced?: true;
+  /**
+   * The prompt-cache member this row's requests carry, when its gate takes the cache members (the preview setting
+   * `cache_member_gates`); absent: none, today's body. One switch per model, turned on only once a measured call showed it
+   * helps (`PreviewPromptCacheForm`). App only: the gate takes the members for any row of its provider, in their one exact
+   * shape, so the parity files do not carry the switch.
+   */
+  promptCache?: PreviewPromptCacheForm;
 }>;
+
+/**
+ * The prompt-cache members an OpenAI-compatible request may carry, each in one exact shape its gate checks:
+ * - "key" (DeepInfra): `prompt_cache_key`, a fixed-length lowercase hex hash of the call's instruction and safety frame
+ *   (`promptCacheKeyOf`), so different calls that start with the same instruction are sent where that start is cached. It
+ *   names no debate, person or run.
+ * - "explicit" (Amazon Bedrock and NanoGPT, OpenAI's GPT-6 Luna): `prompt_cache_options: {"mode": "explicit"}` with no
+ *   breakpoint, so the vendor writes nothing to its cache unasked and charges no write premium.
+ * - "explicit-after-frame" (the same two): explicit mode with one breakpoint at the end of the instruction and safety frame:
+ *   the system message goes as two text parts, the first (the instruction and frame) marked, the second (the per-call fence
+ *   and canary) not. Joined, the two parts are today's system text byte for byte. A call whose system message has no
+ *   per-call tail to split at sends the "explicit" form instead.
+ */
+export const PREVIEW_PROMPT_CACHE_FORMS = Object.freeze(["key", "explicit", "explicit-after-frame"] as const);
+export type PreviewPromptCacheForm = typeof PREVIEW_PROMPT_CACHE_FORMS[number];
+/** The providers whose gate can take a prompt-cache member, and the forms each takes. */
+export const PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER: Readonly<Partial<Record<PreviewProviderName, readonly PreviewPromptCacheForm[]>>> =
+  Object.freeze({
+    deepinfra: Object.freeze(["key"] as const),
+    bedrock: Object.freeze(["explicit", "explicit-after-frame"] as const),
+    nanogpt: Object.freeze(["explicit", "explicit-after-frame"] as const)
+  });
+/** Whether a request to this provider's gate may carry this prompt-cache form. */
+export function previewPromptCacheFormFits(provider: PreviewProviderName, form: unknown): form is PreviewPromptCacheForm {
+  return typeof form === "string" && (PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER[provider] ?? []).some((known) => known === form);
+}
 
 /** The DeepInfra connection's base URL and window, shared by every DeepInfra row. */
 export const PREVIEW_DEEPINFRA_BASE_URL = "https://api.deepinfra.com/v1/openai" as const;
@@ -253,6 +286,7 @@ type RowInput = Readonly<{
   partnerServed?: true;
   notServedToUs?: true;
   replaced?: true;
+  promptCache?: PreviewPromptCacheForm;
 }>;
 const PROVIDER_CONNECTIONS = Object.freeze({
   deepinfra: Object.freeze({ provider: "deepinfra", baseUrl: PREVIEW_DEEPINFRA_BASE_URL,
@@ -314,6 +348,10 @@ function row(provider: PreviewProviderName, input: RowInput): PreviewModelRow {
     || Object.values(sampling).some(value => typeof value !== "number" || !Number.isFinite(value)))) {
     throw new TypeError("PREVIEW_MODEL_ROW_SAMPLING_INVALID");
   }
+  // A prompt-cache switch names a form its provider's gate takes.
+  if (input.promptCache !== undefined && !previewPromptCacheFormFits(provider, input.promptCache)) {
+    throw new TypeError("PREVIEW_MODEL_ROW_PROMPT_CACHE_INVALID");
+  }
   return Object.freeze({
     ...PROVIDER_CONNECTIONS[provider],
     ...plain,
@@ -345,7 +383,10 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
     // L26: DeepInfra's max_output_tokens 131,072 (api.deepinfra.com/models/zai-org/GLM-5.3-Flash, read 2026-10-15).
     row("deepinfra", { model: "zai-org/GLM-5.3-Flash", maker: "Z.AI", inputUsdPerM: "0.15", outputUsdPerM: "0.50",
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, finalWriterOutputBound: 128 * 1024, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, efforts: ["high", "low"],
-      effortsByStrength: ["high", "low"], jsonObject: true }),
+      effortsByStrength: ["high", "low"], jsonObject: true,
+      // Its first sends read nothing back from DeepInfra's cache, even right after a call with the same instruction, while
+      // DeepSeek's do: the cache key sends calls of one instruction to the same cache (once its gate takes the member).
+      promptCache: "key" }),
     // Thinking levels (spec 2026-10-12 §2): DeepSeek documents none, low, high and max ("medium" is treated as high).
     // L26: DeepInfra's max_output_tokens 131,072 (…/deepseek-ai/DeepSeek-V4.1-Flash, read 2026-10-15); a fast storyteller asks it all.
     // Replaced by its "-1017" build below: no new settings version may seat it (`replaced`).
@@ -432,6 +473,8 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
   // NanoGPT passes each request on to a company it does not name, as DeepInfra does for a partner-served model. This
   // row is seatable all the same, by the owner's choice: unlike that case, the Provider Register has a NanoGPT row of
   // its own that says the text is passed on and that the company and its country are still being asked for.
+  // Neither GPT-6 Luna row carries a prompt-cache switch yet: whether NanoGPT passes the cache options on is not known,
+  // and one measured call after the gate takes them decides between "explicit" and "explicit-after-frame".
   nanogpt: Object.freeze([
     row("nanogpt", { model: "openai/gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.125", outputUsdPerM: "0.50",
       // Its speed has not been measured on this connection yet, so its storyteller keeps the slow rows' allowance.
