@@ -7,7 +7,9 @@
 // its cursor, the problem calls alone, the three ids that name the same debate, the door (the Owner with every charge; a member the
 // Owner allowed only while the server offers the reading and with no charge; a member without it refused in the database), that the
 // read reads its tables by their indexes, that nothing a person or a model wrote comes back, and the step applied a second time.
-// Amounts and names are made up.
+// Beside it, 0238's read and door: 0236's under new names, each call also with what it wrote to the vendor's prompt cache (a count
+// where its reply records one, null where it records none or there is no reply), behind the same door rule; 0236's own answer
+// stays as it was, for the release before. Amounts and names are made up.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -25,6 +27,9 @@ const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authori
   "debateai_data_export_worker", "debateai_rls_all_accounts"];
 const READ = "ledger.read_debate_ai_calls(uuid,bigint,boolean,boolean)";
 const DOOR = "staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)";
+/** 0238's read and door: 0236's, each call with what it wrote to the vendor's prompt cache. */
+const READ_V2 = "ledger.read_debate_ai_calls_v2(uuid,bigint,boolean,boolean)";
+const DOOR_V2 = "staff.read_debate_ai_calls_v2(jsonb,text,uuid,bigint,boolean,boolean)";
 const QUESTION = "A question only a person wrote";
 const REPLY = "A reply only a model wrote";
 /** A refused reply's parse error column holds only its code (0040's CHECK); the check's own words are sealed with the reply. */
@@ -71,7 +76,7 @@ async function ownRun(owner: RlsTestAccount, asOf: string): Promise<string> {
 }
 
 type Reply = Readonly<{ parse: "PARSED" | "PARSE_FAILED" | "SCHEMA_FAILED"; finish?: string; ceiling?: number; thinking?: number | null;
-  cached?: number | null; failureClass?: string | null; form?: string | null }>;
+  cached?: number | null; failureClass?: string | null; form?: string | null; cacheWrite?: number | null; cacheWriteHour?: number | null }>;
 
 /**
  * One call: its ledger row started at `at(minute)` and finished a minute later, its reply when given, and its charge when given.
@@ -86,12 +91,12 @@ async function send(input: Readonly<{ runId: string; subject: string; key: strin
     ...(reply === undefined ? [] : [[`INSERT INTO ledger.raw_artifact (
         raw_artifact_id, attempt_id, run_id, provider_ref, provider, model_id, maker, model_version, raw_text, metadata_json,
         parse_status, parse_error, input_hash, contract_hash, content_hash, at_seq, input_hash_version, content_hash_version,
-        thinking_tokens, cached_input_tokens, reply_failure_class, reply_form
-      ) VALUES ($1,$2,$3,$4,'openai-compatible-http','model-x','Maker X','v1',$5,$6::jsonb,$7,$8,$9,$10,$11,ledger.allocate_sequence(),1,1,$12,$13,$14,$15)`,
+        thinking_tokens, cached_input_tokens, reply_failure_class, reply_form, cache_write_tokens, cache_write_1h_tokens
+      ) VALUES ($1,$2,$3,$4,'openai-compatible-http','model-x','Maker X','v1',$5,$6::jsonb,$7,$8,$9,$10,$11,ledger.allocate_sequence(),1,1,$12,$13,$14,$15,$16,$17)`,
       [replyRef, attemptId, input.runId, input.model, REPLY,
         JSON.stringify({ status: 200, attempt: 1, finish_reason: reply.finish ?? "stop", token_ceiling: reply.ceiling ?? 8192 }),
         reply.parse, reply.parse === "PARSED" ? null : refusalCode(reply.parse), "1".repeat(64), "2".repeat(64), "3".repeat(64), reply.thinking ?? null,
-        reply.cached ?? null, reply.failureClass ?? null, reply.form ?? null]] as const]),
+        reply.cached ?? null, reply.failureClass ?? null, reply.form ?? null, reply.cacheWrite ?? null, reply.cacheWriteHour ?? null]] as const]),
     [`INSERT INTO ledger.ledger_entry (
         sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
         input_hash, contract_hash, raw_artifact_ref, started_at, finished_at, thinking_level
@@ -143,6 +148,13 @@ const read = async (ref: string, after: number | null = null, problems = false, 
 const door = async (actor: Actor, ref: string, offered = true, after: number | null = null, problems = false): Promise<Answer | null> =>
   (await api.query("SELECT staff.read_debate_ai_calls($1::jsonb,$2,$3::uuid,$4::bigint,$5,$6) AS calls",
     [actor.context, hash(actor.sessionId), ref, after, problems, offered])).rows[0]!.calls as Answer | null;
+/** 0238's read, on the superuser. */
+const readV2 = async (ref: string, after: number | null = null, problems = false, money = true): Promise<Answer | null> =>
+  (await query(`SELECT ${READ_V2.slice(0, READ_V2.indexOf("("))}($1::uuid,$2::bigint,$3,$4) AS read`, [ref, after, problems, money])).rows[0]!.read as Answer | null;
+/** 0238's door, on the API's login, as `actor`. */
+const doorV2 = async (actor: Actor, ref: string, offered = true, after: number | null = null, problems = false): Promise<Answer | null> =>
+  (await api.query("SELECT staff.read_debate_ai_calls_v2($1::jsonb,$2,$3::uuid,$4::bigint,$5,$6) AS calls",
+    [actor.context, hash(actor.sessionId), ref, after, problems, offered])).rows[0]!.calls as Answer | null;
 
 type Seeded = Readonly<{ ana: RlsTestAccount; root: string; dig: string; publicDig: string; other: string; publication: string; replies: Record<string, string>; problems: number; calls: number }>;
 let s: Seeded;
@@ -190,12 +202,12 @@ beforeAll(async () => {
   // The root. A seat's main the vendor never answered, and its runner-up that did.
   await send({ runId: root, subject: "node-1", key: "JUDGE:root:0:seat:main", model: QWEN, outcome: "TIMED_OUT", minute: 0, level: "none" });
   keep("runnerUp", await send({ runId: root, subject: "node-1", key: "JUDGE:root:0:seat:runnerUp", model: GLM, outcome: "OK", minute: 2, level: "high",
-    reply: { parse: "PARSED", thinking: 512, cached: 4_400 }, micros: 33, inputTokens: 5_500, outputTokens: 660 }));
+    reply: { parse: "PARSED", thinking: 512, cached: 4_400, cacheWrite: 1_100, cacheWriteHour: 440 }, micros: 33, inputTokens: 5_500, outputTokens: 660 }));
   // A report's answer check refused by its check, the same AI asked again, and the backup checker cut off at its limit.
   keep("refused", await send({ runId: root, subject: "report-1", key: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: GLM, outcome: "FAILED", minute: 4, level: "high",
     reply: { parse: "SCHEMA_FAILED", failureClass: "CONTENT", ceiling: 32_768 }, micros: 22 }));
   keep("again", await send({ runId: root, subject: "report-1", key: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: GLM, outcome: "OK", minute: 6, level: "high",
-    reply: { parse: "PARSED" }, micros: 22 }));
+    reply: { parse: "PARSED", cacheWrite: 0 }, micros: 22 }));
   keep("cut", await send({ runId: root, subject: "report-1", key: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", model: DEEPSEEK, outcome: "FAILED", minute: 8,
     level: "high", reply: { parse: "PARSE_FAILED", finish: "length", ceiling: 8192, thinking: 8192, failureClass: "CUT_OFF" }, micros: 55 }));
   // A point's reply in a broken form, and the repair AI that put it back.
@@ -517,5 +529,92 @@ describe("0236: a debate still running loses no call between two pages", () => {
     const after = (await read(racing, cursor, true))!;
     expect(after.rows.map((row) => row.site)).toEqual(["STORY:CHECKER:1", "STORY:CHECKER:2"]);
     expect(after.problems).toBe(4);
+  });
+});
+
+describe("0238: the same read and door, each call with what it wrote to the vendor's prompt cache", () => {
+  /** A call of 0236's answer with 0238's one more key, as 0238's answer should list it. */
+  const withWrites = (rows: readonly Row[], writes: (row: Row) => number | null): Row[] =>
+    rows.map((row) => ({ ...row, cache_write_tokens: writes(row) }));
+  /** What each listed call's reply records it wrote to the cache: the runner-up 1,100, the same AI asked again 0, none elsewhere. */
+  const written = (row: Row): number | null => row.reply_ref === s.replies.runnerUp ? 1_100 : row.reply_ref === s.replies.again ? 0 : null;
+
+  it("is 0236's answer, page for page, with one more key on each call; 0236's own answer names no cache writes", async () => {
+    for (const problems of [false, true]) {
+      const older = (await read(s.root, null, problems))!;
+      expect((await readV2(s.root, null, problems))!).toEqual({ ...older, rows: withWrites(older.rows, written) });
+      expect(JSON.stringify(older)).not.toContain("cache_write_tokens");
+    }
+    const first = (await read(s.root))!;
+    const second = (await read(s.root, first.next))!;
+    expect((await readV2(s.root, first.next))!).toEqual({ ...second, rows: withWrites(second.rows, written) });
+    // The same debate by its dig, someone else's dig on its page and its public page; nothing for an id that names none.
+    for (const ref of [s.dig, s.publicDig, s.publication]) expect((await readV2(ref))!.root_run_id, ref).toBe(s.root);
+    expect(await readV2(randomUUID())).toBeNull();
+    // Without the money no call carries a charge, as 0236's.
+    expect(JSON.stringify(await readV2(s.root, null, false, false))).not.toContain("charge_micros");
+  });
+
+  it("gives the count where the reply records one, 0 kept as 0, and null where it records none or there is no reply", async () => {
+    const { rows } = (await readV2(s.root))!;
+    expect(Object.keys(rows[0]!).sort()).toEqual(["backup", "cache_write_tokens", "cached_tokens", "charge_micros", "finished_at", "input_tokens", "kind", "level",
+      "limit", "model", "outcome", "output_tokens", "repair", "reply_ref", "run_id", "second_send", "sequence", "site", "started_at", "thinking_tokens"]);
+    const by = (site: string) => rows.filter((row) => row.site === site);
+    expect(by("JUDGE:root:0:seat:runnerUp")[0]).toMatchObject({ cached_tokens: 4_400, cache_write_tokens: 1_100, reply_ref: s.replies.runnerUp });
+    const [refused, again] = by("INVESTIGATION_REPORT:ANSWER_CHECK:1");
+    expect(refused).toMatchObject({ cache_write_tokens: null, reply_ref: s.replies.refused });
+    expect(again).toMatchObject({ cache_write_tokens: 0, reply_ref: s.replies.again });
+    expect(by("JUDGE:root:0:seat:main")[0]).toMatchObject({ reply_ref: null, cache_write_tokens: null });
+    // The one-hour part stays on the reply's row; the list does not name it (the keys above).
+    expect((await query("SELECT cache_write_1h_tokens FROM ledger.raw_artifact WHERE raw_artifact_id = $1", [s.replies.runnerUp])).rows)
+      .toEqual([{ cache_write_1h_tokens: 440 }]);
+  });
+
+  it("the read the staff owner's alone; the door the API's billing role's alone and the staff owner's own; 0236's two left as they were", async () => {
+    for (const role of ROLES) {
+      expect(await may(role, READ_V2), role).toBe(false);
+      expect(await may(role, DOOR_V2), role).toBe(role === "debateai_billing_runtime");
+      expect(await may(role, DOOR), role).toBe(role === "debateai_billing_runtime");
+    }
+    expect(await may("debateai_staff_security_owner", READ_V2)).toBe(true);
+    for (const fn of [READ_V2, DOOR_V2]) expect(await may("public", fn), fn).toBe(false);
+    const owners = (await query("SELECT pg_get_userbyid(proowner) AS owner FROM pg_proc WHERE oid = $1::regprocedure", [DOOR_V2])).rows[0]!.owner;
+    expect(owners).toBe("debateai_staff_security_owner");
+    await expect(api.query(`SELECT ${READ_V2.slice(0, READ_V2.indexOf("("))}($1::uuid,NULL,false,true)`, [s.root])).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("the door's rule is 0236's: the Owner always with each charge; an allowed member only while offered and with no charge; any other refused", async () => {
+    for (const offered of [true, false]) {
+      const answer = (await doorV2(owner, s.root, offered))!;
+      expect(answer.money).toBe(true);
+      const older = (await door(owner, s.root, offered))!;
+      expect(answer).toEqual({ ...older, rows: withWrites(older.rows, written) });
+    }
+    await expect(doorV2(reader, s.root, false)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    const readers = (await doorV2(reader, s.root, true))!;
+    expect(readers.money).toBe(false);
+    expect(JSON.stringify(readers)).not.toContain("charge_micros");
+    // A member sees the cache writes as the Owner does: they are no charge.
+    expect(readers.rows.find((row) => row.reply_ref === s.replies.runnerUp)).toMatchObject({ cache_write_tokens: 1_100 });
+    await expect(doorV2(member, s.root)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    await expect(doorV2(member, s.root, false)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    await expect(doorV2({ ...owner, context: { ...owner.context, staffId: randomUUID() } }, s.root)).rejects.toThrow();
+    await expect(api.query("SELECT staff.read_debate_ai_calls_v2($1::jsonb,$2,$3::uuid,NULL,false,true)", [owner.context, hash(), s.root])).rejects.toThrow();
+    const otherCall = (await read(s.other))!.rows[0]!.sequence as number;
+    await expect(doorV2(owner, s.root, true, otherCall)).rejects.toMatchObject({ code: "22023", message: "DEBATE_AI_CALLS_INPUT_INVALID" });
+  });
+
+  it("the repository reads it through the new door, and the arranged page fits the contract with the count on each row", async () => {
+    const answer = await new PostgresAiProblemsRepository(api).readDebateCalls(owner.context as never, hash(owner.sessionId), s.root, null, false, true) as Answer;
+    expect(answer.rows.find((row) => row.reply_ref === s.replies.runnerUp)).toMatchObject({ cache_write_tokens: 1_100 });
+    const page = contract.AiCallsTabSchema.parse({ ...buildAiCallsPage(answer as unknown as AiCallsAnswer), reading: true, money: true });
+    expect(page.rows.find((row) => row.reply_ref === s.replies.runnerUp)).toMatchObject({ cached_tokens: 4_400, cache_write_tokens: 1_100 });
+    expect(page.rows.find((row) => row.reply_ref === s.replies.again)).toMatchObject({ cache_write_tokens: 0 });
+    expect(page.rows.find((row) => row.site === "JUDGE:root:0:seat:main")).toMatchObject({ cache_write_tokens: null });
+  });
+
+  it("returns nothing a person or a model wrote", async () => {
+    const text = JSON.stringify([await readV2(s.root), await readV2(s.root, null, true), await doorV2(reader, s.dig), await readV2(s.other)]);
+    for (const words of [QUESTION, REPLY, refusalCode("SCHEMA_FAILED"), refusalCode("PARSE_FAILED")]) expect(text).not.toContain(words);
   });
 });

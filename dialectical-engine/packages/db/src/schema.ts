@@ -338,7 +338,11 @@ export const rawArtifact = ledger.table("raw_artifact", {
   guidedWords: integer("guided_words"),
   actualWords: integer("actual_words"),
   // The refusal record (0233): for a refused reply, at most eight `code` or `code@path` entries, written once at insert.
-  refusalIssues: text("refusal_issues").array()
+  refusalIssues: text("refusal_issues").array(),
+  // Cache writes (0238): the tokens the vendor reported written to its prompt cache by this call, and of those the one-hour part
+  // (null unless the vendor split its write by lifetime), written once at insert.
+  cacheWriteTokens: integer("cache_write_tokens"),
+  cacheWrite1hTokens: integer("cache_write_1h_tokens")
 });
 
 // Model scorecard (0090): the exact prompt of ONE model-call attempt. A content

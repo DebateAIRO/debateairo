@@ -11,7 +11,8 @@ const ROOT = "e1000000-0000-4000-8000-000000000001";
 const call = (overrides: Partial<AiCallAnswer> = {}): AiCallAnswer => ({
   sequence: 11, run_id: ROOT, started_at: "2026-12-07T21:00:00+00:00", finished_at: "2026-12-07T21:00:44+00:00", site: "JUDGE:root:0:seat:runnerUp",
   model: "preview:glm-test", level: "high", outcome: "OK", kind: null, second_send: false, backup: true, repair: false, input_tokens: 5_500,
-  output_tokens: 660, thinking_tokens: 512, cached_tokens: 4_400, limit: 8192, reply_ref: "e2000000-0000-4000-8000-000000000001", charge_micros: 33, ...overrides
+  output_tokens: 660, thinking_tokens: 512, cached_tokens: 4_400, cache_write_tokens: 1_100, limit: 8192, reply_ref: "e2000000-0000-4000-8000-000000000001",
+  charge_micros: 33, ...overrides
 });
 const page = (rows: readonly AiCallAnswer[], overrides: Partial<AiCallsAnswer> = {}): AiCallsAnswer => ({
   root_run_id: ROOT, runs: [{ run_id: ROOT, parent_run_id: null, started_at: "2026-12-07T20:00:00+00:00", public_dig: false }],
@@ -53,13 +54,30 @@ describe("every AI call of one debate, arranged", () => {
     refused(page([call({ outcome: "LOST" })]));
     refused(page([call({ kind: "LOST" })]));
     refused(page([call({ input_tokens: -1 })]));
+    refused(page([call({ cache_write_tokens: -1 })]));
+    refused(page([call({ cache_write_tokens: 2.5 })]));
+    refused(page([call({ cache_write_tokens: "1100" as never })]));
     refused(page([call({ sequence: 1.5 })]));
     refused(page([call({ backup: "yes" as never })]));
     refused(page([call()], { calls: -1 }));
     refused(page([call()], { next: -1 }));
     refused(page(Array.from({ length: AI_CALLS_PAGE_ROWS + 1 }, (_, at) => call({ sequence: at + 1 }))));
     // A call with no charge, tokens or reply on record is shown with each of them unknown; a reader's call has no charge key at all.
-    const { charge_micros: _left, ...uncharged } = call({ input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, limit: null, reply_ref: null });
-    expect(buildAiCallsPage(page([uncharged])).rows[0]).toMatchObject({ input_tokens: null, charge_micros: null, reply_ref: null });
+    const { charge_micros: _left, ...uncharged } = call({ input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null,
+      cache_write_tokens: null, limit: null, reply_ref: null });
+    expect(buildAiCallsPage(page([uncharged])).rows[0]).toMatchObject({ input_tokens: null, cache_write_tokens: null, charge_micros: null, reply_ref: null });
+  });
+
+  it("keeps what each call wrote to the vendor's prompt cache beside what it read from it; an answer without the key reads as not reported", () => {
+    const built = buildAiCallsPage(page([call(), call({ sequence: 12, cache_write_tokens: 0 }), call({ sequence: 13, cache_write_tokens: null })]));
+    expect(built.rows.map((row) => [row.cached_tokens, row.cache_write_tokens])).toEqual([[4_400, 1_100], [4_400, 0], [4_400, null]]);
+    // 0236's door, which the release before calls, names no cache writes: its calls read as not reported, and still fit the contract.
+    const { cache_write_tokens: _none, ...older } = call();
+    const arranged = buildAiCallsPage(page([older]));
+    expect(arranged.rows[0]!.cache_write_tokens).toBeNull();
+    expect(contract.AiCallsTabSchema.safeParse({ ...arranged, reading: true, money: true }).success).toBe(true);
+    // The contract holds the key on every row: a row without it does not fit.
+    const { cache_write_tokens: _dropped, ...missing } = arranged.rows[0]!;
+    expect(contract.AiCallsTabSchema.safeParse({ ...arranged, rows: [missing], reading: true, money: true }).success).toBe(false);
   });
 });

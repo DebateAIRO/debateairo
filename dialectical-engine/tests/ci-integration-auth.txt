@@ -212,3 +212,7 @@ tests/integration/ai-problems-0234.test.ts
 tests/integration/ai-work-reading-0235.test.ts
 # Every AI call of one debate (0236): on a tree of a root and two digs (healthy and failed calls, a second send, a backup checker, a runner-up, a backup writer, a repair) the order, each call's kind and way of sending, the 500-call page and its cursor, the problem calls alone, the three ids of one debate, the Owner with charges and an allowed member without them (refused while the reading is not offered), a member without it refused in the database, no table read whole, nothing a person or a model wrote, and the step applied twice.
 tests/integration/debate-ai-calls-0236.test.ts
+# Cache writes (0238): the ledger writes what a call wrote to the vendor's prompt cache and its one-hour part, and makes them fit
+# (a broken count, a part above the whole or without it written as null); the CHECKs refuse a negative count, a part above the whole
+# and a part without it written past the ledger; rows written without the columns stay NULL; and the step applied twice.
+tests/integration/cache-write-tokens-0238.test.ts

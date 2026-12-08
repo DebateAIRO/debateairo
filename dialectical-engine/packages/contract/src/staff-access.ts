@@ -607,8 +607,9 @@ export type AiCallOutcome = z.infer<typeof AiCallOutcomeSchema>;
  * names the debate's own run or one of its digs. `kind` the AI problems tab's kind of problem, null for a call with none.
  * `second_send`: the same AI asked again at the same call site, a numbered retry, or a follow-up its reply records. `backup`: a
  * backup checker, a seat's runner-up, another AI at the same call site, or a backup writer. `repair`: the repair AI's call. Tokens
- * in and out and the charge from the call's charges, on the newest ledger row of its attempt only; thinking and cached tokens and
- * the limit from its reply; null where none is on record. `reply_ref` the stored reply's id, never the reply.
+ * in and out and the charge from the call's charges, on the newest ledger row of its attempt only; thinking tokens, the tokens read
+ * from the vendor's prompt cache (`cached_tokens`), the tokens written to it (`cache_write_tokens`) and the limit from its reply;
+ * null where none is on record. `reply_ref` the stored reply's id, never the reply.
  */
 export const AiCallRowSchema = z.object({
     sequence: AiProblemCountSchema.min(1), run_id: z.uuid(), started_at: AiProblemInstantSchema, finished_at: AiProblemInstantSchema,
@@ -616,8 +617,8 @@ export const AiCallRowSchema = z.object({
     model: AiProblemModelSchema, level: z.string().min(1).max(40).nullable(), outcome: AiCallOutcomeSchema, kind: AiProblemKindSchema.nullable(),
     second_send: z.boolean(), backup: z.boolean(), repair: z.boolean(),
     input_tokens: AiProblemCountSchema.nullable(), output_tokens: AiProblemCountSchema.nullable(), thinking_tokens: AiProblemCountSchema.nullable(),
-    cached_tokens: AiProblemCountSchema.nullable(), limit: AiProblemCountSchema.nullable(), charge_micros: AiProblemCountSchema.nullable(),
-    reply_ref: z.uuid().nullable()
+    cached_tokens: AiProblemCountSchema.nullable(), cache_write_tokens: AiProblemCountSchema.nullable(), limit: AiProblemCountSchema.nullable(),
+    charge_micros: AiProblemCountSchema.nullable(), reply_ref: z.uuid().nullable()
 }).strict();
 export type AiCallRow = z.infer<typeof AiCallRowSchema>;
 /**

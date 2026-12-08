@@ -14,7 +14,8 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 
 /**
  * "Every AI call" of one debate (migration 0236), through the real client over a fake server: the calls in the order they were
- * made, each with its part of the debate, step, AI, level, how it ended, how it was sent, tokens, limit and (for the Owner) charge;
+ * made, each with its part of the debate, step, AI, level, how it ended, how it was sent, tokens, the tokens it wrote to the
+ * vendor's prompt cache (0238), limit and (for the Owner) charge;
  * "Read this reply" in the first cell of each call with a stored reply; the next 500 on demand; filters by step and AI over what
  * was read, saying so while more are left; the calls with a problem alone, read again from the server; a member's table with no
  * Charged column, reached from a row of the AI problems tab; one reading panel at a time; plain sentences for an unknown id and a
@@ -37,8 +38,8 @@ const READ = { reply: "A reply only a model wrote", refusal_detail: null, basis:
 const call = (sequence: number, overrides: Record<string, unknown> = {}) => ({
   sequence, run_id: DEBATE, started_at: `2026-12-07T20:${String(sequence % 60).padStart(2, "0")}:00.000Z`, finished_at: "2026-12-07T21:00:00.000Z",
   step: "JUDGE:root", name: "Debate: positions", words: "writing the positions", site: "JUDGE:root:0", model: GLM, level: "high", outcome: "OK", kind: null,
-  second_send: false, backup: false, repair: false, input_tokens: 5_500, output_tokens: 660, thinking_tokens: 512, cached_tokens: 4_400, limit: 8192,
-  charge_micros: 33, reply_ref: null, ...overrides
+  second_send: false, backup: false, repair: false, input_tokens: 5_500, output_tokens: 660, thinking_tokens: 512, cached_tokens: 4_400,
+  cache_write_tokens: 1_100, limit: 8192, charge_micros: 33, reply_ref: null, ...overrides
 });
 const RUNS = [{ run_id: DEBATE, parent_run_id: null, started_at: "2026-12-07T20:00:00.000Z", public_dig: false },
   { run_id: DIG, parent_run_id: DEBATE, started_at: "2026-12-07T20:30:00.000Z", public_dig: false },
@@ -46,12 +47,12 @@ const RUNS = [{ run_id: DEBATE, parent_run_id: null, started_at: "2026-12-07T20:
 /** The first page of everything: four calls, more to come. */
 const FIRST = [
   call(1, { site: "JUDGE:root:0:seat:main", model: QWEN, level: "none", outcome: "TIMED_OUT", kind: "NO_ANSWER", input_tokens: null, output_tokens: null,
-    thinking_tokens: null, cached_tokens: null, limit: null, charge_micros: null }),
+    thinking_tokens: null, cached_tokens: null, cache_write_tokens: null, limit: null, charge_micros: null }),
   call(2, { site: "JUDGE:root:0:seat:runnerUp", backup: true, reply_ref: REPLY_A }),
   call(3, { run_id: DIG, step: "PATH_REWRITE:WRITER", name: "Dig: path rewrite", words: "a dig: rewriting its path", site: "PATH_REWRITE:WRITER:1",
-    second_send: true, reply_ref: REPLY_B }),
+    second_send: true, reply_ref: REPLY_B, cache_write_tokens: 0 }),
   call(4, { run_id: PUBLIC_DIG, step: "REPAIR:STRUCTURE", name: "Repair: reply form", words: null, site: "REPAIR:STRUCTURE:JUDGE:defender:root0:r0:p0",
-    model: QWEN, repair: true, level: null, charge_micros: 11 })
+    model: QWEN, repair: true, level: null, charge_micros: 11, cache_write_tokens: null })
 ];
 /** The page after it: one more call, the last. */
 const SECOND = [call(5, { run_id: DIG, step: "PATH_REWRITE:WRITER", name: "Dig: path rewrite", words: "a dig: rewriting its path", site: "PATH_REWRITE:WRITER:3",
@@ -113,18 +114,22 @@ async function pick(id: string, value: string) {
 const button = (words: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === words) ?? null;
 
 describe("every AI call of one debate", () => {
-  it("lists the calls in the order they ended, each with its part, step, AI, level, ending, way of sending, tokens, limit and charge", async () => {
+  it("lists the calls in the order they ended, each with its part, step, AI, level, ending, way of sending, tokens, cache writes, limit and charge", async () => {
     const api = server();
     await table(api);
     expect(api.asked).toEqual([{ path: `/v1/admin/ai-calls/${DEBATE}`, search: "", method: "GET" }]);
-    expect(heads()).toEqual(["Started (UTC)", "Part", "Step", "AI", "Thinking", "How it ended", "Sent as", "Tokens in / out / thinking / from cache", "Limit", "Charged", "Ids"]);
+    expect(heads()).toEqual(["Started (UTC)", "Part", "Step", "AI", "Thinking", "How it ended", "Sent as", "Tokens in / out / thinking / from cache",
+      "Written to cache", "Limit", "Charged", "Ids"]);
     const rows = cells();
-    expect(rows.map((row) => row.slice(1, 10))).toEqual([
-      ["The debate", "Debate: positions (writing the positions)", QWEN, "none", "Took too long · No answer", "—", "— / — / — / —", "—", "—"],
-      ["The debate", "Debate: positions (writing the positions)", GLM, "high", "Answered", "backup", "5,500 / 660 / 512 / 4,400", "8,192", "$0.000033"],
-      ["Dig 1 · d2000000", "Dig: path rewrite (a dig: rewriting its path)", GLM, "high", "Answered", "same AI again", "5,500 / 660 / 512 / 4,400", "8,192", "$0.000033"],
-      ["Public dig 2 · d3000000", "Repair: reply form", QWEN, "—", "Answered", "repair", "5,500 / 660 / 512 / 4,400", "8,192", "$0.000011"]
+    expect(rows.map((row) => row.slice(1, 11))).toEqual([
+      ["The debate", "Debate: positions (writing the positions)", QWEN, "none", "Took too long · No answer", "—", "— / — / — / —", "—", "—", "—"],
+      ["The debate", "Debate: positions (writing the positions)", GLM, "high", "Answered", "backup", "5,500 / 660 / 512 / 4,400", "1,100", "8,192", "$0.000033"],
+      ["Dig 1 · d2000000", "Dig: path rewrite (a dig: rewriting its path)", GLM, "high", "Answered", "same AI again", "5,500 / 660 / 512 / 4,400", "0", "8,192", "$0.000033"],
+      ["Public dig 2 · d3000000", "Repair: reply form", QWEN, "—", "Answered", "repair", "5,500 / 660 / 512 / 4,400", "—", "8,192", "$0.000011"]
     ]);
+    // The numbers' columns are set as numbers, the cache writes' among them; the Ids column is not.
+    const numbered = [...host.querySelectorAll("[data-ai-calls-rows] tbody tr:first-child td")].map((cell) => cell.className === "num");
+    expect(numbered).toEqual([false, false, false, false, false, false, false, true, true, true, true, false]);
     expect(rows[0]![0]).toBe("7 Dec 2026, 20:01:00");
     expect(text("[data-ai-calls-count]")).toBe(`Showing 4 of 5 AI calls, in the order they ended. ${S["staff.aiCalls.partial"]}`);
     // The call site and the stored reply's id, on expand; never what the AI wrote.
@@ -221,6 +226,8 @@ describe("a member the Owner allowed to read AI work, on the AI problems tab", (
     expect(host.querySelector("#sf-ai-problems-calls-t")!.textContent).toBe("Every AI call");
     expect(text("#sf-ai-problems-calls .sf-fact")).toBe(`Debate ${DEBATE}`);
     expect(heads()).not.toContain("Charged");
+    // The cache writes are no charge: a member sees them as the Owner does.
+    expect(heads()).toContain("Written to cache");
     expect(cells()).toHaveLength(4);
     expect(host.textContent).not.toMatch(/\$\d/u);
     await press(host.querySelector("[data-ai-problems-calls-close]"));

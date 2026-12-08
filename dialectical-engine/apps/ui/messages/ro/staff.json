@@ -695,6 +695,7 @@
   "staff.aiCalls.col.ended": "How it ended",
   "staff.aiCalls.col.sent": "Sent as",
   "staff.aiCalls.col.tokens": "Tokens in / out / thinking / from cache",
+  "staff.aiCalls.col.cacheWrites": "Written to cache",
   "staff.aiCalls.col.limit": "Limit",
   "staff.aiCalls.col.charged": "Charged",
   "staff.aiCalls.col.more": "Ids",
