@@ -6,10 +6,12 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0242, late, not lost (expand; migrations/lineage/README.md "Late, not lost (0242)"): one table (a story or a report whose writers all
  * failed on our side, kept as late: the item, the run whose calls it makes and its account, when it first failed, its round and tries,
- * the last failure's code, when the next try may start, its state, the Owner's last press and the team's email; for a story, its own
- * material sealed under the debate's key) and eighteen functions: the runner's open, list, take, failure and end on the cross-account
- * marker, the estimate's hold and the email's claim and completion on the same marker, the person's read on the API's billing role, the
- * team's list and press doors and their two bodies, the erasure's forget, and the two triggers, the holds and the wait the others use.
+ * the last failure's code and step, when the next try may start, its state and why it stopped or ended, the Owner's last press and the
+ * team's email for each round; for a story, its own material sealed under the debate's key) and twenty-five functions: the runner's
+ * open, queues, take, wait, failure, end and retention and the ordinary lists without the late items on the cross-account marker, the
+ * estimate's read and the email's claim and completion on the same marker, the person's two reads on the API's billing role, the team's
+ * list and press doors and their two bodies, the erasure's forget, and the two triggers, the standing, the settled read and the wait the
+ * others use.
  * No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
@@ -18,26 +20,33 @@ const VERSION = "late-work-forward0242-v1";
 const MANIFEST_PATH = "lineage/late-work-forward0242.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0241_export_improve_setting_and_publish_waits.sql";
-/** The eighteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twenty-five functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.enforce_late_work_content()",
   "identity.guard_late_work()",
-  "identity.late_work_holds_internal(uuid,uuid)",
+  "identity.late_work_standing_internal(uuid,uuid)",
+  "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)",
   "identity.late_work_wait_internal(integer)",
-  "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea)",
+  "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)",
   "identity.read_late_stories_due(integer)",
+  "identity.read_late_reports_due(text,integer)",
+  "identity.read_unreported_closings_v2(integer)",
+  "identity.read_public_reports_unwritten_v2(integer)",
   "identity.take_late_work_try(text,uuid)",
-  "identity.record_late_work_failure(text,uuid,text,boolean)",
-  "identity.end_late_work(text,uuid,text)",
+  "identity.wait_late_work_try(text,uuid)",
+  "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
+  "identity.end_late_work(text,uuid,text,text)",
+  "identity.retire_late_work(integer)",
   "identity.read_own_late_work(uuid,uuid)",
+  "identity.read_own_late_public_reports(uuid,uuid)",
   "identity.run_story_is_late(uuid)",
   "identity.late_work_list_internal(integer)",
+  "staff.read_late_work(jsonb,text,integer,boolean)",
   "identity.press_late_work_internal(text,uuid,uuid,uuid)",
+  "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
   "identity.claim_late_work_mail(integer)",
   "identity.complete_late_work_mail(text,uuid,uuid,boolean)",
-  "identity.forget_erased_debate_late_work(uuid)",
-  "staff.read_late_work(jsonb,text,integer,boolean)",
-  "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"
+  "identity.forget_erased_debate_late_work(uuid)"
 ];
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["identity.late_work"];

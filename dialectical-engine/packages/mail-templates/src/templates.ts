@@ -648,14 +648,15 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     catalogue: "owner", subject: "owner.moderationMail.failedSubject",
     paragraphs: ["owner.moderationMail.failed"], params: {}
   }),
-  // 0242: a story or a report still not written after a day of tries, to the team's support address. Ids, the
-  // step, the tries and the last failure's code, and the team page's link: never a word of the debate or a reply, never the person.
+  // 0242: a story or a report whose automatic tries stopped (a day of them, the same failure twice at the same step, or a money stop),
+  // once per round, to the team's support address. Ids, the step, the round, the tries and the last failure's code and step, and the
+  // team page's link: never a word of the debate or a reply, never the person.
   LATE_WORK_STUCK: define({
     catalogue: "owner", subject: "owner.lateWork.subject",
-    paragraphs: ["owner.lateWork.stuck", when("story", "owner.lateWork.press"), when("report", "owner.lateWork.report"), "owner.lateWork.ids",
-      "owner.lateWork.open"],
-    params: { step: "text", itemId: "text", runId: "text", tries: "count", failureCode: "text", teamUrl: "url" },
-    optional: { story: "flag", report: "flag" }
+    paragraphs: [when("dayOver", "owner.lateWork.stuck"), when("sameTwice", "owner.lateWork.repeated"), when("moneyStop", "owner.lateWork.final"),
+      when("story", "owner.lateWork.press"), when("report", "owner.lateWork.report"), "owner.lateWork.ids", "owner.lateWork.open"],
+    params: { step: "text", itemId: "text", runId: "text", round: "count", tries: "count", failureCode: "text", failureStep: "text", teamUrl: "url" },
+    optional: { story: "flag", report: "flag", dayOver: "flag", sameTwice: "flag", moneyStop: "flag" }
   }),
   TEAM_ALLOWANCE_YOURS: define({
     catalogue: "owner", subject: "owner.teamAllowance.yoursSubject",

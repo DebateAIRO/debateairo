@@ -2026,6 +2026,11 @@ export type PublicTreeOptions = Readonly<{
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
    */
   ownReportCarrier?: (presser: Readonly<{ ownerRef: string; userId: string; sessionId: string; free: boolean }>, publicationRef: string) => Promise<string | null>;
+  /**
+   * Late, not lost (0242): the person's own reports on this page still late (`PostgresLateWorkOwnerRepository.readOwnPublicReports`), on the
+   * request login inside their own request. Absent: none is ever read as late.
+   */
+  readOwnLateReports?: (ownerRef: string, publicationRef: string) => Promise<readonly Readonly<{ report_version: number; state: "RETRYING" | "GIVEN_UP" }>[]>;
 }>;
 
 /**
@@ -4562,7 +4567,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const reason = reasonOfRecord(row);
       return reason === undefined ? { report_version: row.report_version } : { report_version: row.report_version, refusal: reason };
     });
-    const answer = OwnPublicDebateSchema.safeParse({ run_id: runId, ...(listed.length === 0 ? {} : { kept_off_reports: listed }) });
+    // 0242: the person's own reports on this page still late, the same calm words as their own debate's report; a read that fails reads as none.
+    const lateOwn = !publicationRef.success || options.publicTree?.readOwnLateReports === undefined ? []
+      : await options.publicTree.readOwnLateReports(authenticated.ownerRef, publicationRef.data).catch(() => []);
+    const lateListed = lateOwn.slice(0, WEB_CONTRACT_LIMITS.reportVersionsMax).map((row) => ({ report_version: row.report_version,
+      late: row.state === "GIVEN_UP" ? "WITH_THE_TEAM" as const : "RETRYING" as const }));
+    const answer = OwnPublicDebateSchema.safeParse({ run_id: runId, ...(listed.length === 0 ? {} : { kept_off_reports: listed }),
+      ...(lateListed.length === 0 ? {} : { late_reports: lateListed }) });
     if (!answer.success) console.error(JSON.stringify({ event: "api.own_public_debate.kept_off_unsent" }));
     return reply.send(answer.success ? answer.data : OwnPublicDebateSchema.parse({ run_id: runId }));
   });

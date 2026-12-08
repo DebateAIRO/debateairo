@@ -1,12 +1,14 @@
 // tests/unit/late-work.test.ts
 // Late, not lost (0242): a debate's story whose writers all failed on our side is kept as late, its material sealed, instead of being
 // stored FAILED; a later try writes it from the same words under a subject of its own, every call an earlier try was answered read back
-// from the record (nothing paid twice); a money stop ends the tries at once; an erased debate ends them; a report's closing is kept late
-// the same way and stored FAILED once its day is over. The database's clock (spacing, the day, the email) is tested on real rows in
-// tests/integration/late-work-0242.test.ts; here its spacing is pinned equal to a dig step's.
+// from the record (nothing paid twice), asking only the members the first write could ask, under the first write's lease. An item that
+// can no longer be tried stores the ordinary FAILED state; one whose account is paused waits; a try the gates have no room for waits
+// without counting; the same failure twice at the same step ends the tries; a failure that cannot be recorded never lets a FAILED row be
+// stored. A report's closing is kept late the same way. The database's clock (spacing, the day, the email, the stored state as the
+// truth) is tested on real rows in tests/integration/late-work-0242.test.ts; here its spacing is pinned equal to a dig step's.
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import type { Pool } from "@debateai/db";
+import type { LateStoryDue, LateWorkEndReason, LateWorkKind, LateWorkTry, Pool } from "@debateai/db";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
   ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type ProviderCallRequest, type ProviderGateway
@@ -16,10 +18,11 @@ import {
   STORYTELLER_CONTRACT_ID, StoryWriter, loadStoryPack, resolveStoryPackDir, type StoryRecordInput, type StoryWriteInput
 } from "@debateai/story";
 import { DIG_RESULT_RETRY } from "../../apps/runner/src/dig-retry.js";
-import { closeInvestigation, closingRandomBytes, investigationReportIdOf } from "../../apps/runner/src/investigation-close.js";
+import { closeInvestigation, closingRandomBytes, investigationReportIdOf, sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
 import {
-  LATE_WORK_RETRY, holdFirstStoryFailure, lateStoryHold, lateStoryMaterialFrom, lateStoryMaterialOf, lateStoryWriteInput, lateWorkMoneyStop, lateWorkRetriable,
-  retryLateStory, type LateStoryPorts, type LateStorySettings
+  LATE_WORK_RETRY, holdFirstStoryFailure, lateReportStepOf, lateStoryHold, lateStoryMaterialFrom, lateStoryMaterialOf, lateStoryStepOf,
+  lateStoryWriteInput, lateWorkMoneyStop, lateWorkRepeatEnds, lateWorkRetriable, retryLateStory, sweepLateStories, type LateReportPorts,
+  type LateStoryPorts, type LateStorySettings
 } from "../../apps/runner/src/late-work.js";
 import { createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
@@ -116,38 +119,70 @@ function recordedOf(entries: ReadonlyArray<Readonly<{ request: ProviderCallReque
   }));
 }
 
-function writerHarness() {
+function writerHarness(stored: "INSERTED" | "ALREADY_PRESENT" = "INSERTED") {
   const inserted: StoryRecordInput[] = [];
   const writer = new StoryWriter({ pool: {} as Pool, pack: PACK, hosted: false, resolveProvider: () => null, log: () => undefined,
-    repository: { insert: async (record) => { inserted.push(record); return "INSERTED" as const; } }, readEnrichment: async () => new Map() });
+    repository: { insert: async (record) => { inserted.push(record); return stored; } }, readEnrichment: async () => new Map() });
   return { writer, inserted };
 }
 
-/** The late row's ports in memory: what was opened, each failure and end, and the material sealed as JSON. */
+type Failure = Readonly<{ item: string; code: string; step: string; final: boolean; repeatEnds: boolean }>;
+type TakeOutcome = LateWorkTry["outcome"];
+
+/** The late row's ports in memory: what was opened, each failure, wait and end, and the material sealed as JSON. */
 function memoryLate() {
   const opened: unknown[] = [];
-  const failures: Array<readonly [string, string, boolean]> = [];
-  const ends: Array<readonly [string, string]> = [];
-  let take: "TAKEN" | "NOT_DUE" | "GIVEN_UP" | "ENDED" = "TAKEN";
+  const failures: Failure[] = [];
+  const ends: Array<readonly [string, string, LateWorkEndReason]> = [];
+  const waits: string[] = [];
+  let retired = 0;
+  let take: TakeOutcome = "TAKEN";
+  let openAnswer: "OPENED" | "ALREADY" | "CLOSED" | "NOT_LIVE" = "OPENED";
+  let failureThrows = false;
   let sealedEnvelope: unknown = null;
   const ports: LateStoryPorts = {
     repository: {
-      open: async (input) => { opened.push(input); return "OPENED" as const; },
+      open: async (input) => { opened.push(input); return openAnswer; },
       readStoriesDue: async () => [],
-      takeTry: async () => ({ outcome: take, round: 1, tries: 1, lastFailureCode: take === "GIVEN_UP" ? "STORY_CHECK_UNAVAILABLE" : null }),
-      recordFailure: async (kind, item, code, final) => { failures.push([item, code, final]); return final ? "GIVEN_UP" as const : "RETRYING" as const; },
-      end: async (kind, item, outcome) => { ends.push([item, outcome]); return "RECORDED" as const; }
+      takeTry: async () => ({ outcome: take, round: 1, tries: 1, lastFailureCode: "STORY_CHECK_UNAVAILABLE", lastFailureStep: "round:1" }),
+      wait: async (_kind, item) => { waits.push(item); return "WAITING" as const; },
+      recordFailure: async (_kind, item, failure) => {
+        if (failureThrows) throw Object.assign(new Error("connection lost"), { code: "08006" });
+        failures.push({ item, ...failure });
+        return failure.final || failure.repeatEnds && failures.filter((earlier) => earlier.code === failure.code && earlier.step === failure.step).length > 1
+          ? "GIVEN_UP" as const : "RETRYING" as const;
+      },
+      end: async (_kind, item, outcome, reason) => { ends.push([item, outcome, reason]); return "RECORDED" as const; },
+      retire: async () => { retired += 1; return 0; }
     },
     seal: async (_run, _answer, material) => { sealedEnvelope = JSON.parse(JSON.stringify(material)); return { envelope: sealedEnvelope, attestation: Buffer.alloc(32) }; },
     open: async (_run, _answer, envelope) => envelope
   };
-  return { ports, opened, failures, ends, sealed: () => sealedEnvelope, setTake: (value: typeof take) => { take = value; } };
+  return { ports, opened, failures, ends, waits, retired: () => retired, sealed: () => sealedEnvelope,
+    setTake: (value: TakeOutcome) => { take = value; }, setOpen: (value: typeof openAnswer) => { openAnswer = value; },
+    setFailureThrows: (value: boolean) => { failureThrows = value; } };
 }
 
 const byContract = (request: ProviderCallRequest): string =>
   readPromptFrame(request.packet).contractId === STORYTELLER_CONTRACT_ID ? story() : CHECKER_SATISFIED;
 
-describe("late, not lost: which failures are tried again", () => {
+/** The first write's own resolver: the run's claim-eligible members, here the policy's two refs. */
+const firstResolver = (members: ReadonlyMap<string, ProviderGateway>) =>
+  (ref: string) => members.has(ref) ? { provider: members.get(ref)!, providerRef: ref } : null;
+
+function settingsOf(late: ReturnType<typeof memoryLate>, writer: StoryWriter, members: LateStorySettings["members"],
+  extra: Partial<LateStorySettings> = {}): LateStorySettings {
+  return { ...late.ports, writer, fenceOf: closingRandomBytes, members, stepLease: () => (use) => use(), trySubjectsOf: async () => [WORK],
+    replayBookOf: async () => createReplayBook({ calls: [], earlierNodes: [] }), ...extra };
+}
+
+/** A late story's due row, its material sealed by the first write of `input`. */
+function dueOf(input: StoryWriteInput = { ...SNAPSHOT, resolveProvider: firstResolver(new Map([["provider:storyteller", vendor(byContract).provider],
+  ["provider:checker", vendor(byContract).provider]])) }): LateStoryDue {
+  return { item_id: ANSWER, run_id: RUN, answer_version: 1, round: 1, tries: 1, content: JSON.parse(JSON.stringify(lateStoryMaterialOf(input, null))) };
+}
+
+describe("late, not lost: which failures are tried again, and which end the tries when they repeat", () => {
   it("a failure of ours is tried again; a money stop, material too large or a story switched off are not", () => {
     for (const code of ["STORY_WRITE_REJECTED", "STORY_TRANSPORT_DEATH", "STORY_CHECK_UNAVAILABLE", "STORY_UNEXPECTED_ERROR", "STORY_ROLE_UNAVAILABLE",
       "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", "INVESTIGATION_REPORT_INPUT_UNREAD", "INVESTIGATION_REPORT_ROLE_UNAVAILABLE"]) {
@@ -159,6 +194,20 @@ describe("late, not lost: which failures are tried again", () => {
     }
     expect([lateWorkRetriable(null), lateWorkMoneyStop("STORY_ENVELOPE_EXHAUSTED"), lateWorkMoneyStop("INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED"),
       lateWorkMoneyStop("STORY_CHECK_UNAVAILABLE")]).toEqual([false, true, true, false]);
+  });
+
+  it("the same refused drafts twice end the tries; an unreachable AI, a timeout, no role to ask and an unread input keep being tried", () => {
+    for (const code of ["STORY_WRITE_REJECTED", "STORY_CHECK_UNAVAILABLE", "STORY_UNEXPECTED_ERROR", "INVESTIGATION_REPORT_WRITE_REJECTED",
+      "INVESTIGATION_REPORT_CHECK_UNAVAILABLE"]) {
+      expect(lateWorkRepeatEnds(code), code).toBe(true);
+    }
+    for (const code of ["STORY_TRANSPORT_DEATH", "STORY_ROLE_UNAVAILABLE", "INVESTIGATION_REPORT_INPUT_UNREAD", "INVESTIGATION_REPORT_TRANSPORT_DEATH",
+      "STORY_ENVELOPE_EXHAUSTED"]) {
+      expect(lateWorkRepeatEnds(code), code).toBe(false);
+    }
+    // A step is where the try stopped: the same rounds are the same step.
+    expect([lateStoryStepOf({ rounds: 2 }), lateReportStepOf({ answerRounds: 2, storyRounds: 0, ladderStep: 1 })])
+      .toEqual(["round:2", "answer:2.story:0.ladder:1"]);
   });
 
   it("is spaced as a dig's steps are, and the database's clock says the same: 5 minutes, doubling to 2 hours, for one day", async () => {
@@ -180,7 +229,7 @@ describe("late, not lost: a debate's story", () => {
     const material = lateStoryMaterialFrom(JSON.parse(JSON.stringify(lateStoryMaterialOf(input, seed))));
     expect(material).not.toBeNull();
     expect(material!.roleRefs).toEqual({ storyteller: "ref-a", checker: null });
-    expect([material!.backupRefs, material!.fenceSeed]).toEqual([["ref-b"], seed.toString("hex")]);
+    expect([material!.backupRefs, material!.fenceSeed, material!.allowedRefs]).toEqual([["ref-b"], seed.toString("hex"), ["ref-a", "ref-b"]]);
     const wrapped: string[] = [];
     const again = lateStoryWriteInput(material!, { members: [member("ref-a", "A"), member("ref-b", "B")], subject: `${WORK}:try-2`,
       stepLease: (use) => use(), fenceOf: closingRandomBytes, wrap: (provider) => { wrapped.push("wrapped"); return provider; } });
@@ -196,40 +245,57 @@ describe("late, not lost: a debate's story", () => {
     expect(lateStoryMaterialFrom({ v: 2 })).toBeNull();
   });
 
-  it("fails all AIs, is kept late with nothing stored, and the next try writes it: the answered call replayed, nothing paid twice", async () => {
+  it("asks only the members the first write could ask: the policy's roles as the run's own resolver answered them, never another configured AI", () => {
+    // The first write's run had the storyteller and the checker; a member that sat out (ref-sat-out) was never claim-eligible.
+    const eligible = new Map([["provider:storyteller", vendor(byContract).provider], ["provider:checker", vendor(byContract).provider]]);
+    const material = lateStoryMaterialFrom(JSON.parse(JSON.stringify(lateStoryMaterialOf({ ...SNAPSHOT, resolveProvider: firstResolver(eligible) }, null))))!;
+    expect(material.resolvedRoles).toEqual([["provider:storyteller", "provider:storyteller"], ["provider:checker", "provider:checker"]]);
+    expect(material.allowedRefs).toEqual(["provider:checker", "provider:storyteller"]);
+    const all = ["provider:storyteller", "provider:checker", "ref-sat-out"].map((providerRef) => ({ provider: vendor(byContract).provider, providerRef, maker: providerRef }));
+    const again = lateStoryWriteInput(material, { members: all, subject: WORK, stepLease: (use) => use(), fenceOf: closingRandomBytes, wrap: (provider) => provider });
+    expect([again.resolveProvider!("provider:storyteller")?.providerRef, again.resolveProvider!("ref-sat-out"), again.resolveProvider!("provider:other")])
+      .toEqual(["provider:storyteller", null, null]);
+    // A first write whose resolver answered nothing for a role keeps it unanswered: the try never falls outside the run's members.
+    const none = lateStoryMaterialFrom(JSON.parse(JSON.stringify(lateStoryMaterialOf({ ...SNAPSHOT, resolveProvider: () => null }, null))))!;
+    expect([none.allowedRefs, lateStoryWriteInput(none, { members: all, subject: WORK, stepLease: (use) => use(), fenceOf: closingRandomBytes,
+      wrap: (provider) => provider }).resolveProvider!("provider:storyteller")]).toEqual([[], null]);
+  });
+
+  it("fails all AIs, is kept late with nothing stored, and the next try writes it under the first write's lease: the answered call replayed, nothing paid twice", async () => {
     const late = memoryLate();
     const { writer, inserted } = writerHarness();
     // The first write: the storyteller answers, every check fails at the vendor.
     const tellerOne = vendor(byContract);
     const checkerOne = vendor(() => down());
-    const firstMembers = new Map([["provider:storyteller", tellerOne.provider], ["provider:checker", checkerOne.provider]]);
     const first = await writer.writeWithOutcome({ ...SNAPSHOT,
-      resolveProvider: (ref) => firstMembers.has(ref) ? { provider: firstMembers.get(ref)!, providerRef: ref } : null },
-    { holdFailure: holdFirstStoryFailure(late.ports, SNAPSHOT, null) });
+      resolveProvider: firstResolver(new Map([["provider:storyteller", tellerOne.provider], ["provider:checker", checkerOne.provider]])) },
+    { holdFailure: holdFirstStoryFailure(late.ports, { ...SNAPSHOT, resolveProvider: firstResolver(new Map([["provider:storyteller", tellerOne.provider],
+      ["provider:checker", checkerOne.provider]])) }, null) });
     expect(first).toEqual({ outcome: "FAILED", failureCode: "STORY_TRANSPORT_DEATH", stored: "HELD" });
     expect(inserted).toEqual([]);
     expect(late.opened).toEqual([expect.objectContaining({ kind: "STORY", itemId: ANSWER, runId: RUN, answerVersion: 1, failureCode: "STORY_TRANSPORT_DEATH",
-      investigationId: null, reportVersion: null })]);
+      step: "round:1", investigationId: null, reportVersion: null })]);
     expect(tellerOne.answered).toHaveLength(1);
 
     // The next try, in a new process: new members, whose every call would be a call paid again.
     const tellerTwo = vendor(byContract);
     const checkerTwo = vendor(byContract);
     const subjectsRead: unknown[] = [];
-    const settings: LateStorySettings = { ...late.ports, writer, fenceOf: closingRandomBytes,
-      members: [{ provider: tellerTwo.provider, providerRef: "provider:storyteller", maker: "maker-a" },
-        { provider: checkerTwo.provider, providerRef: "provider:checker", maker: "maker-b" }],
-      stepLease: () => (use) => use(),
+    const leased: string[] = [];
+    const settings = settingsOf(late, writer, [{ provider: tellerTwo.provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: checkerTwo.provider, providerRef: "provider:checker", maker: "maker-b" }], {
+      stepLease: (runId) => { leased.push(runId); return (use) => use(); },
       trySubjectsOf: async (runId, base) => { expect([runId, base]).toEqual([RUN, WORK]); return [WORK]; },
       replayBookOf: async (runId, subjects) => { subjectsRead.push([runId, subjects]);
-        return createReplayBook({ calls: recordedCalls(recordedOf(tellerOne.answered)), earlierNodes: [] }); } };
+        return createReplayBook({ calls: recordedCalls(recordedOf(tellerOne.answered)), earlierNodes: [] }); } });
     const outcome = await retryLateStory(settings, { item_id: ANSWER, run_id: RUN, answer_version: 1, round: 1, tries: 1, content: late.sealed() });
     expect(outcome).toBe("FINISHED");
+    expect(new Set(leased)).toEqual(new Set([RUN]));
     expect(subjectsRead).toEqual([[RUN, [WORK]]]);
     expect(tellerTwo.calls).toEqual([]);
     expect(checkerTwo.calls.map((call) => [call.callSiteKey, call.subjectItemId])).toEqual([["STORY:CHECKER:1", `${WORK}:try-2`]]);
     expect(inserted).toEqual([expect.objectContaining({ outcome: "READY", answerId: ANSWER, answerVersion: 1, rounds: 1 })]);
-    expect(late.ends).toEqual([[ANSWER, "FINISHED"]]);
+    expect(late.ends).toEqual([[ANSWER, "FINISHED", "WRITTEN"]]);
   });
 
   it("the runner's writer holds every first write by itself (its own hold), keeping the fence's seed the write carries", async () => {
@@ -247,39 +313,124 @@ describe("late, not lost: a debate's story", () => {
     expect(late.sealed()).not.toHaveProperty("input.fenceSeed");
   });
 
-  it("a try that fails again on our side records the failure for the next try; a money stop ends the tries at once, with no loop", async () => {
+  it("a first write whose item was late and is over (CLOSED), or whose debate is gone (NOT_LIVE), is stored FAILED as before, never held", async () => {
+    for (const answer of ["CLOSED", "NOT_LIVE"] as const) {
+      const late = memoryLate();
+      late.setOpen(answer);
+      const { writer, inserted } = writerHarness();
+      const teller = vendor(() => down());
+      const input = { ...SNAPSHOT, resolveProvider: (ref: string) => ({ provider: teller.provider, providerRef: ref }) };
+      expect((await writer.writeWithOutcome(input, { holdFailure: holdFirstStoryFailure(late.ports, input, null) })).stored, answer).toBe("INSERTED");
+      expect(inserted.map((record) => record.failureCode), answer).toEqual(["STORY_TRANSPORT_DEATH"]);
+    }
+  });
+
+  it("a try that fails again on our side records the failure and its step; a money stop ends the tries at once, with no loop", async () => {
     const late = memoryLate();
     const { writer, inserted } = writerHarness();
-    const material = JSON.parse(JSON.stringify(lateStoryMaterialOf(SNAPSHOT, null)));
-    const settingsWith = (checker: (request: ProviderCallRequest) => string | Error): LateStorySettings => ({ ...late.ports, writer, fenceOf: closingRandomBytes,
-      members: [{ provider: vendor(byContract).provider, providerRef: "provider:storyteller", maker: "maker-a" },
-        { provider: vendor(checker).provider, providerRef: "provider:checker", maker: "maker-b" }],
-      stepLease: () => (use) => use(), trySubjectsOf: async () => [WORK],
-      replayBookOf: async () => createReplayBook({ calls: [], earlierNodes: [] }) });
-    const due = { item_id: ANSWER, run_id: RUN, answer_version: 1, round: 1, tries: 1, content: material };
-    expect(await retryLateStory(settingsWith(() => down()), due)).toBe("RETRYING");
-    // The story's own money ceiling (or a wall, or the gate's day) is the envelope speaking: never tried around.
+    const settingsWith = (checker: (request: ProviderCallRequest) => string | Error) => settingsOf(late, writer,
+      [{ provider: vendor(byContract).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+        { provider: vendor(checker).provider, providerRef: "provider:checker", maker: "maker-b" }]);
+    expect(await retryLateStory(settingsWith(() => down()), dueOf())).toBe("RETRYING");
+    // The story's own money ceiling (or a wall) is the envelope speaking: never tried around.
     const { TypedDomainError } = await import("@debateai/kernel");
-    expect(await retryLateStory(settingsWith(() => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "test")), due)).toBe("GIVEN_UP");
-    expect(late.failures).toEqual([[ANSWER, "STORY_TRANSPORT_DEATH", false], [ANSWER, "STORY_ENVELOPE_EXHAUSTED", true]]);
+    expect(await retryLateStory(settingsWith(() => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "test")), dueOf())).toBe("GIVEN_UP");
+    expect(late.failures.map(({ code, final, repeatEnds }) => [code, final, repeatEnds]))
+      .toEqual([["STORY_TRANSPORT_DEATH", false, false], ["STORY_ENVELOPE_EXHAUSTED", true, false]]);
+    expect(late.failures.every((failure) => /^round:\d+$/u.test(failure.step))).toBe(true);
     expect(inserted).toEqual([]);
   });
 
-  it("a debate erased meanwhile ends the tries; an item not due, given up or ended is not tried", async () => {
+  it("the same refused drafts twice at the same step end the tries at once; an unreachable AI is tried again", async () => {
+    const late = memoryLate();
+    const { writer, inserted } = writerHarness();
+    // Every storyteller's draft is refused for the same reason (not the story's shape), every try.
+    const refused = (request: ProviderCallRequest) => readPromptFrame(request.packet).contractId === STORYTELLER_CONTRACT_ID ? "not a story" : CHECKER_SATISFIED;
+    const settings = settingsOf(late, writer, [{ provider: vendor(refused).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: vendor(refused).provider, providerRef: "provider:checker", maker: "maker-b" }]);
+    expect(await retryLateStory(settings, dueOf())).toBe("RETRYING");
+    expect(await retryLateStory(settings, dueOf())).toBe("GIVEN_UP");
+    expect(late.failures.map(({ code, repeatEnds }) => [code, repeatEnds])).toEqual([["STORY_WRITE_REJECTED", true], ["STORY_WRITE_REJECTED", true]]);
+    expect(late.failures[0]!.step).toBe(late.failures[1]!.step);
+    // A dead transport keeps being tried for the day, however often it repeats.
+    const transport = memoryLate();
+    const downSettings = settingsOf(transport, writer, [{ provider: vendor(() => down()).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: vendor(() => down()).provider, providerRef: "provider:checker", maker: "maker-b" }]);
+    for (let at = 0; at < 3; at += 1) expect(await retryLateStory(downSettings, dueOf())).toBe("RETRYING");
+    expect(inserted).toEqual([]);
+  });
+
+  it("a failure that cannot be recorded leaves the item as it was: nothing stored, so no later paid write can be refused for a FAILED row", async () => {
+    const late = memoryLate();
+    late.setFailureThrows(true);
+    const { writer, inserted } = writerHarness();
+    const settings = settingsOf(late, writer, [{ provider: vendor(() => down()).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: vendor(() => down()).provider, providerRef: "provider:checker", maker: "maker-b" }]);
+    expect(await retryLateStory(settings, dueOf())).toBe("UNRECORDED");
+    expect([inserted, late.ends]).toEqual([[], []]);
+  });
+
+  it("a write whose story row is already there asks the database to end it; the stored row decides (a FAILED one reads as ended there)", async () => {
+    const late = memoryLate();
+    const { writer } = writerHarness("ALREADY_PRESENT");
+    const settings = settingsOf(late, writer, [{ provider: vendor(byContract).provider, providerRef: "provider:storyteller", maker: "maker-a" },
+      { provider: vendor(byContract).provider, providerRef: "provider:checker", maker: "maker-b" }]);
+    expect(await retryLateStory(settings, dueOf())).toBe("FINISHED");
+    expect(late.ends).toEqual([[ANSWER, "FINISHED", "WRITTEN"]]);
+  });
+
+  it("an item that can no longer be tried stores the ordinary FAILED story, then ends: in other hands, given up 30 days ago, its material unreadable", async () => {
+    for (const [take, reason] of [["END_FAILED", "FAILED_STORED"], ["EXPIRED", "EXPIRED"]] as const) {
+      const late = memoryLate();
+      late.setTake(take);
+      const { writer, inserted } = writerHarness();
+      const teller = vendor(byContract);
+      expect(await retryLateStory(settingsOf(late, writer, [{ provider: teller.provider, providerRef: "provider:storyteller", maker: "maker-a" }]), dueOf()), take)
+        .toBe("ENDED");
+      expect(inserted.map((record) => [record.outcome, record.failureCode, record.answerId, record.languageTag]), take)
+        .toEqual([["FAILED", "STORY_CHECK_UNAVAILABLE", ANSWER, "en"]]);
+      expect([late.ends, teller.calls.length], take).toEqual([[[ANSWER, "ENDED", reason]], 0]);
+    }
+    // Its material cannot be read (erased meanwhile, or not one this release sealed): the FAILED row from the ids alone.
+    const late = memoryLate();
+    const { writer, inserted } = writerHarness();
+    expect(await retryLateStory({ ...settingsOf(late, writer, []), open: async () => null }, dueOf())).toBe("ENDED");
+    expect(inserted.map((record) => [record.outcome, record.answerId, record.verdictBasis, record.languageTag])).toEqual([["FAILED", ANSWER, null, null]]);
+    expect(late.ends).toEqual([[ANSWER, "ENDED", "UNREADABLE"]]);
+  });
+
+  it("an item paused (its account not active or closing), settled, not due, given up or ended is not tried, and nothing is stored", async () => {
     const late = memoryLate();
     const { writer, inserted } = writerHarness();
     let asked = 0;
-    const settings: LateStorySettings = { ...late.ports, open: async () => null, writer, fenceOf: closingRandomBytes,
-      members: [{ provider: vendor(() => { asked += 1; return story(); }).provider, providerRef: "provider:storyteller", maker: "maker-a" }],
-      stepLease: () => (use) => use(), trySubjectsOf: async () => [WORK], replayBookOf: async () => createReplayBook({ calls: [], earlierNodes: [] }) };
-    const due = { item_id: ANSWER, run_id: RUN, answer_version: 1, round: 1, tries: 1, content: {} };
-    expect(await retryLateStory(settings, due)).toBe("ENDED");
-    expect(late.ends).toEqual([[ANSWER, "ENDED"]]);
-    for (const take of ["NOT_DUE", "GIVEN_UP", "ENDED"] as const) {
+    const settings = settingsOf(late, writer, [{ provider: vendor(() => { asked += 1; return story(); }).provider, providerRef: "provider:storyteller", maker: "maker-a" }]);
+    for (const take of ["PAUSED", "SETTLED", "NOT_DUE", "GIVEN_UP", "ENDED", "FINISHED"] as const) {
       late.setTake(take);
-      expect(await retryLateStory(settings, due)).toBe(take);
+      expect(await retryLateStory(settings, dueOf()), take).toBe(take);
     }
-    expect([asked, inserted.length]).toEqual([0, 0]);
+    expect([asked, inserted.length, late.ends.length, late.failures.length]).toEqual([0, 0, 0, 0]);
+  });
+
+  it("a try the gates have no room for waits: nothing asked, nothing counted; the room is asked for the first write's members only", async () => {
+    const late = memoryLate();
+    const { writer, inserted } = writerHarness();
+    const asked: Array<readonly string[]> = [];
+    let calls = 0;
+    const settings = settingsOf(late, writer, [{ provider: vendor(() => { calls += 1; return story(); }).provider, providerRef: "provider:storyteller", maker: "maker-a" }],
+      { roomFor: async (refs) => { asked.push(refs); return false; } });
+    expect(await retryLateStory(settings, dueOf())).toBe("WAITING");
+    expect([asked, late.waits, calls, late.failures.length, inserted.length]).toEqual([[["provider:checker", "provider:storyteller"]], [ANSWER], 0, 0, 0]);
+  });
+
+  it("each pass of the sweep runs the retention first, and a failing retention never stops the tries", async () => {
+    const late = memoryLate();
+    const { writer } = writerHarness();
+    await sweepLateStories(settingsOf(late, writer, []));
+    expect(late.retired()).toBe(1);
+    const failing = { ...settingsOf(late, writer, []), repository: { ...late.ports.repository, retire: async () => { throw new Error("down"); },
+      readStoriesDue: async () => [dueOf()] } };
+    late.setTake("NOT_DUE");
+    expect(await sweepLateStories(failing)).toEqual(["NOT_DUE"]);
   });
 
   it("a first write whose failure is not ours (material too large, a money stop) is stored FAILED as before, and nothing is kept late", async () => {
@@ -295,74 +446,141 @@ describe("late, not lost: a debate's story", () => {
 });
 
 describe("late, not lost: a report's closing", () => {
-  type LateRow = { state: "RETRYING" | "GIVEN_UP" | "FINISHED"; code: string };
+  type LateRow = { state: "RETRYING" | "GIVEN_UP" | "FINISHED" | "ENDED"; code: string; step: string };
   function lateReports() {
     const rows = new Map<string, LateRow>();
     const calls: string[] = [];
-    let due = true;
-    let dayOver = false;
-    return {
-      rows, calls, setDue: (value: boolean) => { due = value; }, setDayOver: (value: boolean) => { dayOver = value; },
-      ports: {
-        repository: {
-          open: async (input: { itemId: string; failureCode: string }) => { calls.push("open"); rows.set(input.itemId, { state: "RETRYING", code: input.failureCode }); return "OPENED" as const; },
-          takeTry: async (_kind: string, item: string) => {
-            const row = rows.get(item);
-            if (row === undefined) return { outcome: "NONE" as const, round: null, tries: null, lastFailureCode: null };
-            if (row.state !== "RETRYING") return { outcome: row.state, round: 1, tries: 1, lastFailureCode: row.code };
-            if (dayOver) { row.state = "GIVEN_UP"; return { outcome: "GIVEN_UP" as const, round: 1, tries: 2, lastFailureCode: row.code }; }
-            return due ? { outcome: "TAKEN" as const, round: 1, tries: 1, lastFailureCode: null } : { outcome: "NOT_DUE" as const, round: 1, tries: 1, lastFailureCode: null };
-          },
-          recordFailure: async (_kind: string, item: string, code: string, final: boolean) => {
-            calls.push(`failure:${String(final)}`);
-            const row = rows.get(item)!;
-            row.code = code;
-            if (final) row.state = "GIVEN_UP";
-            return row.state === "GIVEN_UP" ? "GIVEN_UP" as const : "RETRYING" as const;
-          },
-          end: async (_kind: string, item: string) => { calls.push("end"); rows.get(item)!.state = "FINISHED"; return "RECORDED" as const; }
+    let take: TakeOutcome | null = null;
+    let room = true;
+    const ports: LateReportPorts = {
+      repository: {
+        open: async (input) => { calls.push(`open:${input.step}`); rows.set(input.itemId, { state: "RETRYING", code: input.failureCode, step: input.step }); return "OPENED" as const; },
+        takeTry: async (_kind: LateWorkKind, item: string) => {
+          const row = rows.get(item);
+          const none = { round: null, tries: null, lastFailureCode: null, lastFailureStep: null };
+          if (take !== null) return { outcome: take, round: 1, tries: 1, lastFailureCode: row?.code ?? "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", lastFailureStep: row?.step ?? null };
+          if (row === undefined) return { outcome: "NONE" as const, ...none };
+          if (row.state !== "RETRYING") return { outcome: row.state, round: 1, tries: 1, lastFailureCode: row.code, lastFailureStep: row.step };
+          return { outcome: "TAKEN" as const, round: 1, tries: 1, lastFailureCode: row.code, lastFailureStep: row.step };
         },
-        trySubjectsOf: async (_run: string, base: string) => rows.has(investigationReportIdOf(closingOf().investigationId, 1)) ? [base] : []
-      }
+        wait: async () => { calls.push("wait"); return "WAITING" as const; },
+        recordFailure: async (_kind: LateWorkKind, item: string, failure) => {
+          calls.push(`failure:${String(failure.final)}:${String(failure.repeatEnds)}`);
+          const row = rows.get(item)!;
+          const repeated = failure.repeatEnds && failure.code === row.code && failure.step === row.step;
+          Object.assign(row, { code: failure.code, step: failure.step });
+          if (failure.final || repeated) row.state = "GIVEN_UP";
+          return row.state === "GIVEN_UP" ? "GIVEN_UP" as const : "RETRYING" as const;
+        },
+        end: async (_kind: LateWorkKind, item: string, outcome: "FINISHED" | "ENDED", reason: LateWorkEndReason) => {
+          calls.push(`end:${outcome}:${reason}`);
+          const row = rows.get(item);
+          if (row !== undefined) row.state = outcome;
+          return "RECORDED" as const;
+        }
+      },
+      trySubjectsOf: async (_run: string, base: string) => rows.has(investigationReportIdOf(closingOf().investigationId, 1)) ? [base] : [],
+      roomFor: async () => room
     };
+    return { rows, calls, ports, setTake: (value: TakeOutcome | null) => { take = value; }, setRoom: (value: boolean) => { room = value; } };
   }
+  const reportId = investigationReportIdOf(closingOf().investigationId, 1);
 
   it("an answer that fails on our side is kept late, nothing stored; the next due try is written under a subject of its own and the item ends", async () => {
     const store = memoryReports();
     const late = lateReports();
     let failing = true;
-    const vendors = team({ glm: (packet) => { if (failing) throw down(); return JSON.stringify({ satisfied: true, problem: null, part: null }); } });
+    const vendors = team({ glm: () => { if (failing) throw down(); return JSON.stringify({ satisfied: true, problem: null, part: null }); } });
     const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports };
     expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
     expect(store.records).toEqual([]);
-    const reportId = investigationReportIdOf(closingOf().investigationId, 1);
     expect(late.rows.get(reportId)?.state).toBe("RETRYING");
     // Not due yet: nothing is asked.
-    late.setDue(false);
+    late.setTake("NOT_DUE");
     const asked = vendors.haiku.requests.length + vendors.glm.requests.length;
     expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
     expect(vendors.haiku.requests.length + vendors.glm.requests.length).toBe(asked);
     // Due, and the checker answers again: written, under `<subject>:try-2`, and the late item ends.
-    late.setDue(true);
+    late.setTake(null);
     failing = false;
     expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
     expect(store.records.map((record) => record.outcome)).toEqual(["READY"]);
     expect(vendors.glm.requests.at(-1)!.subjectItemId).toBe(`investigation-report:${reportId}:try-2`);
     expect(late.rows.get(reportId)?.state).toBe("FINISHED");
-    expect(late.calls).toEqual(["open", "end"]);
+    expect(late.calls).toEqual([expect.stringMatching(/^open:answer:\d+\.story:\d+\.ladder:\d+$/u), "end:FINISHED:WRITTEN"]);
   });
 
-  it("once its day is over the version is stored FAILED as before (its person may write it again) without asking any AI", async () => {
+  it("once its day is over the version is stored FAILED as before (its person may write it again) without asking any AI, and stays with the team", async () => {
     const store = memoryReports();
     const late = lateReports();
     const vendors = team({ glm: () => { throw down(); } });
     const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports };
     expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
-    late.setDayOver(true);
+    late.setTake("GIVEN_UP");
     const asked = vendors.haiku.requests.length + vendors.glm.requests.length;
     expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
     expect(vendors.haiku.requests.length + vendors.glm.requests.length).toBe(asked);
-    expect(store.records.map((record) => [record.outcome, record.failureCode])).toEqual([["FAILED", late.rows.values().next().value!.code]]);
+    expect(store.records.map((record) => [record.outcome, record.failureCode])).toEqual([["FAILED", late.rows.get(reportId)!.code]]);
+    // Its row is left GIVEN_UP: the page words the stored FAILED version as with the team until it is written again or 30 days pass.
+    expect(late.calls.filter((call) => call.startsWith("end:"))).toEqual([]);
+  });
+
+  it("a debate in other hands stores the ordinary FAILED version and ends the item; a paused account waits with nothing asked", async () => {
+    const store = memoryReports();
+    const late = lateReports();
+    const vendors = team();
+    const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports };
+    late.setTake("PAUSED");
+    expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
+    expect([store.records.length, vendors.haiku.requests.length + vendors.glm.requests.length]).toEqual([0, 0]);
+    late.setTake("END_FAILED");
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    expect(store.records.map((record) => [record.outcome, record.failureCode])).toEqual([["FAILED", "INVESTIGATION_REPORT_CHECK_UNAVAILABLE"]]);
+    expect([late.calls, vendors.haiku.requests.length + vendors.glm.requests.length]).toEqual([["end:ENDED:FAILED_STORED"], 0]);
+  });
+
+  it("an item already over never leaves its closing neither late nor stored: the closing goes on as a first write and a failure is stored", async () => {
+    for (const take of ["ENDED", "FINISHED", "SETTLED"] as const) {
+      const store = memoryReports();
+      const late = lateReports();
+      // The late row says over, and its CLOSED answer means the failure is stored as before.
+      const ports: LateReportPorts = { ...late.ports, repository: { ...late.ports.repository, open: async () => "CLOSED" as const } };
+      late.setTake(take);
+      const vendors = team({ glm: () => { throw down(); } });
+      expect(await closeInvestigation({ ...settingsOver({ store, vendors }), lateWork: ports }, closingOf()), take).toBe("RECORDED");
+      expect(store.records.map((record) => record.outcome), take).toEqual(["FAILED"]);
+    }
+  });
+
+  it("the same failure twice at the same step stops the tries early and stores the FAILED version; a try the gates have no room for waits", async () => {
+    const store = memoryReports();
+    const late = lateReports();
+    // Every check refuses the answer the same way.
+    const vendors = team({ glm: () => "not a check" });
+    const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports };
+    expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
+    expect(late.rows.get(reportId)?.state).toBe("RETRYING");
+    late.setRoom(false);
+    const asked = vendors.haiku.requests.length + vendors.glm.requests.length;
+    expect(await closeInvestigation(settings, closingOf())).toBe("DELAYED");
+    expect([late.calls.at(-1), vendors.haiku.requests.length + vendors.glm.requests.length]).toEqual(["wait", asked]);
+    late.setRoom(true);
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    expect(late.calls).toContain("failure:false:true");
+    expect(store.records.map((record) => record.outcome)).toEqual(["FAILED"]);
+    expect(late.rows.get(reportId)?.state).toBe("GIVEN_UP");
+  });
+
+  it("the sweep tries the late closings from their own list, after the ordinary ones, never in their places", async () => {
+    const store = memoryReports();
+    const late = lateReports();
+    const vendors = team();
+    const listed: string[] = [];
+    const base = settingsOver({ store, vendors });
+    const settings = { ...base, reports: { ...base.reports, readUnreported: async () => { listed.push("ordinary"); return [closingOf(2)]; } },
+      lateWork: { ...late.ports, readDue: async () => { listed.push("late"); return [closingOf(1)]; } } };
+    const swept = await sweepInvestigationClosings(settings, 20);
+    expect([listed, swept.listed]).toEqual([["ordinary", "late"], 2]);
   });
 
   it("without the late-work ports a failed version is stored at once, as before", async () => {

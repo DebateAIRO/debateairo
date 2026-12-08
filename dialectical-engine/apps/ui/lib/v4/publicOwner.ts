@@ -25,20 +25,23 @@ export function usePublicOwner(publicRef: string, signedIn: boolean | null,
 
 /** The person's own reports on a public page that its check kept off it (migration 0206), from the same read; none when there are none. */
 export type OwnKeptOffReports = readonly NonNullable<OwnPublicDebate["kept_off_reports"]>[number][];
+/** The person's own reports on a public page still late (migration 0242), from the same read; none when there are none. */
+export type OwnLateReports = readonly NonNullable<OwnPublicDebate["late_reports"]>[number][];
 
 /**
  * The signed-in person's own read of a public page, once: which of their debates it is (null: not theirs, or not known) and their reports
  * its check kept off it (migration 0206). Nothing is read for a visitor who is not signed in; a read that fails says neither.
  */
 export function usePublicOwnRead(publicRef: string, signedIn: boolean | null,
-  client: Pick<ContractClient, "readOwnPublicDebate"> = contractClient): Readonly<{ runId: string | null; keptOffReports: OwnKeptOffReports }> {
-  const [own, setOwn] = useState<Readonly<{ publicRef: string; runId: string | null; keptOffReports: OwnKeptOffReports }> | null>(null);
+  client: Pick<ContractClient, "readOwnPublicDebate"> = contractClient)
+  : Readonly<{ runId: string | null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> {
+  const [own, setOwn] = useState<Readonly<{ publicRef: string; runId: string | null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> | null>(null);
   useEffect(() => {
     if (signedIn !== true) return undefined;
     let active = true;
     void Promise.resolve().then(() => client.readOwnPublicDebate(publicRef)).then(
-      (answer) => { if (active) setOwn({ publicRef, runId: answer.run_id, keptOffReports: answer.kept_off_reports ?? [] }); },
-      () => { if (active) setOwn({ publicRef, runId: null, keptOffReports: [] }); }
+      (answer) => { if (active) setOwn({ publicRef, runId: answer.run_id, keptOffReports: answer.kept_off_reports ?? [], lateReports: answer.late_reports ?? [] }); },
+      () => { if (active) setOwn({ publicRef, runId: null, keptOffReports: [], lateReports: [] }); }
     );
     return () => {
       active = false;
@@ -46,7 +49,8 @@ export function usePublicOwnRead(publicRef: string, signedIn: boolean | null,
   }, [publicRef, signedIn, client]);
   return signedIn === true && own !== null && own.publicRef === publicRef ? own : NO_OWN_READ;
 }
-const NO_OWN_READ: Readonly<{ runId: null; keptOffReports: OwnKeptOffReports }> = Object.freeze({ runId: null, keptOffReports: Object.freeze([]) });
+const NO_OWN_READ: Readonly<{ runId: null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> = Object.freeze({ runId: null,
+  keptOffReports: Object.freeze([]), lateReports: Object.freeze([]) });
 
 /** A dig's run states that mean it has not finished yet. */
 const UNFINISHED: ReadonlySet<RunProjection["state"]> = new Set(["QUEUED", "WAITING", "CLAIMED", "RUNNING", "HOLDING"]);

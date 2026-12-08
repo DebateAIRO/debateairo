@@ -1606,8 +1606,10 @@ const publicFlagNoticesTimer = startTeamLimitNotices({
   }),
   readEmail: readAccountEmail
 }, releaseWatcher);
-// 0242: a story or a report still not written after a day of tries, once, to the team's support address: ids and codes only.
-const lateWorkMailTimer = startLateWorkMail({
+// 0242: a story or a report whose automatic tries stopped, once for each round, to the team's support mailbox (LATE_WORK_NOTICE_TO):
+// ids and codes only. With no mailbox set nothing is sent (one content-free line says so); the team page still lists the item.
+if (environment.LATE_WORK_NOTICE_TO === undefined) console.warn("[LATE_WORK_NOTICE_TO_UNSET]");
+const lateWorkMailTimer = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : startLateWorkMail({
   repository: new PostgresLateWorkMailRepository(pool),
   mail: new TemplatedMailSender({
     executable: environment.MAIL_SENDMAIL_PATH,
@@ -1615,7 +1617,8 @@ const lateWorkMailTimer = startLateWorkMail({
     timeoutMs: authPolicy.channel.transportTimeoutMs,
     gate: outboundMailGate
   }),
-  publicAppUrl: environment.PUBLIC_APP_URL
+  publicAppUrl: environment.PUBLIC_APP_URL,
+  to: environment.LATE_WORK_NOTICE_TO
 }, releaseWatcher);
 // 0157: every person a review step affects gets a statement of reasons (DSA Art 17). It replaces 0156's content-free notice: this release no longer
 // claims 0156's queue, so nobody gets both from it; twelve months on, the typed facts and the quote go.
@@ -2366,6 +2369,8 @@ const api = buildApi({
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    // 0242: the person's own reports on a public page still late read so on their own read of the page.
+    readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
     // Task 56h-port (owner, 7 Nov; coordinator, 8 Nov option A): a report nothing else can carry goes on a run of the presser's own, made for it as an
     // ask's run is made (the content provision login, under the owner's ask admission lease on the server ask admission login), never a debate of theirs.
     ownReportCarrier: publicReportCarrierMaker({
@@ -2588,7 +2593,7 @@ api.addHook("onClose",async () => clearInterval(restoreFenceTimer));
 api.addHook("onClose",async () => clearInterval(teamLimitNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicFlagNoticesTimer));
-api.addHook("onClose",async () => clearInterval(lateWorkMailTimer));
+api.addHook("onClose",async () => { if (lateWorkMailTimer !== undefined) clearInterval(lateWorkMailTimer); });
 api.addHook("onClose",async () => clearInterval(moderationNoticesTimer));
 api.addHook("onClose",async () => clearInterval(allowanceNoticesTimer));
 api.addHook("onClose",async () => clearInterval(threatReportErasureTimer));

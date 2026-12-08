@@ -1,14 +1,19 @@
 import type { Pool, PoolClient } from "pg";
 import type { StaffContext } from "@debateai/kernel";
 import { guardedAuthorityQuery } from "./staff-access.js";
+import type { PublicReportUnwritten } from "./public-tree.js";
+import type { UnreportedClosing } from "./investigation-reports.js";
 
 /**
  * Late, not lost (migration 0242), through its definers only. A story or a report whose writers all failed on our side is kept as
  * late and tried again; ids, codes and times pass here, and for a story its own material, sealed by the caller under the debate's
- * key (carrier `LATE_WORK_CARRIER`, bound to the story's answer id) and handed back sealed.
- *  - The runner (outside any request: the cross-account marker): the first failure (`open`), the late stories due (`readStoriesDue`),
- *    each try before it calls any AI (`takeTry`), a try that failed (`recordFailure`) and the item's end (`end`).
- *  - The person's page (the request login inside the owner's own request): the debate's items still late (`readOwn`).
+ * key (carrier `LATE_WORK_CARRIER`, bound to the story's answer id) and handed back sealed. The stored final state is the truth: an
+ * item whose story or report is stored reads as over whatever its row still says.
+ *  - The runner (outside any request: the cross-account marker): the first failure (`open`), the late stories and reports to act on
+ *    (`readStoriesDue`, `readReportsDue`), each try before it calls any AI (`takeTry`), a try the gates had no room for (`wait`), a try
+ *    that failed (`recordFailure`), the item's end (`end`) and the retention (`retire`).
+ *  - The person's pages (the request login inside the owner's own request): the debate's items still late (`readOwn`), their own
+ *    reports on a public page still late (`readOwnPublicReports`).
  *  - The team (the API's billing role through the staff doors): the list (`readList`) and "Try again" (`press`).
  *  - The team's email (the API's system login outside any request): `claimMail`, `completeMail`.
  */
@@ -19,11 +24,17 @@ export const LATE_WORK_CARRIER = "identity.late_work" as const;
 
 export type LateWorkKind = "STORY" | "REPORT" | "PUBLIC_REPORT";
 export type LateWorkState = "RETRYING" | "GIVEN_UP" | "FINISHED" | "ENDED";
+/** Why an item ended (0242's end reasons). */
+export type LateWorkEndReason = "WRITTEN" | "FAILED_STORED" | "GONE" | "REOPENED" | "EXPIRED" | "UNREADABLE" | "WRITTEN_AGAIN";
+/** Why its tries stopped: the day was over, the same failure twice at the same step, or no later try could help (money). */
+export type LateWorkGivenUpReason = "DAY" | "REPEATED" | "FINAL";
 /** A sealed value and its attestation, as the caller sealed it under the run's key (packages/db index.ts, the attested seal). */
 export type LateWorkSealed = Readonly<{ envelope: unknown; attestation: Buffer }>;
 
 export type LateWorkOpen = Readonly<{
   kind: LateWorkKind; itemId: string; runId: string; failureCode: string;
+  /** Where the try stopped, in the runner's own short words (`[a-z0-9][a-z0-9:._-]{0,63}`). */
+  step: string;
   /** A story's answer version; null otherwise. */
   answerVersion: number | null;
   /** A report's closing; null for a story. */
@@ -31,13 +42,17 @@ export type LateWorkOpen = Readonly<{
   /** A story's material, sealed; null for a report. */
   material: LateWorkSealed | null;
 }>;
+export type LateWorkOpened = "OPENED" | "ALREADY" | "CLOSED" | "NOT_LIVE";
 
 export type LateStoryDue = Readonly<{ item_id: string; run_id: string; answer_version: number; round: number; tries: number; content: unknown }>;
+/** A late public report to act on, as 0147's list gives it, with its item id. */
+export type LatePublicReportDue = PublicReportUnwritten & Readonly<{ item_id: string }>;
 export type LateWorkTry = Readonly<{
-  outcome: "NONE" | "TAKEN" | "NOT_DUE" | LateWorkState;
+  outcome: "NONE" | "SETTLED" | "PAUSED" | "END_FAILED" | "EXPIRED" | "TAKEN" | "NOT_DUE" | LateWorkState;
   round: number | null; tries: number | null;
-  /** The last failure's code, once the item is over (given up, finished or ended). */
+  /** The last failure's code and the step it stopped at. */
   lastFailureCode: string | null;
+  lastFailureStep: string | null;
 }>;
 
 /** One item still late, as the debate's own page reads it. */
@@ -45,62 +60,98 @@ export type LateWorkOwnItem = Readonly<{
   kind: LateWorkKind; item_id: string; answer_version: number | null; investigation_id: string | null; report_version: number | null;
   state: "RETRYING" | "GIVEN_UP";
 }>;
+/** One of the person's own reports on a public page still late. */
+export type LateWorkOwnPublicReport = Readonly<{ report_version: number; state: "RETRYING" | "GIVEN_UP" }>;
 
 /** One item as the team's list shows it: ids, codes, counts and times; never the account or the material. */
 export type LateWorkListed = Readonly<{
   kind: LateWorkKind; item_id: string; run_id: string; answer_version: number | null; investigation_id: string | null;
   report_version: number | null; first_failed_at: string; round: number; tries: number; last_tried_at: string;
-  last_failure_code: string; next_try_at: string; state: LateWorkState; state_at: string; pressed_at: string | null;
+  last_failure_code: string; last_failure_step: string; next_try_at: string; state: LateWorkState; state_at: string;
+  given_up_reason: LateWorkGivenUpReason | null; end_reason: LateWorkEndReason | null; pressed_at: string | null;
   mail_state: "QUEUED" | "SENT" | "FAILED" | null;
 }>;
 export type LateWorkList = Readonly<{ items: readonly LateWorkListed[]; may_press: boolean }>;
-export type LateWorkPressed = Readonly<{ outcome: "PRESSED" | "ALREADY" | "NOT_FOUND" | "NOT_LIVE" | "NOT_STUCK"; round: number | null }>;
+export type LateWorkPressed = Readonly<{
+  outcome: "PRESSED" | "ALREADY" | "NOT_FOUND" | "NOT_LIVE" | "NOT_STUCK" | "MATERIAL_GONE"; round: number | null;
+}>;
 
-/** One claimed email: ids and codes only. */
+/** One claimed email, for one round that gave up: ids and codes only. */
 export type LateWorkMailClaim = Readonly<{
   kind: LateWorkKind; item_id: string; run_id: string; answer_version: number | null; investigation_id: string | null;
-  report_version: number | null; round: number; tries: number; last_failure_code: string; claim: string;
+  report_version: number | null; round: number; tries: number; last_failure_code: string; last_failure_step: string;
+  given_up_reason: LateWorkGivenUpReason; claim: string;
 }>;
 
 /** The runner's (the cross-account marker). */
 export class PostgresLateWorkRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
-  /** The first failure of an item: OPENED, ALREADY (late already, nothing changes) or NOT_LIVE (nothing is kept). */
-  async open(input: LateWorkOpen): Promise<"OPENED" | "ALREADY" | "NOT_LIVE"> {
-    return (await this.pool.query<{ outcome: "OPENED" | "ALREADY" | "NOT_LIVE" }>(
-      "SELECT identity.open_late_work($1,$2::uuid,$3::uuid,$4,$5::uuid,$6,$7,$8::jsonb,$9) AS outcome",
-      [input.kind, input.itemId, input.runId, input.answerVersion, input.investigationId, input.reportVersion, input.failureCode,
+  /** The first failure of an item: OPENED, ALREADY (late now), CLOSED (it was late and is over: store as before) or NOT_LIVE. */
+  async open(input: LateWorkOpen): Promise<LateWorkOpened> {
+    return (await this.pool.query<{ outcome: LateWorkOpened }>(
+      "SELECT identity.open_late_work($1,$2::uuid,$3::uuid,$4,$5::uuid,$6,$7,$8,$9::jsonb,$10) AS outcome",
+      [input.kind, input.itemId, input.runId, input.answerVersion, input.investigationId, input.reportVersion, input.failureCode, input.step,
         input.material === null ? null : JSON.stringify(input.material.envelope), input.material?.attestation ?? null])).rows[0]!.outcome;
   }
 
-  /** The late stories whose next try may start, oldest first, each with its material as sealed. */
+  /** The late stories to act on (a next try due, or given up 30 days ago), oldest first, each with its material as sealed. */
   async readStoriesDue(limit: number): Promise<readonly LateStoryDue[]> {
     return (await this.pool.query<{ due: LateStoryDue[] }>("SELECT identity.read_late_stories_due($1) AS due", [limit])).rows[0]!.due;
   }
 
-  /** Before a try calls any AI. NONE when the item is not late: a first write goes on as before. */
+  /** The late closings to act on (a next try due, or given up and not stored yet), oldest first, as 0136's list gives them. */
+  async readReportsDue(limit: number): Promise<readonly UnreportedClosing[]> {
+    const due = (await this.pool.query<{ due: Array<{ investigation_id: string; report_version: number; root_run_id: string; closed_at: string }> }>(
+      "SELECT identity.read_late_reports_due('REPORT',$1) AS due", [limit])).rows[0]!.due;
+    return Object.freeze(due.map((row) => Object.freeze({ investigationId: row.investigation_id, reportVersion: row.report_version,
+      rootRunId: row.root_run_id, closedAt: row.closed_at })));
+  }
+
+  /** The late public reports to act on, oldest first, as 0147's list gives them. */
+  async readPublicReportsDue(limit: number): Promise<readonly LatePublicReportDue[]> {
+    return (await this.pool.query<{ due: LatePublicReportDue[] }>("SELECT identity.read_late_reports_due('PUBLIC_REPORT',$1) AS due", [limit]))
+      .rows[0]!.due;
+  }
+
+  /** Before a try calls any AI; nothing is counted here. NONE when the item is not late: a first write goes on as before. */
   async takeTry(kind: LateWorkKind, itemId: string): Promise<LateWorkTry> {
-    const taken = (await this.pool.query<{ taken: { outcome: LateWorkTry["outcome"]; round?: number; tries?: number; last_failure_code?: string } }>(
-      "SELECT identity.take_late_work_try($1,$2::uuid) AS taken", [kind, itemId])).rows[0]!.taken;
+    const taken = (await this.pool.query<{ taken: { outcome: LateWorkTry["outcome"]; round?: number; tries?: number; last_failure_code?: string;
+      last_failure_step?: string } }>("SELECT identity.take_late_work_try($1,$2::uuid) AS taken", [kind, itemId])).rows[0]!.taken;
     return Object.freeze({ outcome: taken.outcome, round: taken.round ?? null, tries: taken.tries ?? null,
-      lastFailureCode: taken.last_failure_code ?? null });
+      lastFailureCode: taken.last_failure_code ?? null, lastFailureStep: taken.last_failure_step ?? null });
   }
 
-  /** A try that failed: RETRYING, GIVEN_UP (the day is over, or `final`: no later try can help), or NOT_LATE. */
-  async recordFailure(kind: LateWorkKind, itemId: string, failureCode: string, final: boolean): Promise<"RETRYING" | "GIVEN_UP" | "NOT_LATE"> {
+  /** The gates had no room for a taken try: it waits and nothing is counted. */
+  async wait(kind: LateWorkKind, itemId: string): Promise<"WAITING" | "NOT_LATE"> {
+    return (await this.pool.query<{ outcome: "WAITING" | "NOT_LATE" }>("SELECT identity.wait_late_work_try($1,$2::uuid) AS outcome", [kind, itemId]))
+      .rows[0]!.outcome;
+  }
+
+  /**
+   * A try that failed at `step`: RETRYING, GIVEN_UP (the day is over; `final`: no later try can help; `repeatEnds` and the same code at
+   * the same step as the try before), or NOT_LATE.
+   */
+  async recordFailure(kind: LateWorkKind, itemId: string, failure: Readonly<{ code: string; step: string; final: boolean; repeatEnds: boolean }>)
+    : Promise<"RETRYING" | "GIVEN_UP" | "NOT_LATE"> {
     return (await this.pool.query<{ outcome: "RETRYING" | "GIVEN_UP" | "NOT_LATE" }>(
-      "SELECT identity.record_late_work_failure($1,$2::uuid,$3,$4) AS outcome", [kind, itemId, failureCode, final])).rows[0]!.outcome;
+      "SELECT identity.record_late_work_failure($1,$2::uuid,$3,$4,$5,$6) AS outcome",
+      [kind, itemId, failure.code, failure.step, failure.final, failure.repeatEnds])).rows[0]!.outcome;
   }
 
-  /** The item was written (FINISHED) or can no longer be (ENDED); its material goes. */
-  async end(kind: LateWorkKind, itemId: string, outcome: "FINISHED" | "ENDED"): Promise<"RECORDED" | "NOT_LATE"> {
+  /** The item was written (FINISHED) or is over (ENDED, with why); its material goes. The stored state decides FINISHED. */
+  async end(kind: LateWorkKind, itemId: string, outcome: "FINISHED" | "ENDED", reason: LateWorkEndReason): Promise<"RECORDED" | "NOT_LATE"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "NOT_LATE" }>(
-      "SELECT identity.end_late_work($1,$2::uuid,$3) AS outcome", [kind, itemId, outcome])).rows[0]!.outcome;
+      "SELECT identity.end_late_work($1,$2::uuid,$3,$4) AS outcome", [kind, itemId, outcome, reason])).rows[0]!.outcome;
+  }
+
+  /** The retention, at most `limit` rows a call: ended rows 30 days on, and a given-up report's row. How many changed. */
+  async retire(limit: number): Promise<number> {
+    return (await this.pool.query<{ changed: number }>("SELECT identity.retire_late_work($1) AS changed", [limit])).rows[0]!.changed;
   }
 }
 
-/** The person's page (the request login inside the owner's own request). */
+/** The person's pages (the request login inside the owner's own request). */
 export class PostgresLateWorkOwnerRepository {
   constructor(private readonly pool: Executor) {}
 
@@ -108,6 +159,12 @@ export class PostgresLateWorkOwnerRepository {
   async readOwn(ownerRef: string, runId: string): Promise<readonly LateWorkOwnItem[]> {
     return (await this.pool.query<{ late: LateWorkOwnItem[] | null }>(
       "SELECT identity.read_own_late_work($1::uuid,$2::uuid) AS late", [ownerRef, runId])).rows[0]?.late ?? [];
+  }
+
+  /** The person's own reports on one public page still late, newest first; empty for anyone else. */
+  async readOwnPublicReports(ownerRef: string, publicationRef: string): Promise<readonly LateWorkOwnPublicReport[]> {
+    return (await this.pool.query<{ late: LateWorkOwnPublicReport[] | null }>(
+      "SELECT identity.read_own_late_public_reports($1::uuid,$2::uuid) AS late", [ownerRef, publicationRef])).rows[0]?.late ?? [];
   }
 }
 

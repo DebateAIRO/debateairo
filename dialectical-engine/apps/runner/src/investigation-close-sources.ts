@@ -647,6 +647,8 @@ export function composeInvestigationClose(input: Readonly<{
   settingsVersionOf?: (runId: string) => number | undefined;
   /** The models each root's own settings version seats: a backup writer or checker is one of them. Absent: any configured member. */
   seatedModelsOf?: RunSeatedModels;
+  /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
+  roomFor?: () => Promise<boolean>;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>): InvestigationCloseSettings | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
@@ -673,8 +675,10 @@ export function composeInvestigationClose(input: Readonly<{
     }),
     reserveMicros: input.reserveMicros,
     replayBookOf: (rootRunId: string, subject: string | readonly string[]) => readReplayBook(pool, rootRunId, subject),
-    // Late, not lost (0242): a version whose answer failed on our side is tried again for a day before it is stored FAILED.
-    lateWork: lateReportPortsOf(pool),
+    // Late, not lost (0242): a version whose answer failed on our side is tried again for a day, from its own due time, before it is
+    // stored FAILED.
+    lateWork: Object.freeze({ ...lateReportPortsOf(pool, input.roomFor),
+      readDue: (limit: number) => new PostgresLateWorkRunnerRepository(pool).readReportsDue(limit) }),
     ...(input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount }),
     ...(input.payerOf === undefined ? {} : { payerOf: input.payerOf }),
     ...(input.onReportSettled === undefined ? {} : { onReportSettled: input.onReportSettled }),
@@ -690,11 +694,15 @@ export function composeInvestigationClose(input: Readonly<{
   });
 }
 
-/** The late-work ports of a closing (0242) on the runner's pool: the late item's rows and the subjects of its earlier tries. */
-export function lateReportPortsOf(pool: Pool): LateReportPorts {
+/**
+ * The late-work ports of a closing (0242) on the runner's pool: the late item's rows, the subjects of its earlier tries, and the gates'
+ * room for a try (absent: always).
+ */
+export function lateReportPortsOf(pool: Pool, roomFor?: () => Promise<boolean>): LateReportPorts {
   return Object.freeze({
     repository: new PostgresLateWorkRunnerRepository(pool),
-    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base)
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+    ...(roomFor === undefined ? {} : { roomFor })
   });
 }
 

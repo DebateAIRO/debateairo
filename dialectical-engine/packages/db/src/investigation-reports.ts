@@ -69,10 +69,13 @@ export type InvestigationReportWriteOutcome = "RECORDED" | "ALREADY" | "NO_CLOSI
 export class PostgresInvestigationReportRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
-  /** The closings still waiting for their report (none recorded, not reopened), oldest first, at most `limit` (1..100). */
+  /**
+   * The closings still waiting for their report (none recorded, not reopened), oldest first, at most `limit` (1..100). A late one
+   * (0242) is not here: it is tried from its own due time, so it never takes the place of a newer one.
+   */
   async readUnreported(limit = 20): Promise<readonly UnreportedClosing[]> {
     const rows = (await this.pool.query<{ closings: Array<{ investigation_id: string; report_version: number; root_run_id: string;
-      closed_at: string }> }>("SELECT identity.read_unreported_closings($1) AS closings", [limit])).rows[0]!.closings;
+      closed_at: string }> }>("SELECT identity.read_unreported_closings_v2($1) AS closings", [limit])).rows[0]!.closings;
     return Object.freeze(rows.map((row) => Object.freeze({ investigationId: row.investigation_id, reportVersion: row.report_version,
       rootRunId: row.root_run_id, closedAt: row.closed_at })));
   }

@@ -46,6 +46,7 @@ export type MailPurpose =
   | "report-mail"
   | "owner-notice"
   | "team-notice"
+  | "late-work-notice"
   | "moderation-notice"
   | "owner-limit-alert";
 export type MailPurposeClass = "standard" | "security" | "unmetered";
@@ -74,6 +75,9 @@ const PURPOSE_CLASS: Readonly<Record<MailPurpose, MailPurposeClass>> = Object.fr
   // V4 (moved onto the V4 line 2026-11-07; class awaiting the owner's confirmation): the team's content-free notices to its Owner,
   // partner and members (team limit, allowances, public review steps, reports on a public debate) are owner notices, so security.
   "team-notice": "security",
+  // 0242: a story or a report whose automatic tries stopped, to the team's support mailbox. A note to ourselves that can come in a
+  // burst during an outage, so it never takes the reserve kept for sign-in codes and password resets; its own claim bounds it too.
+  "late-work-notice": "standard",
   // V4 0156/0157 (class awaiting the owner's confirmation): the DSA statements of reasons and the answers to people who report
   // are legal duties with a deadline, so they use the reserve and a sign-up flood cannot hold them back.
   "moderation-notice": "security",

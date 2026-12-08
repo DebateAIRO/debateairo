@@ -736,6 +736,25 @@ export class StoryWriter {
     }
   }
 
+  /**
+   * Stores the ordinary FAILED story of a write that ends without another try (a late story whose debate is in other hands, or one
+   * given up long ago), with `failureCode` and without any call or hold: the row a failed write stores, so the page shows what it
+   * always shows. `bare`: the input carries ids only (its material could not be read), so the row names no verdict basis and no
+   * language, as the fallback row does. Never rejects: NOT_RECORDED when it could not be stored.
+   */
+  async storeFailure(input: StoryWriteInput, failureCode: string, options: Readonly<{ bare?: boolean }> = {}): Promise<StoryWriteOutcome> {
+    const pack = isStoryPack(this.#deps.pack) ? this.#deps.pack : null;
+    const record: StoryRecordInput = options.bare === true
+      ? Object.freeze({ ...failedRecord(input, failureCode, pack), verdictBasis: null, languageTag: null })
+      : failedRecord(input, failureCode, pack);
+    try {
+      return outcomeOf(record, await this.#store(record, input.stepLease ?? BARE_STEP));
+    } catch (error) {
+      this.#log("STORY_FAILURE_NOT_RECORDED", () => ({ answerId: input.answerId, answerVersion: input.answerVersion, code: codeOf(error) }));
+      return outcomeOf(record, "NOT_RECORDED");
+    }
+  }
+
   /** Whether the caller keeps a FAILED record for a later try; a caller that fails to answer keeps nothing (the row is stored). */
   async #held(record: StoryRecordInput, options: StoryWriteOptions): Promise<boolean> {
     if (record.outcome !== "FAILED" || options.holdFailure === undefined) return false;

@@ -2,9 +2,10 @@
 // Late, not lost (0242), the API's and the page's half: a late story reads as still being written, with the reason its page words it by,
 // whatever its age; the report's versions say they are being tried again, or that the team is looking into it; the person's page says so
 // in calm words; the team's list is read behind the AI problems door and "Try again" is the Owner's alone, with the alert, a press
-// that does something twice answering ALREADY; the team's email holds ids and codes only; and the admission estimate holds a story while
-// it is tried again. Data is made up.
+// that does something twice answering ALREADY; the team's email holds ids and codes only and goes to the server's support mailbox in its
+// own class; and the admission estimate never holds a late story. Data is made up.
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LateWorkPressParamsSchema, type Answer, type AnswerStory } from "@debateai/contract";
@@ -13,6 +14,7 @@ import { renderMail } from "@debateai/mail-templates";
 import { STORY_LATE_REASONS, deriveStoryStatus } from "@debateai/story";
 import { readInvestigationReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
 import { drainLateWorkMail, lateWorkMailParams } from "../../apps/api/src/late-work-mail.js";
+import { mailPurposeClass } from "../../apps/api/src/outbound-mail-gate.js";
 import { PREVIEW_UNFINISHED_RUNS_SQL } from "../../apps/api/src/preview-budget-estimate.js";
 import { registerLateWorkRoutes } from "../../apps/api/src/staff/late-work.js";
 import { RepositoryAnswerStoryApplication } from "../../apps/api/src/stories.js";
@@ -138,42 +140,61 @@ describe("the team's list and Try again", () => {
   });
 });
 
-describe("the team's email after a day", () => {
+describe("the team's email when the tries stop", () => {
   const claim: LateWorkMailClaim = { kind: "STORY", item_id: ITEM, run_id: RUN, answer_version: 1, investigation_id: null, report_version: null,
-    round: 1, tries: 16, last_failure_code: "STORY_TRANSPORT_DEATH", claim: "a6000000-0000-4000-8000-000000000006" };
-  it("holds the step, the ids, the tries, the last code and the team page's link: nothing of the debate, nobody's address", () => {
+    round: 1, tries: 16, last_failure_code: "STORY_TRANSPORT_DEATH", last_failure_step: "round:2", given_up_reason: "DAY",
+    claim: "a6000000-0000-4000-8000-000000000006" };
+  it("holds the step, the ids, the round, the tries, the last code and step, why, and the team page's link: nothing of the debate, nobody's address", () => {
     const params = lateWorkMailParams(claim, "https://dezbatere.ro");
-    expect(params).toEqual({ step: "debate's story", itemId: ITEM, runId: RUN, tries: "16", failureCode: "STORY_TRANSPORT_DEATH",
-      teamUrl: "https://dezbatere.ro/admin/team?tab=problems", story: "true", report: "false" });
+    expect(params).toEqual({ step: "debate's story", itemId: ITEM, runId: RUN, round: "1", tries: "16", failureCode: "STORY_TRANSPORT_DEATH",
+      failureStep: "round:2", teamUrl: "https://dezbatere.ro/admin/team?tab=problems", story: "true", report: "false", dayOver: "true",
+      sameTwice: "false", moneyStop: "false" });
     const mail = renderMail("LATE_WORK_STUCK", "en", params);
     const text = JSON.stringify(mail);
     expect(text).toContain(ITEM);
     expect(text).toContain("STORY_TRANSPORT_DEATH");
     expect(text).toContain("Try again");
+    expect(text).toContain("tried for a day");
     expect(text).not.toMatch(/@/u);
     const report = renderMail("LATE_WORK_STUCK", "en", lateWorkMailParams({ ...claim, kind: "REPORT" }, "https://dezbatere.ro"));
     expect(JSON.stringify(report)).toContain("can write this report again");
+    // The same failure twice at the same step: the email says the tries stopped early, and why.
+    const early = JSON.stringify(renderMail("LATE_WORK_STUCK", "en", lateWorkMailParams({ ...claim, given_up_reason: "REPEATED", round: 2 }, "https://dezbatere.ro")));
+    expect(early).toContain("stopped trying to write a debate's story early");
+    expect(early).toContain("Round: 2");
+    expect(early).not.toContain("tried for a day");
   });
 
-  it("goes once to the support address, and its row is marked sent; a send that fails is marked for another try", async () => {
+  it("goes to the server's support mailbox in its own class, never the reserve kept for sign-in codes; its row is marked sent or kept for another counted try", async () => {
     const sent: Array<Readonly<{ to: string; templateId: string }>> = [];
     const done: unknown[] = [];
     let failing = false;
     const repository = { claimMail: async () => [claim], completeMail: async (...args: unknown[]) => { done.push(args); return "RECORDED" as const; } };
     const mail = { sendTemplated: async (value: { to: string; templateId: string }) => { if (failing) throw new Error("down"); sent.push(value); } };
-    expect(await drainLateWorkMail({ repository, mail: mail as never, publicAppUrl: "https://dezbatere.ro" })).toBe(1);
-    expect(sent.map((value) => [value.to, value.templateId])).toEqual([["support@dezbatere.ro", "LATE_WORK_STUCK"]]);
+    expect(await drainLateWorkMail({ repository, mail: mail as never, publicAppUrl: "https://dezbatere.ro", to: "team-mailbox@example.test" })).toBe(1);
+    expect(sent.map((value) => [value.to, value.templateId])).toEqual([["team-mailbox@example.test", "LATE_WORK_STUCK"]]);
     failing = true;
-    expect(await drainLateWorkMail({ repository, mail: mail as never, publicAppUrl: "https://dezbatere.ro" })).toBe(0);
+    expect(await drainLateWorkMail({ repository, mail: mail as never, publicAppUrl: "https://dezbatere.ro", to: "team-mailbox@example.test" })).toBe(0);
     expect(done).toEqual([["STORY", ITEM, claim.claim, true], ["STORY", ITEM, claim.claim, false]]);
+    expect(mailPurposeClass("late-work-notice")).toBe("standard");
+    expect([mailPurposeClass("sign-in-code"), mailPurposeClass("team-notice")]).toEqual(["security", "security"]);
+  });
+
+  it("has no address in code: with LATE_WORK_NOTICE_TO unset nothing is sent, and a value that is not an address is refused", async () => {
+    const source = await readFile(new URL("../../apps/api/src/late-work-mail.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/SELLER_COMPANY|@[a-z0-9-]+\.[a-z]/u);
+    const main = await readFile(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8");
+    expect(main).toContain("const lateWorkMailTimer = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : startLateWorkMail({");
+    const env = await readFile(new URL("../../packages/register/src/runtime-environment.ts", import.meta.url), "utf8");
+    expect(env).toContain("LATE_WORK_NOTICE_TO: z.string().max(254).refine((value) => isMailAddress(value)).optional(),");
   });
 });
 
-describe("the admission estimate holds a story while it is tried again", () => {
-  it("whatever the gap since its last call, as a story still being written is held", () => {
+describe("the admission estimate never holds a late story", () => {
+  it("so late stories can never fill the unfinished debates' bound and refuse anyone's new debate", () => {
     const flat = PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+/gu, " ");
     expect(flat).toContain("AND NOT EXISTS (SELECT 1 FROM serve.answer_story AS story WHERE story.run_id = run.run_id) AND NOT identity.dig_is_settled(run.run_id)"
-      + " AND (EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'"
-      + " AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer)) OR identity.run_story_is_late(run.run_id))");
+      + " AND NOT identity.run_story_is_late(run.run_id) AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry");
+    expect(flat).not.toContain("OR identity.run_story_is_late");
   });
 });

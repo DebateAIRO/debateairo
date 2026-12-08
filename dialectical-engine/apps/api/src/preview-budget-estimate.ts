@@ -253,9 +253,9 @@ const PREVIEW_UNFINISHED_RUNS_MAX = 64;
  * deadline plus the unbilled retry's cooldown), so a story that died without a row stops holding.
  * A dig writes no story: its rewrite, climb and any main-answer update take the story's place and its hold, until 0153's
  * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once.
- * Late, not lost (0242): a story whose writers all failed on our side is tried again for a day, its tries up to two hours apart,
- * so it is held for its whole story while it is being tried (identity.run_story_is_late), whatever the gap since its last call; a
- * story given up after its day stops holding until the Owner's "Try again" starts another day.
+ * A story or a report kept late (0242) holds nothing here, so late items can never count towards the unfinished debates' bound and
+ * refuse anyone's new debate: each of their tries asks the gates for room when it is taken and waits without one, and every call it
+ * sends is reserved by its gate first.
  */
 const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;
 
@@ -1654,8 +1654,8 @@ export async function assertPreviewBudgetAdmits(
  * The unfinished preview debates, for the estimate, whatever day each was admitted (a debate that
  * crosses midnight spends from the new day's pot), none with a FAILED job:
  * - DEBATE: a job still READY or CLAIMED;
- * - STORY ($1): no live job, an answer served, no story row yet, and a model call finished within
- *   the last $2 seconds (the story runs after the job is DONE). Side-by-side spec §4 (plan C16): the
+ * - STORY ($1): no live job, an answer served, no story row yet, not a story kept late (0242, held by none), and a model call
+ *   finished within the last $2 seconds (the story runs after the job is DONE). Side-by-side spec §4 (plan C16): the
  *   API passes true, so each debate's OWN register version decides whether it has a story (a version
  *   without one holds no story calls); `register_version` names it.
  * A debate between its start and its first job is never seen here: the admission lock is held until
@@ -1677,10 +1677,10 @@ export const PREVIEW_UNFINISHED_RUNS_SQL = `SELECT run.envelope_basis, run.disco
                   AND EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id)
                   AND NOT EXISTS (SELECT 1 FROM serve.answer_story AS story WHERE story.run_id = run.run_id)
                   AND NOT identity.dig_is_settled(run.run_id)
-                  AND (EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
-                               WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
-                                 AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))
-                       OR identity.run_story_is_late(run.run_id))))
+                  AND NOT identity.run_story_is_late(run.run_id)
+                  AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+                              WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
+                                AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))))
        LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1)}` as const;
 
 /** One row of PREVIEW_UNFINISHED_RUNS_SQL as the estimate reads it; a malformed row refuses (PREVIEW_UNFINISHED_RUN_UNREADABLE). */

@@ -1,5 +1,5 @@
 import type { ProviderGateway } from "@debateai/providers";
-import type { LateStoryDue, LateWorkKind, LateWorkSealed, PostgresLateWorkRunnerRepository } from "@debateai/db";
+import type { LateStoryDue, LateWorkEndReason, LateWorkKind, LateWorkSealed, LateWorkTry, PostgresLateWorkRunnerRepository } from "@debateai/db";
 import type {
   StoryBackupCandidate, StoryBackupMaker, StoryRecordInput, StoryRoleMaker, StoryStepLease, StoryWriteInput, StoryWriteOptions, StoryWriteOutcome
 } from "@debateai/story";
@@ -12,24 +12,30 @@ import { replayingGateway, type ReplayBook } from "./run-replay.js";
  * checkers all failed on our side (every AI, the same one asked again and the backups of other makers) is not final: it is kept
  * as late and tried again by itself, spaced as a dig's steps are (dig-retry.ts DIG_RESULT_RETRY: 5 minutes, doubling to 2 hours,
  * for a day), each try under a subject of its own that replays every call an earlier try got answered, so nothing paid for is
- * bought again. The database holds the clock (0242's identity.late_work): which try may start when, when a day is over, and the one
- * email to the team. After a day the tries stop; a story then waits for the Owner's "Try again" on the team page, which starts one
- * more day; a report is stored FAILED as before and its person may write it again.
+ * bought again. The database holds the clock (0242's identity.late_work): which try may start when, when a day is over, and the
+ * team's email for each day that fails. The stored story or report is the truth: an item reads as over the moment it is stored.
  *
  * A story's material lives only in the runner's memory when the debate ends, so at its first failure it is kept, sealed under the
  * debate's own key (`lateStoryMaterialOf`, carrier identity.late_work): a later try in this process or another, after a restart or
  * a new release, writes the same story from the same words, with the same fence, so its answered calls replay and the vendor's cache
- * is read. Its roles are taken again from the runner's configured members by the refs the first write used.
+ * is read. It asks only the AIs the first write could ask (the run's own members, by the refs the first write held; a member that sat
+ * out stays out), under the same lease the first write took (the debate and its memory-linked earlier debate).
  *
- * Money: a try is paid work of the same debate, through the same gateways and seams as the first write: the story's own money
- * ceiling, summed over every try (so tries can never spend more than one story may), its call allowance per try, and the gates'
- * room, which reserves each call before it is sent. A money stop is never tried around: it ends the tries at once and the item goes
- * to the team. Every log line carries codes and ids only.
+ * When the tries stop: after the day; at once when the same failure comes twice at the same step (every AI's draft refused for the
+ * same reason will not heal by itself), or when no later try can help (a money stop). Unreachable AIs, timeouts and busy gates keep
+ * being tried for the day. A try asks the gates for its room when it is taken: with none it waits, and nothing is counted. Every log
+ * line carries codes and ids only.
  */
 
 /** The failures on our side a later try can get past, after a story's `STORY_` or a report's `INVESTIGATION_REPORT_` prefix. */
 const RETRIABLE_SUFFIXES: ReadonlySet<string> = new Set(["WRITE_REJECTED", "TRANSPORT_DEATH", "CHECK_UNAVAILABLE", "UNEXPECTED_ERROR",
   "ROLE_UNAVAILABLE", "INPUT_UNREAD"]);
+/**
+ * Of those, the ones that come from the AIs' answers or our own handling of them rather than from reaching the AIs: the same one twice
+ * at the same step will not heal by itself. A dead transport (unreachable, a timeout, a cut-off connection), no role to ask and an
+ * input not read yet keep being tried for the day.
+ */
+const REPEAT_ENDS_SUFFIXES: ReadonlySet<string> = new Set(["WRITE_REJECTED", "CHECK_UNAVAILABLE", "UNEXPECTED_ERROR"]);
 const LATE_CODE = /^(?:STORY|INVESTIGATION_REPORT)_([A-Z_]+)$/u;
 
 /** How a late item is spaced: a dig step's spacing, pinned equal to 0242's identity.late_work_wait_internal by its test. */
@@ -42,9 +48,37 @@ export function lateWorkRetriable(failureCode: string | null): boolean {
   return match !== null && RETRIABLE_SUFFIXES.has(match[1]!);
 }
 
+/** Whether the same failure twice at the same step ends the tries at once (`lateWorkRetriable`'s answers and handling ones). */
+export function lateWorkRepeatEnds(failureCode: string | null): boolean {
+  if (failureCode === null) return false;
+  const match = LATE_CODE.exec(failureCode);
+  return match !== null && REPEAT_ENDS_SUFFIXES.has(match[1]!);
+}
+
 /** Whether the code is a money stop (the story's envelope, its call allowance, a wall or the gate's day): never tried around. */
 export function lateWorkMoneyStop(failureCode: string | null): boolean {
   return failureCode !== null && /^(?:STORY|INVESTIGATION_REPORT)_ENVELOPE_EXHAUSTED$/u.test(failureCode);
+}
+
+/** Where a story's write stopped: how many rounds it reached (the same failure at the same round is the same step). */
+export function lateStoryStepOf(record: Readonly<{ rounds: number }>): string {
+  return `round:${String(Math.max(0, Math.trunc(record.rounds)))}`;
+}
+
+/** Where a report's write stopped: its answer's rounds, its story's rounds and its dossier's ladder step. */
+export function lateReportStepOf(record: Readonly<{ answerRounds: number; storyRounds: number; ladderStep: number }>): string {
+  const n = (value: number): string => String(Math.max(0, Math.trunc(value)));
+  return `answer:${n(record.answerRounds)}.story:${n(record.storyRounds)}.ladder:${n(record.ladderStep)}`;
+}
+
+/**
+ * Who pays for a later try, in one place. Today a try is paid work of the same debate, as a failed first write is: its calls go
+ * through the debate's own gateways and seams (the story's money ceiling summed over every try, its call allowance per try, the
+ * gates' reservation of each call before it is sent), so the person's month counts the calls each try had answered. A change of who
+ * is charged for tries that fail is made here, for stories and reports alike.
+ */
+export function lateTryGateway(provider: ProviderGateway): ProviderGateway {
+  return provider;
 }
 
 type Log = (event: string, detail: Record<string, unknown>) => void;
@@ -73,8 +107,9 @@ const NOT_DATA: ReadonlySet<string> = new Set(["resolveProvider", "stepLease", "
 
 /**
  * What is sealed for a late story: every data member of its write as the debate handed it over (`input`), each node's judge
- * artifact, the refs of its own story roles and backups, their makers, and its fence's seed (hex), so a later try writes from
- * the same words under the same fence.
+ * artifact, the refs of its own story roles and backups and their makers, how the run's own resolver resolved the policy's two
+ * story roles (`resolvedRoles`), every member the first write could ask (`allowedRefs`), and its fence's seed (hex), so a later try
+ * writes from the same words, under the same fence, asking only those members.
  */
 export type LateStoryMaterial = Readonly<{
   v: 1;
@@ -83,20 +118,37 @@ export type LateStoryMaterial = Readonly<{
   roleRefs: Readonly<{ storyteller: string | null; checker: string | null }> | null;
   backupRefs: readonly string[] | null;
   backupMakers: readonly StoryBackupMaker[] | null;
+  resolvedRoles: readonly (readonly [string, string | null])[];
+  allowedRefs: readonly string[];
   fenceSeed: string | null;
 }>;
 
+/** The policy's two story role refs, when the write carries its policy. */
+function policyRoleRefs(input: StoryWriteInput): readonly string[] {
+  const policy = input.policy;
+  if (policy === undefined || policy === null) return [];
+  return [policy.storytellerRoleRef, policy.storyCheckerRoleRef].filter((ref): ref is string => typeof ref === "string" && ref.length > 0);
+}
+
 export function lateStoryMaterialOf(input: StoryWriteInput, fenceSeed: Buffer | null): LateStoryMaterial {
   const data = Object.fromEntries(Object.entries(input).filter(([key]) => !NOT_DATA.has(key)));
+  // The run's own resolver (its claim-eligible members) answers for the policy's roles now, once; a later try never asks it again.
+  const resolvedRoles = policyRoleRefs(input).map((roleRef) => Object.freeze([roleRef, input.resolveProvider?.(roleRef)?.providerRef ?? null] as const));
+  const roleRefs = input.roleMakers === undefined ? null
+    : Object.freeze({ storyteller: input.roleMakers.storyteller?.providerRef ?? null, checker: input.roleMakers.checker?.providerRef ?? null });
+  const backupRefs = input.backupCandidates === undefined ? null : Object.freeze(input.backupCandidates.map((candidate) => candidate.providerRef));
+  const allowedRefs = [...new Set([roleRefs?.storyteller, roleRefs?.checker, ...(backupRefs ?? []), ...resolvedRoles.map(([, ref]) => ref)]
+    .filter((ref): ref is string => typeof ref === "string" && ref.length > 0))].sort();
   return Object.freeze({
     v: 1 as const,
     input: JSON.parse(JSON.stringify(data)) as Record<string, unknown>,
     judgeArtifactRefs: Object.freeze([...input.judgeArtifactRefs].map(([nodeId, ref]) => Object.freeze([nodeId, ref] as const))),
-    roleRefs: input.roleMakers === undefined ? null
-      : Object.freeze({ storyteller: input.roleMakers.storyteller?.providerRef ?? null, checker: input.roleMakers.checker?.providerRef ?? null }),
-    backupRefs: input.backupCandidates === undefined ? null : Object.freeze(input.backupCandidates.map((candidate) => candidate.providerRef)),
+    roleRefs,
+    backupRefs,
     backupMakers: input.backupMakers === undefined ? null
       : Object.freeze(input.backupMakers.map((maker) => Object.freeze({ providerRef: maker.providerRef, maker: maker.maker }))),
+    resolvedRoles: Object.freeze(resolvedRoles),
+    allowedRefs: Object.freeze(allowedRefs),
     fenceSeed: fenceSeed === null ? null : fenceSeed.toString("hex")
   });
 }
@@ -117,18 +169,21 @@ export function lateStoryMaterialFrom(value: unknown): LateStoryMaterial | null 
   if (value.backupRefs !== null && !(Array.isArray(value.backupRefs) && value.backupRefs.every(isText))) return null;
   if (value.backupMakers !== null && !(Array.isArray(value.backupMakers)
     && value.backupMakers.every((maker) => isRecord(maker) && isText(maker.providerRef) && isText(maker.maker)))) return null;
+  if (!Array.isArray(value.resolvedRoles) || !value.resolvedRoles.every((pair) => Array.isArray(pair) && pair.length === 2
+    && isText(pair[0]) && (pair[1] === null || isText(pair[1])))) return null;
+  if (!Array.isArray(value.allowedRefs) || !value.allowedRefs.every(isText)) return null;
   if (value.fenceSeed !== null && !(typeof value.fenceSeed === "string" && /^[0-9a-f]{64}$/u.test(value.fenceSeed))) return null;
   return value as unknown as LateStoryMaterial;
 }
 
-/** One configured member a later try may ask: its gateway, its ref and its maker. */
+/** One configured member a later try may ask, when the first write could: its gateway, its ref and its maker. */
 export type LateStoryMember = Readonly<{ provider: ProviderGateway; providerRef: string; maker: string }>;
 
 /**
  * The write of a later try, from the kept material: the same data, its calls under `subject` (a subject of its own, so its call
- * allowance is its own and the replay book reads every earlier try's), each role and backup taken again by ref among the
- * runner's configured members, each gateway through `wrap` (the replay book), and the same fence. A role whose ref is no longer
- * configured falls back to the story policy's, as a write without the run's own roles does.
+ * allowance is its own and the replay book reads every earlier try's), each role and backup taken again by ref among the members the
+ * first write could ask (`allowedRefs`; any other configured member is never asked), each gateway through `wrap` (the replay book),
+ * the policy's roles as the run's own resolver resolved them then, and the same fence.
  */
 export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<{
   members: readonly LateStoryMember[];
@@ -138,11 +193,13 @@ export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<
   /** The story's fence and canary from its seed (investigation-close.ts `closingRandomBytes`, as the first write's). */
   fenceOf: (seed: Buffer) => (size: number) => Buffer;
 }>): StoryWriteInput {
-  const byRef = new Map(deps.members.map((member) => [member.providerRef, member] as const));
+  const allowed = new Set(material.allowedRefs);
+  const byRef = new Map(deps.members.filter((member) => allowed.has(member.providerRef)).map((member) => [member.providerRef, member] as const));
   const maker = (ref: string | null): StoryRoleMaker | null => {
     const member = ref === null ? undefined : byRef.get(ref);
     return member === undefined ? null : Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef });
   };
+  const resolved = new Map(material.resolvedRoles.map(([roleRef, providerRef]) => [roleRef, providerRef] as const));
   const backups = material.backupRefs === null ? undefined : Object.freeze(material.backupRefs.flatMap((ref): StoryBackupCandidate[] => {
     const member = byRef.get(ref);
     return member === undefined ? [] : [Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef, maker: member.maker })];
@@ -151,7 +208,8 @@ export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<
     ...(material.input as unknown as StoryWriteInput),
     workItemId: deps.subject,
     judgeArtifactRefs: new Map(material.judgeArtifactRefs.map(([nodeId, ref]) => [nodeId, ref] as const)),
-    resolveProvider: (roleRef: string) => maker(roleRef),
+    // The policy's roles as the run's own resolver answered them for the first write; nothing else resolves.
+    resolveProvider: (roleRef: string) => maker(resolved.get(roleRef) ?? null),
     stepLease: deps.stepLease,
     ...(material.roleRefs === null ? {} : {
       roleMakers: Object.freeze({ storyteller: maker(material.roleRefs.storyteller), checker: maker(material.roleRefs.checker) })
@@ -162,10 +220,16 @@ export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<
   });
 }
 
+/** The write a story that can no longer be tried stores its FAILED row from, with ids only (its material could not be read). */
+function bareStoryInput(due: LateStoryDue, stepLease: StoryStepLease): StoryWriteInput {
+  return { runId: due.run_id, answerId: due.item_id, answerVersion: due.answer_version, workItemId: due.item_id, verdictBasis: null,
+    stepLease } as unknown as StoryWriteInput;
+}
+
 /* ------------------------------------------------------------------------------------------------ the ports */
 
 export type LateStoryPorts = Readonly<{
-  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "readStoriesDue" | "takeTry" | "recordFailure" | "end">;
+  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "readStoriesDue" | "takeTry" | "wait" | "recordFailure" | "end" | "retire">;
   /** Seals the material under the run's key, bound to the answer id; null where the run keeps no sealed content. */
   seal: (runId: string, answerId: string, material: LateStoryMaterial) => Promise<LateWorkSealed | null>;
   /** Opens it again; null when the run's private content is gone (erased). */
@@ -176,7 +240,8 @@ export type LateStoryPorts = Readonly<{
 /**
  * The first write's hold (`StoryWriteOptions.holdFailure`): a FAILED story whose code is ours is kept as late, its material sealed,
  * and nothing is stored; any other failure (a money stop, material too large, the story switched off) is stored as before, and so
- * is a story whose material cannot be kept.
+ * is a story whose material cannot be kept, one whose item was late and is over (CLOSED), and one whose hold could not be written
+ * (the writer stores it: a story is never left neither late nor stored).
  */
 export function holdFirstStoryFailure(ports: LateStoryPorts, input: StoryWriteInput, fenceSeed: Buffer | null): NonNullable<StoryWriteOptions["holdFailure"]> {
   const log = safe(ports.log);
@@ -185,7 +250,7 @@ export function holdFirstStoryFailure(ports: LateStoryPorts, input: StoryWriteIn
     const sealed = await ports.seal(input.runId, input.answerId, lateStoryMaterialOf(input, fenceSeed));
     if (sealed === null) return false;
     const opened = await ports.repository.open({ kind: "STORY", itemId: input.answerId, runId: input.runId, failureCode: record.failureCode!,
-      answerVersion: input.answerVersion, investigationId: null, reportVersion: null, material: sealed });
+      step: lateStoryStepOf(record), answerVersion: input.answerVersion, investigationId: null, reportVersion: null, material: sealed });
     log("LATE_STORY_OPENED", { runId: input.runId, answerId: input.answerId, failureCode: record.failureCode, opened });
     return opened === "OPENED" || opened === "ALREADY";
   };
@@ -202,50 +267,84 @@ export function lateStoryHold(ports: LateStoryPorts): (input: StoryWriteInput, r
 /* ------------------------------------------------------------------------------------------------ a later try of a story */
 
 export type LateStorySettings = LateStoryPorts & Readonly<{
-  writer: Readonly<{ writeWithOutcome(input: StoryWriteInput, options?: StoryWriteOptions): Promise<StoryWriteOutcome> }>;
+  writer: Readonly<{
+    writeWithOutcome(input: StoryWriteInput, options?: StoryWriteOptions): Promise<StoryWriteOutcome>;
+    storeFailure(input: StoryWriteInput, failureCode: string, options?: Readonly<{ bare?: boolean }>): Promise<StoryWriteOutcome>;
+  }>;
   members: readonly LateStoryMember[];
   fenceOf: (seed: Buffer) => (size: number) => Buffer;
-  /** The run's content lease for one step, on the runner's own pool. */
+  /** The first write's lease, taken again: the debate and its memory-linked earlier debate (the disclosure lease), on the runner's pool. */
   stepLease: (runId: string) => StoryStepLease;
   trySubjectsOf: (runId: string, base: string) => Promise<readonly string[]>;
   replayBookOf: (runId: string, subjects: readonly string[]) => Promise<ReplayBook>;
+  /** Whether the gates have room for a try asking these members now; absent: always (a site with no gates). */
+  roomFor?: (providerRefs: readonly string[]) => Promise<boolean>;
   /** Maps the run to the settings version it owns now before any call (run-settings.ts `runVersionMapper`); absent: none. */
   mapRun?: (runId: string) => Promise<void>;
   /** Once a late story is written: what follows a story (a closing waiting on it may start). Never rejects. */
   afterWritten?: (runId: string) => Promise<void>;
 }>;
 
-export type LateStoryTryOutcome = "FINISHED" | "RETRYING" | "GIVEN_UP" | "ENDED" | "NOT_DUE" | "NOT_LATE" | "UNMAPPED";
+export type LateStoryTryOutcome = "FINISHED" | "RETRYING" | "GIVEN_UP" | "ENDED" | "SETTLED" | "PAUSED" | "WAITING" | "NOT_DUE"
+  | "NOT_LATE" | "UNMAPPED" | "UNRECORDED";
 
-/** One due late story: taken, written again from its material, and its end or its next try recorded. Never rejects. */
+/** Stores the ordinary FAILED story and then ends the item: the page shows what a failed story always showed. */
+async function storeFailedAndEnd(settings: LateStorySettings, due: LateStoryDue, taken: LateWorkTry, reason: LateWorkEndReason)
+  : Promise<LateStoryTryOutcome> {
+  const log = safe(settings.log);
+  const lease = settings.stepLease(due.run_id);
+  const code = taken.lastFailureCode ?? "STORY_UNEXPECTED_ERROR";
+  const opened = lateStoryMaterialFrom(await settings.open(due.run_id, due.item_id, due.content));
+  const stored = opened === null
+    ? await settings.writer.storeFailure(bareStoryInput(due, lease), code, { bare: true })
+    : await settings.writer.storeFailure(lateStoryWriteInput(opened, { members: [], subject: String(opened.input.workItemId), stepLease: lease,
+      fenceOf: settings.fenceOf, wrap: (provider) => provider }), code);
+  log("LATE_STORY_STORED_FAILED", { runId: due.run_id, answerId: due.item_id, reason, stored: stored.stored });
+  if (stored.stored === "NOT_RECORDED") return "UNRECORDED";
+  await settings.repository.end("STORY", due.item_id, "ENDED", stored.stored === "RUN_ERASED" ? "GONE" : reason);
+  return "ENDED";
+}
+
+/**
+ * One late story to act on: taken, then written again from its material (or, when it can no longer be tried, its ordinary FAILED
+ * story stored), and its end or its next try recorded. Never rejects; an error leaves the item as it was, the take's two hours then
+ * bringing the next try.
+ */
 export async function retryLateStory(settings: LateStorySettings, due: LateStoryDue): Promise<LateStoryTryOutcome> {
   const log = safe(settings.log);
   const ids = { runId: due.run_id, answerId: due.item_id };
   try {
     const taken = await settings.repository.takeTry("STORY", due.item_id);
-    if (taken.outcome === "NOT_DUE") return "NOT_DUE";
+    if (taken.outcome === "NOT_DUE" || taken.outcome === "PAUSED" || taken.outcome === "SETTLED") return taken.outcome;
     if (taken.outcome === "GIVEN_UP") {
       log("LATE_STORY_GIVEN_UP", { ...ids, tries: taken.tries, failureCode: taken.lastFailureCode });
       return "GIVEN_UP";
     }
-    if (taken.outcome === "ENDED" || taken.outcome === "FINISHED") {
+    if (taken.outcome === "FINISHED" || taken.outcome === "ENDED") {
       log("LATE_STORY_ENDED", { ...ids, outcome: taken.outcome });
       return taken.outcome;
     }
+    // Its debate is in other hands, or it was given up 30 days ago: the ordinary FAILED story is stored, then the item ends.
+    if (taken.outcome === "END_FAILED") return await storeFailedAndEnd(settings, due, taken, "FAILED_STORED");
+    if (taken.outcome === "EXPIRED") return await storeFailedAndEnd(settings, due, taken, "EXPIRED");
     // Not late any more (NONE), or a state only a press leaves: nothing to try.
     if (taken.outcome !== "TAKEN") return "NOT_LATE";
     const opened = lateStoryMaterialFrom(await settings.open(due.run_id, due.item_id, due.content));
     if (opened === null) {
-      // The debate's content is gone (erased) or the kept material is not one this release can read: nothing can be written.
-      await settings.repository.end("STORY", due.item_id, "ENDED");
-      log("LATE_STORY_ENDED", { ...ids, outcome: "MATERIAL_UNREAD" });
-      return "ENDED";
+      // The debate's content is gone (erased) or the kept material is not one this release can read: nothing can be written, so the
+      // ordinary FAILED story is stored from the ids alone.
+      return await storeFailedAndEnd(settings, due, taken, "UNREADABLE");
+    }
+    // The gates' room, asked when the try is taken: none, and the try waits without counting.
+    if (settings.roomFor !== undefined && !(await settings.roomFor(opened.allowedRefs).catch(() => false))) {
+      await settings.repository.wait("STORY", due.item_id);
+      log("LATE_STORY_WAITING", { ...ids, reason: "NO_ROOM" });
+      return "WAITING";
     }
     try {
       await settings.mapRun?.(due.run_id);
     } catch (error) {
-      // The try did not start: the next may, after the spacing.
-      await settings.repository.recordFailure("STORY", due.item_id, "STORY_ROLE_UNAVAILABLE", false);
+      // The try did not start: the take's two hours pass and the next comes then; nothing is counted.
       log("LATE_STORY_UNMAPPED", { ...ids, code: codeOf(error) });
       return "UNMAPPED";
     }
@@ -255,30 +354,42 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
     const subject = trySubjectOf(base, earlier);
     const book = await lease(() => settings.replayBookOf(due.run_id, earlier.length === 0 ? [base] : earlier));
     const input = lateStoryWriteInput(opened, { members: settings.members, subject, stepLease: lease, fenceOf: settings.fenceOf,
-      wrap: (provider) => replayingGateway(book, provider) });
+      wrap: (provider) => lateTryGateway(replayingGateway(book, provider)) });
     let recorded: "RETRYING" | "GIVEN_UP" | "NOT_LATE" | null = null;
+    let unrecorded = false;
     const written = await settings.writer.writeWithOutcome(input, {
+      // A FAILED try is always held: never stored, so the item stays late. Its failure is recorded; a record that cannot be written
+      // leaves the item as it was (still late, this try not counted) rather than let the writer store a FAILED story that a later paid
+      // write could never replace.
       holdFailure: async (record) => {
         const code = record.failureCode ?? "STORY_UNEXPECTED_ERROR";
-        // A money stop, or a failure no later try can get past: the tries end now and the team is told.
-        recorded = await settings.repository.recordFailure("STORY", due.item_id, code, !lateWorkRetriable(code));
+        try {
+          recorded = await settings.repository.recordFailure("STORY", due.item_id, { code, step: lateStoryStepOf(record),
+            final: !lateWorkRetriable(code), repeatEnds: lateWorkRepeatEnds(code) });
+        } catch (error) {
+          unrecorded = true;
+          log("LATE_STORY_FAILURE_UNRECORDED", { ...ids, code: codeOf(error) });
+        }
         return true;
       }
     });
-    log("LATE_STORY_TRIED", { ...ids, subject, outcome: written.outcome, failureCode: written.failureCode, stored: written.stored });
+    log("LATE_STORY_TRIED", { ...ids, subject, outcome: written.outcome, failureCode: written.failureCode, stored: written.stored, recorded });
     if (written.stored === "INSERTED" || written.stored === "ALREADY_PRESENT") {
-      await settings.repository.end("STORY", due.item_id, "FINISHED");
-      await settings.afterWritten?.(due.run_id).catch(() => undefined);
+      // The stored row decides: a FAILED one already there reads as ended, never as written.
+      await settings.repository.end("STORY", due.item_id, "FINISHED", "WRITTEN");
+      if (written.stored === "INSERTED" && written.outcome !== "FAILED") await settings.afterWritten?.(due.run_id).catch(() => undefined);
       return "FINISHED";
     }
     if (written.stored === "RUN_ERASED") {
-      await settings.repository.end("STORY", due.item_id, "ENDED");
+      await settings.repository.end("STORY", due.item_id, "ENDED", "GONE");
       return "ENDED";
     }
     if (written.stored === "NOT_RECORDED") {
-      recorded = await settings.repository.recordFailure("STORY", due.item_id, "STORY_UNEXPECTED_ERROR", false);
+      // Written but not stored: the next try replays its answered calls and stores it; this one counts as a failure of ours.
+      recorded = await settings.repository.recordFailure("STORY", due.item_id, { code: "STORY_UNEXPECTED_ERROR", step: "store",
+        final: false, repeatEnds: false });
     }
-    return recorded ?? "NOT_LATE";
+    return unrecorded ? "UNRECORDED" : recorded ?? "NOT_LATE";
   } catch (error) {
     // The store could not be read or written: the take's two hours pass and the next try comes then.
     log("LATE_STORY_TRY_FAILED", { ...ids, code: codeOf(error) });
@@ -286,11 +397,16 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
   }
 }
 
-export const LATE_STORY_SWEEP = Object.freeze({ everyMs: 60_000, limit: 10 });
+export const LATE_STORY_SWEEP = Object.freeze({ everyMs: 60_000, limit: 10, retire: 200 });
 
-/** One pass: every late story due, oldest first, one after another. Never rejects. */
+/** One pass: the retention, then every late story to act on, oldest first, one after another. Never rejects. */
 export async function sweepLateStories(settings: LateStorySettings, limit: number = LATE_STORY_SWEEP.limit)
   : Promise<readonly LateStoryTryOutcome[]> {
+  try {
+    await settings.repository.retire(LATE_STORY_SWEEP.retire);
+  } catch (error) {
+    safe(settings.log)("LATE_WORK_RETIRE_FAILED", { code: codeOf(error) });
+  }
   let due: readonly LateStoryDue[];
   try {
     due = await settings.repository.readStoriesDue(limit);
@@ -321,10 +437,15 @@ export function startLateStorySweep(settings: LateStorySettings & Readonly<{ eve
 
 /* ------------------------------------------------------------------------------------------------ a report */
 
-/** The late-work ports a closing uses (investigation-close.ts); absent: a failed version is stored at once, as before. */
+/**
+ * The late-work ports a closing uses (investigation-close.ts); absent: a failed version is stored at once, as before. The ordinary
+ * sweeps never list a late closing: `readDue` hands the ones to act on, from their own due time.
+ */
 export type LateReportPorts = Readonly<{
-  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "takeTry" | "recordFailure" | "end">;
+  repository: Pick<PostgresLateWorkRunnerRepository, "open" | "takeTry" | "wait" | "recordFailure" | "end">;
   trySubjectsOf: (runId: string, base: string) => Promise<readonly string[]>;
+  /** Whether the gates have room for a try now; absent: always. */
+  roomFor?: () => Promise<boolean>;
 }>;
 
 export type { LateWorkKind };

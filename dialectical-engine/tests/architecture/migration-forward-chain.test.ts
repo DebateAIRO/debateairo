@@ -3075,7 +3075,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0241: 0241, `export-improve-setting-and-publish-waits-forward0241.json`, and", "0131 to 0241 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and eighteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and twenty-five functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // A story or a report whose writers all failed on our side, kept as late and tried again. Found by name, so a later step leaves this
@@ -3100,27 +3100,37 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new objects: one table, eighteen functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
-    const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_holds_internal(uuid,uuid)",
-      "identity.late_work_wait_internal(integer)", "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea)",
-      "identity.read_late_stories_due(integer)", "identity.take_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,boolean)",
-      "identity.end_late_work(text,uuid,text)", "identity.read_own_late_work(uuid,uuid)", "identity.run_story_is_late(uuid)",
-      "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)", "identity.press_late_work_internal(text,uuid,uuid,uuid)",
-      "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)", "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)",
+    // Only new objects: one table, twenty-five functions, its two triggers and their grants; nothing of billing, nothing earlier changed.
+    const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_standing_internal(uuid,uuid)",
+      "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)", "identity.late_work_wait_internal(integer)",
+      "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
+      "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)",
+      "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
+      "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
+      "identity.retire_late_work(integer)", "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
+      "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)",
+      "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
+      "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)",
       "identity.forget_erased_debate_late_work(uuid)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
     expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["identity.late_work"]);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
-      "GRANT EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_late_stories_due(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_late_reports_due(text,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_unreported_closings_v2(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.read_public_reports_unwritten_v2(integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.take_late_work_try(text,uuid) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,boolean) TO debateai_rls_all_accounts;",
-      "GRANT EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.wait_late_work_try(text,uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,text,boolean,boolean) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text,text) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.retire_late_work(integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.run_story_is_late(uuid) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.claim_late_work_mail(integer) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean) TO debateai_rls_all_accounts;",
       "GRANT EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_own_late_public_reports(uuid,uuid) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION identity.late_work_list_internal(integer) TO debateai_staff_security_owner;",
@@ -3135,8 +3145,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // No question, answer, report or reply text is read; the one sealed column is a story's own material, checked by 0132's three checks.
     expect(statements).not.toMatch(/\bquestion_line\b|\braw_text\b|\bparse_error\b/u);
     expect(statements).toContain("core.content_envelope_attestation_bytes(NEW.run_id, 'identity.late_work', NEW.item_id::text, 'content_ciphertext', NEW.content_ciphertext)");
-    // Bounded: a round lasts a day, at most twenty rounds, the spacing a dig step's, the press the Owner's alone (TEAM_GRANT).
+    // Bounded: a round lasts a day, at most twenty rounds, the spacing a dig step's, the press the Owner's alone (TEAM_GRANT); the
+    // material and the ended rows go 30 days on; the team's email is claimed at most three times and twenty times a day.
     expect(statements.match(/interval '24 hours'/gu)).toHaveLength(2);
+    expect(statements).toContain("mail_tries BETWEEN 0 AND 3");
+    expect(statements).toContain("v_room := 20 - ");
     expect(statements).toContain("CHECK (round BETWEEN 1 AND 20)");
     expect(statements).toContain("PERFORM staff.require_http_authority(p_context, p_token, 'TEAM_GRANT');");
     const loader = await readFile(new URL("migration-forward0242.ts", DB_SOURCE), "utf8");
@@ -3150,7 +3163,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "MIGRATION_FORWARD0242_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
       "debateai_erasure_runtime", "debateai_staff_security_owner", "identity.late_work", "CONTENT_CARRIERS", "tests/integration/late-work-0242.test.ts",
-      "TEAM_GRANT", "late-work:<item>", "DIG_RESULT_RETRY", "LATE_WORK_DEBATE_NOT_ERASED",
+      "TEAM_GRANT", "late-work:<item>", "DIG_RESULT_RETRY", "LATE_WORK_DEBATE_NOT_ERASED", "REPEATED", "PAUSED", "30 days",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");

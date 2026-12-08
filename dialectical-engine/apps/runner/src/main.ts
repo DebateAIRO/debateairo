@@ -10,8 +10,9 @@ import {
 } from "@debateai/crypto";
 import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
-  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository, withRunContentLease
+  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
 } from "@debateai/db";
+import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
@@ -43,7 +44,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type ProviderGateway } from "@debateai/providers";
+import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -369,6 +370,26 @@ assertRunnerPrimaryProviderConfiguration({
  */
 const lateStories = lateStoryPortsOf(pool, storyLog);
 /**
+ * 0242: whether the gates have room for a late try asking these members now (all the gates, with none named): every gate that serves
+ * one of them is active, its day open, with a call left and money left for its largest hold. A gate that cannot be read has none. Off
+ * the preview there are no gates: always. With no room the try waits and nothing is counted; each call is still reserved by its gate
+ * before it is sent.
+ */
+const lateWorkRoomFor = async (providerRefs?: readonly string[]): Promise<boolean> => {
+  if (previewGate === undefined) return true;
+  const subjects = previewCallSubjects(previewGate);
+  const gates = providerRefs === undefined ? Object.keys(previewGateRemaining)
+    : [...new Set(providerRefs.map((ref) => subjects.subjectOf(ref).gate).filter((gate): gate is NonNullable<typeof gate> => gate !== null))];
+  for (const gate of gates) {
+    const read = (previewGateRemaining as Readonly<Record<string, () => Promise<PreviewGateRemaining>>>)[gate];
+    if (read === undefined) return false;
+    const remaining = await read().catch(() => null);
+    if (remaining === null || remaining.state !== "active" || !remaining.windowOpen || remaining.remainingCalls < 1
+      || remaining.remainingNanoUsd < remaining.largestReservationNanoUsd) return false;
+  }
+  return true;
+};
+/**
  * VERDICT STORY: one writer for this runner, on the runner's OWN pool (the
  * content lease is borrowed by pool identity). Its boot resolver covers every
  * configured provider, but the runner hands every run's story that run's own
@@ -436,7 +457,7 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
   // R22 decision 7: a written report takes its investigation's page texts and passages with it. A FAILED one may be written
   // again; the sweep takes them once nothing runs either way.
   onReportSettled: (settled) => settled.outcome === "FAILED" ? undefined : wipeInvestigationPassages(pool, settled.rootRunId),
-  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
+  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, roomFor: () => lateWorkRoomFor(), log: storyLog });
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
 /**
@@ -695,19 +716,23 @@ const treeSweep = pathRewrite === undefined || retireRequestStanding ? null
 const publicReports = composePublicReport({ pool, targets: providerTargets, reserveMicros: closingReserves, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
   priceOf: (providerRef) => closingPrices.get(providerRef) ?? null, log: storyLog, settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels,
+  roomFor: () => lateWorkRoomFor(),
   // Task 56h: a report's carrier is charged to its own run's version's guard, as a claimed run is (S6); Task 57l: the one mapper above.
   ...(runVersionMap === undefined ? {} : { mapCarrier: runVersionMap }) });
 const publicTreeSweep = pathRewrite === undefined || retireRequestStanding ? null
   : startPublicTreeSweep({ ...pathRewrite.publicTree, reports: publicReports, ...mapRunOf, paused: () => retirementSignal.claimsStopped() });
 const investigationCloseSweep = investigationClose === undefined || retireRequestStanding ? null
   : startInvestigationCloseSweep({ ...investigationClose, paused: () => retirementSignal.claimsStopped() });
-// 0242: a late story is written again at boot and every minute once its next try is due, from its sealed material, by the runner's
-// configured members, each try replaying what an earlier one was answered; once written, a closing waiting on it may start. None
-// while this release retires.
+// 0242: a late story is written again at boot and every minute once its next try is due, from its sealed material, by the members its
+// first write could ask (the material names them; any other configured member is never asked), under the first write's own lease (the
+// debate and its memory-linked earlier debate), each try replaying what an earlier one was answered; once written, a closing waiting on
+// it may start. None while this release retires.
+const lateStoryMemory = new MemoryRepository(pool);
 const lateStorySweep = retireRequestStanding ? null : startLateStorySweep({
   ...lateStories, writer: storyWriter, fenceOf: closingRandomBytes,
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-  stepLease: (runId: string) => (use) => withRunContentLease(pool, [runId], use),
+  stepLease: (runId: string) => (use) => lateStoryMemory.withDisclosureContentLease([runId], use),
+  roomFor: (providerRefs: readonly string[]) => lateWorkRoomFor(providerRefs),
   trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
   replayBookOf: (runId: string, subjects: readonly string[]) => readReplayBook(pool, runId, subjects),
   ...mapRunOf,

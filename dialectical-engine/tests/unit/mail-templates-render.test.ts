@@ -39,12 +39,18 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   happened: "2026-11-05T09:30:00.000Z",
   // 0200: an emailed sign-in code (six digits, a leading zero kept).
   code: "012345",
-  // 0242: the team's notice of a story or a report still not written after a day: the step, ids, tries, the last code, the team page.
+  // 0242: the team's notice of a story or a report whose tries stopped: the step, ids, the round, tries, the last code and step, why,
+  // and the team page.
   step: "debate's story",
   itemId: "33333333-3333-4333-8333-333333333333",
   runId: "44444444-4444-4444-8444-444444444444",
+  round: "2",
   tries: "16",
   failureCode: "STORY_TRANSPORT_DEATH",
+  failureStep: "round:2",
+  dayOver: "true",
+  sameTwice: "false",
+  moneyStop: "false",
   teamUrl: "https://dezbatere.ro/admin/team?tab=problems",
   story: "true",
   report: "false",

@@ -16,7 +16,8 @@ const REFUSALS: Readonly<Record<string, string>> = Object.freeze({
   STAFF_INPUT_INVALID: `${K}.failed`
 });
 const OUTCOMES: Readonly<Record<string, string>> = Object.freeze({
-  PRESSED: `${K}.pressed`, ALREADY: `${K}.already`, NOT_FOUND: `${K}.notStuck`, NOT_LIVE: `${K}.notLive`, NOT_STUCK: `${K}.notStuck`
+  PRESSED: `${K}.pressed`, ALREADY: `${K}.already`, NOT_FOUND: `${K}.notStuck`, NOT_LIVE: `${K}.notLive`, NOT_STUCK: `${K}.notStuck`,
+  MATERIAL_GONE: `${K}.materialGone`
 });
 
 /** Whether the Owner may press "Try again" on this item: a story whose day of tries is over (a report its person writes again). */
@@ -87,8 +88,10 @@ export function LateWorkPanel({ client, catalog = staffEnglish, locale = "en" }:
           const pressable = page.may_press && lateWorkPressable(item);
           return <li className="stack g8 sf-step" key={`${item.kind}:${item.item_id}`} data-late-work={item.item_id} data-late-work-state={item.state}>
             <p className="b">{t(catalog, `${K}.kind.${item.kind}`, { item: item.item_id, debate: item.run_id })}</p>
-            <p className="sm t2">{t(catalog, `${K}.state.${item.state}`)}{" · "}{t(catalog, `${K}.tries`, { tries: String(item.tries), round: String(item.round) })}
-              {" · "}{t(catalog, `${K}.lastCode`, { code: item.last_failure_code })}</p>
+            <p className="sm t2">{t(catalog, item.state === "GIVEN_UP" && item.given_up_reason !== null ? `${K}.stopped.${item.given_up_reason}`
+              : item.state === "ENDED" && item.end_reason !== null ? `${K}.ended.${item.end_reason}` : `${K}.state.${item.state}`)}
+              {" · "}{t(catalog, `${K}.tries`, { tries: String(item.tries), round: String(item.round) })}
+              {" · "}{t(catalog, `${K}.lastCode`, { code: item.last_failure_code, step: item.last_failure_step })}</p>
             <p className="sm t2">{t(catalog, `${K}.times`, { first: when(item.first_failed_at), last: when(item.last_tried_at) })}
               {item.state === "RETRYING" ? <>{" · "}{t(catalog, `${K}.next`, { at: when(item.next_try_at) })}</> : null}
               {item.mail_state === null ? null : <>{" · "}{t(catalog, `${K}.mail.${item.mail_state}`)}</>}</p>

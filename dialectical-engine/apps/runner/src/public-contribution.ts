@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, type DigAttemptCandidate, PostgresPublicTreeRunnerRepository, decryptContentForRun,
+  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, type DigAttemptCandidate, PostgresPublicTreeRunnerRepository, decryptContentForRun,
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
@@ -349,6 +349,8 @@ export function composePublicReport(input: Readonly<{
   settingsVersionOf?: (runId: string) => number | undefined;
   /** The models the carrier's own settings version seats: a backup writer or checker is one of them. Absent: any configured member. */
   seatedModelsOf?: RunSeatedModels;
+  /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
+  roomFor?: () => Promise<boolean>;
 }>): Readonly<{ settings: InvestigationCloseSettings; list: () => Promise<readonly PublicReportUnwritten[]>; mapCarrier?: (carrierRunId: string) => Promise<void> }> | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -407,7 +409,7 @@ export function composePublicReport(input: Readonly<{
     // Late, not lost (0242): a report whose answer failed on our side is tried again for a day, each try replaying the answered calls
     // of the ones before, before it is stored FAILED (its asker may then write it again) and the team is emailed.
     replayBookOf: (carrierRunId: string, subjects: string | readonly string[]) => readReplayBook(pool, carrierRunId, subjects),
-    lateWork: lateReportPortsOf(pool),
+    lateWork: lateReportPortsOf(pool, input.roomFor),
     payerOf: async (closing: UnreportedClosing) => {
       const row = rows.get(closing.investigationId.toLowerCase());
       return Object.freeze({ ownerRef: row?.writer_ref ?? null, free: row?.free ?? true });
@@ -419,8 +421,10 @@ export function composePublicReport(input: Readonly<{
   });
   return Object.freeze({
     settings,
+    // The reports still to be written, then the late ones to act on from their own due time (0242): a late report never takes the
+    // place of a newer one.
     list: async () => {
-      const listed = await publicTree.readReportsUnwritten();
+      const listed = [...await publicTree.readReportsUnwritten(), ...await new PostgresLateWorkRunnerRepository(pool).readPublicReportsDue(20)];
       for (const row of listed) rows.set(row.report_id.toLowerCase(), row);
       return listed;
     },

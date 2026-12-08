@@ -3477,62 +3477,82 @@ step then before it.
 ## Late, not lost (0242)
 
 The one hundred and thirty-first chain step, after the export's improve setting and publish waits (0241); the chain has no 0239.
-A debate ends with its story; an investigation ends with its
-report, and a public debate with its public report. Each is written by one AI and checked by another, and other makers' AIs stand in
-when those fail. Until this step, when every one of them failed, a story was stored FAILED and could never be written again, and a
-report version was stored FAILED at once. Now a failure on our side is not final: the item is kept as late and tried again by itself,
-spaced as a dig's steps are, for a day, each try going on from where the last stopped; after the day the tries stop and one email goes
-to the team's support address. A story then waits for the Owner's "Try again" on the Team page; a report is stored FAILED as before,
-and its person may write it again.
+A debate ends with its story; an investigation ends with its report, and a public debate with its public report. Each is written by
+one AI and checked by another, and other makers' AIs stand in when those fail. Until this step, when every one of them failed, a story
+was stored FAILED and could never be written again, and a report version was stored FAILED at once. Now a failure on our side is not
+final: the item is kept as late and tried again by itself, spaced as a dig's steps are, for a day, each try going on from where the
+last stopped. The same failure twice at the same step (every AI's draft refused for the same reason) will not heal by itself, so the
+tries stop at once (`REPEATED`); a money stop stops them too. When the tries stop, one email per round goes to the team's support
+mailbox. A story then waits for the Owner's "Try again" on the Team page, which starts one more round; a report is stored FAILED as
+before, and its person may write it again.
+
+The stored final state is the truth: an item reads as over the moment its story row (`serve.answer_story`) or its report
+(`identity.investigation_report`, `identity.public_report`) is stored, in that same write, whatever its own row still says; the row's
+own end follows. So no item can be over without the final state the page knows, and no stored story or report can still read as late.
+What ends an item and what pauses it: the debate erased (its rows go in the erasure's own transaction; a take that comes first ends
+it), the account deleted (the cascade), the account not active or a closing of it asked for (`PAUSED`: no try and nothing counted,
+asked again hourly, resumed when the account holds again, a cancelled closing included), the debate in other hands (the ordinary
+FAILED state is stored, then the item ends), the investigation reopened (a report: that closing is never written). There is no way for
+a person to stop an ended debate; reopening its investigation is the one step of theirs that makes a late report moot.
 
 - `0242_late_work.sql`, `late-work-forward0242.json`, `packages/db/src/migration-forward0242.ts` (`loadForward0242`, appended last
-  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and eighteen functions.
+  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and twenty-five functions.
   - `identity.late_work`: one row per late item, keyed by its kind (`STORY`, `REPORT`, `PUBLIC_REPORT`) and its id (a story's answer
     id, a report's id): the run whose calls it makes and its account (`ON DELETE CASCADE`), a story's answer version or a report's
     closing, when it first failed, its `round` (1, one more for each press, at most 20), how many tries failed in all (`tries`) and in
-    this round (`round_tries`), the last failure's code, when the next try may start (`next_try_at`), its `state` (`RETRYING`,
-    `GIVEN_UP`, `FINISHED`, `ENDED`), the Owner's last press (when, the staff operation, who) and the team's email (`mail_state`
-    `QUEUED`, `SENT` or `FAILED`, with its claim and tries). For a story only, the story's own material as the debate handed it to
-    its writer, sealed under the debate's own key: a content carrier (`identity.late_work` in packages/crypto `CONTENT_CARRIERS`),
-    bound to the item id, checked on insert by `identity.enforce_late_work_content()` (0132's three checks) and written once
-    (`identity.guard_late_work()`: what a row is never changes, and its material may only go). The material goes when the story is
-    written or the item ends. Ids, codes and times otherwise: no question, answer or report text.
+    this round (`round_tries`), the last failure's code and step, when the next try may start (`next_try_at`), its `state`
+    (`RETRYING`, `GIVEN_UP`, `FINISHED`, `ENDED`) with why it gave up (`DAY`, `REPEATED`, `FINAL`) or ended, the Owner's last press
+    (when, the staff operation, who) and the team's email for the round that gave up (`mail_round`, `mail_state` `QUEUED`, `SENT` or
+    `FAILED`, its claim and its claims counted). For a story only, the story's own material as the debate handed it to its writer,
+    sealed under the debate's own key: a content carrier (`identity.late_work` in packages/crypto `CONTENT_CARRIERS`), bound to the item
+    id, checked on insert by `identity.enforce_late_work_content()` (0132's three checks) and written once (`identity.guard_late_work()`:
+    what a row is never changes, and its material may only go). Ids, codes and times otherwise: no question, answer or report text.
+  - Two internal reads the others use: `identity.late_work_standing_internal` (HOLDS, PAUSED, GONE, MOVED, from 0131's ownership
+    events, the account's state and closing request, and 0132's erasure tombstone) and `identity.late_work_settled_internal` (null,
+    DONE, FAILED or REOPENED, from the stored story or report and the closing); and `identity.late_work_wait_internal`, the spacing:
+    5 minutes, twice as long each time, at most 2 hours, as apps/runner/src/dig-retry.ts `DIG_RESULT_RETRY`.
   - The runner, on `debateai_rls_all_accounts` (as 0171 gave it the closings and the rewrites): `identity.open_late_work` at the
-    first failure (`OPENED`, `ALREADY`, `NOT_LIVE` for a debate not live or an account closing); `identity.read_late_stories_due`
-    the late stories whose next try may start, with their sealed material; `identity.take_late_work_try` before a try calls any AI
-    (`NONE` when not late, `TAKEN` with a two-hour lease, `NOT_DUE`, `GIVEN_UP` once its round's 24 hours are over, `ENDED` when
-    the debate no longer holds by `identity.late_work_holds_internal`: still its account's and live by 0132's
-    `identity.web_evidence_run_owner`, and no closing of the account asked for; `FINISHED`); `identity.record_late_work_failure` a try that failed (`RETRYING` after the spacing
-    `identity.late_work_wait_internal`: 5 minutes, twice as long each time, at most 2 hours, as apps/runner/src/dig-retry.ts
-    `DIG_RESULT_RETRY`; `GIVEN_UP` when the next would start after the day, or at once when the runner says no later try can help,
-    a money stop); `identity.end_late_work` (`FINISHED` or `ENDED`). The email is queued once per item.
-  - The person's page, on `debateai_billing_runtime` inside the owner's own request: `identity.read_own_late_work(uuid,uuid)`, the
-    debate's items still late (`identity.request_owner_matches` and 0131's `identity.page_memory_run_owned`, null otherwise).
-  - The admission estimate (X21): `identity.run_story_is_late(uuid)`, so a story tried again stays held whatever the gap since its
-    last call.
+    first failure (`OPENED`, `ALREADY` while late, `CLOSED` once over so the caller stores as before, `NOT_LIVE`);
+    `identity.read_late_stories_due` and `identity.read_late_reports_due` (their own due time); `identity.read_unreported_closings_v2`
+    and `identity.read_public_reports_unwritten_v2`, 0136's and 0147's lists less the late items, so a late report never takes the
+    place of a newer one; `identity.take_late_work_try` before a try calls any AI (`SETTLED`, `ENDED`, `PAUSED`, `END_FAILED`, `EXPIRED`,
+    `GIVEN_UP` once the round's 24 hours are over, `NOT_DUE`, `TAKEN` with a two-hour lease); `identity.wait_late_work_try` when the
+    gates have no room (nothing counted); `identity.record_late_work_failure` (a try that failed, at its step: `RETRYING`, or
+    `GIVEN_UP` for the day, the same failure twice at the same step, or a money stop); `identity.end_late_work` (`FINISHED` only when
+    the stored state says written); `identity.retire_late_work` (30 days on: ended rows go; a given-up report's row ends, sooner once
+    its person wrote a newer version). A story given up 30 days ago is listed due once more: its FAILED story is stored and its
+    material goes (`EXPIRED`); a later press answers `MATERIAL_GONE`.
+  - The person's pages, on `debateai_billing_runtime` inside the owner's own request: `identity.read_own_late_work(uuid,uuid)`, the
+    debate's items still late (`identity.request_owner_matches` and 0131's `identity.page_memory_run_owned`, null otherwise), and
+    `identity.read_own_late_public_reports(uuid,uuid)`, their own reports on a public page still late (the report's writer alone).
+  - The admission estimate (X21), on the marker: `identity.run_story_is_late(uuid)`, so a late story is never held among the
+    unfinished debates and late stories can never fill that bound and refuse anyone's new debate; a try asks the gates for room
+    when it is taken instead, and each of its calls is reserved by its gate before it is sent.
   - The team, on `debateai_billing_runtime` through two doors owned by `debateai_staff_security_owner`: `staff.read_late_work` (0235's
     door, `staff.ai_work_access_internal`: the Owner, or a member who may read AI work while `IMPROVE_READING_OFFERED` is on; asked
     before and after) over `identity.late_work_list_internal`, and `staff.press_late_work` (TEAM_GRANT, the Owner's alone, before and
     after, with the independent alert) over `identity.press_late_work_internal`: a given-up story starts one more round at once
-    (`PRESSED`); a press while a try is queued or running, or the same operation again, is `ALREADY`; a report is `NOT_STUCK`. A press
-    that did something is written down as 0196's is: the existing event of a change under TEAM_GRANT (GRANT), reason
-    `SECURITY_RESPONSE`, reference `late-work:<item>`.
-  - The email, on `debateai_rls_all_accounts` (the API's system login): `identity.claim_late_work_mail` (five-minute claims) and
-    `identity.complete_late_work_mail` (`SENT`, or queued again; `FAILED` after ten tries).
+    (`PRESSED`); a press while a try is queued or running, or the same operation again, is `ALREADY`; a report is `NOT_STUCK`; a
+    story given up more than 30 days ago is `MATERIAL_GONE`. A press that did something is written down as 0196's is: the existing
+    event of a change under TEAM_GRANT (GRANT), reason `SECURITY_RESPONSE`, reference `late-work:<item>`.
+  - The email, on `debateai_rls_all_accounts` (the API's system login): `identity.claim_late_work_mail` (five-minute claims, each
+    counted, at most three, at most 20 a UTC day) and `identity.complete_late_work_mail` (`SENT`, or queued again; `FAILED` once its
+    claims are used). One email per round that gave up.
   - The erasure, on `debateai_erasure_runtime`: `identity.forget_erased_debate_late_work(uuid)`, an erased debate's rows in the
     erasure's own transaction (`packages/db/src/erasure-page-memory.ts` `finalizeWithPageMemory`, beside 0237's forget); without the
     tombstone it refuses, `LATE_WORK_DEBATE_NOT_ERASED`.
-- Not in the person's export: a row is a pending state the debate's page shows; the only content it holds is a working copy of the
-  debate's own material, which the export carries as the debate, and which goes as soon as the story is written. Its behaviour on real
-  rows: `tests/integration/late-work-0242.test.ts`.
+- Retention: a story's material goes when the story is written, when the item ends, and 30 days after it was given up; rows that
+  ended keep ids and codes only and go 30 days later. Not in the person's export: a row is a pending state the debate's page shows,
+  and the only content it holds is a working copy of the debate's own material, which the export carries as the debate. Its
+  behaviour on real rows: `tests/integration/late-work-0242.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and eighteen new functions the release before never
-reads or calls; no earlier table, function, CHECK or grant changes; no billing relation or function, so its manifest names 0130's
-verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. No statement needs a
-`-- n1: reviewed <reason>` line: its one trigger pair is on its own new table. It amends no earlier step and has no
-`replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag, settings, volatility, body and ACL;
-the table's owner, ACL, columns, constraints, indexes and triggers), which every later `migrate()` compares. It is replay-safe in the
-repository's form, and its integration test applies it a second time.
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and twenty-five new functions the release before never
+reads or calls; no earlier table, function, CHECK or grant changes (the two `_v2` lists are new functions; 0136's and 0147's stay as
+they are); no billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
+`previous.verifierSha256` and its own. No statement needs a `-- n1: reviewed <reason>` line: its one trigger pair is on its own new
+table. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer
+flag, settings, volatility, body and ACL; the table's owner, ACL, columns, constraints, indexes and triggers), which every later
+`migrate()` compares. It is replay-safe in the repository's form, and its integration test applies it a second time.
 
 The database step goes first: the release that keeps stories and reports late calls functions only this step creates. The release
 before never calls them, so the step can stay applied if the site goes back; a story left late then is not tried until a release that

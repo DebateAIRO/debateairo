@@ -1,34 +1,42 @@
 // tests/integration/late-work-0242.test.ts
 // Migration 0242 on real PostgreSQL: a story or a report whose writers all failed on our side is kept as late. Unless a test says
 // otherwise every row is written by the code that writes it in the product: a story's first failure by the runner's own ports on the
-// runner's login (its material sealed under the debate's key, then read back), each try by the runner's take and failure on the same
-// login, the team's email by the API's claim and completion on its system login, the person's read on the API's request login inside
-// the owner's own request, and the erasure's forget on the erasure login. Timing alone is moved by hand: a try is made due, or a round's
-// day is made over, instead of waiting. Data is made up.
+// runner's login (its material sealed under the debate's key, then read back), each try by the runner's take, wait and failure on the
+// same login, a stored story or report by its own repository, the team's email by the API's claim and completion on its system login,
+// the person's reads on the API's request login inside the owner's own request, and the erasure's forget on the erasure login. Timing
+// alone is moved by hand: a try is made due, or a round's day, or 30 days, made over, instead of waiting; and the conditions a person or
+// the site sets elsewhere (an account suspended, a closing asked for, a debate handed over, an investigation reopened) are set on their
+// rows. Data is made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRunnerRepository, configureContentEncryption,
-  contentCipherFor, createPool, migrate, type Pool
+  PostgresInvestigationReportRunnerRepository, PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRunnerRepository,
+  configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
+import { investigationReportIdOf } from "../../apps/runner/src/investigation-close.js";
 import { lateStoryMaterialFrom, lateStoryMaterialOf } from "../../apps/runner/src/late-work.js";
 import { lateStoryPortsOf } from "../../apps/runner/src/late-work-sources.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, seedSessionAccount, type RlsLogins, type RlsTestAccount } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
-const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_holds_internal(uuid,uuid)",
-  "identity.late_work_wait_internal(integer)", "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea)",
-  "identity.read_late_stories_due(integer)", "identity.take_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,boolean)",
-  "identity.end_late_work(text,uuid,text)", "identity.read_own_late_work(uuid,uuid)", "identity.run_story_is_late(uuid)",
-  "identity.late_work_list_internal(integer)", "identity.press_late_work_internal(text,uuid,uuid,uuid)", "identity.claim_late_work_mail(integer)",
-  "identity.complete_late_work_mail(text,uuid,uuid,boolean)", "identity.forget_erased_debate_late_work(uuid)",
-  "staff.read_late_work(jsonb,text,integer,boolean)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"] as const;
-const RUNNER_ONES = ["identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
-  "identity.take_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,boolean)", "identity.end_late_work(text,uuid,text)",
-  "identity.run_story_is_late(uuid)", "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)"];
-const REQUEST_ONES = ["identity.read_own_late_work(uuid,uuid)", "staff.read_late_work(jsonb,text,integer,boolean)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"];
+const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_standing_internal(uuid,uuid)",
+  "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)", "identity.late_work_wait_internal(integer)",
+  "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
+  "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)", "identity.read_public_reports_unwritten_v2(integer)",
+  "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
+  "identity.end_late_work(text,uuid,text,text)", "identity.retire_late_work(integer)", "identity.read_own_late_work(uuid,uuid)",
+  "identity.read_own_late_public_reports(uuid,uuid)", "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)",
+  "staff.read_late_work(jsonb,text,integer,boolean)", "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
+  "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)", "identity.forget_erased_debate_late_work(uuid)"] as const;
+const RUNNER_ONES = ["identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
+  "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)", "identity.read_public_reports_unwritten_v2(integer)",
+  "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)", "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)",
+  "identity.end_late_work(text,uuid,text,text)", "identity.retire_late_work(integer)", "identity.run_story_is_late(uuid)", "identity.claim_late_work_mail(integer)",
+  "identity.complete_late_work_mail(text,uuid,uuid,boolean)"];
+const REQUEST_ONES = ["identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)", "staff.read_late_work(jsonb,text,integer,boolean)",
+  "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"];
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"] as const;
 
@@ -45,13 +53,17 @@ let erasure: Pool;
 
 const noLog = () => undefined;
 const row = async (kind: string, item: string) => (await database.pool.query<{ state: string; round: number; tries: number; round_tries: number;
-  last_failure_code: string; mail_state: string | null; has_content: boolean; wait_minutes: number; pressed: boolean }>(
-  `SELECT state, round, tries, round_tries, last_failure_code, mail_state, content_ciphertext IS NOT NULL AS has_content,
-     round(extract(epoch FROM next_try_at - clock_timestamp()) / 60)::int AS wait_minutes, pressed_at IS NOT NULL AS pressed
+  last_failure_code: string; last_failure_step: string; given_up_reason: string | null; end_reason: string | null; mail_state: string | null;
+  mail_round: number | null; mail_tries: number; has_content: boolean; wait_minutes: number; pressed: boolean }>(
+  `SELECT state, round, tries, round_tries, last_failure_code, last_failure_step, given_up_reason, end_reason, mail_state, mail_round, mail_tries,
+     content_ciphertext IS NOT NULL AS has_content, round(extract(epoch FROM next_try_at - clock_timestamp()) / 60)::int AS wait_minutes,
+     pressed_at IS NOT NULL AS pressed
    FROM identity.late_work WHERE kind=$1 AND item_id=$2`, [kind, item])).rows[0];
 const due = (item: string) => database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1", [item]);
 const dayOver = (item: string) => database.pool.query(`UPDATE identity.late_work SET round_started_at = clock_timestamp() - interval '25 hours',
   next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1`, [item]);
+const monthOn = (item: string) => database.pool.query("UPDATE identity.late_work SET state_at = clock_timestamp() - interval '31 days' WHERE item_id=$1", [item]);
+const failure = (code: string, step: string, final = false, repeatEnds = false) => ({ code, step, final, repeatEnds });
 
 /** A debate of the owner's and its first story failure, kept late by the runner's own ports: the answer id and the material. */
 async function lateStory(label: string) {
@@ -63,10 +75,69 @@ async function lateStory(label: string) {
   const ports = lateStoryPortsOf(runner, noLog);
   const sealed = await ports.seal(runId, answerId, material);
   expect(sealed).not.toBeNull();
-  const opened = await ports.repository.open({ kind: "STORY", itemId: answerId, runId, failureCode: "STORY_TRANSPORT_DEATH", answerVersion: 1,
-    investigationId: null, reportVersion: null, material: sealed });
+  const opened = await ports.repository.open({ kind: "STORY", itemId: answerId, runId, failureCode: "STORY_TRANSPORT_DEATH", step: "round:1",
+    answerVersion: 1, investigationId: null, reportVersion: null, material: sealed });
   return { runId, answerId, material, ports, opened };
 }
+
+/**
+ * The ordinary FAILED story row, set on its table by hand: the story writer's own store (packages/story, tested in the story suites) needs a
+ * served answer this debate does not have, so its checks are set aside for this one row.
+ */
+async function storeFailedStory(runId: string, answerId: string): Promise<"INSERTED"> {
+  const client = await database.pool.connect();
+  try {
+    await client.query("SET session_replication_role = replica");
+    await client.query(`INSERT INTO serve.answer_story (story_id, run_id, answer_id, answer_version, outcome, failure_code, rounds, artifact_refs, content)
+      VALUES ($1,$2,$3,1,'FAILED','STORY_CHECK_UNAVAILABLE',0,'[]'::jsonb,'{}'::jsonb)`, [randomUUID(), runId, answerId]);
+  } finally {
+    await client.query("SET session_replication_role = DEFAULT");
+    client.release();
+  }
+  return "INSERTED";
+}
+
+/**
+ * The debate handed to another account, its ownership event set on its table by hand: the product's hand-over (0143) re-wraps an encrypted
+ * debate's key first, which this condition does not need, so the event's own checks are set aside for this one row.
+ */
+async function handOver(runId: string, ownerRef: string): Promise<void> {
+  const client = await database.pool.connect();
+  try {
+    await client.query("SET session_replication_role = replica");
+    await client.query(`INSERT INTO core.run_ownership_event (run_id, owner_ref, at_seq)
+      VALUES ($1,$2,(SELECT coalesce(max(at_seq),0) + 1 FROM core.run_ownership_event))`, [runId, ownerRef]);
+  } finally {
+    await client.query("SET session_replication_role = DEFAULT");
+    client.release();
+  }
+}
+
+/** Another active account, a debate may be handed to. */
+async function anotherAccount(): Promise<string> {
+  const ownerRef = randomUUID();
+  await database.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,phone_ciphertext,
+      password_hash,pseudonym,audit_token,owner_ref,state,adult_affirmed_at,created_at)
+    VALUES ($1,$2,'{}'::jsonb,'{}'::jsonb,NULL,'test-password-hash',$3,$4,$5,'active',now(),now())`,
+  [randomUUID(), randomBytes(32), `handed-${randomUUID()}`, randomUUID(), ownerRef]);
+  return ownerRef;
+}
+
+/** An investigation closed on a debate of the owner's, its first closing waiting for its report. */
+async function closedInvestigation(label: string) {
+  const runId = await createEncryptedStoryRun(database.pool, owner, `late-work report ${label} ${randomUUID()}`);
+  const investigationId = randomUUID();
+  await database.pool.query(`INSERT INTO identity.investigation (investigation_id, owner_ref, root_run_id, state, closed_at, report_version)
+    VALUES ($1,$2,$3,'closed',clock_timestamp(),1)`, [investigationId, owner.ownerRef, runId]);
+  await database.pool.query("INSERT INTO identity.investigation_closing (investigation_id, report_version, owner_ref) VALUES ($1,1,$2)",
+    [investigationId, owner.ownerRef]);
+  const reportId = investigationReportIdOf(investigationId, 1);
+  return { runId, investigationId, reportId };
+}
+const failedReport = (investigationId: string, reportId: string) => new PostgresInvestigationReportRunnerRepository(runner).record({ investigationId,
+  reportVersion: 1, reportId, outcome: "FAILED", storyOutcome: null, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", coveredRewrite: null,
+  dossierFingerprint: "0".repeat(64), ladderStep: 1, leftOut: 0, answerRounds: 1, storyRounds: 0, writerLineage: null, checkerLineage: null,
+  artifactRefs: [], spentMicros: 0, content: null, settingsVersion: null });
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -94,9 +165,10 @@ describe("0242: late, not lost", () => {
     const story = await lateStory("kept");
     expect(story.opened).toBe("OPENED");
     expect(await row("STORY", story.answerId)).toMatchObject({ state: "RETRYING", round: 1, tries: 1, round_tries: 1, last_failure_code: "STORY_TRANSPORT_DEATH",
-      mail_state: null, has_content: true, wait_minutes: 5 });
+      last_failure_step: "round:1", mail_state: null, has_content: true, wait_minutes: 5 });
     expect(await story.ports.repository.open({ kind: "STORY", itemId: story.answerId, runId: story.runId, failureCode: "STORY_UNEXPECTED_ERROR",
-      answerVersion: 1, investigationId: null, reportVersion: null, material: await story.ports.seal(story.runId, story.answerId, story.material) })).toBe("ALREADY");
+      step: "round:2", answerVersion: 1, investigationId: null, reportVersion: null,
+      material: await story.ports.seal(story.runId, story.answerId, story.material) })).toBe("ALREADY");
     // Not due for five minutes: the runner's queue does not list it yet; then due, and its material opens into the same write.
     const repository = new PostgresLateWorkRunnerRepository(runner);
     expect((await repository.readStoriesDue(50)).map((item) => item.item_id)).not.toContain(story.answerId);
@@ -105,21 +177,24 @@ describe("0242: late, not lost", () => {
     expect(listed).toMatchObject({ run_id: story.runId, answer_version: 1, round: 1, tries: 1 });
     expect(lateStoryMaterialFrom(await story.ports.open(story.runId, story.answerId, listed.content))).toEqual(JSON.parse(JSON.stringify(story.material)));
     // A material bound to another item, or not attested, is refused by the content check.
-    await expect(runner.query("SELECT identity.open_late_work('STORY',$1,$2,1,NULL,NULL,'STORY_TRANSPORT_DEATH',$3::jsonb,$4)",
+    await expect(runner.query("SELECT identity.open_late_work('STORY',$1,$2,1,NULL,NULL,'STORY_TRANSPORT_DEATH','round:1',$3::jsonb,$4)",
       [randomUUID(), story.runId, JSON.stringify((await story.ports.seal(story.runId, story.answerId, story.material))!.envelope), randomBytes(32)]))
       .rejects.toMatchObject({ code: "22023" });
   }, 120_000);
 
-  it("each try is taken once, before any call; a failure of ours waits 5 minutes, then twice as long each time, at most 2 hours", async () => {
+  it("each try is taken once, before any call; a failure of ours waits 5 minutes, then twice as long each time, at most 2 hours; no room waits uncounted", async () => {
     const story = await lateStory("spaced");
     const repository = new PostgresLateWorkRunnerRepository(runner);
     expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("NOT_DUE");
     await due(story.answerId);
-    expect(await repository.takeTry("STORY", story.answerId)).toMatchObject({ outcome: "TAKEN", round: 1, tries: 1 });
+    expect(await repository.takeTry("STORY", story.answerId)).toMatchObject({ outcome: "TAKEN", round: 1, tries: 1, lastFailureStep: "round:1" });
     // Taken: no other copy takes it for the next two hours.
     expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("NOT_DUE");
     expect((await row("STORY", story.answerId))!.wait_minutes).toBe(120);
-    expect(await repository.recordFailure("STORY", story.answerId, "STORY_CHECK_UNAVAILABLE", false)).toBe("RETRYING");
+    // The gates had no room: it waits ten minutes and nothing is counted.
+    expect(await repository.wait("STORY", story.answerId)).toBe("WAITING");
+    expect(await row("STORY", story.answerId)).toMatchObject({ tries: 1, round_tries: 1, wait_minutes: 10 });
+    expect(await repository.recordFailure("STORY", story.answerId, failure("STORY_CHECK_UNAVAILABLE", "round:1", false, true))).toBe("RETRYING");
     expect(await row("STORY", story.answerId)).toMatchObject({ tries: 2, round_tries: 2, last_failure_code: "STORY_CHECK_UNAVAILABLE", wait_minutes: 10 });
     expect((await database.pool.query<{ minutes: number[] }>(
       "SELECT array_agg(extract(epoch FROM identity.late_work_wait_internal(n))::int / 60 ORDER BY n) AS minutes FROM generate_series(1,8) AS n")).rows[0]!.minutes)
@@ -127,37 +202,206 @@ describe("0242: late, not lost", () => {
     // Nothing is taken for a story that is not late: a first write goes on as before.
     expect((await repository.takeTry("STORY", randomUUID())).outcome).toBe("NONE");
     // Written: it ends, and its material goes.
-    expect(await repository.end("STORY", story.answerId, "FINISHED")).toBe("RECORDED");
-    expect(await row("STORY", story.answerId)).toMatchObject({ state: "FINISHED", has_content: false });
-    expect(await repository.end("STORY", story.answerId, "FINISHED")).toBe("NOT_LATE");
+    expect(await repository.end("STORY", story.answerId, "FINISHED", "WRITTEN")).toBe("RECORDED");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "FINISHED", end_reason: "WRITTEN", has_content: false });
+    expect(await repository.end("STORY", story.answerId, "FINISHED", "WRITTEN")).toBe("NOT_LATE");
   }, 120_000);
 
-  it("after a day the tries stop and one email is queued: ids and codes only; a money stop ends them at once; a later give-up queues no second email", async () => {
+  it("the same failure twice at the same step stops the tries at once and queues the email; another step or a dead transport goes on", async () => {
+    const story = await lateStory("repeated");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    // The first failure was a dead transport at round 1; a refused draft at round 2 is new; the same refused draft at round 2 again is not.
+    expect(await repository.recordFailure("STORY", story.answerId, failure("STORY_WRITE_REJECTED", "round:2", false, true))).toBe("RETRYING");
+    expect(await repository.recordFailure("STORY", story.answerId, failure("STORY_WRITE_REJECTED", "round:3", false, true))).toBe("RETRYING");
+    expect(await repository.recordFailure("STORY", story.answerId, failure("STORY_WRITE_REJECTED", "round:3", false, true))).toBe("GIVEN_UP");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", given_up_reason: "REPEATED", mail_state: "QUEUED", mail_round: 1,
+      has_content: true });
+    // A dead transport repeating is tried for the day: the runner does not ask the repeat rule for it.
+    const transport = await lateStory("transport");
+    for (let at = 0; at < 3; at += 1) {
+      expect(await repository.recordFailure("STORY", transport.answerId, failure("STORY_TRANSPORT_DEATH", "round:1"))).toBe("RETRYING");
+    }
+  }, 120_000);
+
+  it("after a day the tries stop and the round's email is queued: ids and codes only, each claim counted, at most three; a later round emails again", async () => {
     const story = await lateStory("day");
     const repository = new PostgresLateWorkRunnerRepository(runner);
     await dayOver(story.answerId);
     expect(await repository.takeTry("STORY", story.answerId)).toMatchObject({ outcome: "GIVEN_UP", lastFailureCode: "STORY_TRANSPORT_DEATH" });
-    expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", mail_state: "QUEUED", has_content: true });
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", given_up_reason: "DAY", mail_state: "QUEUED", mail_round: 1, has_content: true });
     // The runner's queue no longer lists it: no try starts after the day.
     expect((await repository.readStoriesDue(50)).map((item) => item.item_id)).not.toContain(story.answerId);
     const mail = new PostgresLateWorkMailRepository(system);
-    const claimed = (await mail.claimMail(50)).filter((claim) => claim.item_id === story.answerId);
+    const claimOf = async () => (await mail.claimMail(50)).filter((claim) => claim.item_id === story.answerId);
+    const claimed = await claimOf();
     expect(claimed).toHaveLength(1);
-    expect(Object.keys(claimed[0]!).sort()).toEqual(["answer_version", "claim", "investigation_id", "item_id", "kind", "last_failure_code", "report_version",
-      "round", "run_id", "tries"]);
-    expect(claimed[0]).toMatchObject({ kind: "STORY", run_id: story.runId, tries: 1, last_failure_code: "STORY_TRANSPORT_DEATH" });
-    // Claimed: another drain does not take it again while the claim holds.
-    expect((await mail.claimMail(50)).filter((claim) => claim.item_id === story.answerId)).toEqual([]);
-    expect(await mail.completeMail("STORY", story.answerId, claimed[0]!.claim, true)).toBe("RECORDED");
-    expect(await mail.completeMail("STORY", story.answerId, claimed[0]!.claim, true)).toBe("NOT_CLAIMED");
-    expect((await row("STORY", story.answerId))!.mail_state).toBe("SENT");
-    // The Owner presses, and the next try stops on a money stop: given up at once, and the team is not emailed twice.
+    expect(Object.keys(claimed[0]!).sort()).toEqual(["answer_version", "claim", "given_up_reason", "investigation_id", "item_id", "kind", "last_failure_code",
+      "last_failure_step", "report_version", "round", "run_id", "tries"]);
+    expect(claimed[0]).toMatchObject({ kind: "STORY", run_id: story.runId, round: 1, tries: 1, last_failure_code: "STORY_TRANSPORT_DEATH", given_up_reason: "DAY" });
+    // Claimed: another drain does not take it again while the claim holds; the claim itself counted.
+    expect(await claimOf()).toEqual([]);
+    expect((await row("STORY", story.answerId))!.mail_tries).toBe(1);
+    // A send that failed is queued again; one whose mark was lost (a crash after sending) is claimed again only once its claim lapsed, and counted.
+    expect(await mail.completeMail("STORY", story.answerId, claimed[0]!.claim, false)).toBe("RECORDED");
+    const second = await claimOf();
+    await database.pool.query("UPDATE identity.late_work SET mail_claimed_until = clock_timestamp() - interval '1 second' WHERE item_id=$1", [story.answerId]);
+    const third = await claimOf();
+    expect([second.length, third.length, (await row("STORY", story.answerId))!.mail_tries]).toEqual([1, 1, 3]);
+    await database.pool.query("UPDATE identity.late_work SET mail_claimed_until = clock_timestamp() - interval '1 second' WHERE item_id=$1", [story.answerId]);
+    // Three claims used: never a fourth send; the team page shows it failed.
+    expect(await claimOf()).toEqual([]);
+    expect((await row("STORY", story.answerId))!.mail_state).toBe("FAILED");
+    // The Owner presses; the next round ends on a money stop: given up at once, and that round's own email is queued.
     expect((await database.pool.query<{ pressed: { outcome: string; round: number } }>(
       "SELECT identity.press_late_work_internal('STORY',$1,$2,$3) AS pressed", [story.answerId, randomUUID(), randomUUID()])).rows[0]!.pressed)
       .toEqual({ outcome: "PRESSED", round: 2 });
     expect(await repository.takeTry("STORY", story.answerId)).toMatchObject({ outcome: "TAKEN", round: 2 });
-    expect(await repository.recordFailure("STORY", story.answerId, "STORY_ENVELOPE_EXHAUSTED", true)).toBe("GIVEN_UP");
-    expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", round: 2, last_failure_code: "STORY_ENVELOPE_EXHAUSTED", mail_state: "SENT" });
+    expect(await repository.recordFailure("STORY", story.answerId, failure("STORY_ENVELOPE_EXHAUSTED", "round:0", true))).toBe("GIVEN_UP");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", round: 2, given_up_reason: "FINAL", mail_state: "QUEUED", mail_round: 2,
+      mail_tries: 0 });
+    const round2 = await claimOf();
+    expect(round2).toEqual([expect.objectContaining({ round: 2, given_up_reason: "FINAL" })]);
+    expect(await mail.completeMail("STORY", story.answerId, round2[0]!.claim, true)).toBe("RECORDED");
+    expect(await mail.completeMail("STORY", story.answerId, round2[0]!.claim, true)).toBe("NOT_CLAIMED");
+    expect((await row("STORY", story.answerId))!.mail_state).toBe("SENT");
+  }, 120_000);
+
+  it("at most twenty emails are claimed in a UTC day, so a burst of give-ups cannot flood the team's mailbox", async () => {
+    const filler = Array.from({ length: 20 }, () => randomUUID());
+    try {
+      for (const item of filler) {
+        await database.pool.query(`INSERT INTO identity.late_work(kind,item_id,run_id,owner_ref,investigation_id,report_version,first_failed_at,round_started_at,
+            tries,round_tries,last_tried_at,last_failure_code,last_failure_step,next_try_at,state,state_at,given_up_reason,mail_round,mail_state,mail_tries,
+            mail_claimed_at)
+          VALUES('REPORT',$1,$2,$3,$4,1,now(),now(),1,1,now(),'INVESTIGATION_REPORT_CHECK_UNAVAILABLE','answer:1.story:0.ladder:1',now(),'GIVEN_UP',now(),'DAY',1,
+            'SENT',1,clock_timestamp())`, [item, randomUUID(), owner.ownerRef, randomUUID()]);
+      }
+      const story = await lateStory("bounded");
+      await dayOver(story.answerId);
+      expect((await new PostgresLateWorkRunnerRepository(runner).takeTry("STORY", story.answerId)).outcome).toBe("GIVEN_UP");
+      expect((await new PostgresLateWorkMailRepository(system).claimMail(50)).filter((claim) => claim.item_id === story.answerId)).toEqual([]);
+      expect((await row("STORY", story.answerId))!.mail_state).toBe("QUEUED");
+    } finally {
+      await database.pool.query("DELETE FROM identity.late_work WHERE item_id = ANY($1::uuid[])", [filler]);
+    }
+  }, 120_000);
+
+  it("the stored story is the truth: once its FAILED row is stored the item reads as over at once, a FINISHED asked for reads ENDED, and a first write after is stored", async () => {
+    const story = await lateStory("settled");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    const readOwn = () => inAccountRequest(ownerToken, () => new PostgresLateWorkOwnerRepository(request).readOwn(owner.ownerRef, story.runId));
+    expect(await readOwn()).toHaveLength(1);
+    expect(await storeFailedStory(story.runId, story.answerId)).toBe("INSERTED");
+    // In the same write: the person's page no longer reads it late, before any take.
+    expect(await readOwn()).toEqual([]);
+    // A paid write that found the FAILED row there asks to end it as written: the stored row decides.
+    expect(await repository.end("STORY", story.answerId, "FINISHED", "WRITTEN")).toBe("RECORDED");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "ENDED", end_reason: "FAILED_STORED", has_content: false });
+    // An item that is over: a later first-write failure is not held (CLOSED), so the caller stores it as before.
+    expect(await story.ports.repository.open({ kind: "STORY", itemId: story.answerId, runId: story.runId, failureCode: "STORY_TRANSPORT_DEATH",
+      step: "round:1", answerVersion: 1, investigationId: null, reportVersion: null, material: await story.ports.seal(story.runId, story.answerId, story.material) }))
+      .toBe("CLOSED");
+    // A take that comes first after a store ends the row itself (SETTLED), and its material goes.
+    const another = await lateStory("settled-take");
+    expect(await storeFailedStory(another.runId, another.answerId)).toBe("INSERTED");
+    expect((await repository.takeTry("STORY", another.answerId)).outcome).toBe("SETTLED");
+    expect(await row("STORY", another.answerId)).toMatchObject({ state: "ENDED", end_reason: "FAILED_STORED", has_content: false });
+  }, 120_000);
+
+  it("an account not active, or closing, pauses the tries without counting them until it holds again; a cancelled closing resumes them", async () => {
+    const story = await lateStory("paused");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    try {
+      await database.pool.query("UPDATE identity.\"user\" SET state='suspended' WHERE user_id=$1", [owner.userId]);
+      await due(story.answerId);
+      expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("PAUSED");
+      expect(await row("STORY", story.answerId)).toMatchObject({ state: "RETRYING", tries: 1, round_tries: 1, wait_minutes: 60 });
+    } finally {
+      await database.pool.query("UPDATE identity.\"user\" SET state='active' WHERE user_id=$1", [owner.userId]);
+    }
+    const closing = randomUUID();
+    await database.pool.query(`INSERT INTO identity.account_erasure_request (erasure_id, user_id, requested_at, execute_at)
+      VALUES ($1,$2,clock_timestamp(),clock_timestamp() + interval '30 days')`, [closing, owner.userId]);
+    try {
+      await due(story.answerId);
+      expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("PAUSED");
+    } finally {
+      await database.pool.query("UPDATE identity.account_erasure_request SET cancelled_at = clock_timestamp() WHERE erasure_id=$1", [closing]);
+    }
+    await due(story.answerId);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("TAKEN");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "RETRYING", tries: 1 });
+  }, 120_000);
+
+  it("a debate in other hands is stored FAILED by the runner, then ends; an erased one ends at once, its rows going in the erasure's own call", async () => {
+    const moved = await lateStory("moved");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    await handOver(moved.runId, await anotherAccount());
+    await due(moved.answerId);
+    expect((await repository.takeTry("STORY", moved.answerId)).outcome).toBe("END_FAILED");
+    // Nothing is counted, and the row stays until the FAILED story is stored and the item ended.
+    expect(await row("STORY", moved.answerId)).toMatchObject({ state: "RETRYING", tries: 1, wait_minutes: 5 });
+    expect(await storeFailedStory(moved.runId, moved.answerId)).toBe("INSERTED");
+    expect(await repository.end("STORY", moved.answerId, "ENDED", "FAILED_STORED")).toBe("RECORDED");
+    expect(await row("STORY", moved.answerId)).toMatchObject({ state: "ENDED", end_reason: "FAILED_STORED" });
+
+    const story = await lateStory("erased");
+    await expect(erasure.query("SELECT identity.forget_erased_debate_late_work($1)", [story.runId])).rejects.toMatchObject({ code: "55000" });
+    await database.pool.query("INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)",
+      [story.runId]);
+    await due(story.answerId);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("ENDED");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "ENDED", end_reason: "GONE", has_content: false });
+    // Nothing new is kept for a debate that is erased.
+    expect(await repository.open({ kind: "REPORT", itemId: randomUUID(), runId: story.runId, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
+      step: "answer:1.story:0.ladder:1", answerVersion: null, investigationId: randomUUID(), reportVersion: 1, material: null })).toBe("NOT_LIVE");
+    expect((await erasure.query<{ n: number }>("SELECT identity.forget_erased_debate_late_work($1) AS n", [story.runId])).rows[0]!.n).toBe(1);
+    expect(await row("STORY", story.answerId)).toBeUndefined();
+  }, 120_000);
+
+  it("a late report never takes a newer closing's place: the ordinary list leaves it out, and its own list hands it over when due", async () => {
+    const late = await closedInvestigation("listed");
+    const fresh = await closedInvestigation("fresh");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    expect(await repository.open({ kind: "REPORT", itemId: late.reportId, runId: late.runId, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
+      step: "answer:1.story:0.ladder:1", answerVersion: null, investigationId: late.investigationId, reportVersion: 1, material: null })).toBe("OPENED");
+    const ordinary = (await new PostgresInvestigationReportRunnerRepository(runner).readUnreported(100)).map((closing) => closing.investigationId);
+    expect(ordinary).toContain(fresh.investigationId);
+    expect(ordinary).not.toContain(late.investigationId);
+    expect((await repository.readReportsDue(50)).map((closing) => closing.investigationId)).not.toContain(late.investigationId);
+    await due(late.reportId);
+    expect((await repository.readReportsDue(50)).find((closing) => closing.investigationId === late.investigationId))
+      .toMatchObject({ reportVersion: 1, rootRunId: late.runId });
+  }, 120_000);
+
+  it("a given-up report is stored FAILED and stays with the team for 30 days or until written again; a reopened investigation ends its late report", async () => {
+    const report = await closedInvestigation("given-up");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    await repository.open({ kind: "REPORT", itemId: report.reportId, runId: report.runId, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
+      step: "answer:1.story:0.ladder:1", answerVersion: null, investigationId: report.investigationId, reportVersion: 1, material: null });
+    expect(await repository.recordFailure("REPORT", report.reportId, failure("INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED", "answer:1.story:0.ladder:1", true)))
+      .toBe("GIVEN_UP");
+    // Given up and not stored yet: its own list hands it over so the runner stores the FAILED version.
+    expect((await repository.readReportsDue(50)).map((closing) => closing.investigationId)).toContain(report.investigationId);
+    expect(await failedReport(report.investigationId, report.reportId)).toBe("RECORDED");
+    expect((await repository.readReportsDue(50)).map((closing) => closing.investigationId)).not.toContain(report.investigationId);
+    expect((await repository.takeTry("REPORT", report.reportId)).outcome).toBe("SETTLED");
+    expect(await row("REPORT", report.reportId)).toMatchObject({ state: "GIVEN_UP" });
+    const readOwn = () => inAccountRequest(ownerToken, () => new PostgresLateWorkOwnerRepository(request).readOwn(owner.ownerRef, report.runId));
+    expect(await readOwn()).toEqual([expect.objectContaining({ kind: "REPORT", report_version: 1, state: "GIVEN_UP" })]);
+    // Its person writes it again: a newer closing; the row ends at the next retention and the page stops saying the team has it.
+    await database.pool.query("INSERT INTO identity.investigation_closing (investigation_id, report_version, owner_ref) VALUES ($1,2,$2)",
+      [report.investigationId, owner.ownerRef]);
+    expect(await readOwn()).toEqual([]);
+    expect(await repository.retire(500)).toBeGreaterThanOrEqual(1);
+    expect(await row("REPORT", report.reportId)).toMatchObject({ state: "ENDED", end_reason: "WRITTEN_AGAIN" });
+
+    const reopened = await closedInvestigation("reopened");
+    await repository.open({ kind: "REPORT", itemId: reopened.reportId, runId: reopened.runId, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
+      step: "answer:1.story:0.ladder:1", answerVersion: null, investigationId: reopened.investigationId, reportVersion: 1, material: null });
+    await database.pool.query("UPDATE identity.investigation_closing SET reopened_at = clock_timestamp() WHERE investigation_id=$1", [reopened.investigationId]);
+    expect((await repository.takeTry("REPORT", reopened.reportId)).outcome).toBe("SETTLED");
+    expect(await row("REPORT", reopened.reportId)).toMatchObject({ state: "ENDED", end_reason: "REOPENED" });
   }, 120_000);
 
   it("the Owner's press continues a given-up story at once, for one more day; a second press does nothing twice; a report is not pressed", async () => {
@@ -171,48 +415,64 @@ describe("0242: late, not lost", () => {
     expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("GIVEN_UP");
     const operation = randomUUID();
     expect(await pressOf("STORY", story.answerId, operation)).toEqual({ outcome: "PRESSED", round: 2 });
-    expect(await row("STORY", story.answerId)).toMatchObject({ state: "RETRYING", round: 2, round_tries: 0, pressed: true });
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "RETRYING", round: 2, round_tries: 0, pressed: true, given_up_reason: null });
     expect((await repository.readStoriesDue(50)).map((item) => item.item_id)).toContain(story.answerId);
     // The same operation again, and another press while its try is queued: nothing twice.
     expect(await pressOf("STORY", story.answerId, operation)).toEqual({ outcome: "ALREADY", round: 2 });
     expect(await pressOf("STORY", story.answerId, randomUUID())).toEqual({ outcome: "ALREADY", round: 2 });
     expect(await pressOf("STORY", randomUUID(), randomUUID())).toEqual({ outcome: "NOT_FOUND", round: null });
     // A report given up was stored FAILED and its person may write it again: the team does not press it.
-    const report = randomUUID();
-    expect(await repository.open({ kind: "REPORT", itemId: report, runId: story.runId, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
-      answerVersion: null, investigationId: randomUUID(), reportVersion: 1, material: null })).toBe("OPENED");
-    expect(await repository.recordFailure("REPORT", report, "INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED", true)).toBe("GIVEN_UP");
-    expect(await pressOf("REPORT", report, randomUUID())).toEqual({ outcome: "NOT_STUCK", round: 1 });
+    const report = await closedInvestigation("not-pressed");
+    expect(await repository.open({ kind: "REPORT", itemId: report.reportId, runId: report.runId, failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE",
+      step: "answer:1.story:0.ladder:1", answerVersion: null, investigationId: report.investigationId, reportVersion: 1, material: null })).toBe("OPENED");
+    expect(await repository.recordFailure("REPORT", report.reportId, failure("INVESTIGATION_REPORT_ENVELOPE_EXHAUSTED", "answer:1.story:0.ladder:1", true)))
+      .toBe("GIVEN_UP");
+    expect(await pressOf("REPORT", report.reportId, randomUUID())).toEqual({ outcome: "NOT_STUCK", round: 1 });
   }, 120_000);
 
-  it("the person's page reads its own debate's late items, nobody else's; the estimate holds a story only while it is tried again", async () => {
+  it("30 days after a story gave up its material goes: listed once more so its FAILED story is stored, a press answers it is gone, the list leaves it", async () => {
+    const story = await lateStory("expired");
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    await dayOver(story.answerId);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("GIVEN_UP");
+    expect((await repository.readStoriesDue(50)).map((item) => item.item_id)).not.toContain(story.answerId);
+    await monthOn(story.answerId);
+    expect((await repository.readStoriesDue(50)).map((item) => item.item_id)).toContain(story.answerId);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("EXPIRED");
+    expect((await database.pool.query<{ pressed: { outcome: string } }>("SELECT identity.press_late_work_internal('STORY',$1,$2,$3) AS pressed",
+      [story.answerId, randomUUID(), randomUUID()])).rows[0]!.pressed.outcome).toBe("MATERIAL_GONE");
+    const listed = async () => ((await database.pool.query<{ items: Array<Record<string, unknown>> }>("SELECT identity.late_work_list_internal(30) AS items"))
+      .rows[0]!.items).map((item) => item.item_id);
+    expect(await listed()).not.toContain(story.answerId);
+    // The runner stores the ordinary FAILED story and ends the item: its material goes and it stays off the list.
+    expect(await storeFailedStory(story.runId, story.answerId)).toBe("INSERTED");
+    expect(await repository.end("STORY", story.answerId, "ENDED", "EXPIRED")).toBe("RECORDED");
+    expect(await row("STORY", story.answerId)).toMatchObject({ state: "ENDED", end_reason: "EXPIRED", has_content: false });
+    expect(await listed()).not.toContain(story.answerId);
+    // 30 days after it ended, the row itself goes.
+    await monthOn(story.answerId);
+    expect(await repository.retire(500)).toBeGreaterThanOrEqual(1);
+    expect(await row("STORY", story.answerId)).toBeUndefined();
+  }, 120_000);
+
+  it("the person's pages read their own late items, nobody else's; the estimate never holds a late story among the unfinished debates", async () => {
     const story = await lateStory("read");
     const readAs = (token: string | null, ownerRef: string) => inAccountRequest(token, () => new PostgresLateWorkOwnerRepository(request).readOwn(ownerRef, story.runId));
     expect(await readAs(ownerToken, owner.ownerRef)).toEqual([{ kind: "STORY", item_id: story.answerId, answer_version: 1, investigation_id: null,
       report_version: null, state: "RETRYING" }]);
     expect(await readAs(other.token, owner.ownerRef)).toEqual([]);
     expect(await readAs(other.token, other.ownerRef)).toEqual([]);
+    // Their own reports on a public page: none here, and nothing for anyone else's connection.
+    expect(await inAccountRequest(ownerToken, () => new PostgresLateWorkOwnerRepository(request).readOwnPublicReports(owner.ownerRef, randomUUID()))).toEqual([]);
+    expect(await inAccountRequest(other.token, () => new PostgresLateWorkOwnerRepository(request).readOwnPublicReports(owner.ownerRef, randomUUID()))).toEqual([]);
     const late = async () => (await system.query<{ late: boolean }>("SELECT identity.run_story_is_late($1) AS late", [story.runId])).rows[0]!.late;
     expect(await late()).toBe(true);
     await dayOver(story.answerId);
     expect((await new PostgresLateWorkRunnerRepository(runner).takeTry("STORY", story.answerId)).outcome).toBe("GIVEN_UP");
-    expect(await late()).toBe(false);
+    expect(await late()).toBe(true);
     expect(await readAs(ownerToken, owner.ownerRef)).toEqual([expect.objectContaining({ state: "GIVEN_UP" })]);
-  }, 120_000);
-
-  it("an erased debate ends the tries at once, its material gone; its rows go in the erasure's own call, only once it is erased", async () => {
-    const story = await lateStory("erased");
-    await expect(erasure.query("SELECT identity.forget_erased_debate_late_work($1)", [story.runId])).rejects.toMatchObject({ code: "55000" });
-    await database.pool.query("INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)",
-      [story.runId]);
-    await due(story.answerId);
-    expect((await new PostgresLateWorkRunnerRepository(runner).takeTry("STORY", story.answerId)).outcome).toBe("ENDED");
-    expect(await row("STORY", story.answerId)).toMatchObject({ state: "ENDED", has_content: false });
-    // Nothing new is kept for a debate that is not live.
-    expect(await new PostgresLateWorkRunnerRepository(runner).open({ kind: "REPORT", itemId: randomUUID(), runId: story.runId,
-      failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", answerVersion: null, investigationId: randomUUID(), reportVersion: 1, material: null })).toBe("NOT_LIVE");
-    expect((await erasure.query<{ n: number }>("SELECT identity.forget_erased_debate_late_work($1) AS n", [story.runId])).rows[0]!.n).toBe(1);
-    expect(await row("STORY", story.answerId)).toBeUndefined();
+    await new PostgresLateWorkRunnerRepository(runner).end("STORY", story.answerId, "ENDED", "GONE");
+    expect(await late()).toBe(false);
   }, 120_000);
 
   it("only the roles named may call each function; no role reads the table; the doors refuse a caller with no staff authority", async () => {
@@ -249,13 +509,14 @@ describe("0242: late, not lost", () => {
     }
   }, 120_000);
 
-  it("the list the team reads: ids, codes, counts and times, never the account or the material", async () => {
+  it("the list the team reads: ids, codes, counts, times and why it stopped or ended, never the account or the material", async () => {
     const story = await lateStory("listed");
     const listed = ((await database.pool.query<{ items: Array<Record<string, unknown>> }>("SELECT identity.late_work_list_internal(30) AS items")).rows[0]!.items)
       .find((item) => item.item_id === story.answerId)!;
-    expect(Object.keys(listed).sort()).toEqual(["answer_version", "first_failed_at", "investigation_id", "item_id", "kind", "last_failure_code", "last_tried_at",
-      "mail_state", "next_try_at", "pressed_at", "report_version", "round", "run_id", "state", "state_at", "tries"]);
-    expect(listed).toMatchObject({ kind: "STORY", run_id: story.runId, state: "RETRYING", tries: 1 });
+    expect(Object.keys(listed).sort()).toEqual(["answer_version", "end_reason", "first_failed_at", "given_up_reason", "investigation_id", "item_id", "kind",
+      "last_failure_code", "last_failure_step", "last_tried_at", "mail_state", "next_try_at", "pressed_at", "report_version", "round", "run_id", "state",
+      "state_at", "tries"]);
+    expect(listed).toMatchObject({ kind: "STORY", run_id: story.runId, state: "RETRYING", tries: 1, last_failure_step: "round:1" });
   }, 120_000);
 
   it("the account's deletion takes its rows", async () => {
@@ -265,8 +526,8 @@ describe("0242: late, not lost", () => {
       VALUES ($1,$2,'{}'::jsonb,'{}'::jsonb,NULL,'test-password-hash',$3,$4,$5,'active',now(),now())`,
     [leaving.userId, randomBytes(32), `leaving-${randomUUID()}`, randomUUID(), leaving.ownerRef]);
     await database.pool.query(`INSERT INTO identity.late_work(kind,item_id,run_id,owner_ref,investigation_id,report_version,first_failed_at,round_started_at,tries,
-        round_tries,last_tried_at,last_failure_code,next_try_at,state,state_at)
-      VALUES('REPORT',$1,$2,$3,$4,1,now(),now(),1,1,now(),'INVESTIGATION_REPORT_CHECK_UNAVAILABLE',now(),'RETRYING',now())`,
+        round_tries,last_tried_at,last_failure_code,last_failure_step,next_try_at,state,state_at)
+      VALUES('REPORT',$1,$2,$3,$4,1,now(),now(),1,1,now(),'INVESTIGATION_REPORT_CHECK_UNAVAILABLE','answer:1.story:0.ladder:1',now(),'RETRYING',now())`,
     [randomUUID(), randomUUID(), leaving.ownerRef, randomUUID()]);
     await database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [leaving.userId]);
     expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.late_work WHERE owner_ref=$1", [leaving.ownerRef])).rows[0]!.n).toBe(0);

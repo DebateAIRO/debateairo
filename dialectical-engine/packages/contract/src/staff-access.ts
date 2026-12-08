@@ -438,8 +438,13 @@ export const LateWorkItemSchema = z.object({
     kind: LateWorkKindSchema, item_id: z.uuid(), run_id: z.uuid(), answer_version: z.number().int().min(1).nullable(),
     investigation_id: z.uuid().nullable(), report_version: z.number().int().min(1).nullable(), first_failed_at: LateWorkInstantSchema,
     round: z.number().int().min(1).max(20), tries: z.number().int().min(1).max(1000), last_tried_at: LateWorkInstantSchema,
-    last_failure_code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u), next_try_at: LateWorkInstantSchema,
-    state: z.enum(["RETRYING", "GIVEN_UP", "FINISHED", "ENDED"]), state_at: LateWorkInstantSchema, pressed_at: LateWorkInstantSchema.nullable(),
+    last_failure_code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u), last_failure_step: z.string().regex(/^[a-z0-9][a-z0-9:._-]{0,63}$/u),
+    next_try_at: LateWorkInstantSchema,
+    state: z.enum(["RETRYING", "GIVEN_UP", "FINISHED", "ENDED"]), state_at: LateWorkInstantSchema,
+    // Why the tries stopped: the day was over, the same failure twice at the same step, or no later try could help.
+    given_up_reason: z.enum(["DAY", "REPEATED", "FINAL"]).nullable(),
+    end_reason: z.enum(["WRITTEN", "FAILED_STORED", "GONE", "REOPENED", "EXPIRED", "UNREADABLE", "WRITTEN_AGAIN"]).nullable(),
+    pressed_at: LateWorkInstantSchema.nullable(),
     mail_state: z.enum(["QUEUED", "SENT", "FAILED"]).nullable()
 }).strict();
 export type LateWorkItem = z.infer<typeof LateWorkItemSchema>;
@@ -452,7 +457,8 @@ export const LateWorkQuerySchema = z.object({
 export const LateWorkPressParamsSchema = z.object({ kind: LateWorkKindSchema, item: z.uuid() }).strict();
 export const LateWorkPressRequestSchema = z.object({ operation_id: z.uuid() }).strict();
 export const LateWorkPressResponseSchema = z.object({
-    outcome: z.enum(["PRESSED", "ALREADY", "NOT_FOUND", "NOT_LIVE", "NOT_STUCK"]), round: z.number().int().min(1).max(20).nullable()
+    // MATERIAL_GONE: the story was given up more than 30 days ago and its kept material is gone; it can no longer be tried again.
+    outcome: z.enum(["PRESSED", "ALREADY", "NOT_FOUND", "NOT_LIVE", "NOT_STUCK", "MATERIAL_GONE"]), round: z.number().int().min(1).max(20).nullable()
 }).strict();
 export type LateWorkPressResponse = z.infer<typeof LateWorkPressResponseSchema>;
 
