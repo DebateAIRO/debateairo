@@ -158,6 +158,68 @@ export function conditionRecordLabel(record: MarkRecord, catalog: MessageCatalog
   return conditionMarkLabel(record.mark, catalog);
 }
 
+/** The reason codes a record's reason may lead with, and the fixed sentence each one gets. */
+const REASON_CODE_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  MONO_MAKER_RUN: "debateChrome.conditionReason.oneCompany",
+  MONO_LINEAGE_DEPTH_NOT_EXPANDED: "debateChrome.conditionReason.notDeeper",
+  RUN_COST_ENVELOPE_MONEY_REACHED: "debateChrome.conditionReason.spendingLimit",
+  RUN_COST_ENVELOPE_EXHAUSTED: "debateChrome.conditionReason.callLimit",
+  DAILY_COST_ENVELOPE_REACHED: "debateChrome.conditionReason.dayLimit",
+  PERSON_ALLOWANCE_REACHED: "debateChrome.conditionReason.quotaUsed",
+  PROVIDER_USAGE_UNREPORTED: "debateChrome.conditionReason.usageUnreported"
+});
+
+/** A panel seat's failure, as the runner writes it after the seat's name (`<seat>: TIMEOUT`), and its fixed sentence. */
+const MEMBER_FAILURE_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  TIMEOUT: "debateChrome.conditionReason.memberNoAnswer",
+  PROVIDER_ERROR: "debateChrome.conditionReason.memberNoAnswer",
+  CONSTRUCTION_ERROR: "debateChrome.conditionReason.memberNotAsked",
+  UNCONFIGURED_FAMILY: "debateChrome.conditionReason.memberNotAsked",
+  PARSE_FAILURE: "debateChrome.conditionReason.memberUnreadable",
+  SCHEMA_FAILURE: "debateChrome.conditionReason.memberUnreadable",
+  PRODUCER_GRADING_FORBIDDEN: "debateChrome.conditionReason.sameCompany"
+});
+
+const UNKNOWN_REASON_KEY = "debateChrome.conditionReason.unknown";
+
+/** A code as the runner spells one: capitals, digits and underscores, starting with a capital. */
+const LEADING_CODE = /^([A-Z][A-Z0-9_]*)(?::|$)/u;
+const SEAT_FAILURE = /^[^:]+:\s*([A-Z][A-Z0-9_]*)(?![A-Za-z0-9_])/u;
+
+/** The members a sat-out list names (`<ref>=<code>,<ref>=<code>`): only how many, never who. */
+function namedMembers(part: string): number {
+  return part.slice(part.indexOf(":") + 1).split(",").filter((entry) => entry.trim() !== "").length;
+}
+
+/** One part of a reason, as the catalogue key of its fixed sentence. */
+function reasonPartKey(part: string): string {
+  const leading = LEADING_CODE.exec(part)?.[1];
+  if (leading === "RUN_PANEL_REVISED") {
+    return namedMembers(part) > 1 ? "debateChrome.conditionReason.satOutSome" : "debateChrome.conditionReason.satOutOne";
+  }
+  if (leading === "CLAIM_PANEL_REVISED") {
+    return namedMembers(part) > 1 ? "debateChrome.conditionReason.absentSome" : "debateChrome.conditionReason.absentOne";
+  }
+  if (leading !== undefined && Object.hasOwn(REASON_CODE_KEYS, leading)) return REASON_CODE_KEYS[leading]!;
+  const seatFailure = SEAT_FAILURE.exec(part)?.[1];
+  if (seatFailure !== undefined && Object.hasOwn(MEMBER_FAILURE_KEYS, seatFailure)) return MEMBER_FAILURE_KEYS[seatFailure]!;
+  return UNKNOWN_REASON_KEY;
+}
+
+/**
+ * A record's reason in plain words, one sentence a line. The reason itself is never shown to the person: the runner
+ * writes engine text there, and some of it names a model or its maker (a member that sat out is
+ * `RUN_PANEL_REVISED:<provider ref>=PROVIDER_BUSY`, one missing when the debate started `CLAIM_PANEL_REVISED:<provider
+ * ref>=<code>`, a panel seat that failed `<maker>: PROVIDER_ERROR`, a position left unserved `<maker> position <id>`).
+ * So the reason is only read for its codes (its parts are split at `|` and `;`), and each code the page knows has one
+ * fixed sentence; a part with no code the page knows gets one plain sentence that names nothing. A sentence said twice
+ * is shown once. The team's own pages read the stored record.
+ */
+export function conditionRecordReasonLines(record: Pick<MarkRecord, "reason">, catalog: MessageCatalog): readonly string[] {
+  const keys = record.reason.split(/[|;]/u).map((part) => part.trim()).filter((part) => part !== "").map(reasonPartKey);
+  return Object.freeze([...new Set((keys.length === 0 ? [UNKNOWN_REASON_KEY] : keys).map((key) => t(catalog, key)))]);
+}
+
 /**
  * A bare mark (an answer's or a node's list of marks) worded by the first
  * record of that mark in `records`, the answer's own; the mark's plain words
