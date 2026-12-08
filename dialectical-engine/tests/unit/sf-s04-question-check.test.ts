@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { languageCheckChargeMicros } from "@debateai/budget";
 import { createQuestionCheck } from "../../apps/api/src/question-check/check.js";
 import { QuestionCheckFailure, type QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
 import { readQuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
@@ -372,5 +373,189 @@ describe("S04 question check: one more send before refusing", () => {
       { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
       { event: "api.question_check.unavailable", code: "QUESTION_CHECK_DEADLINE" }
     ]);
+  });
+});
+
+describe("S04 question check: the backup AIs after the first AI's two sends", () => {
+  type Step = "answer" | "refuse" | "crisis" | "not json" | QuestionCheckFailure | "hang";
+  const FIRST_PRICE = { input: 11, output: 22 };
+  const BACKUP_PRICES = [{ input: 33, output: 44 }, { input: 55, output: 66 }] as const;
+  /** A port that answers each send by the next step of its own script, and keeps every packet it was sent. */
+  function scriptedPort(providerRef: string, modelId: string, steps: readonly Step[]) {
+    const packets: string[] = [];
+    const port: QuestionCheckPort = {
+      providerRef, modelId,
+      async complete({ packet, signal }) {
+        const step = steps[packets.length];
+        packets.push(JSON.stringify(packet.messages));
+        const call = packet.messages[1]!.content.match(marker)![1];
+        if (step === undefined) throw new Error("this AI was not to be asked again");
+        if (step === "hang") return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(new QuestionCheckFailure("QUESTION_CHECK_DEADLINE")), { once: true });
+        });
+        if (step instanceof QuestionCheckFailure) throw step;
+        if (step === "not json") return { text: "I cannot answer that", usage: { inputTokens: 1_100, outputTokens: 11 } };
+        const [subject, healthy] = step === "refuse" ? ["DRUGS", false] : step === "crisis" ? ["OWN_CRISIS", false] : ["NONE", true];
+        return { text: JSON.stringify({ call, subject, healthy }), usage: { inputTokens: 1_100, outputTokens: 11 } };
+      }
+    };
+    return { port, packets };
+  }
+  function site(first: readonly Step[], backups: readonly (readonly Step[])[], setup: Readonly<{
+    deadlineMs?: number; dayPot?: { ceilingMicros: number; spentMicros: () => Promise<number> } | null;
+    record?: (entry: unknown) => Promise<void>; secondSend?: boolean;
+  }> = {}) {
+    const entries: Record<string, unknown>[] = [];
+    const reports: unknown[] = [];
+    const firstAi = scriptedPort(SUPPORT_RELAY_PROVIDER_REF, "claude-haiku-5-5", first);
+    const others = backups.map((steps, index) => scriptedPort(index === 0 ? "deepinfra" : "nanogpt",
+      index === 0 ? "deepseek-ai/DeepSeek-V4.1-Flash-1017" : "openai/gpt-6-luna", steps));
+    const check = createQuestionCheck({
+      subjects: readQuestionSubjects(), port: () => firstAi.port, deadlineMs: setup.deadlineMs ?? 200, price: FIRST_PRICE,
+      spend: { record: setup.record ?? (async entry => { entries.push(entry as Record<string, unknown>); }) },
+      dayPot: setup.dayPot ?? null, clock: () => day, report: line => { reports.push(line); },
+      backups: others.map((other, index) => ({ port: other.port, price: BACKUP_PRICES[index]! })),
+      ...(setup.secondSend === undefined ? {} : { secondSend: setup.secondSend })
+    });
+    return { check, entries, reports, first: firstAi.packets, backups: others.map(other => other.packets) };
+  }
+  const usage = { inputTokens: 1_100, outputTokens: 11 };
+  const refused = { outcome: "REFUSE", kind: "DRUGS", screen: "REFUSE", emergencyNumber: false };
+
+  it("the first AI fails twice, the first backup answers: its verdict, three sends of the same packet, each recorded at its own AI's price", async () => {
+    const s = site(["not json", "not json"], [["answer"], ["answer"]]);
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "PASS" });
+    expect([s.first.length, s.backups[0]!.length, s.backups[1]!.length]).toEqual([2, 1, 0]);
+    expect(s.backups[0]![0]).toBe(s.first[0]);
+    expect(s.entries.map(entry => [entry.providerRef, entry.chargeMicros])).toEqual([
+      [`question-check:${SUPPORT_RELAY_PROVIDER_REF}:claude-haiku-5-5`, languageCheckChargeMicros(usage, FIRST_PRICE)],
+      [`question-check:${SUPPORT_RELAY_PROVIDER_REF}:claude-haiku-5-5`, languageCheckChargeMicros(usage, FIRST_PRICE)],
+      ["question-check:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017", languageCheckChargeMicros(usage, BACKUP_PRICES[0])]
+    ]);
+    expect(new Set(s.entries.map(entry => entry.spendId)).size).toBe(3);
+    expect(s.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_ANSWER_NOT_JSON" }
+    ]);
+  });
+
+  it("the first AI and the first backup fail, the second backup answers: its refusal stands", async () => {
+    const s = site(["not json", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED")],
+      [[new QuestionCheckFailure("QUESTION_CHECK_HTTP_STATUS")], ["refuse"]]);
+    await expect(s.check.check("line")).resolves.toEqual(refused);
+    expect([s.first.length, s.backups[0]!.length, s.backups[1]!.length]).toEqual([2, 1, 1]);
+    expect(s.backups[1]![0]).toBe(s.first[0]);
+    expect(s.entries.map(entry => entry.providerRef)).toEqual([
+      `question-check:${SUPPORT_RELAY_PROVIDER_REF}:claude-haiku-5-5`, `question-check:${SUPPORT_RELAY_PROVIDER_REF}:claude-haiku-5-5`,
+      "question-check:deepinfra:deepseek-ai/DeepSeek-V4.1-Flash-1017", "question-check:nanogpt:openai/gpt-6-luna"
+    ]);
+    expect(s.entries[3]!.chargeMicros).toBe(languageCheckChargeMicros(usage, BACKUP_PRICES[1]));
+    expect(s.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.second_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }
+    ]);
+  });
+
+  it("every AI fails: today's UNAVAILABLE with the last send's code, every send recorded", async () => {
+    const s = site(["not json", "not json"], [[new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED")], ["not json"]]);
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
+    expect(s.entries).toHaveLength(4);
+    expect(s.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.backups_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.unavailable", code: "QUESTION_CHECK_ANSWER_NOT_JSON" }
+    ]);
+  });
+
+  it.each(["refuse", "crisis", "answer"] as const)("a readable verdict of the first AI (%s) is never put to a backup", async (step) => {
+    const s = site(["not json", step], [["answer"], ["answer"]]);
+    await s.check.check("line");
+    expect(s.backups.map(packets => packets.length)).toEqual([0, 0]);
+    const direct = site([step], [["answer"], ["answer"]]);
+    await direct.check.check("line");
+    expect(direct.backups.map(packets => packets.length)).toEqual([0, 0]);
+    expect(direct.reports).toEqual([]);
+  });
+
+  it("a refusal from the first backup stands: the second backup is not asked", async () => {
+    const s = site(["not json", "not json"], [["refuse"], ["answer"]]);
+    await expect(s.check.check("line")).resolves.toEqual(refused);
+    expect(s.backups.map(packets => packets.length)).toEqual([1, 0]);
+  });
+
+  it("a failure the same AI would meet again (a halted gate) is not sent to it twice, but goes to the backup", async () => {
+    const s = site([new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED", true)], [["answer"], []]);
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "PASS" });
+    expect([s.first.length, s.backups[0]!.length]).toEqual([1, 1]);
+    expect(s.reports).toEqual([{ event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
+  });
+
+  it.each([
+    ["a money stop at the gate, or a vendor that declined to answer", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED", true, true)],
+    ["a door refusal", new QuestionCheckFailure("QUESTION_CHECK_DOOR_REFUSED")]
+  ] as const)("%s asks nobody else", async (_name, failure) => {
+    const s = site([failure], [["answer"], ["answer"]]);
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: failure.code });
+    expect(s.backups.map(packets => packets.length)).toEqual([0, 0]);
+    expect(s.reports).toEqual([{ event: "api.question_check.unavailable", code: failure.code }]);
+  });
+
+  it("a money stop at the second send asks nobody else either", async () => {
+    const s = site(["not json", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED", true, true)], [["answer"], ["answer"]]);
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
+    expect(s.backups.map(packets => packets.length)).toEqual([0, 0]);
+  });
+
+  it("a day pot the first AI's sends filled asks no backup; one with room is asked before every send", async () => {
+    let reads = 0;
+    const full = site(["not json", "not json"], [["answer"], ["answer"]],
+      { dayPot: { ceilingMicros: 40, spentMicros: async () => (reads++ < 2 ? 0 : 40) } });
+    await expect(full.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
+    expect(full.backups.map(packets => packets.length)).toEqual([0, 0]);
+    let roomReads = 0;
+    const room = site(["not json", "not json"], [["not json"], ["answer"]],
+      { dayPot: { ceilingMicros: 40, spentMicros: async () => { roomReads++; return 0; } } });
+    await expect(room.check.check("line")).resolves.toEqual({ outcome: "PASS" });
+    expect(roomReads).toBe(4);
+  });
+
+  it("a spend record that went down asks no backup", async () => {
+    const s = site(["not json"], [["answer"], ["answer"]], { record: async () => { throw Object.assign(new Error("writer down"), { code: "42501" }); } });
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
+    expect(s.backups.map(packets => packets.length)).toEqual([0, 0]);
+  });
+
+  it("not configured asks nobody; a first AI that ran to the deadline asks nobody else", async () => {
+    let asked = 0;
+    const off = createQuestionCheck({ subjects: readQuestionSubjects(), port: () => null, deadlineMs: 200, price: FIRST_PRICE,
+      spend: { record: async () => undefined }, dayPot: null, clock: () => day, report: () => undefined,
+      backups: [{ port: { providerRef: "deepinfra", modelId: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        complete: async () => { asked++; throw new Error("never asked"); } }, price: BACKUP_PRICES[0] }] });
+    await expect(off.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_NOT_CONFIGURED" });
+    expect(asked).toBe(0);
+    const late = site(["hang"], [["answer"], ["answer"]], { deadlineMs: 30 });
+    await expect(late.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_DEADLINE" });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(late.backups.map(packets => packets.length)).toEqual([0, 0]);
+  });
+
+  it("the deadline ends a hanging backup, and the check says so with the answer the person gets", async () => {
+    const s = site(["not json", "not json"], [["hang"], ["answer"]], { deadlineMs: 60 });
+    const started = performance.now();
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_DEADLINE" });
+    expect(performance.now() - started).toBeLessThan(250);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(s.backups.map(packets => packets.length)).toEqual([1, 0]);
+    expect(s.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.backups_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.unavailable", code: "QUESTION_CHECK_DEADLINE" }
+    ]);
+  });
+
+  it("the operator's trial (secondSend false) sends once, to the first AI only", async () => {
+    const s = site(["not json"], [["answer"], ["answer"]], { secondSend: false });
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
+    expect([s.first.length, ...s.backups.map(packets => packets.length)]).toEqual([1, 0, 0]);
   });
 });

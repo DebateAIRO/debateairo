@@ -22,13 +22,19 @@ export function synthesisCheckWindowMs(longestHoldMs: number): number {
 }
 export type SynthesisAnswerAccessState = "SHOW" | "HELD" | "REMOVED";
 
+/**
+ * The model calls one check sent: none, one, two when it sent its packet a second time to its first AI, and one more for each
+ * backup AI it asked (at most two). It lives in the sealed payload, so a larger count needs no change to the table.
+ */
+export type SynthesisCheckCallCount = 0 | 1 | 2 | 3 | 4;
+
 type Payload = {
   verdict: SynthesisVerdict;
   categories: readonly SynthesisCheckCategory[];
+  /** The AI whose send the outcome is: the one that gave the verdict, or the last one asked when none did. */
   model_provider_ref: string | null;
   model_id: string | null;
-  /** The model calls the check sent: none, one, or two when it sent its packet a second time. */
-  call_count: 0 | 1 | 2;
+  call_count: SynthesisCheckCallCount;
   pad: string;
 };
 
@@ -42,7 +48,7 @@ type ClaimCandidate = {
 
 function sealedPayload(
   outcome: SynthesisCheckOutcome, modelProviderRef: string | null,
-  modelId: string | null, callCount: 0 | 1 | 2
+  modelId: string | null, callCount: SynthesisCheckCallCount
 ): Payload {
   const base = {
     verdict: outcome.verdict, categories: outcome.categories,
@@ -203,7 +209,7 @@ export class SynthesisCheckRepository {
     attemptId: string; runId: string; answerId: string; answerVersion: number;
     synthesisOriginVersion: number; outcome: SynthesisCheckOutcome;
     modelProviderRef: string | null; modelId: string | null; policyVersion: string;
-    callCount: 0 | 1 | 2; deadlineMs: number;
+    callCount: SynthesisCheckCallCount; deadlineMs: number;
   }): Promise<"INSERTED" | "ALREADY_FINAL" | "RUN_ERASED" | "LATE"> {
     try {
       return await withRunContentLease(this.pool, [input.runId], async () => {
@@ -408,7 +414,7 @@ export interface SynthesisCheckRecord {
   readonly modelProviderRef: string | null;
   readonly modelId: string | null;
   readonly policyVersion: string;
-  readonly callCount: 0 | 1 | 2;
+  readonly callCount: SynthesisCheckCallCount;
   readonly checkedAt: Date;
 }
 

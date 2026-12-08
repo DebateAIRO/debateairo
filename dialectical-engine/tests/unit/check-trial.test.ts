@@ -309,6 +309,26 @@ describe("the gate's replies, read as the gate means them", () => {
     expect(calls).toHaveLength(268);
   });
 
+  // The site's checks then ask any backup AIs their lists name, through the other gates; the trial asks the first AI only,
+  // though the gate part it is handed names those gates too.
+  it("never asks a backup AI: every call goes once, to the Anthropic gate", async () => {
+    const urls: string[] = [];
+    const withOtherGates = JSON.stringify({ previewConfig: JSON.stringify({ ...WITHOUT_ANTHROPIC, anthropic_budget_socket: SOCKET,
+      nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock" }), policies: POLICIES });
+    const { calls } = await trial(["--confirm"], call => (call.index % 2 === 0 ? { text: "I cannot answer that" } : rightly(call)), undefined, {
+      readHandOver: async () => withOtherGates,
+      fetchesFor: gatePart => {
+        const fetches = createPreviewGateFetches({ ...gatePart, anthropic_budget_socket: currentSocket });
+        return { ...fetches, halfCloseFetch: (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          urls.push(String(url));
+          return fetches.halfCloseFetch(url, init);
+        }) as typeof fetch };
+      }
+    });
+    expect(calls).toHaveLength(268);
+    expect([...new Set(urls)]).toEqual(["https://api.anthropic.com/v1/messages"]);
+  });
+
   it("three calls in a row without an answer stop it at the first of them; a wrong answer elsewhere still fails the run", async () => {
     const down = await trial(["--confirm"], call => (call.index >= 3 ? { refuse: "PROVIDER_ERROR_UNBILLED" } : rightly(call)));
     expect(down.code).toBe(CHECK_TRIAL_EXIT.STOPPED);

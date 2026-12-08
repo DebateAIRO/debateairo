@@ -2,7 +2,10 @@ import { TypedDomainError } from "@debateai/kernel";
 import { buildFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, type PromptPacket } from "@debateai/providers";
 import type { QuestionLanguageFastCheck } from "@debateai/register";
 import { createSupportModelAdapter, type SupportModelTarget } from "../support/model.js";
-import { replyRefusedAgain, statusMayPassAgain, watchForRefusal } from "../publication-check/gate-transport.js";
+import {
+  ContentCheckGateFailure, createChatCompletionsCheckGateCall, replyDeclined, replyRefusedAgain, statusMayPassAgain, watchForRefusal,
+  type CheckBackupAi
+} from "../publication-check/gate-transport.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
 import { anthropicFastCheckTransport } from "../question-language/transport.js";
 import { type QuestionCheckFailureCode } from "./contract.js";
@@ -10,6 +13,15 @@ import { questionCheckContract } from "./instruction.js";
 import type { QuestionSubjects } from "./subjects.js";
 
 export const QUESTION_CHECK_MODEL = "claude-haiku-5-5";
+
+/**
+ * THE QUESTION CHECK'S BACKUP AIS, in the order they are asked after the first AI's two sends gave no readable verdict
+ * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be). Empty, so the check asks its first AI
+ * only, twice, as before: the Privacy Policy says the question goes to an AI model run by Anthropic for this check and names no
+ * other provider for it. Once it names the backups' providers for this check, set this list to CHECK_BACKUP_AIS_CHOSEN
+ * (gate-transport.ts, which says why those two) or to any order of reviewed rows a line-up may seat; everything else is in place.
+ */
+export const QUESTION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = Object.freeze([]);
 // apps/api/src/support/model.ts:38 fixes the hosted max_tokens at 16,000; the preview asks for the same bound.
 const PREVIEW_MAX_OUTPUT_TOKENS = 16_000;
 const ADAPTER_BACKSTOP_MARGIN_MS = 10_000;
@@ -29,8 +41,11 @@ export interface QuestionCheckPort {
 }
 
 export class QuestionCheckFailure extends Error {
-  /** `refused`: the transport knows the same call sent again meets the same refusal (publication-check/gate-transport.ts). */
-  constructor(readonly code: QuestionCheckFailureCode, readonly refused = false) {
+  /**
+   * `refused`: the transport knows the same call sent again meets the same refusal (publication-check/gate-transport.ts).
+   * `noBackup`: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
+   */
+  constructor(readonly code: QuestionCheckFailureCode, readonly refused = false, readonly noBackup = false) {
     super(code);
     this.name = "QuestionCheckFailure";
   }
@@ -123,7 +138,35 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
         const refused = failure === "QUESTION_CHECK_HTTP_STATUS"
           ? !statusMayPassAgain(Number(code.slice("QUESTION_LANGUAGE_FAST_CHECK_HTTP_".length)))
           : watched.refused() || replyRefusedAgain(error);
-        throw new QuestionCheckFailure(failure, refused);
+        throw new QuestionCheckFailure(failure, refused, watched.moneyStop() || replyDeclined(error));
+      }
+    }
+  };
+}
+
+/**
+ * One of the question check's backups on the gate route (QUESTION_CHECK_BACKUP_AIS), through its own gate on the chat-completions
+ * wire (publication-check/gate-transport.ts createChatCompletionsCheckGateCall), with the packet the first AI was sent. `fetch`
+ * is the question check's guarded fetch, which is never handed the check's time limit (its gate ports tear the line down on an
+ * abort): the limit is raced, and a call the gate already took is delivered and dropped, as the first AI's is. As on the first
+ * AI's route, no usage is returned and nothing is recorded here: the backup's gate reserves, settles and caps the call.
+ */
+export function createPreviewQuestionCheckBackupTransport(options: Readonly<{ fetch: typeof fetch; ai: CheckBackupAi }>): QuestionCheckPort {
+  const send = createChatCompletionsCheckGateCall({ fetch: options.fetch, ai: options.ai, handSignalToFetch: false });
+  return {
+    providerRef: options.ai.provider,
+    modelId: options.ai.model,
+    async complete(input) {
+      try {
+        return { text: (await send(input)).text };
+      } catch (error) {
+        const failure = error instanceof ContentCheckGateFailure ? error : new ContentCheckGateFailure("SEND_FAILED", true);
+        const code: QuestionCheckFailureCode = failure.kind === "DOOR_REFUSED" ? "QUESTION_CHECK_DOOR_REFUSED"
+          : input.signal.aborted ? "QUESTION_CHECK_DEADLINE"
+          : failure.kind === "TRUNCATED" ? "QUESTION_CHECK_ANSWER_NOT_JSON"
+          : failure.kind === "HTTP_STATUS" ? "QUESTION_CHECK_HTTP_STATUS"
+          : "QUESTION_CHECK_TRANSPORT_FAILED";
+        throw new QuestionCheckFailure(code, failure.refused, failure.noBackup);
       }
     }
   };

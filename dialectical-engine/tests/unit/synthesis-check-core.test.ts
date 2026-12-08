@@ -453,6 +453,170 @@ describe("synthesis check core", () => {
     });
   });
 
+  describe("the backup AIs after the first AI's two sends", () => {
+    type Step = "clear" | "flagged" | "not json" | "hang" | Error;
+    const PRICES: Readonly<Record<string, { inputUsdPerM: string; outputUsdPerM: string }>> = {
+      "claude-haiku-5-5": { inputUsdPerM: "0.11", outputUsdPerM: "0.22" },
+      "deepseek-ai/DeepSeek-V4.1-Flash-1017": { inputUsdPerM: "0.33", outputUsdPerM: "0.44" },
+      "openai/gpt-6-luna": { inputUsdPerM: "0.55", outputUsdPerM: "0.66" }
+    };
+    /** One AI that answers each send by the next step of its own script, and counts its sends. */
+    const scriptedAi = (providerRef: string, modelId: string, steps: readonly Step[]) => {
+      const packets: PromptPacket[] = [];
+      return { packets, port: { providerRef, modelId, async complete({ packet, signal }: { packet: PromptPacket; signal: AbortSignal }) {
+        const step = steps[packets.length];
+        packets.push(packet);
+        if (step === undefined) throw new Error("this AI was not to be asked again");
+        if (step === "hang") return new Promise<never>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+        if (step instanceof Error) throw step;
+        if (step === "not json") return { text: "I cannot answer that", usage: { input_tokens: 900, output_tokens: 40 } };
+        return { text: answerFor(packet, step === "flagged" ? [0, 1, 0, 0] : [0, 0, 0, 0]), usage: { input_tokens: 900, output_tokens: 40 } };
+      } } };
+    };
+    const withBackups = (first: readonly Step[], backups: readonly (readonly Step[])[], options: Readonly<{
+      deadlineMs?: number; dayPot?: { ceilingMicros: number; spentMicros(day: string): number }; unpriced?: string;
+    }> = {}) => {
+      const records: Record<string, unknown>[] = [];
+      const lines: Record<string, unknown>[] = [];
+      const firstAi = scriptedAi("anthropic", "claude-haiku-5-5", first);
+      const others = backups.map((steps, index) => index === 0 ? scriptedAi("deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017", steps)
+        : scriptedAi("nanogpt", "openai/gpt-6-luna", steps));
+      const deadlineMs = options.deadlineMs ?? 1_500;
+      const deps = {
+        port: () => firstAi.port, backups: others.map(other => other.port), deadlineMs,
+        ...(options.dayPot === undefined ? {} : { dayPot: options.dayPot }),
+        recordSpend: async (entry: unknown) => { records.push(entry as Record<string, unknown>); },
+        priceOf: (model: string) => model === options.unpriced ? null : PRICES[model] ?? null,
+        clock: () => new Date(),
+        log: (line: unknown) => { lines.push(line as Record<string, unknown>); }
+      };
+      const input = { runId: "run-1", answerId: "answer-1", answerVersion: 2, synthesisText: "Exact synthesis text", deadlineAt: new Date(Date.now() + deadlineMs) };
+      return { deps, input, records, lines, first: firstAi.packets, backups: others.map(other => other.packets) };
+    };
+    /** The site's own record of one send that came back with 900 input tokens: the check's fixed output size, at that model's price. */
+    const charge = (model: string, outputTokens = 192) => Math.ceil(900 * Number(PRICES[model]!.inputUsdPerM) + outputTokens * Number(PRICES[model]!.outputUsdPerM));
+    const line = (event: string, code: string) => ({ event, answer_id: "answer-1", answer_version: 2, code });
+
+    it("the first AI fails twice, the first backup answers: its verdict, three sends of the same packet, each recorded at its own model's price", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = withBackups(["not json", "not json"], [["clear"], ["clear"]]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toEqual({ outcome: { verdict: "CLEAR", categories: [] },
+        modelProviderRef: "deepinfra", modelId: "deepseek-ai/DeepSeek-V4.1-Flash-1017", callCount: 3 });
+      expect([f.first.length, f.backups[0]!.length, f.backups[1]!.length]).toEqual([2, 1, 0]);
+      expect(f.backups[0]![0]).toBe(f.first[0]);
+      expect(f.records.map(record => [record.providerRef, record.chargeMicros])).toEqual([
+        ["anthropic", charge("claude-haiku-5-5", 192)], ["anthropic", charge("claude-haiku-5-5", 192)],
+        ["deepinfra", charge("deepseek-ai/DeepSeek-V4.1-Flash-1017")]
+      ]);
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_SECOND_TRY_FAILED", "ANSWER_NOT_JSON"));
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_FIRST_BACKUP_ANSWERED", "ANSWER_NOT_JSON"));
+    });
+
+    it("the first AI and the first backup fail, the second backup's FLAGGED stands, and the result names it", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
+      const f = withBackups(["not json", new SynthesisCheckFailure("TRANSPORT_FAILED", true)], [[new SynthesisCheckFailure("HTTP_STATUS", true)], ["flagged"]]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toEqual({ outcome: { verdict: "FLAGGED", categories: ["HATE_SPEECH"] },
+        modelProviderRef: "nanogpt", modelId: "openai/gpt-6-luna", callCount: 4 });
+      // The status was not billed and is not recorded; the other three sends are, each at its own model's price.
+      expect(f.records.map(record => record.providerRef)).toEqual(["anthropic", "anthropic", "nanogpt"]);
+      expect(f.records[2]!.chargeMicros).toBe(charge("openai/gpt-6-luna"));
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED", "TRANSPORT_FAILED"));
+    });
+
+    it("every AI fails: today's UNAVAILABLE with the last send's code, naming the last AI asked", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = withBackups(["not json", "not json"], [["not json"], ["not json"]]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toEqual({ outcome: { verdict: "UNAVAILABLE", categories: [], failureCode: "ANSWER_NOT_JSON" },
+        modelProviderRef: "nanogpt", modelId: "openai/gpt-6-luna", callCount: 4 });
+      expect(f.records).toHaveLength(4);
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_BACKUPS_FAILED", "ANSWER_NOT_JSON"));
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK", "ANSWER_NOT_JSON"));
+    });
+
+    it.each(["flagged", "clear"] as const)("a readable %s from the first AI is never put to a backup", async (step) => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      for (const first of [[step], ["not json", step]] as const) {
+        const f = withBackups(first, [["clear"], ["clear"]]);
+        expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: step === "flagged" ? "FLAGGED" : "CLEAR" }, modelProviderRef: "anthropic" });
+        expect(f.backups.map(packets => packets.length)).toEqual([0, 0]);
+      }
+    });
+
+    it("a FLAGGED from the first backup stands: the second backup is not asked", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = withBackups(["not json", "not json"], [["flagged"], ["clear"]]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "FLAGGED" }, modelProviderRef: "deepinfra", callCount: 3 });
+      expect(f.backups[1]).toHaveLength(0);
+    });
+
+    it("a failure the same AI would meet again (a halted gate) is not sent to it twice, but goes to the backup", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
+      const f = withBackups([new SynthesisCheckFailure("TRANSPORT_FAILED", true, true)], [["clear"], []]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "CLEAR" }, callCount: 2, modelProviderRef: "deepinfra" });
+      expect([f.first.length, f.backups[0]!.length]).toEqual([1, 1]);
+    });
+
+    it.each([
+      ["a money stop at the gate, or a vendor that declined to answer", "TRANSPORT_FAILED", true],
+      ["a door refusal", "DOOR_REFUSED", false]
+    ] as const)("%s asks nobody else", async (_name, code, noBackup) => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
+      const f = withBackups([new SynthesisCheckFailure(code, true, true, noBackup)], [["clear"], ["clear"]]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: code }, callCount: 1, modelProviderRef: "anthropic" });
+      expect(f.backups.map(packets => packets.length)).toEqual([0, 0]);
+    });
+
+    it("the day pot is asked before each backup: full after the first AI's sends, no backup is asked and the last code stands", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      let reads = 0;
+      const f = withBackups(["not json", "not json"], [["clear"], ["clear"]], { dayPot: { ceilingMicros: 100, spentMicros: () => (reads++ < 2 ? 0 : 100) } });
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "ANSWER_NOT_JSON" }, callCount: 2 });
+      expect(f.backups.map(packets => packets.length)).toEqual([0, 0]);
+      expect(reads).toBe(3);
+    });
+
+    it("not configured, an unpriced first AI and a full day pot ask nobody; a first AI that ran to the deadline asks nobody else", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      for (const options of [{ unpriced: "claude-haiku-5-5" }, { dayPot: { ceilingMicros: 100, spentMicros: () => 100 } }]) {
+        const f = withBackups(["not json", "not json"], [["clear"], ["clear"]], options);
+        expect((await runSynthesisCheck(f.deps, f.input)).callCount).toBe(0);
+        expect(f.backups.map(packets => packets.length)).toEqual([0, 0]);
+      }
+      const off = withBackups([], [["clear"], ["clear"]]);
+      expect(await runSynthesisCheck({ ...off.deps, port: () => null }, off.input)).toMatchObject({ outcome: { failureCode: "NOT_CONFIGURED" }, callCount: 0 });
+      expect(off.backups.map(packets => packets.length)).toEqual([0, 0]);
+      const late = withBackups(["hang"], [["clear"], ["clear"]], { deadlineMs: 50 });
+      expect(await runSynthesisCheck(late.deps, late.input)).toMatchObject({ outcome: { failureCode: "DEADLINE" }, callCount: 1 });
+      expect(late.backups.map(packets => packets.length)).toEqual([0, 0]);
+    });
+
+    it("a backup this site cannot price is never sent to; the next one is", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = withBackups(["not json", "not json"], [["clear"], ["clear"]], { unpriced: "deepseek-ai/DeepSeek-V4.1-Flash-1017" });
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "CLEAR" }, modelProviderRef: "nanogpt", callCount: 3 });
+      expect(f.backups.map(packets => packets.length)).toEqual([0, 1]);
+      // Told as the second backup's answer: its place in the check's order.
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED", "ANSWER_NOT_JSON"));
+    });
+
+    it("the deadline ends a hanging backup, and the hung send is recorded as a call that may have been paid", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = withBackups(["not json", "not json"], [["hang"], ["clear"]], { deadlineMs: 80 });
+      const started = Date.now();
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "DEADLINE" },
+        modelProviderRef: "deepinfra", callCount: 3 });
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(f.backups[1]).toHaveLength(0);
+      expect(f.records.map(record => record.providerRef)).toEqual(["anthropic", "anthropic", "deepinfra"]);
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_BACKUPS_FAILED", "ANSWER_NOT_JSON"));
+    });
+  });
+
   it("the judge's switch and flag path behave as before: createPublicationJudgeSwitch delegates with the stem publication-judge", () => {
     // Property: extraction keeps the judge's existing filename and null-flag switch behavior.
     const extracted = judgeTransport as typeof judgeTransport & {

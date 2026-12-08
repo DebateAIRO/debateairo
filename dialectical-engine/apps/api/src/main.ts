@@ -227,12 +227,14 @@ import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
 import { createSynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "./synthesis-check/hold.js";
-import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, synthesisCheckOffFlagPath } from "./synthesis-check/transport.js";
+import {
+  createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, previewSynthesisCheckBackups, synthesisCheckOffFlagPath
+} from "./synthesis-check/transport.js";
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
 import {
-  ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createContentCheckGateCall,
-  createPreviewPublicationJudgeTransport
+  checkBackupGatesOf, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
 } from "./publication-check/gate-transport.js";
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
@@ -1836,9 +1838,17 @@ const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.ki
     reportDiagnostic: reportSupportDiagnostic,
     deadlineMs: publicationCheckPolicy.deadlineMs
   }), { offFlagPath: publicationJudgeOffFlag });
+// The AI checks' backups (publication-check/gate-transport.ts reachableCheckBackups): on the gate route only, through the other
+// gates this site's API has a socket for, over the same guarded fetch as the first AI. Without the gates each check asks its
+// one AI, as before. An order the code got wrong refuses the boot here, by name.
+const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(previewGate);
+const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
+  ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
+  : []);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
+  backups: publicationBackupJudges,
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
@@ -1849,6 +1859,7 @@ const publicationContentCheck = createPublicationContentCheck({
 // The same check in the sweeps (a finished Free debate, a contribution): it runs in the background.
 const sweepPublicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
+  backups: publicationBackupJudges,
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
@@ -1859,6 +1870,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
 // The same judge on a report on a public debate; its record names the report (0149). The sweep runs it.
 const publicReportContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
+  backups: publicationBackupJudges,
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "PUBLIC_REPORT", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: publicReportCheckRecorder(new PostgresPublicPageRepository(pool)),
   clock: () => new Date(),
@@ -1891,7 +1903,8 @@ const questionCheck = await boot.run("question-check", () => composeQuestionChec
   },
   clock: () => new Date(),
   report: line => console.error(JSON.stringify(line)),
-  preview: previewGate === undefined ? null : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") }
+  preview: previewGate === undefined ? null
+    : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
 }));
 // The end-of-debate check's own local off flag, apart from the judge's. With it set, no check of that kind can answer, so a
 // Free debate with no verdict stored stays private and waits (the Free sweep asks this check before it publishes), as an
@@ -1917,6 +1930,9 @@ const synthesisCheckWindow = synthesisCheckWindowMs(backgroundCheckDeadlineMs);
 const synthesisAnswerAccess = createSynthesisAnswerAccess({ repository: synthesisCheckRepository, deadlineMs: synthesisCheckWindow });
 const synthesisCheckDeps: SynthesisCheckDeps = {
   port: synthesisCheckSwitch.current,
+  backups: boot.runSync("synthesis-check-backups", () => contentCheckRoute.kind === "GATE"
+    ? previewSynthesisCheckBackups({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
+    : []),
   deadlineMs: publicationCheckPolicy.deadlineMs,
   ...(siteAdmission.costEnvelope === null ? {} : { dayPot: {
     ceilingMicros: siteAdmission.costEnvelope.guardPolicy.dailyCeilingMicros,

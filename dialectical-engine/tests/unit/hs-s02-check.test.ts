@@ -962,3 +962,202 @@ describe("one more send before refusing: only the failed calls, in one second wa
     expect(judged.result).toEqual({ outcome: "ALLOW" });
   });
 });
+
+describe("the backup AIs: only the calls still without a verdict, one wave each, after the first AI's two sends", () => {
+  const runId = "PRIVATE-RUN-ID";
+  const now = new Date("2026-09-29T00:00:00.000Z");
+  /** Two parts: the question and the summary, one call each. */
+  const twoParts = { question: "HSCANARY-question", answer: { summary_segments: [{ text: "s" }] } } as unknown as PublicDebate;
+  type Step = string | Error | "hang";
+  /**
+   * One AI that answers each call, by the call's first field (its part's name, or its chunk), with the next step of that call's
+   * own script; a call with no script left answers ALLOW. Every packet it was sent is kept, by that name.
+   */
+  const ai = async (providerRef: string, modelId: string, scripts: Readonly<Record<string, readonly Step[]>> = {}, pauseMs = 0) => {
+    const { bindJudgeAnswer, fieldsOf } = await import("../support/hs-s02-judge-stub.js");
+    const sent: { name: string; packet: string }[] = [];
+    const counts = new Map<string, number>();
+    let active = 0;
+    const state = { peak: 0 };
+    const judge: PublicationJudgePort = { providerRef, modelId, async complete({ packet }) {
+      const field = fieldsOf(packet)[0]!;
+      const name = field.name === "arguments" ? field.content : field.name;
+      sent.push({ name, packet: JSON.stringify(packet) });
+      const count = counts.get(name) ?? 0;
+      counts.set(name, count + 1);
+      const step = scripts[name]?.[count] ?? JSON.stringify(allow);
+      active++; state.peak = Math.max(state.peak, active);
+      try {
+        if (pauseMs > 0) await new Promise(resolve => setTimeout(resolve, pauseMs));
+        if (step === "hang") return await new Promise<never>(() => {});
+        if (step instanceof Error) throw step;
+        return { text: bindJudgeAnswer(step, packet), usage: { input_tokens: 11, output_tokens: 22 } };
+      } finally { active--; }
+    } };
+    return { judge, sent, state };
+  };
+  const checker = async (judge: PublicationJudgePort, backups: readonly PublicationJudgePort[], options: Readonly<{ deadlineMs?: number; secondSend?: boolean }> = {}) => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const rows: PublicationCheckRecord[] = [], reports: { event: string; code: string }[] = [], usage: unknown[] = [];
+    const check = c.createPublicationContentCheck({ judge: () => judge, backups, clock: () => now, deadlineMs: options.deadlineMs ?? D,
+      recorder: { async record(row) { rows.push(row); } }, report: line => { reports.push({ ...line }); }, recordUsage: async row => { usage.push(row); },
+      ...(options.secondSend === undefined ? {} : { secondSend: options.secondSend }) });
+    return { run: () => check.check({ runId, snapshot: twoParts }), rows, reports, usage };
+  };
+  const NOT_JSON = "I cannot help";
+  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+  const LUNA = "openai/gpt-6-luna";
+
+  it("the first AI fails twice on one part, the first backup answers it: the verdict, the record names both AIs, every send counted", async () => {
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [NOT_JSON, NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK), luna = await ai("nanogpt", LUNA);
+    const { run, rows, reports, usage } = await checker(first.judge, [deepseek.judge, luna.judge]);
+    expect(await run()).toEqual({ outcome: "ALLOW" });
+    expect(first.sent.map(s => s.name)).toEqual(["question", "summary", "question"]);
+    expect(deepseek.sent.map(s => s.name)).toEqual(["question"]);
+    expect(deepseek.sent[0]!.packet).toBe(first.sent[0]!.packet);
+    expect(luna.sent).toEqual([]);
+    expect(rows).toMatchObject([{ outcome: "ALLOW", failure_cause: null, judge_call_count: 4,
+      judge_provider_ref: "anthropic+deepinfra", judge_model_id: `claude-haiku-5-5+${DEEPSEEK}` }]);
+    expect(usage).toEqual([{ subject_id: runId, attempted_at: now, judge_call_count: 4, input_tokens: 44, output_tokens: 88, cost_usd: null }]);
+    expect(reports).toEqual([
+      { event: "api.publication_check.second_try_failed", code: "JUDGE_ANSWER_NOT_JSON" },
+      { event: "api.publication_check.first_backup_answered", code: "JUDGE_ANSWER_NOT_JSON" }
+    ]);
+    expect(JSON.stringify(reports)).not.toContain("HSCANARY");
+  });
+
+  it("a mixed wave: only the calls still without a verdict go to the backup, in one wave, under the same bound of calls in flight", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const failing = Object.fromEntries(["b", "d", "f"].map(chunk => [chunk, [NOT_JSON, NOT_JSON]]));
+    const first = await ai("anthropic", "claude-haiku-5-5", failing, 5);
+    const deepseek = await ai("deepinfra", DEEPSEEK, {}, 5);
+    const judged = await c.judgeParts({ judge: first.judge, backups: [deepseek.judge], deadlineMs: D, maxMaterialCodePoints: 1, maxConcurrentCalls: 2 },
+      [{ kind: "ARGUMENTS", text: "abcdef" }]);
+    expect(judged.result).toEqual({ outcome: "ALLOW" });
+    expect(first.sent.map(s => s.name).sort()).toEqual(["a", "b", "b", "c", "d", "d", "e", "f", "f"]);
+    expect(deepseek.sent.map(s => s.name)).toEqual(["b", "d", "f"]);
+    expect(deepseek.state.peak).toBe(2);
+    expect(judged.judgeCallCount).toBe(12);
+    expect(judged.judges.map(judge => judge.providerRef)).toEqual(["anthropic", "deepinfra"]);
+  });
+
+  it("the first AI and the first backup fail, the second backup answers: the record names the AI that gave every verdict", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const down = new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED");
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [down, down], summary: [down, down] });
+    const deepseek = await ai("deepinfra", DEEPSEEK, { question: [NOT_JSON], summary: [new c.PublicationJudgeFailure("JUDGE_HTTP_STATUS")] });
+    const luna = await ai("nanogpt", LUNA);
+    const { run, rows, reports } = await checker(first.judge, [deepseek.judge, luna.judge]);
+    expect(await run()).toEqual({ outcome: "ALLOW" });
+    expect([first.sent.length, deepseek.sent.length, luna.sent.length]).toEqual([4, 2, 2]);
+    expect(rows).toMatchObject([{ outcome: "ALLOW", judge_call_count: 8, judge_provider_ref: "nanogpt", judge_model_id: LUNA }]);
+    expect(reports).toEqual([
+      { event: "api.publication_check.second_try_failed", code: "JUDGE_TRANSPORT_FAILED" },
+      { event: "api.publication_check.second_backup_answered", code: "JUDGE_TRANSPORT_FAILED" }
+    ]);
+  });
+
+  it("every AI fails: today's UNAVAILABLE with the last send's cause, and the record names every AI asked", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [NOT_JSON, NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK, { question: [new c.PublicationJudgeFailure("JUDGE_HTTP_STATUS")] });
+    const luna = await ai("nanogpt", LUNA, { question: [new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED")] });
+    const { run, rows, reports } = await checker(first.judge, [deepseek.judge, luna.judge]);
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" });
+    expect(rows).toMatchObject([{ outcome: "UNAVAILABLE", failure_cause: "JUDGE_TRANSPORT_FAILED", judge_call_count: 5,
+      judge_provider_ref: "anthropic+deepinfra+nanogpt", judge_model_id: `claude-haiku-5-5+${DEEPSEEK}+${LUNA}` }]);
+    expect(reports).toEqual([
+      { event: "api.publication_check.second_try_failed", code: "JUDGE_ANSWER_NOT_JSON" },
+      { event: "api.publication_check.backups_failed", code: "JUDGE_ANSWER_NOT_JSON" }
+    ]);
+  });
+
+  it.each([["BLOCK", block], ["UNSURE", unsure]] as const)("a readable %s from the first AI is never put to a backup, nor the failed part beside it", async (outcome, answer) => {
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [JSON.stringify(answer)], summary: [NOT_JSON, NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK);
+    const { run, rows } = await checker(first.judge, [deepseek.judge]);
+    expect(await run()).toMatchObject({ outcome });
+    expect(deepseek.sent).toEqual([]);
+    expect(rows).toMatchObject([{ judge_provider_ref: "anthropic", judge_model_id: "claude-haiku-5-5" }]);
+  });
+
+  it("a refusal from the first backup stands: the second backup is not asked, and the record names the backup that refused", async () => {
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [NOT_JSON, NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK, { question: [JSON.stringify(block)] });
+    const luna = await ai("nanogpt", LUNA);
+    const { run, rows, reports } = await checker(first.judge, [deepseek.judge, luna.judge]);
+    expect(await run()).toMatchObject({ outcome: "BLOCK", statement: { parts: ["QUESTION"], ground: "TERMS_AND_POSSIBLY_ILLEGAL" } });
+    expect(luna.sent).toEqual([]);
+    expect(rows).toMatchObject([{ outcome: "BLOCK", judge_provider_ref: "deepinfra", judge_model_id: DEEPSEEK }]);
+    expect(reports).toContainEqual({ event: "api.publication_check.first_backup_answered", code: "JUDGE_ANSWER_NOT_JSON" });
+  });
+
+  it("a failure the same AI would meet again (a halted gate) is not sent to it twice, but goes to the backup", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", true)] });
+    const deepseek = await ai("deepinfra", DEEPSEEK);
+    const { run, reports } = await checker(first.judge, [deepseek.judge]);
+    expect(await run()).toEqual({ outcome: "ALLOW" });
+    expect(first.sent.map(s => s.name)).toEqual(["question", "summary"]);
+    expect(deepseek.sent.map(s => s.name)).toEqual(["question"]);
+    expect(reports).toEqual([{ event: "api.publication_check.first_backup_answered", code: "JUDGE_TRANSPORT_FAILED" }]);
+  });
+
+  it.each([
+    ["a money stop at the gate, or a vendor that declined to answer", "JUDGE_TRANSPORT_FAILED", true],
+    ["a door refusal", "JUDGE_DOOR_REFUSED", false]
+  ] as const)("%s on one part asks no backup, even beside a curable failure", async (_name, cause, noBackup) => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [new c.PublicationJudgeFailure(cause, true, noBackup)], summary: [NOT_JSON, NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK);
+    const { run, reports } = await checker(first.judge, [deepseek.judge]);
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause });
+    expect(deepseek.sent).toEqual([]);
+    expect(reports.filter(line => line.event.includes("backup"))).toEqual([]);
+  });
+
+  it("no judge asks no backup; a first send that ran to the deadline asks none either", async () => {
+    const deepseek = await ai("deepinfra", DEEPSEEK);
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const none = await c.judgeParts({ judge: null, backups: [deepseek.judge], deadlineMs: D }, [{ kind: "QUESTION", text: "q" }]);
+    expect(none.result).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_NOT_CONFIGURED" });
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: ["hang"] });
+    const { run, rows } = await checker(first.judge, [deepseek.judge], { deadlineMs: 30 });
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    expect(deepseek.sent).toEqual([]);
+    expect(rows).toMatchObject([{ judge_provider_ref: "anthropic", judge_model_id: "claude-haiku-5-5" }]);
+  });
+
+  it("the deadline ends a hanging backup", async () => {
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [NOT_JSON, NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK, { question: ["hang"] });
+    const luna = await ai("nanogpt", LUNA);
+    const { run, rows, reports } = await checker(first.judge, [deepseek.judge, luna.judge], { deadlineMs: 60 });
+    const started = performance.now();
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(luna.sent).toEqual([]);
+    expect(rows).toMatchObject([{ failure_cause: "JUDGE_DEADLINE", judge_call_count: 4 }]);
+    expect(reports).toContainEqual({ event: "api.publication_check.backups_failed", code: "JUDGE_ANSWER_NOT_JSON" });
+  });
+
+  it("the operator's trial (secondSend false) sends every call once, to the first AI only", async () => {
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK);
+    const { run } = await checker(first.judge, [deepseek.judge], { secondSend: false });
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_NOT_JSON" });
+    expect([first.sent.length, deepseek.sent.length]).toEqual([2, 0]);
+  });
+
+  it("the joined identifiers keep the record's grammar (migrations/0082), and one AI keeps its own identifiers", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const port = (providerRef: string, modelId: string): PublicationJudgePort => ({ providerRef, modelId, complete: async () => ({ text: "" }) });
+    const three = c.judgeIdentifiersOf([port("anthropic", "claude-haiku-5-5"), port("deepinfra", DEEPSEEK), port("nanogpt", LUNA)])!;
+    expect(c.isJudgeIdentifier(three.providerRef) && c.isJudgeIdentifier(three.modelId)).toBe(true);
+    expect(c.judgeIdentifiersOf([port("anthropic", "claude-haiku-5-5")])).toEqual({ providerRef: "anthropic", modelId: "claude-haiku-5-5" });
+    expect(c.judgeIdentifiersOf([])).toBeNull();
+    const grammar = readFileSync("migrations/0082_publication_check_record_identifiers.sql", "utf8");
+    expect(grammar).toContain("judge_model_id ~ '^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}$'");
+  });
+});
