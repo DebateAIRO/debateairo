@@ -125,6 +125,8 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     const afterAnnouncer = useFormAnnouncer();
     // Read once when the page opens, so the sign-in never waits on it; until it answers, nothing is offered.
     const platformPasskey = useRef(false);
+    // Whether this browser makes a passkey by itself after a password sign-in (conditional create); read once, like the above.
+    const quietPasskey = useRef(false);
     // The offer leads on to the site once only, whichever of its buttons is pressed.
     const left = useRef(false);
     // Each step swaps out the control that was pressed (Continue, Back to sign in, the authenticator/recovery-code
@@ -174,7 +176,28 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         setEmailOpen(false);
         setPassword('');
         setCode('');
-        if (platformPasskey.current && offersPasskeyHere(proof) && client.passkeyGrantAfterSignIn && client.beginPasskeyEnrollment && client.completePasskeyEnrollment) {
+        // A password sign-in on a browser that makes passkeys by itself: it is asked for one first, with no prompt, so
+        // the next sign-in needs only a face, fingerprint or PIN. The page waits a moment for it, then goes on as before.
+        if (proof.kind !== 'passkey' && quietPasskey.current && client.passkeyGrantAfterSignIn && client.beginPasskeyEnrollment && client.completePasskeyEnrollment) {
+            const owner = sequence.current;
+            flight.current = true;
+            setCompleting(true);
+            setBusy(true);
+            void makePasskeyQuietly().then(made => {
+                if (owner !== sequence.current)
+                    return;
+                flight.current = false;
+                setCompleting(false);
+                setBusy(false);
+                goOnAfterSignIn(proof, made);
+            });
+            return;
+        }
+        goOnAfterSignIn(proof, false);
+    }
+    /** After the sign-in: the passkey offer (unless one was just made quietly), the recovery-codes reminder, or the site. */
+    function goOnAfterSignIn(proof: SignInProof, madeQuietly: boolean) {
+        if (!madeQuietly && platformPasskey.current && offersPasskeyHere(proof) && client.passkeyGrantAfterSignIn && client.beginPasskeyEnrollment && client.completePasskeyEnrollment) {
             left.current = false;
             setError(null);
             setAfter({ stage: 'offer', accountLabel: proof.kind === 'passkey' || proof.kind === 'device' ? undefined : proof.address, emailed: proof.kind === 'email' });
@@ -188,6 +211,37 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         }
         // A used recovery code is never refilled, so there is no replacement code to show first.
         void onAuthenticated();
+    }
+    /**
+     * The browser's automatic passkey (WebAuthn conditional create): the site gives this session its one-time permission
+     * to add a passkey, and the browser makes one with no prompt if its password manager filled the password just now.
+     * Anything else (no such password, a passkey this device already holds, a refusal, more than 3 seconds) answers
+     * false and shows nothing. The passkey is named with the address typed, the name the saved password has.
+     */
+    async function makePasskeyQuietly(): Promise<boolean> {
+        const { passkeyGrantAfterSignIn, beginPasskeyEnrollment, completePasskeyEnrollment } = client;
+        if (!passkeyGrantAfterSignIn || !beginPasskeyEnrollment || !completePasskeyEnrollment)
+            return false;
+        const stop = new AbortController();
+        const timer = setTimeout(() => stop.abort(), 3000);
+        try {
+            const answer = await passkeyGrantAfterSignIn();
+            if (!matchingSecurityGrant(answer, { action: 'ADD_PASSKEY' }) || stop.signal.aborted)
+                return false;
+            const options = await beginPasskeyEnrollment({ step_up_grant: answer.step_up_grant.token });
+            if (!('options' in options) || stop.signal.aborted)
+                return false;
+            const credential = await browser.register(options.options, stop.signal, email || undefined, { quiet: true });
+            clearTimeout(timer);
+            await completePasskeyEnrollment({ challenge_handle: options.challenge_handle, credential });
+            return true;
+        }
+        catch {
+            return false;
+        }
+        finally {
+            clearTimeout(timer);
+        }
     }
     /** Leaves the offer for where the person was going; a browser prompt or a request still open is dropped. */
     function goOn() {
@@ -275,6 +329,10 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         void (browser.supportsPlatformPasskey?.() ?? Promise.resolve(false)).then(value => {
             if (current)
                 platformPasskey.current = value;
+        }, () => { });
+        void (browser.supportsCapability?.('conditionalCreate') ?? Promise.resolve(false)).then(value => {
+            if (current)
+                quietPasskey.current = value;
         }, () => { });
         return () => {
             current = false;
@@ -652,7 +710,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 setResending(false);
             }}/>;
     const [resendQuestion, resendAction] = questionAndAction(t(catalog, "auth.login.resendVerification"), locale);
-    const passkeyChoice = <Choice icon="key" main text={t(catalog, "auth.passkey.signIn")} disabled={busy} onClick={() => void passkey()}/>;
+    const passkeyChoice = <Choice icon="key" text={t(catalog, "auth.passkey.signIn")} disabled={busy} onClick={() => void passkey()}/>;
     /* "Can't sign in?": one way in for every recovery route, each with one plain sentence that says what it needs
        (auth UI repair, 2026-10-09), drawn as the design's fold of living rows (30-auth.js cant). */
     const cantSignIn = <div className="au-fold authHelp"><Fold head={t(catalog, "auth.login.cantSignIn")}><div className="au-routes">
@@ -760,14 +818,14 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
  {emailAnnouncer.region}
  {!dispatched.current ? cantSignIn : null}
  </> : <>
- <div className="au-pick even">
- {passkeyChoice}
+ {/* Google and the other companies first; the passkey button under them, drawn quieter, for a passkey kept on a phone
+     or a security key. A passkey on this device needs no button: it shows in the email box's list (below). */}
  <SocialProviderButtons disabled={completing} client={client} catalog={catalog} onBegin={cancelConditional}/>
- </div>
+ <div className="au-pick">{passkeyChoice}</div>
  <hr className="hr"/>
  <div className="stack g16">
  <form className="stack g16 authForm" noValidate method="post" action="/login" onSubmit={submitCredentials} aria-busy={busy}>
- <div className={emailError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-email">{t(catalog, "auth.email")}</label><input className="input" id="login-email" name="email" type="email" autoComplete="username webauthn" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
+ <div className={emailError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-email">{t(catalog, "auth.email")}</label><input className="input" id="login-email" name="email" type="email" autoComplete="username webauthn" autoFocus placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
                 cancelConditional();
                 setEmail(e.target.value);
                 setEmailError(null);
