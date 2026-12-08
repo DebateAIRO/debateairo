@@ -1222,3 +1222,66 @@ describe('release notices', () => {
     }
   });
 });
+
+// The health watch's notices (health-watch.mjs sends them itself through runAlert, with its own lines).
+describe('health notices', () => {
+  const lines = ['{"event":"PREVIEW_HEALTH_WATCH_CHECK","check":"units","ok":false,"notActive":["debateai-preview-hatchet-gateway.service: failed"],"failed":[]}'];
+  const watchLines = { readUnitState: async () => { throw new Error('a notice never asks systemd for a unit state'); }, readJournal: async () => lines };
+
+  it('takes the three kinds, with known check names in their fixed order, each once', () => {
+    for (const code of ['database', 'program', 'units', 'apierrors', 'forced', 'database_program', 'units_apierrors', 'database_program_units_apierrors_forced']) {
+      expect(alert.parseNotice(`health-failed-${code}`)).toEqual({ kind: 'health-failed', code, unit: `debateai-preview-notice@health-failed-${code}.service` });
+      expect(alert.parseNotice(`health-recovered-${code}`)).toEqual({ kind: 'health-recovered', code, unit: `debateai-preview-notice@health-recovered-${code}.service` });
+    }
+    expect(alert.parseNotice('health-update-waiting')).toEqual({ kind: 'health-update', code: 'waiting', unit: 'debateai-preview-notice@health-update-waiting.service' });
+    for (const name of ['health-failed-', 'health-failed-nope', 'health-failed-program_database', 'health-failed-units_units', 'health-failed-database__units', 'health-failed-_units',
+      'health-recovered-Database', 'health-update-other', 'health-update-waiting_x', 'health-other-database', 'health-failed-units.service'])
+      expect(alert.parseNotice(name), name).toBeNull();
+    expect(Object.keys(alert.HEALTH_CHECKS)).toEqual(['database', 'program', 'units', 'apierrors', 'forced']);
+  });
+
+  it('a failed email names what failed in plain words, says what to do first, and carries the watch\'s lines', async () => {
+    const layout = server();
+    const h = harness(layout, watchLines);
+    await expect(alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'health-failed-database_units']), layout, deps: h.deps })).resolves.toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT', unit: 'debateai-preview-notice@health-failed-database_units.service' });
+    const mail = h.sent[0]!;
+    expect(mail).toContain('Subject: Preview: the site does not work as it should (the database, the services)');
+    expect(mail).toContain('The health watch found a problem on two checks in a row, five minutes apart: it did not heal by itself.');
+    expect(mail).toContain('The database does not take a new connection that runs a line of its own language');
+    expect(mail).toContain('A service of the site does not run, or has failed: the lines below name it.');
+    expect(mail).toContain('You get one email when it is over.');
+    // The database comes first: its step is the one to run.
+    expect(mail).toContain('"The database\'s program and its updates"):\r\n  DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes. When the database refuses new connections, first: systemctl restart debateai-preview-postgresql');
+    expect(mail).toContain('"notActive":["debateai-preview-hatchet-gateway.service: failed"]');
+    expect(mail).toContain('systemctl status debateai-preview-health-watch.service');
+    expect(mail).not.toMatch(/usd|\$\d/i);
+  });
+
+  it('the API alone points at the API\'s journal, the services alone at the failed list, the test at the watch\'s own lines, each read-only', async () => {
+    for (const [code, command] of [['apierrors', "  journalctl -u 'debateai-preview-api@*' --since -15min -o cat --no-pager"], ['units', '  systemctl list-units --failed --no-pager'], ['forced', '  journalctl -u debateai-preview-health-watch.service -n 20 -o cat --no-pager']] as const) {
+      const layout = server();
+      const h = harness(layout, watchLines);
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', `health-failed-${code}`]), layout, deps: h.deps });
+      expect(h.sent[0], code).toContain(`To look first (read-only, as root on the server; the lifecycle guide (deploy/preview-lifecycle/v1/README.md), "The health watch", says what each check means):\r\n${command}`);
+    }
+  });
+
+  it('the recovered email says it is over; the forced test says nothing was broken; the update email says why it waits', async () => {
+    const layout = server();
+    const h = harness(layout, watchLines);
+    for (const name of ['health-recovered-database_units', 'health-failed-forced', 'health-recovered-forced', 'health-update-waiting']) await alert.runAlert({ ...alert.parseAlertArgs(['--notice', name]), layout, deps: h.deps });
+    const [recovered, test, testOver, update] = h.sent as [string, string, string, string];
+    expect(recovered).toContain('Subject: Preview: the site works again (the database, the services)');
+    expect(recovered).toContain('this one says it is over. Nothing needs doing');
+    expect(recovered).toContain('  journalctl -u debateai-preview-health-watch.service --since -1day -o cat --no-pager');
+    expect(test).toContain('Subject: Preview: the site does not work as it should (a test)');
+    expect(test).toContain('to try this email: nothing is broken');
+    expect(test).not.toContain('two checks in a row');
+    expect(testOver).toContain('Subject: Preview: the site works again (a test)');
+    expect(update).toContain('Subject: Preview: a newer version of the database\'s program waits (DBUPDATE)');
+    expect(update).toContain('installing it while the database runs makes every new connection fail until the database restarts');
+    expect(update).toContain('  DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes');
+    // Each is its own notice name, so the 30-minute rule never swallows a recovered email after its failed one.
+    expect(new Set(['health-failed-database_units', 'health-recovered-database_units'].map(name => alert.parseNotice(name).unit)).size).toBe(2);
+  });
+});
