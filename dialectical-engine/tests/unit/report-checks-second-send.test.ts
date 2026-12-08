@@ -3,7 +3,8 @@
  * rewrite, the main-answer update, a public report, the contribution check) used to send once per call, so a reply its own check
  * refused, or one cut off at its limit, ended the call with the money already spent. Now such a call gets the repair order every
  * debate step has, through the real gateway:
- *  (a) a broken form: code's salvage, else the cheap word-for-word copy by the repair model;
+ *  (a) a broken form: code's salvage, then the SAME AI asked again (the first request's bytes first, so the vendor's cache reads
+ *      them), and only a reply still broken in form goes to the cheap word-for-word copy by the repair model;
  *  (b) a readable reply refused at named members: the short follow-up to the SAME AI (its first request, its own reply as its own
  *      turn, only the failing paths), at the owner's slip_fix level, the first request's bytes first so the vendor's cache reads them;
  *  (c) a reply cut off at its limit: sent again with more room where the call has any left below the gates' cap, one level of
@@ -270,16 +271,29 @@ describe("(a) a report check whose reply's form is broken", () => {
     expect(glm.artifacts[0]!.parseStatus).toBe("PARSED");
   });
 
-  it("the cheap word-for-word copy: a reply no code can read goes to the repair model, and the original AI is not asked again", async () => {
+  it("the same AI first: a reply no code can read gets the check's own full re-ask, its first request's bytes first, and no copy", async () => {
     const broken = "{\"satisfied\": false \"problem\": \"It calls the winter question settled; the dig left it open.\", \"part\": \"segments\"}";
     const repair = scriptedRepairGateway(OBJECTION);
-    const glm = glmHarness([{ content: broken }]);
+    const glm = glmHarness([{ content: broken }, { content: OBJECTION }]);
+    const { written } = await answerStep(glm.routed(repair));
+    const [first, second] = glm.bodies() as [Body, Body];
+    expect(glm.bodies()).toHaveLength(2);
+    expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
+    expect(repair.requests).toEqual([]);
+    expect(glm.artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass])).toEqual([["ORIGINAL", "STRUCTURE"], ["FULL", null]]);
+    expect(written.outcome.outcome).toBe("READY_WITH_RESERVATION");
+  });
+
+  it("the cheap word-for-word copy: a reply still broken after the same AI was asked again goes to the repair model, which copies it", async () => {
+    const broken = "{\"satisfied\": false \"problem\": \"It calls the winter question settled; the dig left it open.\", \"part\": \"segments\"}";
+    const repair = scriptedRepairGateway(OBJECTION);
+    const glm = glmHarness([{ content: broken }, { content: broken }]);
     const { written, logged } = await answerStep(glm.routed(repair));
-    expect(glm.bodies()).toHaveLength(1);
+    expect(glm.bodies()).toHaveLength(2);
     expect(repair.requests.map((request) => [request.callSiteKey, request.maxAttemptsThisCall, request.lane])).toEqual([
       ["REPAIR:STRUCTURE:INVESTIGATION_REPORT:ANSWER_CHECK:1", 1, "story"]]);
     expect(fieldsOfPacket(repair.requests[0]!).get("broken_reply")).toBe(broken);
-    expect(glm.artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass])).toEqual([["ORIGINAL", "STRUCTURE"]]);
+    expect(glm.artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass])).toEqual([["ORIGINAL", "STRUCTURE"], ["FULL", "STRUCTURE"]]);
     // The parser's own message quotes the reply, so the record keeps the refusal's status alone.
     expect(glm.artifacts[0]!.refusalIssues).toEqual([{ code: "PARSE_FAILED", path: null }]);
     // The copy's verdict is the check's: it objects, and one round leaves the draft with a reservation.

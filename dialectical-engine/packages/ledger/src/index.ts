@@ -112,17 +112,25 @@ function replyRepairsColumn(repairs: readonly string[] | null | undefined): stri
 /**
  * LG-A (final review C-1): the SQL condition "this FAILED try was answered by its structure repair", over the
  * `ledger.ledger_entry` row aliased `entry` (a plain SQL identifier). A routed call whose reply had a structure the code
- * could not mend keeps the ORIGINAL try's artifact and ledger row, and that row stays FAILED (one OK row per call, so the
- * terminal facts count the call once); the repair model's own row is the OK one, under
- * `REPAIR:STRUCTURE:<original key>` (contract deviation 7). A reader that requires an OK row for a step's
- * (call site, artifact) reads such a pair as answered with this condition: the try is FAILED, and a later OK MODEL_CALL row
- * of the same run and subject sits at `REPAIR:STRUCTURE:` + its key with no other try at its key in between (the repair
- * follows the try it repairs at once; a later try at the key was answered by nothing earlier). A FAILED row without such
- * a repair is refused exactly as before; the repair row itself is never read as the step's.
+ * could not mend, and that the same AI could not better, keeps the artifact and ledger row of the try the repair copied, and
+ * that row stays FAILED (one OK row per call, so the terminal facts count the call once); the repair model's own row is the
+ * OK one, under `REPAIR:STRUCTURE:<original key>`. A reader that requires an OK row for a step's (call site, artifact)
+ * reads such a pair as answered with this condition: the try did not end OK, and a later OK MODEL_CALL row of the same run
+ * and subject sits at `REPAIR:STRUCTURE:` + its key with no other call's try at its key in between (the repair follows its
+ * call's last send at once; a later call's try was answered by nothing earlier).
+ *
+ * What stands between may be the same call's own later sends: the same AI's (same actor) sends of a follow-up (reply form
+ * PATCH or FULL), of its retry with more room (LENGTH_RETRY), or sends that got no reply at all (no artifact: a transport
+ * failure, a timeout, an unbilled refusal and its resend). A call's copy may copy its first reply when such a follow-up
+ * gave nothing to copy, so every try of that call reads answered, the one the step's answer names among them, and so does
+ * its last send when that send got no reply (TIMED_OUT or REFUSED, never with an artifact): a resumed run reads the site's
+ * last try, and must find it answered. Another call's try parts them: a new call starts by sending the original question
+ * (reply form ORIGINAL, or none recorded, as on rows older than the reply forms), and another AI's send is another call's.
+ * A row without such a repair is refused exactly as before; the repair row itself is never read as the step's.
  */
 export function structureRepairAnsweredSql(entry: string): string {
   if (!/^[a-z_][a-z0-9_]*$/u.test(entry)) throw new TypeError("STRUCTURE_REPAIR_ANSWERED_ALIAS_INVALID");
-  return `(${entry}.outcome = 'FAILED' AND EXISTS (
+  return `((${entry}.outcome = 'FAILED' OR (${entry}.outcome IN ('TIMED_OUT', 'REFUSED') AND ${entry}.raw_artifact_ref IS NULL)) AND EXISTS (
     SELECT 1 FROM ledger.ledger_entry AS repair_answer
      WHERE repair_answer.run_id = ${entry}.run_id AND repair_answer.subject_item_id = ${entry}.subject_item_id
        AND repair_answer.action_kind = 'MODEL_CALL' AND repair_answer.outcome = 'OK'
@@ -132,7 +140,11 @@ export function structureRepairAnsweredSql(entry: string): string {
          SELECT 1 FROM ledger.ledger_entry AS between_try
           WHERE between_try.run_id = ${entry}.run_id AND between_try.subject_item_id = ${entry}.subject_item_id
             AND between_try.action_kind = 'MODEL_CALL' AND between_try.call_site_key = ${entry}.call_site_key
-            AND between_try.sequence > ${entry}.sequence AND between_try.sequence < repair_answer.sequence)))`;
+            AND between_try.sequence > ${entry}.sequence AND between_try.sequence < repair_answer.sequence
+            AND NOT (between_try.actor_ref = ${entry}.actor_ref AND (between_try.raw_artifact_ref IS NULL OR EXISTS (
+              SELECT 1 FROM ledger.raw_artifact AS between_reply
+               WHERE between_reply.raw_artifact_id = between_try.raw_artifact_ref
+                 AND between_reply.reply_form IN ('PATCH', 'FULL', 'LENGTH_RETRY')))))))`;
 }
 
 interface ScheduledArtifactRow {
