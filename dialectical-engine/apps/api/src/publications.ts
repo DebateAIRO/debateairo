@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   AnswerFloorSchema,
   PublicDebateSchema,
@@ -493,8 +493,34 @@ type StagedPublication = Readonly<{ publicDebate: PublicDebate; publicationRef: 
 /** Migration 0237: what a Publish that waited for its checks needs to go public without a session: the sweep's own two steps. */
 export type WaitingPublicationStore = Readonly<{
   prepare(runId: string, publicationRef: string): Promise<Readonly<{ outcome: "PREPARED" | "NOT_WAITING" | "ALREADY_PUBLIC" | "NO_SESSION" | "COLLISION"; grantTokenHash: string | null }>>;
-  publish(input: Readonly<{ runId: string; publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date }>): Promise<"PUBLISHED" | "NOT_WAITING" | "NO_INTENT">;
+  publish(input: Readonly<{ runId: string; publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date;
+    expectedPseudonym: string }>): Promise<"PUBLISHED" | "CHANGED" | "NOT_WAITING" | "NO_INTENT">;
 }>;
+
+/** JSON with every object's keys in one order, so the same value always gives the same text. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Migration 0237: what identifies the public copy a person pressed Publish on, so a Publish that waits for its checks publishes only
+ * that copy. The SHA-256 of the whole snapshot an owner's Publish builds (buildPublicDebateBody: the question and the paths' titles,
+ * the answer and its points, the story, the map view, the floor, the language, the reading level, the AI calls and the totals line of
+ * the debate and its digs) and of the pen name it goes out under, as 0085's transition compares it. Left out on purpose: the copy's new
+ * reference and its time (new at every build), and each point's liveness (`staleness_state`, `relevant_as_of`: read from the live
+ * subjects store, which moves by itself), so a wait is not ended by what changes on its own.
+ */
+export function publicCopyDigestOf(debate: PublicDebate, pseudonym: string): string {
+  const { public_ref: _ref, published_at: _at, author_pseudonym: _name, ...body } = debate;
+  const answer = { ...body.answer, nodes: body.answer.nodes?.map(({ staleness_state: _state, relevant_as_of: _asOf, ...node }) => node) };
+  return createHash("sha256").update(canonicalJson({ v: 1, body: { ...body, answer }, pseudonym }), "utf8").digest("hex");
+}
 
 /** Decision 13: what a Free debate's publishing needs without a session: the sweep's own, one per pass. */
 export type FreePublicationStore = Readonly<{
@@ -569,6 +595,13 @@ export interface PublicationApplication {
     runId: string;
     authenticated: AuthenticatedSession;
   }>): Promise<boolean>;
+  /**
+   * Migration 0237: the digest of the public copy this Publish would put out, which a wait is bound to. Absent: no press is kept as
+   * a wait (the route answers 503 as before).
+   */
+  publicCopyDigest?(input: Readonly<{
+    runId: string; answer: Answer; authenticated: AuthenticatedSession; source: AuthSourceContext; contentLease?: PublicationContentLease;
+  }>): Promise<string | null>;
   publish(input: Readonly<{
     runId: string;
     answer: Answer;
@@ -705,17 +738,35 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
+   * Migration 0237: the digest of the public copy an owner's Publish would put out now (publicCopyDigestOf), built as that Publish
+   * builds it, so a press kept as a wait is bound to what the person pressed on. Null: there is no copy to build (a dig, a debate
+   * already public, or not the owner's now).
+   */
+  async publicCopyDigest(input: Readonly<{
+    runId: string; answer: Answer; authenticated: AuthenticatedSession; source: AuthSourceContext; contentLease?: PublicationContentLease;
+  }>): Promise<string | null> {
+    const lease: PublicationContentLease = input.contentLease ?? { run: (use) => use(), readAnswer: async () => input.answer };
+    if (input.answer.run_ref !== input.runId || input.answer.terminal === "BLOCKED") return null;
+    const staged = await lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: input.answer,
+      owner: { userId: input.authenticated.userId, ownerRef: input.authenticated.ownerRef }, source: input.source }));
+    return staged === null ? null : publicCopyDigestOf(staged.publicDebate, staged.pseudonym);
+  }
+
+  /**
    * Migration 0237: ONE TRY OF A PUBLISH THAT WAITS FOR ITS CHECKS, with no session (the sweep, publish-wait.ts). The owner pressed Publish on
    * `answerId` at `answerVersion`; a check could not run then. This try asks what an owner's Publish asks, in the same order: the debate's
    * answer as its owner reads it now (an answer that changed, or a debate erased or no longer theirs, ends the wait), the end-of-debate check
    * through the gate an owner's Publish passes, the snapshot built as an owner's Publish builds it (stageOwnedPublication), then the
-   * publication check on that very snapshot. A refusal ends the wait with the check's statement; a check that cannot run leaves it waiting.
+   * publication check on that very snapshot, which must be the copy the person pressed on (its digest; else the wait ends CHANGED, as it
+   * does for a new answer version). A refusal ends the wait with the check's statement; a check that cannot run leaves it waiting.
    * Under the lease that publishes, the answer must still be the one both checks read, and the debate neither held nor removed by its
    * check, as an owner's Publish re-reads its answer there; the database then asks every condition of the wait again
    * (0237's identity.publish_wait_holds) and writes what 0137's Free publish writes.
    */
   async publishWaitingDebate(input: Readonly<{
     runId: string; answerId: string; answerVersion: number; owner: { userId: string; ownerRef: string }; source: AuthSourceContext;
+    /** The digest of the public copy the person pressed Publish on (publicCopyDigestOf): only that copy goes public. */
+    publicCopyDigest: string;
     contentCheck: PublicationContentCheck;
     /** Required, so every caller names the end-of-debate check it asks. */
     endCheck: FreeEndCheck;
@@ -723,6 +774,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }>): Promise<WaitingPublishOutcome> {
     const unavailable = Object.freeze({ kind: "CHECK_UNAVAILABLE" as const });
     const ended = Object.freeze({ kind: "ENDED" as const });
+    const changed = Object.freeze({ kind: "CHANGED" as const });
     const pressedOn = (answer: Answer): boolean => answer.run_ref === input.runId && answer.answer_id === input.answerId
       && answer.answer_version === input.answerVersion;
     let answer: Answer | null;
@@ -732,7 +784,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return ended;
       throw error;
     }
-    if (answer === null || !pressedOn(answer) || answer.terminal === "BLOCKED") return ended;
+    if (answer === null || answer.terminal === "BLOCKED") return ended;
+    if (!pressedOn(answer)) return changed;
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
     if (endChecked === "WAITING_FOR_APPROVAL") return Object.freeze({ kind: "APPROVAL_REQUIRED" as const });
@@ -741,6 +794,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     const pressed = answer;
     const staged = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
     if (staged === null) return ended;
+    // What would go public now must be the copy the person pressed Publish on: anything changed since ends the wait, before any check.
+    if (publicCopyDigestOf(staged.publicDebate, staged.pseudonym) !== input.publicCopyDigest) return changed;
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     let checked: Awaited<ReturnType<PublicationContentCheck["check"]>>;
     try {
@@ -755,7 +810,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       // As publishFreeDebate: the shared lease does not stop a new answer version, a hold or a removal from being written meanwhile; these
       // reads catch what was written before them, and the gate's PROCEED rests on the final verdict of record or on an approval.
       const current = await input.lease.readAnswer();
-      if (current === null || !pressedOn(current)) return ended;
+      if (current === null) return ended;
+      if (!pressedOn(current)) return changed;
       const state = await input.endCheck.stateOf({ runId: input.runId, answerId: input.answerId, answerVersion: input.answerVersion });
       if (state === "REMOVED") return ended;
       if (state !== "SHOW") return unavailable;
@@ -766,9 +822,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
       try {
         const content = cipher.encrypt(storedPublicCopyOf(staged.publicDebate));
         const published = await input.store.publish({ runId: input.runId, publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash,
-          content, presentedAt: staged.occurredAt });
+          content, presentedAt: staged.occurredAt, expectedPseudonym: staged.pseudonym });
         if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
-        return published === "PUBLISHED" ? Object.freeze({ kind: "PUBLISHED" as const }) : published === "NOT_WAITING" ? ended : unavailable;
+        return published === "PUBLISHED" ? Object.freeze({ kind: "PUBLISHED" as const }) : published === "CHANGED" ? changed
+          : published === "NOT_WAITING" ? ended : unavailable;
       } finally {
         cipher.close();
       }

@@ -2186,7 +2186,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.wish_report_mail(uuid,uuid,uuid,integer,text)",
     // 0237: a Publish kept as a wait while its grant is live, the owner's read of the wait and "Stop waiting"; each asks
     // identity.request_owner_matches first (the press then also its session and grant, as 0085's transition reads them).
-    "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
+    "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
+    // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
+    "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",

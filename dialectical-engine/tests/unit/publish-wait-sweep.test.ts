@@ -12,7 +12,8 @@ import {
  */
 
 const STATEMENT: PublicationRefusalStatement = { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
-const due = (runId: string): PublishWaitDue => ({ run_id: runId, owner_ref: "owner", user_id: "user", answer_id: "answer", answer_version: 1, tries: 0 });
+const due = (runId: string): PublishWaitDue => ({ run_id: runId, owner_ref: "owner", user_id: "user", answer_id: "answer", answer_version: 1,
+  public_copy_digest: "0".repeat(64), tries: 0 });
 
 function store(rows: readonly PublishWaitDue[], takes: Readonly<Record<string, PublishWaitTry>> = {}) {
   const taken: string[] = [];
@@ -28,10 +29,10 @@ function store(rows: readonly PublishWaitDue[], takes: Readonly<Record<string, P
 }
 
 describe("one pass of the waiting Publishes", () => {
-  it("counts each try before it asks; published is left as the database marked it; a refusal, a flag and a change end the wait so", async () => {
+  it("counts each try before it asks; published is left as the database marked it; a refusal, a flag, a change and an end end the wait so", async () => {
     const outcomes: Record<string, WaitingPublishOutcome> = {
-      published: { kind: "PUBLISHED" }, refused: { kind: "REFUSED", statement: STATEMENT }, flagged: { kind: "APPROVAL_REQUIRED" }, changed: { kind: "ENDED" },
-      down: { kind: "CHECK_UNAVAILABLE" }
+      published: { kind: "PUBLISHED" }, refused: { kind: "REFUSED", statement: STATEMENT }, flagged: { kind: "APPROVAL_REQUIRED" }, changed: { kind: "CHANGED" },
+      gone: { kind: "ENDED" }, down: { kind: "CHECK_UNAVAILABLE" }
     };
     const fake = store(Object.keys(outcomes).map(due));
     const asked: string[] = [];
@@ -41,8 +42,9 @@ describe("one pass of the waiting Publishes", () => {
       return outcomes[wait.run_id]!;
     } });
     expect(asked).toEqual(Object.keys(outcomes));
-    expect(fake.ended).toEqual([["refused", "REFUSED", STATEMENT], ["flagged", "APPROVAL_REQUIRED", null], ["changed", "ENDED", null]]);
-    expect(result).toEqual({ listed: 5, published: 1, ended: 3 });
+    expect(fake.ended).toEqual([["refused", "REFUSED", STATEMENT], ["flagged", "APPROVAL_REQUIRED", null], ["changed", "CHANGED", null],
+      ["gone", "ENDED", null]]);
+    expect(result).toEqual({ listed: 6, published: 1, ended: 4 });
   });
 
   it("the last try that still could not run ends the wait NOT_CHECKED at once; an earlier one leaves it waiting", async () => {
@@ -93,7 +95,7 @@ describe("what the owner's page is told of a wait", () => {
     const at = { asked_at: "2026-12-08T10:00:00.000Z", ended_at: null };
     expect(publishWaitViewOf(null)).toBeNull();
     expect(publishWaitViewOf({ ...at, state: "WAITING", refusal: null })).toEqual({ state: "WAITING" });
-    for (const state of ["APPROVAL_REQUIRED", "NOT_CHECKED", "ENDED"] as const) expect(publishWaitViewOf({ ...at, state, refusal: null })).toEqual({ state });
+    for (const state of ["APPROVAL_REQUIRED", "NOT_CHECKED", "CHANGED", "ENDED"] as const) expect(publishWaitViewOf({ ...at, state, refusal: null })).toEqual({ state });
     expect(publishWaitViewOf({ ...at, state: "REFUSED", refusal: STATEMENT })).toEqual({ state: "REFUSED", statement: STATEMENT });
     // A stored statement that no longer reads as the contract's is told as ENDED, never guessed.
     expect(publishWaitViewOf({ ...at, state: "REFUSED", refusal: { outcome: "BLOCK" } })).toEqual({ state: "ENDED" });

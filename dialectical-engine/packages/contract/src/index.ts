@@ -1670,14 +1670,17 @@ export { RUN_VISIBILITY_PUBLIC_STAGES };
  * second press while it waits (no second wait, no second set of checks). POST /v1/runs/{id}/publish-wait/cancel stops it.
  * The visibility read's `publish_wait`, to the owner alone and only while the debate is private: WAITING, or how the latest wait ended
  * without publishing: REFUSED (the publication check's statement, as Publish shows it), APPROVAL_REQUIRED (the end-of-debate check flagged
- * it: a member of the team must approve it first), NOT_CHECKED (the checks still could not run after the last try) or ENDED (the debate
- * changed, or something publishing needs no longer held). A wait the person stopped, or one that published, is not sent.
+ * it: a member of the team must approve it first), NOT_CHECKED (the checks still could not run after the last try), CHANGED (what would
+ * go public is no longer what the person pressed Publish on) or ENDED (something publishing needs no longer held: the session that
+ * pressed was signed out, the debate was erased, it changed hands, the account is closing). A wait the person stopped, or one that
+ * published, is not sent.
  */
 export const PublishWaitSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("WAITING") }).strict(),
   z.object({ state: z.literal("REFUSED"), statement: PublicationRefusalStatementSchema }).strict(),
   z.object({ state: z.literal("APPROVAL_REQUIRED") }).strict(),
   z.object({ state: z.literal("NOT_CHECKED") }).strict(),
+  z.object({ state: z.literal("CHANGED") }).strict(),
   z.object({ state: z.literal("ENDED") }).strict()
 ]);
 export type PublishWait = z.infer<typeof PublishWaitSchema>;
@@ -1907,6 +1910,10 @@ export const AnswerSummarySchema = z.object({
   // Optional, never invented: a row with no recorded maker lineage says so by
   // omission rather than by an empty claim about what ran.
   models: z.array(z.string().trim().min(1)).optional(),
+  // Migration 0237, the owner's own list only: WAITING while a Publish of this debate waits for its checks, NOT_PUBLISHED when the
+  // latest one ended without publishing and the owner has not opened the debate's page since (that page says why). Absent otherwise.
+  // Before the dig members, which end the row.
+  publish_wait: z.enum(["WAITING", "NOT_PUBLISHED"]).optional(),
   // V4 start step, Task 79c (owner answer Q33 A, 5 Nov), last: whether this is a dig made on someone else's public page, and its pick.
   ...publicDigRowMembers(),
   // The run this one was dug from, as its investigation keeps it (null: a first debate in an investigation); absent when the run is in

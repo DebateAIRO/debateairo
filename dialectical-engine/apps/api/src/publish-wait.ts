@@ -1,7 +1,7 @@
 import type { Answer, PublicationRefusalStatement, PublishWait } from "@debateai/contract";
 import { PublicationRefusalStatementSchema } from "@debateai/contract";
 import { hashToken } from "@debateai/crypto";
-import type { PostgresPublishWaitRepository, PublishWaitDue, PublishWaitRead } from "@debateai/db";
+import type { PostgresPublishWaitRepository, PublishWaitDue, PublishWaitListMark, PublishWaitRead } from "@debateai/db";
 import type { AuthenticatedSession } from "./sessions.js";
 
 /*
@@ -14,7 +14,11 @@ import type { AuthenticatedSession } from "./sessions.js";
  * - Only "could not run" waits. A verdict that refuses is shown at once, and one that allows publishes at once, as before.
  * - Nothing is public while it waits. The debate goes public by the Free debates' own way of publishing a debate whose ask
  *   happened earlier (publications.ts publishWaitingDebate), which builds the same snapshot an owner's Publish builds and asks
- *   the same two checks, and every condition is asked again then (database 0237's identity.publish_wait_holds).
+ *   the same two checks, and every condition is asked again then (database 0237's identity.publish_wait_holds), the conditions of
+ *   an owner's Publish among them.
+ * - The wait is bound to the session that pressed: a sign-out of it, a sign-out everywhere or any revocation of it ends the wait
+ *   (a session that merely ran out by time keeps it). It is bound to the copy pressed on (publications.ts publicCopyDigestOf): a
+ *   copy that differs at a try ends the wait CHANGED, and nothing is published.
  * - The tries are spaced as the Free debates' own turns are (a minute, doubling to an hour) and bounded: PUBLISH_WAIT_DEFAULTS
  *   .maxTries tries at most, each counted in the database before it calls any AI, so a restart never starts the count again.
  *   When they run out the wait ends NOT_CHECKED and the person may press Publish again.
@@ -28,9 +32,13 @@ export const PUBLISH_WAIT_DEFAULTS = Object.freeze({ maxTries: 8, listedPerPass:
 /** What the publish route and the visibility read need, on the request login inside the owner's own request. */
 export type PublishWaits = Readonly<{
   /** Keeps the press as a wait while its grant is live; true when the debate now waits (this press, or one before it). */
-  open(input: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string; answer: Answer }>): Promise<boolean>;
+  open(input: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string; answer: Answer; publicCopyDigest: string }>): Promise<boolean>;
   /** The debate's latest wait as the owner's page tells it; null when there is none to tell. */
   readOwn(input: Readonly<{ runId: string; authenticated: AuthenticatedSession }>): Promise<PublishWait | null>;
+  /** The owner was shown how the debate's wait ended: their list stops marking it. */
+  markSeen(input: Readonly<{ runId: string; authenticated: AuthenticatedSession }>): Promise<void>;
+  /** For a page of the owner's list: WAITING, or NOT_PUBLISHED for an ending not seen yet, by run id (lower case). */
+  readOwnList(input: Readonly<{ runIds: readonly string[]; authenticated: AuthenticatedSession }>): Promise<ReadonlyMap<string, PublishWaitListMark["state"]>>;
   cancel(input: Readonly<{ runId: string; authenticated: AuthenticatedSession }>): Promise<"CANCELLED" | "NOT_WAITING">;
 }>;
 
@@ -45,28 +53,40 @@ export function publishWaitViewOf(read: PublishWaitRead | null): PublishWait | n
   return statement.success ? Object.freeze({ state: "REFUSED" as const, statement: statement.data }) : Object.freeze({ state: "ENDED" as const });
 }
 
-export function publishWaitsOf(repository: Pick<PostgresPublishWaitRepository, "open" | "readOwn" | "cancel">): PublishWaits {
+/** The most debates one page of the owner's list asks about (0237's identity.read_own_publish_waits answers for 256 at most). */
+const OWN_LIST_MAX = 256;
+
+export function publishWaitsOf(repository: Pick<PostgresPublishWaitRepository, "open" | "readOwn" | "markSeen" | "readOwnList" | "cancel">): PublishWaits {
   return Object.freeze({
-    open: async ({ runId, authenticated, grantToken, answer }) => {
+    open: async ({ runId, authenticated, grantToken, answer, publicCopyDigest }) => {
       const opened = await repository.open({ runId, userId: authenticated.userId, ownerRef: authenticated.ownerRef,
         sessionId: authenticated.session.session_id, grantTokenHash: hashToken("step-up-grant", grantToken),
-        answerId: answer.answer_id, answerVersion: answer.answer_version });
+        answerId: answer.answer_id, answerVersion: answer.answer_version, publicCopyDigest });
       return opened === "WAITING" || opened === "ALREADY_WAITING";
     },
     readOwn: async ({ runId, authenticated }) => publishWaitViewOf(await repository.readOwn(authenticated.ownerRef, runId)),
+    markSeen: async ({ runId, authenticated }) => { await repository.markSeen(authenticated.ownerRef, runId); },
+    readOwnList: async ({ runIds, authenticated }) => {
+      const asked = [...new Set(runIds.map((runId) => runId.toLowerCase()))].slice(0, OWN_LIST_MAX);
+      if (asked.length === 0) return new Map();
+      const marks = await repository.readOwnList(authenticated.ownerRef, asked);
+      return new Map(marks.map((mark) => [mark.run_id.toLowerCase(), mark.state] as const));
+    },
     cancel: ({ runId, authenticated }) => repository.cancel(authenticated.ownerRef, runId)
   });
 }
 
 /**
  * How one background try of a waiting Publish ended (publications.ts publishWaitingDebate). CHECK_UNAVAILABLE: a check could not run
- * (or the end-of-debate check is still running elsewhere, or there was no session row to bind the publish to): the wait goes on. ENDED:
- * something publishing needs no longer holds (the debate changed, was erased or removed by its check, changed hands, went public).
+ * (or the end-of-debate check is still running elsewhere): the wait goes on. ENDED: something publishing needs no longer holds (the
+ * debate was erased or removed by its check, changed hands, went public, the session that pressed was signed out or revoked).
  */
 export type WaitingPublishOutcome =
   | Readonly<{ kind: "PUBLISHED" }>
   | Readonly<{ kind: "REFUSED"; statement: PublicationRefusalStatement }>
   | Readonly<{ kind: "APPROVAL_REQUIRED" }>
+  /** What would go public is no longer the copy the person pressed on: a new answer version, or a digest or pen name that differs. */
+  | Readonly<{ kind: "CHANGED" }>
   | Readonly<{ kind: "ENDED" }>
   | Readonly<{ kind: "CHECK_UNAVAILABLE" }>;
 

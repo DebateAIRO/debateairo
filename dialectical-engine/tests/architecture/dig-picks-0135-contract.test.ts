@@ -271,7 +271,7 @@ describe("0135: a dig's picks and its path rewrite's material", () => {
     expect(helper).toContain(`export const FORGET_ERASED_DEBATE_DIG_PICKS = "${FORGET}" as const;`);
     expect(read("packages/db/src/dig-picks.ts")).toContain(`export const FORGET_ERASED_DEBATE_DIG_PICKS = "${FORGET}" as const;`);
     expect(read("packages/db/src/account-erasure.ts")).toMatch(
-      /FORGET_ERASED_DEBATE_DIG_MODEL,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_PICKS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC,\n {2}FORGET_ERASED_DEBATE_TREE_UPDATES,\n {2}FORGET_ERASED_DEBATE_PASSAGES,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC_TREE\n\] as const\);/u);
+      /FORGET_ERASED_DEBATE_DIG_MODEL,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_DIG_PICKS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC,\n {2}FORGET_ERASED_DEBATE_TREE_UPDATES,\n {2}FORGET_ERASED_DEBATE_PASSAGES,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLIC_TREE,\n[^\n]*\n {2}FORGET_ERASED_DEBATE_PUBLISH_WAIT\n\] as const\);/u);
   });
 
   it("C-E the export worker reaches the reader through 0128's lease, and its boot check counts it", () => {

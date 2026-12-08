@@ -2750,6 +2750,7 @@ if (publications !== undefined) {
         const lease = { run: <T>(use: () => Promise<T>) => application.withContentLease(wait.run_id, use),
           readAnswer: () => application.readRunAnswer(wait.run_id, session, ownership) };
         return publications.publishWaitingDebate({ runId: wait.run_id, answerId: wait.answer_id, answerVersion: wait.answer_version,
+          publicCopyDigest: wait.public_copy_digest,
           owner: { userId: wait.user_id, ownerRef: wait.owner_ref }, source: { ip: "", userAgent: "", requestId: "publish-wait-sweep" },
           contentCheck: sweepContentCheck, endCheck: freeEndCheck, lease,
           store: { prepare: (runId, ref) => publishWaitRepository.prepare(runId, ref), publish: (input) => publishWaitRepository.publish(input) } });

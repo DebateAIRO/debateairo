@@ -249,7 +249,7 @@ export default async function HomePage({
   // v4.state.*).
   const v4Catalog = await loadNamespace(locale, "v4");
   const cardWords = pickMessages(v4Catalog, (key) => LIST_CARD_KEYS.has(key) || key.startsWith("v4.sure.")
-    || key.startsWith("v4.totals.") || key.startsWith("v4.maps.dig") || key.startsWith("v4.state."));
+    || key.startsWith("v4.totals.") || key.startsWith("v4.maps.dig") || key.startsWith("v4.state.") || key.startsWith("v4.listPublish."));
 
   const home = (
     <div className="main lb-page">

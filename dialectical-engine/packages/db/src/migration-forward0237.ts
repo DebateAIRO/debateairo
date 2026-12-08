@@ -5,31 +5,36 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0237, publishing waits for its checks (expand; migrations/lineage/README.md "Publishing waits for its checks (0237)"): one table
- * (a debate's latest wait: the answer version pressed on, the tries, when the next may start and how it ended, ids, codes and times
- * only) and twelve functions: the press, the owner's read and "Stop waiting" on the API's billing role, the sweep's list, try,
- * end and two publish steps (as 0137's Free debates' own) on the cross-account marker, and the four the others call. No CHECK,
- * function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql:
- * its check is its postcondition, compared on every later migrate().
+ * (a debate's latest wait: the session that pressed, the answer version and the digest of the public copy pressed on, the tries,
+ * when the next may start, how it ended and whether the owner saw it; ids, codes, a digest and times only) and sixteen functions:
+ * the press, the owner's read, the list's read, "seen" and "Stop waiting" on the API's billing role, the sweep's list, try, end and
+ * two publish steps (as 0137's Free debates' own, with 0085's transition's conditions) on the cross-account marker, the erasure's
+ * forget, and the five the others call. No CHECK, function, table or grant of an earlier step changes, so it
+ * amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0237_publish_waits.sql";
 const VERSION = "publish-waits-forward0237-v1";
 const MANIFEST_PATH = "lineage/publish-waits-forward0237.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0236_debate_ai_calls.sql";
-/** The twelve functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The sixteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.publish_wait_holds(uuid)",
-  "identity.publish_wait_open_internal(uuid,uuid,text,integer)",
+  "identity.publish_wait_open_internal(uuid,uuid,uuid,text,integer,text)",
+  "identity.publish_wait_subject_internal(uuid)",
   "identity.claim_publish_wait(uuid)",
   "identity.mark_publish_wait_published(uuid,uuid)",
   "identity.read_own_publish_wait(uuid,uuid)",
+  "identity.mark_publish_wait_seen(uuid,uuid)",
+  "identity.read_own_publish_waits(uuid,uuid[])",
   "identity.cancel_publish_wait(uuid,uuid)",
   "identity.read_publish_waits_due(integer)",
   "identity.take_publish_wait_try(uuid,integer)",
   "identity.end_publish_wait(uuid,text,jsonb)",
-  "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer)",
+  "identity.forget_erased_debate_publish_wait(uuid)",
+  "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)",
   "core.prepare_waiting_publication(uuid,uuid)",
-  "core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz)"
+  "core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz,text)"
 ];
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["identity.publish_wait"];

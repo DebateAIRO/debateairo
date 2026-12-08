@@ -5807,8 +5807,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         ...(known.digRoot === null ? {} : { dig_root: known.digRoot }),
         ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
     };
+    // Migration 0237: on the owner's finished debates, a Publish that waits for its checks, or one that ended without publishing and that
+    // the owner has not seen on the debate's page yet. A read that fails leaves the rows without the mark.
+    const authenticatedOwner = request.authenticatedSession;
+    const waitMarks: ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED"> = options.publishWaits === undefined || authenticatedOwner === undefined
+      || items.length === 0 ? new Map()
+      : await options.publishWaits.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
+        .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const waitPart = (runRef: string) => {
+      const mark = waitMarks.get(runRef.toLowerCase());
+      return mark === undefined ? {} : { publish_wait: mark };
+    };
     return reply.send(AnswerIndexSchema.parse({ ...index,
-      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true) })),
+      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref) })),
       open_runs: index.open_runs.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false) })) }));
   });
 
@@ -6136,6 +6147,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Migration 0237: a private debate's publishing wait, or how the latest one ended, told to its owner. A read that fails says nothing more.
       const wait = visibility.state !== "PRIVATE" || visibility.dig === true || options.publishWaits === undefined ? null
         : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      // An ending told here is no longer news on the owner's list. A mark that fails to be written leaves the list's mark as it was.
+      if (wait !== null && wait.state !== "WAITING") await options.publishWaits?.markSeen({ runId, authenticated }).catch(() => undefined);
       return reply.send(RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait }));
     }
   );
@@ -6258,8 +6271,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
        * may not wait), the house 503 as before. Never for a verdict: a refusal or a flag answers below exactly as before.
        */
       const checkUnavailable = async () => {
-        const waiting = publishWaits === undefined ? false
-          : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer }).catch(() => false);
+        // The wait is bound to the copy pressed on: the digest of the snapshot this Publish builds, as it builds it.
+        const digest = publishWaits === undefined || options.publications?.publicCopyDigest === undefined ? null
+          : await options.publications.publicCopyDigest({ runId, answer: pressedAnswer, authenticated, source: sourceFor(request), contentLease })
+            .catch(() => null);
+        const waiting = publishWaits === undefined || digest === null ? false
+          : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer, publicCopyDigest: digest })
+            .catch(() => false);
         return waiting
           ? reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }))
           : reply.status(503).send({ error: "PUBLICATION_CHECK_UNAVAILABLE", message: "PUBLICATION_CHECK_UNAVAILABLE" });

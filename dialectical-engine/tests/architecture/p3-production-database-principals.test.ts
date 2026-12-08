@@ -2079,7 +2079,8 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0237_publish_waits.sql",
-  "grants": ["EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer)", "EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid)",
+  "grants": ["EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.mark_publish_wait_seen(uuid,uuid)", "EXECUTE ON FUNCTION identity.read_own_publish_waits(uuid,uuid[])",
     "EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid)"]
 },
 {
@@ -2087,7 +2088,12 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0237_publish_waits.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_publish_waits_due(integer)", "EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer)",
     "EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb)", "EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid)",
-    "EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz)"]
+    "EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz,text)"]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0237_publish_waits.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_publish_wait(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3347,7 +3353,7 @@ it("discloses exactly 0236's grants: the read of one debate's calls to the staff
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0237's grants: the press, the owner's read and the stop to the API's billing role, the sweep to the cross-account marker", async () => {
+it("discloses exactly 0237's grants: the press, the owner's reads, \"seen\" and the stop to the API's billing role, the sweep to the cross-account marker, the forget to the erasure login", async () => {
   const SOURCE = "migrations/0237_publish_waits.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -3361,19 +3367,22 @@ it("discloses exactly 0237's grants: the press, the owner's read and the stop to
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  // Eight functions and no table grant: no login reads or writes the wait's table; the four the others call are nobody's to call.
+  // Eleven functions and no table grant: no login reads or writes the wait's table; the five the others call are nobody's to call.
   expect(declared).toEqual([
-    "GRANT EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid) TO debateai_rls_all_accounts;",
-    "GRANT EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz,text) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_publish_wait(uuid) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.mark_publish_wait_seen(uuid,uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_own_publish_waits(uuid,uuid[]) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.read_publish_waits_due(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer) TO debateai_rls_all_accounts;"
   ]);
-  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(8);
-  expect(sql).not.toMatch(/GRANT[^;]*(?:publish_wait_holds|publish_wait_open_internal|claim_publish_wait|mark_publish_wait_published)[^;]*TO debateai_/u);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(11);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:publish_wait_holds|publish_wait_open_internal|publish_wait_subject_internal|claim_publish_wait|mark_publish_wait_published)[^;]*TO debateai_/u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

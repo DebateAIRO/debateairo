@@ -3207,47 +3207,58 @@ step as 0193's section says and set `previous` to the step then before it.
 ## Publishing waits for its checks (0237)
 
 The one hundred and twenty-seventh chain step, after every AI call of one debate (0236). A person presses Publish on their own
-finished debate, and two AI checks must pass first: the end-of-debate check and the publication check. Until this step, when a check could not run at all (no
-verdict, only failures, a money stop at the gate among them), Publish was refused and the person had to press again later. Now the
-press is kept as a wait: the API's sweep tries the checks again by itself and publishes the debate when they pass. Nothing is public
-while it waits. A verdict that refuses ends the wait at once, and the debate's page shows why. The person can stop the wait.
+finished debate, and two AI checks must pass first: the end-of-debate check and the publication check. Until this step, when a check
+could not run at all (no verdict, only failures, a money stop at the gate among them), Publish was refused and the person had to
+press again later. Now the press is kept as a wait: the API's sweep tries the checks again by itself and publishes the debate when
+they pass. Nothing is public while it waits. A verdict that refuses ends the wait at once, and the debate's page shows why; the
+person's list marks a wait, and an ending until they open the debate's page. The person can stop the wait.
 
 - `0237_publish_waits.sql`, `publish-waits-forward0237.json`, `packages/db/src/migration-forward0237.ts` (`loadForward0237`,
-  appended last to `STEPS`, `MIGRATION_FORWARD0237_` refusals): one table and twelve functions.
-  - `identity.publish_wait`: one row per debate, the latest wait only: the owner (`ON DELETE CASCADE`), the answer id and version
-    the person pressed Publish on, when, how many tries were made (`tries`, a CHECK of 0 to 12) and when the next may start, and
-    how it ended: `PUBLISHED` (with its publication), `REFUSED` (with the publication check's statement of reasons, codes and part
-    names only, at most 1024 bytes), `APPROVAL_REQUIRED`, `NOT_CHECKED` (the tries ran out), `ENDED` (something it needed no longer
-    held) or `CANCELLED`. A new press after an ended wait replaces the row. No question, answer or report text.
-  - What must hold whenever a wait is tried or published, `identity.publish_wait_holds(uuid)`: the wait is open, the debate is still
-    the same owner's (0132's `identity.web_evidence_run_owner`: the account active, the debate not erased), no closing of the account
-    was asked for, it is not public, it is not a dig (0171's `identity.run_is_dig`) and it was not asked on the Free plan
-    (`core.run.plan_tier`, the rule the owner's page offers Publish by). The two publish steps also ask
-    `core.run_private_content_is_live`. The API ends a wait whose debate's answer changed after the press.
+  appended last to `STEPS`, `MIGRATION_FORWARD0237_` refusals): one table and sixteen functions.
+  - `identity.publish_wait`: one row per debate, the latest wait only: the owner (`ON DELETE CASCADE`), the session that pressed
+    (`session_id`), the answer id and version and the `public_copy_digest` the person pressed Publish on, when, how many tries were
+    made (`tries`, a CHECK of 0 to 12) and when the next may start, how it ended (`PUBLISHED` with its publication, `REFUSED` with
+    the publication check's statement of reasons, codes and part names only, at most 1024 bytes, `APPROVAL_REQUIRED`,
+    `NOT_CHECKED` when the tries ran out, `CHANGED`, `ENDED` or `CANCELLED`) and when the owner saw that ending
+    (`ended_seen_at`). A new press after an ended wait replaces the row and its refusal codes. No question, answer or report text.
+  - What must hold whenever a wait is tried and again inside the publishing transaction, `identity.publish_wait_holds(uuid)`: the
+    wait is open, the debate is still the same owner's (0132's `identity.web_evidence_run_owner`: the account active, the debate
+    not erased), no closing of the account was asked for, the session that pressed was not signed out or revoked
+    (`identity.session.revoked_at`: a sign-out, a sign-out everywhere, a recovery, a password reset, the removal of a passkey that
+    signed it in, the team; a session that merely ran out by time or idleness keeps the wait), it is not public, it is not a dig
+    (0171's `identity.run_is_dig`), it was not asked on the Free plan (`core.run.plan_tier`, the rule the owner's page offers
+    Publish by) and its content is under `content_encryption_version` 1 (0085's transition's rule). The API ends a wait `CHANGED`
+    when the debate's answer version or the digest of the copy it would publish differs from the press's.
   - The press, on `debateai_billing_runtime` inside the owner's own request: `core.open_publish_wait(...)` asks F5's question
-    (`identity.request_owner_matches`), then the account, its live session and the unconsumed `PUBLISH` step-up grant for this
-    debate exactly as 0085's `core.transition_run_publication` reads them; on `WAITING` (written by
-    `identity.publish_wait_open_internal`) it consumes the grant, which is the person's yes from then on. `ALREADY_WAITING` (a
-    second press starts nothing) and `NOT_ALLOWED` leave the grant as it was. The owner's page reads
-    `identity.read_own_publish_wait(uuid,uuid)` (null for anyone else, by 0189's two questions) and "Stop waiting" is
-    `identity.cancel_publish_wait(uuid,uuid)`.
+    (`identity.request_owner_matches`), then in 0085's `core.transition_run_publication`'s order the account's security subjects,
+    the run (live, encryption version 1), the account's lock (`lock_account_t9_internal`: active, not held, this owner), the live
+    session and the unconsumed `PUBLISH` step-up grant for this debate on it; on `WAITING` (written by
+    `identity.publish_wait_open_internal`, bound to that session and digest) it consumes the grant, which is the person's yes from
+    then on. `ALREADY_WAITING` (a second press starts nothing) and `NOT_ALLOWED` leave the grant as it was. The owner's page reads
+    `identity.read_own_publish_wait(uuid,uuid)` (null for anyone else, by 0189's two questions) and, having shown an ending, writes
+    `identity.mark_publish_wait_seen(uuid,uuid)`; the owner's list reads `identity.read_own_publish_waits(uuid,uuid[])` (WAITING, or
+    NOT_PUBLISHED for an ending not seen); "Stop waiting" is `identity.cancel_publish_wait(uuid,uuid)`.
   - The sweep, on `debateai_rls_all_accounts` (the API's system login outside any request): `identity.read_publish_waits_due`
-    lists the waits whose next try may start; `identity.take_publish_wait_try` counts a try before it calls any AI and sets the
-    next a minute later, doubling to an hour (the spacing of the Free debates' own turns), ends a wait that no longer holds
-    (`ENDED`) and ends one whose tries ran out (`NOT_CHECKED`); `identity.end_publish_wait` writes `REFUSED`, `APPROVAL_REQUIRED`,
-    `NOT_CHECKED` or `ENDED`; `core.prepare_waiting_publication` and `core.publish_waiting_debate` are 0137's
-    `core.prepare_free_publication` and `core.publish_free_debate` for a waiting debate: the same snapshot, visibility event, audit
-    event and one-shot binding on the account's newest session row, and the wait marked `PUBLISHED` (by
-    `identity.mark_publish_wait_published`) in the same transaction. Both ask `identity.claim_publish_wait` first, which locks the
-    row and answers its owner only while it holds.
-- The table and the nine identity functions belong to 0115's export owner (as 0137's `identity.free_public_ask`); the step refuses
-  to apply, `PUBLISH_WAIT_OWNER_UNABLE`, where that owner could not read or call what they read and call. The three core functions
-  keep the migrator, who owns the publication tables they write, and may call the press's own row, the claim and the mark. No login
-  reads or writes the table. Not in the person's export: a wait is a pending state whose outcome the debate's page shows. An erased
-  debate's open wait ends at its next try; the account's rows go with it. Its behaviour on real rows:
-  `tests/integration/publish-waits-0237.test.ts`.
+    lists the waits whose next try may start, with the digest pressed on; `identity.take_publish_wait_try` counts a try before it
+    calls any AI and sets the next a minute later, doubling to an hour (the spacing of the Free debates' own turns), ends a wait
+    that no longer holds (`ENDED`) and ends one whose tries ran out (`NOT_CHECKED`); `identity.end_publish_wait` writes `REFUSED`,
+    `APPROVAL_REQUIRED`, `NOT_CHECKED`, `CHANGED` or `ENDED`; `core.prepare_waiting_publication` and `core.publish_waiting_debate`
+    write what 0137's `core.prepare_free_publication` and `core.publish_free_debate` write (the snapshot, visibility event, audit
+    event and one-shot binding), bound to the session that pressed, and take the press's locks in the press's order
+    (`identity.publish_wait_subject_internal` names the account before any lock); the publish also asks the run's encryption
+    version, the account's lock and its pen name (`CHANGED` when it is not the one the copy was made with), then
+    `identity.claim_publish_wait` (the row locked, the conditions above), and marks the wait `PUBLISHED`
+    (`identity.mark_publish_wait_published`) in the same transaction.
+  - The erasure, on `debateai_erasure_runtime`: `identity.forget_erased_debate_publish_wait(uuid)` deletes an erased debate's wait
+    and its refusal codes, in the erasure's own transaction (`packages/db/src/erasure-page-memory.ts` `finalizeWithPageMemory`,
+    beside 0137's `identity.forget_erased_debate_public`); without the tombstone it refuses, `PUBLIC_DEBATE_NOT_ERASED`.
+- The table and the thirteen identity functions belong to 0115's export owner (as 0137's `identity.free_public_ask`); the step
+  refuses to apply, `PUBLISH_WAIT_OWNER_UNABLE`, where that owner could not read or call what they read and call. The three core
+  functions keep the migrator, who owns the publication tables they write, and may call the press's own row, the subject, the claim
+  and the mark. No login reads or writes the table. Not in the person's export: a wait is a pending state whose outcome the
+  debate's page shows. Its behaviour on real rows: `tests/integration/publish-waits-0237.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and twelve new functions the release before never
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and sixteen new functions the release before never
 reads or calls; no earlier table, function, CHECK or grant changes; no billing relation or function, so its manifest names 0130's
 verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. One statement carries a
 `-- n1: reviewed <reason>` line: the `DO` block that gives the identity objects their owner. It amends no earlier step and has no

@@ -1046,16 +1046,19 @@ describe("hate-speech S02 publish path", () => {
 describe("publishing waits for its checks (0237)", () => {
   const WAITING_BODY = { state: "WAITING_FOR_CHECKS" };
   function waitFake(initial: PublishWait | null = null, keeps = true) {
-    const opened: { runId: string; grantToken: string; answerId: string; answerVersion: number; sessionId: string }[] = [];
-    const counts = { readOwn: 0, cancel: 0 };
+    const opened: { runId: string; grantToken: string; answerId: string; answerVersion: number; sessionId: string; publicCopyDigest: string }[] = [];
+    const counts = { readOwn: 0, cancel: 0, seen: 0 };
     let current = initial;
     const waits: PublishWaits = {
-      open: async ({ runId, authenticated, grantToken, answer }) => {
-        opened.push({ runId, grantToken, answerId: answer.answer_id, answerVersion: answer.answer_version, sessionId: authenticated.session.session_id });
+      open: async ({ runId, authenticated, grantToken, answer, publicCopyDigest }) => {
+        opened.push({ runId, grantToken, answerId: answer.answer_id, answerVersion: answer.answer_version, sessionId: authenticated.session.session_id,
+          publicCopyDigest });
         if (keeps) current = { state: "WAITING" };
         return keeps;
       },
       readOwn: async () => { counts.readOwn += 1; return current; },
+      markSeen: async () => { counts.seen += 1; },
+      readOwnList: async () => new Map(),
       cancel: async () => {
         counts.cancel += 1;
         if (current?.state !== "WAITING") return "NOT_WAITING";
@@ -1079,8 +1082,9 @@ describe("publishing waits for its checks (0237)", () => {
       const response = await publish();
       expect(response.statusCode).toBe(202);
       expect(response.json()).toEqual(WAITING_BODY);
+      // Bound to the press's session and to the digest of the very snapshot this Publish builds.
       expect(wait.opened).toEqual([{ runId: RUN_ID, grantToken: GRANT_TOKEN, answerId: answer.answer_id, answerVersion: answer.answer_version,
-        sessionId: authenticated.session.session_id }]);
+        sessionId: authenticated.session.session_id, publicCopyDigest: expect.stringMatching(/^[0-9a-f]{64}$/u) }]);
       expect(counts).toEqual({ prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 });
       await api.close();
     });
@@ -1171,10 +1175,13 @@ describe("publishing waits for its checks (0237)", () => {
     const waits: readonly PublishWait[] = [{ state: "WAITING" },
       { state: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" } }, { state: "NOT_CHECKED" }];
     for (const wait of waits) {
-      const { api } = routeApi({ publishWaits: waitFake(wait).waits });
+      const fake = waitFake(wait);
+      const { api } = routeApi({ publishWaits: fake.waits });
       const read = await api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/visibility`, headers: mutationHeaders });
       expect(read.statusCode).toBe(200);
       expect(read.json()).toEqual({ state: "PRIVATE", public_ref: null, publish_wait: wait });
+      // An ending told on the page is no longer news on the owner's list; a wait still open is not marked seen.
+      expect(fake.counts.seen).toBe(wait.state === "WAITING" ? 0 : 1);
       await api.close();
     }
     const published = routeApi({ visibility: "PUBLISHED", publishWaits: waitFake({ state: "WAITING" }).waits });
