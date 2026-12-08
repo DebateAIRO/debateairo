@@ -273,7 +273,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
     ? <Link className="btn out sm" href="/debates" aria-current="page" onClick={guardLeave}>{askWords}<PendingMark /></Link>
     : signedIn
       ? <Link className="btn cta sm" href="/debates" onClick={guardLeave}>{askWords}<PendingMark /></Link>
-      : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/debates")}`}>{askWords}</a>;
+      : <a className="btn cta sm" href={`/login?next=${encodeURIComponent("/debates")}`} data-passkey-first="">{askWords}</a>;
 
   return (
     <header className="topbar" data-session={session.toLowerCase()}>
@@ -308,6 +308,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
               {/* On a phone "Log in" draws as a person mark (shell.css .topLogIn), so the bar keeps the language and the
                   theme; its words stay its name. */}
               <a className={`topLink topLogIn${place === "login" ? " on" : ""}`} href={`/login?next=${encodeURIComponent(wayBack)}`}
+                data-passkey-first={place === "login" ? undefined : ""}
                 aria-current={place === "login" ? "page" : undefined}>
                 <span className="topLogInWords">{t(catalog, "chrome.logIn")}</span><I.user className="ic topLogInMark" />
               </a>

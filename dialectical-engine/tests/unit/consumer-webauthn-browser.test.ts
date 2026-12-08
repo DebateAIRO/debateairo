@@ -94,3 +94,36 @@ it('after a sign-in the account email names the passkeys, and a slow or failed r
   expect(signalCurrentUserDetails).toHaveBeenCalledTimes(1);
  }finally{vi.unstubAllGlobals();}
 });
+
+// The smoother passkey sign-in (8 Dec 2026): Chrome's immediate UI, the browser's automatic passkey, and the capability check.
+it('asks for the immediate passkey sheet with uiMode and no signal or mediation',async()=>{
+ const get=vi.fn().mockResolvedValue(null);vi.stubGlobal('navigator',{credentials:{get}});
+ try{
+  await expect(createConsumerWebAuthnBrowser().authenticate(authenticationOptions,{immediate:true})).rejects.toThrow();
+  const request=get.mock.calls[0]![0];
+  expect(request.uiMode).toBe('immediate');expect(request).not.toHaveProperty('signal');expect(request).not.toHaveProperty('mediation');
+ }finally{vi.unstubAllGlobals();}
+});
+it('makes the automatic passkey with conditional mediation and no required verification, leaving the server options otherwise alone',async()=>{
+ const create=vi.fn().mockResolvedValue(registration());vi.stubGlobal('navigator',{credentials:{create}});
+ try{
+  await createConsumerWebAuthnBrowser().register(registrationOptions,undefined,'person@example.test',{quiet:true});
+  const request=create.mock.calls[0]![0];
+  expect(request.mediation).toBe('conditional');
+  expect(request.publicKey.authenticatorSelection.userVerification).toBe('preferred');
+  expect(request.publicKey.user.name).toBe('person@example.test');
+  await createConsumerWebAuthnBrowser().register(registrationOptions);
+  expect(create.mock.calls[1]![0]).not.toHaveProperty('mediation');
+  expect(create.mock.calls[1]![0].publicKey.authenticatorSelection.userVerification).toBe('required');
+ }finally{vi.unstubAllGlobals();}
+});
+it('reads what the browser can do from getClientCapabilities, and answers no without it',async()=>{
+ vi.stubGlobal('PublicKeyCredential',{getClientCapabilities:vi.fn().mockResolvedValue({immediateGet:true,conditionalCreate:false})});
+ try{
+  const browser=createConsumerWebAuthnBrowser();
+  expect(await browser.supportsCapability!('immediateGet')).toBe(true);
+  expect(await browser.supportsCapability!('conditionalCreate')).toBe(false);
+ }finally{vi.unstubAllGlobals();}
+ vi.stubGlobal('PublicKeyCredential',{});
+ try{expect(await createConsumerWebAuthnBrowser().supportsCapability!('immediateGet')).toBe(false);}finally{vi.unstubAllGlobals();}
+});

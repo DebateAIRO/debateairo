@@ -49,6 +49,20 @@ describe('verified consumer WebAuthn protocol', () => {
         const r = f.registration(challenge);
         expect((await verifyConsumerRegistration({ ...r, response: { ...r.response, publicKey: 'ZmFrZQ', publicKeyAlgorithm: -257, authenticatorData: 'ZmFrZQ' } }, expected)).publicKey).toBe(b64(f.k.wire));
     });
+    it("accepts the browser's automatic passkey (no UP, no UV) only where the caller allows it, and still checks everything else", async () => {
+        const f = consumerFixture();
+        // AT | BS | BE, with neither user presence nor user verification: what a conditional create returns.
+        const quiet = f.registration(challenge, 0x58);
+        await expect(verifyConsumerRegistration(quiet, expected)).rejects.toThrow('CONSUMER_WEBAUTHN_INVALID');
+        expect(await verifyConsumerRegistration(quiet, expected, { quietAllowed: true })).toMatchObject({ credentialId: f.credentialId, deviceType: 'multiDevice', backedUp: true });
+        // Presence alone, or a full check, are fine too where quiet is allowed.
+        for (const flags of [0x59, 0x5d])
+            expect((await verifyConsumerRegistration(f.registration(challenge, flags), expected, { quietAllowed: true })).credentialId).toBe(f.credentialId);
+        // Illegal backup flags, another challenge or another site are still refused.
+        await expect(verifyConsumerRegistration(f.registration(challenge, 0x50), expected, { quietAllowed: true })).rejects.toThrow('CONSUMER_WEBAUTHN_INVALID');
+        await expect(verifyConsumerRegistration(f.registration(b64(randomBytes(32)), 0x58), expected, { quietAllowed: true })).rejects.toThrow('CONSUMER_WEBAUTHN_INVALID');
+        await expect(verifyConsumerRegistration(quiet, { ...expected, rpId: 'evil.test' }, { quietAllowed: true })).rejects.toThrow('CONSUMER_WEBAUTHN_INVALID');
+    });
 });
 import { SessionService } from '../../apps/api/src/sessions.js';
 import { AUTH_POLICY_REGISTER_ROWS, authPolicyFromRegisterRows, MFA_POLICY_REGISTER_ROW, mfaPolicyFromValue, SESSION_POLICY_REGISTER_ROW, sessionPolicyFromValue } from '@debateai/register';
