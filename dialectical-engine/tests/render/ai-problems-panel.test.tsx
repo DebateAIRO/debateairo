@@ -98,6 +98,8 @@ const text = (selector: string) => host.querySelector(selector)?.textContent ?? 
 /** A step's cell as its text reads: the short name, then the long words a screen reader is given after it. */
 const REPORT_CHECK = "Report: answer check (the final report: checking its answer)";
 const PATH_REWRITE = "Dig: path rewrite (a dig: rewriting its path)";
+/** Under each latest problem's debate, the button that opens that debate's every AI call (0236). */
+const CALLS = S["staff.aiProblems.latest.calls"]!;
 const cells = (table: string) => [...host.querySelectorAll(`${table} tbody tr`)].map((line) => [...line.querySelectorAll("td")].map((cell) => cell.textContent));
 async function pick(id: string, value: string) {
   const select = host.querySelector<HTMLSelectElement>(`#${id}`)!;
@@ -170,12 +172,12 @@ describe("the Owner's AI problems", () => {
     expect(text("#sf-ai-problems-latest .sf-hint")).toBe(S["staff.aiProblems.latest.hint"]);
     const rows = cells("[data-ai-problems-rows]");
     expect(rows).toHaveLength(4);
-    expect(rows[0]!.slice(0, 10)).toEqual(["7 Dec 2026, 21:30", "f1000000 · 7 Dec 2026 · Paid", REPORT_CHECK, GLM, "high",
+    expect(rows[0]!.slice(0, 10)).toEqual(["7 Dec 2026, 21:30", `f1000000 · 7 Dec 2026 · Paid${CALLS}`, REPORT_CHECK, GLM, "high",
       "Refused by its check", "too_big at problem", "15,400 / 2,200 / 2,048 / 32,768", "$0.000033", "Never answered"]);
     expect(rows[1]!.slice(5, 10)).toEqual(["Cut off (as a backup)", "—", "15,400 / 8,192 / 8,192 / 8,192", "$0.0055", "Never answered"]);
-    expect(rows[2]![1]).toBe("f1000000 · 7 Dec 2026 · Paid · in dig f2000000");
+    expect(rows[2]![1]).toBe(`f1000000 · 7 Dec 2026 · Paid · in dig f2000000${CALLS}`);
     expect(rows[2]![9]).toBe("A backup AI answered");
-    expect(rows[3]!.slice(1, 10)).toEqual(["f3000000 · 7 Dec 2026 · Free · public page", "NEW_STEP:THING", GLM, "—", "No answer", "—", "— / — / — / —", "—", "Not known"]);
+    expect(rows[3]!.slice(1, 10)).toEqual([`f3000000 · 7 Dec 2026 · Free · public page${CALLS}`, "NEW_STEP:THING", GLM, "—", "No answer", "—", "— / — / — / —", "—", "Not known"]);
     expect(host.querySelector<HTMLAnchorElement>("[data-ai-problems-public]")!.getAttribute("href")).toBe(`/public/debate/${PAGE}`);
     // No title, no words of the debate: only ids, dates and the plan.
     const ids = host.querySelectorAll("[data-ai-problems-ids]");
