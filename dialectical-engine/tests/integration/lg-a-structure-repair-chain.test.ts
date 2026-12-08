@@ -75,20 +75,26 @@ async function bareRun(): Promise<string> {
 }
 const STEP_CONTRACT = "c".repeat(64);
 const ITEM = "item:lg-a-pairing";
-/** One MODEL_CALL row with its own artifact (the repair rows under the repair contract, as the gateway writes them). */
-async function call(pool: Pool, runId: string, callSiteKey: string, outcome: "OK" | "FAILED"): Promise<{ artifact: string; entry: string }> {
+/**
+ * One MODEL_CALL row with its own artifact (the repair rows under the repair contract, as the gateway writes them). `reply`:
+ * the reply form the artifact records (none: no form, as before 0120), or "NONE" for a send that got no reply (no artifact);
+ * `actorRef`: who was asked (default the step's one AI).
+ */
+async function call(pool: Pool, runId: string, callSiteKey: string, outcome: "OK" | "FAILED" | "REFUSED",
+  options: Readonly<{ reply?: "ORIGINAL" | "PATCH" | "FULL" | "LENGTH_RETRY" | "NONE"; actorRef?: string }> = {}): Promise<{ artifact: string | null; entry: string }> {
   const ledger = new LedgerRepository(pool);
   const attemptId = randomUUID();
   const contractHash = callSiteKey.startsWith("REPAIR:STRUCTURE:") ? STRUCTURE_REPAIR_CONTRACT_HASH : STEP_CONTRACT;
-  const artifact = await ledger.appendRawArtifact({
+  const artifact = options.reply === "NONE" ? null : await ledger.appendRawArtifact({
     artifactId: randomUUID(), attemptId, runId, providerRef: "provider:lg-a", provider: "openai-compatible-http",
     model: "model:lg-a", maker: "maker:lg-a", modelVersion: "v1", rawText: "{}", metadata: {},
-    parseStatus: outcome === "OK" ? "PARSED" : "SCHEMA_FAILED", inputHash: "4".repeat(64), contractHash, contentHash: "6".repeat(64)
+    parseStatus: outcome === "OK" ? "PARSED" : "SCHEMA_FAILED", inputHash: "4".repeat(64), contractHash, contentHash: "6".repeat(64),
+    ...(options.reply === undefined ? {} : { replyForm: options.reply })
   });
   const now = new Date();
   const entry = await ledger.append({
     runId, attemptId, actionKind: "MODEL_CALL", callSiteKey, subjectItemId: ITEM, stanceAtAction: "UNASSIGNED", outcome,
-    actorRef: callSiteKey.startsWith("REPAIR:STRUCTURE:") ? "preview:claude-haiku-5-5" : "provider:lg-a",
+    actorRef: options.actorRef ?? (callSiteKey.startsWith("REPAIR:STRUCTURE:") ? "preview:claude-haiku-5-5" : "provider:lg-a"),
     inputHash: "7".repeat(64), contractHash, rawArtifactRef: artifact, startedAt: now, finishedAt: now
   });
   return { artifact, entry: entry.ledgerEntryId };
@@ -132,6 +138,38 @@ describe("C-1: the ledger reads a structure-repaired call as answered, and nothi
     expect(await ledger.findExhaustedModelAttempt({ runId: unanswered, workItemId: ITEM, contractHash: STEP_CONTRACT, maxAttempts: 2 }))
       .toMatchObject({ artifactRef: after.artifact, outcome: "FAILED" });
   });
+
+  // The same AI was asked again before the copy, and its follow-up gave nothing to copy: the copy copied the first reply. Only that
+  // call's own later sends stand between the first try and the repair, so the first try reads answered, on a first pass and on a
+  // resumed one (the reclaim check reads the site's last try answered, and the seat reader the first try).
+  it("a first try parted from its repair only by its own call's later sends (no reply, a re-ask, a resend) reads OK, resumed too", async () => {
+    const ledger = new LedgerRepository(database.pool);
+    for (const later of [["NONE"], ["FULL"], ["PATCH"], ["LENGTH_RETRY"], ["NONE", "NONE"]] as const) {
+      const runId = await bareRun();
+      const first = await call(database.pool, runId, SEAT, "FAILED", { reply: "ORIGINAL" });
+      // Two sends with no reply: an unbilled refusal and its resend, both REFUSED rows, which no allowance counts.
+      const refused = later.length === 2;
+      for (const reply of later) await call(database.pool, runId, SEAT, refused ? "REFUSED" : "FAILED", { reply });
+      await call(database.pool, runId, `REPAIR:STRUCTURE:${SEAT}`, "OK");
+      const rows = await ledger.readSeatMarkedModelCalls({ runId, workItemId: ITEM, contractHash: STEP_CONTRACT });
+      expect(rows.find((row) => row.artifactRef === first.artifact)?.outcome, later.join(",")).toBe("OK");
+      expect(await ledger.findExhaustedModelAttempt({ runId, workItemId: ITEM, contractHash: STEP_CONTRACT, maxAttempts: refused ? 1 : 2 }),
+        later.join(",")).toMatchObject({ outcome: "OK" });
+    }
+  });
+
+  it("another call's try between them still parts a try from a repair: a new call's first send, or another AI's send", async () => {
+    const ledger = new LedgerRepository(database.pool);
+    for (const parting of [{ reply: "ORIGINAL" as const }, { reply: "FULL" as const, actorRef: "provider:another-ai" },
+      { reply: "NONE" as const, actorRef: "provider:another-ai" }]) {
+      const runId = await bareRun();
+      const first = await call(database.pool, runId, SEAT, "FAILED", { reply: "ORIGINAL" });
+      await call(database.pool, runId, SEAT, "FAILED", parting);
+      await call(database.pool, runId, `REPAIR:STRUCTURE:${SEAT}`, "OK");
+      const rows = await ledger.readSeatMarkedModelCalls({ runId, workItemId: ITEM, contractHash: STEP_CONTRACT });
+      expect(rows.find((row) => row.artifactRef === first.artifact)?.outcome, JSON.stringify(parting)).toBe("FAILED");
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ the whole chain (a debate) */
@@ -155,9 +193,9 @@ const validReplyFor = (kind: GateRequestKind, chat: string): string => kind === 
  * call's follow-up to it (the same AI asked again: the call's own fence); Haiku's structure-repair request is answered with
  * that reply's valid form, copied word for word. Every other request gets the contract's valid reply.
  */
-function breakFirst(kind: GateRequestKind, deepInfraOnly = false) {
-  const seen: { broken: string | null; valid: string | null; fence: string | null; followUps: number; repairs: number } =
-    { broken: null, valid: null, fence: null, followUps: 0, repairs: 0 };
+function breakFirst(kind: GateRequestKind, deepInfraOnly = false, followUp: "broken" | "vendorError" = "broken") {
+  const seen: { broken: string | null; valid: string | null; fence: string | null; followUps: number; repairs: number; copied: string | null } =
+    { broken: null, valid: null, fence: null, followUps: 0, repairs: 0, copied: null };
   const override = (request: GateRequest, chat: string): GateOverride | null => {
     let contractId: string | null = null;
     let fence: string | null = null;
@@ -168,11 +206,12 @@ function breakFirst(kind: GateRequestKind, deepInfraOnly = false) {
     if (contractId === STRUCTURE_REPAIR_CONTRACT_ID) {
       seen.repairs += 1;
       if (seen.valid === null) throw new Error("test: a repair asked before any reply was broken");
+      seen.copied = readFramedMaterial(wirePacket(chat)).fields.find((field) => field.name === "broken_reply")?.content ?? null;
       return { content: seen.valid };
     }
     if (seen.broken !== null && fence !== null && fence === seen.fence) {
       seen.followUps += 1;
-      return { content: seen.broken };
+      return followUp === "broken" ? { content: seen.broken } : { vendorStatus: 502 };
     }
     if (seen.broken !== null || request.kind !== kind || (deepInfraOnly && request.provider !== "deepinfra")) return null;
     seen.valid = validReplyFor(kind, chat);
@@ -234,6 +273,28 @@ describe("I-1: a structure-repaired step on the preview, end to end (fixer -> Ha
     const { answer } = await harness.servedAnswer(debate, result.answerId);
     expect(answer).not.toBeNull();
     expect((await readTerminalRecordedFacts(database.pool, debate.runId)).ledger.composerCallCount).toBe(1);
+  }, 600_000);
+
+  it("(a2) the writer's follow-up meets a vendor error: the copy copies the first reply, stored on that reply's artifact", async () => {
+    const debate = await harness.admittedRun("lg-a-writer-follow-up-dies", { panelRefs: PANEL_REFS, depth: 1 });
+    const { seen, override } = breakFirst("COMPOSE", false, "vendorError");
+    const gates = await harness.startGates({}, undefined, override);
+    const composed = await harness.previewRunner(gates, "resend", { structureRepair: true });
+    const result = await harness.completedRun(composed, debate, gates);
+    expect(seen.followUps).toBeGreaterThanOrEqual(1);
+    expect(seen.repairs).toBe(1);
+    expect(seen.copied).toBe(seen.broken);
+    const writerRows = (await database.pool.query<{ call_site_key: string; outcome: string; raw_artifact_ref: string | null }>(
+      `SELECT entry.call_site_key, entry.outcome, entry.raw_artifact_ref::text FROM ledger.ledger_entry AS entry
+        WHERE entry.run_id=$1 AND entry.action_kind='MODEL_CALL' AND entry.call_site_key LIKE 'COMPOSER:SYNTHESIZER:%' ORDER BY entry.sequence`,
+      [debate.runId])).rows;
+    // The first try, then the follow-up's failed send(s), all before the repair; the round names the FIRST try's artifact.
+    expect(writerRows.length).toBeGreaterThanOrEqual(2);
+    expect(writerRows.every((row) => row.outcome !== "OK")).toBe(true);
+    const rounds = (await database.pool.query<{ candidate_artifact_ref: string }>(
+      `SELECT candidate_artifact_ref::text FROM serve.synthesis_round WHERE run_id=$1 ORDER BY round`, [debate.runId])).rows;
+    expect(rounds[0]!.candidate_artifact_ref).toBe(writerRows[0]!.raw_artifact_ref);
+    expect((await harness.servedAnswer(debate, result.answerId)).answer).not.toBeNull();
   }, 600_000);
 
   it("(b) the answer checker's broken verdict is repaired: the verdict is stored and the round completes", async () => {

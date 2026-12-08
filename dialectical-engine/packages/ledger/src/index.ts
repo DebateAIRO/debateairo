@@ -117,10 +117,16 @@ function replyRepairsColumn(repairs: readonly string[] | null | undefined): stri
  * so the terminal facts count the call once); the repair model's own row is the OK one, under
  * `REPAIR:STRUCTURE:<original key>` (contract deviation 7). A reader that requires an OK row for a step's
  * (call site, artifact) reads such a pair as answered with this condition: the try is FAILED, and a later OK MODEL_CALL row
- * of the same run and subject sits at `REPAIR:STRUCTURE:` + its key with no other try at its key in between (the repair
- * follows the try it repairs at once; a later try at the key was answered by nothing earlier). So of a call whose first try
- * was followed up by the same AI, only the follow-up's try reads answered, and that is the try the call's answer names. A
- * FAILED row without such a repair is refused exactly as before; the repair row itself is never read as the step's.
+ * of the same run and subject sits at `REPAIR:STRUCTURE:` + its key with no other call's try at its key in between (the
+ * repair follows its call's last send at once; a later call's try was answered by nothing earlier).
+ *
+ * What stands between may be the same call's own later sends: the same AI's (same actor) sends of a follow-up (reply form
+ * PATCH or FULL), of its retry with more room (LENGTH_RETRY), or sends that got no reply at all (no artifact: a transport
+ * failure, a timeout, an unbilled refusal and its resend). A call's copy may copy its first reply when such a follow-up
+ * gave nothing to copy, so every try of that call reads answered, the one the step's answer names among them. Another
+ * call's try parts them: a new call starts by sending the original question (reply form ORIGINAL, or none recorded before
+ * 0120), and another AI's send is another call's. A FAILED row without such a repair is refused exactly as before; the
+ * repair row itself is never read as the step's.
  */
 export function structureRepairAnsweredSql(entry: string): string {
   if (!/^[a-z_][a-z0-9_]*$/u.test(entry)) throw new TypeError("STRUCTURE_REPAIR_ANSWERED_ALIAS_INVALID");
@@ -134,7 +140,11 @@ export function structureRepairAnsweredSql(entry: string): string {
          SELECT 1 FROM ledger.ledger_entry AS between_try
           WHERE between_try.run_id = ${entry}.run_id AND between_try.subject_item_id = ${entry}.subject_item_id
             AND between_try.action_kind = 'MODEL_CALL' AND between_try.call_site_key = ${entry}.call_site_key
-            AND between_try.sequence > ${entry}.sequence AND between_try.sequence < repair_answer.sequence)))`;
+            AND between_try.sequence > ${entry}.sequence AND between_try.sequence < repair_answer.sequence
+            AND NOT (between_try.actor_ref = ${entry}.actor_ref AND (between_try.raw_artifact_ref IS NULL OR EXISTS (
+              SELECT 1 FROM ledger.raw_artifact AS between_reply
+               WHERE between_reply.raw_artifact_id = between_try.raw_artifact_ref
+                 AND between_reply.reply_form IN ('PATCH', 'FULL', 'LENGTH_RETRY')))))))`;
 }
 
 interface ScheduledArtifactRow {

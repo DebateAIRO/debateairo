@@ -5,14 +5,18 @@
  *  1. Code mends the form for free (the step's own fixer; then A1, below).
  *  2. The SAME AI is asked again, in the same call, while the call has a send left. Its second send starts with the first
  *     send's bytes, so the vendor's cache is read: the short follow-up asks only the members the step still refuses on the
- *     object code read from the reply (`structureFollowUpFor`, PATCH); a reply with nothing to patch gets the full re-ask
- *     (the answer writer's and checker's unreadable reply in the owner's own sentence, every other step its own re-ask). A
- *     judge call whose short follow-up did not do may send its one full re-ask as a third.
- *  3. Only when the same AI's last reply is still broken in form (or the call had no second send to give, or no follow-up
- *     could go out), one cheap, fast model (on the preview, Claude Haiku 5.5 at its `slip_fix` thinking level) copies that
- *     reply word for word into the form. Code then checks that the copy changed no word, no number and no true/false
- *     value, and the step's own checks must accept it; otherwise the call ends as a refused reply, so the caller's own
- *     backups take over. A reply refused for what it SAYS is never copied: a copy cannot change it.
+ *     object code read from the reply (`structureFollowUpFor`, PATCH), and an answer that writes the whole answer again is
+ *     read as one; a reply with nothing to patch gets the full re-ask (the answer writer's and checker's unreadable reply in
+ *     the owner's own sentence, every other step its own re-ask). A judge call whose short follow-up did not do may send
+ *     its one full re-ask as a third. A follow-up the gate refused unbilled is resent once, inside the call.
+ *  3. When the same AI leaves nothing better, one cheap, fast model (on the preview, Claude Haiku 5.5 at its `slip_fix`
+ *     thinking level) copies the best reply the call has word for word into the form: the last reply when it is still
+ *     broken in form; the follow-up's whole answer when it wrote one broken in form; else the first reply (the follow-up
+ *     could not be merged or read, was empty, was cut off with no send left, or its send failed). Code then checks that the
+ *     copy changed no word, no number and no true/false value, and the step's own checks must accept it; otherwise the
+ *     call ends as a refused reply, so the caller's own backups take over. A reply refused for what it SAYS is never
+ *     copied: a copy cannot change it. A call that may send only once gets no copy (the start estimate counts none for
+ *     it): its broken reply ends it refused, as it always did.
  *
  * Who wrote what stays true: an answer accepted after a structure repair keeps the original AI as its author (the artifact
  * of the reply that was copied, its maker, its model). The repair call is its own ledger row and artifact (reply_form
@@ -1246,16 +1250,17 @@ export const STRUCTURE_REPAIR_PASSED_STOPS = Object.freeze(
 const NOT_VERBATIM = JSON.stringify([{ code: "custom", path: [], message: "STRUCTURE_REPAIR_NOT_VERBATIM" }]);
 
 /**
- * The one copy call, after the same AI's last reply was still broken in form (`unrepaired`). Accepted: that reply's own
+ * The one copy call, on the best reply the call has whose form is broken (`unrepaired`). Accepted: that reply's own
  * identity and refs with the copy as its content. Not accepted (refused, unavailable, cut off, a transport death): the
  * call ends as the original AI's refused reply, built from the same facts (its send count, its refusal, its artifact and
- * row), so the caller's backups read it as an unusable reply. Never another send to the original AI: the same AI was
- * already asked as often as the call allowed.
+ * row, and the follow-up's failure when its send failed), so the caller's backups read it as an unusable reply. Never
+ * another send to the original AI: the same AI was already asked as often as the call allowed.
  */
 async function repairStructure(request: ProviderCallRequest, unrepaired: ProviderStructureUnrepairedError,
   route: StructureRepairRoute): Promise<ProviderCallResult> {
   const unaccepted = (): ProviderContentUnacceptedError => new ProviderContentUnacceptedError(unrepaired.attempts,
-    unrepaired.rejected.parseStatus, unrepaired.rejected.parseError, unrepaired.lastRawArtifactRef, unrepaired.lastLedgerEntryRef);
+    unrepaired.rejected.parseStatus, unrepaired.rejected.parseError, unrepaired.lastRawArtifactRef, unrepaired.lastLedgerEntryRef,
+    null, unrepaired.followUpFailure);
   const classify = request.classifyContent!;
   const broken = unrepaired.rejected.rawText;
   // R22: a reply that copies passages stays out of the repair's records too: its prompt names it, the vendor gets it.

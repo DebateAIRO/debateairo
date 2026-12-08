@@ -147,8 +147,9 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
  * A REFUSED row (the preview's provably unbilled refusal) holds no place: its one resend is sent at the same place in the
  * call, so the call's attempts are counted, and its start found, without it (final review Minor 1: a call resent after an
  * unbilled refusal of its follow-up is replayed, not bought again). A call with no REFUSED row is read exactly as before.
- * The skip assumes the preview policy's whole-call resend; a call whose in-gateway loop goes on to attempt+1 after a
- * REFUSED attempt (story calls) is not replayed (not reachable today: story calls run after the replay book closes).
+ * The skip assumes the resend is sent at the same place: the preview policy's whole-call resend after a refused first send,
+ * and a routed call's follow-up resent inside its call (`followUpResend`); a call whose in-gateway loop goes on to attempt+1
+ * after a REFUSED attempt (story calls) is not replayed (not reachable today: story calls run after the replay book closes).
  */
 export function replayOf(call: RecordedCall, fingerprint: string): Replay | null {
   const acceptedIndex = call.attempts.length - 1;

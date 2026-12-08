@@ -4,7 +4,7 @@ import { RUN_LEVEL_SPEND_STOP_CODES, TypedDomainError } from "@debateai/kernel";
 import { classifyStructuredArtifact } from "@debateai/judgement";
 import {
   CONTENT_FOLLOW_UP_SENTENCES, PROVIDER_COST_ENVELOPE_REFUSAL_CODES, PreviewChargeBookedMax, PreviewGateUnavailable, PreviewGateUnsent,
-  ProviderCallFailedError, ProviderContentUnacceptedError, ProviderUnbilledRefusal, STRUCTURE_REPAIR_PASSED_STOPS, readPromptFrame,
+  ProviderCallFailedError, ProviderContentUnacceptedError, STRUCTURE_REPAIR_PASSED_STOPS, readPromptFrame,
   salvageStructureReply, structureFollowUpFor, withStructureRepair, type ContentClassification, type ModelReplyFacts, type ProviderCallRequest,
   type ProviderGateway
 } from "@debateai/providers";
@@ -122,27 +122,32 @@ describe("the same AI's follow-up that does not do", () => {
     expect(seatFailureCause(error)).toBeNull();
   });
 
-  it("the original model's own transport death during its follow-up is a ProviderCallFailedError naming its row; the copy is not asked", async () => {
+  it("the original model's own transport death during its follow-up: the copy gets the first reply; Haiku down too, an unusable reply", async () => {
     const glm = previewGlmHarness([{ content: WRAPPED_QUALITY }]); // the script runs out: 599 on the follow-up
     const haiku = haikuDown();
     const error = await call(glm, haiku).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ProviderCallFailedError);
-    expect((error as ProviderCallFailedError).lastLedgerEntryRef).toBe(glm.ledger.at(-1)!.attemptId);
-    expect(seatFailureCause(error)).toBe("TRANSPORT_FAILURE");
-    expect(haiku.requests).toEqual([]);
+    expect(haiku.requests).toHaveLength(1);
+    expect(readPromptFrame(haiku.requests[0]!.packet).fields.find((field) => field.name === "broken_reply")!.content).toBe(WRAPPED_QUALITY);
+    // The truth on both counts: the reply stayed unusable, and the vendor also failed the follow-up. No seat switch for it.
+    expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
+    expect(error).toMatchObject({ attempts: 2, lastLedgerEntryRef: glm.ledger[0]!.attemptId,
+      followUpFailure: { outcome: "FAILED", ledgerEntryRef: glm.ledger.at(-1)!.attemptId } });
+    expect(seatFailureCause(error)).toBeNull();
   });
 
-  // The follow-up is a send inside the call, so an unbilled refusal of it ends the call, and the preview's one resend after an
-  // unbilled refusal sends the call again from its first send.
-  it("an unbilled refusal of the follow-up: the call is resent once, then ends; never a second billed POST", async () => {
+  // The follow-up is a send inside the call: its one resend after an unbilled refusal is made inside the call too, so the
+  // call's first send is never sent, nor paid, again.
+  it("an unbilled refusal of the follow-up: the follow-up alone is resent once; refused again, the copy gets the first reply", async () => {
     const glm = previewGlmHarness([{ content: WRAPPED_QUALITY }, { refuse: true }, { refuse: true }]);
-    const error = await call(glm, haikuDown()).catch((caught: unknown) => caught);
+    const haiku = haikuDown();
+    const error = await call(glm, haiku).catch((caught: unknown) => caught);
     expect(glm.executions).toHaveLength(3);
+    expect(glm.executions[2]!.requestBody).toBe(glm.executions[1]!.requestBody);
     expect(glm.ledger.filter((row) => row.outcome !== "REFUSED")).toHaveLength(1);
-    // Task 5 review: how the call ends — the original AI's own failed call, the unbilled refusal its cause.
-    expect(error).toBeInstanceOf(ProviderCallFailedError);
-    expect(error).toMatchObject({ code: "PROVIDER_CALL_FAILED", lastLedgerEntryRef: glm.ledger.at(-1)!.attemptId });
-    expect((error as ProviderCallFailedError).cause).toBeInstanceOf(ProviderUnbilledRefusal);
+    expect(haiku.requests).toHaveLength(1);
+    expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
+    expect(error).toMatchObject({ lastLedgerEntryRef: glm.ledger[0]!.attemptId,
+      followUpFailure: { outcome: "REFUSED", ledgerEntryRef: glm.ledger.at(-1)!.attemptId } });
   });
 
   it("a money stop or the attempt allowance before the follow-up's send keeps its name; nothing is sent, the copy is not asked", async () => {
@@ -173,7 +178,7 @@ describe("a reply with nothing to patch: the step's own full re-ask", () => {
   });
 
   // Task 5 review carried: the story and the map have no re-ask in the owner's sentence for an unreadable reply.
-  it("the map asks its own full re-ask; a story call with one send has none to give, so its reply goes to the copy", async () => {
+  it("the map asks its own full re-ask; a story call with one send has none to give and keeps its old ending, with no copy", async () => {
     const map = scoreRequest({ callSiteKey: "MAP:angles" });
     expect(structureFollowUpFor(map, unreadable("I rate it fair."))).toBeNull();
     const mapGlm = previewGlmHarness([{ content: "I rate it fair." }, { content: SCORE_COPY }]);
@@ -185,7 +190,8 @@ describe("a reply with nothing to patch: the step's own full re-ask", () => {
     const haiku = haikuDown();
     const error = await call(storyGlm, haiku, story).catch((caught: unknown) => caught);
     expect(storyGlm.executions).toHaveLength(1);
-    expect(haiku.requests).toHaveLength(1);
+    // The start estimate counts no copy for a call that may send once, so it gets none.
+    expect(haiku.requests).toEqual([]);
     expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastLedgerEntryRef: storyGlm.ledger[0]!.attemptId });
   });
 

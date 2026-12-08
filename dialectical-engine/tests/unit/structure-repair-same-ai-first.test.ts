@@ -6,11 +6,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
+import { webReplyTextRef } from "@debateai/db";
 import {
-  AnthropicMessagesProviderGateway, OpenAICompatibleProviderGateway, ProviderContentUnacceptedError, buildFramedPrompt, buildFramedRepairPrompt,
-  createPreviewGuardedFetch, parsePreviewProviderTestConfig, previewTargetGatewayControls, readPromptFrame, schemaFailureLocator,
-  withPreviewProviderCallPolicy, withStructureRepair, type PreviewBudgetExecution, type ProviderCallRequest, type ProviderCostEnvelopeSeam,
-  type ProviderGateway, type ProviderLedgerInput, type RawArtifactInput
+  AnthropicMessagesProviderGateway, OpenAICompatibleProviderGateway, PreviewVendorRefusedUnbilled, ProviderCallFailedError,
+  ProviderContentUnacceptedError, buildFramedPrompt, buildFramedRepairPrompt, createPreviewGuardedFetch, parsePreviewProviderTestConfig,
+  previewTargetGatewayControls, readPromptFrame, schemaFailureLocator, withPreviewProviderCallPolicy, withStructureRepair,
+  type PreviewBudgetExecution, type ProviderCallRequest, type ProviderCostEnvelopeSeam, type ProviderGateway, type ProviderLedgerInput,
+  type RawArtifactInput
 } from "@debateai/providers";
 import { storyBackupSignalOf, storyCheckerBackupSignalOf } from "@debateai/story";
 import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
@@ -29,7 +31,8 @@ const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
 }))!;
 const ROUTE_BOUND = { tokenCeiling: 32_768, deadlineMs: 1_260_000 };
 
-type Step = Readonly<{ content: string; finishReason?: string }>;
+/** A reply; or the gate's proof that the vendor refused the send unbilled (it was busy); or a billed vendor error. */
+type Step = Readonly<{ content: string; finishReason?: string }> | Readonly<{ refuse: true }> | Readonly<{ status: number }>;
 type Body = Readonly<{ messages: readonly { role: string; content: string }[] }>;
 
 /** GLM on the preview's own DeepInfra wire, scripted (as tests/support/lg-a-harness.ts builds it), with the money seam when given. */
@@ -41,6 +44,8 @@ function glmHarness(script: Step[], costEnvelope?: ProviderCostEnvelopeSeam) {
     executions.push(input);
     const next = script.shift();
     if (next === undefined) return { status: 599, body: JSON.stringify({ error: "script_exhausted" }) };
+    if ("refuse" in next) throw new PreviewVendorRefusedUnbilled();
+    if ("status" in next) return { status: next.status, body: JSON.stringify({ error: "vendor_error" }) };
     return { status: 200, body: JSON.stringify({ id: `fixture-${String(executions.length)}`, model: GLM,
       choices: [{ message: { content: next.content }, finish_reason: next.finishReason ?? "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }) };
   } });
@@ -148,19 +153,133 @@ describe("broken form twice, then the copy", () => {
 describe("a call that may send once", () => {
   const once = () => map({ bound: { maxAttempts: 1, tokenCeiling: 8192, deadlineMs: 600_000 } });
 
-  it("has no second send to give: its broken reply goes straight to the copy", async () => {
+  // The start estimate counts no copy for such a call (a web reader's, a step down to its last send), so it gets none: it
+  // ends refused after its one send, as it always did, and the caller's own backups take over.
+  it("keeps its old ending: its broken reply ends the call refused, and the copy is not asked", async () => {
     const glm = glmHarness([{ content: SCORE_BROKEN }, { content: SCORE_COPY }]);
-    const repair = scriptedRepairGateway(SCORE_COPY);
-    const result = await glm.routed(repair.gateway).call(once());
+    const repair = untouched();
+    const error = await glm.routed(repair.gateway).call(once()).catch((caught: unknown) => caught);
     expect(glm.executions).toHaveLength(1);
-    expect(brokenReplyOf(repair.requests[0]!)).toBe(SCORE_BROKEN);
-    expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "STRUCTURE", repairAttempts: 1, rawArtifactRef: glm.artifacts[0]!.artifactId });
+    expect(repair.requests).toEqual([]);
+    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastRawArtifactRef: glm.artifacts[0]!.artifactId });
+    expect(storyBackupSignalOf(error)).toBe("UNUSABLE");
+  });
+});
+
+describe("the same AI's short follow-up answered with something other than the asked parts", () => {
+  /** The panel's form on a step that may send twice (no judge's third send): the native gateway behind the policy. */
+  const twoSendsOf = (glm: ReturnType<typeof glmHarness>): ProviderGateway =>
+    ({ call: (request) => glm.native.call({ ...request, thinkingLevel: "high", maxAttemptsThisCall: 2 }) });
+  const panel = () => panelRequest(scoreRequest());
+
+  it("the whole correct answer: the step's own check reads it as a whole answer and accepts it; the copy is never asked", async () => {
+    const glm = glmHarness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+    const repair = untouched();
+    const result = await glm.routed(repair.gateway, twoSendsOf(glm)).call(panel());
+    expect(result).toMatchObject({ content: JSON.stringify(BASE), repairForm: "PATCH", rawArtifactRef: glm.artifacts[1]!.artifactId });
+    expect(repair.requests).toEqual([]);
+    expect(glm.ledger.map((entry) => entry.outcome)).toEqual(["FAILED", "OK"]);
   });
 
-  it("a refused copy ends the call refused after its one send", async () => {
-    const glm = glmHarness([{ content: SCORE_BROKEN }]);
-    const error = await glm.routed(scriptedRepairGateway(SCORE_COPY.replace("0.5", "0.9")).gateway).call(once()).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastRawArtifactRef: glm.artifacts[0]!.artifactId });
+  it("prose, or an empty object: the form is still broken, so the copy copies the first reply, named after it", async () => {
+    for (const answer of ["I keep my earlier answer.", "{}"]) {
+      const glm = glmHarness([{ content: WRAPPED_QUALITY }, { content: answer }]);
+      const repair = scriptedRepairGateway(JSON.stringify(BASE));
+      const result = await glm.routed(repair.gateway, twoSendsOf(glm)).call(panel());
+      expect(brokenReplyOf(repair.requests[0]!)).toBe(WRAPPED_QUALITY);
+      expect(result).toMatchObject({ content: JSON.stringify(BASE), repairForm: "STRUCTURE", repairAttempts: 2,
+        rawArtifactRef: glm.artifacts[0]!.artifactId, ledgerEntryRef: glm.ledger[0]!.attemptId });
+    }
+  });
+
+  it("a whole answer itself broken in form: the copy copies that whole answer, named after it", async () => {
+    const whole = JSON.stringify(WRAPPED);
+    const glm = glmHarness([{ content: WRAPPED_QUALITY }, { content: whole }]);
+    const repair = scriptedRepairGateway(JSON.stringify(BASE));
+    const result = await glm.routed(repair.gateway, twoSendsOf(glm)).call(panel());
+    expect(brokenReplyOf(repair.requests[0]!)).toBe(whole);
+    expect(result).toMatchObject({ content: JSON.stringify(BASE), repairForm: "STRUCTURE", rawArtifactRef: glm.artifacts[1]!.artifactId });
+  });
+
+  it("a whole answer refused for what it says: the copy copies the first reply, never the refused content", async () => {
+    const glm = glmHarness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify({ ...BASE, evidence: { quality: 0.5 } }) }]);
+    const repair = scriptedRepairGateway(JSON.stringify(BASE));
+    const result = await glm.routed(repair.gateway, twoSendsOf(glm)).call(panel());
+    expect(brokenReplyOf(repair.requests[0]!)).toBe(WRAPPED_QUALITY);
+    expect(result).toMatchObject({ content: JSON.stringify(BASE), rawArtifactRef: glm.artifacts[0]!.artifactId });
+  });
+
+  it("a merged object on a call that keeps replies out of its records: the copy copies the first reply, its record naming that reply", async () => {
+    const glm = glmHarness([{ content: WRAPPED_QUALITY }, { content: STILL_WRAPPED }]);
+    const repair = scriptedRepairGateway(JSON.stringify(BASE));
+    const replyRecord = { store: async (artifactId: string) => webReplyTextRef(artifactId), refOf: webReplyTextRef };
+    await glm.routed(repair.gateway, twoSendsOf(glm)).call({ ...panel(), replyRecord });
+    const sent = repair.requests[0]!;
+    // The record names the first reply's own stored text; the vendor is sent that text.
+    expect(brokenReplyOf(sent)).toBe(webReplyTextRef(glm.artifacts[0]!.artifactId));
+    expect(brokenReplyOf({ ...sent, packet: await sent.vendorPacketOf!(sent.packet) })).toBe(WRAPPED_QUALITY);
+  });
+});
+
+describe("the same AI's follow-up that could not be sent or answered", () => {
+  it("a vendor error on the follow-up: the copy copies the first reply, and the call is answered", async () => {
+    const glm = glmHarness([{ content: SCORE_BROKEN }, { status: 502 }]);
+    const repair = scriptedRepairGateway(SCORE_COPY);
+    const result = await glm.routed(repair.gateway).call(map());
+    expect(glm.executions).toHaveLength(2);
+    expect(brokenReplyOf(repair.requests[0]!)).toBe(SCORE_BROKEN);
+    expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "STRUCTURE", rawArtifactRef: glm.artifacts[0]!.artifactId,
+      ledgerEntryRef: glm.ledger[0]!.attemptId });
+  });
+
+  it("and the copy refused too: the call ends as an unusable reply, the follow-up's failure beside it, so the backups are asked", async () => {
+    const glm = glmHarness([{ content: SCORE_BROKEN }]); // the script runs out: a vendor error on the follow-up
+    const error = await glm.routed(scriptedRepairGateway(SCORE_COPY.replace("0.5", "0.9")).gateway).call(map()).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
+    expect(error).toMatchObject({ attempts: 2, lastParseStatus: "PARSE_FAILED", lastRawArtifactRef: glm.artifacts[0]!.artifactId,
+      lastLedgerEntryRef: glm.ledger[0]!.attemptId, followUpFailure: { outcome: "FAILED", ledgerEntryRef: glm.ledger[1]!.attemptId } });
+    expect(storyBackupSignalOf(error)).toBe("UNUSABLE");
+    expect(seatFailureCause(error)).toBeNull();
+  });
+
+  it("a follow-up refused unbilled is resent once inside the call: the first send is never sent again", async () => {
+    const glm = glmHarness([{ content: SCORE_BROKEN }, { refuse: true }, { content: SCORE_COPY }]);
+    const result = await glm.routed(untouched().gateway).call(map());
+    expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "FULL" });
+    const bodies = glm.bodies();
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).toEqual(bodies[1]);
+    expect(bodies[1]!.messages.length).toBeGreaterThan(bodies[0]!.messages.length);
+    expect(glm.ledger.map((entry) => entry.outcome)).toEqual(["FAILED", "REFUSED", "OK"]);
+  });
+
+  it("refused unbilled twice: then the copy of the first reply; never a third send to the same AI", async () => {
+    const glm = glmHarness([{ content: SCORE_BROKEN }, { refuse: true }, { refuse: true }, { content: SCORE_COPY }]);
+    const repair = scriptedRepairGateway(SCORE_COPY);
+    const result = await glm.routed(repair.gateway).call(map());
+    expect(glm.executions).toHaveLength(3);
+    expect(brokenReplyOf(repair.requests[0]!)).toBe(SCORE_BROKEN);
+    expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "STRUCTURE", rawArtifactRef: glm.artifacts[0]!.artifactId });
+  });
+
+  it("a follow-up to a content refusal refused unbilled: resent inside the call too, never the whole call", async () => {
+    const glm = glmHarness([{ content: "{\"answer\": \"It is so, by the city's own figures\"}" }, { refuse: true }, { content: "{\"score\": 0.5}" }]);
+    const result = await glm.routed(untouched().gateway).call(map());
+    expect(result.repairForm).toBe("PATCH");
+    expect(JSON.parse(result.content)).toEqual(JSON.parse(SCORE_COPY));
+    const bodies = glm.bodies();
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).toEqual(bodies[1]);
+  });
+
+  it("a follow-up to a content refusal refused unbilled twice: the call ends as the follow-up's failure, never sent from its start again", async () => {
+    const glm = glmHarness([{ content: "{\"answer\": \"It is so, by the city's own figures\"}" }, { refuse: true }, { refuse: true }, { content: SCORE_COPY }]);
+    const error = await glm.routed(untouched().gateway).call(map()).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderCallFailedError);
+    const bodies = glm.bodies();
+    expect(bodies).toHaveLength(3);
+    // The third send is the follow-up again, never the first question again.
+    expect(bodies[2]).toEqual(bodies[1]);
   });
 });
 
@@ -210,12 +329,18 @@ describe("a cut-off keeps its own path", () => {
     expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "STRUCTURE", repairAttempts: 1, rawArtifactRef: glm.artifacts[1]!.artifactId });
   });
 
-  it("broken in form, then the same AI's re-ask cut off: the call ends cut off, read as unusable after repair; no copy", async () => {
+  it("broken in form, then the same AI's re-ask cut off with no send left: the copy copies the first reply", async () => {
     const glm = glmHarness([{ content: SCORE_BROKEN }, CUT]);
-    const repair = untouched();
-    const error = await glm.routed(repair.gateway).call(map()).catch((caught: unknown) => caught);
-    expect(repair.requests).toEqual([]);
-    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2, lastParseStatus: "LENGTH_EXCEEDED", outOfRoom: { cutOffs: 1 } });
+    const repair = scriptedRepairGateway(SCORE_COPY);
+    const result = await glm.routed(repair.gateway).call(map());
+    expect(brokenReplyOf(repair.requests[0]!)).toBe(SCORE_BROKEN);
+    expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "STRUCTURE", rawArtifactRef: glm.artifacts[0]!.artifactId });
+  });
+
+  it("and its copy refused too: the call ends as an unusable reply, never as out of room", async () => {
+    const glm = glmHarness([{ content: SCORE_BROKEN }, CUT]);
+    const error = await glm.routed(scriptedRepairGateway(SCORE_COPY.replace("0.5", "0.9")).gateway).call(map()).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2, lastParseStatus: "PARSE_FAILED", lastRawArtifactRef: glm.artifacts[0]!.artifactId });
     expect(storyBackupSignalOf(error)).toBe("UNUSABLE");
   });
 });

@@ -283,9 +283,10 @@ export interface ProviderCallRequest {
    * one PATCH, or a full re-ask when no member can be named; EMPTY a full re-ask; CUT_OFF today's length retry; STRUCTURE
    * (its form broken, code's salvage could not mend it) the PATCH on the object code read from it
    * (`structureFollowUps.patchPlan`), else the full re-ask. Every follow-up states in plain words what is missing
-   * (`machine_rejection_reason`) and starts with the first POST's bytes, so the vendor's cache is read. A reply still of
-   * class STRUCTURE with no send left ends the call with ProviderStructureUnrepairedError (the wrapper then sends the
-   * structure-repair call, which copies that reply). Absent: today's loop, byte for byte. Never sent.
+   * (`machine_rejection_reason`) and starts with the first POST's bytes, so the vendor's cache is read. On a call that may
+   * send at least twice, a reply whose form is still broken with nothing better from the same AI ends the call with
+   * ProviderStructureUnrepairedError (the wrapper then sends the structure-repair call, which copies the best reply the call
+   * has); a call that may send once ends refused, as before. Absent: today's loop, byte for byte. Never sent.
    */
   readonly structureRepairRouted?: boolean;
   /**
@@ -299,11 +300,18 @@ export interface ProviderCallRequest {
   readonly fullReAskAfterPatch?: boolean;
   /**
    * Set ONLY by `withStructureRepair` (./structure-repair.ts), never by a step, on a routed call: how a reply of class
-   * STRUCTURE is followed up by the same AI (`StructureFollowUps`). A PATCH planned here must be answered with the asked
-   * members only (a reply that writes the whole answer again is not read as one). Absent: a STRUCTURE reply gets the step's
-   * own full re-ask while a send is left. Never sent.
+   * STRUCTURE is followed up by the same AI (`StructureFollowUps`). Absent: a STRUCTURE reply gets the step's own full
+   * re-ask while a send is left. Never sent.
    */
   readonly structureFollowUps?: StructureFollowUps;
+  /**
+   * Set ONLY by the preview's call policy (`withPreviewProviderCallPolicy`), on a routed call that may send a follow-up: the
+   * one resend of a follow-up the gate proved unbilled, made INSIDE the call, so the call's first send is never paid twice.
+   * Given the refusal, it waits as the policy waits before any resend (the cool-off, the busy model's turn) and resolves to
+   * the reporter of the resend's outcome (null: the vendor answered; else what ended it, or that it was never sent), or to
+   * null when no resend may be sent. Absent: a follow-up refused unbilled ends the call, as today. Never sent.
+   */
+  readonly followUpResend?: (refusal: unknown) => Promise<((outcome: unknown) => void) | null>;
   /**
    * Refused-repair salvage (2026-10-16, A1): set ONLY by `withStructureRepair` (./structure-repair.ts, `structureSalvageFor`),
    * never by a step. On a routed call's first reply of class STRUCTURE, before its artifact is written, A1 reads the reply in
@@ -425,6 +433,13 @@ export class ProviderCallFailedError extends TypedDomainError {
  */
 export type ProviderOutOfRoomFacts = Readonly<{ cutOffs: number; lastAtLowestLevel: boolean }>;
 
+/**
+ * The same AI's follow-up to a reply whose form was broken could not be sent or answered (a transport failure, a timeout,
+ * an unbilled refusal after its one resend): its ledger row's outcome and the row. Facts only: the call then went on to
+ * the copy of the first reply, and when that did not do either, the refusal carries this beside the unusable reply.
+ */
+export type ProviderFollowUpFailure = Readonly<{ outcome: "TIMED_OUT" | "FAILED" | "REFUSED"; ledgerEntryRef: string }>;
+
 export class ProviderContentUnacceptedError extends TypedDomainError {
   override readonly code = "PROVIDER_CONTENT_UNACCEPTED";
 
@@ -435,7 +450,9 @@ export class ProviderContentUnacceptedError extends TypedDomainError {
     readonly lastRawArtifactRef: string,
     readonly lastLedgerEntryRef: string,
     /** R1d: set by the gateway only when the call ended LENGTH_EXCEEDED; null on every other refusal (and every double). */
-    readonly outOfRoom: ProviderOutOfRoomFacts | null = null
+    readonly outOfRoom: ProviderOutOfRoomFacts | null = null,
+    /** Set only when the same AI's follow-up failed and the copy of the first reply did not do either; else null. */
+    readonly followUpFailure: ProviderFollowUpFailure | null = null
   ) {
     super("PROVIDER_CONTENT_UNACCEPTED", lastParseError);
     this.name = "ProviderContentUnacceptedError";
@@ -445,16 +462,19 @@ export class ProviderContentUnacceptedError extends TypedDomainError {
 export const PROVIDER_STRUCTURE_UNREPAIRED = "PROVIDER_STRUCTURE_UNREPAIRED" as const;
 
 /**
- * LG-A (L32): a routed call's LAST reply could not be read into its form by code (class STRUCTURE), and the same AI could
- * not be asked again: the call had no send left (it may send once, or its follow-ups were sent), or no follow-up could go
- * out. The gateway ends the call after that attempt's FAILED row and artifact; `withStructureRepair` catches it and sends
- * the one structure-repair call, which copies `rejected.rawText`: this reply, or after a merged short follow-up the first
- * reply's object with the follow-up merged in. It never leaves the wrapper: when the copy does not do, the wrapper throws
- * today's ProviderContentUnacceptedError built from these same facts. `reply` names who wrote the content (the original
- * AI); `lastRawArtifactRef` and `lastLedgerEntryRef` are this reply's, the call's last at its key, so the copy's row
- * answers exactly this try (`structureRepairAnsweredSql`). The attempt's ledger row stays FAILED whatever the repair call
- * does (Task 10 review): the repair call's own row is the call's one OK row, so the terminal facts never count a call
- * twice. `repairAttempts`: the follow-ups this call sent since its original packet was last sent (0: none).
+ * LG-A (L32): a routed call that may send at least twice ends with a reply whose form is broken and nothing better from
+ * the same AI: its last reply still of class STRUCTURE with no send left, or no follow-up could go out, or the follow-up's
+ * reply could not be merged or read (or was empty, or cut off with no send left), or the follow-up's send failed. The gateway
+ * ends the call after the last attempt's ledger row; `withStructureRepair` catches it and sends the one structure-repair
+ * call, which copies `rejected.rawText`, the best reply the call has: the last reply when it is broken in form (after a
+ * merged short follow-up, the object it was merged into), the follow-up's whole answer when it wrote one broken in form,
+ * else the first reply. It never leaves the wrapper: when the copy does not do, the wrapper throws today's
+ * ProviderContentUnacceptedError built from these same facts. `reply` names who wrote the content (the original AI);
+ * `lastRawArtifactRef` and `lastLedgerEntryRef` are the copied reply's, and only the same call's own later sends stand
+ * between it and the copy's row, so the copy answers exactly this call (`structureRepairAnsweredSql`). The attempt's ledger
+ * rows stay FAILED whatever the repair call does (Task 10 review): the repair call's own row is the call's one OK row, so
+ * the terminal facts never count a call twice. `attempts`: the call's sends. `repairAttempts`: the follow-ups this call sent
+ * since its original packet was last sent (0: none). `followUpFailure`: set when the follow-up's send failed.
  */
 export class ProviderStructureUnrepairedError extends TypedDomainError {
   override readonly code = PROVIDER_STRUCTURE_UNREPAIRED;
@@ -465,7 +485,8 @@ export class ProviderStructureUnrepairedError extends TypedDomainError {
     readonly lastRawArtifactRef: string,
     readonly lastLedgerEntryRef: string,
     readonly reply: Readonly<Pick<ProviderCallResult, "provider" | "model" | "maker" | "modelVersion" | "thinkingLevel" | "reasoningTokens">>,
-    readonly repairAttempts: number = 0
+    readonly repairAttempts: number = 0,
+    readonly followUpFailure: ProviderFollowUpFailure | null = null
   ) {
     super(PROVIDER_STRUCTURE_UNREPAIRED, rejected.parseError);
     this.name = "ProviderStructureUnrepairedError";
@@ -2104,6 +2125,29 @@ function assertGatewayWire(options: OpenAICompatibleGatewayOptions): boolean {
   return true;
 }
 
+/** A reply the structure-repair call may copy: its refusal, its artifact and row, and who wrote it. */
+type StructureCopySource = Readonly<{
+  rejected: RejectedProviderContent;
+  rawArtifactRef: string;
+  ledgerEntryRef: string;
+  reply: ProviderStructureUnrepairedError["reply"];
+}>;
+
+/** The pending report of a follow-up's one resend (`ProviderCallRequest.followUpResend`), made once and then dropped. */
+type FollowUpResendReport = { report: ((outcome: unknown) => void) | null };
+/** What a resend the call never sent reports: a stop or a refusal came before its send. */
+const FOLLOW_UP_RESEND_NOT_SENT = Object.freeze(new Error("PROVIDER_FOLLOW_UP_RESEND_NOT_SENT"));
+function settleFollowUpResend(resend: FollowUpResendReport, outcome: unknown): void {
+  const report = resend.report;
+  resend.report = null;
+  if (report === null) return;
+  try {
+    report(outcome);
+  } catch {
+    // The report is the policy's bookkeeping; it never changes the call.
+  }
+}
+
 export class OpenAICompatibleProviderGateway implements ProviderGateway {
   readonly #options: OpenAICompatibleGatewayOptions;
   /** PR B: true when this gateway speaks the Anthropic Messages wire. */
@@ -2179,6 +2223,17 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
   }
 
   async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
+    // The follow-up's one resend reports its outcome exactly once (`followUpResend`): a resend the call never sent, because
+    // a stop or a refusal came first, reports that here, so the policy's busy model is always released.
+    const resend: FollowUpResendReport = { report: null };
+    try {
+      return await this.#call(request, resend);
+    } finally {
+      settleFollowUpResend(resend, FOLLOW_UP_RESEND_NOT_SENT);
+    }
+  }
+
+  async #call(request: ProviderCallRequest, resend: FollowUpResendReport): Promise<ProviderCallResult> {
     this.#options.assertNoOpenWriteTransaction();
     assertJsonObjectResponseCapability(this.#options);
     if(request.preferredResponseFormat!==undefined&&request.preferredResponseFormat!=="json_object") throw new TypedDomainError("PROVIDER_RESPONSE_FORMAT_INVALID","Unsupported preferred response format");
@@ -2389,10 +2444,20 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     /** The first reply's refusal as recorded (its artifact and ledger row): the call's, while a patch was not merged. */
     let patchedRefusal: ContentRefusalRecord | null = null;
     let repairForm: "PATCH" | "FULL" | undefined;
-    /** The patch was planned for a reply whose form was broken (`structureFollowUps`): its answer is read as the asked members only. */
-    let patchForStructure = false;
+    /**
+     * A routed call's reply to the original question whose form was broken, once the same AI was asked again about it: what
+     * the copy call copies when the same AI leaves nothing better (its follow-up failed, could not be read, was empty or cut
+     * off with no send left). Null on every other call.
+     */
+    let structureFirst: StructureCopySource | null = null;
+    /** What the copy gets if the call ends with the latest refused reply (set at each refusal; null: the call ends refused). */
+    let copyCandidate: StructureCopySource | null = null;
+    /** The follow-up's one resend after an unbilled refusal (`followUpResend`) was used or given up. */
+    let followUpResent = false;
 
     for (let attempt = 1; attempt <= callAttempts(); attempt += 1) {
+      // This send answers a follow-up (a short follow-up or a full re-ask), never the original question.
+      const followUpAttempt = repairForm !== undefined;
       const attemptTokenCeiling = Math.min(
         lengthRetryTokenCeiling(request.bound.tokenCeiling, lengthFailures),
         outputCap
@@ -2631,6 +2696,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         let acceptedContent = content;
         /** Patch follow-up: this attempt was the patch and its reply could not be merged, so the first reply stands. */
         let patchNotMerged = false;
+        /** A patch reply that wrote the whole answer again, which the step's own check refused as a whole answer. */
+        let wholeAnswerRefusal: Extract<ContentClassification, { parseStatus: "PARSE_FAILED" | "SCHEMA_FAILED" }> | null = null;
         let classifiedContent: ContentClassification | {
           readonly parseStatus: "UNPARSED";
           readonly parseError: null;
@@ -2648,12 +2715,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
                * Owner ruling 2026-10-12: a reply with keys outside the request is most often the whole answer again.
                * The step's own full check reads it as a whole answer, and it is accepted as it is when it passes —
                * saving the full re-ask. When it does not, it stays refused as a patch (its record keeps
-               * PATCH_KEY_NOT_REQUESTED) and the first reply stands.
+               * PATCH_KEY_NOT_REQUESTED) and the first reply stands. The same for a short follow-up to a reply whose form
+               * was broken: the whole answer is the most common reply to one.
                */
-              // Never for the short follow-up to a reply whose form was broken, whose answer keeps to the asked members.
-              if (merged.parseError === PATCH_KEY_NOT_REQUESTED && !patchForStructure) {
+              if (merged.parseError === PATCH_KEY_NOT_REQUESTED) {
                 const whole = request.classifyContent(content, replyFacts);
                 if (whole.parseStatus === "PARSED") classifiedContent = whole;
+                else wholeAnswerRefusal = whole;
               }
             }
           } else {
@@ -2947,6 +3015,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             finishedAt: new Date()
           });
           ledgerRecorded = true;
+          // A refused reply is still the vendor's answer: the follow-up's resend, when this was it, was answered.
+          settleFollowUpResend(resend, null);
           /**
            * Patch follow-up: a patch reply that could not be merged (PATCH_KEY_NOT_REQUESTED, PATCH_EMPTY,
            * PATCH_NOT_AN_OBJECT) changed nothing — the first reply still stands — so if the call ends here, its refusal is
@@ -2962,6 +3032,34 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
                 rawArtifactRef,
                 ledgerEntryRef
               };
+          /**
+           * The owner's order, its last step: what the copy call gets if the call ends with this reply, so a reply whose form
+           * was broken is never a dead end. Only when the same AI was asked again about a reply to the original question whose
+           * form was broken (`structureFirst`) and its follow-up gave nothing usable: an answer that could not be merged or
+           * read (keys not asked for, no object, an empty one), an empty reply, or one cut off (should no send be left). Then
+           * the best reply the call has: the follow-up's whole answer when it wrote one that is itself broken in form, else the
+           * first reply. A follow-up refused for what it says ends the call refused (a copy cannot change what a reply says),
+           * and a reply broken in form is the STRUCTURE branch's below.
+           */
+          copyCandidate = null;
+          if (routed && structureFirst !== null && followUpAttempt
+            && (patchNotMerged || attemptFailureClass === "EMPTY" || contentRejection.parseStatus === PROVIDER_CONTENT_LENGTH_EXCEEDED)) {
+            let wholeAnswerClass: ReplyFailureClass | null = null;
+            try {
+              wholeAnswerClass = wholeAnswerRefusal === null ? null : wholeAnswerRefusal.failureClass ?? replyFailureClassOf({
+                rawText: content ?? rawText, parseStatus: wholeAnswerRefusal.parseStatus, parseError: wholeAnswerRefusal.parseError }, replyFacts);
+            } catch {
+              wholeAnswerClass = null;
+            }
+            copyCandidate = wholeAnswerRefusal !== null && wholeAnswerClass === "STRUCTURE" && content !== null && candidate.success
+              && candidate.data.model === this.#options.model
+              ? Object.freeze({ rejected: Object.freeze({ rawText: content, parseStatus: wholeAnswerRefusal.parseStatus,
+                  parseError: wholeAnswerRefusal.parseError, failureClass: "STRUCTURE" as const }), rawArtifactRef, ledgerEntryRef,
+                  reply: Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http" as const,
+                    model: candidate.data.model, maker: this.#options.maker, modelVersion: candidate.data.model,
+                    thinkingLevel: thinkingLevelUsed, reasoningTokens }) })
+              : structureFirst;
+          }
           if (contentRejection.parseStatus === PROVIDER_CONTENT_LENGTH_EXCEEDED) {
             // W10/2: a truncation is NOT repaired by asking again for the same
             // thing. Appending a correction is strictly counterproductive here
@@ -2990,7 +3088,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
              * third send after its patch included). Only a reply still of class STRUCTURE when no send is left, or when no
              * follow-up can go out, ends the call here, for the copy call (withStructureRepair). The copy copies THIS reply
              * (after a merged patch: the object it was merged into), whose artifact and row are the call's last at its key,
-             * so the copy's row pairs with exactly this try (`structureRepairAnsweredSql`).
+             * so the copy's row pairs with exactly this call (`structureRepairAnsweredSql`). A call that may send only once
+             * gets no copy and ends refused, as it always did: the start estimate counts no copy for it.
              */
             // L4-F10 (Task 11 review, finding 1): the copy takes its identity from this reply (deviation 7), and a relabelled
             // model is not asked again either, so the pinned-model check the accept path runs below is run here first, with
@@ -3003,6 +3102,11 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             }
             const rejected: RejectedProviderContent = { rawText: acceptedContent ?? content ?? rawText,
               parseStatus: contentRejection.parseStatus, parseError: contentRejection.parseError, failureClass: "STRUCTURE" };
+            const thisReply: StructureCopySource = Object.freeze({ rejected, rawArtifactRef, ledgerEntryRef,
+              reply: Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http" as const,
+                model: candidate.data.model, maker: this.#options.maker, modelVersion: candidate.data.model,
+                thinkingLevel: thinkingLevelUsed, reasoningTokens }) });
+            const answeredOriginal = attemptPacket === request.packet;
             const answeredPatch = patchPlan !== null;
             patchPlan = null;
             if (attempt < callAttempts()) {
@@ -3017,10 +3121,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               const patch = plan === null ? null : await this.#patchPacket(request.packet, ownReplyTurn(rawArtifactRef, content!), plan,
                 attemptTokenCeiling, repairThinking.sent, sendable, markMaterial);
               if (plan !== null && patch !== null) {
+                if (answeredOriginal) structureFirst = thisReply;
                 attemptPacket = patch;
                 patchPlan = plan;
                 patchTried = true;
-                patchForStructure = true;
                 if (attempt === 1) patchWasSecondPost = true;
                 patchedRejection = rejected;
                 patchedRefusal = {
@@ -3038,16 +3142,19 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               const reAsk = await this.#structureReAskPacket(request, answeredPatch && patchedRejection !== null ? patchedRejection : rejected,
                 attemptTokenCeiling, repairThinking.sent, sendable, markMaterial);
               if (reAsk !== null) {
+                if (answeredOriginal) structureFirst = thisReply;
                 attemptPacket = reAsk;
                 repairForm = "FULL";
                 repairAttempts += 1;
                 continue;
               }
             }
-            throw new ProviderStructureUnrepairedError(rejected, attempt, rawArtifactRef, ledgerEntryRef,
-              Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http",
-                model: candidate.data.model, maker: this.#options.maker, modelVersion: candidate.data.model,
-                thinkingLevel: thinkingLevelUsed, reasoningTokens }), repairAttempts);
+            if (callAttempts() < 2) break;
+            // A merged object has no stored reply of its own: on a call that keeps replies out of its records (`replyRecord`),
+            // whose copy names the reply it copies by that store, the copy copies the first reply, which the store holds whole.
+            const source = answeredPatch && request.replyRecord !== undefined && structureFirst !== null ? structureFirst : thisReply;
+            throw new ProviderStructureUnrepairedError(source.rejected, attempt, source.rawArtifactRef, source.ledgerEntryRef, source.reply,
+              repairAttempts);
           } else if (request.buildRepairPacket !== undefined) {
             const answeredPatch = patchPlan !== null;
             patchPlan = null;
@@ -3140,6 +3247,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           finishedAt: new Date()
         });
         ledgerRecorded = true;
+        settleFollowUpResend(resend, null);
         return {
           rawArtifactRef,
           ledgerEntryRef,
@@ -3160,6 +3268,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           ...(repairAttempts > 0 && repairForm !== undefined ? { repairForm } : {})
         };
       } catch (error) {
+        // The follow-up's resend, when this was it, ended here.
+        settleFollowUpResend(resend, error);
         /**
          * Pre-flight fix F13: the prompt record could not be written (a database
          * or erasure-barrier refusal), so this attempt was never sent and no
@@ -3222,8 +3332,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             || (PROVIDER_COST_ENVELOPE_REFUSAL_CODES as readonly string[]).includes(error.code));
         lastContentRejection = null;
         lastError = error;
+        // The send itself failed, before any reply of it was refused and recorded.
+        const failedBeforeReply = !ledgerRecorded;
+        let rowOutcome: ProviderFollowUpFailure["outcome"] = "FAILED";
         if (!ledgerRecorded) {
           lastOutcome = error instanceof DOMException && error.name === "TimeoutError" ? "TIMED_OUT" : "FAILED";
+          rowOutcome = error instanceof ProviderUnbilledRefusal ? "REFUSED" : lastOutcome;
           lastLedgerEntryRef = await this.#options.appendLedgerEntry({
           attemptId,
           runId: request.runId,
@@ -3235,7 +3349,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           // recorded as REFUSED, which no attempt count includes, so it never uses up the step. The
           // thrown error keeps `lastOutcome` FAILED: hold and halt records accept only TIMED_OUT/FAILED
           // (`migrations/0021_dr174_cooldown_prune.sql:34-38`).
-          outcome: error instanceof ProviderUnbilledRefusal ? "REFUSED" : lastOutcome,
+          outcome: rowOutcome,
           ...callFacts,
           thinkingLevel: attemptThinkingLevel,
           inputHash,
@@ -3255,6 +3369,35 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         // NV-50: never send another paid attempt while this one's money is unrecorded (the unanswered write failed, or
         // recordCall's own store write did, whose commit outcome is unknown). Wrapped as PROVIDER_CALL_FAILED.
         if (unansweredUnrecorded || (chargeReached && !chargeWritten)) break;
+        /**
+         * The same AI's follow-up could not be sent or answered (a transport failure, a timeout, an unbilled refusal, the
+         * vendor's refusal): never a dead end. A follow-up the gate proved unbilled is resent once, here, inside the call
+         * (`followUpResend`, the preview policy's wait), so the call's first send is never paid twice. Then, when the call's
+         * reply to the original question was broken in form, the copy call copies that reply, and the call ends for it with
+         * the follow-up's failure named. A usage cap keeps its own path below: the seat caller switches on it at once.
+         */
+        if (routed && followUpAttempt && failedBeforeReply && !(error instanceof TypedDomainError && error.code === PROVIDER_USAGE_CAP)) {
+          if (error instanceof ProviderUnbilledRefusal && !followUpResent && request.followUpResend !== undefined) {
+            followUpResent = true;
+            let report: ((outcome: unknown) => void) | null = null;
+            try {
+              report = await request.followUpResend(error);
+            } catch {
+              report = null; // a wait that cannot be made is no resend
+            }
+            if (report !== null) {
+              resend.report = report;
+              // The same follow-up again, at the same place in the call: its REFUSED row holds none.
+              attempt -= 1;
+              continue;
+            }
+          }
+          if (structureFirst !== null) {
+            throw new ProviderStructureUnrepairedError(structureFirst.rejected, attempt, structureFirst.rawArtifactRef,
+              structureFirst.ledgerEntryRef, structureFirst.reply, repairAttempts,
+              Object.freeze({ outcome: rowOutcome, ledgerEntryRef: lastLedgerEntryRef }));
+          }
+        }
         /**
          * Model scorecard R4 + pre-flight ruling F11: a usage cap is still there
          * one backoff later, so the loop stops on the attempt that met it — after
@@ -3281,6 +3424,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       // L4-F2: an oversized packet is deterministic — resending it would burn the ceiling for
       // an identical refusal, so the loop stops on the attempt that refused it.
       if (packetRefused) break;
+    }
+    // The same AI's follow-up to a reply whose form was broken gave nothing usable: the copy call copies the best reply the call
+    // has (`copyCandidate`), never a dead end.
+    if (copyCandidate !== null) {
+      throw new ProviderStructureUnrepairedError(copyCandidate.rejected, attemptsMade, copyCandidate.rawArtifactRef,
+        copyCandidate.ledgerEntryRef, copyCandidate.reply, repairAttempts);
     }
     if (lastContentRejection !== null) {
       throw new ProviderContentUnacceptedError(

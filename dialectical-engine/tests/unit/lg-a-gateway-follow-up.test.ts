@@ -163,14 +163,13 @@ describe("LG-A: the routed rule's other rows (Task 11 review, fix round 1)", () 
     expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED"]);
   });
 
-  it("a structure refusal with only one POST allowed ends after that POST for the structure-repair call: no second send to give", async () => {
+  it("a structure refusal with only one POST allowed ends as a content refusal after that POST: no copy the estimate does not count", async () => {
     const { native, executions, artifacts } = harness([{ content: BROKEN }, { content: "{\"answer\": \"It is so\", \"score\": 0.5}" }]);
     // The native gateway behind the preview policy (as the counting gateway's `remaining` of 1 reaches it), at the
     // level the policy would set.
     const error = await native.call({ ...request(true), thinkingLevel: "high", maxAttemptsThisCall: 1 }).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ProviderStructureUnrepairedError);
-    expect(error).toMatchObject({ attempts: 1, repairAttempts: 0, lastRawArtifactRef: artifacts[0]!.artifactId,
-      rejected: { parseStatus: "PARSE_FAILED", failureClass: "STRUCTURE" } });
+    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastParseStatus: "PARSE_FAILED",
+      lastRawArtifactRef: artifacts[0]!.artifactId });
     expect(executions).toHaveLength(1);
   });
 
@@ -333,17 +332,15 @@ describe("the same AI first: a reply whose form is broken gets its follow-up ins
     expect(h.ledger.map((row) => [row.callSiteKey, row.outcome])).toEqual([[PANEL_KEY, "FAILED"], [PANEL_KEY, "OK"]]);
   });
 
-  it("a follow-up answer that writes the whole answer again is not read as one: two sends end refused with the first reply's facts", async () => {
+  it("a follow-up answer that writes the whole answer again is read as a whole answer: the step's own check accepts it", async () => {
     const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
-    const refusal = await h.native.call(twoSends()).catch((caught: unknown) => caught);
-    expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
-    expect(refusal).toMatchObject({ attempts: 2, lastRawArtifactRef: h.artifacts[0]!.artifactId, lastLedgerEntryRef: h.ledger[0]!.attemptId });
-    // Refused for what it says (a key it was not asked for), so the copy call is not asked.
-    expect(h.artifacts[1]).toMatchObject({ replyForm: "PATCH", replyFailureClass: "CONTENT" });
+    const result = await h.native.call(twoSends());
+    expect(result).toMatchObject({ content: JSON.stringify(BASE), repairForm: "PATCH", rawArtifactRef: h.artifacts[1]!.artifactId });
+    expect(h.ledger.map((row) => row.outcome)).toEqual(["FAILED", "OK"]);
   });
 
   it("a judge call whose short follow-up did not do sends its one full re-ask as a third send", async () => {
-    const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }, { content: JSON.stringify(BASE) }]);
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: "not json" }, { content: JSON.stringify(BASE) }]);
     const result = await h.gateway.call(routedPanel());
     expect(result).toMatchObject({ repairForm: "FULL", content: JSON.stringify(BASE) });
     expect(h.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", "PATCH", "FULL"]);
@@ -351,19 +348,21 @@ describe("the same AI first: a reply whose form is broken gets its follow-up ins
     expect(lastBlock(h.executions[2]!)).toContainEqual({ name: "machine_rejection_path", content: "evidence.quality" });
   });
 
-  it("a follow-up answer rewriting a member code kept is refused", async () => {
+  it("a follow-up answer rewriting a member code kept is never accepted: the copy gets the first reply, the rewrite never", async () => {
     const h = harness([{ content: WRAPPED_QUALITY }, { content: "{\"evidence.quality\": 0.5, \"steelman.fidelity\": 0.1}" }]);
-    await expect(h.native.call(twoSends())).rejects.toBeInstanceOf(ProviderContentUnacceptedError);
+    const caught = await h.native.call(twoSends()).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(ProviderStructureUnrepairedError);
+    expect(caught).toMatchObject({ attempts: 2, rejected: { rawText: WRAPPED_QUALITY }, lastRawArtifactRef: h.artifacts[0]!.artifactId });
     expect(h.executions).toHaveLength(2);
   });
 
-  it("a cut-off follow-up on a two-send call ends the call refused: never a third POST, never the copy", async () => {
+  it("a cut-off follow-up on a two-send call: never a third POST; the copy gets the first reply", async () => {
     const h = harness([{ content: WRAPPED_QUALITY }, { content: "{\"evidence.quality\": 0.", finish: "length" }]);
-    const refusal = await h.native.call(twoSends()).catch((caught: unknown) => caught);
+    const caught = await h.native.call(twoSends()).catch((error: unknown) => error);
     expect(h.executions).toHaveLength(2);
-    // A cut patch merges into nothing, so the first reply's refusal stands, as after any short follow-up that did not do.
-    expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
-    expect(refusal).toMatchObject({ attempts: 2, lastParseStatus: "SCHEMA_FAILED", lastRawArtifactRef: h.artifacts[0]!.artifactId });
+    // A cut patch merges into nothing and no send is left: the first reply is the best the call has.
+    expect(caught).toBeInstanceOf(ProviderStructureUnrepairedError);
+    expect(caught).toMatchObject({ attempts: 2, rejected: { rawText: WRAPPED_QUALITY }, lastRawArtifactRef: h.artifacts[0]!.artifactId });
     expect(h.artifacts[1]).toMatchObject({ replyForm: "PATCH", replyFailureClass: "CUT_OFF" });
   });
 
