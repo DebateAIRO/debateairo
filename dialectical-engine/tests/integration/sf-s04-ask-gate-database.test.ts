@@ -158,13 +158,15 @@ describe("S04 ask gate over the database", () => {
       observed.set(label, change);
       spent.set(label, [personBefore, await personSpend()]);
       captured.push(...reports.map(line => JSON.stringify(line)));
-      expect(change["ledger.model_spend"]).toBe(1);
+      // A vendor's error status is sent once more before the check gives up, and each send is its own cost record.
+      const sends = label === "QUESTION_CHECK_HTTP_STATUS" ? 2 : 1;
+      expect(change["ledger.model_spend"]).toBe(sends);
       if (starts(label)) {
         expect(change).toEqual({ "ledger.model_spend": 1, "core.run": 1,
           "core.question_liveness_event": 1, "core.run_progress_event": 3,
           "core.run_ownership_event": 1 });
       } else {
-        expect(change).toEqual({ "ledger.model_spend": 1 });
+        expect(change).toEqual({ "ledger.model_spend": sends });
       }
     } finally { log.mockRestore(); await api.close(); }
   }, 600_000);

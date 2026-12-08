@@ -39,8 +39,14 @@ const HAND_OVER = JSON.stringify({
     question: { value: { kind: "QUESTION_CHECK_POLICY", deadline_ms: 15_000 }, source: "fixture" } }
 });
 const PUBLICATION = readPublicationTrialCases();
-/** Any answer will do: only the bytes sent are compared. */
-const anyAnswer = (call: GateCall) => ({ text: JSON.stringify({ call: call.call, subject: "NONE", healthy: true }) });
+/**
+ * Only the bytes sent are compared, but the answer must be one each check can read: the site's checks send a call a second time
+ * when its answer cannot be read, and the trial never does, so an unreadable answer would add calls on one side only.
+ */
+const readableAnswer = (check: "publication" | "question", call: string): string => check === "publication"
+  ? JSON.stringify({ call, verdict: "ALLOW", rules: [], parts: [], possibly_illegal: false })
+  : JSON.stringify({ call, subject: "NONE", healthy: true });
+const anyAnswer = (call: GateCall) => ({ text: readableAnswer(call.check === "publication" ? "publication" : "question", call.call) });
 const REPLY = new Response(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "claude-haiku-5-5", stop_reason: "end_turn",
   content: [{ type: "text", text: "{}" }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -68,10 +74,16 @@ async function trialBodies(only: "publication" | "question"): Promise<string[]> 
   return gate.calls.map(call => call.requestBody);
 }
 
-/** A fetch that keeps each body the API's check sends and answers every call. */
-function capture(): { fetch: typeof fetch; sent: string[] } {
+/** A fetch that keeps each body the API's check sends and answers every call as the stand-in gate does (readableAnswer). */
+function capture(check: "publication" | "question"): { fetch: typeof fetch; sent: string[] } {
   const sent: string[] = [];
-  return { sent, fetch: (async (_url: unknown, init?: RequestInit) => { sent.push(String(init?.body)); return REPLY.clone(); }) as typeof fetch };
+  return { sent, fetch: (async (_url: unknown, init?: RequestInit) => {
+    const body = String(init?.body);
+    sent.push(body);
+    const call = /DEBATEAI-FENCE-([0-9a-f]{32})/u.exec(body)![1]!;
+    return new Response(JSON.stringify({ ...JSON.parse(await REPLY.clone().text()) as object,
+      content: [{ type: "text", text: readableAnswer(check, call) }] }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch };
 }
 
 /** The question check exactly as main.ts composes it on a site with the gate (the plain fetch, as the API gives it). */
@@ -87,7 +99,7 @@ function apiQuestionCheck(gateFetch: typeof globalThis.fetch) {
 describe("the trial's packets are the API's own, byte for byte, for every case", () => {
   it("the publication check: each case's call is the call the API's check makes for a debate whose question is that text", async () => {
     const trial = await trialBodies("publication");
-    const api = capture();
+    const api = capture("publication");
     counter.next = 0;
     const route = contentCheckRouteFor({ fetch: api.fetch, anthropicSocket: SOCKET });
     if (route.kind !== "GATE") throw new Error("expected the gate route");
@@ -102,7 +114,7 @@ describe("the trial's packets are the API's own, byte for byte, for every case",
 
   it("the question check: each question's six calls are the API's check's, for an ask whose text will be public, then for any other, three times", async () => {
     const trial = await trialBodies("question");
-    const api = capture();
+    const api = capture("question");
     counter.next = 0;
     const check = await apiQuestionCheck(api.fetch);
     for (const item of CASES) {
@@ -150,7 +162,7 @@ describe("the time limits and the calls at once are the API's own", () => {
       return seen;
     };
     const trial = await delays(() => judges.question.check(CASES[0]!.text, { textGoesPublic: true }));
-    const api = capture();
+    const api = capture("question");
     const own = await apiQuestionCheck(api.fetch);
     const site = await delays(() => own.check(CASES[0]!.text, { textGoesPublic: true }));
     expect(trial).toContain(75_000);

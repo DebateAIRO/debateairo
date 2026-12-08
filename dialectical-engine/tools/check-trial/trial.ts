@@ -16,7 +16,10 @@
  * whose gate ports half-close when the caller gives up (the API gives the question check the other one). The question
  * check's transport never hands its time limit to the fetch (question-language/transport.ts, letGoOnAbort), so its bytes
  * and its behaviour are the same either way; the half-closing one only makes sure that nothing in the trial can cut a
- * connection the gate is still writing to, since a reply the gate cannot deliver halts it for the whole site.
+ * connection the gate is still writing to, since a reply the gate cannot deliver halts it for the whole site. A second
+ * difference, on purpose: the site's checks send a call once more when its answer could not be read or its line failed;
+ * here every call is sent once (`secondSend: false`), so the table shows each answer the judge gave and the trial makes
+ * only the calls it announced.
  *
  * It starts nothing and stores nothing: no debate, no run, no record of a check, no ledger row and no database at all.
  * The publication check is asked through the judge core (judgeParts), which the API's check wraps with its recorder; the
@@ -356,7 +359,8 @@ export async function trialJudgesThrough(input: Readonly<{
     dayPot: null,
     clock: input.clock ?? (() => new Date()),
     report: line => { if (!booted) bootReports.push(line.code); },
-    preview: { fetch: observer.fetch, anthropicSocket: input.anthropicSocket }
+    preview: { fetch: observer.fetch, anthropicSocket: input.anthropicSocket },
+    secondSend: false
   });
   booted = true;
   if (bootReports.length > 0) throw new CheckTrialRefusal("CHECK_TRIAL_QUESTION_CHECK_OFF");
@@ -568,6 +572,7 @@ export async function runCheckTrial(run: CheckTrialRun): Promise<number> {
       if (state.stop !== null) break;
       const key: CaseKey = { part: "publication", n: item.n, lang: item.lang };
       const asked = await ask("publication", key, () => judgeParts({ judge: judges.publication.judge, deadlineMs: judges.publication.deadlineMs,
+        secondSend: false,
         ...(judges.publication.maxConcurrentCalls === undefined ? {} : { maxConcurrentCalls: judges.publication.maxConcurrentCalls }) },
       [{ kind: "QUESTION", text: item.text }]));
       if (asked.stopped) break;

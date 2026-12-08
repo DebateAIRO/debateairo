@@ -267,22 +267,29 @@ describe("the publication check through the Anthropic gate", () => {
     expect(realGateVerdicts(gate.state.envelopes)).toEqual([{ accepted: true, model: "claude-haiku-5-5" }]);
   });
 
-  // Fail closed, as on every other route: nothing is published, nothing is hidden, the report goes to a person.
+  // Fail closed, as on every other route: nothing is published, nothing is hidden, the report goes to a person. The snapshot's four
+  // calls are each sent once more when the gate's answer is one a second send may cure (busy slots, a vendor that failed, an answer
+  // that could not be read or was cut off), and once when the same call would meet the same refusal (the day used up, a halted gate,
+  // a model it does not serve, a vendor that declined to answer).
   it.each([
-    ["the day's pot used up", { refuse: "TEAM_DAILY_BUDGET_REACHED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["the day's calls used up", { refuse: "DAILY_CALL_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a model the gate does not serve", { refuse: "MODEL_NOT_ALLOWED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a call the gate booked at its maximum", { refuse: "PROVIDER_CHARGE_BOOKED_MAX" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a vendor status passed on", { vendor: () => ({ status: 529, body: "{}" }) }, "JUDGE_HTTP_STATUS"],
-    ["an answer that is not a message", { vendor: () => ({ status: 200, body: "not json" }) }, "JUDGE_TRANSPORT_FAILED"],
-    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, "JUDGE_TRANSPORT_FAILED"],
-    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{\"call\":", { stop: "max_tokens" }) }) }, "JUDGE_ANSWER_NOT_JSON"]
-  ] as const)("%s is UNAVAILABLE: nothing published, a report to a person", async (_name, behaviour, cause) => {
+    ["the day's pot used up", { refuse: "TEAM_DAILY_BUDGET_REACHED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["the day's calls used up", { refuse: "DAILY_CALL_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED", 8],
+    ["a model the gate does not serve", { refuse: "MODEL_NOT_ALLOWED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a model the gate lets cool off", { refuse: "MODEL_COOLING" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["the gate's opaque stop", { refuse: "PREVIEW_TEST_AUTHORITY_STOPPED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a call the gate booked at its maximum", { refuse: "PROVIDER_CHARGE_BOOKED_MAX" }, "JUDGE_TRANSPORT_FAILED", 8],
+    ["a vendor status passed on", { vendor: () => ({ status: 529, body: "{}" }) }, "JUDGE_HTTP_STATUS", 8],
+    ["a vendor status that refuses the request", { vendor: () => ({ status: 400, body: "{}" }) }, "JUDGE_HTTP_STATUS", 4],
+    ["an answer that is not a message", { vendor: () => ({ status: 200, body: "not json" }) }, "JUDGE_TRANSPORT_FAILED", 8],
+    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{\"call\":", { stop: "max_tokens" }) }) }, "JUDGE_ANSWER_NOT_JSON", 8]
+  ] as const)("%s is UNAVAILABLE: nothing published, a report to a person", async (_name, behaviour, cause, sends) => {
     const gate = await standInGate(behaviour);
     const { check, judge } = publicationCheck(gate.fetch, 5_000);
     expect(await check.check({ runId: RUN, snapshot: SNAPSHOT })).toEqual({ outcome: "UNAVAILABLE", cause });
+    expect(gate.state.envelopes).toHaveLength(sends);
     const { answer, settled } = await report(judge);
     expect(answer).toBe("WITH_A_PERSON");
     expect(settled).toEqual([expect.objectContaining({ verdict: "UNAVAILABLE" })]);
@@ -474,19 +481,23 @@ describe("the synthesis check through the Anthropic gate", () => {
   });
 
   it("records nothing for a refusal it can tell reserved nothing, and the estimate for one it cannot tell from a charged call", async () => {
-    for (const refuse of ["TEAM_DAILY_BUDGET_REACHED", "CONCURRENCY_LIMIT_REACHED", "MODEL_COOLING", "MODEL_NOT_ALLOWED"]) {
+    // A busy gate is sent once more; the day used up, a cooling model and one the gate does not serve are not. None is recorded.
+    for (const [refuse, sends] of [["TEAM_DAILY_BUDGET_REACHED", 1], ["CONCURRENCY_LIMIT_REACHED", 2], ["MODEL_COOLING", 1], ["MODEL_NOT_ALLOWED", 1]] as const) {
       const gate = await standInGate({ refuse });
       const { run, records } = synthesis(gate.fetch);
-      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" } });
+      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" }, callCount: sends });
+      expect(gate.state.envelopes, refuse).toHaveLength(sends);
       expect(records, refuse).toEqual([]);
     }
-    // Booked at its maximum by the gate; and the gate's opaque stop and a halted gate, which the guarded fetch cannot tell
-    // from a stop after a reservation: counted as possibly charged, at the check's estimate.
-    for (const refuse of ["PROVIDER_CHARGE_BOOKED_MAX", "PREVIEW_TEST_AUTHORITY_STOPPED", "AUTHORITY_HALTED"]) {
+    // Booked at its maximum by the gate (a vendor that failed after the send: sent once more, and each send recorded); and the
+    // gate's opaque stop and a halted gate, which the guarded fetch cannot tell from a stop after a reservation: counted as
+    // possibly charged, at the check's estimate, and never sent again.
+    for (const [refuse, sends] of [["PROVIDER_CHARGE_BOOKED_MAX", 2], ["PREVIEW_TEST_AUTHORITY_STOPPED", 1], ["AUTHORITY_HALTED", 1]] as const) {
       const gate = await standInGate({ refuse });
       const { run, records } = synthesis(gate.fetch);
-      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" } });
-      expect(records, refuse).toHaveLength(1);
+      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" }, callCount: sends });
+      expect(gate.state.envelopes, refuse).toHaveLength(sends);
+      expect(records, refuse).toHaveLength(sends);
     }
   });
 
