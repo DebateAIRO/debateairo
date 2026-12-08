@@ -2507,9 +2507,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains reading the AIs' work 0235 after 0234 as an expand step that adds three tables and sixteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: the person's "Help us improve", the opening's row, who may read and the team's doors.
-    expect(names.slice(-2)).toEqual(["0234_ai_problems.sql", "0235_ai_work_reading.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // The person's "Help us improve", the opening's row, who may read and the team's doors. Found by name: publishing waits for its
+    // checks (0237) follows it.
+    const at = names.indexOf("0235_ai_work_reading.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0234_ai_problems.sql", "0235_ai_work_reading.sql", "0237_publish_waits.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/ai-work-reading-forward0235.json")).toString("utf8"))).toEqual({
       version: "ai-work-reading-forward0235-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2588,9 +2590,84 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth. A step is added");
+      "and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth,");
+    // The step after it (0237) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains publishing waits for its checks 0237 after 0235 as an expand step that adds one table and twelve functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: a Publish whose checks could not run, kept as a wait the sweep tries again and publishes.
+    expect(names.slice(-2)).toEqual(["0235_ai_work_reading.sql", "0237_publish_waits.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/publish-waits-forward0237.json")).toString("utf8"))).toEqual({
+      version: "publish-waits-forward0237-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0235_ai_work_reading.sql", manifestSha256: sha256(await bytesOf("lineage/ai-work-reading-forward0235.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0237_publish_waits.sql", sha256: sha256(await bytesOf("0237_publish_waits.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/publish-waits-forward0237.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: one table, twelve functions and their grants; nothing of billing, nothing earlier altered, dropped or replaced.
+    const FUNCTIONS = ["identity.publish_wait_holds(uuid)", "identity.publish_wait_open_internal(uuid,uuid,text,integer)", "identity.claim_publish_wait(uuid)",
+      "identity.mark_publish_wait_published(uuid,uuid)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
+      "identity.read_publish_waits_due(integer)", "identity.take_publish_wait_try(uuid,integer)", "identity.end_publish_wait(uuid,text,jsonb)",
+      "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer)", "core.prepare_waiting_publication(uuid,uuid)",
+      "core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["identity.publish_wait"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.read_publish_waits_due(integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz) TO debateai_rls_all_accounts;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE POLICY\b|\bDROP\b|\bCREATE TRIGGER\b/u);
+    // The only ALTER TABLE gives the step's own table its owner; the only CHECKs and the cascade are the new table's.
+    expect([...statements.matchAll(/\bALTER TABLE\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual(["ALTER TABLE identity.publish_wait OWNER TO %I', v_owner);"]);
+    // No question, answer or report text: the sealed snapshot it is handed is written once, and the refusal is the check's statement of
+    // codes, bounded in size.
+    expect(statements).not.toMatch(/\bquestion_line\b|\braw_text\b|\bparse_error\b/u);
+    expect(statements.match(/\bcontent_ciphertext\b/gu)).toHaveLength(1);
+    expect(statements).toContain("octet_length(refusal::text) <= 1024");
+    // The press keeps the wait only with a live session and an unconsumed PUBLISH grant for this debate, and consumes that grant.
+    expect(statements).toContain("AND step_grant.action = 'PUBLISH' AND step_grant.target_run_id = p_run_id AND step_grant.target_account_id IS NULL");
+    expect(statements).toContain("UPDATE identity.step_up_grant SET consumed_at = v_now WHERE step_up_grant_id = v_grant AND consumed_at IS NULL;");
+    // The tries are bounded in the table and counted before any AI is asked.
+    expect(statements).toContain("CHECK (tries BETWEEN 0 AND 12)");
+    expect(statements).toContain("p_max_tries NOT BETWEEN 1 AND 12");
+    const loader = await readFile(new URL("migration-forward0237.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0235_ai_work_reading.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    expect(loader).toContain('"identity.publish_wait"');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Publishing waits for its checks (0237)"));
+    expect(section.startsWith("## Publishing waits for its checks (0237)")).toBe(true);
+    for (const needle of ["0235", "0236", "0237_publish_waits.sql", "publish-waits-forward0237.json", "packages/db/src/migration-forward0237.ts",
+      "MIGRATION_FORWARD0237_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
+      "PUBLISH_WAIT_OWNER_UNABLE", "identity.publish_wait", "tests/integration/publish-waits-0237.test.ts", "NOT_CHECKED", "plan_tier",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and reading the AIs' work (0235, below) the one hundred and twenty-fifth, and publishing waits for its checks (0237, below) the one hundred and twenty-sixth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0235: 0235, `ai-work-reading-forward0235.json`, and", "0131 to 0235 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0237: 0237, `publish-waits-forward0237.json`, and", "0131 to 0237 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

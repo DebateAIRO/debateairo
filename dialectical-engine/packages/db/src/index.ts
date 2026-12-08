@@ -63,6 +63,8 @@ export * from "./ai-cost.js";
 export * from "./ai-problems.js";
 // Reading the AIs' work (0235): the person's "Help us improve", the team's opening and its confirmation, and who may read.
 export * from "./ai-work-reading.js";
+// Publishing waits for its checks (0237): the press's wait, the owner's read and stop, and the sweep's tries and publish.
+export * from "./publish-wait.js";
 // The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
 export * from "./gate-reopen.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";

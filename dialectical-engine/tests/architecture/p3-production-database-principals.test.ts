@@ -2061,6 +2061,21 @@ describe("P3-01 production database-principal manifest", () => {
   "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean)", "EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)",
     "EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text)",
     "EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"]
+},
+// 0237: publishing waits for its checks. The press, the owner's read and "Stop waiting" on the request login inside the owner's own
+// request, as 0198's wish; the sweep's list, try, end and two publish steps on the API's system login, as 0171 moved the Free publish.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0237_publish_waits.sql",
+  "grants": ["EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer)", "EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0237_publish_waits.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_publish_waits_due(integer)", "EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer)",
+    "EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb)", "EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid)",
+    "EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3294,6 +3309,36 @@ it("discloses exactly 0235's grants: the person's setting to the authorization l
     "GRANT EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text) TO debateai_billing_runtime;"
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(11);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0237's grants: the press, the owner's read and the stop to the API's billing role, the sweep to the cross-account marker", async () => {
+  const SOURCE = "migrations/0237_publish_waits.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0235: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Eight functions and no table grant: no login reads or writes the wait's table; the four the others call are nobody's to call.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.prepare_waiting_publication(uuid,uuid) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.publish_waiting_debate(uuid,uuid,text,jsonb,timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.cancel_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.end_publish_wait(uuid,text,jsonb) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_own_publish_wait(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_publish_waits_due(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.take_publish_wait_try(uuid,integer) TO debateai_rls_all_accounts;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(8);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:publish_wait_holds|publish_wait_open_internal|claim_publish_wait|mark_publish_wait_published)[^;]*TO debateai_/u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
