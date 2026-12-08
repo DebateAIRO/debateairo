@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BuiltFilesBrotliPlugin } from "./built-files-brotli.mjs";
 import { API_CONTENT_SECURITY_POLICY } from "./content-security-policy.mjs";
 import { OwnChunksPlugin } from "./own-chunks.mjs";
 import { readGitHead, resolveBuildReleaseCode } from "./release-edge.mjs";
@@ -84,6 +85,9 @@ const nextConfig = {
     // A built page asks the browser for its own scripts, not the home page's as well (own-chunks.mjs). The browser
     // build writes those lists; a development server keeps Next's own.
     if (!isServer && !dev) config.plugins.push(new OwnChunksPlugin(webpack));
+    // The same build writes a Brotli copy beside each script and style file; server.mjs sends it to a browser that
+    // accepts it (built-files-brotli.mjs).
+    if (!isServer && !dev) config.plugins.push(new BuiltFilesBrotliPlugin(webpack));
     return config;
   }
 };

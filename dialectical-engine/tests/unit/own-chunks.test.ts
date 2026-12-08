@@ -247,7 +247,8 @@ describe("where the build step runs", () => {
       webpack(config: { resolve: Record<string, unknown>; plugins: unknown[] }, options: { isServer: boolean; dev: boolean; webpack: unknown }): { plugins: unknown[] };
     };
     const pluginsFor = (isServer: boolean, dev: boolean) => config.webpack({ resolve: {}, plugins: [] }, { isServer, dev, webpack: WEBPACK }).plugins;
-    expect(pluginsFor(false, false)).toHaveLength(1);
+    // The step that writes Brotli copies (built-files-brotli.mjs) is registered after it.
+    expect(pluginsFor(false, false).filter((plugin) => plugin instanceof OwnChunksPlugin)).toHaveLength(1);
     expect(pluginsFor(false, false)[0]).toBeInstanceOf(OwnChunksPlugin);
     expect(pluginsFor(true, false)).toEqual([]);
     expect(pluginsFor(false, true)).toEqual([]);
