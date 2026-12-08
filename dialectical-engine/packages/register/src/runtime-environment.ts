@@ -619,6 +619,13 @@ const apiEnvironmentShape = {
     TURNSTILE_LOGIN_REQUIRED: z.enum(["true", "false"]).default("false"),
     TURNSTILE_RECOVERY_REQUIRED: z.enum(["true", "false"]).default("false"),
     /**
+     * Settings' "Help us fix problems" (migration 0235), OFF by default. While off, nobody is offered the switch, the Settings page
+     * shows nothing new, and the Owner's "Read this reply" is refused for everyone (the API hands this value to the database on
+     * every call, and the database refuses too). Switch it on only once the Privacy Policy says what the switch allows. Turning it
+     * off again stops every reading at once; a person's own "on" is kept and counts again only if it is switched back on.
+     */
+    IMPROVE_READING_OFFERED: z.enum(["true", "false"]).default("false"),
+    /**
      * NV-03: the API's copy of the UI-to-API proof (0600, owner-only, in the 0700 API key folder). The API honours a
      * forwarded client address and the edge country only from a loopback peer that carries the same bytes; the
      * hosted API refuses to start without it (UI_API_PROOF_REQUIRED, checked at main.ts's composition root).

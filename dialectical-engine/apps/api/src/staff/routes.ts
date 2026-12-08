@@ -22,6 +22,7 @@ import { isRecoveryPermitIntent, RecoveryPermitHttpError, recoveryPermitBinding,
 import { FailedStepsHttpError, registerFailedStepRoutes, type FailedStepsStaffService } from './failed-steps.js';
 import { AiCostHttpError, registerAiCostRoutes, type AiCostStaffService } from './ai-cost.js';
 import { AiProblemsHttpError, registerAiProblemRoutes, type AiProblemsStaffService } from './ai-problems.js';
+import { ReplyReadHttpError, registerReplyReadRoutes, type ReplyReadStaffService } from './reply-read.js';
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
@@ -83,6 +84,8 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/ai-cost/debate/{ref}', auth: 'staff', resource: 'staff-team', action: 'ai-cost-debate-read' },
     // The Owner's AI problems (0234): a span of days. The Owner alone (TEAM_GRANT and the owner designation), asked inside the handler before anything is read.
     { route: 'GET /v1/admin/ai-problems', auth: 'staff', resource: 'staff-team', action: 'ai-problems-read' },
+    // "Read this reply" (0235): one problem send's stored reply, only with that person's own switch on. The Owner alone (TEAM_GRANT and the owner designation), asked inside the handler before anything is read.
+    { route: 'POST /v1/admin/ai-problems/replies/{ref}/read', auth: 'staff', resource: 'staff-team', action: 'ai-problems-reply-read' },
     // The Owner's spending gates: every gate's state, and a re-open with the key. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before any gate is asked.
     { route: 'GET /v1/admin/gates', auth: 'staff', resource: 'staff-team', action: 'gates-read' },
     { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' }
@@ -110,6 +113,8 @@ export interface StaffHttpApplication {
     aiCost?: AiCostStaffService;
     /** The Owner's AI problems read (0234); absent, the route answers 404. */
     aiProblems?: AiProblemsStaffService;
+    /** "Read this reply" on the AI problems tab (0235); absent, the route answers 404. */
+    replyRead?: ReplyReadStaffService;
     /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
     gates?: GatesStaffService;
     /** Early lock check before any key ceremony (not the authority: the alert producer and the DB guard
@@ -305,7 +310,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof GatesHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof ReplyReadHttpError || error instanceof GatesHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -452,6 +457,8 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
         async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerAiCostRoutes(route, () => application!.aiCost, () => application!.access, auth);
     registerAiProblemRoutes(route, () => application!.aiProblems, () => application!.access, auth);
+    registerReplyReadRoutes(route, () => application!.replyRead, () => application!.access, () => application!.intents, auth,
+        async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerGateRoutes(route, () => application!.gates, () => application!.access, () => application!.intents, auth, actionAuthority);
     const reviewRef = (request: FastifyRequest): string => {
         const value = (request.params as { reviewRef?: unknown }).reviewRef;

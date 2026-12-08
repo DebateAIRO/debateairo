@@ -80,7 +80,7 @@ export interface ConsumerSessionMaterial {
   readonly sessionBindingContext:Readonly<{user_agent_hash:string}>; readonly occurredAt:Date;
   readonly idleExpiresAt:Date; readonly absoluteExpiresAt:Date;
 }
-export type ConsumerCeremonyOperation = 'ENROLLMENT_BEGIN' | 'ENROLLMENT_COMPLETE' | 'LOGIN_BEGIN' | 'LOGIN_COMPLETE' | 'STEP_UP_BEGIN' | 'STEP_UP_COMPLETE' | 'SECURITY_CODES' | 'AUTH_METHOD_REMOVE' | 'PASSKEY_AFTER_SIGN_IN' | 'EMAIL_CODES_SWITCH' | 'NEW_PASSKEY_DECISION' | 'EMAIL_CONFIRM_SEND' | 'EMAIL_CONFIRM_COMPLETE' | 'RECOVERY_PROVE' | 'RECOVERY_BEGIN' | 'RECOVERY_COMPLETE' | 'ONBOARDING_STATUS' | 'ONBOARDING_COMPLETE' | 'SOCIAL_BEGIN' | 'SOCIAL_CALLBACK' | 'SOCIAL_SIGNUP';
+export type ConsumerCeremonyOperation = 'ENROLLMENT_BEGIN' | 'ENROLLMENT_COMPLETE' | 'LOGIN_BEGIN' | 'LOGIN_COMPLETE' | 'STEP_UP_BEGIN' | 'STEP_UP_COMPLETE' | 'SECURITY_CODES' | 'AUTH_METHOD_REMOVE' | 'PASSKEY_AFTER_SIGN_IN' | 'EMAIL_CODES_SWITCH' | 'REPLY_READING_SWITCH' | 'NEW_PASSKEY_DECISION' | 'EMAIL_CONFIRM_SEND' | 'EMAIL_CONFIRM_COMPLETE' | 'RECOVERY_PROVE' | 'RECOVERY_BEGIN' | 'RECOVERY_COMPLETE' | 'ONBOARDING_STATUS' | 'ONBOARDING_COMPLETE' | 'SOCIAL_BEGIN' | 'SOCIAL_CALLBACK' | 'SOCIAL_SIGNUP';
 export interface ConsumerCeremonyAdmission {
   readonly retentionKey:string;
   readonly challengeCapacity:number;
@@ -314,6 +314,8 @@ const CEREMONY_RATE_FAMILY: Readonly<Record<ConsumerCeremonyOperation, SessionRa
   PASSKEY_AFTER_SIGN_IN: "account-security",
   // Switching emailed sign-in codes off or on in Settings (0200).
   EMAIL_CODES_SWITCH: "account-security",
+  // Switching "Help us fix problems" on or off in Settings (0235).
+  REPLY_READING_SWITCH: "account-security",
   // "It was me" and "Remove it" for a new passkey, and the emailed code that confirms an everyday action (0201).
   NEW_PASSKEY_DECISION: "account-security",
   EMAIL_CONFIRM_SEND: "account-security", EMAIL_CONFIRM_COMPLETE: "account-security"

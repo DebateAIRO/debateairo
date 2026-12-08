@@ -91,6 +91,10 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/auth/age-confirmation", auth: "user", resource: "session-self", action: "confirm-age" },
   { route: "GET /v1/account/sensitive-data-consent", auth: "user", resource: "session-self", action: "read-sensitive-data-consent" },
   { route: "POST /v1/account/sensitive-data-consent", auth: "user", resource: "session-self", action: "give-sensitive-data-consent" },
+  // Settings' "Help us fix problems" (0235): the signed-in person's own switch.
+  { route: "GET /v1/account/reply-reading", auth: "user", resource: "session-self", action: "read-reply-reading" },
+  { route: "POST /v1/account/reply-reading/on", auth: "user", resource: "session-self", action: "reply-reading-on" },
+  { route: "POST /v1/account/reply-reading/off", auth: "user", resource: "session-self", action: "reply-reading-off" },
   { route: "DELETE /v1/account", auth: "user", resource: "identity", action: "schedule-erasure" },
   { route: "GET /v1/account/erasure", auth: "user", resource: "identity", action: "read-erasure" },
   { route: "POST /v1/account/erasure/cancel", auth: "user", resource: "identity", action: "cancel-erasure" },
@@ -256,6 +260,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/admin/ai-cost", auth: "staff", resource: "staff-team", action: "ai-cost-read" },
   { route: "GET /v1/admin/ai-cost/debate/{ref}", auth: "staff", resource: "staff-team", action: "ai-cost-debate-read" },
   { route: "GET /v1/admin/ai-problems", auth: "staff", resource: "staff-team", action: "ai-problems-read" },
+  // "Read this reply" (0235): the handler asks TEAM_GRANT and the owner designation itself.
+  { route: "POST /v1/admin/ai-problems/replies/{ref}/read", auth: "staff", resource: "staff-team", action: "ai-problems-reply-read" },
   // The Owner's spending gates: every gate's state, and a re-open with the key; each handler asks TEAM_GRANT and the owner designation itself.
   { route: "GET /v1/admin/gates", auth: "staff", resource: "staff-team", action: "gates-read" },
   { route: "POST /v1/admin/gates/{gate}/reopen", auth: "staff", resource: "staff-team", action: "gates-reopen" },
@@ -410,12 +416,12 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 47 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 48 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, two of the Owner's
-    // AI cost, one of the Owner's AI problems, two of the Owner's spending gates; the four threat-report routes went with the threat reports) + the two
+    // AI cost, two of the Owner's AI problems (the read and 0235's "Read this reply"), two of the Owner's spending gates; the four threat-report routes went with the threat reports) + the two
     // internal-allowance routes + decision 32's three (the Owner's allowance for a member).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(52);
-    expect(staffContractInventory.routes).toHaveLength(47);
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(53);
+    expect(staffContractInventory.routes).toHaveLength(48);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -454,7 +460,9 @@ describe("S7 deny-by-default authorization", () => {
     // The Owner's spending gates (GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen): 245.
     // Sign-up asks the age with one "I am 18 or over." box, so the date-of-birth pre-check (POST /v1/auth/age-check) goes: 244.
     // The Owner's AI problems (GET /v1/admin/ai-problems): 245.
-    expect(contractInventory.routes).toHaveLength(245);
+    // Reading a problem reply with consent (0235): the person's three (GET /v1/account/reply-reading, POST …/on, POST …/off) and the
+    // Owner's POST /v1/admin/ai-problems/replies/{ref}/read: 249.
+    expect(contractInventory.routes).toHaveLength(249);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

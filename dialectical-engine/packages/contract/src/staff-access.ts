@@ -569,6 +569,38 @@ export const AiProblemsPageSchema = z.object({
 export type AiProblemsPage = z.infer<typeof AiProblemsPageSchema>;
 
 /**
+ * "Read this reply" on the AI problems tab (migration 0235): the Owner opens one problem send's stored reply (a reply that was
+ * refused, cut off or failed), only for a person who turned on "Help us fix problems" themselves, and only while the server offers
+ * that switch. `ref` is the row's `reply_ref`. `reason` is the Owner's own few words, kept with the record of the opening (3 to 200
+ * characters, no control character, no space at either end). Every opening is written down before the reply is opened.
+ */
+export const ReplyReadParamsSchema = z.object({ ref: z.uuid() }).strict();
+const REPLY_READ_REASON_MIN = 3;
+const REPLY_READ_REASON_MAX = 200;
+export const ReplyReadRequestSchema = z.object({
+    reason: z.string().max(REPLY_READ_REASON_MAX).refine((reason) => [...reason].length >= REPLY_READ_REASON_MIN && reason === reason.trim()
+        && !/\p{Cc}/u.test(reason))
+}).strict();
+/**
+ * What the Owner sees, on the page only: the reply as the AI wrote it, and the step's check's own words on why it refused it (null
+ * when it gave none). Never logged, cached or stored elsewhere; answered with no-store.
+ */
+export const ReplyReadResponseSchema = z.object({
+    reply: z.string().max(2_000_000), refusal_detail: z.string().max(200_000).nullable(),
+    parse_status: z.enum(["PARSED", "UNPARSED", "PARSE_FAILED", "SCHEMA_FAILED"])
+}).strict();
+export type ReplyReadResponse = z.infer<typeof ReplyReadResponseSchema>;
+/**
+ * Why a reply was not opened, each answered as `{ error: code }`: REPLY_READ_NOT_ALLOWED (the person has not allowed reading, or
+ * turned it off), REPLY_READ_NOT_OFFERED (the server does not offer the switch), REPLY_READ_DEBATE_GONE (the debate was erased or
+ * its key is gone), REPLY_READ_NOT_A_PROBLEM (no such reply, or the send was not a problem), REPLY_READ_ACCOUNT_CLOSED (the
+ * person's account is closed or closing). Nothing was opened in any of them.
+ */
+export const REPLY_READ_REFUSALS = Object.freeze(["REPLY_READ_NOT_ALLOWED", "REPLY_READ_NOT_OFFERED", "REPLY_READ_DEBATE_GONE",
+    "REPLY_READ_NOT_A_PROBLEM", "REPLY_READ_ACCOUNT_CLOSED"] as const);
+export type ReplyReadRefusalCode = typeof REPLY_READ_REFUSALS[number];
+
+/**
  * The Owner's "Gates" tab on the Team page: each spending gate as the gate itself answers (on or stopped, since when, why,
  * today's counts, its past halts, whether the page may re-open it). Counts, codes and times only: no amount of money.
  */
@@ -644,7 +676,7 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
-        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems",
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "POST /v1/admin/ai-problems/replies/{ref}/read",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
     ]),
     resources: Object.freeze({
@@ -666,7 +698,7 @@ export const staffContractInventory = Object.freeze({
         RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
         FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema,
         AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema,
-        AiProblemsQuerySchema, AiProblemsPageSchema,
+        AiProblemsQuerySchema, AiProblemsPageSchema, ReplyReadParamsSchema, ReplyReadRequestSchema, ReplyReadResponseSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
     })
 });
