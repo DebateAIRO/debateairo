@@ -6,6 +6,7 @@ import {act} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {LoginFlow} from '../../apps/ui/components/LoginFlow.js';
 import {installPasskeyFirstSignIn} from '../../apps/ui/lib/passkeyFirstSignIn.js';
+import {PasskeyFirstSignIn} from '../../apps/ui/components/auth/PasskeyFirstSignIn.js';
 import {mount,unmount,input} from './task11-harness.js';
 
 const token='b'.repeat(43);
@@ -131,4 +132,18 @@ it('browsers without immediate UI, unmarked links and modified clicks are left t
   expect(click(marked,{button:1}).defaultPrevented).toBe(false);
   expect(client.beginPasskeyLogin).not.toHaveBeenCalled();
  }finally{stop2();plain.remove();marked.remove();}
+});
+
+it('every page fetches the header sign-in code only where the browser has immediate UI, and stops it on leaving',async()=>{
+ for(const [capabilities,fetched] of [[undefined,false],[{immediateGet:false},false],[{immediateGet:true},true]] as const){
+  const stopIt=vi.fn(),part={installPasskeyFirstSignIn:vi.fn(()=>stopIt)},load=vi.fn(async()=>part);
+  vi.stubGlobal('PublicKeyCredential',capabilities===undefined?{}:{getClientCapabilities:vi.fn(async()=>capabilities)});
+  const {host,root}=await mount(<PasskeyFirstSignIn load={load}/>);
+  await flush();
+  expect(load).toHaveBeenCalledTimes(fetched?1:0);
+  expect(part.installPasskeyFirstSignIn).toHaveBeenCalledTimes(fetched?1:0);
+  await unmount(root,host);
+  expect(stopIt).toHaveBeenCalledTimes(fetched?1:0);
+  vi.unstubAllGlobals();
+ }
 });
