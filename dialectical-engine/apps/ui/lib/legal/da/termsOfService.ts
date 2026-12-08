@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Opsigelse.", text: "Opsigelse. Du kan til enhver tid opsige under Indstillinger → Abonnement med ét bekræftelsesklik eller via opsigelsessiden på dezbatere.ro/cancel, som ikke kræver, at du logger ind. Opsigelsen får virkning ved udløbet af den igangværende faktureringsperiode, og du bevarer adgangen indtil da. Vi gør ikke opsigelsen vanskeligere, end det var at abonnere." },
       { kind: "p", lead: "Prisændringer", text: "Prisændringer får først virkning ved en fornyelse. Vi giver mindst 30 dages varsel pr. e-mail med den nye pris og et link til opsigelse. Hvis lovgivningen i dit land kræver dit udtrykkelige samtykke til en prisændring, anmoder vi om det; ellers gælder den nye pris fra næste fornyelse, hvis du ikke foretager dig noget. Bilag A angiver regionale regler." },
       { kind: "p", lead: "Mislykkede betalinger.", text: "Mislykkede betalinger. Hvis en betaling mislykkes, forsøger vi igen i 7 dage og advarer dig pr. e-mail, før vi nedgraderer din konto til det gratis abonnement. Vi sletter ikke dine debatter, fordi en betaling mislykkedes." },
-      { kind: "p", lead: "Afgifter og betalingsmodtager.", text: "Afgifter og betalingsmodtager. Priserne er inklusive moms, GST eller omsætningsafgift, hvilket afhænger af, hvor du bor, og vises, før du betaler. Sælgeren er DMS Merchandise Shop S.R.L., som udsteder din faktura og forbliver ansvarlig for selve tjenesten og for disse vilkår." },
+      { kind: "p", lead: "Afgifter og betalingsmodtager.", text: "Afgifter og betalingsmodtager. Priserne er inklusive moms eller GST, hvilket afhænger af, hvor du bor. I USA og Canada vises priserne uden afgift, og omsætningsafgiften (eller GST, HST eller provinsafgift) for din faktureringsadresse lægges til ved betalingen. Under alle omstændigheder vises det samlede beløb, før du betaler. Sælgeren er DMS Merchandise Shop S.R.L., som udsteder din faktura og forbliver ansvarlig for selve tjenesten og for disse vilkår." },
       { kind: "p", lead: "Betalingsmetoder.", text: "Betalingsmetoder. Du betaler med kort. Vi accepterer Visa og Mastercard; vi accepterer ikke American Express. Kortbetalinger behandles af NETOPIA Payments (netopia-payments.com), og dit fulde kortnummer når aldrig frem til os." },
       { kind: "p", lead: "Levering.", text: "Levering. Dialectical Engine er en onlinetjeneste, så intet sendes til dig. Funktionerne i dit betalte abonnement er tilgængelige på din konto, så snart din betaling er bekræftet." },
       { kind: "p", lead: "Tilbageførsler.", text: "Tilbageførsler. Hvis du bestrider en debitering hos din kortudsteder, kan vi suspendere betalingsfunktionerne, mens tvisten behandles. Vi opkræver ikke gebyrer herfor." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "8dc0499c5c98e892078e6f391e3a9642b396950fc6334f98ffd03ee3467cdf27",
+  sha256: "9a467ef46366f7582e0dd04ef2638fbcf20a870544d0ce7498ad9369417cecc5",
   eyebrow: "TJENESTEVILKÅR · v1.0 · GÆLDENDE FRA 7. DECEMBER 2026",
   title: "Det, du accepterer",
   lede: "Aftalen mellem dig og DMS Merchandise Shop S.R.L. i et klart sprog. Nitten afsnit og bilag A — rul ned til slutningen.",

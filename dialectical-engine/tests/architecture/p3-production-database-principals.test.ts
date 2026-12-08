@@ -2062,6 +2062,18 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text)",
     "EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"]
 },
+// 0236: every AI call of one debate. The read for the staff owner, who owns the door; the door on the API's billing role, as 0235's
+// door to the AI problems.
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0236_debate_ai_calls.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_debate_ai_calls(uuid,bigint,boolean,boolean)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0236_debate_ai_calls.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)"]
+},
 // 0237: publishing waits for its checks. The press, the owner's read and "Stop waiting" on the request login inside the owner's own
 // request, as 0198's wish; the sweep's list, try, end and two publish steps on the API's system login, as 0171 moved the Free publish.
 {
@@ -3312,12 +3324,35 @@ it("discloses exactly 0235's grants: the person's setting to the authorization l
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
+it("discloses exactly 0236's grants: the read of one debate's calls to the staff owner, its door to the API's billing role", async () => {
+  const SOURCE = "migrations/0236_debate_ai_calls.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0234: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Two functions and no table grant: the step creates no table.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION ledger.read_debate_ai_calls(uuid,bigint,boolean,boolean) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean) TO debateai_billing_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
 it("discloses exactly 0237's grants: the press, the owner's read and the stop to the API's billing role, the sweep to the cross-account marker", async () => {
   const SOURCE = "migrations/0237_publish_waits.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
-  // As for 0235: every GRANT line naming one of the disclosed roles names it alone.
+  // As for 0236: every GRANT line naming one of the disclosed roles names it alone.
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
     .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
       && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);

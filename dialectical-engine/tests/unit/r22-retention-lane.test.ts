@@ -153,7 +153,7 @@ describe("the structure repair of a reader's reply", () => {
     const { ProviderStructureUnrepairedError } = await import("@debateai/providers");
     const broken = `pages: [{"page_id":"p1", "extracts":["${"secret passage ".repeat(4)}"]`;
     const inner: ProviderGateway = { call: async () => { throw new ProviderStructureUnrepairedError({ rawText: broken, parseStatus: "PARSE_FAILED", parseError: "E", failureClass: "STRUCTURE" }, 1,
-      artifact, "ledger-1", { provider: "anthropic-messages-http", model: "m", maker: "M", modelVersion: "m", thinkingLevel: "low", reasoningTokens: null } as never, false); } };
+      artifact, "ledger-1", { provider: "anthropic-messages-http", model: "m", maker: "M", modelVersion: "m", thinkingLevel: "low", reasoningTokens: null } as never); } };
     const route: ProviderGateway = { call: async (request) => { seen.push(request); return { content: "{}", rawArtifactRef: "r", ledgerEntryRef: "l" } as unknown as ProviderCallResult; } };
     const gateway = withStructureRepair(inner, { providerRef: "fixer", gateway: route, bound: { tokenCeiling: 100, deadlineMs: 100 } } as never);
     const packet = buildFramedPrompt({ contract, material: [{ name: "pages", content: "[]" }] }).packet;

@@ -85,6 +85,7 @@
   "home.closingLede": "Fai una domanda. Ottieni una risposta semplice, i punti su cui si basa e ciò che è ancora aperto.",
   "home.pricingCopyTaxIncluded": "Inizia gratis. I piani a pagamento partono da {price} al mese, imposte incluse. Puoi disdire in qualsiasi momento.",
   "home.pricingCopyNoTax": "Inizia gratis. I piani a pagamento partono da {price} al mese, senza imposte aggiunte. Puoi disdire in qualsiasi momento.",
+  "home.pricingCopyTaxAtPayment": "Inizia gratis. I piani a pagamento partono da {price} al mese, più imposte al pagamento. Puoi disdire in qualsiasi momento.",
   "home.pricingCopyChoose": "Inizia gratis. I prezzi dei piani a pagamento includono le imposte del tuo paese. Puoi disdire in qualsiasi momento.",
   "home.pricingCopyFree": "Inizia gratis. Nessuna carta richiesta.",
   "home.pricingLink": "Vedi i piani",

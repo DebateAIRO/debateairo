@@ -233,7 +233,7 @@ Dialectical Engine offre un piano gratuito. Sono disponibili tre piani a pagamen
 
 **Pagamenti non riusciti.** Se un pagamento non va a buon fine, riproviamo per 7 giorni e ti avvertiamo tramite email prima di riportare il tuo account al piano gratuito. Non cancelliamo i tuoi dibattiti a causa di un pagamento non riuscito.
 
-**Imposte e soggetto a cui effettui il pagamento.** I prezzi includono l'IVA, la GST o l'imposta sulle vendite, che dipende dal luogo in cui vivi ed è indicata prima del pagamento. Il venditore è DMS Merchandise Shop S.R.L., che emette la tua fattura e resta responsabile del servizio stesso e delle presenti Condizioni.
+**Imposte e soggetto a cui effettui il pagamento.** I prezzi includono l'IVA o la GST, che dipende dal luogo in cui vivi. Negli Stati Uniti e in Canada i prezzi sono indicati al netto delle imposte, e l'imposta sulle vendite (o la GST, la HST o l'imposta provinciale) per il tuo indirizzo di fatturazione viene aggiunta al momento del pagamento. In ogni caso, il totale è indicato prima del pagamento. Il venditore è DMS Merchandise Shop S.R.L., che emette la tua fattura e resta responsabile del servizio stesso e delle presenti Condizioni.
 
 **Metodi di pagamento.** Paghi con carta. Accettiamo Visa e Mastercard; non accettiamo American Express. I pagamenti con carta sono elaborati da NETOPIA Payments (netopia-payments.com) e il numero completo della tua carta non arriva mai a noi.
 

@@ -160,7 +160,7 @@ describe("A1 refuses (each with its own reason, so removing that guard turns the
 describe("A1 on the shape the later tasks' Haiku-path tests use", () => {
   it("a missing comma between two members is NO_OBJECT: no tree and no decode", () => {
     // Tasks 2 and 5 rely on it: `SCORE_BROKEN` (the BROKEN of lg-a-structure-repair.test.ts and lg-a-repair-wiring.test.ts)
-    // must reach Haiku, never A1, and must get no B on a judge step.
+    // must reach the same AI's full re-ask and then Haiku, never code's salvage, and must get no short follow-up.
     expect(salvageStructureReply({ content: SCORE_BROKEN, reply: STOP, answerForm: SCORE_FORM, textsKept: "place",
       classify: (text, reply) => classifyStructuredArtifact(text, SCORE_SCHEMA, reply, { fixer: {} }) })).toEqual({ kind: "NO_OBJECT" });
   });

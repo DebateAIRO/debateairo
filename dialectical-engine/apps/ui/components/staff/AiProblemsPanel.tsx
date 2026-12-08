@@ -6,17 +6,20 @@ import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
-import { Btn, Failed, Hd, None, Select, Tray, withSlot } from "./StaffParts";
+import { AiCallsTable } from "./AiCallsTable";
+import { Btn, Failed, Hd, None, Plain, Select, Tray, withSlot } from "./StaffParts";
+import { StepName } from "./StepName";
 import { formatCost, formatCount, formatShare, planWords, shortId } from "./aiCostWords";
 import { NOTHING, cutOffLine, endedLine, rateLine, refusedLine, rowRules, stepName, tokensLine } from "./aiProblemsWords";
 import { ReadReplyPanel, readableRow } from "./ReadReplyPanel";
-import { StepName } from "./AiCostPanel";
 
 const K = "staff.aiProblems";
 /** The span the tab opens on. */
 const FIRST_SPAN = 7;
 const KINDS: readonly AiProblemKind[] = ["CUT_OFF", "FORM_REFUSED", "NO_ANSWER", "BACKUP_ASKED"];
 type Filters = Readonly<{ kind: string; model: string; step: string }>;
+/** The one reply being read, and which list it was opened from: the latest problems, or a debate's every AI call. */
+type Reading = Readonly<{ from: "latest" | "calls"; row: Pick<AiProblemRow, "reply_ref"> }>;
 const ALL: Filters = { kind: "", model: "", step: "" };
 /** The columns of numbers of each table, with its Charged column (the Owner's page) and without it (a reader's). */
 const LINE_NUMBERS: Readonly<Record<"money" | "none", readonly number[]>> = Object.freeze({ money: [5, 7], none: [5] });
@@ -40,6 +43,11 @@ function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]
  * server could not finish keeps the last answer and says so. While the server offers it, a call's stored reply can be read from its
  * row ("Read this reply", 0235), from the row's first cell so it is in reach without scrolling the table sideways; what was read
  * stays in the reading panel and goes when it closes, or when the span or the page changes.
+ *
+ * Each latest problem names its debate, and "Every AI call" there opens that debate's calls, good or failed (0236), in a group of
+ * their own below, where any call's stored reply can be read the same way. This is how a member the Owner allowed to read AI work
+ * reaches a debate's calls: the AI cost tab, where the Owner sees them too, stays the Owner's alone. One reading panel is open at a
+ * time, under the list it was opened from.
  */
 export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiProblemsClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
   const api = useMemo(() => client ?? createAiProblemsClient(), [client]);
@@ -47,9 +55,15 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   const [page, setPage] = useState<AiProblemsTab | null>(null);
   const [failed, setFailed] = useState(false);
   const [filters, setFilters] = useState<Filters>(ALL);
-  const [reading, setReading] = useState<AiProblemRow | null>(null);
+  const [reading, setReading] = useState<Reading | null>(null);
+  /** The debate whose every AI call is shown, by its root's id; null while none is. */
+  const [callsOf, setCallsOf] = useState<string | null>(null);
   const reads = useRef(0);
   const daysNow = useRef(days);
+  useEffect(() => {
+    // A debate's calls are drawn below the latest problems: bring them into view.
+    if (callsOf !== null) document.getElementById("sf-ai-problems-calls")?.scrollIntoView?.({ block: "start" });
+  }, [callsOf]);
   async function load(span: number) {
     const current = ++reads.current;
     try {
@@ -60,14 +74,14 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
       // A read the server could not finish, or that never reached it, keeps what is already shown and says so. A refusal is the
       // server saying this is not the Owner or a reader: the tab goes, as it does when the first read is refused.
       const serverFault = failure instanceof ContractHttpError && (failure.status === 0 || failure.status >= 500);
-      if (!serverFault) { setPage(null); setReading(null); }
+      if (!serverFault) { setPage(null); setReading(null); setCallsOf(null); }
       setFailed(serverFault);
     }
   }
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); setReading(null); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); setReading(null); setCallsOf(null); } else void load(daysNow.current);
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);
@@ -80,6 +94,10 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
     setDays(span);
     setReading(null);
     void load(span);
+  }
+  function closeCalls() {
+    setCallsOf(null);
+    setReading((now) => now?.from === "calls" ? null : now);
   }
   const cost = (micros: number) => formatCost(locale, micros);
   const count = (value: number) => formatCount(locale, value);
@@ -159,8 +177,8 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
                 ...charged(t(catalog, `${K}.col.charged`)), t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.more`)]}
               rows={shown.map((row, at) => [`${row.at} ${String(at)}`, [
                 page.reading && readableRow(row)
-                  ? <div key="time" className="stack g4">{time(row.at)}<Btn cls="out sm" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn></div>
-                  : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>,
+                  ? <div key="time" className="stack g4">{time(row.at)}<Btn cls="out sm" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading({ from: "latest", row })}>{t(catalog, `${K}.read.button`)}</Btn></div>
+                  : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day} onCalls={setCallsOf}/>,
                 <StepName key="step" name={row.name} words={row.words} code={row.step}/>, row.model, row.level ?? NOTHING,
                 row.backup ? `${kindWords(row.kind)} (${t(catalog, `${K}.asBackup`)})` : kindWords(row.kind),
                 rowRules(catalog, row), tokensLine(locale, row), ...charged(row.charge_micros === null ? NOTHING : cost(row.charge_micros)),
@@ -170,7 +188,18 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
                   <p className="sm t2 sf-id" data-ai-problems-reply>{row.reply_ref === null ? t(catalog, `${K}.latest.noReply`) : t(catalog, `${K}.latest.reply`, { id: row.reply_ref })}</p>
                 </details>
               ]] as const)}/>}
-          {reading === null ? null : <ReadReplyPanel key={reading.reply_ref ?? ""} row={reading} client={api} catalog={catalog} locale={locale} onClose={() => setReading(null)}/>}
+          {reading === null || reading.from !== "latest" ? null
+            : <ReadReplyPanel key={reading.row.reply_ref ?? ""} row={reading.row} client={api} catalog={catalog} locale={locale} onClose={() => setReading(null)}/>}
+        </div>
+      </Tray>}
+
+    {callsOf === null ? null
+      : <Tray id="ai-problems-calls" icon="search" kind="tell" title={t(catalog, "staff.aiCalls.title")} hint={t(catalog, "staff.aiCalls.hint")}
+        fact={t(catalog, "staff.aiCalls.debate", { id: callsOf })} attrs={{ "data-ai-problems-calls": callsOf }}
+        acts={<Btn cls="out sm" data-ai-problems-calls-close="" onClick={closeCalls}>{t(catalog, "staff.aiCalls.close")}</Btn>}>
+        <div className="panel stack g16">
+          <AiCallsTable key={callsOf} debateRef={callsOf} client={api} catalog={catalog} locale={locale} reading={reading?.from === "calls" ? reading.row : null}
+            onRead={(row) => setReading((now) => row === null ? (now?.from === "calls" ? null : now) : { from: "calls", row })}/>
         </div>
       </Tray>}
 
@@ -206,18 +235,23 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
 
 /**
  * A send's debate, as the AI cost tab names one: its short id, when it was asked and its plan; a link to its public page when it
- * has one; the dig the send was made for when it was a dig's. Never a title: a private debate's is the person's words.
+ * has one; the dig the send was made for when it was a dig's. Never a title: a private debate's is the person's words. Under it,
+ * "This debate's calls" opens every AI call of the debate (0236), its digs' included.
  */
-function Debate({ row, catalog, day }: { row: AiProblemRow; catalog: MessageCatalog; day: (at: string) => string }) {
+function Debate({ row, catalog, day, onCalls }: { row: AiProblemRow; catalog: MessageCatalog; day: (at: string) => string; onCalls: (root: string) => void }) {
   if (row.run_id === null) return <span className="t2">{t(catalog, `${K}.latest.noDebate`)}</span>;
   const root = row.root_run_id ?? row.run_id;
   const plan = planWords(row.plan_tier, catalog);
   const parts = [row.started_at === null ? null : day(row.started_at), plan].filter((part): part is string => part !== null);
-  return <span data-ai-problems-debate={root}>
-    <span className="sf-id">{shortId(root)}</span>
-    {parts.length === 0 ? null : ` · ${parts.join(" · ")}`}
-    {row.publication_ref === null ? null
-      : <>{" · "}<a className="link" href={`/public/debate/${encodeURIComponent(row.publication_ref)}`} data-ai-problems-public>{t(catalog, `${K}.latest.publicPage`)}</a></>}
-    {root === row.run_id ? null : <>{" · "}{withSlot(catalog, `${K}.latest.inDig`, "id", <span className="sf-id">{shortId(row.run_id)}</span>)}</>}
-  </span>;
+  return <div className="stack g4">
+    <span data-ai-problems-debate={root}>
+      <span className="sf-id">{shortId(root)}</span>
+      {parts.length === 0 ? null : ` · ${parts.join(" · ")}`}
+      {row.publication_ref === null ? null
+        : <>{" · "}<a className="link" href={`/public/debate/${encodeURIComponent(row.publication_ref)}`} data-ai-problems-public>{t(catalog, `${K}.latest.publicPage`)}</a></>}
+      {root === row.run_id ? null : <>{" · "}{withSlot(catalog, `${K}.latest.inDig`, "id", <span className="sf-id">{shortId(row.run_id)}</span>)}</>}
+    </span>
+    <Plain cls="out sm" data-ai-problems-calls-open={root} aria-label={t(catalog, `${K}.latest.callsLabel`, { id: root })}
+      onClick={() => onCalls(root)}>{t(catalog, `${K}.latest.calls`)}</Plain>
+  </div>;
 }

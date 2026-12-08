@@ -64,27 +64,30 @@ export function formatTaxAdded(locale: string, tax: string, taxName: string): st
 
 /**
  * Terms §12: how a plans list's prices stand toward tax. INCLUDED: the place's tax is in the total (a card shows that
- * total, and under it our price and that tax apart); NONE: that place adds none, so they are final; UNPRICED: no place's
- * tax is known yet (no country, a US or Canadian postal code still needed, or the tax service not answering), so no
- * price is shown at all, never one before tax. `== null`: an answer without the fields (only a hand-made one: the
+ * total, and under it our price and that tax apart); NONE: that place adds none, so they are final; AT_PAYMENT (owner,
+ * 8 Dec 2026): the US and Canada, where the tax depends on the billing address, so a card shows our price before tax and
+ * says the tax is added at checkout; UNPRICED: no place's tax is known yet (no country, or the tax service not
+ * answering), so no price is shown at all. `== null`: an answer without the fields (only a hand-made one: the
  * contract client requires them) is UNPRICED.
  */
-export type PricedTax = "INCLUDED" | "NONE" | "UNPRICED";
+export type PricedTax = "INCLUDED" | "NONE" | "AT_PAYMENT" | "UNPRICED";
 
 export function pricedTax(
   answer: Readonly<{ place?: BillingPlansPlace | null; tax?: BillingPlansTax | null }> | null | undefined
 ): PricedTax {
   const tax = answer?.tax;
+  if (answer?.place?.status === "TAX_AT_PAYMENT") return "AT_PAYMENT";
   if (answer?.place?.status !== "PRICED" || tax == null) return "UNPRICED";
   return tax.tax_status === "TAXABLE" && tax.tax_rate_bp > 0 ? "INCLUDED" : "NONE";
 }
 
-/** The sentence a card shows in place of a price its place cannot be given yet (Terms §12: never a price before tax). */
+/**
+ * The sentence a card shows in place of a price its place cannot be given yet (Terms §12: outside the US and Canada,
+ * never a price before tax).
+ */
 export function unpricedReason(status: BillingPlansPlace["status"] | undefined): string {
   switch (status) {
     case "COUNTRY_NEEDED": return "billing.pricing.chooseCountry";
-    case "POSTAL_CODE_NEEDED": return "billing.pricing.enterPostalCode";
-    case "POSTAL_CODE_INVALID": return "billing.checkout.postalCodeInvalid";
     default: return "billing.pricing.unavailable";
   }
 }

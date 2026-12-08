@@ -15,7 +15,7 @@ const NAME = "0237_publish_waits.sql";
 const VERSION = "publish-waits-forward0237-v1";
 const MANIFEST_PATH = "lineage/publish-waits-forward0237.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0235_ai_work_reading.sql";
+const PREVIOUS = "0236_debate_ai_calls.sql";
 /** The twelve functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.publish_wait_holds(uuid)",

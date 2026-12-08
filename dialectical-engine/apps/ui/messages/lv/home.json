@@ -85,6 +85,7 @@
   "home.closingLede": "Uzdodiet vienu jautājumu. Jūs saņemat vienkāršu atbildi, punktus, uz kuriem tā balstās, un to, kas vēl ir atklāts.",
   "home.pricingCopyTaxIncluded": "Sāciet bez maksas. Maksas plāni sākas no {price} mēnesī ar nodokli. Abonementu varat atcelt jebkurā laikā.",
   "home.pricingCopyNoTax": "Sāciet bez maksas. Maksas plāni sākas no {price} mēnesī, bez pievienota nodokļa. Abonementu varat atcelt jebkurā laikā.",
+  "home.pricingCopyTaxAtPayment": "Sāciet bez maksas. Maksas plāni sākas no {price} mēnesī, plus nodoklis apmaksas brīdī. Abonementu varat atcelt jebkurā laikā.",
   "home.pricingCopyChoose": "Sāciet bez maksas. Maksas plānu cenās ir iekļauts jūsu valsts nodoklis. Abonementu varat atcelt jebkurā laikā.",
   "home.pricingCopyFree": "Sāciet bez maksas. Karte nav vajadzīga.",
   "home.pricingLink": "Skatīt plānus",

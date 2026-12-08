@@ -2554,10 +2554,10 @@ export class ServeRepository {
               `Round ${String(round.round)}'s ${bound.role} call site ${bound.callSiteKey} is not this round's ${bound.role} call site ${bound.expected[0]!} or its seat forms`
             );
           }
-          // LG-A (final review C-1): a structure-repaired writer or checker reply keeps the ORIGINAL try's artifact,
-          // whose row stays FAILED while the repair model's OK row sits at REPAIR:STRUCTURE:<this key> (contract
-          // deviation 7). That pair is this call site's answer too (`structureRepairAnsweredSql`); a FAILED row without
-          // its repair, another key's artifact or another run's is refused as before.
+          // A structure-repaired writer or checker reply keeps the artifact of the try the repair copied (the call's last
+          // at its key), whose row stays FAILED while the repair model's OK row sits at REPAIR:STRUCTURE:<this key>. That
+          // pair is this call site's answer too (`structureRepairAnsweredSql`); a FAILED row without its repair, another
+          // key's artifact or another run's is refused as before.
           const producer = await client.query<{ raw_artifact_ref: string }>(
             `SELECT entry.raw_artifact_ref::text
                FROM ledger.ledger_entry AS entry

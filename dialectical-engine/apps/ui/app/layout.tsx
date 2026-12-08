@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { TopBar } from "@/components/TopBar";
 import { NewVersionNote } from "@/components/NewVersionNote";
 import { NewPasskeyNotice } from "@/components/NewPasskeyNotice";
+import { PasskeyFirstSignIn } from "@/components/auth/PasskeyFirstSignIn";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { LegalDocumentsProvider } from "@/components/consent/LegalDocumentsProvider";
 import { SupportConversationGuard } from "@/components/support/SupportConversationGuard";
@@ -177,6 +178,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <CookieConsent />
                 <SiteFooter variant="line" billing={await lineBilling} />
                 <SupportConversationGuard />
+                {/* "Log in" opens the passkey sheet first where the browser can, with no sign-in page in between. */}
+                <PasskeyFirstSignIn />
                 <DocumentTitle brand="Dialectical Engine" />
                 {/* Keyboard audit, 12 Nov: a control switched off or removed under focus never drops focus to the page. */}
                 <FocusGuard />

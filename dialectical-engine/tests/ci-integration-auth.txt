@@ -210,6 +210,8 @@ tests/integration/ai-problems-0234.test.ts
 # healthy reply; refused for an erased debate, a closed account, the server's setting off and a member without "may read AI work" (in
 # the database); the Owner's gift and taking back under a key proof; the audit row before the sealed reply; and the step applied twice.
 tests/integration/ai-work-reading-0235.test.ts
+# Every AI call of one debate (0236): on a tree of a root and two digs (healthy and failed calls, a second send, a backup checker, a runner-up, a backup writer, a repair) the order, each call's kind and way of sending, the 500-call page and its cursor, the problem calls alone, the three ids of one debate, the Owner with charges and an allowed member without them (refused while the reading is not offered), a member without it refused in the database, no table read whole, nothing a person or a model wrote, and the step applied twice.
+tests/integration/debate-ai-calls-0236.test.ts
 # Publishing waits for its checks (0237): a Publish whose check could not run kept as a wait with its grant consumed and nothing public;
 # a second press; a try that publishes by the Free debates' own two steps, one that is refused, one still unavailable and one flagged;
 # Stop waiting; a wait ended by a changed answer, an erased debate, a closing account, a Free plan and a change of hands; the bound of

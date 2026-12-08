@@ -2331,6 +2331,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // staff context and session token they are handed, through 0235's staff.ai_work_access_internal, which asks 0087's
     // staff.read_current_context as staff.require_http_authority does, and then the Owner's authority or the member's gift.
     "staff.read_ai_problems_v2(jsonb,text,integer,boolean)", "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)",
+    // 0236: every AI call of one debate, for the Owner or a member the Owner allowed, gated as 0235's read of the AI problems beside it.
+    "staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").

@@ -84,6 +84,7 @@
   "home.closingLede": "Ställ en fråga. Du får ett enkelt svar, de punkter det vilar på och det som fortfarande är öppet.",
   "home.pricingCopyTaxIncluded": "Börja kostnadsfritt. Betalabonnemang från {price} per månad inkl. skatt. Säg upp när som helst.",
   "home.pricingCopyNoTax": "Börja kostnadsfritt. Betalabonnemang från {price} per månad, ingen skatt tillkommer. Säg upp när som helst.",
+  "home.pricingCopyTaxAtPayment": "Börja kostnadsfritt. Betalabonnemang från {price} per månad, plus skatt i kassan. Säg upp när som helst.",
   "home.pricingCopyChoose": "Börja kostnadsfritt. Priserna för betalabonnemang inkluderar ditt lands skatt. Säg upp när som helst.",
   "home.pricingCopyFree": "Börja kostnadsfritt. Inget kort behövs.",
   "home.pricingLink": "Se abonnemangen",
