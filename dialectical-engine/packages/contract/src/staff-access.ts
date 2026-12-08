@@ -494,6 +494,81 @@ export const AiCostDebateSchema = z.object({
 export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
 
 /**
+ * The Owner's "AI problems" on the Team page (migration 0234): the AI calls of a span of days that were cut off at their output
+ * limit, refused by their step's own check or not answered by the vendor, and the backups asked, each with how it ended, what it
+ * was charged and which rules a refused reply broke; and the reports, first-debate stories and debates that ended failed. Every
+ * send of an AI call counts as one AI call, as the AI cost tab counts them. Amounts are whole millionths of a US dollar. Ids,
+ * codes, counts, amounts and times only: nothing a person or a model wrote. A private debate is named by its id, its date and its
+ * plan; a public one also by its page.
+ */
+const AiProblemCountSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const AiProblemInstantSchema = z.string().min(1).max(64);
+const AiProblemStepSchema = z.string().min(1).max(240);
+const AiProblemModelSchema = z.string().min(1).max(200);
+const AiProblemCodeSchema = z.string().regex(/^[A-Za-z0-9_:.>-]{1,200}$/u);
+/** CUT_OFF: the reply stopped at its output limit. FORM_REFUSED: the step's own check refused it. NO_ANSWER: the vendor failed, took too long or refused. BACKUP_ASKED: a backup checker answered in the planned one's place. */
+export const AiProblemKindSchema = z.enum(["CUT_OFF", "FORM_REFUSED", "NO_ANSWER", "BACKUP_ASKED"]);
+export type AiProblemKind = z.infer<typeof AiProblemKindSchema>;
+/** ASKED_AGAIN: the same AI answered when asked again. REPAIRED: the repair AI put the reply into its form. BACKUP: another AI answered. NOT_ANSWERED: nobody did. UNKNOWN: the page cannot tell. */
+export const AiProblemEndingSchema = z.enum(["ASKED_AGAIN", "REPAIRED", "BACKUP", "NOT_ANSWERED", "UNKNOWN"]);
+export type AiProblemEnding = z.infer<typeof AiProblemEndingSchema>;
+/** A broken rule as 0233 keeps it: the rule's code and where in the reply (the answer form's own names, list positions, `?`). */
+const AiProblemRuleSchema = z.object({ code: z.string().regex(/^[A-Za-z0-9_]{1,64}$/u), path: z.string().min(1).max(96).nullable() }).strict();
+/** The spans the page offers: today, the last 7 and the last 30 UTC days. */
+export const AI_PROBLEM_SPANS = Object.freeze([1, 7, 30] as const);
+export const AiProblemsQuerySchema = z.object({
+    days: z.coerce.number().int().refine((days) => (AI_PROBLEM_SPANS as readonly number[]).includes(days)).default(7)
+}).strict();
+/**
+ * One line of "Where it goes wrong": one step, one AI, one kind. `count` of the step's `sends` by that AI in the span; `ended` how
+ * the `count` ended; `backup_sends` how many of them were sent as a backup checker; `levels` the thinking levels they ran at.
+ * `cut_off` for CUT_OFF: the largest limit asked, and the cut-off whose thinking took the largest share of its limit. `refused` for
+ * FORM_REFUSED: the most frequent broken rules, and how many refused replies have no rule on record.
+ */
+export const AiProblemLineSchema = z.object({
+    step: AiProblemStepSchema, words: z.string().max(200).nullable(), model: AiProblemModelSchema, kind: AiProblemKindSchema,
+    levels: z.array(z.string().min(1).max(40)).max(16), count: AiProblemCountSchema, sends: AiProblemCountSchema,
+    ended: z.object({ asked_again: AiProblemCountSchema, repaired: AiProblemCountSchema, backup: AiProblemCountSchema,
+        not_answered: AiProblemCountSchema, unknown: AiProblemCountSchema }).strict(),
+    backup_sends: AiProblemCountSchema, charge_micros: AiProblemCountSchema,
+    cut_off: z.object({ limit: AiProblemCountSchema.nullable(),
+        most_thinking: z.object({ thinking_tokens: AiProblemCountSchema, limit: AiProblemCountSchema }).strict().nullable() }).strict().nullable(),
+    refused: z.object({ issues: z.array(AiProblemRuleSchema.extend({ count: AiProblemCountSchema }).strict()).max(5),
+        unrecorded: AiProblemCountSchema }).strict().nullable()
+}).strict();
+export type AiProblemLine = z.infer<typeof AiProblemLineSchema>;
+/**
+ * One of "Latest problems": one problem send. Its debate is the root of the run it was sent for (a dig's run names its debate);
+ * `site` the call site's key with each id in it read as '#'; `issues` null when no rule is on record; `reply_ref` the id of the
+ * stored reply, for a later look at it, never the reply itself.
+ */
+export const AiProblemRowSchema = z.object({
+    at: AiProblemInstantSchema, run_id: z.uuid().nullable(), root_run_id: z.uuid().nullable(), started_at: AiProblemInstantSchema.nullable(),
+    plan_tier: z.string().max(40).nullable(), publication_ref: z.uuid().nullable(),
+    step: AiProblemStepSchema, words: z.string().max(200).nullable(), site: z.string().min(1).max(400).nullable(), model: AiProblemModelSchema,
+    level: z.string().min(1).max(40).nullable(), kind: AiProblemKindSchema, backup: z.boolean(), issues: z.array(AiProblemRuleSchema).max(8).nullable(),
+    input_tokens: AiProblemCountSchema.nullable(), output_tokens: AiProblemCountSchema.nullable(), thinking_tokens: AiProblemCountSchema.nullable(),
+    limit: AiProblemCountSchema.nullable(), charge_micros: AiProblemCountSchema.nullable(), ended: AiProblemEndingSchema, reply_ref: z.uuid().nullable()
+}).strict();
+export type AiProblemRow = z.infer<typeof AiProblemRowSchema>;
+/** One source of tasks that ended failed: how many in the span, and the newest 50. */
+const aiProblemTasks = <T extends z.ZodType>(row: T) => z.object({ count: AiProblemCountSchema, newest: z.array(row).max(50) }).strict();
+export const AiProblemsPageSchema = z.object({
+    days: z.number().int().min(1).max(30), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+    sends: AiProblemCountSchema, problems: AiProblemCountSchema,
+    lines_total: AiProblemCountSchema, lines: z.array(AiProblemLineSchema).max(300), latest: z.array(AiProblemRowSchema).max(200),
+    tasks: z.object({
+        reports: aiProblemTasks(z.object({ report_id: z.uuid(), root_run_id: z.uuid(), version: z.number().int().min(1).max(1_000_000),
+            failure_code: AiProblemCodeSchema.nullable(), at: AiProblemInstantSchema }).strict()),
+        stories: aiProblemTasks(z.object({ story_id: z.uuid(), run_id: z.uuid(), failure_code: AiProblemCodeSchema.nullable(),
+            at: AiProblemInstantSchema }).strict()),
+        debates: aiProblemTasks(z.object({ work_item_id: z.uuid(), run_id: z.uuid(), reason: AiProblemCodeSchema.nullable(),
+            started_at: AiProblemInstantSchema.nullable() }).strict())
+    }).strict()
+}).strict();
+export type AiProblemsPage = z.infer<typeof AiProblemsPageSchema>;
+
+/**
  * The Owner's "Gates" tab on the Team page: each spending gate as the gate itself answers (on or stopped, since when, why,
  * today's counts, its past halts, whether the page may re-open it). Counts, codes and times only: no amount of money.
  */
@@ -569,7 +644,7 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
-        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}",
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
     ]),
     resources: Object.freeze({
@@ -591,6 +666,7 @@ export const staffContractInventory = Object.freeze({
         RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
         FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema,
         AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema,
+        AiProblemsQuerySchema, AiProblemsPageSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
     })
 });

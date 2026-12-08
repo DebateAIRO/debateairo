@@ -231,6 +231,7 @@ apps/api/src/social-step-up.ts
 apps/api/src/staff/access.ts
 apps/api/src/staff/account-email.ts
 apps/api/src/staff/ai-cost.ts
+apps/api/src/staff/ai-problems.ts
 apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
 apps/api/src/staff/gates.ts
@@ -784,11 +785,13 @@ apps/ui/components/modeTransition.test.mjs
 apps/ui/components/modeTransition.ts
 apps/ui/components/settings/SettingsFrame.tsx
 apps/ui/components/staff/AiCostPanel.tsx
+apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
 apps/ui/components/staff/aiCostWords.ts
+apps/ui/components/staff/aiProblemsWords.ts
 apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/gateWords.ts
 apps/ui/components/staff/staffWords.ts
@@ -908,6 +911,7 @@ apps/ui/lib/afterPageLoad.ts
 apps/ui/lib/ageConfirmation.ts
 apps/ui/lib/aiCostApi.ts
 apps/ui/lib/aiDisclosure.ts
+apps/ui/lib/aiProblemsApi.ts
 apps/ui/lib/api.ts
 apps/ui/lib/askApi.ts
 apps/ui/lib/authCodeAttempt.ts
@@ -1296,6 +1300,7 @@ packages/billing-core/src/upgrade-credit.ts
 packages/billing-core/src/windows.ts
 packages/billing-core/src/withdrawal-deadline.ts
 packages/budget/src/ai-cost.ts
+packages/budget/src/ai-problems.ts
 packages/budget/src/cost-envelope.ts
 packages/budget/src/cost-readout.ts
 packages/budget/src/estimate.ts
@@ -1397,6 +1402,7 @@ packages/db/src/account-context.ts
 packages/db/src/account-erasure.ts
 packages/db/src/account-profile.ts
 packages/db/src/ai-cost.ts
+packages/db/src/ai-problems.ts
 packages/db/src/auth-risk.ts
 packages/db/src/billing-entitlement.ts
 packages/db/src/billing-jobs.ts
@@ -1527,6 +1533,7 @@ packages/db/src/migration-forward0209.ts
 packages/db/src/migration-forward0231.ts
 packages/db/src/migration-forward0232.ts
 packages/db/src/migration-forward0233.ts
+packages/db/src/migration-forward0234.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

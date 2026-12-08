@@ -248,7 +248,7 @@ describe("the Team page's tabs", () => {
 describe("the Team page's own list of tabs", () => {
   it("adds the Owner's Failed steps as its own tab after Account recovery, named by its catalogue title", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
-    expect([...source.matchAll(/<TeamTab id="([a-z]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "gates", "buyers", "recovery", "failed", "public"]);
+    expect([...source.matchAll(/<TeamTab id="([a-z]+)"/gu)].map((match) => match[1])).toEqual(["spending", "cost", "gates", "buyers", "recovery", "failed", "problems", "public"]);
     expect(source).toContain('<TeamTab id="failed" label={t(catalog, "staff.failedSteps.title")}><FailedStepsPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.failedSteps.title"]).toBe("Failed steps");
   });
@@ -257,6 +257,12 @@ describe("the Team page's own list of tabs", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
     expect(source).toContain('<TeamTab id="cost" label={t(catalog, "staff.aiCost.tab")}><AiCostPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.aiCost.tab"]).toBe("AI cost");
+  });
+
+  it("adds the Owner's AI problems as their own tab right after Failed steps, named by its catalogue title", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
+    expect(source).toContain('<TeamTab id="problems" label={t(catalog, "staff.aiProblems.tab")}><AiProblemsPanel locale={locale} catalog={catalog}/></TeamTab>');
+    expect(S["staff.aiProblems.tab"]).toBe("AI problems");
   });
 
   it("adds the Owner's spending gates as their own tab right after AI cost, named by its catalogue title", () => {

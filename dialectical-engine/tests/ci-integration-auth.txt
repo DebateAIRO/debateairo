@@ -203,3 +203,5 @@ tests/integration/session-check-0231.test.ts
 tests/integration/public-listing-0232.test.ts
 # The refusal record (0233): the ledger writes what a refused reply broke as codes and paths and leaves out what does not fit, the CHECK refuses every other shape (a word, a space, a ninth entry, a long code or path), and rows written without the column stay NULL.
 tests/integration/refusal-record-0233.test.ts
+# The Owner's AI problems (0234): on seeded sends (a cut-off, a refused reply with its rules, a failed vendor call, a backup that answered, a private and a public debate) the read's kinds, endings, rates and charges, the newest sends and the failed tasks, who may call the read and the door, and that nothing a person or a model wrote comes back.
+tests/integration/ai-problems-0234.test.ts
