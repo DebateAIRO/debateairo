@@ -97,6 +97,7 @@ import { assertRunnerPrimaryProviderConfiguration, createRunnerProviderTopology 
 import { createCallScheduler, type CallSubject } from "../../apps/runner/src/call-scheduler.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, structureRepairThroughLane } from "../../apps/runner/src/call-lane-gateway.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
+import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -338,8 +339,10 @@ export async function composePracticeRunner(input: Readonly<{
    * ask the debate's lane for the repair model's slots the original call does not hold (`structureRepairThroughLane`).
    */
   const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
-  const structureRepairRoute = structureRepairThroughLane(
-    previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate));
+  // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
+  const structureRepairRoute = runStructureRepairChoice(structureRepairThroughLane(
+    previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
+    runReceiptRefusesStructureRepair(pool));
   const providerTopology = createRunnerProviderTopology(providerTargets,
     (target) => withStructureRepair(targetGateways.get(target.providerRef)!, structureRepairRoute));
   const runRepository = new RunRepository(pool);

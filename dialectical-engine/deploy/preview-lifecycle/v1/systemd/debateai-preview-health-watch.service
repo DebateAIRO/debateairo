@@ -1,0 +1,26 @@
+# Install as /etc/systemd/system/debateai-preview-health-watch.service (root:root 0644), together with its .timer
+# (README "The health watch", HEALTHWATCH). Every 5 minutes health-watch.mjs looks, read-only, whether the site's database
+# takes a new connection that runs its own language, runs the program on disk and has connections to spare, whether every
+# unit of the site runs and none failed, and whether the API answers without a burst of errors. One email when a check
+# fails on two runs in a row, one when every check passes again, nothing while it stays the same; it pauses while planned
+# work runs, for at most 2 hours. It starts and stops nothing and writes only its own state file and a mark under /run.
+[Unit]
+Description=DebateAI preview: check the database, the site's units and the API every 5 minutes; email the owner once when one fails, once when well again
+Documentation=file:///opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/README.md
+# The script exits non-zero only when its own email did not go out or its state could not be written: the alert path then
+# emails that the watch itself is broken (at most once per 30 minutes).
+OnFailure=debateai-preview-alert@%n.service
+
+[Service]
+Type=oneshot
+# Root runs node through `env -i` with PATH only, as the alert, the backup and the runner's start after a restart do.
+# systemctl, journalctl, psql (through runuser), dpkg-query, apt-cache and sendmail are called by absolute path with their
+# own explicit environment.
+ExecStart=/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node /opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/health-watch.mjs
+# At worst one run takes the sum of its own limits (health-watch.mjs RUN_LIMITS_MS): psql 30 s, the API's journal 30 s,
+# apt-cache 30 s, two emails 15 s each, seven systemctl and dpkg-query reads 55 s in all: 175 s, well under this limit.
+TimeoutStartSec=300
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

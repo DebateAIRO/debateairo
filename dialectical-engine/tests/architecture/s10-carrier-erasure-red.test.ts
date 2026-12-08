@@ -342,6 +342,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // wraps, and counts it until it settles (the backstop never retires under a call in flight). It opens no lease
       // and reads no content of its own.
       "apps/runner/src/runner-retirement.ts",
+      // The run's structure-repair choice hands each repair call, unchanged, to the repair route it wraps, or refuses it
+      // before anything is sent. It reads only the run's stored receipt (envelope_basis, never content) and opens no lease.
+      "apps/runner/src/structure-repair-choice.ts",
       // Web search W2-3: the planner sends its one call (and a backup's) through the member gateway the web step hands
       // it (the run's lane-wrapped, leased gateway), naming the run. It opens no lease and reads no content of its own;
       // the searches and pages it plans are stored through packages/db/src/web-evidence.ts by the web step.

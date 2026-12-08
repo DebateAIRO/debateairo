@@ -161,6 +161,80 @@ describe("a preview debate admitted without busy GLM runs to an answer and a sto
   });
 });
 
+/* -------------------------------------------- a member missing at pickup, for any reason, is dropped as a busy one is */
+
+/** A pin that leaves MiMo out of every role, so its seats at pickup are its root and its panel and review places only. */
+const MIMO_UNPINNED: RotatedRoles = Object.freeze({
+  ...INCIDENT_PIN,
+  answerWriter: rotationPick("preview:deepseek-v4-1-flash-1017"), answerChecker: rotationPick("preview:claude-haiku-5-5"),
+  storyteller: rotationPick("preview:deepseek-v4-1-flash-1017"), storyChecker: rotationPick("preview:claude-haiku-5-5"),
+  opener: rotationPick("preview:deepseek-v4-1-flash-1017"),
+  eligibleModelIds: Object.freeze([DEEPSEEK, MIMO, QWEN, HAIKU])
+});
+
+describe("a member whose check fails when the debate is picked up is dropped and its seats filled, busy or not", () => {
+  it.each([
+    // The vendor answers MiMo's check with a billed 500: no resend, MiMo is absent at once.
+    { why: "a billed failure (a vendor 500)", busy: false, code: "PROVIDER_PROBE_HTTP_500", probes: 1, sleeps: [] },
+    // The vendor refuses MiMo's check unbilled, and its one resend after the 60-second wait too.
+    { why: "busy (an unbilled refusal, then its one resend)", busy: true, code: "PROVIDER_PROBE_UNBILLED_REFUSAL", probes: 2,
+      sleeps: [UNBILLED_RESEND_MS] }
+  ] as const)("MiMo missing at pickup, $why: the run goes on with the other three and says so the same way", async ({ busy, code, probes, sleeps }) => {
+    const debate = await admittedRun(`mimo-missing-at-pickup-${String(probes)}`, { panelRefs: PANEL_REFS, pin: MIMO_UNPINNED });
+    const gates = busy
+      ? await startGates({ [MIMO]: ["UNBILLED", "UNBILLED"] })
+      : await startGates({}, undefined, (request) => request.model === MIMO && request.kind === "PROBE" ? { vendorStatus: 500 } : null);
+    const composed = await previewRunner(gates, "resend");
+    const result = await completedRun(composed, debate, gates);
+    expect(composed.probeSleeps).toEqual([...sleeps]);
+
+    // MiMo is asked its check and nothing else; the other three are checked and kept.
+    expect(gates.requests.filter((request) => request.model === MIMO).map((request) => request.kind))
+      .toEqual(Array.from({ length: probes }, () => "PROBE"));
+    const calls = await modelCalls(debate.runId);
+    expect(calls.filter((call) => call.actor_ref === "preview:mimo-v2-6-pro")).toEqual([]);
+    expect(calls.filter((call) => call.outcome !== "OK")).toEqual([]);
+
+    // Its seats are filled by the others: three roots, the opener's first, and the pin's writer and checker answer.
+    const actorOf = (key: string) => calls.filter((call) => call.call_site_key === key).map((call) => call.actor_ref);
+    expect(actorOf("JUDGE")).toEqual([MIMO_UNPINNED.opener.providerRef]);
+    expect(new Set(["JUDGE", "JUDGE:root:secondary", "JUDGE:root:2"].flatMap(actorOf)))
+      .toEqual(new Set(["preview:deepseek-v4-1-flash-1017", "preview:qwen-3-8-flash", "preview:claude-haiku-5-5"]));
+    expect(actorOf("JUDGE:root:3")).toEqual([]);
+    expect(actorOf("COMPOSER:SYNTHESIZER:INITIAL:1")).toEqual([MIMO_UNPINNED.answerWriter.providerRef]);
+    expect(actorOf("POST_COMPOSE_R9:EVALUATOR:1")).toEqual([MIMO_UNPINNED.answerChecker.providerRef]);
+
+    // Served, the work item done; the existing disclosure names the dropped member and its check's code, nothing more.
+    const { answer, story, workItem } = await servedAnswer(debate, result.answerId);
+    expect(["COMPOSED", "RECOMPOSED_ONCE"]).toContain(answer!.serve_state);
+    expect(story).toMatchObject({ outcome: "READY", failureCode: null });
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
+    const revised = answer!.condition_mark_records.filter((record) => record.reason.includes("CLAIM_PANEL_REVISED:"));
+    expect(revised).toEqual([expect.objectContaining({
+      mark: "CRITIQUE-UNAVAILABLE", reason: `CLAIM_PANEL_REVISED:preview:mimo-v2-6-pro=${code}`
+    })]);
+    const probeRow = await database.pool.query<{ state: string; failure_code: string | null }>(
+      `SELECT state, failure_code FROM core.provider_probe WHERE provider_ref='preview:mimo-v2-6-pro' ORDER BY probed_at DESC LIMIT 1`);
+    expect(probeRow.rows).toEqual([{ state: "ABSENT", failure_code: code }]);
+  });
+
+  it("the pinned answer writer missing at pickup with a billed failure ends as a busy one does: refused before any call", async () => {
+    // The control above is the busy case (one check, no resend). With no stand-in for the writer's role (the sealed writer is
+    // not in this panel), both end at pickup with the same refusal; only the check's code differs.
+    const debate = await admittedRun("writer-missing-at-pickup");
+    const writer = debate.rotated.answerWriter;
+    const gates = await startGates({}, undefined,
+      (request) => request.model === writer.modelId && request.kind === "PROBE" ? { vendorStatus: 500 } : null);
+    const composed = await previewRunner(gates, "resend");
+    await expect(composed.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({
+      code: "SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM",
+      message: expect.stringContaining(`pinned SYNTHESIZER role ref ${writer.providerRef} was absent at claim (PROVIDER_PROBE_HTTP_500)`)
+    });
+    expect(composed.probeSleeps).toEqual([]);
+    expect(gates.requests.filter((request) => request.kind !== "PROBE")).toEqual([]);
+  });
+});
+
 /* ------------------------------------------------------------------ run resilience (spec 2026-10-12, T1 and T2) */
 
 const HAIKU_REF = "preview:claude-haiku-5-5";

@@ -265,16 +265,27 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
       .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
   });
 
-  it("(iv) GLM billed failure (a vendor 500 body): no resend, and the ask is refused as today", async () => {
-    const round = await askRound({ glm: ["BILLED_500"] });
-    expect(await refused(evaluateAskAdmission(round.settings, ASK)))
-      .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+  // Changed on purpose: a billed failure used to refuse the whole ask. A plan model that fails its check for any reason now
+  // sits out as a busy one does, as long as the models that answered are of two makers or more (here four).
+  it("(iv) GLM billed failure (a vendor 500 body): no resend, and GLM sits out; admitted with the four that answered", async () => {
+    const round = await askRound({ glm: ["BILLED_500"], enabled: FOUR });
+    const admitted = await evaluateAskAdmission(round.settings, ASK);
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FOUR);
+    const pin = admitted.roleRotation!;
+    for (const role of [pin.answerWriter, pin.answerChecker, pin.storyteller, pin.storyChecker]) expect(role.modelId).not.toBe(GLM);
     noResendWait(round);
     expect(count(round.sent, GLM)).toBe(1);
     expect(await probeRows("preview:fixture-a", round.startedAt)).toEqual([
       // Probe failure reasons (2026-10-12): the vendor's 500 is recorded as its own reason.
       expect.objectContaining({ state: "ABSENT", failure_code: "PROVIDER_PROBE_HTTP_500" })
     ]);
+  });
+
+  it("(iv) the same billed failure without a rotation pin still refuses the ask", async () => {
+    const round = await askRound({ glm: ["BILLED_500"], rotation: false });
+    expect(await refused(evaluateAskAdmission(round.settings, ASK)))
+      .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    expect(count(round.sent, GLM)).toBe(1);
   });
 
   it("(v) hosted and local are unchanged: every target probed on its own, once, no wait, no busy list, the ask refused", async () => {
