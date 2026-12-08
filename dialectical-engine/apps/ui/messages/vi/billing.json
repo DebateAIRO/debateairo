@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Bắt đầu gói của tôi ngay. Tôi hiểu rằng nếu rút lại trong vòng 14 ngày, tôi chỉ trả cho phần tín dụng của gói mà tôi đã dùng.",
   "billing.checkout.withdrawalWhere": "Bạn có thể rút lại hợp đồng trong vòng {days} ngày kể từ khi đăng ký, không cần nêu lý do: trong Cài đặt, ở mục Gói đăng ký, nhấn “Rút lại hợp đồng tại đây”, rồi nhấn “Xác nhận rút lại”.",
   "billing.checkout.withdrawalLink": "Cách rút lại hợp đồng và mẫu đơn rút lại",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Đăng ký và thanh toán",
   "billing.checkout.cardTitle": "Thanh toán",
   "billing.checkout.cardNote": "Bạn thanh toán trên trang bảo mật của NETOPIA Payments. Số thẻ của bạn không bao giờ đến máy chủ của chúng tôi.",

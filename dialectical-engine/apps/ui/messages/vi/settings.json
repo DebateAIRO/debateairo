@@ -244,5 +244,12 @@
   "settings.sessions.logOut": "Đăng xuất",
   "settings.sessions.remembered": "Trình duyệt mà bạn đăng nhập chỉ bằng mật khẩu: {count}. Thu hồi tất cả phiên cũng sẽ quên chúng.",
   "settings.sessions.forgetRemembered": "Quên các thiết bị đã ghi nhớ",
-  "settings.sessions.rememberedForgotten": "Đã quên các thiết bị đã ghi nhớ. Mỗi lần đăng nhập sẽ lại yêu cầu bước thứ hai."
+  "settings.sessions.rememberedForgotten": "Đã quên các thiết bị đã ghi nhớ. Mỗi lần đăng nhập sẽ lại yêu cầu bước thứ hai.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

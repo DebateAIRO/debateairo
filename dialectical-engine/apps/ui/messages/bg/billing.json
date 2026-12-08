@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Започнете плана ми сега. Разбирам, че ако се откажа в рамките на 14 дни, плащам само за използвания от мен дял от кредита на плана.",
   "billing.checkout.withdrawalWhere": "Можете да се откажете в срок от {days} дни след абонирането, без да посочвате причина: в Настройки, в раздел „Абонамент“, натиснете „Откажете се от договора тук“, а след това „Потвърждавам отказа“.",
   "billing.checkout.withdrawalLink": "Как да се откажете и стандартният формуляр за отказ",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Абониране и плащане",
   "billing.checkout.cardTitle": "Плащане",
   "billing.checkout.cardNote": "Плащате на защитената страница на NETOPIA Payments. Номерът на картата Ви никога не достига до нашите сървъри.",

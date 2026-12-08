@@ -247,5 +247,12 @@
   "settings.sessions.logOut": "Wyloguj się",
   "settings.sessions.remembered": "Przeglądarki, w których logujesz się samym hasłem: {count}. Unieważnienie wszystkich sesji również je zapomina.",
   "settings.sessions.forgetRemembered": "Zapomnij zapamiętane urządzenia",
-  "settings.sessions.rememberedForgotten": "Zapamiętane urządzenia zostały zapomniane. Każde logowanie znów poprosi o drugi krok."
+  "settings.sessions.rememberedForgotten": "Zapamiętane urządzenia zostały zapomniane. Każde logowanie znów poprosi o drugi krok.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

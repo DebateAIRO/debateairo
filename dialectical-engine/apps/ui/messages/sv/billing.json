@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Starta mitt abonnemang nu. Jag förstår att om jag ångrar mig inom 14 dagar betalar jag bara för den andel av abonnemangets kredit som jag har använt.",
   "billing.checkout.withdrawalWhere": "Du kan ångra avtalet inom {days} dagar från att du tecknade abonnemanget, utan att ange något skäl: i Inställningar, under Abonnemang, trycker du på ”Ångra avtalet här” och sedan på ”Bekräfta frånträde”.",
   "billing.checkout.withdrawalLink": "Så ångrar du avtalet, och standardformuläret för utövande av ångerrätt",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Teckna abonnemang och betala",
   "billing.checkout.cardTitle": "Betalning",
   "billing.checkout.cardNote": "Du betalar på NETOPIA Payments säkra sida. Ditt kortnummer når aldrig våra servrar.",

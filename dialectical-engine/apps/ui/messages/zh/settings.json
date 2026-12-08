@@ -244,5 +244,12 @@
   "settings.sessions.logOut": "退出登录",
   "settings.sessions.remembered": "仅凭密码即可登录的浏览器：{count}。撤销所有会话也会忘记它们。",
   "settings.sessions.forgetRemembered": "忘记已记住的设备",
-  "settings.sessions.rememberedForgotten": "已忘记记住的设备。以后每次登录都会再次要求第二步验证。"
+  "settings.sessions.rememberedForgotten": "已忘记记住的设备。以后每次登录都会再次要求第二步验证。",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

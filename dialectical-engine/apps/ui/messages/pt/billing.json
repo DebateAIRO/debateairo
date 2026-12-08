@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Iniciar o meu plano agora. Compreendo que, se exercer o direito de livre resolução no prazo de 14 dias, pago apenas a parte do crédito do plano que tiver utilizado.",
   "billing.checkout.withdrawalWhere": "Pode exercer o direito de livre resolução no prazo de {days} dias a contar da subscrição, sem indicar um motivo: nas Definições, em Subscrição, prima «Retrate-se do contrato aqui» e depois «Confirmar retratação».",
   "billing.checkout.withdrawalLink": "Como exercer a livre resolução, e o modelo de formulário de livre resolução",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Subscrever e pagar",
   "billing.checkout.cardTitle": "Pagamento",
   "billing.checkout.cardNote": "Paga na página segura da NETOPIA Payments. O número do seu cartão nunca chega aos nossos servidores.",

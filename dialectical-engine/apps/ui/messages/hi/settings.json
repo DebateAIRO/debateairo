@@ -245,5 +245,12 @@
   "settings.sessions.logOut": "लॉग आउट",
   "settings.sessions.remembered": "ब्राउज़र जहाँ केवल पासवर्ड से साइन इन होता है: {count}। सभी सत्र रद्द करने पर ये भी भुला दिए जाते हैं।",
   "settings.sessions.forgetRemembered": "याद रखे गए डिवाइस भूल जाएँ",
-  "settings.sessions.rememberedForgotten": "याद रखे गए डिवाइस भुला दिए गए। हर साइन-इन फिर से दूसरा चरण माँगेगा।"
+  "settings.sessions.rememberedForgotten": "याद रखे गए डिवाइस भुला दिए गए। हर साइन-इन फिर से दूसरा चरण माँगेगा।",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

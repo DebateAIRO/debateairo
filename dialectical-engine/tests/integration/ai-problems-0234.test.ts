@@ -221,7 +221,7 @@ describe("0234: who may call the read and the door", () => {
     await expect(system.query("SELECT ledger.read_ai_problems(7)")).rejects.toMatchObject({ code: "42501" });
     const limit = async (): Promise<string> => (await system.query<{ statement_timeout: string }>("SHOW statement_timeout")).rows[0]!.statement_timeout;
     const before = await limit();
-    await expect(new PostgresAiProblemsRepository(system).readSpan(context as never, token, 7)).rejects.toMatchObject(refused);
+    await expect(new PostgresAiProblemsRepository(system).readSpan(context as never, token, 7, true)).rejects.toMatchObject(refused);
     expect(await limit()).toBe(before);
   });
 

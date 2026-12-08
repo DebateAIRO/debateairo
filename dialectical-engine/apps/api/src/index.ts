@@ -401,6 +401,7 @@ import { startStepBindingOf, type StartCombineInput, type StartStepContext, type
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
+import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
 import type { SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
@@ -1592,6 +1593,10 @@ export const authorizationPolicyInventory = Object.freeze([
   // Sensitive-data consent (V, 2026-09-29): the one-time agreement before the first debate.
   { route: "GET /v1/account/sensitive-data-consent", auth: "user", resource: "session-self", action: "read-sensitive-data-consent" },
   { route: "POST /v1/account/sensitive-data-consent", auth: "user", resource: "session-self", action: "give-sensitive-data-consent" },
+  // Settings' "Help us improve" (0235): whether our team may look at how the AIs worked on the person's private debates.
+  { route: "GET /v1/account/help-improve", auth: "user", resource: "session-self", action: "read-improve-setting" },
+  { route: "POST /v1/account/help-improve/off", auth: "user", resource: "session-self", action: "improve-setting-off" },
+  { route: "POST /v1/account/help-improve/on", auth: "user", resource: "session-self", action: "improve-setting-on" },
   { route: "DELETE /v1/account", auth: "user", resource: "identity", action: "schedule-erasure" },
   { route: "GET /v1/account/erasure", auth: "user", resource: "identity", action: "read-erasure" },
   { route: "POST /v1/account/erasure/cancel", auth: "user", resource: "identity", action: "cancel-erasure" },
@@ -2352,6 +2357,12 @@ export interface ApiOptions {
    * names one. Absent: the five routes are mounted all the same and answer 503 SAVED_QUESTIONS_UNAVAILABLE; Start removes nothing.
    */
   readonly savedQuestions?: SavedQuestionService;
+  /**
+   * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
+   * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
+   * IMPROVE_SETTING_UNAVAILABLE after the sign-in.
+   */
+  readonly improveSetting?: ImproveSettingApplication;
   // V4 start step
   /**
    * V4 start step, Task 56 ("Let the AIs carry on to the report"; owner ruling 3 Nov, evening): the carry-on marks (0159's DUE →
@@ -4105,6 +4116,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // Task 39e (saved questions spec 2026-11-04 §3.12, §3.14): the five routes of the questions not started yet. What only the request
   // knows is read here as POST /v1/asks and the step before Start read it: the account from the session, the preview's team rule, the
   // data consent, and the one binding Next derives (startStepBindingOf) under the active version, less its version.
+  // Settings' "Help us improve" (0235): the signed-in person's own switch, never another account's.
+  registerImproveSettingRoutes(api, {
+    routePolicy: (route) => routePolicy(route),
+    credentialRoutePolicy: (route) => credentialRoutePolicy(route),
+    application: options.improveSetting,
+    sessionOf: (request) => request.authenticatedSession,
+    sourceFor: (request) => sourceFor(request)
+  });
   registerSavedQuestionRoutes(api, {
     routePolicy: (route) => routePolicy(route),
     service: options.savedQuestions,

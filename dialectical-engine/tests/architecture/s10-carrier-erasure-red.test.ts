@@ -201,6 +201,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // The final report over an investigation (0136, R22 W5-1): each written version is opened under the investigation's
       // ROOT run key inside withRunContentLease (prepareLeasedContentEncryptionForRuns); a root erased meanwhile reads null.
       "apps/api/src/investigation-report.ts",
+      // "Read this reply" (0235): one AI reply opened under its debate's own key inside withRunContentLease (X41), only after 0235's
+      // door allowed the opening, wrote it down and handed the sealed reply back.
+      "apps/api/src/main.ts",
       // The public tree (0147): the page's copy sealed under a live run's key for the runner, and the runner's text opened for the page, each inside withRunContentLease.
       "apps/api/src/public-tree.ts",
     "apps/api/src/purpose-lines.ts",

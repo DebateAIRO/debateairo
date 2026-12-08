@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Spustite môj program hneď. Beriem na vedomie, že ak odstúpim do 14 dní, zaplatím len za využitý podiel kreditu programu.",
   "billing.checkout.withdrawalWhere": "Do {days} dní od predplatenia môžete odstúpiť od zmluvy bez udania dôvodu: v Nastaveniach v časti Predplatné stlačte „Odstúpiť od zmluvy tu“ a potom „Potvrdiť odstúpenie od zmluvy“.",
   "billing.checkout.withdrawalLink": "Ako odstúpiť od zmluvy a vzorový formulár na odstúpenie od zmluvy",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Predplatiť a zaplatiť",
   "billing.checkout.cardTitle": "Platba",
   "billing.checkout.cardNote": "Platíte na zabezpečenej stránke NETOPIA Payments. Číslo vašej karty sa nikdy nedostane na naše servery.",

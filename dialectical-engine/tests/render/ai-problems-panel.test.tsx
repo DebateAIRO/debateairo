@@ -39,7 +39,7 @@ const row = (overrides: Record<string, unknown>) => ({
 function spanPage(days: number, empty = false) {
   return {
     days, from: days === 30 ? "2026-11-08" : days === 1 ? "2026-12-07" : "2026-12-01", to: "2026-12-07", sends: empty ? 12 : 40, problems: empty ? 0 : 4,
-    lines_total: empty ? 0 : 3,
+    lines_total: empty ? 0 : 3, reading: false, money: true,
     lines: empty ? [] : [
       { step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer", model: GLM, kind: "FORM_REFUSED", levels: ["high"],
         count: 3, sends: 7, ended: ended({ asked_again: 1, not_answered: 2 }), backup_sends: 0, charge_micros: 99, cut_off: null,
@@ -67,7 +67,13 @@ function spanPage(days: number, empty = false) {
     }
   };
 }
-function server({ refused = false, later, empty = false }: { refused?: boolean; later?: number; empty?: boolean } = {}) {
+/** A member the Owner allowed to read AI work: the same page with no charge in it. */
+function readerPage(days: number) {
+  const page = spanPage(days);
+  return { ...page, money: false, lines: page.lines.map((line) => ({ ...line, charge_micros: null })),
+    latest: page.latest.map((row) => ({ ...row, charge_micros: null })) };
+}
+function server({ refused = false, later, empty = false, reader = false }: { refused?: boolean; later?: number; empty?: boolean; reader?: boolean } = {}) {
   const asked: string[] = [];
   const fetchImplementation = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input).slice(String(input).indexOf("/v1/")), "http://localhost");
@@ -77,7 +83,7 @@ function server({ refused = false, later, empty = false }: { refused?: boolean; 
     if (url.pathname === "/v1/admin/ai-problems" && later !== undefined && days !== 7) {
       return Response.json({ error: later === 503 ? "STAFF_UNAVAILABLE" : "STAFF_REQUEST_REFUSED" }, { status: later });
     }
-    if (url.pathname === "/v1/admin/ai-problems") return Response.json(spanPage(days, empty || days === 1));
+    if (url.pathname === "/v1/admin/ai-problems") return Response.json(reader ? readerPage(days) : spanPage(days, empty || days === 1));
     return Response.json({ error: "UNEXPECTED" }, { status: 500 });
   }) as typeof fetch;
   return { client: createAiProblemsClient({ fetchImplementation }), asked };
@@ -96,6 +102,20 @@ async function pick(id: string, value: string) {
 }
 
 describe("the Owner's AI problems", () => {
+  it("shows a member the Owner allowed to read AI work no Charged column and no amount", async () => {
+    await mount(server({ reader: true }));
+    const heads = (table: string) => [...host.querySelectorAll(`${table} thead th`)].map((cell) => cell.textContent);
+    for (const table of ["[data-ai-problems-lines]", "[data-ai-problems-rows]"]) {
+      expect(heads(table), table).not.toContain(S["staff.aiProblems.col.charged"]);
+      expect(cells(table).every((row) => row.length === heads(table).length), table).toBe(true);
+    }
+    expect(host.textContent).not.toMatch(/\$\d/u);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(server());
+    expect([...host.querySelectorAll("[data-ai-problems-rows] thead th")].map((cell) => cell.textContent)).toContain(S["staff.aiProblems.col.charged"]);
+  });
+
   it("renders nothing for anyone the server refuses", async () => {
     await mount(server({ refused: true }));
     expect(host.innerHTML).toBe("");

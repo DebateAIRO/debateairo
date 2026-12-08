@@ -1439,6 +1439,22 @@ export const EmailCodesOnRequestSchema = z.object({ step_up_grant: z.string().re
 export const EmailCodesResponseSchema = z.object({ email_codes: EmailCodesStateSchema }).strict();
 export type EmailCodesResponse = z.infer<typeof EmailCodesResponseSchema>;
 /**
+ * Settings' "Help us improve" (migration 0235): whether our team may look at how the AIs worked on the signed-in person's private
+ * debates, to find faults and make the answers better. On unless the person turned it off. A debate asked on Free (it becomes
+ * public when it is finished) and a public debate's report are outside it, unless the publication check kept that Free debate
+ * private. Only while the server's IMPROVE_READING_OFFERED is on: otherwise GET answers `{ offered: false }`, Settings shows nothing,
+ * and turning it on is refused (409 IMPROVE_SETTING_NOT_OFFERED). `shown`: the person turned it off at least once, owns a debate not
+ * asked on Free, or a Free one the check kept private (Settings also shows it to a person whose plan is a paid one now). `off_since`: when it was turned off, while it is off. Turning it off always works and is never refused
+ * for a rate limit. Nothing about who looked, what or when.
+ */
+export const ImproveSettingSchema = z.discriminatedUnion("offered", [
+  z.object({ offered: z.literal(false) }).strict(),
+  z.object({ offered: z.literal(true), shown: z.boolean(), state: z.enum(["on", "off"]), off_since: z.iso.datetime().nullable() }).strict()
+]);
+export type ImproveSetting = z.infer<typeof ImproveSettingSchema>;
+/** POST /v1/account/help-improve/off and /on: an empty body; the signed-in session and its CSRF token. Off always works. */
+export const ImproveSettingRequestSchema = z.object({}).strict();
+/**
  * GET /v1/account/new-passkeys, light enough for every page: the account's new passkeys that this session did not add (a
  * notice "a new passkey was added" with "It was me" and "Remove it"), and what this session may do about them. `actions`
  * reads the account's own rows; GET /v1/account/auth-methods answers the same with the deployment's password and provider
@@ -1492,7 +1508,7 @@ export type EmailConfirmCodeSentResponse = z.infer<typeof EmailConfirmCodeSentRe
  */
 export const EmailConfirmCodeCompleteRequestSchema = z.object({ code: z.string().regex(/^\d{6}$/u) }).strict();
 export type EmailConfirmCodeCompleteRequest = z.infer<typeof EmailConfirmCodeCompleteRequestSchema>;
-export const consumerSecurityContractSchemas=Object.freeze({NewPasskeysResponseSchema,NewPasskeyDecisionRequestSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSendRequestSchema,EmailConfirmCodeSentResponseSchema,EmailConfirmCodeCompleteRequestSchema,EmailCodesOffRequestSchema,EmailCodesOnRequestSchema,EmailCodesResponseSchema,PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
+export const consumerSecurityContractSchemas=Object.freeze({NewPasskeysResponseSchema,NewPasskeyDecisionRequestSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSendRequestSchema,EmailConfirmCodeSentResponseSchema,EmailConfirmCodeCompleteRequestSchema,EmailCodesOffRequestSchema,EmailCodesOnRequestSchema,EmailCodesResponseSchema,ImproveSettingSchema,ImproveSettingRequestSchema,PasskeyAfterSignInRequestSchema,StepUpAuthorizationRequestSchema,StepUpResponseSchema,BeginPasskeyStepUpRequestSchema,CompletePasskeyStepUpRequestSchema,AuthMethodsResponseSchema,RemoveAuthMethodRequestSchema,RegenerateRecoveryCodesRequestSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelRequestSchema,MfaRecoveryPendingCancelledSchema});
 
 export const PUBLICATION_PART_KINDS = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"] as const;
 export const PublicationPartKindSchema = z.enum(PUBLICATION_PART_KINDS);
@@ -2376,6 +2392,9 @@ export const contractInventory = Object.freeze({
     "POST /v1/auth/passkeys/after-sign-in",
     "POST /v1/account/email-codes/off",
     "POST /v1/account/email-codes/on",
+    "GET /v1/account/help-improve",
+    "POST /v1/account/help-improve/off",
+    "POST /v1/account/help-improve/on",
     "GET /v1/account/new-passkeys",
     "POST /v1/account/new-passkeys/trust",
     "POST /v1/account/new-passkeys/remove",
@@ -2548,7 +2567,7 @@ export const contractInventory = Object.freeze({
     LegalStatusResponseSchema, LegalAcceptRequestSchema, GeoAvailabilityResponseSchema, PublicAiProvidersResponseSchema,
     SensitiveDataConsentRequestSchema, SensitiveDataConsentStatusSchema,
     RunTargetedGrantActionSchema,
-    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, NewPasskeysResponseSchema, NewPasskeyDecisionRequestSchema, PasskeyNotYetTrustedSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, EmailConfirmCodeCompleteRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
+    BeginSocialStepUpRequestSchema,SocialStepUpStatusRequestSchema,SocialStepUpStatusResponseSchema,CompleteSocialStepUpRequestSchema,StepUpAuthorizationRequestSchema, StepUpResponseSchema, BeginPasskeyStepUpRequestSchema, CompletePasskeyStepUpRequestSchema, PasskeyAfterSignInRequestSchema, EmailCodesOffRequestSchema, EmailCodesOnRequestSchema, EmailCodesResponseSchema, ImproveSettingSchema, ImproveSettingRequestSchema, NewPasskeysResponseSchema, NewPasskeyDecisionRequestSchema, PasskeyNotYetTrustedSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, EmailConfirmCodeCompleteRequestSchema, AuthMethodsResponseSchema, RemoveAuthMethodRequestSchema, RegenerateRecoveryCodesRequestSchema, RecoveryCodesResponseSchema, MfaRecoveryPendingResponseSchema, MfaRecoveryPendingCancelRequestSchema, MfaRecoveryPendingCancelledSchema,
     DataExportRequestSchema, DataExportStatusSchema, DataExportDownloadRequestSchema,
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
