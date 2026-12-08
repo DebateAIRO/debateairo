@@ -2546,7 +2546,13 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION staff.confirm_reply_read(jsonb,text,uuid,boolean) TO debateai_billing_runtime;"
     ]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
-    expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|\bCREATE POLICY\b/u);
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE POLICY\b/u);
+    // Replay-safe: the one DROP is of the step's own trigger, just before it is created again.
+    expect([...statements.matchAll(/\bDROP\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual(["DROP TRIGGER IF EXISTS reply_read_immutable ON identity.reply_read;"]);
+    expect(statements).toContain("DROP TRIGGER IF EXISTS reply_read_immutable ON identity.reply_read;\nCREATE TRIGGER reply_read_immutable BEFORE UPDATE ON identity.reply_read");
+    // The reason is a code of the fixed list; no column holds the Owner's free text.
+    expect(statements).toContain("reason_code text NOT NULL CHECK(reason_code IN('REFUSAL_UNCLEAR','CUT_OFF','WRONG_RESULT_REPORTED','FIX_CHECK','OTHER'))");
+    expect(statements).not.toMatch(/\breason text\b/u);
     // The only ALTER TABLE gives the step's own two tables their owner; the sealed column is read in one function only, after the audit row.
     expect([...statements.matchAll(/\bALTER TABLE\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual(["ALTER TABLE %s OWNER TO %I',v_name,v_owner);"]);
     expect(statements.match(/\bcontent_ciphertext\b/gu)).toHaveLength(2);
@@ -2563,6 +2569,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "previous.manifestSha256", "migration.sha256", "renumber", "TEAM_GRANT", "debateai_billing_runtime", "debateai_staff_security_owner",
       "debateai_authorization_runtime", "IMPROVE_READING_OFFERED", "REPLY_READING_OWNER_UNABLE", "reply-read:", "FOR SHARE",
       "tests/integration/reply-reading-0235.test.ts", "identity.reply_read_consent", "identity.reply_read",
+      "reason_code", "NOT_THEIRS", "PUBLIC_REPORT:", "DROP TRIGGER IF EXISTS",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");

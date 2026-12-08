@@ -8,11 +8,13 @@ import type { AuthenticatedSession, ConsumerSessionProducer } from "./sessions.j
  * in one of their debates when something went wrong there, to find the fault. Off unless the person turns it on.
  *
  * The switch is offered only while the server's setting IMPROVE_READING_OFFERED is on. While it is off, GET answers
- * `{ offered: false }` without reading anything, and turning it on answers 409 REPLY_READING_NOT_OFFERED; the database refuses an
- * "on" too unless the API hands it the setting as on. Turning it off always works, whatever the setting, so a person can always
- * take their yes back. Turning it on needs the person's own written yes in the body (`allow_reading: true`), with the signed-in
- * session and its CSRF pair as every account POST: nothing else, and nobody else, can turn it on. Each change is admitted on the
- * account-security budget and written to the person's own audit trail by the database.
+ * `{ offered: false }`, with `on_since` while the person's own earlier yes is still on: nothing is read now, but the yes would count
+ * again if the setting came back on, so the page still lets them turn it off. Turning it on answers 409 REPLY_READING_NOT_OFFERED
+ * while the setting is off; the database refuses an "on" too unless the API hands it the setting as on. Turning it off always
+ * works, whatever the setting, and is never refused for a rate budget: a person can always take their yes back. Turning it on needs
+ * the person's own written yes in the body (`allow_reading: true`), with the signed-in session and its CSRF pair as every account
+ * POST: nothing else, and nobody else, can turn it on; it is admitted on the account-security budget. Each change is written to the
+ * person's own audit trail by the database.
  *
  * Every answer is `cache-control: no-store`. The answer is the person's own switch and how many times our team read a reply of
  * their debates, with the last time; never what was read, who read it or why.
@@ -43,8 +45,12 @@ export type ReplyReadingRouteDeps = Readonly<{
 
 const REFUSED = (message: unknown): boolean => message === "REPLY_READING_NOT_OFFERED";
 
-/** The database's state as the contract states it. */
-export function replyReadingAnswerOf(state: StoredReplyReadingState): ReplyReadingState {
+/**
+ * The database's state as the contract states it. Not offered: only whether the person's own yes is still on, and since when, so
+ * they can take it back; no count.
+ */
+export function replyReadingAnswerOf(state: StoredReplyReadingState, offered = true): ReplyReadingState {
+  if (!offered) return ReplyReadingStateSchema.parse(state.state === "on" && state.onSince !== null ? { offered: false, on_since: state.onSince } : { offered: false });
   return ReplyReadingStateSchema.parse({ offered: true, state: state.state, on_since: state.onSince, reads: state.reads, last_read_at: state.lastReadAt });
 }
 
@@ -63,9 +69,8 @@ export function registerReplyReadingRoutes(api: FastifyInstance, deps: ReplyRead
     if (own === null) return reply.status(401).send({ error: "SESSION_REQUIRED" });
     const application = deps.application;
     if (application === undefined) return unavailable(reply);
-    // Not offered: nothing is read, and the page shows nothing new.
-    if (!application.offered) return reply.send(ReplyReadingStateSchema.parse({ offered: false }));
-    return reply.send(replyReadingAnswerOf(await application.repository.read(own)));
+    // Not offered: the page shows nothing new, unless the person's own earlier yes is still on and may be taken back.
+    return reply.send(replyReadingAnswerOf(await application.repository.read(own), application.offered));
   });
 
   api.post("/v1/account/reply-reading/on", deps.credentialRoutePolicy("POST /v1/account/reply-reading/on"), async (request, reply) => {
@@ -93,10 +98,9 @@ export function registerReplyReadingRoutes(api: FastifyInstance, deps: ReplyRead
     if (!ReplyReadingOffRequestSchema.safeParse(request.body).success) return malformed(reply);
     const application = deps.application;
     if (application === undefined) return unavailable(reply);
-    const source = deps.sourceFor(request);
-    await application.sessions.admit("REPLY_READING_SWITCH", own.userId, source);
-    const after = await application.repository.switchOff(own, source);
-    // Off works whatever the server's setting; while the switch is not offered the answer says only that.
-    return reply.send(application.offered ? replyReadingAnswerOf(after) : ReplyReadingStateSchema.parse({ offered: false }));
+    // No rate budget: taking a yes back is never refused for one. The session, the CSRF pair and the origin are the route's own.
+    const after = await application.repository.switchOff(own, deps.sourceFor(request));
+    // Off works whatever the server's setting.
+    return reply.send(replyReadingAnswerOf(after, application.offered));
   });
 }

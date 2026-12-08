@@ -4,13 +4,15 @@
 // key; the Owner's door checks, writes the person's record and the staff audit row, and only then hands back the sealed reply, which
 // opens under the debate's key; the confirmation asks again. Refusals: no staff authority, a staff member who is not the Owner, the
 // person's switch off, the server's setting off, a healthy send, an unknown reply, a closed account, an erased debate. A switch-off
-// waits for an opening that passed its checks, and is honoured at the confirmation. Deleting the account takes its rows. Words and
-// amounts are made up.
+// waits for an opening that passed its checks, and is honoured at the confirmation. A report on a public debate runs its calls on
+// someone else's run, so its replies are never opened. The reason is a code of a fixed list. The step applies a second time.
+// Deleting the account takes its rows. Words and amounts are made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresReplyReadRepository, PostgresReplyReadingRepository, createPool, decryptContentForRun, withRunContentLease, type Pool } from "@debateai/db";
 import { LedgerRepository } from "@debateai/ledger";
 import type { AuditContextHasher, CryptoEnvelope } from "@debateai/crypto";
+import { readFile } from "node:fs/promises";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
 import { authorizeStaffAlertFixture } from "../support/staffAlertReadiness.js";
 
@@ -24,7 +26,7 @@ const audit = { hashSourceIp: async () => "ab".repeat(32), hashUserAgent: async 
 const source = { ip: "198.51.100.35", userAgent: "reply-reading-test", requestId: randomUUID(), countryCode: "RO", mailLocale: "en" } as const;
 const REPLY = "A reply only a model wrote, refused by its check";
 const DETAIL = "The check's own words, quoting the reply: only a model wrote";
-const REASON = "The report check keeps refusing GLM";
+const REASON = "REFUSAL_UNCLEAR";
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"];
 
@@ -68,15 +70,16 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
 }
 
 /** One model call of `runId`: its reply sealed by the ledger's own writer under the debate's key, and its ledger row ending `outcome`. */
-async function send(runId: string, outcome: "OK" | "FAILED" | "TIMED_OUT" | "REFUSED", parse: "PARSED" | "SCHEMA_FAILED" = "SCHEMA_FAILED"): Promise<string> {
+async function send(runId: string, outcome: "OK" | "FAILED" | "TIMED_OUT" | "REFUSED", parse: "PARSED" | "SCHEMA_FAILED" = "SCHEMA_FAILED",
+  key = "INVESTIGATION_REPORT:ANSWER_CHECK:1"): Promise<string> {
   const artifactId = randomUUID(), attemptId = randomUUID();
   await new LedgerRepository(db()).appendRawArtifact({ artifactId, attemptId, runId, providerRef: "preview:glm-test", provider: "openai-compatible-http",
     model: "model-x", maker: "Maker X", modelVersion: "v1", rawText: REPLY, metadata: { finish_reason: "stop", token_ceiling: 8192 }, parseStatus: parse,
     parseError: parse === "SCHEMA_FAILED" ? DETAIL : null, inputHash: "1".repeat(64), contractHash: "2".repeat(64), contentHash: "3".repeat(64) });
   await seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
       input_hash, contract_hash, raw_artifact_ref, started_at, finished_at)
-    VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL','INVESTIGATION_REPORT:ANSWER_CHECK:1','report-1','UNASSIGNED',$3,'preview:glm-test','input','contract',$4,now(),now())`,
-    [runId, attemptId, outcome, artifactId]]]);
+    VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$5,'report-1','UNASSIGNED',$3,'preview:glm-test','input','contract',$4,now(),now())`,
+    [runId, attemptId, outcome, artifactId, key]]]);
   return artifactId;
 }
 
@@ -91,7 +94,7 @@ async function open(actor: Actor, artifactId: string, offered = true, reason = R
   return { operationId, opened };
 }
 const confirm = (actor: Actor, operationId: string, offered = true) => doors().confirm({ context: actor.context as never, tokenHash: hash(actor.sessionId), operationId, offered });
-const records = async (artifactId: string) => (await db().query("SELECT operation_id::text, user_id::text, run_id::text, staff_id::text, reason FROM identity.reply_read WHERE raw_artifact_id=$1", [artifactId])).rows;
+const records = async (artifactId: string) => (await db().query("SELECT operation_id::text, user_id::text, run_id::text, staff_id::text, reason_code FROM identity.reply_read WHERE raw_artifact_id=$1", [artifactId])).rows;
 const audits = async (artifactId: string) => (await db().query("SELECT operation_id::text, event_type, actor_staff_id::text, reason_code, ticket_ref FROM staff.audit_event WHERE ticket_ref=$1", [`reply-read:${artifactId}`])).rows;
 const consentRow = async (userId: string) => (await db().query("SELECT enabled, on_at, off_at FROM identity.reply_read_consent WHERE user_id=$1", [userId])).rows[0] ?? null;
 const auditEvents = async (userId: string, eventType: string) => (await db().query(
@@ -150,12 +153,17 @@ describe("0235: who may reach the tables and the functions", () => {
     await expect(api.query("SELECT identity.reply_read_sealed_internal($1,$2,$3)", [randomUUID(), randomUUID(), refused])).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("guards the tables: no TRUNCATE, an opening's record is never changed, a reason is a few plain words", async () => {
+  it("guards the tables: no TRUNCATE, an opening's record is never changed, a reason is a code of the fixed list and never text", async () => {
     for (const table of ["identity.reply_read_consent", "identity.reply_read"]) await expect(db().query(`TRUNCATE ${table}`)).rejects.toThrow();
-    await expect(db().query("UPDATE identity.reply_read SET reason='changed afterwards'")).rejects.toThrow();
-    const row = (reason: string) => db().query("INSERT INTO identity.reply_read(operation_id,user_id,run_id,raw_artifact_id,staff_id,reason) VALUES($1,$2,$3,$4,$5,$6)",
+    await expect(db().query("UPDATE identity.reply_read SET reason_code='OTHER'")).rejects.toThrow();
+    const row = (reason: string) => db().query("INSERT INTO identity.reply_read(operation_id,user_id,run_id,raw_artifact_id,staff_id,reason_code) VALUES($1,$2,$3,$4,$5,$6)",
       [randomUUID(), fixture.userId, runId, refused, owner.staffId, reason]);
-    for (const reason of ["no", " padded reason", "a\nnew line", "x".repeat(201)]) await expect(row(reason), reason).rejects.toMatchObject({ code: "23514" });
+    for (const reason of ["The report check keeps refusing GLM", "cut_off", "", " OTHER"]) await expect(row(reason), reason).rejects.toMatchObject({ code: "23514" });
+    // No column can hold free text: the record's columns are ids, a code and a time.
+    expect((await db().query(`SELECT column_name, data_type FROM information_schema.columns WHERE table_schema='identity' AND table_name='reply_read' ORDER BY ordinal_position`)).rows)
+      .toEqual([{ column_name: "operation_id", data_type: "uuid" }, { column_name: "user_id", data_type: "uuid" }, { column_name: "run_id", data_type: "uuid" },
+        { column_name: "raw_artifact_id", data_type: "uuid" }, { column_name: "staff_id", data_type: "uuid" }, { column_name: "reason_code", data_type: "text" },
+        { column_name: "read_at", data_type: "timestamp with time zone" }]);
     // A row of the consent table is either on since a time, or off since a time.
     await expect(db().query("INSERT INTO identity.reply_read_consent(user_id,enabled) VALUES($1,true)", [owner.userId])).rejects.toMatchObject({ code: "23514" });
   });
@@ -223,7 +231,9 @@ describe("0235: the Owner's opening", () => {
       expect(await records(artifact)).toEqual([]);
       expect(await audits(artifact)).toEqual([]);
     }
-    await expect(open(owner, refused, true, "no")).rejects.toMatchObject({ code: "22023", message: "REPLY_READ_INPUT_INVALID" });
+    for (const reason of ["no", "The report check keeps refusing GLM", "cut_off"]) {
+      await expect(open(owner, refused, true, reason), reason).rejects.toMatchObject({ code: "22023", message: "REPLY_READ_INPUT_INVALID" });
+    }
   });
 
   it("with the switch on: the record and the audit row are written, then the sealed reply opens under the debate's key, and the confirmation says yes", async () => {
@@ -232,7 +242,7 @@ describe("0235: the Owner's opening", () => {
     expect(opened).toMatchObject({ outcome: "OPEN", runId, plain: null, parseStatus: "SCHEMA_FAILED" });
     if (opened.outcome !== "OPEN") throw new Error("NOT_OPENED");
     // Written down before the sealed reply came back: both rows are there, committed, with the reason and the reference.
-    expect(await records(refused)).toEqual([{ operation_id: operationId, user_id: fixture.userId, run_id: runId, staff_id: owner.staffId, reason: REASON }]);
+    expect(await records(refused)).toEqual([{ operation_id: operationId, user_id: fixture.userId, run_id: runId, staff_id: owner.staffId, reason_code: REASON }]);
     expect(await audits(refused)).toEqual([{ operation_id: operationId, event_type: "GRANT", actor_staff_id: owner.staffId, reason_code: "SECURITY_RESPONSE",
       ticket_ref: `reply-read:${refused}` }]);
     expect(await opens(opened.sealed!, runId, refused)).toEqual({ rawText: REPLY, parseErrorDetail: DETAIL });
@@ -274,6 +284,19 @@ describe("0235: the Owner's opening", () => {
     expect(await confirm(owner, later)).toBe("OPEN");
   });
 
+  it("never opens a reply of a report on a public debate, whose calls run on someone else's run, its backup's and its repair's included", async () => {
+    expect((await consentRow(fixture.userId))?.enabled).toBe(true);
+    for (const key of ["PUBLIC_REPORT:ANSWER_CHECK:1", "PUBLIC_REPORT:STORY:2", "PUBLIC_REPORT:ANSWER_CHECK:1:BACKUP", "REPAIR:STRUCTURE:PUBLIC_REPORT:ANSWER:1"]) {
+      const carried = await send(runId, "FAILED", "SCHEMA_FAILED", key);
+      expect((await open(owner, carried)).opened, key).toEqual({ outcome: "NOT_THEIRS" });
+      expect(await records(carried), key).toEqual([]);
+      expect(await audits(carried), key).toEqual([]);
+    }
+    // A private report's own check on the owner's own run stays openable.
+    const own = await send(runId, "FAILED", "SCHEMA_FAILED", "INVESTIGATION_REPORT:STORY_CHECK:1");
+    expect((await open(owner, own)).opened).toMatchObject({ outcome: "OPEN" });
+  });
+
   it("hands a sealed reply only to an opening recorded in its own transaction", async () => {
     await expect(db().query("SELECT identity.reply_read_sealed_internal($1,$2,$3)", [randomUUID(), owner.staffId, refused])).rejects.toThrow("REPLY_READ_NOT_RECORDED");
     const [first] = await records(refused);
@@ -281,11 +304,22 @@ describe("0235: the Owner's opening", () => {
   });
 });
 
+describe("0235: applied again", () => {
+  it("applies a second time over itself and keeps its rows, its trigger and its guards", async () => {
+    const before = (await db().query("SELECT count(*)::int AS n FROM identity.reply_read")).rows[0].n as number;
+    const sql = await readFile(new URL("../../migrations/0235_reply_reading.sql", import.meta.url), "utf8");
+    await db().query(sql);
+    expect((await db().query("SELECT count(*)::int AS n FROM identity.reply_read")).rows[0].n).toBe(before);
+    expect((await db().query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid='identity.reply_read'::regclass AND tgname IN ('reply_read_immutable','reject_truncate') AND NOT tgisinternal")).rows[0].n).toBe(2);
+    await expect(db().query("UPDATE identity.reply_read SET reason_code='OTHER'")).rejects.toThrow();
+  });
+});
+
 describe("0235: an account's deletion", () => {
   it("takes the switch and the records of the account's debates with it, and nothing refuses the delete", async () => {
     const leaving = await staffActor(false);
     await db().query("INSERT INTO identity.reply_read_consent(user_id,enabled,on_at,changed_at) VALUES($1,true,now(),now())", [leaving.userId]);
-    await db().query("INSERT INTO identity.reply_read(operation_id,user_id,run_id,raw_artifact_id,staff_id,reason) VALUES($1,$2,$3,$4,$5,$6)",
+    await db().query("INSERT INTO identity.reply_read(operation_id,user_id,run_id,raw_artifact_id,staff_id,reason_code) VALUES($1,$2,$3,$4,$5,$6)",
       [randomUUID(), leaving.userId, randomUUID(), randomUUID(), owner.staffId, REASON]);
     await db().query("DELETE FROM staff.privilege_session WHERE user_id=$1", [leaving.userId]);
     await db().query("DELETE FROM staff.subject WHERE user_id=$1", [leaving.userId]);

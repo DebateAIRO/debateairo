@@ -571,16 +571,19 @@ export type AiProblemsPage = z.infer<typeof AiProblemsPageSchema>;
 /**
  * "Read this reply" on the AI problems tab (migration 0235): the Owner opens one problem send's stored reply (a reply that was
  * refused, cut off or failed), only for a person who turned on "Help us fix problems" themselves, and only while the server offers
- * that switch. `ref` is the row's `reply_ref`. `reason` is the Owner's own few words, kept with the record of the opening (3 to 200
- * characters, no control character, no space at either end). Every opening is written down before the reply is opened.
+ * that switch. `ref` is the row's `reply_ref`. `reason` is one code of a fixed list, chosen on the page and kept with the record of
+ * the opening; never free text, so nothing kept can say what the reply held. Every opening is written down before the reply is
+ * opened.
  */
 export const ReplyReadParamsSchema = z.object({ ref: z.uuid() }).strict();
-const REPLY_READ_REASON_MIN = 3;
-const REPLY_READ_REASON_MAX = 200;
-export const ReplyReadRequestSchema = z.object({
-    reason: z.string().max(REPLY_READ_REASON_MAX).refine((reason) => [...reason].length >= REPLY_READ_REASON_MIN && reason === reason.trim()
-        && !/\p{Cc}/u.test(reason))
-}).strict();
+/**
+ * Why the Owner reads a reply: REFUSAL_UNCLEAR (the broken rule's code does not explain the fault), CUT_OFF (the reply was cut off),
+ * WRONG_RESULT_REPORTED (a person reported a wrong result), FIX_CHECK (checking that a fix worked), OTHER. The database's CHECK
+ * names the same list.
+ */
+export const REPLY_READ_REASONS = Object.freeze(["REFUSAL_UNCLEAR", "CUT_OFF", "WRONG_RESULT_REPORTED", "FIX_CHECK", "OTHER"] as const);
+export type ReplyReadReason = typeof REPLY_READ_REASONS[number];
+export const ReplyReadRequestSchema = z.object({ reason: z.enum(REPLY_READ_REASONS) }).strict();
 /**
  * What the Owner sees, on the page only: the reply as the AI wrote it, and the step's check's own words on why it refused it (null
  * when it gave none). Never logged, cached or stored elsewhere; answered with no-store.
@@ -593,11 +596,12 @@ export type ReplyReadResponse = z.infer<typeof ReplyReadResponseSchema>;
 /**
  * Why a reply was not opened, each answered as `{ error: code }`: REPLY_READ_NOT_ALLOWED (the person has not allowed reading, or
  * turned it off), REPLY_READ_NOT_OFFERED (the server does not offer the switch), REPLY_READ_DEBATE_GONE (the debate was erased or
- * its key is gone), REPLY_READ_NOT_A_PROBLEM (no such reply, or the send was not a problem), REPLY_READ_ACCOUNT_CLOSED (the
- * person's account is closed or closing). Nothing was opened in any of them.
+ * its key is gone), REPLY_READ_NOT_A_PROBLEM (no such reply, or the send was not a problem), REPLY_READ_NOT_THEIRS (the call ran for
+ * someone other than the debate's owner: a report on a public debate, run on the author's or another digger's run),
+ * REPLY_READ_ACCOUNT_CLOSED (the person's account is closed or closing). Nothing was opened in any of them.
  */
 export const REPLY_READ_REFUSALS = Object.freeze(["REPLY_READ_NOT_ALLOWED", "REPLY_READ_NOT_OFFERED", "REPLY_READ_DEBATE_GONE",
-    "REPLY_READ_NOT_A_PROBLEM", "REPLY_READ_ACCOUNT_CLOSED"] as const);
+    "REPLY_READ_NOT_A_PROBLEM", "REPLY_READ_NOT_THEIRS", "REPLY_READ_ACCOUNT_CLOSED"] as const);
 export type ReplyReadRefusalCode = typeof REPLY_READ_REFUSALS[number];
 
 /**

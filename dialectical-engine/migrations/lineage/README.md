@@ -3047,9 +3047,11 @@ switch is on, and only while the server offers the switch at all.
   - `identity.reply_read_consent`: one row per account that used the switch; no row means off. When it was last turned on and
     off. Only the person's own switch writes it.
   - `identity.reply_read`: one row per opening, keyed by the staff audit row's operation id: whose debate (the account, with
-    `ON DELETE CASCADE`), which run and reply, which staff member, the Owner's reason (3 to 200 characters, no control
-    character) and when. Ids and the reason only, never the reply. Append-only (`reply_read_immutable` refuses an UPDATE); no
-    reference to the run, so erasing a debate keeps working as before and keeps the record that it was read.
+    `ON DELETE CASCADE`), which run and reply, which staff member, the Owner's reason and when. The reason is `reason_code`, one
+    of a fixed list the CHECK names (`REFUSAL_UNCLEAR`, `CUT_OFF`, `WRONG_RESULT_REPORTED`, `FIX_CHECK`, `OTHER`), never free
+    text, so nothing kept here can say what a reply held. Ids and a code only, never the reply. Append-only
+    (`reply_read_immutable` refuses an UPDATE); no reference to the run, so erasing a debate keeps working as before and keeps
+    the record that it was read.
   - The person's three, on `debateai_authorization_runtime`, gated by the session's current token as 0200's switch:
     `identity.read_reply_reading(jsonb)` (the switch, since when, how many openings and the last one),
     `identity.switch_on_reply_reading(jsonb,jsonb)` (only while the API hands in `offered: true`, its setting
@@ -3061,12 +3063,18 @@ switch is on, and only while the server offers the switch at all.
     - `staff.open_reply_read(jsonb,text,uuid,text,uuid,jsonb,boolean)`: the alert intent required (`STAFF_ALERT_UNAVAILABLE`),
       then `identity.reply_read_open_internal`'s checks in this order: the server's setting (`NOT_OFFERED`), a problem send
       (a `MODEL_CALL` row of the reply's own run that names it and ended `FAILED`, `TIMED_OUT` or `REFUSED`, and no other row
-      naming it; `NOT_A_PROBLEM`), a live account owning the debate with no closing asked for (`ACCOUNT_CLOSED`), the person's
+      naming it; `NOT_A_PROBLEM`), a call made for the run's own owner (`NOT_THEIRS` for a report on a public debate, whose calls
+      run at the `PUBLIC_REPORT:` call sites on a carrier run that is the author's or another digger's; its backup's and its
+      structure repair's keys included; the other steps run on the run of the person they run for: a public dig, and so its
+      contribution check, climb and answer update, joins only a run of the digger's own, 0147's `identity.join_public_tree`, and
+      a private report runs on its owner's root), a live account owning the debate with no closing asked for
+      (`ACCOUNT_CLOSED`), the person's
       switch on, its row locked `FOR SHARE` so a switch-off waits for this transaction (`NOT_ALLOWED`; also when the run's
       ownership events name more than one account), and the debate live by 0040's `core.run_private_content_is_live`
       (`DEBATE_GONE`). A refusal writes nothing and hands back nothing sealed. Then the person's record, then the audit row by
       `staff.record_mutation` (event `GRANT`, reason `SECURITY_RESPONSE`, reference `reply-read:<reply id>`, the request hash
-      binding the staff member, the reply, the run, the account, the reason and the operation, with the independent alert),
+      binding the staff member, the reply, the run, the account, the reason code and the operation, with the independent alert,
+      whose sealed metadata carries the same reference),
       and only then `identity.reply_read_sealed_internal` hands back the sealed reply (or, for a reply stored before sealing,
       its text). The database holds no key and never opens a seal.
     - `staff.confirm_reply_read(jsonb,text,uuid,boolean)`: after the API opened the seal, `identity.reply_read_confirm_internal`
@@ -3086,7 +3094,9 @@ billing relation or function, so its manifest names 0130's verifier (`verify-eff
 `previous.verifierSha256` and its own. One statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the
 new objects their owner. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the
 functions' owner, definer flag, settings, volatility, body and ACL; the tables' owner, ACL, columns, constraints, indexes and
-triggers), which every later `migrate()` compares.
+triggers), which every later `migrate()` compares. It is replay-safe in the repository's form (`CREATE TABLE IF NOT EXISTS`,
+`CREATE INDEX IF NOT EXISTS`, `DROP TRIGGER IF EXISTS` before `CREATE TRIGGER`, `CREATE OR REPLACE FUNCTION`, the idempotent
+truncate guard), and its integration test applies it a second time.
 
 The database step goes first: the release that offers the switch calls functions only this step creates. The release before never
 calls them, so the step can stay applied if the site goes back.

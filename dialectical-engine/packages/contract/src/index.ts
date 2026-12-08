@@ -1442,12 +1442,14 @@ export type EmailCodesResponse = z.infer<typeof EmailCodesResponseSchema>;
  * Settings' "Help us fix problems" (migration 0235): the signed-in person's own consent that our team may read what the AIs
  * replied in one of their debates when something went wrong there, to find the fault. Off unless the person turns it on; nothing
  * is read while it is off. Offered only while the server's IMPROVE_READING_OFFERED is on: otherwise GET answers
- * `{ offered: false }` alone and turning it on is refused (409 REPLY_READING_NOT_OFFERED). Turning it off always works.
+ * `{ offered: false }`, with `on_since` only while the person's own earlier yes is still on (nothing is read now, and turning it
+ * off keeps it off), and turning it on is refused (409 REPLY_READING_NOT_OFFERED). Turning it off always works and is never refused
+ * for a rate limit.
  * `reads` counts every time the team opened a reply of the person's debates, `last_read_at` the latest; never what was read, who
  * read it or why.
  */
 export const ReplyReadingStateSchema = z.discriminatedUnion("offered", [
-  z.object({ offered: z.literal(false) }).strict(),
+  z.object({ offered: z.literal(false), on_since: z.iso.datetime().optional() }).strict(),
   z.object({
     offered: z.literal(true), state: z.enum(["on", "off"]), on_since: z.iso.datetime().nullable(),
     reads: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), last_read_at: z.iso.datetime().nullable()

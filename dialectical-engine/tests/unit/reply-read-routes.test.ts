@@ -1,11 +1,12 @@
 // tests/unit/reply-read-routes.test.ts
-// "Read this reply" on the AI problems tab over HTTP, on fake ports: only the Owner; the Owner's reason; the server's setting; the
-// team tools; then the database's opening, and only after it the seal is opened and the database asked again. The decrypt port
+// "Read this reply" on the AI problems tab over HTTP, on fake ports: only the Owner; the Owner's reason, one code of a fixed list;
+// the server's setting; the team tools, whose alert names the reading; then the database's opening, and only after it the seal is
+// opened and the database asked again. The decrypt port
 // fails the test whenever it is called in a case where nothing may be opened, and records the order of every step where it may.
 // Each refusal answers its own code; the answer is never cached and holds no more than the reply, the check's words and the status.
 // Data is made up.
 import { describe, expect, it } from "vitest";
-import { REPLY_READ_REFUSALS, ReplyReadRequestSchema } from "@debateai/contract";
+import { REPLY_READ_REASONS, REPLY_READ_REFUSALS, ReplyReadRequestSchema } from "@debateai/contract";
 import type { ReplyReadOpenResult } from "@debateai/db";
 import { REPLY_READ_REFUSAL_CODES, ReplyReadHttpError, openedReplyOf, registerReplyReadRoutes, sealedReplyGone } from "../../apps/api/src/staff/reply-read.js";
 
@@ -14,7 +15,7 @@ const RUN = "b2000000-0000-4000-8000-000000000002";
 const SEALED = { v: 1, keyId: "run-content:fixture", nonce: "AAAAAAAAAAAAAAAA", tag: "AAAAAAAAAAAAAAAAAAAAAA==", ct: "YQ==" };
 const REPLY = "A reply only a model wrote";
 const DETAIL = "The check's own words about it";
-const REASON = "The report check keeps refusing";
+const REASON = "CUT_OFF";
 const OPENED: ReplyReadOpenResult = { outcome: "OPEN", runId: RUN, readAt: "2026-12-08T03:00:00.000Z", sealed: SEALED as never, plain: null, parseStatus: "SCHEMA_FAILED" };
 
 type World = Readonly<{
@@ -26,6 +27,7 @@ function world(input: World = {}) {
   const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
   const steps: string[] = [];
   const opens: Array<Record<string, unknown>> = [];
+  const alerts: Array<Record<string, unknown>> = [];
   const headers: Record<string, string> = {};
   const decrypted: string[] = [];
   const authentication = { context: { userId: "c3000000-0000-4000-8000-000000000003", staffId: "d4000000-0000-4000-8000-000000000004",
@@ -54,13 +56,13 @@ function world(input: World = {}) {
       steps.push("owner");
       if (capability !== "TEAM_GRANT" || input.capable === false) throw new ReplyReadHttpError(403, "STAFF_REQUEST_REFUSED");
     } }) as never,
-    () => ({ mutation: async (metadata: Record<string, unknown>) => { steps.push("alert"); return { schema: "staff-alert-v1", event: metadata.event, operationId: metadata.operationId, envelope: SEALED }; } }) as never,
+    () => ({ mutation: async (metadata: Record<string, unknown>) => { steps.push("alert"); alerts.push(metadata); return { schema: "staff-alert-v1", event: metadata.event, operationId: metadata.operationId, envelope: SEALED }; } }) as never,
     () => authentication as never,
     async () => input.locked !== true);
   const reply = { header: (name: string, value: string) => { headers[name] = value; return reply; } };
   const call = (request: object = {}) => handlers.get("POST /v1/admin/ai-problems/replies/:ref/read")!(
     { params: { ref: REPLY_REF }, query: {}, body: { reason: REASON }, ...request }, reply);
-  return { call, steps, opens, headers, decrypted };
+  return { call, steps, opens, headers, decrypted, alerts };
 }
 const mustNotOpen = (more: World = {}) => world({ decrypt: "MUST_NOT", ...more });
 
@@ -78,6 +80,14 @@ describe("Read this reply: only the Owner, only with a reason, only while offere
     expect(new Set(again.opens.map((open) => open.operationId)).size).toBe(2);
   });
 
+  it("the independent alert names the reading by the audit row's own reference, under the operation the database is handed", async () => {
+    const here = world();
+    await here.call({ params: { ref: REPLY_REF.toUpperCase() } });
+    expect(here.alerts).toEqual([{ event: "GRANT", operationId: here.opens[0]!.operationId, keyUserId: "c3000000-0000-4000-8000-000000000003",
+      actorStaffId: "d4000000-0000-4000-8000-000000000004", subjectStaffId: "d4000000-0000-4000-8000-000000000004",
+      reason: { code: "SECURITY_RESPONSE", ticketRef: `reply-read:${REPLY_REF}` } }]);
+  });
+
   it("refuses without TEAM_GRANT and for a staff member who is not the Owner, before anything else", async () => {
     for (const refused of [mustNotOpen({ designation: "DELEGATED" }), mustNotOpen({ capable: false })]) {
       await expect(refused.call()).rejects.toMatchObject({ status: 403, code: "STAFF_REQUEST_REFUSED" });
@@ -88,16 +98,22 @@ describe("Read this reply: only the Owner, only with a reason, only while offere
     }
   });
 
-  it("needs a reason of a few plain words and a reply id; anything else answers 422 and nothing is asked of the database", async () => {
-    for (const body of [{}, { reason: "" }, { reason: "no" }, { reason: " padded " }, { reason: "two\nlines" }, { reason: "x".repeat(201) },
-      { reason: REASON, more: true }, null]) {
+  it("needs one reason of the fixed list and a reply id; free text or anything else answers 422 and nothing is asked of the database", async () => {
+    for (const body of [{}, { reason: "" }, { reason: "The report check keeps refusing" }, { reason: "cut_off" }, { reason: " CUT_OFF" },
+      { reason: REASON, more: true }, { reason: ["CUT_OFF"] }, null]) {
       const here = mustNotOpen();
       await expect(here.call({ body }), JSON.stringify(body)).rejects.toMatchObject({ status: 422, code: "STAFF_INPUT_INVALID" });
       expect(here.opens).toEqual([]);
       expect(here.decrypted).toEqual([]);
     }
     await expect(mustNotOpen().call({ params: { ref: "not-a-reply" } })).rejects.toMatchObject({ status: 422 });
-    expect(ReplyReadRequestSchema.safeParse({ reason: "ok!" }).success).toBe(true);
+    expect(REPLY_READ_REASONS).toEqual(["REFUSAL_UNCLEAR", "CUT_OFF", "WRONG_RESULT_REPORTED", "FIX_CHECK", "OTHER"]);
+    for (const reason of REPLY_READ_REASONS) {
+      expect(ReplyReadRequestSchema.safeParse({ reason }).success, reason).toBe(true);
+      const here = world();
+      await here.call({ body: { reason } });
+      expect(here.opens[0]!.reason, reason).toBe(reason);
+    }
   });
 
   it("refuses for everyone while the server does not offer the switch, before the team tools or the database", async () => {
@@ -118,7 +134,7 @@ describe("Read this reply: only the Owner, only with a reason, only while offere
 describe("Read this reply: the database's refusals open nothing", () => {
   it("answers each refusal with its own code, and the seal is never opened", async () => {
     const expected = { NOT_ALLOWED: [409, "REPLY_READ_NOT_ALLOWED"], NOT_OFFERED: [409, "REPLY_READ_NOT_OFFERED"], DEBATE_GONE: [409, "REPLY_READ_DEBATE_GONE"],
-      NOT_A_PROBLEM: [404, "REPLY_READ_NOT_A_PROBLEM"], ACCOUNT_CLOSED: [409, "REPLY_READ_ACCOUNT_CLOSED"] } as const;
+      NOT_A_PROBLEM: [404, "REPLY_READ_NOT_A_PROBLEM"], NOT_THEIRS: [409, "REPLY_READ_NOT_THEIRS"], ACCOUNT_CLOSED: [409, "REPLY_READ_ACCOUNT_CLOSED"] } as const;
     for (const [outcome, [status, code]] of Object.entries(expected)) {
       const here = mustNotOpen({ opened: { outcome } as ReplyReadOpenResult });
       await expect(here.call(), outcome).rejects.toMatchObject({ status, code });

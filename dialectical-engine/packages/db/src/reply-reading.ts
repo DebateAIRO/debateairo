@@ -18,7 +18,7 @@ import { ProfileTransactions, type ProfileSession } from "./account-profile.js";
 /** The person's switch and the count of openings of their debates' replies. */
 export type ReplyReadingState = Readonly<{ state: "on" | "off"; onSince: string | null; reads: number; lastReadAt: string | null }>;
 /** Why an opening was refused; nothing was opened and nothing written. */
-export type ReplyReadRefusal = "NOT_OFFERED" | "NOT_A_PROBLEM" | "ACCOUNT_CLOSED" | "NOT_ALLOWED" | "DEBATE_GONE";
+export type ReplyReadRefusal = "NOT_OFFERED" | "NOT_A_PROBLEM" | "NOT_THEIRS" | "ACCOUNT_CLOSED" | "NOT_ALLOWED" | "DEBATE_GONE";
 /** An opening the database allowed and wrote down: the debate's run and the sealed reply (or, for a reply stored before sealing, its text). */
 export type ReplyReadOpened = Readonly<{
   outcome: "OPEN"; runId: string; readAt: string; sealed: CryptoEnvelope | null; plain: string | null;
@@ -26,7 +26,7 @@ export type ReplyReadOpened = Readonly<{
 }>;
 export type ReplyReadOpenResult = ReplyReadOpened | Readonly<{ outcome: ReplyReadRefusal }>;
 
-const REFUSALS: readonly ReplyReadRefusal[] = ["NOT_OFFERED", "NOT_A_PROBLEM", "ACCOUNT_CLOSED", "NOT_ALLOWED", "DEBATE_GONE"];
+const REFUSALS: readonly ReplyReadRefusal[] = ["NOT_OFFERED", "NOT_A_PROBLEM", "NOT_THEIRS", "ACCOUNT_CLOSED", "NOT_ALLOWED", "DEBATE_GONE"];
 const PARSE_STATUSES: readonly string[] = ["PARSED", "UNPARSED", "PARSE_FAILED", "SCHEMA_FAILED"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const instant = (value: unknown): string | null => {

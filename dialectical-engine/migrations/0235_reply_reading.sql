@@ -7,7 +7,9 @@
 --   - while that switch is on at the moment of the opening, and still on once the reply was opened,
 --   - while the server offers the switch at all (the API's setting IMPROVE_READING_OFFERED; the database cannot read the server's
 --     settings, so the API hands its value in on every call and the database refuses when it is off),
---   - for a problem send only (its ledger row FAILED, TIMED_OUT or REFUSED), of a live account and a debate not erased.
+--   - for a problem send only (its ledger row FAILED, TIMED_OUT or REFUSED), of a live account and a debate not erased,
+--   - for a call made for the run's own owner only: a report on a public debate runs its calls on a carrier run that is the
+--     author's or another digger's, so a reply of the report's call sites (`PUBLIC_REPORT:`) is never opened.
 -- Every opening is written down before the sealed reply is handed out: in the staff audit trail (the existing event of a change under
 -- TEAM_GRANT, reason SECURITY_RESPONSE, reference `reply-read:<reply id>`, with the independent alert) and in a record of the
 -- person's own, which their Settings page counts. The database never opens a seal: it holds no key. The API opens it afterwards and
@@ -15,7 +17,10 @@
 --
 --   identity.reply_read_consent   one row per account that used the switch; no row means off. When it was last turned on and off.
 --   identity.reply_read           one row per opening: whose debate, which run and reply, which staff member, the reason the Owner
---                                 typed, when. Ids and the reason only, never the reply. Append-only; it leaves with the account.
+--                                 chose from a fixed list of codes, when. Ids and a code only, never the reply and never free text.
+--                                 Append-only; it leaves with the account.
+-- The reasons: REFUSAL_UNCLEAR (the broken rule's code does not explain the fault), CUT_OFF (the reply was cut off),
+-- WRONG_RESULT_REPORTED (a person reported a wrong result), FIX_CHECK (checking that a fix worked), OTHER.
 --
 -- The person's three functions, on the API's authorization login, gated by the signed-in session's current token as 0200's switch is:
 --   identity.read_reply_reading(jsonb)              the switch, since when, and how many openings and the last one.
@@ -34,6 +39,9 @@
 --                   0196's "Try again" does.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
+--
+-- Replay-safe in the repository's form: CREATE TABLE IF NOT EXISTS, CREATE INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION of names
+-- no earlier migration defines, DROP TRIGGER IF EXISTS before CREATE TRIGGER, core.install_truncate_guard (idempotent, 0056).
 
 CREATE TABLE IF NOT EXISTS identity.reply_read_consent (
  user_id uuid PRIMARY KEY REFERENCES identity."user" ON DELETE CASCADE,
@@ -55,12 +63,13 @@ CREATE TABLE IF NOT EXISTS identity.reply_read (
  run_id uuid NOT NULL,
  raw_artifact_id uuid NOT NULL,
  staff_id uuid NOT NULL,
- -- The Owner's reason, a few words: 3 to 200 characters, no control character, no space at either end.
- reason text NOT NULL CHECK(char_length(reason) BETWEEN 3 AND 200 AND reason !~ '[[:cntrl:]]' AND reason=btrim(reason)),
+ -- The Owner's reason, one code of a fixed list: no free text, so nothing written here can say what the reply held.
+ reason_code text NOT NULL CHECK(reason_code IN('REFUSAL_UNCLEAR','CUT_OFF','WRONG_RESULT_REPORTED','FIX_CHECK','OTHER')),
  read_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS reply_read_user ON identity.reply_read(user_id,read_at);
 -- A row says that a reply was opened; nothing changes it afterwards. It leaves with its account.
+DROP TRIGGER IF EXISTS reply_read_immutable ON identity.reply_read;
 CREATE TRIGGER reply_read_immutable BEFORE UPDATE ON identity.reply_read
  FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
 
@@ -136,15 +145,18 @@ END $$;
 -- 2. The Owner's opening, inside the database ----------------------------------------------------------------------------------------
 -- The checks of one opening, then the person's record of it. {outcome: OPEN, userId, runId, readAt} or {outcome: <refusal>} with
 -- nothing written. Refusals: NOT_OFFERED (the server's setting is off), NOT_A_PROBLEM (no such reply, or not a problem send),
--- ACCOUNT_CLOSED (no live account owns the debate, or its closing is asked for), NOT_ALLOWED (the person's switch is off, or the
--- debate's account changed hands), DEBATE_GONE (the debate was erased or its key is gone). The person's switch row is locked FOR SHARE,
--- so a switch-off waits for this transaction and is then seen by the confirmation. Reads no reply and no sealed column.
+-- NOT_THEIRS (the call ran for someone other than the run's owner: a report on a public debate, whose calls run on a carrier run that
+-- is the author's or another digger's, at the `PUBLIC_REPORT:` call sites, a backup's or a repair's of them included), ACCOUNT_CLOSED
+-- (no live account owns the debate, or its closing is asked for), NOT_ALLOWED (the person's switch is off, or the debate's account
+-- changed hands), DEBATE_GONE (the debate was erased or its key is gone). The person's switch row is locked FOR SHARE, so a switch-off
+-- waits for this transaction and is then seen by the confirmation. Reads no reply and no sealed column. `p_reason` is one of the
+-- reason codes, never text.
 CREATE OR REPLACE FUNCTION identity.reply_read_open_internal(p_staff uuid,p_artifact uuid,p_reason text,p_operation uuid,p_offered boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_run uuid;v_owner uuid;v_owners integer;v_user uuid;v_on boolean;t timestamptz;
 BEGIN
  IF p_staff IS NULL OR p_artifact IS NULL OR p_operation IS NULL OR p_reason IS NULL
-  OR char_length(p_reason) NOT BETWEEN 3 AND 200 OR p_reason ~ '[[:cntrl:]]' OR p_reason<>btrim(p_reason) THEN
+  OR p_reason NOT IN('REFUSAL_UNCLEAR','CUT_OFF','WRONG_RESULT_REPORTED','FIX_CHECK','OTHER') THEN
   RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='REPLY_READ_INPUT_INVALID';
  END IF;
  IF p_offered IS DISTINCT FROM true THEN RETURN jsonb_build_object('outcome','NOT_OFFERED');END IF;
@@ -157,6 +169,12 @@ BEGIN
    AND (entry.action_kind<>'MODEL_CALL' OR entry.outcome NOT IN('FAILED','TIMED_OUT','REFUSED'))) THEN
   RETURN jsonb_build_object('outcome','NOT_A_PROBLEM');
  END IF;
+ -- A call made for someone other than the run's owner: a public debate's report, whatever the carrier (packages/story
+ -- PUBLIC_REPORT_CALL_SITE; its backup checker's key and a structure repair's key start the same way, after REPAIR:STRUCTURE:).
+ IF EXISTS(SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id=v_run AND entry.raw_artifact_ref=p_artifact
+   AND entry.call_site_key ~ '^(REPAIR:STRUCTURE:)?PUBLIC_REPORT:') THEN
+  RETURN jsonb_build_object('outcome','NOT_THEIRS');
+ END IF;
  -- The debate's account: every ownership event of the run names one owner, the one whose key seals the debate.
  SELECT count(DISTINCT event.owner_ref),min(event.owner_ref::text)::uuid INTO v_owners,v_owner FROM core.run_ownership_event AS event WHERE event.run_id=v_run;
  SELECT account.user_id INTO v_user FROM identity."user" AS account WHERE account.owner_ref=v_owner AND account.state='active';
@@ -168,7 +186,7 @@ BEGIN
  IF v_on IS DISTINCT FROM true THEN RETURN jsonb_build_object('outcome','NOT_ALLOWED');END IF;
  IF core.run_private_content_is_live(v_run) IS DISTINCT FROM true THEN RETURN jsonb_build_object('outcome','DEBATE_GONE');END IF;
  t:=clock_timestamp();
- INSERT INTO identity.reply_read(operation_id,user_id,run_id,raw_artifact_id,staff_id,reason,read_at) VALUES(p_operation,v_user,v_run,p_artifact,p_staff,p_reason,t);
+ INSERT INTO identity.reply_read(operation_id,user_id,run_id,raw_artifact_id,staff_id,reason_code,read_at) VALUES(p_operation,v_user,v_run,p_artifact,p_staff,p_reason,t);
  RETURN jsonb_build_object('outcome','OPEN','userId',v_user,'runId',v_run,'readAt',t);
 END $$;
 
@@ -213,7 +231,7 @@ END $$;
 -- 3. The Owner's doors --------------------------------------------------------------------------------------------------------------
 -- One opening. TEAM_GRANT (the Owner's alone) before anything, the alert intent required (the team tools must be open), the checks and
 -- the person's record, then the audit row with its alert, and only then the sealed reply; TEAM_GRANT again at the end. A refusal
--- writes nothing and hands back nothing sealed. The reason is kept in the person's record and bound into the audit row's request hash.
+-- writes nothing and hands back nothing sealed. The reason code is kept in the person's record and bound into the audit row's request hash.
 CREATE OR REPLACE FUNCTION staff.open_reply_read(p_context jsonb,p_token text,p_artifact uuid,p_reason text,p_operation uuid,p_alert jsonb,p_offered boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_staff uuid:=(p_context->>'staffId')::uuid;v_user uuid:=(p_context->>'userId')::uuid;v_opened jsonb;v_sealed jsonb;

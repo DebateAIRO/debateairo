@@ -11,10 +11,12 @@ import type { StaffAlertIntentProducer } from "./alerts.js";
  * was refused by its step's check, cut off or failed) to find the fault: only for a person who turned on "Help us fix problems" in
  * Settings themselves, only while that switch is on, and only while the server offers it (IMPROVE_READING_OFFERED).
  *
- * In this order: the Owner (TEAM_GRANT and the owner designation, as "Try again"), the Owner's reason, the server's setting, the team
- * tools (the independent alert, as "Try again"); then one database transaction checks the setting again, the problem send, the
- * account, the person's switch at this moment and the debate, writes the person's record and the staff audit row (the existing event
- * of a change under TEAM_GRANT, reason SECURITY_RESPONSE, reference `reply-read:<reply id>`), and only then hands back the sealed
+ * In this order: the Owner (TEAM_GRANT and the owner designation, as "Try again"), the Owner's reason (one code of a fixed list,
+ * never free text), the server's setting, the team tools (the independent alert, as "Try again", carrying the reading's reference);
+ * then one database transaction checks the setting again, the problem send, that the call ran for the run's own owner (never a public
+ * debate's report, which runs on someone else's run), the account, the person's switch at this moment and the debate, writes the
+ * person's record and the staff audit row (the existing event of a change under TEAM_GRANT, reason SECURITY_RESPONSE, reference
+ * `reply-read:<reply id>`), and only then hands back the sealed
  * reply. Only after that is the seal opened, under the debate's own key and its content lease (`openSealed`), and the database asked
  * every check again (`confirm`): a person who turned the switch off meanwhile is honoured and nothing is shown.
  *
@@ -42,8 +44,10 @@ const REFUSED = () => new ReplyReadHttpError(403, "STAFF_REQUEST_REFUSED");
 /** Each refusal's code; nothing was opened in any of them. */
 export const REPLY_READ_REFUSAL_CODES: Readonly<Record<ReplyReadRefusal, contract.ReplyReadRefusalCode>> = Object.freeze({
   NOT_ALLOWED: "REPLY_READ_NOT_ALLOWED", NOT_OFFERED: "REPLY_READ_NOT_OFFERED", DEBATE_GONE: "REPLY_READ_DEBATE_GONE",
-  NOT_A_PROBLEM: "REPLY_READ_NOT_A_PROBLEM", ACCOUNT_CLOSED: "REPLY_READ_ACCOUNT_CLOSED"
+  NOT_A_PROBLEM: "REPLY_READ_NOT_A_PROBLEM", NOT_THEIRS: "REPLY_READ_NOT_THEIRS", ACCOUNT_CLOSED: "REPLY_READ_ACCOUNT_CLOSED"
 });
+/** The staff audit row's reference for one reading, which 0235's door writes and the independent alert carries. */
+export const replyReadReference = (replyRef: string): string => `reply-read:${replyRef}`;
 const refusal = (outcome: ReplyReadRefusal) => new ReplyReadHttpError(outcome === "NOT_A_PROBLEM" ? 404 : 409, REPLY_READ_REFUSAL_CODES[outcome]);
 function parsed<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, value: unknown): T {
   const result = schema.safeParse(value);
@@ -90,8 +94,9 @@ export function registerReplyReadRoutes(route: Route, service: () => ReplyReadSt
     const tokenHash = authentication.baseSession.tokenHash;
     // A new operation for every opening: each one is its own audit row and its own line in the person's count.
     const operationId = randomUUID();
+    // The independent alert names the reading by the audit row's own reference, as a gate's re-open names its gate.
     const alert = await intents().mutation({ event: "GRANT", operationId, keyUserId: context.userId, actorStaffId: context.staffId,
-      subjectStaffId: context.staffId, reason: { code: "SECURITY_RESPONSE" } });
+      subjectStaffId: context.staffId, reason: { code: "SECURITY_RESPONSE", ticketRef: replyReadReference(ref.toLowerCase()) } });
     const opened = await value.repository.open({ context, tokenHash, artifactId: ref.toLowerCase(), reason, operationId, alert, offered: value.offered });
     if (opened.outcome !== "OPEN") throw refusal(opened.outcome);
     // Written down; only now is the seal opened.

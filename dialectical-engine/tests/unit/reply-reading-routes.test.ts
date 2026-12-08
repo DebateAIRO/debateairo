@@ -1,27 +1,34 @@
 // tests/unit/reply-reading-routes.test.ts
 // Settings' "Help us fix problems" over HTTP (migration 0235), on a fake repository: the signed-in person's own switch only (the
-// session's account, never one named in the body); while the server does not offer it, GET answers `{ offered: false }` and reads
-// nothing, and "on" answers 409 REPLY_READING_NOT_OFFERED; "on" needs the written yes; "off" always works; every change passes the
-// account-security budget and the CSRF pair; nothing is cached. The server's setting defaults to off. Data is made up.
+// session's account, never one named in the body); while the server does not offer it, GET answers `{ offered: false }`, with
+// `on_since` while the person's own earlier yes is still on, and "on" answers 409 REPLY_READING_NOT_OFFERED; "on" needs the written
+// yes and passes the account-security budget; "off" always works, with the budgets spent too; every change needs the CSRF pair;
+// nothing is cached. The server's setting defaults to off. Data is made up.
 import { describe, expect, it, vi } from "vitest";
 import { ReplyReadingStateSchema, contractInventory } from "@debateai/contract";
 import { buildApi } from "@debateai/api";
 import { parseApiEnvironment } from "@debateai/register";
 import type { ReplyReadingApplication } from "../../apps/api/src/reply-reading.js";
+import { AuthFlowError } from "../../apps/api/src/registration.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { validApiEnvironmentFixture } from "../support/apiEnvironmentFixture.js";
 
 const ON_SINCE = "2026-12-08T03:00:00.000Z";
 const LAST_READ = "2026-12-08T04:00:00.000Z";
 
-function world(offered: boolean, refuse?: string) {
+function world(offered: boolean, refuse?: string, options: Readonly<{ stored?: "on" | "off"; spent?: boolean }> = {}) {
   const httpIdentity = testHttpIdentity(`reply-reading-${String(offered)}`);
+  const stored = options.stored ?? "on";
   const repository = {
-    read: vi.fn(async () => ({ state: "on" as const, onSince: ON_SINCE, reads: 2, lastReadAt: LAST_READ })),
+    read: vi.fn(async () => ({ state: stored, onSince: stored === "on" ? ON_SINCE : null, reads: 2, lastReadAt: LAST_READ })),
     switchOn: vi.fn(async () => { if (refuse !== undefined) throw new Error(refuse); return { state: "on" as const, onSince: ON_SINCE, reads: 0, lastReadAt: null }; }),
     switchOff: vi.fn(async () => ({ state: "off" as const, onSince: null, reads: 2, lastReadAt: LAST_READ }))
   };
-  const admit = vi.fn(async (_operation: string, _scope: string, _source: unknown) => ({ retentionKey: "k", challengeCapacity: 1, challengesPerScope: 1 }));
+  // Spent: the per-address and per-account budgets refuse every admission.
+  const admit = vi.fn(async (_operation: string, _scope: string, _source: unknown) => {
+    if (options.spent === true) throw new AuthFlowError("MFA_RATE_LIMITED");
+    return { retentionKey: "k", challengeCapacity: 1, challengesPerScope: 1 };
+  });
   const replyReading: ReplyReadingApplication = { offered, repository, sessions: { admit } };
   const app = buildApi({ application: {} as never, sessions: testSessionApplication([httpIdentity]), allowedOrigin: TEST_APP_ORIGIN, replyReading });
   const headers = (csrf = true) => testSessionHeaders(httpIdentity, csrf);
@@ -49,7 +56,8 @@ describe("Help us fix problems: the person's own switch", () => {
       const off = await here.post("off", {});
       expect(off.json()).toEqual({ offered: true, state: "off", on_since: null, reads: 2, last_read_at: LAST_READ });
       expect(here.repository.switchOff).toHaveBeenCalledWith(own, expect.anything());
-      expect(here.admit.mock.calls.map(([operation]) => operation)).toEqual(["REPLY_READING_SWITCH", "REPLY_READING_SWITCH"]);
+      // Only "on" asks the account-security budget; "off" never does.
+      expect(here.admit.mock.calls.map(([operation]) => operation)).toEqual(["REPLY_READING_SWITCH"]);
     } finally { await here.app.close(); }
   });
 
@@ -81,13 +89,24 @@ describe("Help us fix problems: the person's own switch", () => {
     } finally { await here.app.close(); }
   });
 
-  it("while not offered: GET says only that and reads nothing, on is refused, off still works", async () => {
-    const here = world(false);
+  it("while not offered and the person's switch is off: GET says only that, and on is refused", async () => {
+    const here = world(false, undefined, { stored: "off" });
     try {
       const read = await here.get();
       expect(read.statusCode).toBe(200);
       expect(read.json()).toEqual({ offered: false });
-      expect(here.repository.read).not.toHaveBeenCalled();
+      const on = await here.post("on", { allow_reading: true });
+      expect(on.statusCode).toBe(409);
+      expect(here.repository.switchOn).not.toHaveBeenCalled();
+    } finally { await here.app.close(); }
+  });
+
+  it("while not offered and an earlier yes is still on: GET says so and since when, without the count, so it can be taken back; on stays refused; off works", async () => {
+    const here = world(false);
+    try {
+      const read = await here.get();
+      expect(read.statusCode).toBe(200);
+      expect(ReplyReadingStateSchema.parse(read.json())).toEqual({ offered: false, on_since: ON_SINCE });
       const on = await here.post("on", { allow_reading: true });
       expect(on.statusCode).toBe(409);
       expect(on.json().error).toBe("REPLY_READING_NOT_OFFERED");
@@ -97,6 +116,25 @@ describe("Help us fix problems: the person's own switch", () => {
       expect(off.json()).toEqual({ offered: false });
       expect(here.repository.switchOff).toHaveBeenCalledTimes(1);
     } finally { await here.app.close(); }
+  });
+
+  it("off works with every rate budget spent, on does not; off still needs the CSRF pair", async () => {
+    for (const offered of [true, false]) {
+      const here = world(offered, undefined, { spent: true });
+      try {
+        const off = await here.post("off", {});
+        expect(off.statusCode, String(offered)).toBe(200);
+        expect(here.repository.switchOff).toHaveBeenCalledTimes(1);
+        expect((await here.post("off", {}, false)).statusCode).toBe(403);
+        if (offered) {
+          const on = await here.post("on", { allow_reading: true });
+          expect(on.statusCode).toBe(429);
+          expect(here.repository.switchOn).not.toHaveBeenCalled();
+        }
+        expect(here.admit.mock.calls.every(([operation]) => operation === "REPLY_READING_SWITCH")).toBe(true);
+        expect(here.admit).toHaveBeenCalledTimes(offered ? 1 : 0);
+      } finally { await here.app.close(); }
+    }
   });
 
   it("the database's own refusal of an on reads as not offered; its session refusal stays the API's generic one", async () => {
