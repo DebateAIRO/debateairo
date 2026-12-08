@@ -8,13 +8,14 @@ import { describe, expect, it } from "vitest";
 import type { UnwrittenPathRewrite } from "@debateai/db";
 import type { ProviderGateway } from "@debateai/providers";
 import {
-  UNKNOWN_PARENT_CODES, createPathRewriteInFlight, runDigPathRewrite, type PathRewriteRunnerSettings, type PathRewriteStoredInput
+  UNKNOWN_PARENT_CODES, createPathRewriteInFlight, digPathsOf, runDigPathRewrite, type PathRewriteRunnerSettings, type PathRewriteStoredInput
 } from "../../apps/runner/src/path-rewrite.js";
+import { composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
 import { createReplayBook, recordedCalls } from "../../apps/runner/src/run-replay.js";
 import {
-  DIG_A, DIG_B, PARENT_RUN, POSITION, dig, digSnapshot, memoryStore, membersOf, parentOf, recorded, settingsOver, team, until,
-  type Logged
+  DIG_A, DIG_B, PARENT_RUN, POSITION, dig, digSnapshot, down, memoryStore, membersOf, parentOf, recorded, settingsOver, team, until, vendor,
+  writesFitting, type Logged
 } from "../support/path-rewrite-world.js";
 
 /** 0135's material in memory: what `recordInput` stored, read back by `storedInputOf`. */
@@ -205,5 +206,63 @@ describe("W3-7 the sweep runs a stopped rewrite again", () => {
       list: async () => { throw Object.assign(new Error("Should Harbour Town build a pier?"), { code: "57P01" }); } }))
       .toEqual({ listed: 0, rewritten: 0, skipped: 0 });
     expect(logged).toEqual([{ event: "PATH_REWRITE_SWEEP_UNREAD", detail: { code: "57P01" } }]);
+  });
+});
+
+/**
+ * The runner's composed rewrite serves every settings version it still runs, so its configured members include DeepSeek's older
+ * build (for older debates), configured before the newer one. A dig's backup is one of the AIs its own settings version seats.
+ */
+describe("the composed rewrite's backups are the dig's own settings version's", () => {
+  const MODELS: Readonly<Record<string, string>> = Object.freeze({ "ref-haiku": "claude-haiku-5-5", "ref-glm": "zai-org/GLM-5.3-Flash",
+    "ref-deepseek-replaced": "deepseek-ai/DeepSeek-V4.1-Flash", "ref-deepseek": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "ref-qwen": "Qwen/Qwen3.8-Flash" });
+  /** The composition over the given team plus the older DeepSeek build, configured right before the newer one. */
+  function composed(vendors: ReturnType<typeof team>, seatedModelsOf?: (runId: string, free: boolean) => readonly string[] | null) {
+    const replaced = vendor("deepseek-replaced", MODELS["ref-deepseek-replaced"]!, "DeepSeek", writesFitting);
+    const configured = [vendors.haiku, vendors.glm, replaced, vendors.deepseek, vendors.qwen];
+    const made = composePathRewrite({ pool: {} as never, log: () => undefined,
+      targets: configured.map((entry) => ({ providerRef: entry.providerRef, model: MODELS[entry.providerRef]! })),
+      members: configured.map((entry) => ({ provider: entry.gateway, providerRef: entry.providerRef, maker: entry.maker })),
+      ...(seatedModelsOf === undefined ? {} : { seatedModelsOf }) })!;
+    return { made, replaced };
+  }
+  /** The dig's own paths stored and its turn left without a row, as a runner that stopped mid-rewrite leaves it; then one sweep pass. */
+  async function sweptWith(roles: Parameters<typeof sweepPathRewrites>[0]["roles"], store: ReturnType<typeof memoryStore>) {
+    const inputs = inputStore();
+    const settings = withSources(settingsOver({ store, digs: new Map([[DIG_A, dig()]]) }), inputs.sources);
+    const digPaths = await digPathsOf(settings, digSnapshot(DIG_A, membersOf(team())), (use) => use());
+    await inputs.sources.recordInput(DIG_A, "item-2222", digPaths);
+    return sweepPathRewrites({ rewrite: settings, roles, now: NOW, list: async () => [open(DIG_A, 1)] });
+  }
+
+  it("GLM down: the newer build the dig's version seats checks; the older build configured before it is never asked", async () => {
+    const vendors = team({ glm: down });
+    const asked: string[] = [];
+    const { made, replaced } = composed(vendors, (runId, free) => {
+      asked.push(`${runId}:${String(free)}`);
+      return free ? [MODELS["ref-glm"]!, MODELS["ref-deepseek"]!] : [MODELS["ref-haiku"]!, MODELS["ref-glm"]!, MODELS["ref-deepseek"]!, MODELS["ref-qwen"]!];
+    });
+    // The climb, the main-answer update and a public dig's check are handed the very same roles.
+    expect(made.treeSweep.tree.roles).toBe(made.sweep.roles);
+    expect(made.publicTree.roles).toBe(made.sweep.roles);
+    const store = memoryStore();
+    expect(await sweptWith(made.sweep.roles, store)).toEqual({ listed: 1, rewritten: 1, skipped: 0 });
+    expect(store.rewrites[0]).toMatchObject({ outcome: "READY", failureCode: null });
+    expect(store.rewrites[0]!.checkerLineage).toMatchObject({ maker: "DeepSeek", provider_ref: "ref-deepseek" });
+    expect(replaced.requests).toEqual([]);
+    expect(vendors.deepseek.requests.map((request) => request.callSiteKey)).toEqual(["PATH_REWRITE:CHECKER:1:BACKUP"]);
+    expect(vendors.qwen.requests).toEqual([]);
+    // The dig's own version, on its plan side (this dig is paid).
+    expect(new Set(asked)).toEqual(new Set([`${DIG_A}:false`]));
+  });
+
+  it("no line-up: every configured member may stand in, in the configured order, as before", async () => {
+    const vendors = team({ glm: down });
+    const { made, replaced } = composed(vendors);
+    const store = memoryStore();
+    await sweptWith(made.sweep.roles, store);
+    expect(store.rewrites[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-deepseek-replaced" });
+    expect(replaced.requests.map((request) => request.callSiteKey)).toEqual(["PATH_REWRITE:CHECKER:1:BACKUP"]);
+    expect(vendors.deepseek.requests).toEqual([]);
   });
 });
