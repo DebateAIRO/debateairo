@@ -1514,10 +1514,10 @@ exit 0
 
 Expect `the setting is written: …` (or `… there already …`), the list as apt reads it with `postgresql-18$` and
 `postgresql-18-`, one line per installed database package (today `postgresql-18: installed 18.7-…; no update of it
-waits now`), the number of packages the dry run would install now, then `DBHOLD_DONE`. To confirm on the server: the
-dry run's two lines this step reads (`Initial blacklist:` and `Packages that will be upgraded:`) are unattended-upgrades'
-own log lines, read from its source; if the step stops on either although apt reads the list, ask with the step's last
-line.
+waits now`), the number of packages the dry run would install now, then `DBHOLD_DONE`. The dry run's two lines this
+step reads (`Initial blacklist:` and `Packages that will be upgraded:`) are unattended-upgrades' own log lines, as its
+version 2.12 on this server writes them; if the step stops on either although apt reads the list, ask with the step's
+last line.
 
 **Updating on purpose** is DBUPDATE (below). Nothing else changes: `apt-get install` by hand still installs the held
 packages, and `apt list --upgradable` still shows a waiting update.
