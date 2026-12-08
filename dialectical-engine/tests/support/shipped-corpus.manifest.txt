@@ -711,6 +711,7 @@ apps/ui/components/auth/InlineFieldMessage.tsx
 apps/ui/components/auth/ItalyApprovalBox.tsx
 apps/ui/components/auth/LockoutPrompt.tsx
 apps/ui/components/auth/OnboardingEvidence.tsx
+apps/ui/components/auth/PasskeyFirstSignIn.tsx
 apps/ui/components/auth/PhoneField.tsx
 apps/ui/components/auth/RecoveryFlow.tsx
 apps/ui/components/auth/RecoveryHelpFlow.tsx
@@ -1077,6 +1078,7 @@ apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/index.ts
 apps/ui/lib/observability/logger.ts
 apps/ui/lib/observability/suspiciousScoring.ts
+apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
 apps/ui/lib/phoneCompletionDraft.ts
 apps/ui/lib/phoneCompletionDraftClear.ts

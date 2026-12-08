@@ -79,7 +79,7 @@ export function AccountMenu({ authenticated, catalog: provided, client = contrac
         catch { setError(true); }
         finally { flight.current = false; setBusy(false); }
     }
-    if (signedIn !== true) return signedIn === false && signInHref ? <a className={signInClassName} href={signInHref}>{look?.signInLabel ?? t(catalog, 'chrome.logIn')}</a> : null;
+    if (signedIn !== true) return signedIn === false && signInHref ? <a className={signInClassName} href={signInHref} data-passkey-first="">{look?.signInLabel ?? t(catalog, 'chrome.logIn')}</a> : null;
     const menuLabel = look?.trigger?.label ?? t(catalog, 'chrome.account');
     // Focus that leaves for another control closes the menu and stays there; focus that leaves for nowhere (no
     // relatedTarget: it would land on <body>) closes it onto the trigger, unless a press or the logout in flight caused it.

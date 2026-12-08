@@ -79,7 +79,8 @@ export class ConsumerWebAuthnService implements ConsumerWebAuthnApplication {
             const c = await this.repository.readChallenge(hash, 'ENROLLMENT', bindingHash);
             if (c === null || c.origin !== this.origin || c.rpId !== this.rpId || (c.purpose === 'ADD_PASSKEY' && (session === undefined || session.userId !== c.userId)))
                 throw new Error('CONSUMER_AUTH_INVALID');
-            const verified = await verifyConsumerRegistration(parsed.credential, c);
+            // The browser's automatic passkey (no prompt) is accepted only when adding one to a signed-in account.
+            const verified = await verifyConsumerRegistration(parsed.credential, c, { quietAllowed: c.purpose === 'ADD_PASSKEY' });
             const material = c.purpose === 'INITIAL_ENROLLMENT' ? this.sessions.prepare(source) : undefined;
             const committed = await this.repository.completeEnrollment({ ...verified, handleHash: hash, challengeHash: c.challengeHash, bindingHash, ...(source.socialBrowserHash===undefined?{}:{browserHash:source.socialBrowserHash}),admittedProviders:await this.sessions.socialBindings?.()??[],
                 ...(parsed.label === undefined ? {} : { label: parsed.label }), ...(material === undefined ? { sessionId: session!.session.session_id, tokenHash: session!.tokenHash } : { material: persistence(material) }) }, this.legal, source, candidate => this.enrollmentOptions(parsed.challenge_handle, parsed.challenge_handle, candidate));
