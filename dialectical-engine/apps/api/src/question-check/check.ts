@@ -35,6 +35,12 @@ const QUESTION_CHECK_FAILURES_SENT_AGAIN: ReadonlySet<QuestionCheckFailureCode> 
   "QUESTION_CHECK_TRANSPORT_FAILED", "QUESTION_CHECK_HTTP_STATUS", "QUESTION_CHECK_ANSWER_NOT_JSON", "QUESTION_CHECK_ANSWER_SCHEMA"
 ]);
 
+/**
+ * An AI the check asks after its first AI's sends gave no readable verdict (transport.ts QUESTION_CHECK_BACKUP_AIS), with the
+ * price its own sends are recorded at.
+ */
+export type QuestionCheckBackup = Readonly<{ port: QuestionCheckPort; price: Readonly<{ input: number; output: number }> }>;
+
 export function createQuestionCheck(deps: {
   subjects: QuestionSubjects;
   port: () => QuestionCheckPort | null;
@@ -45,8 +51,17 @@ export function createQuestionCheck(deps: {
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
   /**
-   * False: the packet is sent once, never a second time. Only the operator's trial of the checks (tools/check-trial) sets it:
-   * it shows each answer the judge gave and spends only the calls it announced. The site's check leaves it out.
+   * The AIs asked, in turn, each once, when the first AI's sends gave no readable verdict and its last failure is one another AI
+   * may end differently: on QUESTION_CHECK_FAILURES_SENT_AGAIN's list, including one the same AI would meet again (a halted
+   * gate, a model it does not serve now, a status that refuses its request), but never a money stop or a vendor that declined
+   * to answer (`noBackup`). Each is sent the same packet, inside the same deadline, with the day pot asked first as before every
+   * send. Only a site with the gates has any (compose.ts); without them the check asks its one AI, as before.
+   */
+  backups?: readonly QuestionCheckBackup[];
+  /**
+   * False: the packet is sent once, to the first AI only: never a second time, never to a backup. Only the operator's trial of
+   * the checks (tools/check-trial) sets it: it shows each answer the judge gave and spends only the calls it announced. The
+   * site's check leaves it out.
    */
   secondSend?: boolean;
 }): { check(questionLine: string, ask?: QuestionCheckAsk): Promise<QuestionCheckOutcome> } {
@@ -88,6 +103,9 @@ export function createQuestionCheck(deps: {
       const deferredUnavailable = (code: QuestionCheckFailureCode): QuestionCheckOutcome => ({ outcome: "UNAVAILABLE", code });
       // The first send's failure, once the same packet is sent a second time.
       let sentAgainAfter: QuestionCheckFailureCode | null = null;
+      // The first AI's last failure, once a backup is asked, and which backup (0 or 1) gave the readable answer.
+      let backupsAfter: QuestionCheckFailureCode | null = null;
+      let answeredByBackup: number | null = null;
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           abort.abort();
@@ -107,18 +125,21 @@ export function createQuestionCheck(deps: {
         }
       };
       /**
-       * One send of the packet, its spend recorded as every send's is. `failure` is the send's failure, or null for a verdict;
-       * `again` when a second send of the same packet may end differently.
+       * One send of the packet to one AI, its spend recorded at that AI's price as every send's is. `failure` is the send's
+       * failure, or null for a verdict; `again` when a second send of the same packet to the same AI may end differently;
+       * `backup` when another AI may; `slotsFull` when the gate's slots stayed full for its whole slot wait.
        */
-      const send = async (packet: PromptPacket, expectedCall: string): Promise<{
-        outcome: QuestionCheckOutcome; failure: QuestionCheckFailureCode | null; again: boolean;
+      const send = async (to: QuestionCheckBackup, packet: PromptPacket, expectedCall: string): Promise<{
+        outcome: QuestionCheckOutcome; failure: QuestionCheckFailureCode | null; again: boolean; backup: boolean; slotsFull: boolean;
       }> => {
         let completion: Awaited<ReturnType<QuestionCheckPort["complete"]>> | undefined;
         let outcome: QuestionCheckOutcome;
         let failure: QuestionCheckFailureCode | null = null;
         let refused = false;
+        let noBackup = false;
+        let slotsFull = false;
         try {
-          completion = await port.complete({ packet, signal: abort.signal });
+          completion = await to.port.complete({ packet, signal: abort.signal });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
           const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule);
           if (answer.ok) outcome = outcomeOf(answer.subject, answer.healthy, answer.alternative);
@@ -131,6 +152,8 @@ export function createQuestionCheck(deps: {
             : abort.signal.aborted ? "QUESTION_CHECK_DEADLINE"
             : "QUESTION_CHECK_TRANSPORT_FAILED";
           refused = error instanceof QuestionCheckFailure && error.refused;
+          noBackup = error instanceof QuestionCheckFailure && error.noBackup;
+          slotsFull = error instanceof QuestionCheckFailure && error.slotsFull;
           outcome = deferredUnavailable(failure);
         }
 
@@ -141,9 +164,9 @@ export function createQuestionCheck(deps: {
         try {
           await deps.spend.record({
             spendId: randomUUID(),
-            providerRef: `question-check:${port.providerRef}:${port.modelId}`,
+            providerRef: `question-check:${to.port.providerRef}:${to.port.modelId}`,
             chargedOn,
-            chargeMicros: languageCheckChargeMicros(usage, price),
+            chargeMicros: languageCheckChargeMicros(usage, to.price),
             inputTokens: usage.inputTokens,
             outputTokens: usage.outputTokens
           });
@@ -157,34 +180,60 @@ export function createQuestionCheck(deps: {
             spendRetryAt = startedAt.getTime() + SPEND_RETRY_MS;
           deps.report({ event: "api.question_check.spend_unrecorded", code: "QUESTION_CHECK_SPEND_RECORD_DOWN" });
         }
-        return { outcome, failure, again: failure !== null && QUESTION_CHECK_FAILURES_SENT_AGAIN.has(failure) && !refused };
+        const cures = failure !== null && QUESTION_CHECK_FAILURES_SENT_AGAIN.has(failure);
+        return { outcome, failure, again: cures && !refused, backup: cures && !noBackup, slotsFull };
       };
       const work = async (): Promise<QuestionCheckOutcome> => {
         if (await dayPotRefuses()) return deferredUnavailable("QUESTION_CHECK_BUDGET_REFUSED");
         if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
         const { packet, expectedCall } = buildQuestionCheckPacket(questionLine, subjects);
-        const first = await send(packet, expectedCall);
+        const firstAi: QuestionCheckBackup = { port, price };
+        /** Whether one more send may go out at all: time left, the spend record up, and room in the day pot (asked last). */
+        const mayStillSend = async (): Promise<boolean> =>
+          !abort.signal.aborted && spendRetryAt <= startedAt.getTime() && !(await dayPotRefuses()) && !abort.signal.aborted;
+        let last = await send(firstAi, packet, expectedCall);
         // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the
         // same AI, with the very same packet (its boundary marker and the value the answer must carry), inside the same deadline,
         // when the spend record is not down and the day pot still has room. Otherwise the first send's end stands, as before.
-        if (deps.secondSend === false || first.failure === null || !first.again || abort.signal.aborted || spendRetryAt > startedAt.getTime()
-          || await dayPotRefuses() || abort.signal.aborted) return first.outcome;
-        sentAgainAfter = first.failure;
-        return (await send(packet, expectedCall)).outcome;
+        // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead,
+        // when there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
+        if (deps.secondSend === false || last.failure === null) return last.outcome;
+        const backups = deps.backups ?? [];
+        if (last.again && !(last.slotsFull && backups.length > 0) && await mayStillSend()) {
+          sentAgainAfter = last.failure;
+          last = await send(firstAi, packet, expectedCall);
+        }
+        // Then the backups, in their order, each once, with the same packet: only while there is no readable verdict and the
+        // last failure is one another AI may end differently, and by the same money and time rules as every send.
+        for (const [position, backup] of backups.entries()) {
+          if (last.failure === null || !last.backup || !(await mayStillSend())) break;
+          backupsAfter ??= last.failure;
+          last = await send(backup, packet, expectedCall);
+          if (last.failure === null) answeredByBackup = position;
+        }
+        return last.outcome;
       };
-      // Said with the answer the person gets, so a second send the deadline cut short is told as failed, never later.
+      // Said with the answer the person gets, so a send the deadline cut short is told as failed, never later. The second try
+      // answered when the first AI's second send gave the readable answer, not when a backup did.
       const reportSecondTry = (answered: boolean): void => {
         if (sentAgainAfter === null) return;
         deps.report({ event: answered ? "api.question_check.second_try_answered" : "api.question_check.second_try_failed", code: sentAgainAfter });
       };
+      const reportBackups = (answered: boolean): void => {
+        if (backupsAfter === null) return;
+        deps.report({ event: !answered ? "api.question_check.backups_failed" : answeredByBackup === 0
+          ? "api.question_check.first_backup_answered" : "api.question_check.second_backup_answered", code: backupsAfter });
+      };
       try {
         const outcome = await Promise.race([work(), deadline]);
-        reportSecondTry(outcome.outcome !== "UNAVAILABLE");
+        reportSecondTry(outcome.outcome !== "UNAVAILABLE" && answeredByBackup === null);
+        reportBackups(outcome.outcome !== "UNAVAILABLE");
         if (outcome.outcome === "UNAVAILABLE") deps.report({ event: "api.question_check.unavailable", code: outcome.code });
         return outcome;
       } catch (error) {
         if (!abort.signal.aborted && !(error instanceof QuestionCheckFailure && error.code === "QUESTION_CHECK_DEADLINE")) throw error;
         reportSecondTry(false);
+        reportBackups(false);
         return unavailable("QUESTION_CHECK_DEADLINE");
       } finally {
         if (timer !== undefined) clearTimeout(timer);

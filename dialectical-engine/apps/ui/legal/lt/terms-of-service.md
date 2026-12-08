@@ -233,7 +233,7 @@ Dialectical Engine siūlo nemokamą planą. Prieinami trys mokami planai, **Plus
 
 **Nepavykę mokėjimai.** Jei mokėjimas nepavyksta, 7 dienas bandome dar kartą ir prieš pakeisdami paskyrą į nemokamą planą įspėjame jus el. paštu. Debatų dėl nepavykusio mokėjimo neištriname.
 
-**Mokesčiai ir kam mokate.** Į kainas įskaičiuotas PVM, GST ar pardavimo mokestis, priklausantis nuo jūsų gyvenamosios vietos ir parodomas prieš jums mokant. Pardavėjas yra DMS Merchandise Shop S.R.L., kuris išrašo jūsų sąskaitą faktūrą ir išlieka atsakingas už pačią paslaugą bei šias Sąlygas.
+**Mokesčiai ir kam mokate.** Į kainas įskaičiuotas PVM arba GST, priklausantis nuo jūsų gyvenamosios vietos. Jungtinėse Amerikos Valstijose ir Kanadoje kainos rodomos be mokesčių, o jūsų atsiskaitymo adresui taikomas pardavimo mokestis (arba GST, HST ar provincijos mokestis) pridedamas mokant. Bet kuriuo atveju bendra suma parodoma prieš jums mokant. Pardavėjas yra DMS Merchandise Shop S.R.L., kuris išrašo jūsų sąskaitą faktūrą ir išlieka atsakingas už pačią paslaugą bei šias Sąlygas.
 
 **Mokėjimo būdai.** Mokate kortele. Priimame Visa ir Mastercard korteles; American Express kortelių nepriimame. Mokėjimus kortele tvarko NETOPIA Payments (netopia-payments.com), o visas jūsų kortelės numeris niekada nepasiekia mūsų.
 

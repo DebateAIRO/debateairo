@@ -6,7 +6,9 @@ import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
+import { AiCallsTable, type AiCallsClient } from "./AiCallsTable";
 import { Btn, Failed, Field, Hd, None, Plain, Select, Tray } from "./StaffParts";
+import { StepName } from "./StepName";
 import { firstId, formatCost, formatCount, formatShare, listLine, planWords, shortId } from "./aiCostWords";
 
 const K = "staff.aiCost";
@@ -25,8 +27,8 @@ function Table({ head, rows, attrs = {} }: { head: readonly ReactNode[]; rows: r
 
 /**
  * The Owner's "AI cost": what debates really cost in AI money, to see what to improve and where the money goes. Three
- * groups: one debate taken apart (by part, by step, by model), the recent debates with the dearest ones listed, and each
- * vendor's charges by month. The server is the only judge of who the Owner is: a refused read of the recent debates
+ * groups: one debate taken apart (by part, by step, by model, then every AI call it made), the recent debates with the dearest
+ * ones listed, and each vendor's charges by month. The server is the only judge of who the Owner is: a refused read of the recent debates
  * renders nothing at all. A later read the server could not finish keeps the last answer on the page and says so.
  */
 export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiCostClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
@@ -113,7 +115,7 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
           {looked.kind === "notFound" ? <Failed>{t(catalog, `${K}.debate.notFound`)}</Failed> : null}
           {looked.kind === "failed" ? <Failed>{t(catalog, `${K}.debate.failed`)}</Failed> : null}
         </div>
-        {looked.kind === "shown" ? <DebateCost debate={looked.debate} catalog={catalog} locale={locale} cost={cost} count={count} when={when}/> : null}
+        {looked.kind === "shown" ? <DebateCost debate={looked.debate} catalog={catalog} locale={locale} cost={cost} count={count} when={when} calls={api}/> : null}
       </div>
     </Tray>
 
@@ -151,7 +153,7 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
         <p className="sm t2">{t(catalog, `${K}.outside.hint`)}</p>
         {page.outside.length === 0 ? <None data-ai-cost-outside-none="">{t(catalog, `${K}.outside.none`)}</None>
           : <Table attrs={{ "data-ai-cost-outside": "" }} head={[t(catalog, `${K}.outside.what`), t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`)]}
-            rows={page.outside.map((line) => [line.source, [line.words ?? line.source, cost(line.charge_micros), count(line.charges)]] as const)}/>}
+            rows={page.outside.map((line) => [line.source, [<StepName key="step" name={line.name} words={line.words} code={line.source}/>, cost(line.charge_micros), count(line.charges)]] as const)}/>}
       </div>
     </Tray>
 
@@ -165,9 +167,12 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
   </>;
 }
 
-/** One debate taken apart: what it is, its total, its list-price line, then by part, by step and by model, the cache and the calls never answered. */
-function DebateCost({ debate, catalog, locale, cost, count, when }: { debate: AiCostDebate; catalog: MessageCatalog; locale: string;
-  cost: (micros: number) => string; count: (value: number) => string; when: (at: string) => string }) {
+/**
+ * One debate taken apart: what it is, its total, its list-price line, then by part, by step and by model, the cache and the calls
+ * never answered; under the sums, every AI call it made (AiCallsTable), each with its stored reply's "Read this reply".
+ */
+function DebateCost({ debate, catalog, locale, cost, count, when, calls }: { debate: AiCostDebate; catalog: MessageCatalog; locale: string;
+  cost: (micros: number) => string; count: (value: number) => string; when: (at: string) => string; calls: AiCallsClient }) {
   const total = debate.total;
   const share = (micros: number) => formatShare(locale, micros, total.charge_micros) ?? "";
   const plan = planWords(debate.plan_tier, catalog);
@@ -195,7 +200,8 @@ function DebateCost({ debate, catalog, locale, cost, count, when }: { debate: Ai
         cost(part.charge_micros), count(part.charges), share(part.charge_micros)]] as const)}/>
     <h4 className="b">{t(catalog, `${K}.steps.title`)}</h4>
     <Table attrs={{ "data-ai-cost-steps": "" }} head={[t(catalog, `${K}.steps.step`), t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`), t(catalog, `${K}.share`)]}
-      rows={debate.steps.map((step) => [step.code, [step.words ?? step.code, cost(step.charge_micros), count(step.charges), share(step.charge_micros)]] as const)}/>
+      rows={debate.steps.map((step) => [step.code, [<StepName key="step" name={step.name} words={step.words} code={step.code}/>, cost(step.charge_micros),
+        count(step.charges), share(step.charge_micros)]] as const)}/>
     <h4 className="b">{t(catalog, `${K}.models.title`)}</h4>
     <Table attrs={{ "data-ai-cost-models": "" }} head={[t(catalog, `${K}.models.model`), t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`), t(catalog, `${K}.share`)]}
       rows={debate.models.map((model) => [model.provider_ref, [model.provider_ref, cost(model.charge_micros), count(model.charges), share(model.charge_micros)]] as const)}/>
@@ -203,5 +209,8 @@ function DebateCost({ debate, catalog, locale, cost, count, when }: { debate: Ai
       share: formatShare(locale, total.cached_input_tokens, total.input_tokens)!, reported: count(total.cached_reported_charges), charges: count(total.charges) })}</p> : null}
     {debate.unanswered.charges > 0 ? <p className="sm" data-ai-cost-unanswered>{t(catalog, `${K}.unanswered`, {
       count: count(debate.unanswered.charges), cost: cost(debate.unanswered.charge_micros) })}</p> : null}
+    <h4 className="b">{t(catalog, "staff.aiCalls.title")}</h4>
+    <p className="sm t2">{t(catalog, "staff.aiCalls.hint")}</p>
+    <AiCallsTable key={debate.root_run_id} debateRef={debate.root_run_id} client={calls} catalog={catalog} locale={locale}/>
   </div>;
 }

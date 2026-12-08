@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  AI_PROBLEM_LINES_SHOWN, AI_PROBLEM_NO_CALL_SITE, COST_STEP_WORDS, aiProblemStepOf, buildAiProblemsPage,
+  AI_PROBLEM_LINES_SHOWN, AI_PROBLEM_NO_CALL_SITE, COST_STEP_NAMES, COST_STEP_WORDS, aiProblemStepOf, buildAiProblemsPage,
   type AiProblemsLineAnswer, type AiProblemsRowAnswer, type AiProblemsSpanAnswer
 } from "@debateai/budget";
 import * as contract from "@debateai/contract";
@@ -55,25 +55,28 @@ describe("a call site's step in plain words", () => {
     expect(checkers.length).toBeGreaterThan(10);
     expect(others.length).toBeGreaterThan(15);
     for (const key of [...checkers, ...checkers.map(backupCheckerCallSiteKey), ...others]) {
-      const { step, words } = aiProblemStepOf(key);
+      const { step, name, words } = aiProblemStepOf(key);
       expect(words, `${key} -> ${step}`).toEqual(expect.any(String));
       expect(words, key).toBe(COST_STEP_WORDS[step]);
+      // The backup twin keeps its step's short name too: the tab marks a backup in its own column.
+      expect(name, key).toBe(COST_STEP_NAMES[step]);
     }
   });
 
   it("names a backup checker's step, a seat's step and a repair by the same family as the cost read-out", () => {
-    expect(aiProblemStepOf("INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP")).toEqual({ step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer" });
-    expect(aiProblemStepOf("STORY:CHECKER:4")).toEqual({ step: "STORY:CHECKER", words: "checking the story" });
-    expect(aiProblemStepOf("JUDGE:root:0:seat:runnerUp")).toEqual({ step: "JUDGE:root", words: "writing the positions" });
-    expect(aiProblemStepOf("PATH_REWRITE:CHECKER:#")).toEqual({ step: "PATH_REWRITE:CHECKER", words: "a dig: checking the rewrite" });
-    expect(aiProblemStepOf("WEB:read1:0:3")).toEqual({ step: "WEB:read1", words: "reading the pages found (reader 1)" });
+    expect(aiProblemStepOf("INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP")).toEqual({ step: "INVESTIGATION_REPORT:ANSWER_CHECK", name: "Report: answer check",
+      words: "the final report: checking its answer" });
+    expect(aiProblemStepOf("STORY:CHECKER:4")).toEqual({ step: "STORY:CHECKER", name: "Story: check", words: "checking the story" });
+    expect(aiProblemStepOf("JUDGE:root:0:seat:runnerUp")).toEqual({ step: "JUDGE:root", name: "Debate: positions", words: "writing the positions" });
+    expect(aiProblemStepOf("PATH_REWRITE:CHECKER:#")).toEqual({ step: "PATH_REWRITE:CHECKER", name: "Dig: rewrite check", words: "a dig: checking the rewrite" });
+    expect(aiProblemStepOf("WEB:read1:0:3")).toEqual({ step: "WEB:read1", name: "Web: reader 1", words: "reading the pages found (reader 1)" });
     expect(aiProblemStepOf("REPAIR:STRUCTURE:STORY:CHECKER:1").step).toBe("REPAIR:STRUCTURE");
   });
 
   it("keeps a step it has no words for as its family's code, never drops it", () => {
-    expect(aiProblemStepOf("NEW_STEP:THING:7")).toEqual({ step: "NEW_STEP:THING", words: null });
-    expect(aiProblemStepOf("ODD")).toEqual({ step: "ODD", words: null });
-    expect(aiProblemStepOf("")).toEqual({ step: AI_PROBLEM_NO_CALL_SITE, words: null });
+    expect(aiProblemStepOf("NEW_STEP:THING:7")).toEqual({ step: "NEW_STEP:THING", name: null, words: null });
+    expect(aiProblemStepOf("ODD")).toEqual({ step: "ODD", name: null, words: null });
+    expect(aiProblemStepOf("")).toEqual({ step: AI_PROBLEM_NO_CALL_SITE, name: null, words: null });
   });
 });
 
@@ -94,7 +97,7 @@ describe("the page's lines", () => {
     }), 7);
     expect(page.lines).toHaveLength(2);
     expect(page.lines[0]).toEqual({
-      step: "STORY:CHECKER", words: "checking the story", model: GLM, kind: "CUT_OFF", levels: ["high", "low"], count: 3, sends: 7,
+      step: "STORY:CHECKER", name: "Story: check", words: "checking the story", model: GLM, kind: "CUT_OFF", levels: ["high", "low"], count: 3, sends: 7,
       ended: { asked_again: 1, repaired: 0, backup: 1, not_answered: 1, unknown: 0 }, backup_sends: 0, charge_micros: 33,
       // The largest limit asked; the cut-off whose thinking took the largest share of its limit (4,096 of 8,192 over 6,000 of 16,384).
       cut_off: { limit: 16_384, most_thinking: { thinking_tokens: 4_096, limit: 8_192 } }, refused: null
@@ -167,7 +170,7 @@ describe("the newest problem sends", () => {
       row({ site: "", run_id: null, root_run_id: null, started_at: null, plan_tier: null, kind: "NO_ANSWER", issues: null, ended: "UNKNOWN",
         input_tokens: null, output_tokens: null, thinking_tokens: null, limit: null, charge_micros: null, reply_ref: null })
     ] }), 7);
-    expect(page.latest[0]).toEqual({ ...row(), step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer",
+    expect(page.latest[0]).toEqual({ ...row(), step: "INVESTIGATION_REPORT:ANSWER_CHECK", name: "Report: answer check", words: "the final report: checking its answer",
       issues: [{ code: "too_big", path: "problem" }] });
     expect(page.latest[1]).toMatchObject({ step: "PATH_REWRITE:WRITER", run_id: DIG, root_run_id: ROOT, kind: "CUT_OFF", ended: "BACKUP", issues: null });
     expect(page.latest[2]).toMatchObject({ step: "PANEL", site: null, issues: null, publication_ref: PAGE });

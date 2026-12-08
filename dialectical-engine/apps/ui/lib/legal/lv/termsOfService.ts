@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Atcelšana.", text: "Atcelšana. Abonementu varat atcelt jebkurā laikā sadaļā Iestatījumi → Abonements ar vienu apstiprinājuma klikšķi vai atcelšanas lapā dezbatere.ro/cancel, kurā nav jāpierakstās. Atcelšana stājas spēkā pašreizējā norēķinu perioda beigās, un līdz tam jūs saglabājat piekļuvi. Mēs nepadarīsim atcelšanu sarežģītāku par abonēšanu." },
       { kind: "p", lead: "Cenas izmaiņas", text: "Cenas izmaiņas stājas spēkā tikai atjaunošanas brīdī. Mēs vismaz 30 dienu iepriekš pa e-pastu paziņojam jauno cenu un nosūtām atcelšanas saiti. Ja jūsu valsts tiesību akti prasa skaidri izteiktu piekrišanu cenas izmaiņām, mēs to lūdzam; citādi, ja neko nedarāt, jaunā cena tiek piemērota no nākamās atjaunošanas. A pielikumā norādīti reģionālie noteikumi." },
       { kind: "p", lead: "Neizdevušies maksājumi.", text: "Neizdevušies maksājumi. Ja maksājums neizdodas, mēs atkārtojam mēģinājumus 7 dienas un pirms jūsu konta pazemināšanas uz bezmaksas plānu brīdinām jūs pa e-pastu. Mēs nedzēšam jūsu debates neizdevušās apmaksas dēļ." },
-      { kind: "p", lead: "Nodokļi un maksājuma saņēmējs.", text: "Nodokļi un maksājuma saņēmējs. Cenās ir iekļauts PVN, GST vai tirdzniecības nodoklis atkarībā no jūsu dzīvesvietas, un tas tiek parādīts pirms maksājuma veikšanas. Pārdevējs ir DMS Merchandise Shop S.R.L., kas izsniedz jūsu rēķinu un paliek atbildīgs par pašu pakalpojumu un šiem Noteikumiem." },
+      { kind: "p", lead: "Nodokļi un maksājuma saņēmējs.", text: "Nodokļi un maksājuma saņēmējs. Cenās ir iekļauts PVN vai GST atkarībā no jūsu dzīvesvietas. Amerikas Savienotajās Valstīs un Kanādā cenas tiek rādītas bez nodokļa, un jūsu norēķinu adresei piemērojamais tirdzniecības nodoklis (vai GST, HST vai provinces nodoklis) tiek pieskaitīts maksājuma laikā. Jebkurā gadījumā kopsumma tiek parādīta pirms maksājuma veikšanas. Pārdevējs ir DMS Merchandise Shop S.R.L., kas izsniedz jūsu rēķinu un paliek atbildīgs par pašu pakalpojumu un šiem Noteikumiem." },
       { kind: "p", lead: "Maksājumu veidi.", text: "Maksājumu veidi. Jūs maksājat ar karti. Mēs pieņemam Visa un Mastercard kartes; American Express kartes mēs nepieņemam. Kartes maksājumus apstrādā NETOPIA Payments (netopia-payments.com), un pilns jūsu kartes numurs nekad nenonāk pie mums." },
       { kind: "p", lead: "Piegāde.", text: "Piegāde. Dialectical Engine ir tiešsaistes pakalpojums, tāpēc jums nekas netiek nosūtīts. Jūsu maksas plāna funkcijas jūsu kontā ir pieejamas, tiklīdz maksājums ir apstiprināts." },
       { kind: "p", lead: "Maksājumu apstrīdēšana.", text: "Maksājumu apstrīdēšana. Ja apstrīdat maksājumu pie savas kartes izdevēja, mēs varam apturēt maksas funkcijas, kamēr strīds tiek atrisināts. Par to mēs neiekasējam maksu." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "588f59b2d344f50a4abe471248e9d041b67e544bf4113233ad06c6880d91033e",
+  sha256: "87ad896f2809d3eb82bd4b0a5985f096f5ee30ecb71ce6d564286e61c7013f6d",
   eyebrow: "PAKALPOJUMA NOTEIKUMI · v1.0 · SPĒKĀ NO 2026. GADA 7. DECEMBRA",
   title: "Kam jūs piekrītat",
   lede: "Līgums starp jums un DMS Merchandise Shop S.R.L., izklāstīts vienkāršā valodā. Deviņpadsmit sadaļas un A pielikums — ritiniet līdz beigām.",

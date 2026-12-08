@@ -46,8 +46,8 @@ export function aiCostPage(days: number) {
     total: { charge_micros: 142_365 * scale, charges: 96 * scale },
     debates: { count: dearest.length * scale, median_micros: 21_900, ninetieth_micros: 58_000, dearest },
     outside: [
-      { source: "START_LISTS", words: "The small AIs before Start", charge_micros: 4_210 * scale, charges: 12 * scale },
-      { source: "PUBLICATION_CHECK", words: null, charge_micros: 640 * scale, charges: 3 * scale }
+      { source: "START_LISTS", name: "Debate: start paths", words: "The small AIs before Start", charge_micros: 4_210 * scale, charges: 12 * scale },
+      { source: "PUBLICATION_CHECK", name: null, words: null, charge_micros: 640 * scale, charges: 3 * scale }
     ],
     vendors: [month(0), month(1), month(2)].flatMap((value, back) => [
       { month: value, vendor: "vendor-alpha", charge_micros: 98_000 - back * 20_000, charges: 70 - back * 10 },
@@ -68,11 +68,11 @@ export function aiCostDebate(ref: string) {
       { kind: "DIG", run_id: DIG, started_at: at(0.5), public_dig: true, ...sums(18_200, 6, 4, 3_600) }
     ],
     steps: [
-      { code: "PATH_WRITE", words: "Writing the paths", ...sums(31_000, 5, 5) },
-      { code: "PATH_CLIMB", words: "Carrying a dig's finding up", ...sums(17_400, 4, 2) },
-      { code: "WEB_SEARCH", words: "Web searches", ...sums(9_960, 6, 6) },
-      { code: "STORY_WRITE", words: null, ...sums(3_080, 1, 0) },
-      { code: "PATH_CHECK:TINY", words: null, ...sums(40, 1, 0) }
+      { code: "PATH_WRITE", name: "Path: writing", words: "Writing the paths", ...sums(31_000, 5, 5) },
+      { code: "PATH_CLIMB", name: "Dig: climb rewrite", words: "Carrying a dig's finding up", ...sums(17_400, 4, 2) },
+      { code: "WEB_SEARCH", name: "Web: searches", words: "Web searches", ...sums(9_960, 6, 6) },
+      { code: "STORY_WRITE", name: null, words: null, ...sums(3_080, 1, 0) },
+      { code: "PATH_CHECK:TINY", name: null, words: null, ...sums(40, 1, 0) }
     ],
     models: [
       { provider_ref: "vendor-alpha:model-large", maker: "Maker A", model_id: "model-large", ...sums(42_100, 7, 7) },

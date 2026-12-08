@@ -83,6 +83,7 @@
   "home.closingLede": "質問を1つしてみてください。わかりやすい回答と、その根拠となる論点、そしてまだ決着していないことがわかります。",
   "home.pricingCopyTaxIncluded": "無料で始められます。有料プランは月額 {price} から（税込）。いつでも解約できます。",
   "home.pricingCopyNoTax": "無料で始められます。有料プランは月額 {price} から（税金の加算なし）。いつでも解約できます。",
+  "home.pricingCopyTaxAtPayment": "無料で始められます。有料プランは月額 {price} から（決済時に税金が加算されます）。いつでも解約できます。",
   "home.pricingCopyChoose": "無料で始められます。有料プランの価格には、お住まいの国の税が含まれています。いつでも解約できます。",
   "home.pricingCopyFree": "無料で始められます。カードは不要です。",
   "home.pricingLink": "プランを見る",

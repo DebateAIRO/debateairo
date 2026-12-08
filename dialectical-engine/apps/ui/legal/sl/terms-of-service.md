@@ -233,7 +233,7 @@ Dialectical Engine ponuja brezplačen paket. Na voljo so trije plačljivi paketi
 
 **Neuspela plačila.** Če plačilo ne uspe, ga ponovno poskušamo izvesti 7 dni in vas po e-pošti opozorimo, preden vaš račun prestavimo na brezplačni paket. Vaših razprav zaradi neuspelega plačila ne izbrišemo.
 
-**Davki in prejemnik plačila.** Cene vključujejo DDV, GST ali prometni davek, kar je odvisno od kraja, kjer živite, in je prikazano pred plačilom. Prodajalec je DMS Merchandise Shop S.R.L., ki vam izda račun in ostaja odgovoren za samo storitev in za te Pogoje.
+**Davki in prejemnik plačila.** Cene vključujejo DDV ali GST, kar je odvisno od kraja, kjer živite. V Združenih državah Amerike in Kanadi so cene prikazane brez davka, prometni davek (ali GST, HST ali provincialni davek) za vaš naslov za izstavitev računa pa se doda ob plačilu. V vsakem primeru je skupni znesek prikazan pred plačilom. Prodajalec je DMS Merchandise Shop S.R.L., ki vam izda račun in ostaja odgovoren za samo storitev in za te Pogoje.
 
 **Načini plačila.** Plačate s kartico. Sprejemamo kartice Visa in Mastercard; kartic American Express ne sprejemamo. Plačila s kartico obdeluje NETOPIA Payments (netopia-payments.com), celotna številka vaše kartice pa nikoli ne pride do nas.
 

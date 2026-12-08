@@ -366,6 +366,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The Owner's AI problems (0234): GET /v1/admin/ai-problems.
     // Reading the AIs' work (0235): GET /v1/account/help-improve, POST …/off, POST …/on, POST /v1/admin/ai-work/{ref}/read, and
     // GET /v1/admin/ai-work/readers, POST and DELETE …/{staffId}.
-    expect(contractInventory.routes).toHaveLength(252);
+    // Every AI call of one debate (0236): GET /v1/admin/ai-calls/{ref}.
+    expect(contractInventory.routes).toHaveLength(253);
   });
 });

@@ -85,6 +85,7 @@
   "home.closingLede": "Postavite jedno pitanje. Dobivate jednostavan odgovor, točke na kojima počiva i ono što je još otvoreno.",
   "home.pricingCopyTaxIncluded": "Počnite besplatno. Plaćeni planovi počinju od {price} mjesečno s uključenim porezom. Otkažite bilo kada.",
   "home.pricingCopyNoTax": "Počnite besplatno. Plaćeni planovi počinju od {price} mjesečno, bez dodanog poreza. Otkažite bilo kada.",
+  "home.pricingCopyTaxAtPayment": "Počnite besplatno. Plaćeni planovi počinju od {price} mjesečno, uz porez koji se dodaje na naplati. Otkažite bilo kada.",
   "home.pricingCopyChoose": "Počnite besplatno. Cijene plaćenih planova uključuju porez vaše zemlje. Otkažite bilo kada.",
   "home.pricingCopyFree": "Počnite besplatno. Kartica nije potrebna.",
   "home.pricingLink": "Pogledajte planove",

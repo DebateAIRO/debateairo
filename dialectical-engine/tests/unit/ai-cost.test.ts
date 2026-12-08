@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { AiCostDebateSchema, AiCostPageSchema } from "@debateai/contract";
 import {
+  COST_STEP_NAMES,
   COST_STEP_WORDS,
   aiCostVendorOf,
   buildAiCostDebate,
@@ -90,7 +91,8 @@ describe("one debate's AI cost", () => {
       ["WEB_SEARCH", 7], ["STORY_UNANSWERED", 3], ["BRAND_NEW_SOURCE/SOMETHING:new", 2], ["PATH_REWRITE", 1]
     ]);
     expect(view.steps[0]!.words).toBe(COST_STEP_WORDS["JUDGE:defender"]);
-    expect(view.steps.find((step) => step.code === "BRAND_NEW_SOURCE/SOMETHING:new")!.words).toBeNull();
+    expect(view.steps[0]!.name).toBe(COST_STEP_NAMES["JUDGE:defender"]);
+    expect(view.steps.find((step) => step.code === "BRAND_NEW_SOURCE/SOMETHING:new")).toMatchObject({ name: null, words: null });
   });
 
   it("models: by provider, maker and model, dearest first", () => {
@@ -157,15 +159,16 @@ describe("a span's AI cost", () => {
 
   it("outside: each source with the read-out's words where it has them, dearest first, adding up to what was sent", () => {
     expect(page.outside).toEqual([
-      { source: "PRE_START", words: COST_STEP_WORDS["PRE_START"], charge_micros: 40, charges: 8 },
-      { source: "QUESTION_CHECK", words: COST_STEP_WORDS["QUESTION_CHECK"], charge_micros: 15, charges: 5 },
-      { source: "SOMETHING_NEW", words: null, charge_micros: 5, charges: 1 }
+      { source: "PRE_START", name: COST_STEP_NAMES["PRE_START"], words: COST_STEP_WORDS["PRE_START"], charge_micros: 40, charges: 8 },
+      { source: "QUESTION_CHECK", name: COST_STEP_NAMES["QUESTION_CHECK"], words: COST_STEP_WORDS["QUESTION_CHECK"], charge_micros: 15, charges: 5 },
+      { source: "SOMETHING_NEW", name: null, words: null, charge_micros: 5, charges: 1 }
     ]);
   });
 
   it("every source a charge outside a debate can have has plain words", () => {
     for (const source of ["SUPPORT", "LANGUAGE_CHECK", "QUESTION_CHECK", "ASK_CLARIFY", "PRE_START", "SYNTHESIS_CHECK"]) {
       expect(COST_STEP_WORDS[source], source).toEqual(expect.any(String));
+      expect(COST_STEP_NAMES[source], source).toEqual(expect.any(String));
     }
   });
 

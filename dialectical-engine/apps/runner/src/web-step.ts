@@ -76,7 +76,7 @@ import {
   type PerplexitySearchMode, type PerplexitySearchPort, type PerplexitySearchRequest, type PromptContract, type PromptPacket,
   type ProviderGateway, type ProviderReplyRecord
 } from "@debateai/providers";
-import type { WebSearchCostSeam } from "@debateai/budget";
+import { WEB_CALL_ALLOWANCES, type WebSearchCostSeam } from "@debateai/budget";
 import { WEB_SITES_LIMITS, webOriginOfPaths, webSearchCapForPaths, webSitesOf, type PlanId, type WebOrigin } from "@debateai/register";
 import { laneSearchPort } from "./call-lane-gateway.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
@@ -883,11 +883,13 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     refOf: webReplyTextRef
   }) };
 
-  // Reader 1 and its pick (a reused page is not read again: its reading joins the pick as it was given).
+  // Reader 1 and its pick (a reused page is not read again: its reading joins the pick as it was given). A reading call asks
+  // its output room (web-reader-all.ts `readerOneRoundRoom`), never less than the run's own bound; the pick keeps the bound.
   const readerOne = context.readerOne;
   const readerOneCall: ReaderOneCall = async (request) => {
     try {
       const result = await readerOne.provider.call({ ...call, callSiteKey: request.callSiteKey, providerRef: readerOne.providerRef,
+        bound: withOutputRoom(call.bound, request.outputRoom),
         packet: request.packet, vendorPacketOf: fromStore ?? request.vendorPacketOf,
         sentInputTokensBelow: WEB_READER_ONE_LIMITS.callInputTokensBelow, classifyContent: request.classifyContent, ...replyRecord });
       return { kind: "ANSWERED", content: result.content, maker: result.maker, rawArtifactRef: result.rawArtifactRef };
@@ -924,6 +926,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     try {
       const packet = webTopRecordedPacket(request.contract, request.material, request.pageTexts);
       const result = await member.provider.call({ ...call, callSiteKey: request.callSiteKey, providerRef: member.providerRef, packet,
+        bound: withOutputRoom(call.bound, WEB_TOP_READER_OUTPUT_ROOM),
         vendorPacketOf: fromStore ?? ((recorded) => packetWithPageTexts(recorded, request.pageTexts)),
         classifyContent: request.classifyContent, ...replyRecord });
       return { kind: "ANSWERED", content: result.content, maker: result.maker };
@@ -1077,6 +1080,18 @@ async function prePickedPages<T extends Readonly<{ title: string | null; url: st
 function callShape(input: WebStepInput, keepRoom: Readonly<{ keepRoomMicros?: number }>) {
   return Object.freeze({ runId: input.runId, subjectItemId: input.subjectItemId, role: "JUDGE" as const, lane: "served" as const,
     bound: input.bound, contractHash: input.contractHash, ...keepRoom });
+}
+
+/**
+ * Readers 2 and 3's output room: the output the start estimate holds for each of their calls (one per reader and pack, no
+ * re-send). They share the run's bound with reader 1 and their replies were cut off at it too; a larger room would pass
+ * what the estimate holds for them, which admission and the gates' check count.
+ */
+export const WEB_TOP_READER_OUTPUT_ROOM = WEB_CALL_ALLOWANCES.topReaderOutputTokens;
+
+/** The run's bound with a reader call's output room as its token ceiling, never below the bound's own. Absent: the bound. */
+function withOutputRoom(bound: CallBound, outputRoom: number | undefined): CallBound {
+  return outputRoom === undefined || outputRoom <= bound.tokenCeiling ? bound : Object.freeze({ ...bound, tokenCeiling: outputRoom });
 }
 
 /** Task 91j D: whether a reader call ended refused as cut off at its output room (the gateway's LENGTH_EXCEEDED). */

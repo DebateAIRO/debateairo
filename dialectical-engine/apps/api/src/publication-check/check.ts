@@ -9,8 +9,16 @@ import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, PERSONAL_DETAILS_R
 export type JudgeFailureCause = "JUDGE_NOT_CONFIGURED" | "JUDGE_DOOR_REFUSED" | "JUDGE_TRANSPORT_FAILED"
   | "JUDGE_HTTP_STATUS" | "JUDGE_DEADLINE" | "JUDGE_ANSWER_NOT_JSON" | "JUDGE_ANSWER_SCHEMA" | "JUDGE_ANSWER_UNKNOWN_PART";
 export class PublicationJudgeFailure extends Error {
-  /** `refused`: the transport knows the same call sent again meets the same refusal (gate-transport.ts refusedAgain). */
-  constructor(override readonly cause: JudgeFailureCause, readonly refused = false) { super(cause); this.name = "PublicationJudgeFailure"; }
+  /**
+   * `refused`: the transport knows the same call sent again meets the same refusal (gate-transport.ts refusedAgain).
+   * `noBackup`: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
+   * `slotsFull`: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the call
+   * goes to the backup at once instead of to this AI a second time.
+   */
+  constructor(override readonly cause: JudgeFailureCause, readonly refused = false, readonly noBackup = false, readonly slotsFull = false) {
+    super(cause);
+    this.name = "PublicationJudgeFailure";
+  }
 }
 
 /**
@@ -25,6 +33,22 @@ export class PublicationJudgeFailure extends Error {
 const JUDGE_FAILURES_SENT_AGAIN: ReadonlySet<JudgeFailureCause> = new Set<JudgeFailureCause>([
   "JUDGE_TRANSPORT_FAILED", "JUDGE_HTTP_STATUS", "JUDGE_ANSWER_NOT_JSON", "JUDGE_ANSWER_SCHEMA", "JUDGE_ANSWER_UNKNOWN_PART"
 ]);
+
+/**
+ * Whether the calls still without a verdict may go to the next AI (a backup, gate-transport.ts PUBLICATION_CHECK_BACKUP_AIS):
+ * only when no call gave a verdict that refuses or doubts, the time is not up, and every call still without a verdict failed
+ * in a way another AI may end differently: a failure on JUDGE_FAILURES_SENT_AGAIN's list, including one the same AI would meet
+ * again (a halted gate, a model it does not serve now, a status that refuses its request), but never a money stop at the gate
+ * or a vendor that declined to answer (`noBackup`). A readable verdict is never put to another AI, whatever it says.
+ */
+function backupMayAnswer(results: readonly JudgeCallResult[], noBackup: ReadonlySet<number>, signal: AbortSignal): boolean {
+  if (combineJudgeCalls(results).outcome !== "UNAVAILABLE" || signal.aborted) return false;
+  const failed = results.flatMap((result, index) => result.ok ? [] : [index]);
+  return failed.length > 0 && failed.every(index => {
+    const result = results[index]!;
+    return !result.ok && JUDGE_FAILURES_SENT_AGAIN.has(result.cause) && !noBackup.has(index);
+  });
+}
 export interface PublicationJudgePort {
   readonly providerRef: string;
   readonly modelId: string;
@@ -63,11 +87,18 @@ export interface PublicationContentCheck {
  */
 type JudgeOptions = {
   judge: PublicationJudgePort | null; deadlineMs: number; maxMaterialCodePoints?: number; maxConcurrentCalls?: number;
-  /** Where the check says it sent calls a second time and how that ended: an event and a code, never any text it judged. */
+  /**
+   * The AIs asked, in turn, once the first AI's two sends left calls without a verdict (backupMayAnswer): each gets only the
+   * calls still without one, in one wave, under the same bound of calls in flight and the same deadline. Only a site with the
+   * gates has any (main.ts); without them the check asks its one judge, as before.
+   */
+  backups?: readonly PublicationJudgePort[];
+  /** Where the check says it sent calls a second time, or to a backup, and how that ended: an event and a code, never any text it judged. */
   report?: (line: Readonly<{ event: string; code: string }>) => void;
   /**
-   * False: every call is sent once, never a second time. Only the operator's trial of the checks (tools/check-trial) sets it:
-   * it shows each answer the judge gave and spends only the calls it announced. The site's checks leave it out.
+   * False: every call is sent once, to the first AI only: never a second time, never to a backup. Only the operator's trial of
+   * the checks (tools/check-trial) sets it: it shows each answer the judge gave and spends only the calls it announced. The
+   * site's checks leave it out.
    */
   secondSend?: boolean;
 };
@@ -99,13 +130,30 @@ function configuredJudge(judge: PublicationJudgePort | null): PublicationJudgePo
 }
 export type JudgedParts = {
   result: PublicationCheckResult;
-  /** What the judge reported across this check's calls; empty when it reported nothing. */
+  /** What the judges reported across this check's calls; empty when they reported nothing. */
   usage?: Readonly<{ input_tokens?: number; output_tokens?: number; cost_usd?: number }>;
   rules: readonly PublicationCheckRule[];
   partKinds: readonly PublicationPartKind[];
   ground: PublicationRefusalGround | null;
   judgeCallCount: number;
+  /**
+   * The AIs the result rests on, in the order they were asked: for ALLOW, every AI that allowed a part; for BLOCK or UNSURE,
+   * every AI that refused or doubted one; for UNAVAILABLE, every AI that was asked (the first AI when none was sent to). Empty
+   * when there is no judge.
+   */
+  judges: readonly PublicationJudgePort[];
 };
+
+/**
+ * The record's one `judge_provider_ref` / `judge_model_id` for the AIs a result rests on: each AI's identifier joined by "+", in
+ * the order they were asked, so the two stay aligned ("anthropic+deepinfra", "claude-haiku-5-5+deepseek-ai/…"). With the first
+ * AI alone, its own identifiers, exactly as before there were backups. The "+" is in the identifier grammar the table checks
+ * (migrations/0082), so the record needs no change of its own.
+ */
+export function judgeIdentifiersOf(judges: readonly PublicationJudgePort[]): Readonly<{ providerRef: string; modelId: string }> | null {
+  if (judges.length === 0) return null;
+  return Object.freeze({ providerRef: judges.map(judge => judge.providerRef).join("+"), modelId: judges.map(judge => judge.modelId).join("+") });
+}
 
 /** Race even a non-cooperating port; always detach this call's abort listener. */
 async function withinDeadline(judge: PublicationJudgePort, packet: PromptPacket, signal: AbortSignal): Promise<Awaited<ReturnType<PublicationJudgePort["complete"]>>> {
@@ -121,7 +169,8 @@ async function withinDeadline(judge: PublicationJudgePort, packet: PromptPacket,
 
 export async function judgeParts(options: JudgeOptions, parts: readonly CheckedText[]): Promise<JudgedParts> {
   const judge = configuredJudge(options.judge);
-  if (judge === null) return { result: { outcome: "UNAVAILABLE", cause: "JUDGE_NOT_CONFIGURED" }, rules: [], partKinds: [], ground: null, judgeCallCount: 0 };
+  if (judge === null) return { result: { outcome: "UNAVAILABLE", cause: "JUDGE_NOT_CONFIGURED" }, rules: [], partKinds: [], ground: null, judgeCallCount: 0, judges: [] };
+  const backups = options.secondSend === false ? [] : (options.backups ?? []).flatMap(backup => configuredJudge(backup) ?? []);
   const calls = packJudgeCalls(parts, options.maxMaterialCodePoints);
   if (!Number.isSafeInteger(options.deadlineMs) || options.deadlineMs < 1) throw new RangeError("Invalid judge deadline");
   const signal = AbortSignal.timeout(options.deadlineMs);
@@ -129,16 +178,27 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError("Invalid judge concurrency");
   const results: JudgeCallResult[] = new Array(calls.length);
   // Each call's packet, built at its first send. A second send carries the very same packet: the same boundary marker, so the
-  // vendor may read its start from its cache, and the same value the answer must carry.
+  // vendor may read its start from its cache, and the same value the answer must carry. A backup is sent the same packet too.
   const framed: { packet: PromptPacket; expectedCall: string }[] = new Array(calls.length);
   // The calls whose last send failed in a way the transport knows the same call meets again.
   const refused = new Set<number>();
+  // The calls whose last send failed in a way after which no other AI is asked (a money stop, a vendor that declined).
+  const noBackup = new Set<number>();
+  // The calls whose last send met the gate's slots full for its whole slot wait.
+  const slotsFull = new Set<number>();
+  // The AI whose readable answer each call holds.
+  const answeredBy: (PublicationJudgePort | undefined)[] = new Array(calls.length);
   let judgeCallCount = 0;
   const usage: { input_tokens?: number; output_tokens?: number; cost_usd?: number } = {};
   const add = (key: keyof typeof usage, value: number | undefined) => { if (value !== undefined) usage[key] = (usage[key] ?? 0) + value; };
-  async function send(index: number): Promise<void> {
+  const report = (event: string, code: JudgeFailureCause): void => {
+    try { options.report?.({ event, code }); } catch { /* A failing log sink never fails a check. */ }
+  };
+  async function send(index: number, by: PublicationJudgePort): Promise<void> {
     const call = calls[index]!;
     refused.delete(index);
+    noBackup.delete(index);
+    slotsFull.delete(index);
     if (signal.aborted) { results[index] = { ok: false, cause: "JUDGE_DEADLINE" }; return; }
     try {
       if (framed[index] === undefined) {
@@ -147,45 +207,74 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
       }
       const { packet, expectedCall } = framed[index]!;
       judgeCallCount++;
-      const response = await withinDeadline(judge!, packet, signal);
+      const response = await withinDeadline(by, packet, signal);
       add("input_tokens", response.usage?.input_tokens);
       add("output_tokens", response.usage?.output_tokens);
       add("cost_usd", response.usage?.cost_usd);
-      results[index] = parseJudgeAnswer(response.text, call.fields.map(field => field.name), expectedCall);
+      const result = parseJudgeAnswer(response.text, call.fields.map(field => field.name), expectedCall);
+      results[index] = result;
+      if (result.ok) answeredBy[index] = by;
     } catch (error) {
       const cause = error instanceof TypedDomainError && error.code.startsWith("PROMPT_") ? "JUDGE_DOOR_REFUSED"
         : signal.aborted ? "JUDGE_DEADLINE"
         : error instanceof PublicationJudgeFailure ? error.cause : "JUDGE_TRANSPORT_FAILED";
       results[index] = { ok: false, cause };
       if (error instanceof PublicationJudgeFailure && error.refused) refused.add(index);
+      if (error instanceof PublicationJudgeFailure && error.noBackup) noBackup.add(index);
+      if (error instanceof PublicationJudgeFailure && error.slotsFull) slotsFull.add(index);
     }
   }
-  /** One wave: the calls at these indexes, in order, never more than the bound in flight. */
-  async function wave(indexes: readonly number[]): Promise<void> {
+  /** One wave to one AI: the calls at these indexes, in order, never more than the bound in flight. */
+  async function wave(indexes: readonly number[], by: PublicationJudgePort): Promise<void> {
     let next = 0;
-    const worker = async () => { while (next < indexes.length) await send(indexes[next++]!); };
+    const worker = async () => { while (next < indexes.length) await send(indexes[next++]!, by); };
     await Promise.all(Array.from({ length: Math.min(concurrency, indexes.length) }, () => worker()));
   }
-  await wave(calls.map((_call, index) => index));
+  const failedCalls = (): number[] => results.flatMap((result, index) => result.ok ? [] : [index]);
+  await wave(calls.map((_call, index) => index), judge);
   // One AI call that ends badly must not stop the person's task: when only such failures stand between the parts and an answer,
   // the failed calls are sent once more, in one second wave, inside the same deadline. Not when any call already gave a verdict
   // that refuses or doubts (that stands as given and decides), when a failure is one a second send cannot cure, or when time is up.
+  // A call the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead, when there is
+  // one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
   const firstWave = combineJudgeCalls(results);
-  const failed = results.flatMap((result, index) => result.ok ? [] : [index]);
+  const failed = failedCalls();
   if (options.secondSend !== false && firstWave.outcome === "UNAVAILABLE" && !signal.aborted && failed.length > 0 && failed.every(index => {
     const result = results[index]!;
     return !result.ok && JUDGE_FAILURES_SENT_AGAIN.has(result.cause) && !refused.has(index);
   })) {
-    await wave(failed);
-    const answered = combineJudgeCalls(results).outcome !== "UNAVAILABLE";
-    try {
-      options.report?.({ event: answered ? "api.publication_check.second_try_answered" : "api.publication_check.second_try_failed",
-        code: firstWave.cause! });
-    } catch { /* A failing log sink never fails a check. */ }
+    const again = failed.filter(index => !(backups.length > 0 && slotsFull.has(index)));
+    if (again.length > 0) {
+      await wave(again, judge);
+      report(combineJudgeCalls(results).outcome !== "UNAVAILABLE" ? "api.publication_check.second_try_answered"
+        : "api.publication_check.second_try_failed", firstWave.cause!);
+    }
+  }
+  // Then the backups, in their order, each once: only the calls still without a verdict, in one wave, inside the same deadline,
+  // and only while backupMayAnswer holds. A verdict a backup gives stands as given, as the first AI's does.
+  const asked: PublicationJudgePort[] = [judge];
+  const beforeBackups = combineJudgeCalls(results);
+  let answeredByBackup: number | null = null;
+  for (const [position, backup] of backups.entries()) {
+    if (!backupMayAnswer(results, noBackup, signal)) break;
+    asked.push(backup);
+    await wave(failedCalls(), backup);
+    if (combineJudgeCalls(results).outcome !== "UNAVAILABLE") { answeredByBackup = position; break; }
+  }
+  if (asked.length > 1) {
+    report(answeredByBackup === 0 ? "api.publication_check.first_backup_answered" : answeredByBackup === 1
+      ? "api.publication_check.second_backup_answered" : "api.publication_check.backups_failed", beforeBackups.cause!);
   }
   const combined = combineJudgeCalls(results);
-  if (combined.outcome === "ALLOW") return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
-  if (combined.outcome === "UNAVAILABLE") return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
+  /** The AIs whose answers at these calls the result rests on, in the order they were asked. */
+  const judgesOf = (indexes: readonly number[]): readonly PublicationJudgePort[] =>
+    asked.filter(ai => indexes.some(index => answeredBy[index] === ai));
+  if (combined.outcome === "ALLOW") {
+    return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: judgesOf(calls.map((_call, index) => index)) };
+  }
+  if (combined.outcome === "UNAVAILABLE") {
+    return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: asked };
+  }
   // Every part any call refused or doubted is told, each with what it was refused or doubted for. A call that named no part
   // stands for its own fields (one part kind per call), never for the parts the other calls carried. The personal-details rule's
   // parts are told as personal details; every other refused or doubted part (under rule 1 or 2, or a doubt that named no rule)
@@ -212,7 +301,8 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
     result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
       ...(personalParts.length > 0 ? { personal_details: { parts: personalParts } } : {}),
       automated: true, visibility: "PRIVATE" } },
-    rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage
+    rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage,
+    judges: judgesOf(results.flatMap((result, index) => result?.ok && result.answer.verdict !== "ALLOW" ? [index] : []))
   };
 }
 
@@ -223,19 +313,23 @@ export function createPublicationContentCheck(deps: {
   deadlineMs: number;
   maxMaterialCodePoints?: number;
   maxConcurrentCalls?: number;
-  /** Where the check says it sent calls a second time and how that ended (judgeParts). */
+  /** The AIs asked after the judge, in turn (judgeParts); none without the gates. */
+  backups?: readonly PublicationJudgePort[];
+  /** Where the check says it sent calls a second time, or to a backup, and how that ended (judgeParts). */
   report?: (line: Readonly<{ event: string; code: string }>) => void;
-  /** The first-run measure: what the judge reported using on this check. A failure here is no reason to fail the check. */
+  /** The first-run measure: what the judges reported using on this check. A failure here is no reason to fail the check. */
   recordUsage?: (row: Readonly<{ subject_id: string; attempted_at: Date; judge_call_count: number; input_tokens: number | null; output_tokens: number | null; cost_usd: number | null }>) => Promise<void>;
 }): PublicationContentCheck {
   return { async check({ runId, snapshot }) {
     const attemptedAt = deps.clock(), judge = configuredJudge(deps.judge());
     const judged = await judgeParts({ ...deps, judge }, extractCheckedText(snapshot));
+    // The record names the AIs the result rests on (JudgedParts.judges); with the first AI alone, its own identifiers.
+    const named = judgeIdentifiersOf(judged.judges);
     await deps.recorder.record({
       run_id: runId, attempted_at: attemptedAt, outcome: judged.result.outcome,
       failure_cause: judged.result.outcome === "UNAVAILABLE" ? judged.result.cause : null,
       rules: judged.rules, part_kinds: judged.partKinds, ground: judged.ground,
-      judge_provider_ref: judge?.providerRef ?? null, judge_model_id: judge?.modelId ?? null,
+      judge_provider_ref: named?.providerRef ?? null, judge_model_id: named?.modelId ?? null,
       policy_version: PUBLICATION_CHECK_POLICY_VERSION, judge_call_count: judged.judgeCallCount
     });
     if (judged.judgeCallCount > 0) {

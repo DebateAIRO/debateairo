@@ -3,8 +3,9 @@
  *
  * Plain words: the owner picks how hard each AI thinks, a usual level per AI and, if wanted, a different level for
  * named steps (for example a lighter story writer). Only levels on the AI's reviewed menu (preview-models.ts, the gate
- * holds the same menu) are accepted; anything else stops the app at boot. A step the table does not name runs at its AI's
- * usual level, and an AI the table does not name runs at its row's default, which is exactly today's request.
+ * holds the same menu) are accepted; anything else stops the app at boot. A step the table does not name runs at the
+ * level the code sets for it, if any (PREVIEW_CODE_STEP_LEVELS), else at its AI's usual level, and an AI the table does
+ * not name runs at its row's default, which is exactly today's request.
  */
 import { THINKING_LEVEL_DEFAULT_ONLY, debateRoleFromCallSiteKey, exhaustive, lengthCallStepOf, readWithBackupCheckerKey } from "@debateai/kernel";
 import { previewModelRow, type PreviewEffort, type PreviewModelRow } from "./preview-models.js";
@@ -147,8 +148,9 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
 }
 
 /**
- * Spec 2026-10-12 §4.4: the level a call runs at, as the step's override, else the AI's usual level, else the row's
- * reviewed default. A null step (no step for the call) skips the overrides.
+ * Spec 2026-10-12 §4.4: the level a call runs at, as the step's override in the table, else the level the code sets for
+ * the step (PREVIEW_CODE_STEP_LEVELS), else the AI's usual level, else the row's reviewed default. A null step (no step
+ * for the call) skips the overrides.
  */
 export function previewThinkingLevelFor(levels: PreviewThinkingLevels | undefined, row: PreviewModelRow, step: PreviewThinkingStep | null): PreviewEffort {
   const choice = levels?.[row.model];
@@ -156,12 +158,14 @@ export function previewThinkingLevelFor(levels: PreviewThinkingLevels | undefine
 }
 
 /**
- * Dig-model revision W3-7: the steps whose level the code sets (packages/register PATH_REWRITE_THINKING: the final steps of
- * a dig think low, the owner's rule). The owner's step override still wins; an AI without the level on its menu keeps its
- * usual one.
+ * The steps whose level the code sets. The owner's step override in the table still wins; an AI without the level on its
+ * menu keeps its usual one.
+ * - The final steps of a dig think low (packages/register PATH_REWRITE_THINKING, the owner's rule).
+ * - Reader 1 and its pick think low (apps/runner web-reader-all.ts WEB_READER_ONE_THINKING). Without this the AI's usual
+ *   level in the table applied to them: Claude Haiku's "medium", whose thinking alone filled a reader call's output room.
  */
 export const PREVIEW_CODE_STEP_LEVELS: Readonly<Partial<Record<PreviewThinkingStep, PreviewEffort>>> = Object.freeze({
-  path_rewrite_writer: "low", path_rewrite_checker: "low"
+  path_rewrite_writer: "low", path_rewrite_checker: "low", web_reader: "low", web_pick: "low"
 });
 function codeStepLevel(row: PreviewModelRow, step: PreviewThinkingStep | null): PreviewEffort | undefined {
   // V4 start step (Task 23): the step before Start runs at the AI's lowest level, the last of its strength order (every row has one).

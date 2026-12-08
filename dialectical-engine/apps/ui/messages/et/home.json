@@ -84,6 +84,7 @@
   "home.closingLede": "Esitage üks küsimus. Saate selge vastuse, punktid, millele see tugineb, ja selle, mis on veel lahtine.",
   "home.pricingCopyTaxIncluded": "Alustage tasuta. Tasulised paketid algavad hinnast {price} kuus, maks sisaldub. Tühistage igal ajal.",
   "home.pricingCopyNoTax": "Alustage tasuta. Tasulised paketid algavad hinnast {price} kuus, maksu ei lisandu. Tühistage igal ajal.",
+  "home.pricingCopyTaxAtPayment": "Alustage tasuta. Tasulised paketid algavad hinnast {price} kuus, lisaks maks kassas. Tühistage igal ajal.",
   "home.pricingCopyChoose": "Alustage tasuta. Tasuliste pakettide hinnad sisaldavad teie riigi maksu. Tühistage igal ajal.",
   "home.pricingCopyFree": "Alustage tasuta. Kaarti pole vaja.",
   "home.pricingLink": "Vaadake pakette",

@@ -84,6 +84,7 @@
   "home.closingLede": "Ask one question. You get a plain answer, the points it rests on, and what is still open.",
   "home.pricingCopyTaxIncluded": "Start free. Paid plans start at {price} a month, tax included. Cancel whenever.",
   "home.pricingCopyNoTax": "Start free. Paid plans start at {price} a month, no tax added. Cancel whenever.",
+  "home.pricingCopyTaxAtPayment": "Start free. Paid plans start at {price} a month, plus tax at checkout. Cancel whenever.",
   "home.pricingCopyChoose": "Start free. Paid plans are priced with your country's tax included. Cancel whenever.",
   "home.pricingCopyFree": "Start free. No card needed.",
   "home.pricingLink": "See the plans",

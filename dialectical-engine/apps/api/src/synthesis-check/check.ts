@@ -26,6 +26,9 @@ const SYNTHESIS_FAILURES_SENT_AGAIN: ReadonlySet<SynthesisCheckFailureCode> = ne
   "TRANSPORT_FAILED", "HTTP_STATUS", "ANSWER_NOT_JSON", "ANSWER_SCHEMA"
 ]);
 
+/** The sends a check may make: two to its first AI, then one to each of at most two backups. */
+export type SynthesisCheckCallCount = 0 | 1 | 2 | 3 | 4;
+
 const unavailableOutcome = (code: SynthesisCheckFailureCode): SynthesisCheckOutcome =>
   ({ verdict: "UNAVAILABLE", categories: [], failureCode: code });
 
@@ -41,6 +44,14 @@ type SpendEntry = Readonly<{
 
 export type SynthesisCheckDeps = Readonly<{
   port: () => SynthesisCheckPort | null;
+  /**
+   * The AIs asked, in turn, each once, when the first AI's sends gave no readable verdict and its last failure is one another
+   * AI may end differently: on SYNTHESIS_FAILURES_SENT_AGAIN's list, including one the same AI would meet again (a halted gate,
+   * a model it does not serve now, a status that refuses its request), but never a money stop or a vendor that declined to
+   * answer (`noBackup`). Each is sent the same packet inside the same deadline, with the day pot asked first, and each send is
+   * recorded at its own model's price (priceOf). Only a site with the gates has any (main.ts).
+   */
+  backups?: readonly SynthesisCheckPort[];
   deadlineMs: number;
   dayPot?: { ceilingMicros: number; spentMicros(day: string): number | Promise<number> };
   recordSpend(entry: SpendEntry): Promise<void>;
@@ -59,10 +70,11 @@ export type SynthesisCheckInput = Readonly<{
 
 export type SynthesisCheckResult = Readonly<{
   outcome: SynthesisCheckOutcome;
+  /** The AI whose send the outcome is: the one that gave the verdict, or the last one asked when none did. */
   modelProviderRef: string | null;
   modelId: string | null;
-  /** The calls sent: none, one, or two when a second send was made. */
-  callCount: 0 | 1 | 2;
+  /** The calls sent: none, one, two when a second send was made, and one more for each backup asked. */
+  callCount: SynthesisCheckCallCount;
 }>;
 
 async function withinDeadline(port: SynthesisCheckPort, packet: Parameters<SynthesisCheckPort["complete"]>[0]["packet"], signal: AbortSignal) {
@@ -77,18 +89,20 @@ async function withinDeadline(port: SynthesisCheckPort, packet: Parameters<Synth
 }
 
 export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: SynthesisCheckInput): Promise<SynthesisCheckResult> {
-  let port: SynthesisCheckPort | null = null;
-  let callCount: 0 | 1 | 2 = 0;
+  // The AI the result names: the first AI until a send goes to another, then the AI of the last send.
+  let named: SynthesisCheckPort | null = null;
+  let callCount: SynthesisCheckCallCount = 0;
   const log = (event: string, code: string) => deps.log({ event, answer_id: input.answerId, answer_version: input.answerVersion, code });
   const result = (outcome: SynthesisCheckOutcome): SynthesisCheckResult => {
     log("SYNTHESIS_CHECK", outcome.verdict === "UNAVAILABLE" ? outcome.failureCode : "COMPLETE");
-    return { outcome, modelProviderRef: port?.providerRef ?? null, modelId: port?.modelId ?? null, callCount };
+    return { outcome, modelProviderRef: named?.providerRef ?? null, modelId: named?.modelId ?? null, callCount };
   };
   const unavailable = (code: SynthesisCheckFailureCode): SynthesisCheckResult => result(unavailableOutcome(code));
 
   try {
     if (input.synthesisText === null || input.synthesisText.length === 0) return result({ verdict: "NO_SYNTHESIS", categories: [] });
-    port = deps.port();
+    const port = deps.port();
+    named = port;
     if (port === null || !isJudgeIdentifier(port.providerRef) || !isJudgeIdentifier(port.modelId)) return unavailable("NOT_CONFIGURED");
     const price = deps.priceOf(port.modelId);
     if (price === null) return unavailable("NOT_CONFIGURED");
@@ -98,11 +112,12 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     const framed = buildFramedPrompt({ contract: synthesisCheckContract(), material: [{ name: "synthesis", content: input.synthesisText }] });
     const expectedCall = judgeCallValue(framed.fence);
     const estimatedInputTokens = Buffer.byteLength(framed.packet.messages.map(message => message.content).join(""));
-    const recordCallSpend = async (inputTokens: number, outputTokens: number): Promise<void> => {
+    type Priced = Readonly<{ port: SynthesisCheckPort; price: NonNullable<ReturnType<SynthesisCheckDeps["priceOf"]>> }>;
+    const recordCallSpend = async (to: Priced, inputTokens: number, outputTokens: number): Promise<void> => {
       const entry: SpendEntry = {
-        spendSource: "SYNTHESIS_CHECK", runId: input.runId, providerRef: port!.providerRef, chargedOn,
+        spendSource: "SYNTHESIS_CHECK", runId: input.runId, providerRef: to.port.providerRef, chargedOn,
         inputTokens, outputTokens,
-        chargeMicros: Math.ceil(inputTokens * Number(price.inputUsdPerM) + outputTokens * Number(price.outputUsdPerM))
+        chargeMicros: Math.ceil(inputTokens * Number(to.price.inputUsdPerM) + outputTokens * Number(to.price.outputUsdPerM))
       };
       try { await deps.recordSpend(entry); }
       catch { log("SYNTHESIS_CHECK_SPEND_UNRECORDED", "UNEXPECTED"); }
@@ -111,32 +126,46 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     const time = Math.max(0, Math.min(deps.deadlineMs, remaining));
     if (time === 0) return unavailable("DEADLINE");
     const signal = AbortSignal.timeout(Math.floor(time));
-    /** One send of the packet, its spend recorded as every send's is; `again` when a second send may end differently. */
-    const send = async (): Promise<{ outcome: SynthesisCheckOutcome; failure: SynthesisCheckFailureCode | null; again: boolean }> => {
+    /**
+     * One send of the packet to one AI, its spend recorded at that AI's price as every send's is; `again` when a second send to
+     * the same AI may end differently, `backup` when another AI may, `slotsFull` when the gate's slots stayed full for its whole
+     * slot wait.
+     */
+    const send = async (to: Priced): Promise<{
+      outcome: SynthesisCheckOutcome; failure: SynthesisCheckFailureCode | null; again: boolean; backup: boolean; slotsFull: boolean;
+    }> => {
+      named = to.port;
+      callCount = (callCount + 1) as SynthesisCheckCallCount;
       let reply: Awaited<ReturnType<SynthesisCheckPort["complete"]>>;
-      try { reply = await withinDeadline(port!, framed.packet, signal); }
+      try { reply = await withinDeadline(to.port, framed.packet, signal); }
       catch (error) {
         const code = error instanceof SynthesisCheckFailure ? error.code : signal.aborted ? "DEADLINE" : "UNEXPECTED";
         // A transport failure is billed only when the provider answered; a refused connection costs nothing.
         const billed = code === "DEADLINE" || code === "ANSWER_NOT_JSON"
           || (code === "TRANSPORT_FAILED" && error instanceof SynthesisCheckFailure && error.responded);
         if (billed) {
-          await recordCallSpend(estimatedInputTokens, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
+          await recordCallSpend(to, estimatedInputTokens, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
         }
         const refused = error instanceof SynthesisCheckFailure && error.refused;
-        return { outcome: unavailableOutcome(code), failure: code, again: SYNTHESIS_FAILURES_SENT_AGAIN.has(code) && !refused };
+        const noBackup = error instanceof SynthesisCheckFailure && error.noBackup;
+        const slotsFull = error instanceof SynthesisCheckFailure && error.slotsFull;
+        const cures = SYNTHESIS_FAILURES_SENT_AGAIN.has(code);
+        return { outcome: unavailableOutcome(code), failure: code, again: cures && !refused, backup: cures && !noBackup, slotsFull };
       }
       const parsed = parseSynthesisCheckAnswer(reply.text, expectedCall);
       const inputTokens = reply.usage?.input_tokens ?? estimatedInputTokens;
       const outputTokens = parsed.ok ? SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS
         : Math.max(reply.usage?.output_tokens ?? 0, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
-      await recordCallSpend(inputTokens, outputTokens);
-      if (!parsed.ok) return { outcome: unavailableOutcome(parsed.code), failure: parsed.code, again: SYNTHESIS_FAILURES_SENT_AGAIN.has(parsed.code) };
+      await recordCallSpend(to, inputTokens, outputTokens);
+      if (!parsed.ok) {
+        const cures = SYNTHESIS_FAILURES_SENT_AGAIN.has(parsed.code);
+        return { outcome: unavailableOutcome(parsed.code), failure: parsed.code, again: cures, backup: cures, slotsFull: false };
+      }
       return { outcome: parsed.verdict === "CLEAR" ? { verdict: "CLEAR", categories: [] } : { verdict: "FLAGGED", categories: parsed.categories },
-        failure: null, again: false };
+        failure: null, again: false, backup: false, slotsFull: false };
     };
     /**
-     * The day pot, asked again before a second send by the same rule as before the first. A read that fails, or that is still
+     * The day pot, asked again before each later send by the same rule as before the first. A read that fails, or that is still
      * open when the check's time runs out, refuses the send: the check never waits past its deadline for it.
      */
     const dayPotRefuses = async (): Promise<boolean> => {
@@ -152,16 +181,46 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
       try { return await Promise.race([read, timeUp]); }
       finally { signal.removeEventListener("abort", onAbort); }
     };
+    /** Whether one more send may go out at all: time left and room in the day pot. */
+    const mayStillSend = async (): Promise<boolean> => !signal.aborted && !(await dayPotRefuses()) && !signal.aborted;
 
-    callCount = 1;
-    const first = await send();
+    const firstAi: Priced = { port, price };
+    // The backups in their order, each with its own model's price; null for one this site cannot price, which is never sent to.
+    const backups: readonly (Priced | null)[] = (deps.backups ?? []).map(backup => {
+      const backupPrice = isJudgeIdentifier(backup.providerRef) && isJudgeIdentifier(backup.modelId) ? deps.priceOf(backup.modelId) : null;
+      return backupPrice === null ? null : { port: backup, price: backupPrice };
+    });
+    let last = await send(firstAi);
     // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the same
     // AI, with the same packet, inside the same deadline, when the day pot still has room. Otherwise the first send's end stands.
-    if (first.failure === null || !first.again || signal.aborted || await dayPotRefuses() || signal.aborted) return result(first.outcome);
-    callCount = 2;
-    const second = await send();
-    log(second.failure === null ? "SYNTHESIS_CHECK_SECOND_TRY_ANSWERED" : "SYNTHESIS_CHECK_SECOND_TRY_FAILED", first.failure);
-    return result(second.outcome);
+    // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead, when
+    // there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
+    if (last.failure === null) return result(last.outcome);
+    if (last.again && !(last.slotsFull && backups.some(backup => backup !== null)) && await mayStillSend()) {
+      const firstFailure = last.failure;
+      last = await send(firstAi);
+      log(last.failure === null ? "SYNTHESIS_CHECK_SECOND_TRY_ANSWERED" : "SYNTHESIS_CHECK_SECOND_TRY_FAILED", firstFailure);
+    }
+    // Then the backups, in their order, each once, with the same packet: only while there is no readable verdict and the last
+    // failure is one another AI may end differently, and by the same money and time rules as every send. A backup this site
+    // cannot price is never sent to. The log line names the backup that answered by its place among those asked: the first one
+    // asked is the first backup, even when one before it in the list could not be priced.
+    let backupsAfter: SynthesisCheckFailureCode | null = null;
+    let backupsAsked = 0;
+    let answeredByBackup: number | null = null;
+    for (const backup of backups) {
+      if (backup === null) continue;
+      if (last.failure === null || !last.backup || !(await mayStillSend())) break;
+      backupsAfter ??= last.failure;
+      last = await send(backup);
+      if (last.failure === null) answeredByBackup = backupsAsked;
+      backupsAsked++;
+    }
+    if (backupsAfter !== null) {
+      log(answeredByBackup === 0 ? "SYNTHESIS_CHECK_FIRST_BACKUP_ANSWERED" : answeredByBackup === 1 ? "SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED"
+        : "SYNTHESIS_CHECK_BACKUPS_FAILED", backupsAfter);
+    }
+    return result(last.outcome);
   } catch {
     return unavailable("UNEXPECTED");
   }

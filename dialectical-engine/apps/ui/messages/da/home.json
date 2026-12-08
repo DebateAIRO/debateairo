@@ -84,6 +84,7 @@
   "home.closingLede": "Stil ét spørgsmål. Du får et klart svar, de punkter, det hviler på, og det, der stadig er åbent.",
   "home.pricingCopyTaxIncluded": "Start gratis. Betalte planer starter ved {price} om måneden inkl. skat. Annuller når som helst.",
   "home.pricingCopyNoTax": "Start gratis. Betalte planer starter ved {price} om måneden uden tillagt skat. Annuller når som helst.",
+  "home.pricingCopyTaxAtPayment": "Start gratis. Betalte planer starter ved {price} om måneden, plus skat i kassen. Annuller når som helst.",
   "home.pricingCopyChoose": "Start gratis. Priserne på betalte planer er inklusive dit lands skat. Annuller når som helst.",
   "home.pricingCopyFree": "Start gratis. Intet kort nødvendigt.",
   "home.pricingLink": "Se planerne",

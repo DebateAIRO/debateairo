@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Uppsägning.", text: "Uppsägning. Säg upp när som helst under Inställningar → Abonnemang med ett enda bekräftelseklick eller via uppsägningssidan på dezbatere.ro/cancel, som inte kräver att du loggar in. Uppsägningen träder i kraft vid slutet av den pågående faktureringsperioden, och du behåller åtkomsten fram till dess. Vi kommer inte att göra det svårare att säga upp än det var att teckna abonnemanget." },
       { kind: "p", lead: "Prisändringar", text: "Prisändringar träder i kraft först vid en förnyelse. Vi underrättar dig minst 30 dagar i förväg via e-post och anger det nya priset samt en länk för uppsägning. Om lagen i ditt land kräver ditt uttryckliga samtycke till en prisändring begär vi det; i annat fall gäller det nya priset från nästa förnyelse om du inte gör något. Regionala regler anges i bilaga A." },
       { kind: "p", lead: "Misslyckade betalningar.", text: "Misslyckade betalningar. Om en betalning misslyckas försöker vi igen under 7 dagar och varnar dig via e-post innan vi nedgraderar ditt konto till det kostnadsfria abonnemanget. Vi raderar inte dina debatter på grund av en misslyckad betalning." },
-      { kind: "p", lead: "Skatter och vem du betalar till.", text: "Skatter och vem du betalar till. Priserna inkluderar moms, GST eller omsättningsskatt, vilket beror på var du bor och visas innan du betalar. Säljaren är DMS Merchandise Shop S.R.L., som utfärdar din faktura och förblir ansvarig för tjänsten i sig och för dessa villkor." },
+      { kind: "p", lead: "Skatter och vem du betalar till.", text: "Skatter och vem du betalar till. Priserna inkluderar moms eller GST, vilket beror på var du bor. I USA och Kanada visas priserna exklusive skatt, och omsättningsskatten (eller GST, HST eller provinsskatt) för din faktureringsadress läggs till när du betalar. I båda fallen visas totalbeloppet innan du betalar. Säljaren är DMS Merchandise Shop S.R.L., som utfärdar din faktura och förblir ansvarig för tjänsten i sig och för dessa villkor." },
       { kind: "p", lead: "Betalningssätt.", text: "Betalningssätt. Du betalar med kort. Vi tar emot Visa och Mastercard; vi tar inte emot American Express. Kortbetalningar hanteras av NETOPIA Payments (netopia-payments.com), och ditt fullständiga kortnummer når aldrig fram till oss." },
       { kind: "p", lead: "Leverans.", text: "Leverans. Dialectical Engine är en onlinetjänst, så inget skickas till dig. Funktionerna i ditt betalabonnemang är tillgängliga i ditt konto så snart din betalning har bekräftats." },
       { kind: "p", lead: "Kortreklamationer.", text: "Kortreklamationer. Om du bestrider en debitering hos din kortutgivare kan vi stänga av avgiftsbelagda funktioner medan tvisten handläggs. Vi tar inte ut någon avgift för detta." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "c79eb18fd7f8777157094d32471ff80983cada48e84599f8f7112e2c770fad10",
+  sha256: "e71e4cc3e6aa0ede6f5d8209576d864c0c15d8b2a7e8f60ae5d4a365089b23d2",
   eyebrow: "ANVÄNDARVILLKOR · v1.0 · GÄLLER FRÅN 7 DECEMBER 2026",
   title: "Vad du godkänner",
   lede: "Avtalet mellan dig och DMS Merchandise Shop S.R.L., på ett lättbegripligt språk. Nitton avsnitt och bilaga A — rulla till slutet.",

@@ -85,6 +85,7 @@
   "home.closingLede": "Posez une question. Vous obtenez une réponse claire, les points sur lesquels elle repose, et ce qui reste ouvert.",
   "home.pricingCopyTaxIncluded": "Commencez gratuitement. Les formules payantes démarrent à {price} par mois, taxes comprises. Résiliez à tout moment.",
   "home.pricingCopyNoTax": "Commencez gratuitement. Les formules payantes démarrent à {price} par mois, sans taxe ajoutée. Résiliez à tout moment.",
+  "home.pricingCopyTaxAtPayment": "Commencez gratuitement. Les formules payantes démarrent à {price} par mois, plus la taxe sur la page de paiement. Résiliez à tout moment.",
   "home.pricingCopyChoose": "Commencez gratuitement. Les prix des formules payantes incluent la taxe de votre pays. Résiliez à tout moment.",
   "home.pricingCopyFree": "Commencez gratuitement. Aucune carte requise.",
   "home.pricingLink": "Voir les formules",

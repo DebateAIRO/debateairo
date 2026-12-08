@@ -5,12 +5,13 @@
  * Plain words: every send of every AI call is one row of the ledger. The database counts the sends of a span of days by call site
  * and AI, adds up the problem sends (cut off at the output limit, refused by the step's own check, not answered by the vendor, a
  * backup asked) with how each ended, lists the newest problem sends one by one and the tasks that ended failed. This file names
- * each call site's step in plain words, with the one mapping the cost read-out uses (`callSiteFamily` and `COST_STEP_WORDS`),
+ * each call site's step by its short name and its plain words, with the one mapping the cost read-out uses (`callSiteFamily`,
+ * `COST_STEP_NAMES` and `COST_STEP_WORDS`),
  * adds the call sites of one step together, and puts the worst lines first. Pure: it reads nothing and writes nothing.
  */
 import { TypedDomainError } from "@debateai/kernel";
 import { refusalIssuesOf, type RefusalIssue } from "@debateai/ledger";
-import { COST_STEP_WORDS, callSiteFamily } from "./cost-readout.js";
+import { COST_STEP_NAMES, COST_STEP_WORDS, callSiteFamily } from "./cost-readout.js";
 
 /** What went wrong with one send. */
 export const AI_PROBLEM_KINDS = Object.freeze(["CUT_OFF", "FORM_REFUSED", "NO_ANSWER", "BACKUP_ASKED"] as const);
@@ -92,6 +93,7 @@ export type AiProblemRule = Readonly<{ code: string; path: string | null; count:
 /** One line of "Where it goes wrong": one step, one AI, one kind. */
 export interface AiProblemLine {
   step: string;
+  name: string | null;
   words: string | null;
   model: string;
   kind: AiProblemKind;
@@ -114,6 +116,7 @@ export interface AiProblemRow {
   plan_tier: string | null;
   publication_ref: string | null;
   step: string;
+  name: string | null;
   words: string | null;
   site: string | null;
   model: string;
@@ -168,13 +171,14 @@ function endingOf(value: unknown): AiProblemEnding {
 const byText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0;
 
 /**
- * The step a call site belongs to and its plain words: the cost read-out's family of the key (its key without the indexes that
- * tell one call of a step from the next, a seat's and a backup checker's suffix dropped) and that family's words. A family the
- * words do not know keeps its code, with no words: the page prints the code, so nothing is dropped.
+ * The step a call site belongs to, its short name and its plain words: the cost read-out's family of the key (its key without the
+ * indexes that tell one call of a step from the next, a seat's and a backup checker's suffix dropped) and that family's name and
+ * words. A family the words do not know keeps its code, with no name and no words: the page prints the code, so nothing is dropped.
  */
-export function aiProblemStepOf(site: string): Readonly<{ step: string; words: string | null }> {
+export function aiProblemStepOf(site: string): Readonly<{ step: string; name: string | null; words: string | null }> {
   const step = site === "" ? AI_PROBLEM_NO_CALL_SITE : callSiteFamily(site) || site;
-  return Object.freeze({ step, words: Object.hasOwn(COST_STEP_WORDS, step) ? COST_STEP_WORDS[step]! : null });
+  return Object.freeze({ step, name: Object.hasOwn(COST_STEP_NAMES, step) ? COST_STEP_NAMES[step]! : null,
+    words: Object.hasOwn(COST_STEP_WORDS, step) ? COST_STEP_WORDS[step]! : null });
 }
 
 /**
@@ -195,7 +199,7 @@ function ruleOf(entry: unknown): RefusalIssue | null {
 }
 
 type Accumulated = {
-  step: string; words: string | null; model: string; kind: AiProblemKind; levels: Set<string>; count: number;
+  step: string; name: string | null; words: string | null; model: string; kind: AiProblemKind; levels: Set<string>; count: number;
   ended: Record<Lowercase<AiProblemEnding>, number>; backup_sends: number; charge_micros: number; limit: number | null;
   most_thinking: { thinking_tokens: number; limit: number } | null; rules: Map<string, { code: string; path: string | null; count: number }>;
   unrecorded: number;
@@ -219,11 +223,11 @@ export function buildAiProblemsPage(answer: AiProblemsSpanAnswer, days: number):
   const lines = new Map<string, Accumulated>();
   for (const line of answer.lines) {
     const kind = kindOf(line.kind);
-    const { step, words } = aiProblemStepOf(String(line.site));
+    const { step, name, words } = aiProblemStepOf(String(line.site));
     const key = JSON.stringify([step, String(line.model), kind]);
     let into = lines.get(key);
     if (into === undefined) {
-      into = { step, words, model: String(line.model), kind, levels: new Set(), count: 0, ended: ENDED_ZERO(), backup_sends: 0, charge_micros: 0,
+      into = { step, name, words, model: String(line.model), kind, levels: new Set(), count: 0, ended: ENDED_ZERO(), backup_sends: 0, charge_micros: 0,
         limit: null, most_thinking: null, rules: new Map(), unrecorded: 0 };
       lines.set(key, into);
     }
@@ -256,7 +260,7 @@ export function buildAiProblemsPage(answer: AiProblemsSpanAnswer, days: number):
   }
   const kindOrder = (kind: AiProblemKind): number => AI_PROBLEM_KINDS.indexOf(kind);
   const arranged = [...lines.values()].map((line): AiProblemLine => Object.freeze({
-    step: line.step, words: line.words, model: line.model, kind: line.kind,
+    step: line.step, name: line.name, words: line.words, model: line.model, kind: line.kind,
     levels: Object.freeze([...line.levels].sort(byText)), count: line.count,
     sends: sends.get(JSON.stringify([line.step, line.model])) ?? 0,
     ended: Object.freeze({ ...line.ended }), backup_sends: line.backup_sends, charge_micros: line.charge_micros,
@@ -270,11 +274,11 @@ export function buildAiProblemsPage(answer: AiProblemsSpanAnswer, days: number):
     || right.charge_micros - left.charge_micros || byText(left.step, right.step) || byText(left.model, right.model)
     || kindOrder(left.kind) - kindOrder(right.kind));
   const latest = answer.latest.map((row): AiProblemRow => {
-    const { step, words } = aiProblemStepOf(String(row.site));
+    const { step, name, words } = aiProblemStepOf(String(row.site));
     const site = String(row.site);
     return Object.freeze({
       at: row.at, run_id: row.run_id, root_run_id: row.root_run_id, started_at: row.started_at, plan_tier: row.plan_tier,
-      publication_ref: row.publication_ref, step, words, site: site === "" || site.length > SITE_CHARS ? null : site, model: String(row.model),
+      publication_ref: row.publication_ref, step, name, words, site: site === "" || site.length > SITE_CHARS ? null : site, model: String(row.model),
       level: row.level, kind: kindOf(row.kind), backup: row.backup === true, issues: row.issues === null ? null : refusalIssuesOf(row.issues),
       input_tokens: wholeOrNull(row.input_tokens, "input_tokens"), output_tokens: wholeOrNull(row.output_tokens, "output_tokens"),
       thinking_tokens: wholeOrNull(row.thinking_tokens, "thinking_tokens"), limit: wholeOrNull(row.limit, "limit"),

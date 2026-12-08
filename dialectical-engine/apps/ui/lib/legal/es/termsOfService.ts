@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Cancelación.", text: "Cancelación. Puede cancelar en cualquier momento desde Configuración → Suscripción con un clic de confirmación, o a través de la página de cancelación disponible en dezbatere.ro/cancel, que no exige iniciar sesión. La cancelación surte efecto al final del período de facturación en curso y usted conserva el acceso hasta entonces. No haremos que cancelar sea más difícil que suscribirse." },
       { kind: "p", lead: "Cambios de precio.", text: "Cambios de precio. Solo surten efecto en una renovación. Se los notificamos por correo electrónico con una antelación mínima de 30 días, junto con el nuevo precio y un enlace de cancelación. Cuando la legislación de su país exija su consentimiento expreso para un cambio de precio, se lo solicitaremos; en caso contrario, si no hace nada, el nuevo precio se aplicará a partir de la siguiente renovación. El anexo A indica las normas regionales." },
       { kind: "p", lead: "Pagos fallidos.", text: "Pagos fallidos. Si un pago falla, volveremos a intentarlo durante 7 días y le avisaremos por correo electrónico antes de cambiar su cuenta al plan gratuito. No eliminamos sus debates porque un pago haya fallado." },
-      { kind: "p", lead: "Impuestos y destinatario del pago.", text: "Impuestos y destinatario del pago. Los precios incluyen el IVA, el GST o el impuesto sobre las ventas, según el lugar donde viva, y esto se indica antes de que pague. El vendedor es DMS Merchandise Shop S.R.L., que emite su factura y sigue siendo responsable del servicio en sí y de estos Términos." },
+      { kind: "p", lead: "Impuestos y destinatario del pago.", text: "Impuestos y destinatario del pago. Los precios incluyen el IVA o el GST, según el lugar donde viva. En Estados Unidos y Canadá, los precios se muestran sin impuestos, y el impuesto sobre las ventas (o el GST, el HST o el impuesto provincial) correspondiente a su dirección de facturación se añade al pagar. En cualquier caso, el total se indica antes de que pague. El vendedor es DMS Merchandise Shop S.R.L., que emite su factura y sigue siendo responsable del servicio en sí y de estos Términos." },
       { kind: "p", lead: "Medios de pago.", text: "Medios de pago. El pago se realiza con tarjeta. Aceptamos Visa y Mastercard; no aceptamos American Express. Los pagos con tarjeta son procesados por NETOPIA Payments (netopia-payments.com), y el número completo de su tarjeta nunca llega a nosotros." },
       { kind: "p", lead: "Entrega.", text: "Entrega. Dialectical Engine es un servicio en línea, por lo que no se le envía nada. Las funciones de su plan de pago están disponibles en su cuenta en cuanto se confirma el pago." },
       { kind: "p", lead: "Contracargos.", text: "Contracargos. Si impugna un cargo ante el emisor de su tarjeta, podemos suspender las funciones de pago mientras se resuelve la controversia. No cobramos comisiones por ello." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "19aec557291a268a7eb80fd66fe203eccd47c39b57dbecea572bf0a644890906",
+  sha256: "048070a02333ea9d61da5d18a50fc1fae10c20fab493759b1749f33c2bb0a017",
   eyebrow: "TÉRMINOS DE SERVICIO · v1.0 · EN VIGOR DESDE 7 DE DICIEMBRE DE 2026",
   title: "Lo que usted acepta",
   lede: "El contrato entre usted y DMS Merchandise Shop S.R.L., en lenguaje claro. Diecinueve secciones y el anexo A — desplácese hasta el final.",

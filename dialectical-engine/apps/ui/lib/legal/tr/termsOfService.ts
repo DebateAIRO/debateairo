@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "İptal.", text: "İptal. İstediğiniz zaman Ayarlar → Abonelik bölümünden tek bir teyit tıklamasıyla veya oturum açmanızı gerektirmeyen dezbatere.ro/cancel adresindeki iptal sayfasından iptal edebilirsiniz. İptal, mevcut faturalandırma döneminin sonunda hüküm doğurur ve o zamana kadar erişiminiz sürer. İptal işlemini abone olmaktan daha zor hâle getirmeyiz." },
       { kind: "p", lead: "Fiyat değişiklikleri", text: "Fiyat değişiklikleri yalnızca yenilemede hüküm doğurur. Yeni fiyatı ve bir iptal bağlantısını içeren e-postayı en az 30 gün önceden göndeririz. Ülkenizin hukuku bir fiyat değişikliği için açık rızanızı gerektiriyorsa bunu isteriz; aksi takdirde hiçbir şey yapmazsanız yeni fiyat bir sonraki yenilemeden itibaren uygulanır. Bölgesel kurallar Ek A'da belirtilmiştir." },
       { kind: "p", lead: "Başarısız ödemeler.", text: "Başarısız ödemeler. Ödeme başarısız olursa 7 gün boyunca yeniden dener ve hesabınızı ücretsiz plana düşürmeden önce sizi e-postayla uyarırız. Ödeme başarısız olduğu için tartışmalarınızı silmeyiz." },
-      { kind: "p", lead: "Vergiler ve ödemeyi kime yaptığınız.", text: "Vergiler ve ödemeyi kime yaptığınız. Fiyatlara, yaşadığınız yere bağlı olan ve ödeme öncesinde gösterilen KDV, GST veya satış vergisi dâhildir. Satıcı, faturanızı düzenleyen ve hizmetin kendisinden ve bu Koşullardan sorumlu olmaya devam eden DMS Merchandise Shop S.R.L.'dir." },
+      { kind: "p", lead: "Vergiler ve ödemeyi kime yaptığınız.", text: "Vergiler ve ödemeyi kime yaptığınız. Fiyatlara, yaşadığınız yere bağlı olan KDV veya GST dâhildir. Amerika Birleşik Devletleri ve Kanada'da fiyatlar vergi hariç gösterilir ve fatura adresinize göre satış vergisi (veya GST, HST ya da eyalet vergisi) ödeme sırasında eklenir. Her iki durumda da toplam tutar ödeme öncesinde gösterilir. Satıcı, faturanızı düzenleyen ve hizmetin kendisinden ve bu Koşullardan sorumlu olmaya devam eden DMS Merchandise Shop S.R.L.'dir." },
       { kind: "p", lead: "Ödeme yöntemleri.", text: "Ödeme yöntemleri. Ödemeyi kartla yaparsınız. Visa ve Mastercard kabul ediyoruz; American Express kabul etmiyoruz. Kart ödemeleri NETOPIA Payments (netopia-payments.com) tarafından işlenir ve kartınızın tam numarası hiçbir zaman bize ulaşmaz." },
       { kind: "p", lead: "Teslimat.", text: "Teslimat. Dialectical Engine çevrimiçi bir hizmettir; bu nedenle size hiçbir şey gönderilmez. Ücretli planınızın özellikleri, ödemeniz onaylanır onaylanmaz hesabınızda kullanıma açılır." },
       { kind: "p", lead: "Ters ibrazlar.", text: "Ters ibrazlar. Kartı düzenleyen kuruluş nezdinde bir tahsilata itiraz ederseniz uyuşmazlık çözülene kadar ücretli özellikleri askıya alabiliriz. Bunun için ücret almayız." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "4dbd10d0d34e8d5e27768c8f69634332eb4fe6a44614515edef39b09e1c1cedd",
+  sha256: "2a0e8ac9b86c06f1cd5e7d31b52c72e0e81fa477a4ac4538d203c9e1f6a8fb8f",
   eyebrow: "HİZMET KOŞULLARI · v1.0 · YÜRÜRLÜK TARİHİ 7 ARALIK 2026",
   title: "Kabul ettiğiniz hükümler",
   lede: "Sizinle DMS Merchandise Shop S.R.L. arasındaki sözleşme, sade bir dille. On dokuz bölüm ve Ek A — sonuna kadar kaydırın.",
