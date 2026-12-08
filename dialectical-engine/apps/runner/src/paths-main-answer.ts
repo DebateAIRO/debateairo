@@ -8,6 +8,7 @@ import {
   REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, investigationReportCallSiteKey, writeOverallAnswer, type OverallAnswerWritten, type ReportAnswerDraft,
   type ReportCallMaterial, type ReportSite, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
+import { ANSWER_BACKUPS_PER_SITE } from "./answer-backups.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
 import { dossierRefsOf, investigationReportGuard, type DossierInput, type DossierPath, type DossierSource } from "./investigation-dossier.js";
@@ -20,9 +21,10 @@ import { fitDossierToTokenLine } from "./token-line.js";
  * 54). It is the owner's approved "Overall view, every point" writer (31 Oct), which weighs every path and leaves none out: the
  * report's own answer step, `writeOverallAnswer`, on report.answer.v4 and report.answer-check.v3 byte for byte. Haiku writes and GLM
  * checks (the seats the paths' answers so far sit in), 2 rounds on a paid plan and 1 on Free; a backup checker of a third company
- * when GLM's check cannot be completed (`checkerBackups`); and when Haiku's first draft cannot be had (its reply refused after
- * every repair, cut off with no room left, or Haiku not reached), a writer of a third company writes it, each in turn, by the rule
- * every report and dig step has (`writerBackups`, `runWithBackupWriters`), on the rounds after the first writer's.
+ * when GLM's check cannot be completed (`checkerBackups`: in every round, each remaining company in turn, the story's rule); and
+ * when Haiku's first draft cannot be had (its reply refused after every repair, cut off with no room left, or Haiku not reached),
+ * a writer of a third company writes it, at most two of them in turn (`boundedBackupWriters`), by the rule every report and dig
+ * step has (`writerBackups`, `runWithBackupWriters`), on the rounds after the first writer's.
  *
  * THE MATERIAL is the report's dossier (investigation-dossier.ts), built by code from the paths (`pathsDossierInput`): the question
  * (the person's care sentence is inside it, owner answer Q4), then each path in the person's order as a first-debate path: its answer
@@ -83,7 +85,8 @@ export type PathsMainAnswerInput = Readonly<{
   /**
    * The run's members a backup writer may be, each called through `gateway`, and every member's company: when Haiku's first draft
    * cannot be had, a writer of neither Haiku's nor GLM's company writes the answer, then the next company's when that one fails too,
-   * on the rounds after Haiku's (`COMPOSER:SYNTHESIZER:RETRY:<r>`), checked as Haiku's would be. Absent: no backup writer.
+   * at most two (`boundedBackupWriters`), on the rounds after Haiku's (`COMPOSER:SYNTHESIZER:RETRY:<r>`), checked as Haiku's would
+   * be. Absent: no backup writer.
    */
   writerBackups?: StoryCheckerBackups;
   log: (event: string, detail: Record<string, unknown>) => void;
@@ -148,6 +151,25 @@ function refToNodeOf(input: DossierInput, paths: readonly PathsDossierPath[]): R
   return nodes;
 }
 
+/**
+ * The main answer's backup writers: at most ANSWER_BACKUPS_PER_SITE of the members, in their own order, each of another company
+ * than the writer's, the checker's and every one chosen before it. The writers' rule then asks them in turn, so no more than that
+ * many backup writers are ever asked for one answer.
+ */
+export function boundedBackupWriters(backups: StoryCheckerBackups, writerRef: string, checkerRef: string): StoryCheckerBackups {
+  const known = [...(backups.makers ?? []), ...backups.candidates];
+  const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
+  const taken = new Set([makerOf(writerRef), makerOf(checkerRef)].filter((maker): maker is string => maker !== null));
+  const chosen: StoryCheckerBackups["candidates"][number][] = [];
+  for (const candidate of backups.candidates) {
+    if (chosen.length >= ANSWER_BACKUPS_PER_SITE) break;
+    if (candidate.providerRef === writerRef || candidate.providerRef === checkerRef || taken.has(candidate.maker)) continue;
+    taken.add(candidate.maker);
+    chosen.push(candidate);
+  }
+  return Object.freeze({ candidates: Object.freeze(chosen), ...(backups.makers === undefined ? {} : { makers: backups.makers }) });
+}
+
 /* ----------------------------------------------------------------- the calls and the segments */
 
 /** The first debate's own answer keys: the writer `COMPOSER:SYNTHESIZER:INITIAL:1`, then `RETRY:<r>`; the checker `POST_COMPOSE_R9:EVALUATOR:<r>`. */
@@ -208,13 +230,14 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
   const writer: StoryRoleMaker = Object.freeze({ provider: input.gateway, providerRef: input.seats.writer.providerRef });
   const checker: StoryRoleMaker = Object.freeze({ provider: input.gateway, providerRef: input.seats.checker.providerRef });
   const language = input.question.language;
+  const writerBackups = input.writerBackups === undefined ? undefined : boundedBackupWriters(input.writerBackups, writer.providerRef, checker.providerRef);
   const written = await writeOverallAnswer({
     runId: input.runId, subjectItemId: PATHS_MAIN_ANSWER_SUBJECT, contractHash: engineContractHash(), callSiteOf: pathsMainAnswerCallSiteOf,
     maxRounds: input.free ? INVESTIGATION_REPORT_POLICY.freeMaxRounds : INVESTIGATION_REPORT_POLICY.maxRounds,
     // The first debate's check keeps the bound the price shown before Start counts, not the report's larger one.
     checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
     later: false, goalStated: input.goalStated === true, writer, checker,
-    backupCandidates: input.writerBackups?.candidates ?? [], backupMakers: input.writerBackups?.makers,
+    backupCandidates: writerBackups?.candidates ?? [], backupMakers: writerBackups?.makers,
     ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups }),
     material: built.material,
     // The first debate's answer calls are the writer and the checker on the served lane: the answer's own money, never walled.

@@ -1,9 +1,9 @@
-// A classic debate's answer (a debate that does not argue paths) when its planned writer or checker gives nothing usable: the
-// same AI is asked again inside its own call first; then an AI of another company from the run's own line-up, each in turn;
-// with none left the round ends with nothing to serve (SYNTHESIS_NO_ARTIFACT), which the serve chain serves as the debate's
-// components (round 1) or as the last complete round. Money, the run's attempt ceiling, the month wall, a stopped lane or
-// run, a lost claim and the time limit are never a reason for a backup. A resumed copy whose planned call finds its allowance
-// spent by the lost copy reaches the same backup. Data made up.
+// A classic debate's answer (a debate that does not argue paths) when its planned writer or checker gives nothing usable or cannot
+// be reached: the same AI is asked again inside its own call first; then at most two AIs of other companies from the run's own
+// line-up, each in turn; with none left the round ends with nothing to serve, which the serve chain serves as the debate's
+// components (round 1) or as the last complete round. Money, the run's attempt ceiling, the month wall, a stopped lane or run,
+// an erased run, a lost claim and the time limit are never a reason for a backup, bare or carried inside a dead transport. A
+// resumed copy whose planned call finds its allowance spent by the lost copy goes to the backups. Data made up.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,15 +13,17 @@ import {
   STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHECKER_BACKUP_UNAVAILABLE, STORY_CHECKER_BACKUP_USED, type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  ANSWER_REPLY_REFUSAL_CODES, answerBackupSignalOf, askAnswerBackups, backupAnswerRequest, nextAnswerBackupSignalOf, plannedAfterAnswerBackups,
-  type AnswerBackups
+  ANSWER_BACKUPS_PER_SITE, ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_REPLY_REFUSAL_CODES, answerBackupSignalOf, askAnswerBackups,
+  backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "../../apps/runner/src/answer-backups.js";
-import { callServeRoleWithBackups, fallbackContentRefusal, type ServeRoleMaker } from "../../apps/runner/src/index.js";
+import { callServeRoleWithBackups, callSynthesisRole, fallbackContentRefusal, type ServeRoleMaker } from "../../apps/runner/src/index.js";
 import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
 
 const MONEY = "RUN_COST_ENVELOPE_MONEY_REACHED";
+/** Every stop that ends this copy, the run's spending or the run itself. */
 const COPY_STOPS = ["RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", "RUN_MONTH_PAUSED", "CALL_LANE_STOPPED",
-  "RUN_HANDOVER_IMPOSSIBLE"] as const;
+  "RUN_HANDOVER_IMPOSSIBLE", "PRIVATE_CONTENT_ERASED"] as const;
+const STOPS = [...RUN_LEVEL_SPEND_STOP_CODES, ...COPY_STOPS] as const;
 
 type Behaviour = "ANSWERS" | Error;
 type Asked = { readonly providerRef: string; readonly request: ProviderCallRequest };
@@ -47,12 +49,21 @@ const REQUEST: ProviderCallRequest = Object.freeze({
 const refused = (code = "COMPOSITION_CONTRACT_ERROR") => new TypedDomainError(code, "test-layer: refused after every repair");
 const transport = (lastOutcome: "FAILED" | "TIMED_OUT" = "FAILED", cause: unknown = new Error("socket hang up")) =>
   new ProviderCallFailedError(cause, 2, lastOutcome, "ledger:dead");
+/** A dead transport as the answer's adapters type it (`callSynthesisRole`), the gateway's own failure as its cause. */
+const typedDeath = (raw: unknown) => {
+  const death = new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead");
+  death.cause = raw;
+  return death;
+};
+/** The rule the runner hands over: a seat's runner-up rule (`seatFailureCause`). */
+const deadTransport = (failure: unknown): boolean => seatFailureCause(failure) !== null;
+const facts = (sitsOut = false, raw?: unknown) => ({ sitsOut, deadTransport, ...(raw === undefined ? {} : { raw }) });
 
 /**
- * The run: the planned writer (company A), a second model of company A, the planned checker (company B), and two more companies
- * D and E, in panel order. Each backup's behaviour is given; the planned ones are never called by `askAnswerBackups`.
+ * The run: the planned writer (company A), a second model of company A, the planned checker (company B), and more companies D, E
+ * (and F with `wide`), in panel order. Each backup's behaviour is given; the planned ones are never called by `askAnswerBackups`.
  */
-function world(behaviours: Readonly<Partial<Record<"twinA" | "d" | "e", Behaviour>>> = {}) {
+function world(behaviours: Readonly<Partial<Record<"twinA" | "d" | "e" | "f", Behaviour>>> = {}, wide = false) {
   const asked: Asked[] = [];
   const logged: Array<Readonly<{ event: string; detail: Record<string, unknown> }>> = [];
   const members = [
@@ -60,14 +71,15 @@ function world(behaviours: Readonly<Partial<Record<"twinA" | "d" | "e", Behaviou
     member("ref:twin-a", "Company A", behaviours.twinA ?? "ANSWERS", asked),
     member("ref:checker", "Company B", "ANSWERS", asked),
     member("ref:d", "Company D", behaviours.d ?? "ANSWERS", asked),
-    member("ref:e", "Company E", behaviours.e ?? "ANSWERS", asked)
+    member("ref:e", "Company E", behaviours.e ?? "ANSWERS", asked),
+    ...(wide ? [member("ref:f", "Company F", behaviours.f ?? "ANSWERS", asked)] : [])
   ];
   const sittingOut = new Set<string>();
   const backups = (otherRoleRef: string): AnswerBackups => Object.freeze({
     candidates: () => members.filter((candidate) => !sittingOut.has(candidate.providerRef)),
     makers: members.map((entry) => Object.freeze({ providerRef: entry.providerRef, maker: entry.maker })),
     sitsOut: (providerRef: string) => sittingOut.has(providerRef),
-    deadTransport: (failure: ProviderCallFailedError) => seatFailureCause(failure) !== null,
+    deadTransport,
     otherRoleRef, round: 1,
     log: (event: string, detail: Record<string, unknown>) => { logged.push({ event, detail }); }
   });
@@ -77,53 +89,56 @@ function world(behaviours: Readonly<Partial<Record<"twinA" | "d" | "e", Behaviou
 const callThrough = (backup: Readonly<{ provider: ProviderGateway; providerRef: string }>) =>
   backup.provider.call(backupAnswerRequest(REQUEST, backup.providerRef));
 
-describe("which failure of the planned writer or checker asks a backup", () => {
+describe("which failure of a writer or a checker asks a backup", () => {
   it.each(ANSWER_REPLY_REFUSAL_CODES)("%s, a reply refused after every repair: UNUSABLE", (code) => {
-    expect(answerBackupSignalOf(refused(code))).toBe("UNUSABLE");
+    expect(answerBackupSignalOf(refused(code), facts())).toBe("UNUSABLE");
   });
 
-  it("an allowance an earlier copy of the run spent at the call site: SPENT_EARLIER, so a resumed copy reaches the same backup", () => {
-    expect(answerBackupSignalOf(new TypedDomainError("CALL_BUDGET_EXHAUSTED", "work:backups"))).toBe("SPENT_EARLIER");
+  it("an allowance an earlier copy of the run spent at the call site: SPENT_EARLIER", () => {
+    expect(answerBackupSignalOf(new TypedDomainError("CALL_BUDGET_EXHAUSTED", "work:backups"), facts())).toBe("SPENT_EARLIER");
   });
 
-  it.each([...RUN_LEVEL_SPEND_STOP_CODES, ...COPY_STOPS, "SYNTHESIS_TRANSPORT_DEATH", "SYNTHESIS_ROLE_PROVIDER_UNRESOLVED"])(
-    "never %s: it travels as before", (code) => {
-      expect(answerBackupSignalOf(new TypedDomainError(code, "test-layer"))).toBeNull();
-    });
-
-  it("never an untyped error, nor an object that only looks like a refusal", () => {
-    expect(answerBackupSignalOf(new Error("boom"))).toBeNull();
-    expect(answerBackupSignalOf({ code: "COMPOSITION_CONTRACT_ERROR" })).toBeNull();
-  });
-});
-
-describe("which failure of a backup asks the next backup", () => {
-  /** What the backup rule reads beside the failure: the gateway's own failure, the sit-out book, and the seat rule the runner hands over. */
-  const facts = (raw: unknown, sitsOut: boolean) => ({ raw, sitsOut, deadTransport: (failure: ProviderCallFailedError) => seatFailureCause(failure) !== null });
-
-  it("the planned call's signals", () => {
-    expect(nextAnswerBackupSignalOf(refused("EVALUATOR_VERDICT_INCOHERENT"), facts(null, false))).toBe("UNUSABLE");
-    expect(nextAnswerBackupSignalOf(new TypedDomainError("CALL_BUDGET_EXHAUSTED", "w"), facts(null, false))).toBe("SPENT_EARLIER");
+  it("a planned checker of the draft writer's company: WRITER_COMPANY", () => {
+    expect(answerBackupSignalOf(new TypedDomainError(ANSWER_CHECKER_IS_WRITER_COMPANY, "seat"), facts())).toBe("WRITER_COMPANY");
   });
 
-  it("a dead transport after the gateway's own retries, read off the gateway's own failure: UNREACHABLE, or TOO_SLOW for a timeout", () => {
-    const typed = new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead");
-    expect(nextAnswerBackupSignalOf(typed, facts(transport("FAILED"), false))).toBe("UNREACHABLE");
-    expect(nextAnswerBackupSignalOf(typed, facts(transport("TIMED_OUT"), false))).toBe("TOO_SLOW");
+  it("an AI that could not be reached, read off the gateway's own failure: a dead transport, a timeout, a usage cap, the vendor's own refusal", () => {
+    expect(answerBackupSignalOf(typedDeath(transport("FAILED")), facts())).toBe("UNREACHABLE");
+    expect(answerBackupSignalOf(typedDeath(transport("TIMED_OUT")), facts())).toBe("TOO_SLOW");
+    expect(answerBackupSignalOf(typedDeath(transport("FAILED", new TypedDomainError("PROVIDER_USAGE_CAP", "cap"))), facts())).toBe("UNREACHABLE");
+    expect(answerBackupSignalOf(typedDeath(new TypedDomainError("PROVIDER_USAGE_CAP", "cap")), facts())).toBe("UNREACHABLE");
+    expect(answerBackupSignalOf(typedDeath(transport("FAILED", new TypedDomainError("PROVIDER_CONTENT_REFUSED", "vendor"))), facts())).toBe("UNREACHABLE");
+    // The raw failure a backup's watched gateway saw counts the same as a typed failure's cause.
+    expect(answerBackupSignalOf(new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead"), facts(false, transport("FAILED")))).toBe("UNREACHABLE");
   });
 
-  it("never a stop carried inside a dead transport, an oversized packet, or a dead transport read only off its typed code", () => {
-    const typed = new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead");
-    expect(nextAnswerBackupSignalOf(typed, facts(transport("FAILED", new TypedDomainError(MONEY, "money")), false))).toBeNull();
-    expect(nextAnswerBackupSignalOf(typed, facts(transport("FAILED", new TypedDomainError("PROVIDER_PACKET_TOO_LARGE", "big")), false))).toBeNull();
-    expect(nextAnswerBackupSignalOf(typed, facts(null, false))).toBeNull();
+  it("a backup that sits out the rest of the run now", () => {
+    expect(answerBackupSignalOf(new Error("refused unbilled"), facts(true))).toBe("UNREACHABLE");
   });
 
-  it("a backup that sits out the rest of the run now, unless what it met was a stop", () => {
-    expect(nextAnswerBackupSignalOf(new Error("refused unbilled"), facts(null, true))).toBe("UNREACHABLE");
-    for (const code of [...RUN_LEVEL_SPEND_STOP_CODES, ...COPY_STOPS]) {
-      expect(nextAnswerBackupSignalOf(new TypedDomainError(code, "stop"), facts(null, true)), code).toBeNull();
-    }
+  it.each(STOPS)("never %s: bare, inside a dead transport, or as the gateway's own failure, it travels as before", (code) => {
+    const stop = new TypedDomainError(code, "test-layer: stop");
+    expect(answerBackupSignalOf(stop, facts())).toBeNull();
+    expect(answerBackupSignalOf(stop, facts(true))).toBeNull();
+    expect(answerBackupSignalOf(typedDeath(transport("FAILED", stop)), facts())).toBeNull();
+    expect(answerBackupSignalOf(typedDeath(stop), facts())).toBeNull();
+    expect(answerBackupSignalOf(new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead"), facts(false, transport("FAILED", stop)))).toBeNull();
+  });
+
+  it("never an oversized packet, a dead transport with no gateway failure behind it, an untyped error, or a look-alike", () => {
+    expect(answerBackupSignalOf(typedDeath(transport("FAILED", new TypedDomainError("PROVIDER_PACKET_TOO_LARGE", "big"))), facts())).toBeNull();
+    expect(answerBackupSignalOf(new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead"), facts())).toBeNull();
+    expect(answerBackupSignalOf(new TypedDomainError("SYNTHESIS_ROLE_PROVIDER_UNRESOLVED", "gone"), facts())).toBeNull();
+    expect(answerBackupSignalOf(new Error("boom"), facts())).toBeNull();
+    expect(answerBackupSignalOf({ code: "COMPOSITION_CONTRACT_ERROR" }, facts())).toBeNull();
+  });
+
+  it("the answer's adapters keep the gateway's own failure on a dead transport, so it can be read", async () => {
+    const raw = transport("TIMED_OUT");
+    const typed = await callSynthesisRole(async () => { throw raw; }, { role: "SYNTHESIZER", callSiteKey: REQUEST.callSiteKey },
+      "COMPOSITION_CONTRACT_ERROR").then(() => null, (error: unknown) => error);
+    expect(typed).toMatchObject({ code: "SYNTHESIS_TRANSPORT_DEATH" });
+    expect((typed as Error).cause).toBe(raw);
   });
 });
 
@@ -168,6 +183,14 @@ describe("the backup writer", () => {
     expect(asked.map((entry) => entry.providerRef)).toEqual(["ref:d", "ref:e"]);
     expect(logged.at(-1)).toEqual({ event: STORY_BACKUP_UNAVAILABLE, detail: { step: "ANSWER_WRITER", round: 1,
       callSiteKey: REQUEST.callSiteKey, signal: "UNUSABLE", firstModel: "ref:writer", failedModels: ["ref:d", "ref:e"], reason: "NO_CANDIDATE" } });
+  });
+
+  it(`asks at most ${String(ANSWER_BACKUPS_PER_SITE)} backups: a third company is never asked, and the end says the limit was reached`, async () => {
+    const { asked, logged, backups } = world({ d: refused(), e: refused() }, true);
+    await expect(askAnswerBackups({ ...backups("ref:checker"), role: "SYNTHESIZER", callSiteKey: REQUEST.callSiteKey,
+      plannedRef: "ref:writer", refusal: refused(), signal: "UNUSABLE", call: callThrough })).rejects.toMatchObject({ code: "SYNTHESIS_NO_ARTIFACT" });
+    expect(asked.map((entry) => entry.providerRef)).toEqual(["ref:d", "ref:e"]);
+    expect(logged.at(-1)).toMatchObject({ event: STORY_BACKUP_UNAVAILABLE, detail: { reason: "LIMIT_REACHED", failedModels: ["ref:d", "ref:e"] } });
   });
 
   it.each([MONEY, "RUN_COST_ENVELOPE_EXHAUSTED", "DAILY_COST_ENVELOPE_REACHED", "PERSON_ALLOWANCE_REACHED", ...COPY_STOPS])(
@@ -261,14 +284,50 @@ describe("callServeRoleWithBackups: the money fallback first, then the backups f
     expect(logged[0]!.detail).toMatchObject({ signal: "SPENT_EARLIER", firstModel: "ref:writer" });
   });
 
-  it("the planned writer's dead transport travels as before: no backup", async () => {
+  // Before, a planned writer whose transport died ended the round with no backup ("the planned writer's dead transport travels as
+  // before: no backup"). It now gets the same two backups.
+  it("the planned writer that could not be reached (its transport dead after its own retries): a writer of another company answers", async () => {
     const asked: Asked[] = [];
     const { logged, members, backups } = world();
-    const death = new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead");
+    const planned = member("ref:writer", "Company A", typedDeath(transport("TIMED_OUT")), asked);
+    const outcome = await callServeRoleWithBackups({ role: "SYNTHESIZER", backups: backups("ref:checker"), planned,
+      claimEligible: [planned, ...members.slice(1)], prices: new Map(), preferNot: null, request: REQUEST, call });
+    expect([outcome.servedBy.providerRef, outcome.movedFor]).toEqual(["ref:d", "BACKUP"]);
+    expect(logged[0]!.detail).toMatchObject({ signal: "TOO_SLOW", firstModel: "ref:writer", backupModel: "ref:d" });
+  });
+
+  it("an unreachable planned writer whose backups fail too keeps its own ending, a dead transport, and its disclosure", async () => {
+    const asked: Asked[] = [];
+    const { members, backups } = world({ d: refused(), e: typedDeath(transport()) });
+    const death = typedDeath(transport());
     const planned = member("ref:writer", "Company A", death, asked);
     await expect(callServeRoleWithBackups({ role: "SYNTHESIZER", backups: backups("ref:checker"), planned,
       claimEligible: [planned, ...members.slice(1)], prices: new Map(), preferNot: null, request: REQUEST, call })).rejects.toBe(death);
-    expect(logged).toEqual([]);
+  });
+
+  it.each(STOPS)("a planned writer stopped by %s, bare or inside a dead transport: the stop travels and nobody else is asked", async (code) => {
+    for (const failure of [new TypedDomainError(code, "stop"), typedDeath(transport("FAILED", new TypedDomainError(code, "stop")))]) {
+      const asked: Asked[] = [];
+      const { logged, members, backups } = world();
+      const planned = member("ref:writer", "Company A", failure, asked);
+      // No cheaper maker for money either: the stop itself is what leaves.
+      await expect(callServeRoleWithBackups({ role: "SYNTHESIZER", backups: backups("ref:checker"), planned,
+        claimEligible: [planned], prices: new Map(), preferNot: null, request: REQUEST, call })).rejects.toBe(failure);
+      expect(logged).toEqual([]);
+      expect(members.length).toBeGreaterThan(2);
+    }
+  });
+
+  it("a backup answers at the key the planned call used on this run (a seat's marker included), its attempts its own", async () => {
+    const plannedAsked: Asked[] = [];
+    const { asked, members, backups } = world();
+    const planned = member("ref:writer", "Company A", refused(), plannedAsked);
+    await callServeRoleWithBackups({ role: "SYNTHESIZER", backups: backups("ref:checker"), planned,
+      backupCallSiteKey: () => `${REQUEST.callSiteKey}:seat:main`,
+      claimEligible: [planned, ...members.slice(1)], prices: new Map(), preferNot: null, request: REQUEST, call });
+    expect(plannedAsked.map((entry) => entry.request.callSiteKey)).toEqual([REQUEST.callSiteKey]);
+    expect(asked.map((entry) => [entry.providerRef, entry.request.callSiteKey, entry.request.attemptScope]))
+      .toEqual([["ref:d", `${REQUEST.callSiteKey}:seat:main`, "actor"]]);
   });
 
   it("money: the planned writer refused for money goes to the cheaper makers; a cheaper maker's refused reply ends as it did, with no backup", async () => {
@@ -292,6 +351,32 @@ describe("callServeRoleWithBackups: the money fallback first, then the backups f
     await expect(callServeRoleWithBackups({ role: "SYNTHESIZER", backups: backups("ref:checker"), planned,
       claimEligible: [planned, member("ref:d", "Company D", new TypedDomainError(MONEY, "no"), asked)], prices: new Map(), preferNot: null,
       request: REQUEST, call })).rejects.toBe(money);
+    expect(logged).toEqual([]);
+  });
+
+  it("a planned checker of the draft writer's company is never sent: a checker of another company answers (WRITER_COMPANY)", async () => {
+    const asked: Asked[] = [];
+    const { logged, members, backups } = world();
+    // The seat had no member that may check this draft: the adapter refuses before anything is sent.
+    const planned = member("ref:checker", "Company B", new TypedDomainError(ANSWER_CHECKER_IS_WRITER_COMPANY, "seat"), asked);
+    const outcome = await callServeRoleWithBackups({ role: "EVALUATOR", backups: backups("ref:writer"), planned,
+      claimEligible: [members[0]!, planned, ...members.slice(3)], prices: new Map(), preferNot: "ref:writer",
+      request: { ...REQUEST, callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1", role: "EVALUATOR" }, call });
+    expect([outcome.servedBy.providerRef, outcome.movedFor]).toEqual(["ref:d", "BACKUP"]);
+    expect(logged[0]!.detail).toMatchObject({ signal: "WRITER_COMPANY", firstModel: "ref:checker", backupModel: "ref:d" });
+  });
+
+  it("a cheaper checker for money is never of the draft writer's company: with none other, the money stop travels and nobody checks", async () => {
+    const asked: Asked[] = [];
+    const { logged, backups } = world();
+    const money = new TypedDomainError(MONEY, "does not fit");
+    const planned = member("ref:checker", "Company B", money, asked);
+    const writersTwin = member("ref:twin-a", "Company A", "ANSWERS", asked);
+    await expect(callServeRoleWithBackups({ role: "EVALUATOR", backups: backups("ref:writer"), planned,
+      claimEligible: [planned, writersTwin], prices: new Map(), preferNot: "ref:writer",
+      barred: (maker) => maker.providerRef === "ref:twin-a",
+      request: { ...REQUEST, callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1", role: "EVALUATOR" }, call })).rejects.toBe(money);
+    expect(asked.map((entry) => entry.providerRef)).toEqual(["ref:checker"]);
     expect(logged).toEqual([]);
   });
 
@@ -323,7 +408,7 @@ describe("wired into the shipped runner", () => {
     expect(runner.split("callServeRoleWithBackups({").length - 1).toBe(2);
     expect(runner).toContain("role: \"SYNTHESIZER\",\n          backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),");
     expect(runner).toContain("role: \"EVALUATOR\",");
-    expect(runner).toContain("backups: answerBackupsOf(draftWriterByRound.get(request.round)");
+    expect(runner).toContain("backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round),");
   });
 
   it("an answer site an earlier copy spent no longer ends the work item at claim: it is decided when it is reached", () => {

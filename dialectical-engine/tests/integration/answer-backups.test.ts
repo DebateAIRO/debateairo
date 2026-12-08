@@ -1,7 +1,8 @@
 // A classic debate's answer (one that does not argue paths) whose planned writer or checker gives nothing usable: the same AI
 // is asked again inside its own call first (the gateway's second send); then an AI of another company from the run's own line-up
 // writes or checks it, each in turn; with none left the round ends with nothing to serve, and the debate is served with its
-// components. Never FAILED for a refused reply. A copy lost partway resumes to the same outcome.
+// components. Never FAILED for a refused reply. A copy lost partway resumes to the same outcome. The Owner's AI problems read
+// (migration 0234) reads a refused send that a backup then answered as ended by a backup.
 //
 // The REAL WalkingSkeletonRunner, composed as apps/runner/src/main.ts composes it on the preview
 // (tests/support/preview-debate-harness.ts), argues a four-maker debate over the two preview gates' unix-socket doubles on a
@@ -51,6 +52,16 @@ async function answerCalls(runId: string) {
     .map((call) => [call.call_site_key, call.actor_ref, call.outcome]);
 }
 
+/**
+ * How the Owner's AI problems read (migration 0234, `ledger.read_ai_problems`) says each failed send of the run at `site` ended:
+ * [AI, ended], oldest first.
+ */
+async function problemEndings(runId: string, site: string) {
+  const read = await database.pool.query<{ result: { latest: readonly { run_id: string | null; site: string; model: string; ended: string }[] } }>(
+    "SELECT ledger.read_ai_problems(1) AS result");
+  return read.rows[0]!.result.latest.filter((send) => send.run_id === runId && send.site === site).map((send) => [send.model, send.ended]).reverse();
+}
+
 /** Every DEBATEAI_SERVE_DISCLOSURE line the runner wrote while `run` ran, read off the console. */
 async function disclosureLines<T>(run: () => Promise<T>): Promise<{ result: T; lines: readonly Record<string, unknown>[] }> {
   const lines: Record<string, unknown>[] = [];
@@ -95,6 +106,8 @@ describe("a classic debate's answer writer whose reply stays refused", () => {
     expect(lines.filter((line) => line.event === STORY_BACKUP_USED)).toEqual([{ runId: debate.runId, step: "ANSWER_WRITER", round: 1,
       callSiteKey: WRITER_SITE, signal: "UNUSABLE", firstModel: roles.writer.providerRef, backupModel: roles.firstBackup,
       kind: "DEBATEAI_SERVE_DISCLOSURE", event: STORY_BACKUP_USED }]);
+    // The Owner's AI problems read, on this rotated run: both refused sends ended by the backup, which answered at the same key.
+    expect(await problemEndings(debate.runId, WRITER_SITE)).toEqual([[roles.writer.providerRef, "BACKUP"], [roles.writer.providerRef, "BACKUP"]]);
   }, 600_000);
 
   it("every writer's reply refused: the round ends with nothing to serve and the debate is served with its components, never FAILED", async () => {
@@ -144,6 +157,7 @@ describe("a classic debate's answer checker whose verdict stays refused", () => 
     });
     expect(lines.filter((line) => line.event === STORY_CHECKER_BACKUP_USED)).toMatchObject([{ step: "ANSWER_CHECKER", round: 1,
       callSiteKey: CHECKER_SITE, signal: "UNUSABLE", firstModel: roles.checker.providerRef, backupModel: roles.firstBackup }]);
+    expect(await problemEndings(debate.runId, CHECKER_SITE)).toEqual([[roles.checker.providerRef, "BACKUP"], [roles.checker.providerRef, "BACKUP"]]);
   }, 600_000);
 
   it("no checker left: the round ends with nothing to serve, as for an answer nobody could check, and the debate is served with its components", async () => {

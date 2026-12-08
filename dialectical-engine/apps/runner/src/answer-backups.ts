@@ -11,20 +11,30 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * A CLASSIC DEBATE'S ANSWER WHEN ITS PLANNED WRITER OR CHECKER GIVES NOTHING USABLE.
  *
  * A debate that does not argue paths writes its answer with one writer and checks it with one checker, each a sealed role or
- * a seat. Each call is first asked again of the same AI inside the call itself (the gateway's repairs and its second send).
- * When the reply is still refused after all of that, the call goes to an AI of another company taken from the run's own
- * line-up, in the run's panel order, each in turn; when none is left, the round ends with no draft or no verdict to serve
- * (`SYNTHESIS_NO_ARTIFACT`), which the serve chain already answers: round 1 is served as the debate's components, a later
- * round keeps the last complete round. The debate is served, never failed, for a refused reply.
+ * a seat. Each call is first asked again of the same AI inside the call itself (the gateway's repairs and its second send), and
+ * a seat with a runner-up hands a dead transport to it. When the reply is still refused after all of that, or the AI could not be
+ * reached, the call goes to an AI of another company taken from the run's own line-up, in the run's panel order: at most
+ * ANSWER_BACKUPS_PER_SITE of them, each in turn. With none left, the round ends with nothing to serve (`SYNTHESIS_NO_ARTIFACT`,
+ * or the planned call's own dead transport), which the serve chain already answers: round 1 is served as the debate's components,
+ * a later round keeps the last complete round. The debate is served, never failed, for a refused or unreachable answer.
  *
- * The same holds on a resumed copy of the run. There the planned call's allowance at its call site may already be spent by
- * the copy that was lost (`CALL_BUDGET_EXHAUSTED`); that is read as the signal the lost copy's refusal gave, so the resumed
- * copy reaches the same backup again, and the debate is served as the lost copy would have served it.
+ * A RESUMED COPY of the run asks again whatever the lost copy did not get answered: a classic answer's prompt names the copy's own
+ * points, so a recorded answer is never replayed into a new copy. Each AI's allowance at a call site is counted across all copies
+ * (the call site's rows in the ledger, per AI), so the planned AI is sent only what is left of its allowance there, and a call
+ * refused because that allowance is spent (`CALL_BUDGET_EXHAUSTED`) goes to the backups as the lost copy's refusal did. That is
+ * not always the lost copy's outcome: the site may have been spent on dead transports rather than refusals, or the planned AI may
+ * have answered on its last allowed try in the lost copy and the resumed copy then pays a backup for the same round; a late copy
+ * whose backups are spent too ends that round with nothing to serve although a backup had answered in an earlier copy. It stays
+ * bounded: each AI's allowance at a site holds across copies, at most ANSWER_BACKUPS_PER_SITE backups are asked per site and copy,
+ * and the run's attempt ceiling counts every copy's attempts.
  *
- * Never a reason for a backup: a money stop, the run's attempt ceiling, the month wall, a stopped lane or run, a lost
- * claim, a time limit, a retiring release, an untyped error. Those travel as they came, as before. The planned call's
- * dead transport is not one either: its seat already had its runner-up, and that ending keeps its own handling.
+ * Never a reason for a backup: a money stop, the run's attempt ceiling, the month wall, a stopped lane or run, an erased run, a
+ * lost claim, a time limit, a retiring release, an untyped error, or any of these carried inside a dead transport. Those travel
+ * as they came, as before.
  */
+
+/** How many AIs of other companies one answer call site asks after its planned AI, at most. */
+export const ANSWER_BACKUPS_PER_SITE = 2;
 
 /** The refused replies of a writer or checker: the contract errors, and a draft whose citations and wording stayed refused. */
 export const ANSWER_REPLY_REFUSAL_CODES: readonly string[] = Object.freeze([
@@ -35,11 +45,20 @@ export const ANSWER_REPLY_REFUSAL_CODES: readonly string[] = Object.freeze([
   "SYNTHESIS_NO_ARTIFACT"
 ]);
 
+/** A planned checker of the company that really wrote the draft: it never checks it, and its call is never sent. */
+export const ANSWER_CHECKER_IS_WRITER_COMPANY = "ANSWER_CHECKER_IS_WRITER_COMPANY" as const;
+
 /** The refusal of a call whose call site has used its whole allowance of attempts (the counting gateway's). */
 const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
 
-/** Why a backup was asked, in the story's words: a refused reply, an earlier copy's spent allowance, an AI that could not be reached. */
-export type AnswerBackupSignal = "UNUSABLE" | "SPENT_EARLIER" | "UNREACHABLE" | "TOO_SLOW";
+/** A run whose private content was erased: nothing more is asked for it. */
+const RUN_CONTENT_ERASED = "PRIVATE_CONTENT_ERASED";
+
+/**
+ * Why a backup was asked, in the story's words: a refused reply, an earlier copy's spent allowance, an AI that could not be
+ * reached or was too slow, or a planned checker of the draft writer's company.
+ */
+export type AnswerBackupSignal = "UNUSABLE" | "SPENT_EARLIER" | "UNREACHABLE" | "TOO_SLOW" | "WRITER_COMPANY";
 
 export type AnswerBackupRole = "SYNTHESIZER" | "EVALUATOR";
 
@@ -48,37 +67,50 @@ function codeOf(error: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
-/** A stop that is never a reason for a backup: it ends the call, this copy, or the run's spending. */
-function isStop(error: unknown): boolean {
-  return endsThisCopy(error) || isRunLevelSpendStop(error) || codeOf(error) === RUN_HANDOVER_IMPOSSIBLE;
+function causeOf(error: unknown): unknown {
+  return error === null || typeof error !== "object" ? undefined : (error as Readonly<{ cause?: unknown }>).cause;
 }
 
-/**
- * The signal the PLANNED writer's or checker's failure gives, or null (no backup): its reply refused after every repair, or
- * its allowance spent by an earlier copy of this run. Read off the code the answer's adapters type the failure with.
- */
-export function answerBackupSignalOf(error: unknown): "UNUSABLE" | "SPENT_EARLIER" | null {
-  if (!(error instanceof TypedDomainError) || isStop(error)) return null;
-  if (ANSWER_REPLY_REFUSAL_CODES.includes(error.code)) return "UNUSABLE";
-  return error.code === CALL_SITE_ALLOWANCE_SPENT ? "SPENT_EARLIER" : null;
+/** A stop that is never a reason for a backup, itself or carried as a cause (three levels deep): it ends the call, the copy or the spending. */
+function isStop(error: unknown, depth = 0): boolean {
+  if (error === null || error === undefined) return false;
+  if (endsThisCopy(error) || isRunLevelSpendStop(error)) return true;
+  const code = codeOf(error);
+  if (code === RUN_HANDOVER_IMPOSSIBLE || code === RUN_CONTENT_ERASED) return true;
+  return depth < 3 && isStop(causeOf(error), depth + 1);
 }
 
-/**
- * The signal a BACKUP's own failure gives for the next backup, or null (its failure travels). The planned call's signals,
- * and two more a backup has no seat runner-up for: its call ended for its transport after the gateway's own retries (`raw`, the
- * gateway's own failure, read by `deadTransport`, the seat rule's reading, so a spend stop carried inside it is never read as
- * one), or the AI sits out the rest of the run now.
- */
-export function nextAnswerBackupSignalOf(error: unknown, facts: Readonly<{
-  raw: unknown;
+/** What the backup rule reads beside a failure. */
+export type AnswerFailureFacts = Readonly<{
+  /** The gateway's own failure, before the adapter typed it; absent, the typed failure's cause. */
+  raw?: unknown;
+  /** Whether the AI sits out the rest of the run now (the preview's book). */
   sitsOut: boolean;
-  deadTransport: (failure: ProviderCallFailedError) => boolean;
-}>): AnswerBackupSignal | null {
-  const { raw } = facts;
-  if (isStop(error) || isStop(raw)) return null;
-  const planned = answerBackupSignalOf(error);
-  if (planned !== null) return planned;
-  if (raw instanceof ProviderCallFailedError && facts.deadTransport(raw)) return raw.lastOutcome === "TIMED_OUT" ? "TOO_SLOW" : "UNREACHABLE";
+  /**
+   * Whether a failure is a dead transport after the gateway's own retries, a usage cap or a vendor's refusal of the request: the
+   * rule that moves a seat to its runner-up (`seatFailureCause`), handed over by the runner, the one module that holds the seats.
+   */
+  deadTransport: (failure: unknown) => boolean;
+}>;
+
+/**
+ * The signal a writer's or checker's failure gives, or null (no backup; the failure travels as it came): its reply refused after
+ * every repair; its allowance at the site spent by an earlier copy; its transport dead after the gateway's retries, a usage cap or
+ * the vendor's own refusal of the request (read off the gateway's own failure by the seat rule, so a stop carried inside one is
+ * never read as one); a planned checker of the draft writer's company; or the AI sits out the rest of the run now.
+ */
+export function answerBackupSignalOf(error: unknown, facts: AnswerFailureFacts): AnswerBackupSignal | null {
+  if (isStop(error) || isStop(facts.raw)) return null;
+  const code = codeOf(error);
+  if (error instanceof TypedDomainError && code !== null) {
+    if (ANSWER_REPLY_REFUSAL_CODES.includes(code)) return "UNUSABLE";
+    if (code === CALL_SITE_ALLOWANCE_SPENT) return "SPENT_EARLIER";
+    if (code === ANSWER_CHECKER_IS_WRITER_COMPANY) return "WRITER_COMPANY";
+  }
+  // The gateway's own failure: the one handed over, the cause it carries, or the typed failure's cause.
+  const dead = [facts.raw, causeOf(facts.raw), causeOf(error)]
+    .find((failure) => failure !== null && failure !== undefined && facts.deadTransport(failure));
+  if (dead !== undefined) return dead instanceof ProviderCallFailedError && dead.lastOutcome === "TIMED_OUT" ? "TOO_SLOW" : "UNREACHABLE";
   return facts.sitsOut ? "UNREACHABLE" : null;
 }
 
@@ -90,11 +122,7 @@ export type AnswerBackups = Readonly<{
   makers: readonly StoryBackupMaker[];
   /** Whether a member sits out the rest of the run now (the preview's book); absent, none does. */
   sitsOut?: (providerRef: string) => boolean;
-  /**
-   * Whether a backup's call ended for its transport after the gateway's own retries, or for a usage cap: the rule that moves a
-   * seat to its runner-up (`seatFailureCause`), handed over by the runner, the one module that holds the seats.
-   */
-  deadTransport: (failure: ProviderCallFailedError) => boolean;
+  deadTransport: AnswerFailureFacts["deadTransport"];
   /** The writer: the round's planned checker. The checker: the maker that really wrote the draft. Its company never takes the role. */
   otherRoleRef: string;
   round: number;
@@ -103,11 +131,13 @@ export type AnswerBackups = Readonly<{
 }>;
 
 /**
- * The request a backup is sent: the planned call's own request (the same call site, framed prompt, bound and checks), its
- * provider changed, and its attempts counted as that AI's own, so the planned AI's spent attempts are never the backup's.
+ * The request a backup is sent: the planned call's own request (the same framed prompt, bound and checks) at the call-site key the
+ * planned call used on this run (a seat's own marker included, so the team's read of the run's problems sees the backup answer the
+ * same key), its provider changed, and its attempts counted as that AI's own, so the planned AI's spent attempts are never the
+ * backup's.
  */
-export function backupAnswerRequest(request: ProviderCallRequest, providerRef: string): ProviderCallRequest {
-  return Object.freeze({ ...request, providerRef, attemptScope: "actor" as const });
+export function backupAnswerRequest(request: ProviderCallRequest, providerRef: string, callSiteKey = request.callSiteKey): ProviderCallRequest {
+  return Object.freeze({ ...request, callSiteKey, providerRef, attemptScope: "actor" as const });
 }
 
 /** The next backup: never a company that already failed here, never the planned role's, never the other role's. */
@@ -121,19 +151,26 @@ function nextBackup(role: AnswerBackupRole, input: AnswerBackups, plannedRef: st
     : pickBackupChecker({ candidates, writerRef: input.otherRoleRef, checkerRef: plannedRef, makers: input.makers });
 }
 
-/** The round's ending when no backup is left: nothing to serve, the planned call's own failure as its cause. */
-function noneLeft(role: AnswerBackupRole, callSiteKey: string, refusal: unknown): TypedDomainError {
+/**
+ * The round's ending when no backup is left. A planned call whose own failure already ends a round with nothing to serve (a dead
+ * transport, a draft that kept naming ids) keeps that ending and its disclosure; any other ends with nothing to serve, the planned
+ * call's failure as its cause.
+ */
+function noneLeft(role: AnswerBackupRole, callSiteKey: string, refusal: unknown): unknown {
+  const code = codeOf(refusal);
+  if (refusal instanceof TypedDomainError && (code === "SYNTHESIS_TRANSPORT_DEATH" || code === "SYNTHESIS_NO_ARTIFACT")) return refusal;
   const ending = new TypedDomainError("SYNTHESIS_NO_ARTIFACT",
-    `No ${role} of another company could answer at ${callSiteKey}: ${codeOf(refusal) ?? "UNTYPED"}`);
+    `No ${role} of another company could answer at ${callSiteKey}: ${code ?? "UNTYPED"}`);
   ending.cause = refusal;
   return ending;
 }
 
 /**
- * Each backup in turn, after the planned writer's or checker's call failed with `signal`. The first that answers serves; a backup
- * whose own failure is a signal hands the call to the next; any other failure travels as itself. Nobody left: SYNTHESIS_NO_ARTIFACT.
- * Every backup asked, and the end with nobody left, is told as the story's backups are: STORY_BACKUP_USED / _UNAVAILABLE for the
- * writer, STORY_CHECKER_BACKUP_USED / _UNAVAILABLE for the checker, with the signal, the planned AI and the backup.
+ * The backups in turn, at most ANSWER_BACKUPS_PER_SITE, after the planned writer's or checker's call failed with `signal`. The
+ * first that answers serves; a backup whose own failure is a signal hands the call to the next; any other failure travels as itself.
+ * Nobody left: the round's ending (`noneLeft`). Every backup asked, and the end with nobody left, is told as the story's backups
+ * are: STORY_BACKUP_USED / _UNAVAILABLE for the writer, STORY_CHECKER_BACKUP_USED / _UNAVAILABLE for the checker, with the signal,
+ * the planned AI and the backup.
  */
 export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
   role: AnswerBackupRole;
@@ -148,16 +185,19 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
   const failed: string[] = [input.plannedRef];
   let signal = input.signal;
   for (;;) {
-    const backup = nextBackup(input.role, input, input.plannedRef, failed);
+    const asked = failed.length - 1;
+    const candidate = nextBackup(input.role, input, input.plannedRef, failed);
+    const backup = asked >= ANSWER_BACKUPS_PER_SITE ? null : candidate;
     const told = { step, round: input.round, callSiteKey: input.callSiteKey, signal, firstModel: input.plannedRef,
-      ...(failed.length > 1 ? { failedModels: failed.slice(1) } : {}) };
+      ...(asked > 0 ? { failedModels: failed.slice(1) } : {}) };
     if (backup === null) {
-      input.log(writer ? STORY_BACKUP_UNAVAILABLE : STORY_CHECKER_BACKUP_UNAVAILABLE, { ...told, reason: "NO_CANDIDATE" });
+      input.log(writer ? STORY_BACKUP_UNAVAILABLE : STORY_CHECKER_BACKUP_UNAVAILABLE,
+        { ...told, reason: candidate === null ? "NO_CANDIDATE" : "LIMIT_REACHED" });
       throw noneLeft(input.role, input.callSiteKey, input.refusal);
     }
     input.log(writer ? STORY_BACKUP_USED : STORY_CHECKER_BACKUP_USED, { ...told, backupModel: backup.providerRef });
     // The gateway's own failure, before the adapter types it: what tells a dead transport from a stop carried inside one.
-    let raw: unknown = null;
+    let raw: unknown = undefined;
     const watched: StoryRoleMaker = Object.freeze({ providerRef: backup.providerRef, provider: Object.freeze({
       call: async (request: ProviderCallRequest) => {
         try {
@@ -171,8 +211,8 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
     try {
       return Object.freeze({ result: await input.call(watched), servedBy: backup });
     } catch (error) {
-      const next = nextAnswerBackupSignalOf(error, { raw, sitsOut: input.sitsOut?.(backup.providerRef) === true,
-        deadTransport: input.deadTransport });
+      const next = answerBackupSignalOf(error, { ...(raw === undefined ? {} : { raw }),
+        sitsOut: input.sitsOut?.(backup.providerRef) === true, deadTransport: input.deadTransport });
       if (next === null) throw error;
       failed.push(backup.providerRef);
       signal = next;

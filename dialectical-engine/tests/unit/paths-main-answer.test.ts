@@ -798,6 +798,18 @@ describe("a path run's main answer whose writer gives no draft", () => {
     expect(failed.segments).toEqual([]);
   });
 
+  it("at most two backup writers, each of another company: a third is never asked, even when the run has more", async () => {
+    const QWEN = Object.freeze({ providerRef: "ref-qwen", model: "Qwen/Qwen3.8-Flash", maker: "Alibaba" });
+    const TWIN = Object.freeze({ providerRef: "ref-deepseek-twin", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" });
+    const refusedAll = team(() => "not json");
+    const wide = (gateway: ProviderGateway) => Object.freeze({ candidates: [HAIKU, GLM, DEEPSEEK, TWIN, MIMO, QWEN]
+      .map((entry) => Object.freeze({ provider: gateway, providerRef: entry.providerRef, maker: entry.maker })) });
+    const { written } = await runPathsMainAnswer(inputOf({ gateway: refusedAll.gateway, free: true, writerBackups: wide(refusedAll.gateway) }));
+    // DeepSeek's second model is its company again, so the two are DeepSeek and MiMo; Qwen is never asked.
+    expect(refusedAll.requests.map((request) => request.providerRef)).toEqual([HAIKU.providerRef, DEEPSEEK.providerRef, MIMO.providerRef]);
+    expect(written.outcome.outcome).toBe("FAILED");
+  });
+
   it("a writer stopped for money, or a copy that must stop, asks no backup", async () => {
     for (const stop of [new TypedDomainError("RUN_COST_ENVELOPE_MONEY_REACHED", "money"), new TypedDomainError("RUNNER_CLAIM_LOST", "lost")]) {
       const asked: string[] = [];

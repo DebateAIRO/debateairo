@@ -325,7 +325,9 @@ import {
   webCitedExtractsOf, webPanelInput, webReviewInput, type DebateWebPacks
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
-import { answerBackupSignalOf, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups } from "./answer-backups.js";
+import {
+  ANSWER_CHECKER_IS_WRITER_COMPANY, answerBackupSignalOf, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
+} from "./answer-backups.js";
 import {
   pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
   shapeSpareThatAnswered, shapeWriterSeat
@@ -3435,10 +3437,13 @@ export async function callSynthesisRole<T>(
       throw new TypedDomainError(organFailureCode, error.lastParseError);
     }
     if (error instanceof ProviderCallFailedError) {
-      throw new TypedDomainError(
+      // The gateway's own failure rides as the cause, so the answer's backups read what really ended the call.
+      const death = new TypedDomainError(
         "SYNTHESIS_TRANSPORT_DEATH",
         `${site.role} transport exhausted after ${String(error.attempts)} attempts at ${site.callSiteKey}`
       );
+      death.cause = error;
+      throw death;
     }
     // A16: a usage cap that reached a synthesis role through BOTH members of its
     // seat (or a seat without a runner-up) is a dead transport for the serve
@@ -3446,10 +3451,12 @@ export async function callSynthesisRole<T>(
     // gateway wraps a cap as ProviderCallFailedError (pre-flight ruling F11), so
     // the branch above takes it; this one keeps a bare cap from a double safe.
     if (error instanceof TypedDomainError && error.code === PROVIDER_USAGE_CAP) {
-      throw new TypedDomainError(
+      const death = new TypedDomainError(
         "SYNTHESIS_TRANSPORT_DEATH",
         `${site.role} hit a subscription usage cap at ${site.callSiteKey}`
       );
+      death.cause = error;
+      throw death;
     }
     throw error;
   }
@@ -3653,6 +3660,8 @@ export async function callServeRoleWithFallback<T>(input: Readonly<{
   refusedForMoney?: (error: unknown) => boolean;
   onFallbackFailure?: (error: unknown, request: ProviderCallRequest) => unknown;
   sitOut?: RunSitOutView;
+  /** A maker that may never take this call (the answer checker: one of the draft writer's company); absent, none. */
+  barred?: (maker: ServeRoleMaker) => boolean;
 }>): Promise<ServeRoleCallOutcome<T>> {
   const refusedForMoney = input.refusedForMoney ?? ((error: unknown) => envelopeStopKind(error) === "MONEY");
   const satOut = (maker: ServeRoleMaker): boolean => input.sitOut?.sitsOut(maker.providerRef) === true;
@@ -3676,7 +3685,7 @@ export async function callServeRoleWithFallback<T>(input: Readonly<{
         avoidGate: unavailable ? input.sitOut.gateOf(input.planned.providerRef) ?? null : null
       })
     })) {
-      if (satOut(maker)) continue;
+      if (satOut(maker) || input.barred?.(maker) === true) continue;
       const fallbackRequest = { ...input.request, providerRef: maker.providerRef };
       try {
         const result = await input.call(maker, fallbackRequest);
@@ -3694,14 +3703,17 @@ export async function callServeRoleWithFallback<T>(input: Readonly<{
 /**
  * A CLASSIC DEBATE'S ANSWER CALL WITH ITS BACKUPS: `callServeRoleWithFallback` first, unchanged (the planned maker, then
  * the cheaper makers for money or a maker that sits out). When what leaves it is the PLANNED maker's own failure and that
- * failure is a refused reply, or an allowance an earlier copy of this run spent (`answerBackupSignalOf`), an AI of another
- * company answers the same request in its place (`askAnswerBackups`, apps/runner/src/answer-backups.ts), each in turn; none
- * left ends the round SYNTHESIS_NO_ARTIFACT, which the serve chain serves. A cheaper maker's own refusal keeps its ending
- * (`fallbackContentRefusal`), and every other failure travels as before.
+ * failure is a refused reply, an unreachable AI, an allowance an earlier copy of this run spent, or a planned checker of the
+ * draft writer's company (`answerBackupSignalOf`), AIs of other companies answer the same request in its place, at most
+ * ANSWER_BACKUPS_PER_SITE, each in turn (`askAnswerBackups`, apps/runner/src/answer-backups.ts), at the key the planned call used
+ * on this run (`backupCallSiteKey`). None left ends the round with nothing to serve, which the serve chain serves. A cheaper
+ * maker's own refusal keeps its ending (`fallbackContentRefusal`), and every stop travels as before.
  */
 export async function callServeRoleWithBackups<T>(input: Parameters<typeof callServeRoleWithFallback<T>>[0] & Readonly<{
   role: "SYNTHESIZER" | "EVALUATOR";
   backups: AnswerBackups;
+  /** The key the planned call was recorded under on this run (its seat marker included); absent, the request's own. */
+  backupCallSiteKey?: () => string;
 }>): Promise<ServeRoleCallOutcome<T>> {
   const planned: { failure: unknown; failed: boolean } = { failure: null, failed: false };
   try {
@@ -3721,12 +3733,14 @@ export async function callServeRoleWithBackups<T>(input: Parameters<typeof callS
     });
   } catch (error) {
     // Only the planned maker's failure, travelling as it came out of its own call, is read for a backup.
-    const signal = planned.failed && error === planned.failure ? answerBackupSignalOf(error) : null;
+    const signal = planned.failed && error === planned.failure
+      ? answerBackupSignalOf(error, { sitsOut: false, deadTransport: input.backups.deadTransport })
+      : null;
     if (signal === null) throw error;
+    const callSiteKey = input.backupCallSiteKey?.() ?? input.request.callSiteKey;
     const backed = await askAnswerBackups({
-      ...input.backups, role: input.role, callSiteKey: input.request.callSiteKey, plannedRef: input.planned.providerRef,
-      refusal: error, signal,
-      call: (backup) => input.call(backup, backupAnswerRequest(input.request, backup.providerRef))
+      ...input.backups, role: input.role, callSiteKey, plannedRef: input.planned.providerRef, refusal: error, signal,
+      call: (backup) => input.call(backup, backupAnswerRequest(input.request, backup.providerRef, callSiteKey))
     });
     return Object.freeze({ result: backed.result, servedBy: backed.servedBy, fallback: false, movedFor: "BACKUP" as const });
   }
@@ -4238,6 +4252,11 @@ export function buildServeDisclosureRecord(input: Readonly<{
    * whose record is today's to the byte.
    */
   standIns?: Readonly<{ writerRef: string | null; checkerRef: string | null }>;
+  /**
+   * The company of a served ref, when the runner knows it: `checkerSameAsWriter` then says the writer and the checker were one
+   * company, not only one ref. Absent (or a company unknown), the refs are compared, as before.
+   */
+  makerOf?: (ref: string) => string | null;
 }>): ServeDisclosureRecord {
   const writerFallback = input.served !== null && input.served.writerRef !== input.planned.writerRef;
   const checkerFallback = input.served !== null && input.served.checkerRef !== input.planned.checkerRef;
@@ -4260,7 +4279,8 @@ export function buildServeDisclosureRecord(input: Readonly<{
     fallbackReason: writerReason === "MONEY" || checkerReason === "MONEY" ? "MONEY" as const : null,
     ...(input.standIns === undefined || writerReason === null ? {} : { writerFallbackReason: writerReason }),
     ...(input.standIns === undefined || checkerReason === null ? {} : { checkerFallbackReason: checkerReason }),
-    checkerSameAsWriter: input.served !== null && input.served.checkerRef === input.served.writerRef,
+    checkerSameAsWriter: input.served !== null && (input.served.checkerRef === input.served.writerRef
+      || sameKnownMaker(input.makerOf, input.served.writerRef, input.served.checkerRef)),
     bodyStop: input.body.bodyStop,
     pointsWithoutReview: input.body.pointsWithoutReview,
     serveStop: input.serveStop,
@@ -4270,6 +4290,13 @@ export function buildServeDisclosureRecord(input: Readonly<{
     floorLeadingNodeId: input.floor?.leadingNodeId ?? null,
     floorReason: input.floor?.reason ?? null
   });
+}
+
+/** Whether two refs are of one company the runner knows; false when either company is unknown. */
+function sameKnownMaker(makerOf: ((ref: string) => string | null) | undefined, left: string, right: string): boolean {
+  if (makerOf === undefined) return false;
+  const maker = makerOf(left);
+  return maker !== null && maker === makerOf(right);
 }
 
 /** The member a served round's seat planned (or handed the round to after a backup switch), or the typed defect of a round no seat planned. */
@@ -12016,13 +12043,28 @@ export class WalkingSkeletonRunner {
      * its stored panel's order, without those sitting out the rest of the run when the backup is picked, as the story's backups
      * are; every member's company (the seats' members too) so the rule knows each role's company. Told on the disclosure line.
      */
+    const answerMakers = storyBackupMakersFrom([...synthesisMakers, ...[seatBook.answerWriter, seatBook.answerChecker]
+      .flatMap((seat) => seat === null ? [] : membersOf(seat))]);
+    const answerMakerOf = (ref: string): string | null => answerMakers.find((member) => member.providerRef === ref)?.maker ?? null;
+    /**
+     * Who may check a draft `writerRef` really wrote: never an AI of its company, by whatever route the checker is reached (the
+     * planned seat member, its runner-up, a cheaper maker for money, a backup). The one exception is the register's own sealed
+     * choice of one identity for both roles on a run without seats (lawful by the sealed rule, disclosed as DEGRADED-DIVERSITY),
+     * checking that identity's own draft.
+     */
+    const mayCheckDraftOf = (writerRef: string) => (candidate: Readonly<{ providerRef: string }>): boolean => {
+      if (!seatBook.assigned && synthesisRoles.synthesizerRoleRef === synthesisRoles.evaluatorRoleRef
+        && writerRef === synthesisRoles.synthesizerRoleRef && candidate.providerRef === writerRef) return true;
+      if (candidate.providerRef === writerRef) return false;
+      const writerMaker = answerMakerOf(writerRef);
+      return writerMaker === null || answerMakerOf(candidate.providerRef) !== writerMaker;
+    };
     const answerBackupsOf = (otherRoleRef: string, round: number): AnswerBackups => Object.freeze({
       candidates: () => storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
         claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }),
-      makers: storyBackupMakersFrom([...synthesisMakers, ...[seatBook.answerWriter, seatBook.answerChecker]
-        .flatMap((seat) => seat === null ? [] : membersOf(seat))]),
+      makers: answerMakers,
       ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
-      deadTransport: (failure: ProviderCallFailedError) => seatFailureCause(failure) !== null,
+      deadTransport: (failure: unknown) => seatFailureCause(failure) !== null,
       otherRoleRef, round,
       log: (event: string, detail: Record<string, unknown>) => (settings.serveDisclosure?.log ?? logServeDisclosure)(event,
         { runId: run.runId, ...detail })
@@ -12610,8 +12652,12 @@ export class WalkingSkeletonRunner {
         // The member the seat asks first (the 80-20 ordinal, or the slot a resumed pass's
         // ledger prefers). A money refusal can only come from it (A16a: money never
         // switches), so it is the fallback's planned maker and this round's planned writer.
-        const planned: ServeRoleMaker = seatCaller.plan(writerSeat, writerSiteKey, writerOptions) ?? writerSeat.main;
+        const plannedWriter = seatCaller.plan(writerSeat, writerSiteKey, writerOptions) ?? writerSeat.main;
+        const planned: ServeRoleMaker = plannedWriter;
         writerPlannedByRound.set(request.round, planned.providerRef);
+        // The key the planned call is recorded under on this run (an assigned run's seat marker included; the member the seat
+        // last called, after a runner-up switch): a backup writer answers at the same key.
+        let writerPlannedKey = seatBook.assigned ? seatKeyOf(writerSiteKey, plannedWriter) : writerSiteKey;
         // DL4-F4 / L4-F11: the packet used to be a bare instruction plus one
         // `JSON.stringify` of the whole request — the model-authored digest
         // summaries and the prior objection sat in the same compartment as the
@@ -12689,6 +12735,7 @@ export class WalkingSkeletonRunner {
         const served = await whileServing(() => callServeRoleWithBackups({
           role: "SYNTHESIZER",
           backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),
+          backupCallSiteKey: () => writerPlannedKey,
           planned,
           claimEligible: synthesisMakers,
           prices: servePrices,
@@ -12701,7 +12748,10 @@ export class WalkingSkeletonRunner {
                 seat: writerSeat,
                 callSiteKey: writerSiteKey,
                 ...writerOptions,
-                call: (member, callSiteKey) => member.provider.call({ ...call, callSiteKey, providerRef: member.providerRef })
+                call: (member, callSiteKey) => {
+                  writerPlannedKey = callSiteKey;
+                  return member.provider.call({ ...call, callSiteKey, providerRef: member.providerRef });
+                }
               }), { role: "SYNTHESIZER", callSiteKey: writerSiteKey }, "COMPOSITION_CONTRACT_ERROR");
               // A backup switch is not a fallback: the member that answered is this round's planned writer.
               writerPlannedByRound.set(request.round, answered.member.providerRef);
@@ -12808,9 +12858,20 @@ export class WalkingSkeletonRunner {
         const checkerSiteKey = synthesisCallSiteKey({ role: "EVALUATOR", round: request.round });
         const checkerSeat = seatBook.answerChecker
           ?? legacySynthesisSeat("ANSWER_CHECKER", resolveSynthesisRoleMaker(request.roleRef, "EVALUATOR"));
-        const checkerOptions = synthesisSeatOptions("EVALUATOR", checkerSeat, checkerSiteKey);
-        const planned: ServeRoleMaker = seatCaller.plan(checkerSeat, checkerSiteKey, checkerOptions) ?? checkerSeat.main;
+        // The round's writer always answered before its checker is asked; the planned writer names it otherwise.
+        const draftWriterRef = draftWriterByRound.get(request.round) ?? writerPlannedByRound.get(request.round) ?? null;
+        const mayCheck = draftWriterRef === null ? () => true : mayCheckDraftOf(draftWriterRef);
+        // The seat's own rules, and never a member of the draft writer's company: not first, not as the runner-up after a failure.
+        const seatOptions = synthesisSeatOptions("EVALUATOR", checkerSeat, checkerSiteKey);
+        const checkerOptions = { ...seatOptions, eligible: (member: SeatMember) => seatOptions.eligible(member) && mayCheck(member),
+          fair: (candidate: SeatIdentity) => mayCheck(candidate) };
+        const plannedChecker = seatCaller.plan(checkerSeat, checkerSiteKey, checkerOptions);
+        // No member of the seat may check this draft: the planned call is never sent, and the backups take the round.
+        const checkerBarred = plannedChecker === null;
+        const planned: ServeRoleMaker = plannedChecker ?? checkerSeat.main;
         checkerPlannedByRound.set(request.round, planned.providerRef);
+        // The key the planned call is recorded under on this run (see the writer's): a backup checker answers at the same key.
+        let checkerPlannedKey = seatBook.assigned ? seatKeyOf(checkerSiteKey, plannedChecker ?? checkerSeat.main) : checkerSiteKey;
         const framed = buildSynthesisRolePrompt(request, run.argumentLanguageName, undefined, checkerLength, shapeLanguage,
           readingLevel);
         const packet = framed.packet;
@@ -12844,22 +12905,29 @@ export class WalkingSkeletonRunner {
         // company than the draft's real writer's and the checker's (`callServeRoleWithBackups`).
         const served = await whileServing(() => callServeRoleWithBackups({
           role: "EVALUATOR",
-          // The round's writer always answered before its checker is asked; the planned writer names it otherwise.
-          backups: answerBackupsOf(draftWriterByRound.get(request.round) ?? writerPlannedByRound.get(request.round) ?? planned.providerRef,
-            request.round),
+          backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round),
+          backupCallSiteKey: () => checkerPlannedKey,
           planned,
           claimEligible: synthesisMakers,
           prices: servePrices,
           // Run resilience (fix (a)): a checker that sits out hands the round on (ROLE_UNAVAILABLE).
           ...(sitOut === null ? {} : { sitOut }),
           preferNot: draftWriterByRound.get(request.round) ?? null,
+          // A cheaper maker for money is never of the draft writer's company either: none left, the money stop travels.
+          barred: (maker) => !mayCheck(maker),
           call: async (maker, call) => {
             if (maker === planned) {
+              if (checkerBarred) {
+                throw new TypedDomainError(ANSWER_CHECKER_IS_WRITER_COMPANY, `No member of the checker's seat may check the draft at ${checkerSiteKey}`);
+              }
               const answered = await callSynthesisRole(() => seatCaller.callSeat({
                 seat: checkerSeat,
                 callSiteKey: checkerSiteKey,
                 ...checkerOptions,
-                call: (member, callSiteKey) => member.provider.call({ ...call, callSiteKey, providerRef: member.providerRef })
+                call: (member, callSiteKey) => {
+                  checkerPlannedKey = callSiteKey;
+                  return member.provider.call({ ...call, callSiteKey, providerRef: member.providerRef });
+                }
               }), { role: "EVALUATOR", callSiteKey: checkerSiteKey }, "EVALUATOR_CONTRACT_ERROR");
               checkerPlannedByRound.set(request.round, answered.member.providerRef);
               return Object.freeze({
@@ -13261,6 +13329,8 @@ export class WalkingSkeletonRunner {
         checkerRef: servedRoleRef(servedChecks.get(answeredRound.verdictRef), "checker")
       },
       body: serveDisclosureBody,
+      // One company writing and checking is recorded by company, not only by ref.
+      makerOf: answerMakerOf,
       serveStop: serveLoopStopOf(servePhaseFailure),
       digest: serveDisclosureDigestFacts(writerDigest),
       floor,
