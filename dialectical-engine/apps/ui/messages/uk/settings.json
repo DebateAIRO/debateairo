@@ -248,11 +248,11 @@
   "settings.sessions.remembered": "Браузери, де ви входите лише за паролем: {count}. Відкликання всіх сеансів забуває і їх.",
   "settings.sessions.forgetRemembered": "Забути запам'ятовані пристрої",
   "settings.sessions.rememberedForgotten": "Запам'ятовані пристрої забуто. Кожен вхід знову проситиме другий крок.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Допоможіть нам стати кращими",
+  "settings.improve.text": "Наша команда може переглянути, як моделі ШІ працювали над вашими приватними дебатами, щоб знайти помилки й покращити відповіді. Ніщо не виходить за межі нашої команди. Це можна вимкнути будь-коли.",
+  "settings.improve.on": "Увімкнено.",
+  "settings.improve.offSince": "Вимкнено з {date}.",
+  "settings.improve.turnOff": "Вимкнути",
+  "settings.improve.turnOn": "Увімкнути",
+  "settings.improve.failed": "Не вдалося це змінити. Спробуйте ще раз."
 }

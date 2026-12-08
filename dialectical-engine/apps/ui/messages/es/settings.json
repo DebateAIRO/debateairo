@@ -247,11 +247,11 @@
   "settings.sessions.remembered": "Navegadores en los que inicia sesión solo con la contraseña: {count}. Revocar todas las sesiones también los olvida.",
   "settings.sessions.forgetRemembered": "Olvidar los dispositivos recordados",
   "settings.sessions.rememberedForgotten": "Se han olvidado los dispositivos recordados. Cada inicio de sesión volverá a pedir el segundo paso.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Ayúdenos a mejorar",
+  "settings.improve.text": "Nuestro equipo puede revisar cómo trabajaron las IA en sus debates privados, para encontrar fallos y mejorar las respuestas. Nada sale de nuestro equipo. Puede desactivarlo en cualquier momento.",
+  "settings.improve.on": "Activado.",
+  "settings.improve.offSince": "Desactivado desde {date}.",
+  "settings.improve.turnOff": "Desactivar",
+  "settings.improve.turnOn": "Activar",
+  "settings.improve.failed": "No se pudo cambiar. Inténtelo de nuevo."
 }

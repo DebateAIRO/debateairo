@@ -247,11 +247,11 @@
   "settings.sessions.remembered": "דפדפנים שבהם הכניסה היא בסיסמה בלבד: {count}. ביטול כל ההפעלות שוכח גם אותם.",
   "settings.sessions.forgetRemembered": "לשכוח את המכשירים השמורים",
   "settings.sessions.rememberedForgotten": "המכשירים השמורים נשכחו. כל כניסה תבקש שוב את השלב השני.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "עזרו לנו להשתפר",
+  "settings.improve.text": "הצוות שלנו עשוי לבדוק איך המודלים עבדו בדיונים הפרטיים שלכם, כדי למצוא תקלות ולשפר את התשובות. שום דבר לא יוצא מהצוות שלנו. אפשר לכבות זאת בכל עת.",
+  "settings.improve.on": "מופעל.",
+  "settings.improve.offSince": "כבוי מאז {date}.",
+  "settings.improve.turnOff": "כיבוי",
+  "settings.improve.turnOn": "הפעלה",
+  "settings.improve.failed": "לא ניתן היה לשנות זאת. נסו שוב."
 }

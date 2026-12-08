@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Avvia subito il mio piano. Capisco che, se recedo entro 14 giorni, pago solo la parte del credito del piano che ho utilizzato.",
   "billing.checkout.withdrawalWhere": "Puoi recedere entro {days} giorni dall’abbonamento, senza indicarne il motivo: nelle Impostazioni, alla voce Abbonamento, premi «Recedere dal contratto qui», poi «Conferma recesso».",
   "billing.checkout.withdrawalLink": "Come recedere e il modulo tipo di recesso",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Con un piano a pagamento, il nostro team può esaminare come le IA hanno lavorato sui tuoi dibattiti privati, per trovare errori e migliorare le risposte. Puoi disattivarlo in Impostazioni, alla voce «Aiutaci a migliorare».",
   "billing.checkout.continueToCard": "Abbonati e paga",
   "billing.checkout.cardTitle": "Pagamento",
   "billing.checkout.cardNote": "Paghi sulla pagina sicura di NETOPIA Payments. Il numero della tua carta non raggiunge mai i nostri server.",

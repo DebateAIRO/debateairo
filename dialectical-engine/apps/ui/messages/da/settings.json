@@ -246,11 +246,11 @@
   "settings.sessions.remembered": "Browsere, hvor du logger ind med adgangskoden alene: {count}. Tilbagekaldelse af alle sessioner glemmer dem også.",
   "settings.sessions.forgetRemembered": "Glem huskede enheder",
   "settings.sessions.rememberedForgotten": "Huskede enheder er glemt. Hvert login beder om dit andet trin igen.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Hjælp os med at blive bedre",
+  "settings.improve.text": "Vores team kan se på, hvordan AI'erne har arbejdet med dine private debatter, for at finde fejl og gøre svarene bedre. Intet forlader vores team. Du kan slå det fra når som helst.",
+  "settings.improve.on": "Til.",
+  "settings.improve.offSince": "Fra siden {date}.",
+  "settings.improve.turnOff": "Slå fra",
+  "settings.improve.turnOn": "Slå til",
+  "settings.improve.failed": "Det kunne ikke ændres. Prøv igen."
 }

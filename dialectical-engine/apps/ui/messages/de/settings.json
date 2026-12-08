@@ -246,11 +246,11 @@
   "settings.sessions.remembered": "Browser, in denen Sie sich nur mit dem Passwort anmelden: {count}. Wenn Sie alle Sitzungen widerrufen, werden auch diese vergessen.",
   "settings.sessions.forgetRemembered": "Gemerkte Geräte vergessen",
   "settings.sessions.rememberedForgotten": "Die gemerkten Geräte wurden vergessen. Jede Anmeldung fragt wieder nach dem zweiten Schritt.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Helfen Sie uns, besser zu werden",
+  "settings.improve.text": "Unser Team kann sich ansehen, wie die KI-Modelle an Ihren privaten Debatten gearbeitet haben, um Fehler zu finden und die Antworten zu verbessern. Nichts verlässt unser Team. Sie können das jederzeit ausschalten.",
+  "settings.improve.on": "Ein.",
+  "settings.improve.offSince": "Aus seit {date}.",
+  "settings.improve.turnOff": "Ausschalten",
+  "settings.improve.turnOn": "Einschalten",
+  "settings.improve.failed": "Das konnte nicht geändert werden. Bitte versuchen Sie es erneut."
 }

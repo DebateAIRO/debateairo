@@ -245,11 +245,11 @@
   "settings.sessions.remembered": "仅凭密码即可登录的浏览器：{count}。撤销所有会话也会忘记它们。",
   "settings.sessions.forgetRemembered": "忘记已记住的设备",
   "settings.sessions.rememberedForgotten": "已忘记记住的设备。以后每次登录都会再次要求第二步验证。",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "帮助我们改进",
+  "settings.improve.text": "我们团队可能会查看 AI 在您的私密辩论中是如何工作的，以便发现问题、改进答案。任何内容都不会离开我们团队。您可以随时关闭此功能。",
+  "settings.improve.on": "已开启。",
+  "settings.improve.offSince": "自 {date} 起已关闭。",
+  "settings.improve.turnOff": "关闭",
+  "settings.improve.turnOn": "开启",
+  "settings.improve.failed": "无法更改。请重试。"
 }

@@ -248,11 +248,11 @@
   "settings.sessions.remembered": "Naršyklės, kuriose prisijungiate tik slaptažodžiu: {count}. Atšaukus visas sesijas, jos taip pat pamirštamos.",
   "settings.sessions.forgetRemembered": "Pamiršti įsimintus įrenginius",
   "settings.sessions.rememberedForgotten": "Įsiminti įrenginiai pamiršti. Kiekvienas prisijungimas vėl prašys antrojo žingsnio.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Padėkite mums tobulėti",
+  "settings.improve.text": "Mūsų komanda gali peržiūrėti, kaip DI modeliai dirbo su jūsų privačiais debatais, kad rastų klaidų ir pagerintų atsakymus. Niekas neišeina už mūsų komandos ribų. Tai galite išjungti bet kada.",
+  "settings.improve.on": "Įjungta.",
+  "settings.improve.offSince": "Išjungta nuo {date}.",
+  "settings.improve.turnOff": "Išjungti",
+  "settings.improve.turnOn": "Įjungti",
+  "settings.improve.failed": "Nepavyko to pakeisti. Bandykite dar kartą."
 }

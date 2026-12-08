@@ -246,11 +246,11 @@
   "settings.sessions.remembered": "Браузъри, в които влизате само с парола: {count}. Прекратяването на всички сесии забравя и тях.",
   "settings.sessions.forgetRemembered": "Забрави запомнените устройства",
   "settings.sessions.rememberedForgotten": "Запомнените устройства са забравени. Всяко влизане отново ще изисква втората стъпка.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Помогнете ни да се подобрим",
+  "settings.improve.text": "Нашият екип може да прегледа как моделите с ИИ са работили по Вашите частни дебати, за да открие грешки и да подобри отговорите. Нищо не излиза извън нашия екип. Можете да изключите това по всяко време.",
+  "settings.improve.on": "Включено.",
+  "settings.improve.offSince": "Изключено от {date}.",
+  "settings.improve.turnOff": "Изключване",
+  "settings.improve.turnOn": "Включване",
+  "settings.improve.failed": "Това не можа да бъде променено. Моля, опитайте отново."
 }
