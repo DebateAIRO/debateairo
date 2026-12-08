@@ -1229,7 +1229,7 @@ describe('health notices', () => {
   const watchLines = { readUnitState: async () => { throw new Error('a notice never asks systemd for a unit state'); }, readJournal: async () => lines };
 
   it('takes the three kinds, with known check names in their fixed order, each once', () => {
-    for (const code of ['database', 'program', 'units', 'apierrors', 'forced', 'database_program', 'units_apierrors', 'database_program_units_apierrors_forced']) {
+    for (const code of ['database', 'program', 'connections', 'units', 'apierrors', 'planned', 'forced', 'database_program', 'units_apierrors', 'units_planned', 'database_program_connections_units_apierrors_planned_forced']) {
       expect(alert.parseNotice(`health-failed-${code}`)).toEqual({ kind: 'health-failed', code, unit: `debateai-preview-notice@health-failed-${code}.service` });
       expect(alert.parseNotice(`health-recovered-${code}`)).toEqual({ kind: 'health-recovered', code, unit: `debateai-preview-notice@health-recovered-${code}.service` });
     }
@@ -1237,7 +1237,8 @@ describe('health notices', () => {
     for (const name of ['health-failed-', 'health-failed-nope', 'health-failed-program_database', 'health-failed-units_units', 'health-failed-database__units', 'health-failed-_units',
       'health-recovered-Database', 'health-update-other', 'health-update-waiting_x', 'health-other-database', 'health-failed-units.service'])
       expect(alert.parseNotice(name), name).toBeNull();
-    expect(Object.keys(alert.HEALTH_CHECKS)).toEqual(['database', 'program', 'units', 'apierrors', 'forced']);
+    expect(Object.keys(alert.HEALTH_CHECKS)).toEqual(['database', 'program', 'connections', 'units', 'apierrors', 'planned', 'forced']);
+    expect(alert.parseNotice('health-failed-planned_units')).toBeNull();
   });
 
   it('a failed email names what failed in plain words, says what to do first, and carries the watch\'s lines', async () => {
@@ -1258,7 +1259,9 @@ describe('health notices', () => {
   });
 
   it('the API alone points at the API\'s journal, the services alone at the failed list, the test at the watch\'s own lines, each read-only', async () => {
-    for (const [code, command] of [['apierrors', "  journalctl -u 'debateai-preview-api@*' --since -15min -o cat --no-pager"], ['units', '  systemctl list-units --failed --no-pager'], ['forced', '  journalctl -u debateai-preview-health-watch.service -n 20 -o cat --no-pager']] as const) {
+    for (const [code, command] of [['apierrors', "  journalctl -u 'debateai-preview-api@*' --since -15min -o cat --no-pager"], ['units', '  systemctl list-units --failed --no-pager'], ['forced', '  journalctl -u debateai-preview-health-watch.service -n 20 -o cat --no-pager'],
+      ['connections', '  runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -XAt -c "SELECT usename, count(*) FROM pg_stat_activity WHERE backend_type = \'client backend\' GROUP BY 1 ORDER BY 2 DESC"'],
+      ['planned', "  ls -l /etc/debateai-v3-preview/lifecycle/; systemctl list-units 'ms-step-*' --no-pager"]] as const) {
       const layout = server();
       const h = harness(layout, watchLines);
       await alert.runAlert({ ...alert.parseAlertArgs(['--notice', `health-failed-${code}`]), layout, deps: h.deps });
@@ -1279,7 +1282,7 @@ describe('health notices', () => {
     expect(test).not.toContain('two checks in a row');
     expect(testOver).toContain('Subject: Preview: the site works again (a test)');
     expect(update).toContain('Subject: Preview: a newer version of the database\'s program waits (DBUPDATE)');
-    expect(update).toContain('installing it while the database runs makes every new connection fail until the database restarts');
+    expect(update).toContain('installing them while the database runs makes every new connection fail until the database restarts');
     expect(update).toContain('  DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes');
     // Each is its own notice name, so the 30-minute rule never swallows a recovered email after its failed one.
     expect(new Set(['health-failed-database_units', 'health-recovered-database_units'].map(name => alert.parseNotice(name).unit)).size).toBe(2);

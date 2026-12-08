@@ -536,8 +536,10 @@ const LIFECYCLE_GUIDE = 'the lifecycle guide (deploy/preview-lifecycle/v1/README
 export const HEALTH_CHECKS = Object.freeze({
   database: { name: 'the database', failed: 'The database does not take a new connection that runs a line of its own language (a read-only test). That is what happens when an update replaces the database\'s program on disk while the old program keeps running: the pages still load, but sign-in and most of the site answer an error.' },
   program: { name: 'the database\'s program', failed: 'The database runs an older copy of its program than the one on disk (an update replaced its files and the database was not restarted), or reports another version than the installed one. New connections can start to fail at any moment.' },
-  units: { name: 'the services', failed: 'A service of the site does not run, or has failed: the lines below name it.' },
+  connections: { name: 'the database\'s connections', failed: 'More than three quarters of the database\'s connections are in use (the lines below give the count and the limit). When all are taken, sign-in and every page that needs the database fail.' },
+  units: { name: 'the services', failed: 'A service of the site does not run, or has failed: the lines below name it. A service stopped by hand on purpose is mailed too, unless the planned-work mark is set (the lifecycle guide, "The health watch").' },
   apierrors: { name: 'the API', failed: 'The API answered an error (api.request.failed) to at least 3 requests in each of the last two 5-minute checks; a healthy day has none. The lines below count them and name their error codes.' },
+  planned: { name: 'planned work marked for too long', failed: 'Planned work has been marked for more than 2 hours (the maintenance flag, the planned-work mark, or a detached step that still runs), so the watch checks the site again although it is marked. When the work is over, clear its mark; when it stopped half way, finish it first.' },
   forced: { name: 'a test', failed: 'The check named "a test" was failed on purpose, by hand (health-watch.mjs --force-failure), to try this email.' }
 });
 const HEALTH_ORDER = Object.keys(HEALTH_CHECKS);
@@ -563,7 +565,10 @@ const HEALTH_NOTICES = Object.freeze({
       commandIntro: database ? DATABASE_INTRO : `To look first (read-only, as root on the server; ${LIFECYCLE_GUIDE}, "The health watch", says what each check means):`,
       command: database ? 'DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes. When the database refuses new connections, first: systemctl restart debateai-preview-postgresql'
         : checks.includes('units') ? 'systemctl list-units --failed --no-pager'
-          : checks.includes('apierrors') ? "journalctl -u 'debateai-preview-api@*' --since -15min -o cat --no-pager" : `journalctl -u ${HEALTH_WATCH_UNIT} -n 20 -o cat --no-pager`,
+          : checks.includes('connections') ? 'runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -XAt -c "SELECT usename, count(*) FROM pg_stat_activity WHERE backend_type = \'client backend\' GROUP BY 1 ORDER BY 2 DESC"'
+            : checks.includes('apierrors') ? "journalctl -u 'debateai-preview-api@*' --since -15min -o cat --no-pager"
+              : checks.includes('planned') ? "ls -l /etc/debateai-v3-preview/lifecycle/; systemctl list-units 'ms-step-*' --no-pager"
+                : `journalctl -u ${HEALTH_WATCH_UNIT} -n 20 -o cat --no-pager`,
       lookAt: HEALTH_WATCH_UNIT, journal: HEALTH_WATCH_UNIT
     };
   },
@@ -573,7 +578,7 @@ const HEALTH_NOTICES = Object.freeze({
       subject: `Preview: the site works again (${healthNames(checks)})`,
       lead: testOnly(checks)
         ? 'The failure forced by hand is over: every check of the health watch passes. The watch and its two emails work.'
-        : 'Every check of the health watch passes again: the database takes new connections and runs the program on disk, every service of the site runs and none has failed, and the API answers without a burst of errors. The earlier email named what had failed; this one says it is over. Nothing needs doing, unless its cause is still to be understood.',
+        : 'Every check of the health watch passes again: the database takes new connections, runs the program on disk and has room for more, every service of the site runs and none has failed, the API answers without a burst of errors, and no planned work has been marked for too long. The earlier email named what had failed; this one says it is over. Nothing needs doing, unless its cause is still to be understood.',
       commandIntro: 'To read what the watch saw (read-only, as root on the server):',
       command: `journalctl -u ${HEALTH_WATCH_UNIT} --since -1day -o cat --no-pager`,
       lookAt: HEALTH_WATCH_UNIT, journal: HEALTH_WATCH_UNIT
@@ -581,7 +586,7 @@ const HEALTH_NOTICES = Object.freeze({
   },
   'health-update': () => ({
     subject: 'Preview: a newer version of the database\'s program waits (DBUPDATE)',
-    lead: 'A newer version of the database\'s program is available; the lines below name the installed and the new version. The daily automatic upgrade leaves it alone, because installing it while the database runs makes every new connection fail until the database restarts. It may carry security fixes: install it at a quiet hour with DBUPDATE, which stops the site for a few minutes and brings it back in order. You get this email once for each new version.',
+    lead: 'A newer version of the database\'s program is available; the lines below name each held package with its installed and its new version. The daily automatic upgrade leaves them alone, because installing them while the database runs makes every new connection fail until the database restarts. They may carry security fixes: install them at a quiet hour with DBUPDATE, which stops the site for a few minutes and brings it back in order. You get this email once for each new set of versions.',
     commandIntro: DATABASE_INTRO,
     command: 'DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes',
     lookAt: HEALTH_WATCH_UNIT, journal: HEALTH_WATCH_UNIT

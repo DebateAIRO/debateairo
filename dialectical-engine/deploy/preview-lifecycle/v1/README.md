@@ -1166,7 +1166,9 @@ What the operator tells the owner, in order:
    (through the review window too, when it was open at that point). The owner hears this before the restart, not
    after. So the first commands, as root, before anything else:
    `systemctl stop 'debateai-preview-ui@*' 'debateai-preview-api@*' 'debateai-preview-runner@*'`, then each gate's
-   `stop` (MAIN-SITE.md 6.5 (a)), so the gates stay halted. Then the block of "Restore a nightly dump" (below: the
+   `stop` (MAIN-SITE.md 6.5 (a)), so the gates stay halted. Where the health watch is installed, it emails about 10
+   minutes later that these do not run, unless the planned-work mark is set first ("The health watch", "Planned work,
+   and a service stopped on purpose"). Then the block of "Restore a nightly dump" (below: the
    restored sessions revoked, the fence marked; a whole-disk restore brings the fence's file back with the database,
    so the fence does not see it by itself). The gates stay stopped until the owner has compared each provider's own
    record of that day with the gate's; then their `activate` (MAIN-SITE.md 6.5). Then ask before anything else.
@@ -1432,8 +1434,12 @@ which restarted with the database) and the runner (it gave up reaching the job q
 - The health watch ("The health watch", below) emails once for each newer version that waits, and once when the
   database refuses new connections or runs an older copy of its program.
 
+**The order.** Install the health watch first (HEALTHWATCH, at the next upload), then DBHOLD. Until the watch runs,
+nobody is told when a held update waits: DBHOLD says so in its last lines when it runs before the watch.
+
 **Which packages wait, and why.** Only what a running database loads from disk while it runs. Everything else of the
-database installs at once.
+database installs at once. On 8 December the automatic run upgraded `postgresql-18`, `postgresql-client-18` and
+`libpq5` together. Only the first broke the running database; the other two are loaded anew each time they are used.
 
 | Package | Held | Why |
 |---|---|---|
@@ -1446,10 +1452,14 @@ database installs at once.
 
 **Ubuntu's standard cluster.** Installing `postgresql-18` made Ubuntu's own cluster `18/main`
 (`postgresql@18-main.service`). Every step of these guides talks to the site's own database on its socket, port 5434,
-never to that cluster. When the package is updated, the package's own scripts restart the clusters Ubuntu manages: that
-is why `18/main` came back on 8 December and the site's database did not. With the hold, `18/main` stays on the older
-version too, until DBUPDATE installs the package; the install restarts it the same way. DBUPDATE_LOOK prints its state,
-nothing more.
+never to that cluster. On this server Ubuntu's cluster tools (`pg_lsclusters`) list only `18 main` (port 5432, data in
+`/var/lib/postgresql/18/main`). The site's database (data in `/var/lib/postgresql/18/v3-preview`, its own unit
+`debateai-preview-postgresql.service`) is not registered with those tools. So when the package is updated, its scripts
+restart only `postgresql@18-main`: that is why `18/main` came back on 8 December and the site's database did not. With
+the hold, `18/main` stays on the older version too, until DBUPDATE installs the package; the install restarts it the
+same way. DBUPDATE_LOOK prints the clusters the tools list. DBUPDATE refuses when they list anything but `18 main`: if
+the site's database were ever registered there, the package's scripts would start it outside its own unit while
+DBUPDATE keeps it stopped.
 
 **Why a list and not `apt-mark hold`.** The list (`Unattended-Upgrade::Package-Blacklist`) is read only by the daily
 upgrade (unattended-upgrades). `apt-mark hold` would also stop the install by hand that DBUPDATE makes.
@@ -1508,15 +1518,20 @@ for PK in $(dpkg-query -W -f='${db:Status-Abbrev}|${Package}\n' 'postgresql-18' 
   if [ -n "$IV" ] && [ -n "$CV" ] && [ "$IV" != "$CV" ]; then echo "$PK: installed $IV; $CV waits, and the daily upgrade holds it"; else echo "$PK: installed ${IV:-unread}; no update of it waits now"; fi
 done
 echo "packages the dry run would install now: $(printf '%s\n' "$UL" | grep -c . || true)"
+# 4. Who is told when a held update waits: the health watch, once it runs.
+[ "$(systemctl is-active debateai-preview-health-watch.timer 2>/dev/null || true)" = active ] || echo "NOTE: the health watch does not run yet (HEALTHWATCH): until it does, nobody is told when a newer version of the database's program waits; DBUPDATE_LOOK shows it by hand"
 echo DBHOLD_DONE
 exit 0
 ```
 
 Expect `the setting is written: …` (or `… there already …`), the list as apt reads it with `postgresql-18$` and
 `postgresql-18-`, one line per installed database package (today `postgresql-18: installed 18.7-…; no update of it
-waits now`), the number of packages the dry run would install now, then `DBHOLD_DONE`. The dry run's two lines this
-step reads (`Initial blacklist:` and `Packages that will be upgraded:`) are unattended-upgrades' own log lines, as its
-version 2.12 on this server writes them; if the step stops on either although apt reads the list, ask with the step's
+waits now`), the number of packages the dry run would install now, then `DBHOLD_DONE`. Before the health watch runs,
+a `NOTE:` line comes before `DBHOLD_DONE`: until the watch runs, nobody is told when a held update waits. The dry run's
+two lines this step reads are unattended-upgrades' own log lines, as its version 2.12 on this server writes them:
+`INFO Initial blacklist: …` and `INFO Packages that will be upgraded: …`. That version matches each entry of the list
+with Python's `re.match`, from the start of a package's name: `postgresql-18$` is that one package, `postgresql-18-`
+every package whose name starts so. If the step stops on either line although apt reads the list, ask with the step's
 last line.
 
 **Updating on purpose** is DBUPDATE (below). Nothing else changes: `apt-get install` by hand still installs the held
@@ -1533,9 +1548,13 @@ mv /etc/apt/apt.conf.d/51debateai-hold-database "/root/preview-archive/51debatea
 ```sh
 set -euo pipefail
 . /root/preview-archive/main-site/names.sh
-# DBUPDATE_LOOK: read-only. What DBUPDATE will find and do: the database's running program and the one on disk, a new connection, the held packages and the update that waits, the daily upgrade's hold, Ubuntu's standard cluster, debates at work, the gates, the units DBUPDATE stops and starts. Prints names, states, counts and versions; never an amount, a key, a password or an address.
+# DBUPDATE_LOOK: read-only. What DBUPDATE will find and do: the database's running program and the one on disk, a new connection, the held packages and the update that waits, the daily upgrade's hold, Ubuntu's cluster list, debates at work, the gates, the units DBUPDATE stops and starts. Prints names, states, counts and versions; never an amount, a key, a password or an address.
 SOCK=/run/debateai-v3-preview/postgresql; PSQL=/usr/lib/postgresql/18/bin/psql
+# The names file's database question again, with a time limit of a minute: a database that hangs gives no answer instead of holding the step.
+psqlq() { timeout 60 runuser -u postgres -- /usr/bin/env -i PATH=/usr/bin:/bin PGCONNECT_TIMEOUT=10 /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }
 q() { psqlq "$1" 2>/dev/null || echo unread; }
+# Ubuntu's own clusters, as its tools list them (version and name, one per line, then ';'). On this server: only 18 main.
+clusters() { pg_lsclusters --no-header 2>/dev/null | awk '{ print $1, $2 }' | LC_ALL=C sort -u | tr '\n' ';' || true; }
 gline() { local G F P; for G in deepinfra anthropic perplexity bedrock nanogpt; do case "$G" in deepinfra) F=$GD; P=$PD;; anthropic) F=$GAN; P=$PAN;; perplexity) F=$GPX; P=$PPX;; bedrock) F=$GBR; P=$PBR;; *) F=$GNG; P=$PNG;; esac; printf '%s %s\n' "$G" "$(gs "$F" "$P" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight)"' 2>/dev/null || echo 'unread unread unread')"; done; }
 # A new connection that runs one line of the database's own language, read-only: yes or no (the health watch's database check, the same SQL).
 newconn() { local o; o=$(runuser -u postgres -- /usr/bin/env -i PATH=/usr/bin:/bin PGCONNECT_TIMEOUT=10 "$PSQL" -h "$SOCK" -p 5434 -d debateai -qXAt -v ON_ERROR_STOP=1 -c "SET statement_timeout = '10s'" -c 'SET default_transaction_read_only = on' -c "DO LANGUAGE plpgsql 'BEGIN PERFORM 1; END'" -c "SELECT 'yes'" 2>/dev/null || true); [ "$o" = yes ] && echo yes || echo no; }
@@ -1553,7 +1572,7 @@ echo "the database's running program: $E0 (it ends in '(deleted)' once an update
 echo "the version it reports: ${R0:-unread}; its package on disk: ${D0:-unread}; an older copy than the one on disk: $STALE; a new connection runs its own language: $NC"
 for PK in $(held); do read -r IV CV <<<"$(LC_ALL=C apt-cache policy "$PK" 2>/dev/null | awk '$1 == "Installed:" { i = $2 } $1 == "Candidate:" { c = $2 } END { print i, c }')"; echo "$PK: installed ${IV:-unread}; the newest apt knows: ${CV:-unread}"; done
 echo "held out of the daily upgrade (DBHOLD): $(apt-config dump 2>/dev/null | sed -n 's/^Unattended-Upgrade::Package-Blacklist:: "\(postgresql-18.*\)";$/\1/p' | tr '\n' ' ' || true)"
-echo "Ubuntu's standard cluster, not the site's: postgresql@18-main $(systemctl is-active postgresql@18-main 2>/dev/null || true)"
+echo "Ubuntu's own clusters (version, name, port, status; the site's database must not be among them): $(pg_lsclusters --no-header 2>/dev/null | awk '{ print $1, $2, $3, $4 }' | tr '\n' ';' || true)"
 echo "debates queued or running: $(q "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLAIMED')"); waiting in line: $(q "SELECT count(*) FROM core.run_waiting_v")"
 gline | awk '{ print $1 " gate: state " $2 "; window open " $3 "; calls in flight " $4 }'
 DOWNU=''
@@ -1563,57 +1582,84 @@ for U in debateai-preview-postgresql debateai-preview-hatchet debateai-preview-h
 done
 echo "free on /: $(df --output=avail -BG / | tail -n 1 | tr -dc 0-9) GB; an unfinished DBUPDATE run: $([ -e "$M/dbupdate/unfinished" ] && echo yes || echo no); another detached step: $(systemctl list-units 'ms-step-*' --no-legend --plain --state=active,activating,deactivating 2>/dev/null | grep -c . || true)"
 if [ "$NC" != yes ]; then echo "DBUPDATE would stop at once: the database refuses new connections; first systemctl restart debateai-preview-postgresql, then DBUPDATE"
+elif [ "$(clusters)" != '18 main;' ]; then echo "DBUPDATE would stop at once: Ubuntu's cluster tools list more than 18 main; ask"
 elif [ -n "$WAIT" ] || [ "$STALE" = yes ]; then echo "DBUPDATE would: put in place ${WAIT:-no package (the program on disk is newer already) }and restart the database and the site in order (a few minutes down)"
-elif [ -n "$DOWNU" ]; then echo "DBUPDATE would: start what does not run, in order:$DOWNU (nothing put in place, no database restart)"
+elif [ -n "$DOWNU" ]; then echo "DBUPDATE would: start what does not run, in order:$DOWNU (nothing put in place, no database restart; a runner stopped on purpose is started too)"
 else echo "DBUPDATE would: nothing; everything is as it should be"; fi
 echo DBUPDATE_LOOK_DONE
 ```
 
 Expect the running program `/usr/lib/postgresql/18/bin/postgres` (with no `(deleted)`), the version it reports and its
 package's (the same), `a new connection runs its own language: yes`, one line per held package, the hold
-(`postgresql-18$ postgresql-18-`), the standard cluster's state, no debate at work, five gate lines `active`, `true`,
-`0`, the nine units `active`, then what DBUPDATE would do and `DBUPDATE_LOOK_DONE`.
+(`postgresql-18$ postgresql-18-`), Ubuntu's own clusters (on this server only `18 main 5432 online;`), no debate at
+work, five gate lines `active`, `true`, `0`, the nine units `active`, then what DBUPDATE would do and
+`DBUPDATE_LOOK_DONE`.
 
 ### DBUPDATE (detached)
 
-Only with the owner's yes for the minutes of downtime, at a quiet hour: it refuses while a debate is queued, running or
-waiting, while a gate has a call in flight, and within 20 minutes of the nightly dump. It finds one of three cases:
-- **An update waits, or the database runs an older copy of its program than the one on disk.** The guards of DBLIMIT
-  and RESTART_GO (debates at work, the gates, every unit running, the nightly dump's hour, a retire timer, free space,
-  no half-installed package), a fresh dump, a record of the state before. Then the website and the API stop, the runner
-  once nothing is queued or running, then the gateway, Hatchet and PostgreSQL. The held packages that wait are put in
-  place with `apt-get install --only-upgrade` (every config file kept, no question asked; apt's output stays in the
-  record), and PostgreSQL starts on the program now on disk. Then everything comes back up in order, each part only
-  when it does not run: Hatchet, the same container and address as before, the address in the gateway's allow list, the
-  gateway witness's `PASS`, then the gateway; the API; the website; the gates (`gatesok`, and the web search gate when
-  the runner's file names it); the runner, with SB14B's wait and refusal lines. Nothing installs while the database
-  runs, so no new connection meets a program that does not fit.
-- **The database runs its program from disk, nothing waits, and a unit of its chain does not run** (after
-  `systemctl restart debateai-preview-postgresql` by hand, below). Nothing stops: a record, then the same bring-up, which
-  starts only what does not run. This is the order that worked on 8 December.
-- **Nothing to do.** It says so and changes nothing.
+DBUPDATE updates the site's database. Run it only with the owner's yes for a few minutes of downtime, at a quiet hour.
+It refuses while a debate is queued, running or waiting, while a gate has a call in flight, and within 20 minutes of the
+nightly dump. It also refuses when Ubuntu's cluster tools list anything but `18 main` (above). It finds one of three
+cases.
+
+**Case 1: an update waits, or the database runs an older copy of its program than the one on disk.**
+1. The guards of DBLIMIT and RESTART_GO: debates at work, the gates, every unit running, the nightly dump's hour, a
+   retire timer, free space, no half-installed package.
+2. A fresh dump, then a record of the state before.
+3. The packages that wait are fetched while the site is still up (`apt-get install --download-only`). Nothing is
+   installed yet. If the download fails, the step stops and nothing has changed.
+4. The website and the API stop. The runner stops once nothing is queued or running. Then the gateway, Hatchet and the
+   database stop.
+5. The packages are put in place from what was fetched; nothing is downloaded during the downtime. apt waits up to two
+   minutes for its lock. Every config file stays as it is and nothing asks a question. `needrestart` (installed on this
+   server, version 3.11) normally runs after every install and may restart services whose files changed. It is told to
+   do nothing (`NEEDRESTART_SUSPEND=1`), so it cannot restart the site's services by itself in the middle of the step.
+   apt's output stays in the record. Then `dpkg --audit` says whether every package is fully installed.
+6. The database's own unit starts it. Before anything else starts, the step proves that the database works: the unit's
+   main process is the one that runs the database's data folder, its program is the file on disk (not `(deleted)`),
+   the version it reports is its package's, and a new connection runs its own language. If one of these fails, nothing
+   else starts and the step ends with a line that names what failed.
+7. Everything else comes back in order, each part only when it does not run: Hatchet (the same container and address
+   as before), the address in the gateway's allow list and the gateway witness's `PASS`, the gateway, the API, the
+   website, the gates (`gatesok`, and the web search gate when the runner's file names it), then the runner with
+   SB14B's wait and refusal lines.
+
+Nothing is installed while the database runs, so no new connection meets a program that does not fit it.
+
+**Case 2: the database runs its program from disk, nothing waits, and a unit of its chain does not run.** This is the
+state after `systemctl restart debateai-preview-postgresql` by hand (below). Nothing stops. The step prints the list of
+what it will start, the same list DBUPDATE_LOOK shows, then proves the database and starts only what does not run, in
+the order that worked on 8 December. It starts the runner too when the runner was stopped on purpose: stop it again
+afterwards if it must stay stopped.
+
+**Case 3: nothing to do.** It says so and changes nothing.
 
 It ends with one line that says OK, or what is not as before: a unit that ran before and does not run now, a failed
 unit, a database that does not run its program from disk, reports another version than its package, or refuses a new
-connection, an update that still waits, or an `api.request.failed` since the step began.
+connection, an update that still waits, an install that did not end well, or an `api.request.failed` since the step
+began.
 
 Its lines are taken from the steps that do the same on this server, so that a second copy does not drift: the guards,
 the dump, the stops and the bring-up from DBLIMIT (which ran on 7 December), the gateway witness from RESTART_UP (its
 output never printed: it may name an address), the debate guards from RESTART_GO, the new connection from the health
 watch. `tests/unit/preview-lifecycle-dbupdate.test.ts` keeps each such line equal to its source and runs the whole step
 against stand-ins. Like DBLIMIT, a run that stops with the site down says so; run DBUPDATE again as a detached run: it
-finds its own unfinished run and only brings everything back up.
+finds its own unfinished run and only brings everything back up, after proving the database again.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/main-site/names.sh
-# DBUPDATE: the site's database on the program on disk, with the held database packages put in place first when an update of them waits (detached run only). Guards first; if one fails, nothing changed. Then a record of the state before. To install, or when the database runs an older copy of its program: a fresh dump, the website and the API stopped, the runner once nothing is queued or running, the gateway, Hatchet and PostgreSQL stopped, the packages put in place, PostgreSQL started on the program now on disk. Then everything back up in order, each part only when it does not run: Hatchet, its address in the gateway's allow list and the witness's PASS, the gateway, the API, the website, the gates, the runner. When the database runs its program from disk and nothing waits, only that bring-up runs. Run again after a stop with the site down, it only brings everything back up. Prints names, states, counts and versions; never an amount, a key, a password or an address.
+# DBUPDATE: the site's database on the program on disk, with the held database packages put in place first when an update of them waits (detached run only). Guards first; if one fails, nothing changed. Then a record of the state before. To install, or when the database runs an older copy of its program: a fresh dump, the packages fetched while the site is up, the website and the API stopped, the runner once nothing is queued or running, the gateway, Hatchet and PostgreSQL stopped, the packages put in place from what was fetched, PostgreSQL started by its own unit and proven to work before anything else starts. Then everything back up in order, each part only when it does not run: Hatchet, its address in the gateway's allow list and the witness's PASS, the gateway, the API, the website, the gates, the runner. When the database runs its program from disk and nothing waits, only that bring-up runs. Run again after a stop with the site down, it only brings everything back up. Prints names, states, counts and versions; never an amount, a key, a password or an address.
 SOCK=/run/debateai-v3-preview/postgresql; READY=/usr/lib/postgresql/18/bin/pg_isready; PSQL=/usr/lib/postgresql/18/bin/psql
 MARK=$M/dbupdate/unfinished
 SELF=$(sed -n 's|^0::.*/\(ms-step-[0-9]*\.service\)$|\1|p' "/proc/$$/cgroup" 2>/dev/null || true)
 BEGAN=$(date +%s); NOTE=''
+# The names file's database question again, with a time limit of a minute: a database that hangs gives no answer instead of holding the step.
+psqlq() { timeout 60 runuser -u postgres -- /usr/bin/env -i PATH=/usr/bin:/bin PGCONNECT_TIMEOUT=10 /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }
 nogo() { echo "DBUPDATE_NOT_DONE: $1 (nothing changed)"; exit 1; }
 down() { echo "DBUPDATE_NOT_DONE: $1; the site is DOWN or partly up: run DBUPDATE again as a detached run (it only brings everything back up), then ask"; exit 1; }
+# The database did not prove that it works: nothing that needs it is started, and the step ends here.
+dbstop() { echo "DBUPDATE_NOT_DONE: $1${NOTE:+ ($NOTE)}; the database is not proven to work, so nothing that needs it was started and the site is DOWN or partly up: ask now, with journalctl -u debateai-preview-postgresql -n 40 -o cat"; exit 1; }
 gline() { local G F P; for G in deepinfra anthropic perplexity bedrock nanogpt; do case "$G" in deepinfra) F=$GD; P=$PD;; anthropic) F=$GAN; P=$PAN;; perplexity) F=$GPX; P=$PPX;; bedrock) F=$GBR; P=$PBR;; *) F=$GNG; P=$PNG;; esac; printf '%s %s\n' "$G" "$(gs "$F" "$P" 2>/dev/null | jq -r '"\(.state) \(.window_open) \(.in_flight)"' 2>/dev/null || echo 'unread unread unread')"; done; }
 # Minutes until a timer next fires (as in RESTART_GO): off when the timer does not run, none when unread.
 nextin() { local n s=''; [ "$(systemctl is-active "$1" 2>/dev/null || true)" = active ] || { echo off; return 0; }
@@ -1631,10 +1677,23 @@ pgdisk() { local v; v=$(dpkg-query -W -f='${Version}' postgresql-18 2>/dev/null 
 # The installed packages DBHOLD holds, and those an update of which waits (the newest version apt knows is not the installed one).
 held() { dpkg-query -W -f='${db:Status-Abbrev}|${Package}\n' 'postgresql-18' 'postgresql-18-*' 2>/dev/null | awk -F'|' '$1 ~ /^ii/ { print $2 }' | LC_ALL=C sort -u || true; }
 waiting() { local PK IV CV; for PK in $(held); do read -r IV CV <<<"$(LC_ALL=C apt-cache policy "$PK" 2>/dev/null | awk '$1 == "Installed:" { i = $2 } $1 == "Candidate:" { c = $2 } END { print i, c }')"; [ -z "$IV" ] || [ -z "$CV" ] || [ "$CV" = '(none)' ] || [ "$IV" = "$CV" ] || printf '%s ' "$PK"; done; }
-# Everything back up, each part only when it does not run: PostgreSQL, then DBLIMIT's lines (Hatchet and its gateway as DR3 checks them, with RESTART_UP's witness line; the API, the website and the runner as RESTART_BACK starts them). It sets WHY and returns 1 at the first part that does not come up. Its names are not local: the names file's functions run inside it, as they run in RESTART_BACK.
+# Ubuntu's own clusters, as its tools list them (version and name, one per line, then ';'). On this server: only 18 main.
+clusters() { pg_lsclusters --no-header 2>/dev/null | awk '{ print $1, $2 }' | LC_ALL=C sort -u | tr '\n' ';' || true; }
+# The database proven to work before anything that needs it starts; each failure ends the step through dbstop. Its unit's main process runs the database's data folder (no other copy answers in its place), its program is the file on disk, a new connection runs its own language, and the version it reports is its package's.
+dbproof() { local P E DD F R D
+  P=$(systemctl show -p MainPID --value debateai-preview-postgresql 2>/dev/null || true)
+  case "${P:-0}" in 0|*[!0-9]*) dbstop "the database's unit has no main process";; esac
+  E=$(pgexe); case "$E" in *' (deleted)'|none|unread) dbstop "the database does not run its program from disk ($E)";; esac
+  [ "$(newconn)" = yes ] || dbstop "the database refuses a new connection that runs its own language"
+  DD=$(psqlq "SHOW data_directory" 2>/dev/null || true); [ -n "$DD" ] && [ -f "$DD/postmaster.pid" ] || dbstop "the database's data folder, or the process file in it, is unread"
+  F=$(head -n 1 "$DD/postmaster.pid" 2>/dev/null | tr -dc 0-9 || true); [ "$F" = "$P" ] || dbstop "the process that runs the database's data folder is not its unit's main process: another copy of the database may run outside its unit"
+  R=$(pgran); D=$(pgdisk); [ -n "$R" ] && [ "$R" = "$D" ] || dbstop "the database reports version ${R:-unread}, its installed package ${D:-unread}"
+  echo "the database is proven: its unit's own process runs its program from disk, version $R, and a new connection runs its own language"; }
+# Everything back up, each part only when it does not run: PostgreSQL by its own unit, proven to work before anything that needs it (dbproof), then DBLIMIT's lines (Hatchet and its gateway as DR3 checks them, with RESTART_UP's witness line; the API, the website and the runner as RESTART_BACK starts them). It sets WHY and returns 1 at the first part that does not come up; a database that does not start or is not proven ends the step at once. Its names are not local: the names file's functions run inside it, as they run in RESTART_BACK.
 bringup() {
-  if [ "$(systemctl is-active debateai-preview-postgresql || true)" != active ]; then systemctl start debateai-preview-postgresql || true; fi
-  pgwait || { WHY="PostgreSQL does not start (journalctl -u debateai-preview-postgresql -n 40 -o cat)"; return 1; }
+  if [ "$(systemctl is-active debateai-preview-postgresql || true)" != active ]; then systemctl start debateai-preview-postgresql || dbstop "the database's unit did not start"; fi
+  pgwait || dbstop "the database does not answer on its socket"
+  dbproof
   [ "$(psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration")" = "$(cat "$RD/ledger")" ] || { WHY="the ledger is not the one read before the stop"; return 1; }
   if [ "$(systemctl is-active debateai-preview-hatchet || true)" != active ]; then systemctl start debateai-preview-hatchet || { WHY="Hatchet did not start"; return 1; }; fi
   CID=; for i in $(seq 1 30); do CID=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=debateai-v3-preview --filter label=com.docker.compose.service=hatchet-lite || true); [ -n "$CID" ] && break; sleep 2; done
@@ -1703,6 +1762,7 @@ for U in debateai-preview-team-unlock.service debateai-preview-backup.service; d
 [ ! -e /etc/debateai-v3-preview/lifecycle/maintenance-pending ] || nogo "the maintenance flag is there: a restart is under way (RESTART_UP first)"
 MA=$(lc release-check.mjs maintenance 2>&1) || { echo "$MA" | cut -c1-300; nogo "a release is draining: wait until it has retired"; }
 [ "$(newconn)" = yes ] || nogo "the database refuses a new connection that runs its own language, so the site is down already: first systemctl restart debateai-preview-postgresql (it starts again on its program from disk), then DBUPDATE again, which brings the rest back in order"
+CL=$(clusters); [ "$CL" = '18 main;' ] || nogo "Ubuntu's cluster tools list ${CL:-nothing} rather than only 18 main; if the site's database were registered there, the package's scripts would start it outside its own unit: ask"
 CID0=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=debateai-v3-preview --filter label=com.docker.compose.service=hatchet-lite || true)
 IP0=$(docker inspect "$CID0" --format '{{(index .NetworkSettings.Networks "debateai-v3-preview-internal").IPAddress}}' 2>/dev/null || true)
 [ -n "$CID0" ] && [ -n "$IP0" ] || nogo "the Hatchet container or its address is unread"
@@ -1734,26 +1794,33 @@ if [ "$MODE" = update ]; then
   [ -n "$BO" ] || nogo "the fresh dump did not log PREVIEW_BACKUP_OK: ask"
   echo "a fresh dump before the stop: $(jq -r '.file // "unread"' <<<"$BO" 2>/dev/null || echo unread)"
 fi
-# 4. The record (root-only): the ledger, the Hatchet container and its address (in its own file, never printed), the units that run, the database's program and versions. From the mark on, a second run only brings everything back up.
+# 4. The record (root-only): the ledger, the Hatchet container and its address (in its own file, never printed), the units that run, the database's program and versions.
 umask 077
 TS=$(date -u +%Y%m%dT%H%M%SZ); RD=$M/dbupdate/$TS
 install -d -o root -g root -m 0700 "$M/dbupdate"; [ ! -e "$RD" ] || nogo "$RD exists: run it again a second later"
 install -d -o root -g root -m 0700 "$RD"
 printf '%s\n%s\n' "$CID0" "$IP0" > "$RD/hatchet"
-psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration" > "$RD/ledger"
+psqlq "SELECT count(*)||'|'||max(name) FROM public.debateai_schema_migration" > "$RD/ledger" || nogo "the database's list of steps is unread (no answer within a minute)"
 { systemctl list-units --type=service,timer,socket,target --state=active --no-legend --plain 'debateai-*' 'caddy*' 'docker*' 'containerd*' | awk '{ print $1 }' | grep -vE '^debateai-preview-(alert|notice)@|^debateai-preview-team-unlock\.|^debateai-preview-backup\.service$|-(halt-watch|addresses|health-watch)\.service$|^debateai-preview-runner-retire|^debateai-geoip-refresh\.service$|^debateai-notify-alarm\.service$|^ms-step-' | LC_ALL=C sort -u || true; } > "$RD/units-active"
 printf 'mode %s\nprogram %s\nreports %s\npackage %s\nwaiting %s\n' "$MODE" "$E0" "${R0:-unread}" "${D0:-unread}" "${WAIT:-none}" > "$RD/database-before"
 [ -s "$RD/ledger" ] && [ -s "$RD/units-active" ] || nogo "the record $RD could not be written whole"
 umask 022
+# 5. For an update: the packages that wait, fetched while the site is up (into apt's own cache; nothing is installed), so the downtime downloads nothing. apt waits up to 2 minutes for its lock.
+if [ "$MODE" = update ] && [ -n "$WAIT" ]; then
+  DX=0; DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout=120 install --only-upgrade --download-only $WAIT > "$RD/apt-download.log" 2>&1 || DX=$?
+  [ "$DX" = 0 ] || nogo "the download of ${WAIT}failed (apt-get exit $DX; its output is in $RD/apt-download.log). When the package lists are older than the mirror: apt-get update, then DBUPDATE_LOOK and DBUPDATE again"
+  echo "fetched, not yet put in place: ${WAIT}"
+fi
+# From the mark on, a second run only brings everything back up.
 printf '%s\n' "$RD" > "$MARK"; WHY=''
-# 5. Only what does not run, in order, when the database runs its program from disk and nothing waits.
+# 6. Only what does not run, in order, when the database runs its program from disk and nothing waits. The list is DBUPDATE_LOOK's; a runner stopped on purpose is in it.
 if [ "$MODE" = back ]; then
-  echo "nothing to put in place: only what does not run is started, in order:$DOWNU"
+  echo "nothing to put in place; DBUPDATE starts what does not run, in order:$DOWNU (a runner stopped on purpose is started too)"
   bringup || down "$WHY"
   mv "$MARK" "$RD/unfinished.brought-back"
   theend; echo DBUPDATE_DONE; exit 0
 fi
-# 6. The website and the API, then the runner once nothing is queued or running (RESTART_GO's order); then the gateway, Hatchet and PostgreSQL.
+# 7. The website and the API, then the runner once nothing is queued or running (RESTART_GO's order); then the gateway, Hatchet and PostgreSQL.
 echo "DOWNTIME START $(date -u)"
 systemctl stop "$WEB" "$API" || down "the stop of the website and the API failed"
 for U in "$WEB" "$API"; do case "$(systemctl is-active "$U" || true)" in inactive|failed) ;; *) down "$U still runs";; esac; done
@@ -1770,16 +1837,16 @@ for i in $(seq 1 30); do [ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 
 [ "$(psqlq "SELECT count(*) FROM pg_stat_activity WHERE datname = 'debateai' AND backend_type = 'client backend' AND pid <> pg_backend_pid()" || echo unread)" = 0 ] || down "database clients are still connected with the website, the API and the runner stopped"
 systemctl stop debateai-preview-hatchet-gateway debateai-preview-hatchet debateai-preview-postgresql || down "a stop of the gateway, Hatchet or PostgreSQL failed"
 for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active "debateai-preview-$U" || true)" = inactive ] || down "debateai-preview-$U is not inactive (nothing was put in place)"; done
-# 7. The held packages that wait, with apt's own rules, every config file kept as it is and no question asked; apt's output stays in the record.
+# 8. The held packages that wait, put in place from what was fetched (--no-download: nothing is fetched in the downtime). apt waits up to 2 minutes for its lock. Every config file stays as it is and nothing asks a question (dpkg and ucf keep the old file). needrestart, which this server runs after each install, is told to do nothing, so it cannot restart the site's services by itself in the middle of this step. apt's output stays in the record. Then dpkg --audit and what dpkg reports, said as they are.
 if [ -n "$WAIT" ]; then
-  AX=0; DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade $WAIT > "$RD/apt.log" 2>&1 || AX=$?
-  echo "put in place: ${WAIT}(apt-get exit $AX; its output is in $RD/apt.log); still waiting: $(waiting)"
-  [ "$AX" = 0 ] || NOTE="apt-get ended with exit $AX (its output is in $RD/apt.log)"
+  AX=0; DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 NEEDRESTART_SUSPEND=1 apt-get -q -y --no-download -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold install --only-upgrade $WAIT > "$RD/apt.log" 2>&1 || AX=$?
+  AU=$(dpkg --audit 2>&1 | grep -c . || true); PV=$(dpkg-query -W -f='${Version} ${db:Status-Abbrev}' postgresql-18 2>/dev/null || echo unread)
+  echo "put in place: ${WAIT}(apt-get exit $AX; lines of dpkg --audit: $AU; dpkg reports postgresql-18 at $PV; apt's output is in $RD/apt.log); still waiting: $(waiting)"
+  [ "$AX" = 0 ] && [ "$AU" = 0 ] || NOTE="the install did not end well: apt-get exit $AX, $AU line(s) of dpkg --audit, dpkg reports postgresql-18 at $PV; read $RD/apt.log and dpkg --audit before anything else"
 fi
-# 8. PostgreSQL on the program now on disk, then everything back up.
-systemctl start debateai-preview-postgresql || true
-pgwait || down "PostgreSQL does not start on the program now on disk (journalctl -u debateai-preview-postgresql -n 40 -o cat)"
-echo "PostgreSQL runs $(pgexe), version $(pgran) (before: ${R0:-unread}; its package: $(pgdisk))"
+# 9. The database started by its own unit, with no other copy answering on its socket first; proven to work before anything else starts (bring-up's first part); then everything back up.
+! "$READY" -q -h "$SOCK" -p 5434 || dbstop "something answers on the database's socket while its unit is stopped: another copy of the database may run outside its unit"
+systemctl start debateai-preview-postgresql || dbstop "the database's unit did not start on the program now on disk"
 bringup || down "$WHY"
 mv "$MARK" "$RD/unfinished.brought-back"
 echo "DOWNTIME END $(date -u)"
@@ -1788,28 +1855,40 @@ echo DBUPDATE_DONE
 exit 0
 ```
 
-Expect, for an update: the line naming the program, the versions and what waits; `a fresh dump before the stop: …`;
-`DOWNTIME START …`; `put in place: postgresql-18 (apt-get exit 0; …); still waiting: `; `PostgreSQL runs
-/usr/lib/postgresql/18/bin/postgres, version <new> (before: <old>; its package: <new>)`; `the gateway witness: PASS`; the
-API's and the website's start lines; the runner's line; `DOWNTIME END …`; `OK: the site is up on <KEY>; the database
-runs version <new> from its program on disk …`; then `DBUPDATE_DONE`. The site is down for a few minutes between the
-two DOWNTIME lines (DBLIMIT, with the same stops and starts, took about six minutes on 7 December; the install adds
-about a minute). After the database was
-restarted by hand: `nothing to put in place: only what does not run is started, in order: …`, the start lines of what
-did not run, the `OK:` line and `DBUPDATE_DONE`.
+Expect, for an update:
+- the line naming the program, the versions and what waits;
+- `a fresh dump before the stop: …`;
+- `fetched, not yet put in place: postgresql-18 `;
+- `DOWNTIME START …`;
+- `put in place: postgresql-18 (apt-get exit 0; lines of dpkg --audit: 0; dpkg reports postgresql-18 at <new> ii ; …); still waiting: `;
+- `the database is proven: its unit's own process runs its program from disk, version <new>, and a new connection runs
+  its own language`;
+- `the gateway witness: PASS`, the API's and the website's start lines, the runner's line;
+- `DOWNTIME END …`, `OK: the site is up on <KEY>; the database runs version <new> from its program on disk …`, then
+  `DBUPDATE_DONE`.
 
-`DBUPDATE_NOT_DONE: … (nothing changed)` is a guard: settle what it names and run it again (DBUPDATE_LOOK shows the
-state). `DBUPDATE_NOT_DONE: …; the site is DOWN or partly up: …` means run DBUPDATE again as a detached run at once: it
-brings everything back up and changes nothing else. If that second run ends the same way, ask with its line. One case
-it cannot settle by itself: `PostgreSQL does not start on the program now on disk`. Then the site stays down until a
-person reads the database's journal (the line names the command): ask at once. The fresh dump of this run and the
-copies of every night are on the server's own disk.
+The site is down for a few minutes between the two DOWNTIME lines. DBLIMIT, with the same stops and starts, took about
+six minutes on 7 December; the install adds about a minute, because the packages were fetched before the downtime.
 
-`DBUPDATE_NOT_DONE: the site is up on <KEY>, but not all is as it should be; …` lists each thing that is not as it
-should be (a unit, a version, an update that still waits, an API error since the step began): read each with the
-owner; the site runs. With `apt-get ended with exit …`, the site runs on the program it had; `apt.log` in the record
-says why. When a download failed because the package lists are older than the mirror, `apt-get update` by hand, then
-DBUPDATE_LOOK and DBUPDATE again at a quiet hour.
+After the database was restarted by hand, expect `nothing to put in place; DBUPDATE starts what does not run, in order:
+…`, the line `the database is proven: …`, the start lines of what did not run, the `OK:` line and `DBUPDATE_DONE`.
+
+**When it stops.** Each stop ends with a line that starts with `DBUPDATE_NOT_DONE:`.
+- `… (nothing changed)` is a guard. Settle what it names and run DBUPDATE again (DBUPDATE_LOOK shows the state). A
+  failed download is one of these: nothing was stopped. When the package lists are older than the mirror, run
+  `apt-get update` by hand, then DBUPDATE_LOOK and DBUPDATE again at a quiet hour.
+- `…; the site is DOWN or partly up: run DBUPDATE again …`: run DBUPDATE again at once as a detached run. It proves the
+  database, brings everything else back up and changes nothing more. If that second run ends the same way, ask with its
+  line.
+- `…; the database is not proven to work, so nothing that needs it was started …`: the database did not start, or
+  started but failed one of its checks. Nothing else was started. Ask at once, with the line and the database's journal
+  (the line names the command). When the install did not end well, the line says so in brackets: what apt-get and
+  `dpkg --audit` said, and the version dpkg reports. The fresh dump of this run and the copies of every night are on
+  the server's own disk.
+- `the site is up on <KEY>, but not all is as it should be; …` lists each thing that is not right: a unit, a version, an
+  update that still waits, an install that did not end well, an API error since the step began. The site runs. When it
+  names the install, the database passed its checks and runs the version the line names; read `apt.log` in the record
+  and `dpkg --audit` with the owner before anything else.
 
 ### When the database already refuses new connections
 
@@ -1822,10 +1901,11 @@ state of 8 December: the site is down already. The one command that brought the 
 systemctl restart debateai-preview-postgresql
 ```
 
-The database starts again on its program from disk; the API and Hatchet restart with it (they depend on it). Then
-DBUPDATE, as a detached run: it finds the database on its program, nothing to put in place, and starts only what does
-not run, in the order that worked: Hatchet's container and address as before, the witness, the gateway, the API, the
-website, the gates, the runner. Its last line says OK or names what is still not right. If an update of the held
+The database starts again on its program from disk. The API and Hatchet restart with it, because they depend on it.
+Then run DBUPDATE as a detached run. It finds the database on its program and nothing to put in place. It prints what it
+will start, proves the database, and starts only what does not run, in the order that worked: Hatchet's container and
+address as before, the witness, the gateway, the API, the website, the gates, the runner. Its last line says OK or
+names what is still not right. If an update of the held
 packages still waits after that (DBUPDATE_LOOK), run DBUPDATE once more at a quiet hour.
 
 ### Later: the three services coming back by themselves (not built yet)
@@ -1854,8 +1934,9 @@ steps that stop a unit on purpose behave:
 **What it is for.** On 8 December the database refused every new connection for over four hours, and nobody was told:
 every unit kept running, so the failure alert, which answers a unit that gives up, had nothing to say. The health watch
 looks every five minutes at what went wrong that day and at what a database restart can leave behind, and emails the
-owner once when something stays wrong and once when it is right again. It only reads: it starts and stops nothing, and
-writes only its own state file (`/var/lib/debateai-v3-preview/lifecycle/health-watch.json`, root-only).
+owner once when something stays wrong and once when it is right again. It only reads: it starts and stops nothing. It
+writes only its own state file (`/var/lib/debateai-v3-preview/lifecycle/health-watch.json`, root-only) and one mark under
+`/run` (below). Install it before DBHOLD ("The database's program and its updates", "The order").
 
 **What it checks** (`health-watch.mjs`, run by `debateai-preview-health-watch.service` from its timer):
 
@@ -1863,8 +1944,10 @@ writes only its own state file (`/var/lib/debateai-v3-preview/lifecycle/health-w
 |---|---|---|
 | `database` | a new connection to the site's database (as `postgres`, on its socket) runs one line of its own language, read-only (`DO LANGUAGE plpgsql …`), within 10 seconds | the failure of 8 December: the database's program on disk does not fit the one running; or the database does not answer |
 | `program` | the database's running program (`/proc/<pid>/exe` of its main process) is its file on disk, not `(deleted)`, and the version it reports is its installed package's | an update replaced the program and the database was not restarted: new connections can fail at any moment |
+| `connections` | at most three quarters of the database's connections are in use (read on the same new connection; the line gives a fixed code and two numbers, the count and the limit, never a name) | the database is close to its limit; when it is full, sign-in and every page that needs the database fail |
 | `units` | every unit RESTART_LOOK lists as `core` runs (the database, Hatchet and its gateway, the DeepInfra and Anthropic gates and their watchers, Turnstile, the egress proxy, the nightly dump's timer, Caddy, Docker, Postfix, the name resolver), and so do the current release's API, website and runner (the release the boot target's `60-current-release.conf` names); and no unit of the site is failed (`debateai-*`, Caddy, Docker, containerd, Postfix, the mail filters, ssh, the name resolver) | a service did not come back, or failed |
 | `apierrors` | the current release's API logged fewer than 3 `api.request.failed` lines in the last 5 minutes | the API answers errors: each such line is a request that got an answer of 500 or more |
+| `planned` | no planned work has been marked for more than 2 hours (below) | a mark stayed: the work stopped half way, or the mark was forgotten; the watch checks the site again although it is marked |
 
 **When it emails.**
 - A check must fail on two runs in a row, about five minutes apart, before it is mailed. A crash that systemd heals by
@@ -1874,14 +1957,45 @@ writes only its own state file (`/var/lib/debateai-v3-preview/lifecycle/health-w
   lines (which units, how many errors and their codes, which versions) and what to do first.
 - Nothing more while it stays like that. A check that fails too, later, sends one more email naming it.
 - Once every check passes again: one email, "Preview: the site works again (…)".
-- Once for each newer version of `postgresql-18` that waits (DBHOLD keeps it out of the daily upgrade): "Preview: a
-  newer version of the database's program waits (DBUPDATE)".
+- Once for each newer set of versions of the packages DBHOLD holds (`postgresql-18`, and any installed
+  `postgresql-18-<name>`) that waits: "Preview: a newer version of the database's program waits (DBUPDATE)".
 - What it announces is written down first, then the email goes: an email that did not go out is not tried again by the
   next run (the gates' watchers do the same). That run ends failed, and the unit's failure alert says the watch itself
   is broken. Every owner email's own rule applies too: the same email at most once in 30 minutes.
-- It counts nothing and mails nothing while planned work runs: MT1's maintenance flag (a planned restart, or an upload),
-  a detached step (`ms-step-*`: DBUPDATE, DBLIMIT, the restart steps, an upload's downtime), or the runner's one start
-  after an unplanned restart. A failure seen before such a pause counts from the start again after it.
+- When the watch cannot write its own state (for example on a full disk), it sends nothing itself. It ends failed once,
+  so the failure alert says the watch is broken once. It writes a mark in `/run` (which lives in memory, so a full disk
+  does not stop it) to remember that it said so: later runs end quietly until the state can be written again, instead of
+  failing every five minutes. The alert itself cannot record that it sent while the disk is full, so this keeps it from
+  mailing every five minutes too.
+
+**Planned work, and a service stopped on purpose.** The watch counts nothing and mails nothing while planned work is
+marked. These are the marks:
+- MT1's maintenance flag (a planned restart, or an upload);
+- the planned-work mark, `/etc/debateai-v3-preview/lifecycle/planned-work`, which a person sets by hand (below);
+- a detached step that runs (`ms-step-*`: DBUPDATE, DBLIMIT, the restart steps, an upload's downtime);
+- the runner's one start after an unplanned restart.
+
+A failure seen before a pause counts from the start again after it. A pause lasts at most **2 hours** from when the
+watch first sees the mark. The longest planned work in these guides fits inside that with room: a planned restart (a
+boot of a few minutes, then RESTART_UP, up to about 20 minutes), DBLIMIT (about six minutes), the runner's start after a
+restart (an hour at most, its unit's own limit). After 2 hours the watch checks the site again although the mark is
+there, and the check `planned` fails: its email says that planned work has been marked for more than 2 hours, with the
+other checks that fail. When the work is over, clear its mark; when it stopped half way, finish it first.
+
+**A runner, or any other service, stopped by hand on purpose** is mailed like a crash: one email about 10 minutes later
+(two runs in a row), unless the planned-work mark is set. A runner that died is exactly what the watch must report, so
+the runner stays on its list. Steps run as detached runs need no mark: they pause the watch by themselves. Before you
+stop a service by hand on purpose, set the mark; clear it when the service runs again:
+
+```sh
+install -o root -g root -m 0600 /dev/null /etc/debateai-v3-preview/lifecycle/planned-work
+```
+
+```sh
+mv /etc/debateai-v3-preview/lifecycle/planned-work "/root/preview-archive/planned-work.done-$(date -u +%Y%m%dT%H%M%SZ)"
+```
+
+The mark only quiets the watch, for at most 2 hours; nothing else reads it.
 
 **The thresholds, and why.**
 - Every 5 minutes, the first run 10 minutes after a boot: the boot's own starts and retries come first ("Boot
@@ -1890,11 +2004,21 @@ writes only its own state file (`/var/lib/debateai-v3-preview/lifecycle/health-w
   no guide step or test treats one as normal). One or two can be one person's click on a broken page; three in each of
   two windows in a row is a burst.
 - 10 seconds for the new connection: a healthy one takes a few milliseconds.
+- Three quarters of the connection limit (375 of 500): the connection budget's own alert line
+  (`docs/operations/2026-10-10-database-connection-budget.md`, section 5). One release's pools hold 132 connections at
+  most, two releases side by side 327, so a normal day stays far below it. The watch connects as the database's
+  administrator, who keeps a few reserved connections: its own connection still works when ordinary logins are refused,
+  so the count, not the connection, says whether the site still has room.
+- 2 hours for a pause (above).
+- At most 175 seconds for one run, the sum of its own limits (psql 30 s, the API's journal 30 s, apt-cache 30 s, two
+  emails 15 s each, seven short reads 55 s), well under the unit's limit of 300 seconds.
 
 **What it never prints or mails.** No address, amount or key. It reads the API's journal for counts and error codes
 only, and reduces the database's own error text to a fixed code (`LIBRARY_LOAD_FAILED`, `CONNECTION_FAILED`, `REFUSED`,
-`NO_ANSWER_IN_TIME`). Its emails go through the alert's owner-only path (install step 2), to the one owner address,
-like every other alert.
+`NO_ANSWER_IN_TIME`). A unit's instance name is shown only when it is a release label: this server has units named
+`sshd@<instance>.service`, and such an instance can carry an address, so its own lines and its emails show
+`sshd@<instance>`. Its emails go through the alert's owner-only path (install step 2), to the one owner address, like
+every other alert.
 
 ### Install (HEALTHWATCH, at the next upload, once it is over)
 
@@ -1928,9 +2052,9 @@ echo HEALTHWATCH_DONE
 exit 0
 ```
 
-Expect the first run's lines: four `PREVIEW_HEALTH_WATCH_CHECK` lines with `"ok":true`, then `PREVIEW_HEALTH_WATCH_OK`
-(with a database update waiting, also `PREVIEW_HEALTH_WATCH_UPDATE_WAITING` and that email); then the timer's line and
-`HEALTHWATCH_DONE`. A check line with `"ok":false` on this first run is a finding, not a failed install: read it with
+Expect the first run's lines: five `PREVIEW_HEALTH_WATCH_CHECK` lines with `"ok":true` (`database`, `program`,
+`connections`, `units`, `apierrors`), then `PREVIEW_HEALTH_WATCH_OK` (with a database update waiting, also
+`PREVIEW_HEALTH_WATCH_UPDATE_WAITING` and that email); then the timer's line and `HEALTHWATCH_DONE`. A check line with `"ok":false` on this first run is a finding, not a failed install: read it with
 the owner. It emails only if the next run sees it too.
 
 ### Try it with a harmless forced failure

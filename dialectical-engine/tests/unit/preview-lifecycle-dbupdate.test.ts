@@ -164,6 +164,18 @@ describe('DBUPDATE\'s lines are their sources\' lines', () => {
     expect(lineOf(GO, 'for U in "$API" "$WEB" "$RUN" caddy')).toBe(lineOf(DBLIMIT, 'for U in "$API" "$WEB" "$RUN" caddy').replace('DBLIMIT_LOOK first', 'DBUPDATE_LOOK first'));
   });
 
+  it('the time-limited database question and the cluster list are the same in the look and the step', () => {
+    for (const start of ['psqlq() { timeout 60 ', 'clusters() {']) expect(lineOf(LOOK, start), start).toBe(lineOf(GO, start));
+    // The step's own database question has a time limit; the names file's psql line is the same but for it.
+    expect(lineOf(GO, 'psqlq() { timeout 60 ')).toBe('psqlq() { timeout 60 runuser -u postgres -- /usr/bin/env -i PATH=/usr/bin:/bin PGCONNECT_TIMEOUT=10 /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }');
+    // A read that gets no answer ends the step with its own NOT_DONE line, never silently under set -e.
+    expect(lineOf(GO, 'psqlq "SELECT count(*)||\'|\'||max(name) FROM public.debateai_schema_migration" > "$RD/ledger"')).toMatch(/\|\| nogo "the database's list of steps is unread/);
+    // The proof uses the look's own program and connection helpers, and comes before anything that needs the database.
+    const bring = fn(GO, 'bringup').map(line => line.trim());
+    expect(bring.slice(1, 4)).toEqual(['if [ "$(systemctl is-active debateai-preview-postgresql || true)" != active ]; then systemctl start debateai-preview-postgresql || dbstop "the database\'s unit did not start"; fi', 'pgwait || dbstop "the database does not answer on its socket"', 'dbproof']);
+    for (const helper of ['pgexe', 'newconn', 'pgran', 'pgdisk']) expect(fn(GO, 'dbproof').join('\n'), helper).toContain(`$(${helper})`);
+  });
+
   it('the new connection is the health watch\'s database check, the same SQL in the look and in the step', () => {
     const newconn = lineOf(GO, 'newconn() {');
     expect(lineOf(LOOK, 'newconn() {')).toBe(newconn);
@@ -199,6 +211,9 @@ function world(): string {
   writeFileSync(join(w, 'pg', 'candidate'), `${NEW}\n`);
   writeFileSync(join(w, 'pg', 'running'), '18.6\n');
   writeFileSync(join(w, 'pg', 'deleted'), '0\n');
+  // The database's data folder, with the process file whose first line names the running database's main process.
+  mkdirSync(join(w, 'pg', 'data'));
+  writeFileSync(join(w, 'pg', 'data', 'postmaster.pid'), '4242\n/var/lib/postgresql/18/v3-preview\n');
   writeFileSync(join(w, 'work'), '0\n');
   writeFileSync(join(w, 'log'), '');
   writeFileSync(join(w, 'runner.env'), 'PREVIEW_PROVIDER_TEST_CONFIG_JSON={"perplexity_budget_socket":"/run/x.sock"}\n');
@@ -209,6 +224,7 @@ function world(): string {
     'pgup() { [ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]; }',
     'psqlq() { pgup || return 1; case "$1" in',
     '  "SHOW server_version") echo "$(cat "$WORLD/pg/running") (Ubuntu $(cat "$WORLD/pg/package"))";;',
+    '  "SHOW data_directory") echo "$WORLD/pg/data";;',
     '  *work_item*) if [ -e "$WORLD/flags/admit-during-stop" ] && [ "$(cat "$WORLD/units/web")" != active ]; then echo 1; else cat "$WORLD/work"; fi;;',
     '  *debateai_schema_migration*) echo "251|0235_x.sql";;',
     '  *) echo 0;; esac; }',
@@ -228,28 +244,35 @@ function world(): string {
     '  start) echo "start $*" >> "$WORLD/log"; for u in "$@"; do u=${u%.service}',
     '      [ ! -e "$WORLD/flags/no-start-$u" ] || exit 1',
     '      if [ "$u" = debateai-preview-backup ]; then continue; fi',
-    '      if [ "$u" = debateai-preview-postgresql ]; then v=$(cat "$WORLD/pg/package"); v=${v%-*}; echo "$v" > "$WORLD/pg/running"; echo 0 > "$WORLD/pg/deleted"; fi',
+    '      if [ "$u" = debateai-preview-postgresql ] && [ ! -e "$WORLD/flags/reports-old" ]; then v=$(cat "$WORLD/pg/package"); v=${v%-*}; echo "$v" > "$WORLD/pg/running"; echo 0 > "$WORLD/pg/deleted"; fi',
     '      echo active > "$WORLD/units/$u"; done;;',
     '  show) case "$*" in *IPAddressAllow*) echo "' + ADDRESS + '/32";; *MainPID*) if [ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]; then echo 4242; else echo 0; fi;; *) echo "";; esac;;',
     '  list-units) case "$*" in *--failed*) cat "$WORLD/flags/failed" 2>/dev/null || true;; *ms-step*|*runner-retire*) ;; *) for f in "$WORLD"/units/*; do [ "$(cat "$f")" = active ] && echo "$(basename "$f") loaded active running"; done;; esac;;',
     'esac']);
   script('docker', ['case "$1" in ps) [ "$(cat "$WORLD/units/debateai-preview-hatchet")" = active ] && echo cid-one;; inspect) echo ' + ADDRESS + ';; esac; exit 0']);
   script('journalctl', ['case "$*" in *backup*) echo \'{"event":"PREVIEW_BACKUP_OK","file":"dump-1.sql"}\';; *"-u api"*) cat "$WORLD/flags/api-errors" 2>/dev/null || true;; *) echo \'{"event":"PREVIEW_RUNNER_STARTED"}\';; esac']);
-  script('pg_isready', ['[ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]']);
+  script('pg_isready', ['[ -e "$WORLD/flags/stray-answers" ] || [ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]']);
+  // Ubuntu's cluster tools: only 18 main, as on the server, unless a flag registers the site's database too.
+  script('pg_lsclusters', ['echo "18  main 5432 online postgres /var/lib/postgresql/18/main /var/log/postgresql/postgresql-18-main.log"', '[ ! -e "$WORLD/flags/more-clusters" ] || echo "18  v3-preview 5434 online postgres /var/lib/postgresql/18/v3-preview /var/log/x.log"']);
   script('witness', ['if [ -e "$WORLD/flags/witness-fails" ]; then echo "route to ' + ADDRESS + ' refused"; exit 1; fi; echo "gateway route witness: PASS"']);
   // psql through runuser: the new connection runs its own language unless the program on disk no longer fits the running one.
   script('runuser', ['[ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ] || exit 2', 'if [ "$(cat "$WORLD/pg/deleted")" = 1 ] && [ -e "$WORLD/flags/stale-refuses" ]; then echo "FATAL: could not load library" >&2; exit 2; fi', 'echo yes']);
   script('readlink', ['[ "$1" = /proc/4242/exe ] || exit 1', 'if [ "$(cat "$WORLD/pg/deleted")" = 1 ]; then echo "/usr/lib/postgresql/18/bin/postgres (deleted)"; else echo /usr/lib/postgresql/18/bin/postgres; fi']);
-  script('dpkg-query', ['case "$*" in *Status-Abbrev*) echo "ii |postgresql-18"; echo "dpkg-query: no packages found matching postgresql-18-*" >&2; exit 1;; *Version*) printf %s "$(cat "$WORLD/pg/package")";; esac']);
+  script('dpkg-query', ['case "$*" in *Package*) echo "ii |postgresql-18"; echo "dpkg-query: no packages found matching postgresql-18-*" >&2; exit 1;; *Status-Abbrev*) printf "%s ii " "$(cat "$WORLD/pg/package")";; *Version*) printf %s "$(cat "$WORLD/pg/package")";; esac']);
   script('apt-cache', ['[ "$1 $2" = "policy postgresql-18" ] || exit 1', 'echo "postgresql-18:"; echo "  Installed: $(cat "$WORLD/pg/package")"; echo "  Candidate: $(cat "$WORLD/pg/candidate")"; echo "  Version table:"']);
   // apt-get puts the candidate in place; a running database keeps its old program in memory, and its file is replaced.
-  script('apt-get', ['echo "apt-get $*" >> "$WORLD/log"', '[ ! -e "$WORLD/flags/apt-fails" ] || { echo "E: could not fetch from ' + ADDRESS + '"; exit 100; }', 'cp "$WORLD/pg/candidate" "$WORLD/pg/package"',
+  script('apt-get', ['echo "apt-get(${DEBIAN_FRONTEND:-} ${UCF_FORCE_CONFFOLD:-} ${NEEDRESTART_SUSPEND:-}) $*" >> "$WORLD/log"',
+    'case "$*" in *--download-only*) [ ! -e "$WORLD/flags/download-fails" ] || { echo "E: Failed to fetch from ' + ADDRESS + '"; exit 100; }; echo "Get:1 postgresql-18"; exit 0;; esac',
+    '[ ! -e "$WORLD/flags/apt-fails" ] || { echo "E: Sub-process /usr/bin/dpkg returned an error code (1)"; exit 100; }',
+    // Fails after unpacking: the new files are in place, the package is half configured.
+    'if [ -e "$WORLD/flags/apt-fails-after-unpack" ]; then cp "$WORLD/pg/candidate" "$WORLD/pg/package"; echo "The following packages have been unpacked but not yet configured: postgresql-18" > "$WORLD/flags/audit"; echo "E: dpkg was interrupted"; exit 100; fi',
+    'cp "$WORLD/pg/candidate" "$WORLD/pg/package"',
     'if [ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]; then echo 1 > "$WORLD/pg/deleted"; fi', 'echo "Setting up postgresql-18 ($(cat "$WORLD/pg/package")) ..."']);
   script('apt-config', ['[ "$1" = dump ] || exit 1', '[ -e "$WORLD/flags/apt-ignores" ] && exit 0', 'if [ -e "$WORLD/apt/51debateai-hold-database" ]; then sed -n \'s/^    "\\(.*\\)";$/Unattended-Upgrade::Package-Blacklist:: "\\1";/p\' "$WORLD/apt/51debateai-hold-database"; fi']);
   script('unattended-upgrade', ['echo "Allowed origins are: o=Ubuntu,a=resolute-security"',
     'if [ -e "$WORLD/apt/51debateai-hold-database" ] && [ ! -e "$WORLD/flags/uu-ignores" ]; then echo "Initial blacklist: postgresql-18\\$ postgresql-18-"; fi',
     'if [ -e "$WORLD/flags/uu-would-install" ]; then echo "Packages that will be upgraded: libpq5 postgresql-18 postgresql-client-18"; else echo "Packages that will be upgraded: libpq5 postgresql-client-18"; fi']);
-  script('dpkg', ['exit 0']);
+  script('dpkg', ['[ "$1" = --audit ] || exit 1', 'cat "$WORLD/flags/audit" 2>/dev/null || true']);
   script('id', ['echo 0']);
   script('pgrep', ['exit 1']);
   script('df', ['echo Avail; echo " 58G"']);
@@ -263,6 +286,7 @@ function world(): string {
 function run(w: string, lines: readonly string[], options: { attached?: boolean } = {}) {
   const swap = (line: string): string => {
     if (line === NAMES_LINE) return `. '${w}/names.sh'`;
+    if (line.startsWith('psqlq() { timeout 60 ')) return ':';
     if (line.startsWith('SELF=') && !options.attached) return 'SELF=ms-step-101010.service';
     return line
       .replace('READY=/usr/lib/postgresql/18/bin/pg_isready', `READY='${w}/bin/pg_isready'`)
@@ -282,7 +306,11 @@ const down = (w: string) => UNITS.filter(name => read(w, `units/${name}`) !== 'a
 const flag = (w: string, name: string, text = '') => writeFileSync(join(w, 'flags', name), text);
 const set = (w: string, path: string, text: string) => writeFileSync(join(w, path), `${text}\n`);
 const marked = (w: string) => existsSync(join(w, 'main-site', 'dbupdate', 'unfinished'));
-const STOPS_AND_INSTALL = ['start debateai-preview-backup.service', 'stop web api', 'stop runner', 'stop debateai-preview-hatchet-gateway debateai-preview-hatchet debateai-preview-postgresql'];
+const DOWNLOAD = 'apt-get(noninteractive  ) -q -y -o DPkg::Lock::Timeout=120 install --only-upgrade --download-only postgresql-18';
+const INSTALL = 'apt-get(noninteractive 1 1) -q -y --no-download -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold install --only-upgrade postgresql-18';
+const STOPS = ['stop web api', 'stop runner', 'stop debateai-preview-hatchet-gateway debateai-preview-hatchet debateai-preview-postgresql'];
+const STOPS_AND_INSTALL = ['start debateai-preview-backup.service', ...STOPS];
+const PROVEN = (version: string) => `the database is proven: its unit's own process runs its program from disk, version ${version}, and a new connection runs its own language`;
 const BACK_UP = ['start debateai-preview-postgresql', 'start debateai-preview-hatchet', 'reset-failed debateai-preview-hatchet-gateway.service', 'start debateai-preview-hatchet-gateway.service', 'apistart', 'webup', 'start runner'];
 
 describe('DBHOLD, run whole against stand-ins', () => {
@@ -294,6 +322,7 @@ describe('DBHOLD, run whole against stand-ins', () => {
     expect(result.printed).toContain('the daily upgrade\'s list, as apt reads it: postgresql-18$ postgresql-18- ');
     expect(result.printed).toContain(`postgresql-18: installed ${OLD}; ${NEW} waits, and the daily upgrade holds it`);
     expect(result.printed).toContain('packages the dry run would install now: 2');
+    expect(result.printed.at(-2)).toBe("NOTE: the health watch does not run yet (HEALTHWATCH): until it does, nobody is told when a newer version of the database's program waits; DBUPDATE_LOOK shows it by hand");
     expect(result.last).toBe('DBHOLD_DONE');
     // Run again: the file is there with the same text, and it only checks.
     expect(run(w, HOLD).printed[0]).toMatch(/^the setting is there already, as in this guide: /);
@@ -323,13 +352,19 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
     const result = run(w, GO);
     expect(result.status, result.all).toBe(0);
     expect(result.last).toBe('DBUPDATE_DONE');
-    expect(result.log).toEqual([...STOPS_AND_INSTALL, 'apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade postgresql-18', ...BACK_UP]);
+    // The download comes before any stop; the install, with nothing fetched, needrestart told to do nothing and every config
+    // file kept, while the database is stopped; the database is proven before anything that needs it starts.
+    expect(result.log).toEqual(['start debateai-preview-backup.service', DOWNLOAD, ...STOPS, INSTALL, ...BACK_UP]);
     expect(read(w, 'pg/running')).toBe('18.7');
     expect(read(w, 'pg/deleted')).toBe('0');
     expect(down(w)).toEqual([]);
     expect(marked(w)).toBe(false);
     expect(result.printed).toContain('the gateway witness: PASS');
-    expect(result.printed.find(line => line.startsWith('PostgreSQL runs '))).toBe('PostgreSQL runs /usr/lib/postgresql/18/bin/postgres, version 18.7 (before: 18.6; its package: 18.7)');
+    expect(result.printed).toContain('fetched, not yet put in place: postgresql-18 ');
+    expect(result.printed.find(line => line.startsWith('put in place: '))).toMatch(/^put in place: postgresql-18 \(apt-get exit 0; lines of dpkg --audit: 0; dpkg reports postgresql-18 at 18\.7-0ubuntu0\.26\.04\.1 ii ; apt's output is in .*\/apt\.log\); still waiting: $/);
+    const proven = result.printed.indexOf(PROVEN('18.7'));
+    expect(proven).toBeGreaterThan(result.printed.findIndex(line => line.startsWith('put in place: ')));
+    expect(proven).toBeLessThan(result.printed.indexOf('the gateway witness: PASS'));
     expect(result.printed.at(-2)).toBe('OK: the site is up on rX-key; the database runs version 18.7 from its program on disk and takes new connections; every unit that ran before runs; no unit failed; no update of its packages waits; the API answered no error since this step began');
     expect(result.printed.filter(line => /^DOWNTIME (START|END) /.test(line))).toHaveLength(2);
     // The record keeps apt's output and the state before; nothing printed carries an address.
@@ -349,6 +384,7 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
     const result = run(w, GO);
     expect(result.status, result.all).toBe(0);
     expect(result.log).toEqual([...STOPS_AND_INSTALL, ...BACK_UP]);
+    expect(result.printed).toContain(PROVEN('18.7'));
     expect(result.printed[0]).toBe('the database runs /usr/lib/postgresql/18/bin/postgres (deleted), version 18.6; its package on disk: 18.7; an older copy than the one on disk: yes; held packages with an update waiting: none; not running now: none');
     expect(read(w, 'pg/running')).toBe('18.7');
   });
@@ -361,7 +397,9 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
     const result = run(w, GO);
     expect(result.status, result.all).toBe(0);
     expect(result.log).toEqual(['reset-failed debateai-preview-hatchet-gateway.service', 'start debateai-preview-hatchet-gateway.service', 'webup', 'start runner']);
-    expect(result.printed).toContain('nothing to put in place: only what does not run is started, in order: debateai-preview-hatchet-gateway web runner');
+    // The same list DBUPDATE_LOOK shows, printed before anything starts; the database is proven first.
+    expect(result.printed).toContain('nothing to put in place; DBUPDATE starts what does not run, in order: debateai-preview-hatchet-gateway web runner (a runner stopped on purpose is started too)');
+    expect(result.printed.indexOf(PROVEN('18.7'))).toBeGreaterThan(result.printed.findIndex(line => line.startsWith('nothing to put in place; ')));
     expect(result.last).toBe('DBUPDATE_DONE');
     expect(down(w)).toEqual([]);
   });
@@ -380,7 +418,9 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
       ['a debate at work', w => set(w, 'work', '1'), /a debate is queued or running: pick a quieter time \(nothing changed\)$/],
       ['a unit that does not run, for an update', w => set(w, 'units/caddy', 'inactive'), /caddy does not run now: DBUPDATE_LOOK first \(nothing changed\)$/],
       ['a restart under way', w => flag(w, 'maintenance-pending'), /the maintenance flag is there/],
-      ['no Hatchet container', w => set(w, 'units/debateai-preview-hatchet', 'inactive'), /the Hatchet container or its address is unread/]
+      ['no Hatchet container', w => set(w, 'units/debateai-preview-hatchet', 'inactive'), /the Hatchet container or its address is unread/],
+      ['the site\'s database registered with Ubuntu\'s cluster tools', w => flag(w, 'more-clusters'), /Ubuntu's cluster tools list 18 main;18 v3-preview; rather than only 18 main; if the site's database were registered there, the package's scripts would start it outside its own unit: ask \(nothing changed\)$/],
+      ['a download that fails', w => flag(w, 'download-fails'), /the download of postgresql-18 failed \(apt-get exit 100; its output is in .*apt-download\.log\)\. When the package lists are older than the mirror: apt-get update, then DBUPDATE_LOOK and DBUPDATE again \(nothing changed\)$/]
     ];
     for (const [name, spoil, line] of cases) {
       const w = world();
@@ -388,7 +428,8 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
       const result = run(w, GO);
       expect(result.status, name).toBe(1);
       expect(result.last, name).toMatch(line);
-      expect(result.log.filter(entry => /^(stop|start|apt-get|apistart|webup)/.test(entry)), name).toEqual([]);
+      expect(result.log.filter(entry => /^(stop|apt-get\(noninteractive 1|apistart|webup)/.test(entry) || /^start (?!debateai-preview-backup)/.test(entry)), name).toEqual([]);
+      expect(result.all, name).not.toContain(ADDRESS);
       expect(marked(w), name).toBe(false);
       expect(read(w, 'pg/package'), name).toBe(OLD);
     }
@@ -402,15 +443,52 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
     expect(result.log).toEqual([]);
   });
 
-  it('an install that fails still brings the site back on the old program, and the last line names the install and the update that waits', () => {
+  it('an install that fails before unpacking: the database proves the program it had, the site comes back, and the last line says what is known', () => {
     const w = world();
     flag(w, 'apt-fails');
     const result = run(w, GO);
     expect(result.status).toBe(1);
     expect(down(w)).toEqual([]);
     expect(read(w, 'pg/running')).toBe('18.6');
-    expect(result.last).toMatch(/^DBUPDATE_NOT_DONE: the site is up on rX-key, but not all is as it should be; an update of these still waits: postgresql-18 ; apt-get ended with exit 100 \(its output is in .*\/apt\.log\): ask$/);
+    expect(result.printed).toContain(PROVEN('18.6'));
+    expect(result.last).toMatch(/^DBUPDATE_NOT_DONE: the site is up on rX-key, but not all is as it should be; an update of these still waits: postgresql-18 ; the install did not end well: apt-get exit 100, 0 line\(s\) of dpkg --audit, dpkg reports postgresql-18 at 18\.6-0ubuntu0\.26\.04\.1 ii ; read .*\/apt\.log and dpkg --audit before anything else: ask$/);
+    expect(result.last).not.toMatch(/runs on the program it had/);
     expect(result.all).not.toContain(ADDRESS);
+  });
+
+  it('an install that fails after unpacking: the database proves the new program, the site comes back, and the line names the package state to look at', () => {
+    const w = world();
+    flag(w, 'apt-fails-after-unpack');
+    const result = run(w, GO);
+    expect(result.status).toBe(1);
+    expect(down(w)).toEqual([]);
+    expect(read(w, 'pg/running')).toBe('18.7');
+    expect(result.last).toMatch(/^DBUPDATE_NOT_DONE: the site is up on rX-key, but not all is as it should be; the install did not end well: apt-get exit 100, 1 line\(s\) of dpkg --audit, dpkg reports postgresql-18 at 18\.7-0ubuntu0\.26\.04\.1 ii ; read .*\/apt\.log and dpkg --audit before anything else: ask$/);
+  });
+
+  it('a database that is not proven after the install starts nothing that needs it, and the line says what is known', () => {
+    const w = world();
+    flag(w, 'apt-fails-after-unpack'); flag(w, 'reports-old');
+    const result = run(w, GO);
+    expect(result.status).toBe(1);
+    expect(result.last).toMatch(/^DBUPDATE_NOT_DONE: the database reports version 18\.6, its installed package 18\.7 \(the install did not end well: apt-get exit 100, 1 line\(s\) of dpkg --audit, dpkg reports postgresql-18 at 18\.7-0ubuntu0\.26\.04\.1 ii ; read .*\/apt\.log and dpkg --audit before anything else\); the database is not proven to work, so nothing that needs it was started and the site is DOWN or partly up: ask now, with journalctl -u debateai-preview-postgresql -n 40 -o cat$/);
+    expect(result.log).toEqual(['start debateai-preview-backup.service', DOWNLOAD, ...STOPS, INSTALL, 'start debateai-preview-postgresql']);
+    expect(down(w)).toEqual(expect.arrayContaining(['api', 'web', 'runner', 'debateai-preview-hatchet', 'debateai-preview-hatchet-gateway']));
+    expect(marked(w)).toBe(true);
+  });
+
+  it('another copy of the database: one that answers while the unit is stopped, or a data folder run by another process, stops the step before anything else starts', () => {
+    const answers = world();
+    flag(answers, 'stray-answers');
+    const first = run(answers, GO);
+    expect(first.last).toBe('DBUPDATE_NOT_DONE: something answers on the database\'s socket while its unit is stopped: another copy of the database may run outside its unit; the database is not proven to work, so nothing that needs it was started and the site is DOWN or partly up: ask now, with journalctl -u debateai-preview-postgresql -n 40 -o cat');
+    expect(first.log).toEqual(['start debateai-preview-backup.service', DOWNLOAD, ...STOPS, INSTALL]);
+    const stray = world();
+    set(stray, 'pg/package', NEW); set(stray, 'pg/deleted', '1');
+    writeFileSync(join(stray, 'pg', 'data', 'postmaster.pid'), '9999\n');
+    const second = run(stray, GO);
+    expect(second.last).toMatch(/^DBUPDATE_NOT_DONE: the process that runs the database's data folder is not its unit's main process: another copy of the database may run outside its unit; the database is not proven to work, so nothing that needs it was started/);
+    expect(second.log.at(-1)).toBe('start debateai-preview-postgresql');
   });
 
   it('a database that does not start on the new program leaves the site down and says so; a second run only brings everything back up', () => {
@@ -418,13 +496,14 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
     flag(w, 'no-start-debateai-preview-postgresql');
     const first = run(w, GO);
     expect(first.status).toBe(1);
-    expect(first.last).toBe('DBUPDATE_NOT_DONE: PostgreSQL does not start on the program now on disk (journalctl -u debateai-preview-postgresql -n 40 -o cat); the site is DOWN or partly up: run DBUPDATE again as a detached run (it only brings everything back up), then ask');
+    expect(first.last).toBe('DBUPDATE_NOT_DONE: the database\'s unit did not start on the program now on disk; the database is not proven to work, so nothing that needs it was started and the site is DOWN or partly up: ask now, with journalctl -u debateai-preview-postgresql -n 40 -o cat');
     expect(marked(w)).toBe(true);
     rmSync(join(w, 'flags', 'no-start-debateai-preview-postgresql'));
     const second = run(w, GO);
     expect(second.status, second.all).toBe(0);
     expect(second.printed[0]).toMatch(/^an unfinished DBUPDATE run \(.*\): bringing everything back up, nothing else$/);
     expect(second.log).toEqual(BACK_UP);
+    expect(second.printed).toContain(PROVEN('18.7'));
     expect(second.last).toBe('DBUPDATE_DONE');
     expect(marked(w)).toBe(false);
   });
@@ -447,7 +526,7 @@ describe.skipIf(!hasJq)('DBUPDATE, run whole against stand-ins', () => {
     const result = run(w, GO);
     expect(result.status).toBe(1);
     expect(result.last).toMatch(/^DBUPDATE_NOT_DONE: a debate was admitted during the stop; the site is up again and nothing was put in place: pick a quieter time/);
-    expect(result.log).toEqual(['start debateai-preview-backup.service', 'stop web api', 'apistart', 'webup']);
+    expect(result.log).toEqual(['start debateai-preview-backup.service', DOWNLOAD, 'stop web api', 'apistart', 'webup']);
     expect(read(w, 'pg/package')).toBe(OLD);
     expect(marked(w)).toBe(false);
   });
@@ -467,7 +546,8 @@ describe.skipIf(!hasJq)('DBUPDATE_LOOK, run against the same stand-ins', () => {
     const cases: [string, (w: string) => void, string][] = [
       ['an update waits', () => undefined, 'DBUPDATE would: put in place postgresql-18 and restart the database and the site in order (a few minutes down)'],
       ['a newer program on disk', w => { set(w, 'pg/package', NEW); set(w, 'pg/deleted', '1'); }, 'DBUPDATE would: put in place no package (the program on disk is newer already) and restart the database and the site in order (a few minutes down)'],
-      ['units left down', w => { set(w, 'pg/package', NEW); set(w, 'pg/candidate', NEW); set(w, 'pg/running', '18.7'); set(w, 'units/runner', 'inactive'); }, 'DBUPDATE would: start what does not run, in order: runner (nothing put in place, no database restart)'],
+      ['units left down', w => { set(w, 'pg/package', NEW); set(w, 'pg/candidate', NEW); set(w, 'pg/running', '18.7'); set(w, 'units/runner', 'inactive'); }, 'DBUPDATE would: start what does not run, in order: runner (nothing put in place, no database restart; a runner stopped on purpose is started too)'],
+      ['more clusters than 18 main', w => flag(w, 'more-clusters'), 'DBUPDATE would stop at once: Ubuntu\'s cluster tools list more than 18 main; ask'],
       ['nothing', w => { set(w, 'pg/package', NEW); set(w, 'pg/candidate', NEW); set(w, 'pg/running', '18.7'); }, 'DBUPDATE would: nothing; everything is as it should be'],
       ['the database refuses', w => { set(w, 'pg/package', NEW); set(w, 'pg/deleted', '1'); flag(w, 'stale-refuses'); }, 'DBUPDATE would stop at once: the database refuses new connections; first systemctl restart debateai-preview-postgresql, then DBUPDATE']
     ];
@@ -479,6 +559,7 @@ describe.skipIf(!hasJq)('DBUPDATE_LOOK, run against the same stand-ins', () => {
       expect(result.status, `${name}: ${result.all}`).toBe(0);
       expect(result.printed.at(-2), name).toBe(line);
       expect(result.last).toBe('DBUPDATE_LOOK_DONE');
+      expect(result.printed).toContain(`Ubuntu's own clusters (version, name, port, status; the site's database must not be among them): 18 main 5432 online;${name === 'more clusters than 18 main' ? '18 v3-preview 5434 online;' : ''}`);
       expect(result.log, name).toEqual([]);
       expect(['package', 'running', 'deleted'].map(file => read(w, `pg/${file}`)), name).toEqual(before);
     }

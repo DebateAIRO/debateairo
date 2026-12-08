@@ -47,7 +47,7 @@ function server() {
     present: new Set<string>(),
     steps: '',
     afterRestart: 'inactive',
-    newConnection: { code: 0, stdout: `new connection ok 18.7 (Ubuntu ${NEW})\n`, stderr: '', timedOut: false },
+    newConnection: { code: 0, stdout: `new connection ok 41 500 18.7 (Ubuntu ${NEW})\n`, stderr: '', timedOut: false },
     pid: '4242',
     exe: PROGRAM as string | null,
     installed: NEW,
@@ -57,6 +57,9 @@ function server() {
     apiLines: [] as string[],
     apiJournalCode: 0,
     policy: policy(NEW, NEW),
+    // dpkg-query's list of the installed packages DBHOLD holds; it ends with 1 when one pattern matches nothing.
+    held: 'ii |postgresql-18\n',
+    unwritableMarked: false,
     state: null as any,
     stateFound: false,
     writes: 0,
@@ -94,13 +97,14 @@ function commands(w: World) {
       const c = w.newConnection;
       return { ...done(c.stdout, c.code), stderr: Buffer.from(c.stderr), timedOut: c.timedOut };
     }
-    if (command === H.dpkgQuery) { expect(argv).toEqual([H.dpkgQuery, '-W', '-f=${Version}', 'postgresql-18']); return done(w.installed); }
+    if (command === H.dpkgQuery && argv[2] === '-f=${Version}') { expect(argv).toEqual([H.dpkgQuery, '-W', '-f=${Version}', 'postgresql-18']); return done(w.installed); }
+    if (command === H.dpkgQuery) { expect(argv).toEqual([H.dpkgQuery, '-W', `-f=${H.heldFormat}`, ...H.heldPatterns]); return done(w.held, 1); }
     if (command === L.journalctl) {
       expect(argv.slice(0, 3)).toEqual([L.journalctl, '-u', API]);
       expect(argv[3]).toBe(`--since=@${Math.floor((w.now - 5 * MINUTE) / 1000)}`);
       return done(w.apiLines.map(line => `${line}\n`).join(''), w.apiJournalCode);
     }
-    if (command === H.aptCache) { expect(argv).toEqual([H.aptCache, 'policy', 'postgresql-18']); return done(w.policy); }
+    if (command === H.aptCache) { expect(argv).toEqual([H.aptCache, 'policy', ...watch.parseHeld(w.held)]); return done(w.policy); }
     throw new Error(`unexpected command: ${argv.join(' ')}`);
   };
 }
@@ -113,6 +117,8 @@ async function run(w: World, options: { forced?: boolean; mail?: (name: string, 
     exists: async (path: string) => w.present.has(path),
     readState: async () => ({ value: w.state, found: w.stateFound }),
     writeState: async (value: unknown) => { if (w.writeFails) throw Object.assign(new Error('LIFECYCLE_WRITE_REFUSED'), { code: 'LIFECYCLE_WRITE_REFUSED' }); w.state = value; w.stateFound = true; w.writes += 1; },
+    markUnwritable: async () => { if (w.unwritableMarked) return false; w.unwritableMarked = true; return true; },
+    clearUnwritable: async () => { w.unwritableMarked = false; },
     mail: options.mail ?? (async (name: string, lines: string[]) => { w.mails.push({ name, lines }); return { event: w.mailResult, unit: `debateai-preview-notice@${name}.service` }; })
   } });
 }
@@ -128,13 +134,15 @@ function brokenDatabase(w: World) {
 }
 
 describe('the morning it was built for', () => {
-  it('a healthy server: four checks pass, nothing is mailed and nothing is written', async () => {
+  it('a healthy server: five checks pass, nothing is mailed, and the state is written (each run proves it still can)', async () => {
     const w = server();
     await expect(run(w)).resolves.toMatchObject({ outcome: 'ok', failing: [], exitCode: 0 });
-    expect(checksOf(w).map(event => [event.check, event.ok])).toEqual([['database', true], ['program', true], ['units', true], ['apierrors', true]]);
-    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_OK', checks: 4 });
+    expect(checksOf(w).map(event => [event.check, event.ok])).toEqual([['database', true], ['program', true], ['connections', true], ['units', true], ['apierrors', true]]);
+    expect(checksOf(w).find(event => event.check === 'connections')).toEqual({ event: 'PREVIEW_HEALTH_WATCH_CHECK', check: 'connections', ok: true, connections: 41, limit: 500 });
+    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_OK', checks: 5 });
     expect(w.mails).toEqual([]);
-    expect(w.writes).toBe(0);
+    expect(w.writes).toBe(1);
+    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, pausedSince: null, updateAnnounced: null });
   });
 
   it('the database breaks: nothing on the first run, one email on the second, nothing while it stays broken', async () => {
@@ -150,7 +158,9 @@ describe('the morning it was built for', () => {
     expect(lines).toContain(`"check":"program","ok":false,"why":"PROGRAM_REPLACED_ON_DISK","program":"${PROGRAM} (deleted)"`);
     expect(lines).toContain('"check":"apierrors","ok":false,"failures":40,"codes":["DEPENDENCY_SQL_58_SYSTEM"]');
     // The database's own error text and the API's request lines stay out: only fixed codes and counts.
-    expect(lines).not.toMatch(new RegExp(`plpgsql\\.so|${SYMBOL}|${REQUEST_ID}|/v1/auth/login|${ADDRESS.replace(/\./g, '\\.')}`));
+    for (const foreign of ['plpgsql.so', SYMBOL, REQUEST_ID, '/v1/auth/login', ADDRESS]) expect(lines).not.toContain(foreign);
+    // Without a connection there is nothing to count: no connections line.
+    expect(lines).not.toContain('"check":"connections"');
     for (let i = 0; i < 4; i++) await next(w);
     expect(w.mails).toHaveLength(1);
   });
@@ -174,7 +184,7 @@ describe('the morning it was built for', () => {
     w.states[GATEWAY] = 'active'; w.states[WEB] = 'active'; w.states[RUNNER] = 'active'; w.failed = [];
     await next(w);
     expect(w.mails.map(mail => mail.name)).toEqual(['health-failed-database_program_apierrors', 'health-failed-units', 'health-recovered-database_program_units_apierrors']);
-    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, updateAnnounced: null });
+    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, pausedSince: null, updateAnnounced: null });
     await next(w);
     expect(w.mails).toHaveLength(3);
   });
@@ -196,7 +206,9 @@ describe('each check alone', () => {
     ['a failed unit of the site', w => { w.failed = ['debateai-preview-gate-halt-watch.service']; }, 'units', { notActive: [], failed: ['debateai-preview-gate-halt-watch.service'] }],
     ['the failed list unread', w => { w.failedListCode = 1; }, 'units', { why: 'FAILED_LIST_UNREAD' }],
     ['three API errors', w => { w.apiLines = [apiFailed('INTERNAL_X'), 'PREVIEW_API_STARTED {}', apiFailed('INTERNAL_X'), apiFailed('DEPENDENCY_SQL_58_SYSTEM')]; }, 'apierrors', { failures: 3, codes: ['INTERNAL_X', 'DEPENDENCY_SQL_58_SYSTEM'] }],
-    ['the API journal unread', w => { w.apiJournalCode = 1; }, 'apierrors', { why: 'API_JOURNAL_UNREAD' }]
+    ['the API journal unread', w => { w.apiJournalCode = 1; }, 'apierrors', { why: 'API_JOURNAL_UNREAD' }],
+    ['connections above three quarters of the limit', w => { w.newConnection = { ...w.newConnection, stdout: `new connection ok 376 500 18.7 (Ubuntu ${NEW})\n` }; }, 'connections', { why: 'ABOVE_THREE_QUARTERS', connections: 376, limit: 500 }],
+    ['an ssh instance failed: its name, which can carry an address, is blanked', w => { w.failed = [`sshd@3-${ADDRESS}:22-${ADDRESS}:51234.service`]; }, 'units', { notActive: [], failed: ['sshd@<instance>'] }]
   ];
   it.each(cases)('%s: failing on two runs in a row, then mailed by name', async (_name, spoil, check, fields) => {
     const w = server();
@@ -206,6 +218,13 @@ describe('each check alone', () => {
     await next(w);
     expect(w.mails.map(mail => mail.name)).toEqual([`health-failed-${check}`]);
     expect(checksOf(w).filter(event => event.check === check).at(-1)).toMatchObject({ ok: false, ...fields });
+    // Nothing the watch logs or mails carries the made-up address.
+    expect(JSON.stringify([w.logged, w.mails])).not.toContain(ADDRESS);
+  });
+
+  it('three quarters of the limit is still room; one more is not', () => {
+    expect(watch.judgeConnections({ used: 375, limit: 500 })).toEqual({ ok: true, connections: 375, limit: 500 });
+    expect(watch.judgeConnections({ used: 376, limit: 500 })).toEqual({ ok: false, why: 'ABOVE_THREE_QUARTERS', connections: 376, limit: 500 });
   });
 
   it('two API errors are no burst; a boot target that names no release fails units and the API check', async () => {
@@ -230,7 +249,7 @@ describe('each check alone', () => {
     w.states[API] = 'active';
     await next(w);
     expect(w.mails).toEqual([]);
-    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, updateAnnounced: null });
+    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, pausedSince: null, updateAnnounced: null });
   });
 
   it('a first sighting older than 15 minutes does not count: the machine was off, so it is seen again first', async () => {
@@ -249,7 +268,8 @@ describe('planned work, the forced test and the update notice', () => {
   it.each([
     ['MT1\'s maintenance flag', (w: World) => w.present.add(H.maintenanceFlag), 'maintenance-flag'],
     ['a detached step', (w: World) => { w.steps = 'ms-step-101010.service loaded active running /bin/bash /root/ms-step.sh\n'; }, 'detached-step'],
-    ['the runner\'s start after a restart', (w: World) => { w.afterRestart = 'activating'; }, 'runner-after-restart']
+    ['the runner\'s start after a restart', (w: World) => { w.afterRestart = 'activating'; }, 'runner-after-restart'],
+    ['the planned-work mark', (w: World) => w.present.add(H.plannedMark), 'planned-work-mark']
   ])('%s pauses it: nothing is counted or mailed, and a first sighting before it is forgotten', async (_name, pause, why) => {
     const w = server();
     brokenDatabase(w);
@@ -283,9 +303,9 @@ describe('planned work, the forced test and the update notice', () => {
     const base = commands(w);
     w.exe = `${PROGRAM} (deleted)`;
     const runner = async (argv: string[]) => (argv.includes('ms-step-*') ? done('', 1) : base(argv));
-    await watch.runHealthWatch({ deps: { run: runner, now: () => w.now, log: (e: unknown) => w.logged.push(e), readText: async (p: string) => w.files.get(p) ?? null, readLink: async () => w.exe, exists: async () => false, readState: async () => ({ value: null, found: false }), writeState: async () => undefined, mail: async () => ({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT' }) } });
+    await watch.runHealthWatch({ deps: { run: runner, now: () => w.now, log: (e: unknown) => w.logged.push(e), readText: async (p: string) => w.files.get(p) ?? null, readLink: async () => w.exe, exists: async () => false, readState: async () => ({ value: null, found: false }), writeState: async () => undefined, markUnwritable: async () => true, clearUnwritable: async () => undefined, mail: async () => ({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT' }) } });
     expect(w.logged.some(event => event.event === 'PREVIEW_HEALTH_WATCH_PAUSED')).toBe(false);
-    expect(checksOf(w)).toHaveLength(4);
+    expect(checksOf(w)).toHaveLength(5);
   });
 
   it('a failure forced by hand is mailed at once, as a test, and the next timer run says it is over', async () => {
@@ -300,25 +320,59 @@ describe('planned work, the forced test and the update notice', () => {
     for (const argv of [['--force'], ['--force-failure', 'x'], ['--test']]) expect(watch.parseHealthArgs(argv)).toBeNull();
   });
 
-  it('a newer database program that waits is mailed once per version, with both versions in its lines', async () => {
+  it('a newer version of any held package that waits is mailed once per set of versions, each with both versions', async () => {
     const w = server();
-    w.policy = policy(NEW, '18.8-0ubuntu0.26.04.1');
+    // An installed extension built for the PostgreSQL 18 program is held too, and looked at too.
+    w.held = 'ii |postgresql-18\nii |postgresql-18-pgvector\nrc |postgresql-18-old\n';
+    const both = (one: string, two: string) => `${policy(NEW, one)}postgresql-18-pgvector:\n  Installed: 0.8.0-1\n  Candidate: ${two}\n  Version table:\n`;
+    w.policy = both('18.8-0ubuntu0.26.04.1', '0.8.0-1');
     await run(w);
     expect(w.mails.map(mail => mail.name)).toEqual(['health-update-waiting']);
-    expect(w.mails[0]!.lines.join('\n')).toContain(`"event":"PREVIEW_HEALTH_WATCH_UPDATE_WAITING","package":"postgresql-18","installed":"${NEW}","candidate":"18.8-0ubuntu0.26.04.1"`);
+    expect(w.mails[0]!.lines.join('\n')).toContain(`"event":"PREVIEW_HEALTH_WATCH_UPDATE_WAITING","packages":[{"package":"postgresql-18","installed":"${NEW}","candidate":"18.8-0ubuntu0.26.04.1"}]`);
+    expect(w.state.updateAnnounced).toBe('postgresql-18=18.8-0ubuntu0.26.04.1');
     await next(w); await next(w);
     expect(w.mails).toHaveLength(1);
-    w.policy = policy(NEW, '18.9-0ubuntu0.26.04.1');
+    // The extension alone gets a newer version: a new set, one more email.
+    w.policy = both('18.8-0ubuntu0.26.04.1', '0.8.1-1');
     await next(w);
     expect(w.mails.map(mail => mail.name)).toEqual(['health-update-waiting', 'health-update-waiting']);
-    // Installed: no more email; an unread policy is said, never mailed.
-    w.policy = policy('18.9-0ubuntu0.26.04.1', '18.9-0ubuntu0.26.04.1'); w.installed = '18.9-0ubuntu0.26.04.1'; w.newConnection = { ...w.newConnection, stdout: 'new connection ok 18.9 (Ubuntu)\n' };
+    expect(w.mails[1]!.lines.join('\n')).toContain('{"package":"postgresql-18-pgvector","installed":"0.8.0-1","candidate":"0.8.1-1"}');
+    // Installed: no more email; an unread list is said, never mailed.
+    w.policy = `${policy('18.8-0ubuntu0.26.04.1', '18.8-0ubuntu0.26.04.1')}postgresql-18-pgvector:\n  Installed: 0.8.1-1\n  Candidate: 0.8.1-1\n`;
+    w.installed = '18.8-0ubuntu0.26.04.1'; w.newConnection = { ...w.newConnection, stdout: 'new connection ok 41 500 18.8 (Ubuntu)\n' };
     await next(w);
     w.policy = 'nothing here';
     await next(w);
     expect(w.mails).toHaveLength(2);
-    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_OK', checks: 4 });
-    expect(w.logged).toContainEqual({ event: 'PREVIEW_HEALTH_WATCH_UPDATE_UNREAD', package: 'postgresql-18' });
+    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_OK', checks: 5 });
+    expect(w.logged).toContainEqual({ event: 'PREVIEW_HEALTH_WATCH_UPDATE_UNREAD', held: ['postgresql-18', 'postgresql-18-pgvector'], read: [] });
+  });
+
+  it('a pause lasts at most 2 hours: then the watch checks again, and its email says planned work was marked too long', async () => {
+    const w = server();
+    w.present.add(H.plannedMark);
+    w.states[RUNNER] = 'inactive';
+    await run(w);
+    expect(w.state.pausedSince).toBe(START);
+    // A test by hand during the pause leaves the pause's start as it was.
+    w.now += MINUTE;
+    await run(w, { forced: true });
+    expect(w.state.pausedSince).toBe(START);
+    w.mails.length = 0;
+    w.now = START + 2 * 60 * MINUTE;
+    await run(w);
+    expect(w.logged.at(-1)).toMatchObject({ event: 'PREVIEW_HEALTH_WATCH_PAUSED', why: 'planned-work-mark', markedMinutes: 120 });
+    await next(w);
+    expect(checksOf(w).filter(event => event.check === 'planned').at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_CHECK', check: 'planned', ok: false, why: 'MARKED_FOR_TOO_LONG', mark: 'planned-work-mark', markedHours: 2 });
+    expect(w.mails).toEqual([]);
+    await next(w);
+    expect(w.mails.map(mail => mail.name)).toEqual(['health-failed-units_planned']);
+    // The work is over: the mark goes and the runner runs again; one email that it is over.
+    w.present.clear(); w.states[RUNNER] = 'active';
+    await next(w);
+    // The test by hand during the pause was announced too, so the email that it is over names it with the rest.
+    expect(w.mails.map(mail => mail.name)).toEqual(['health-failed-units_planned', 'health-recovered-units_planned_forced']);
+    expect(w.state.pausedSince).toBeNull();
   });
 });
 
@@ -340,13 +394,37 @@ describe('the state is written first, then the email goes', () => {
     await expect(next(v)).resolves.toMatchObject({ exitCode: 0 });
   });
 
-  it('a state that cannot be written mails nothing (it could not keep from mailing again) and fails the run', async () => {
+  it('a state that cannot be written (a full disk) mails nothing and fails the run once, not every 5 minutes', async () => {
     const w = server();
     w.exe = `${PROGRAM} (deleted)`;
     w.writeFails = true;
     await expect(run(w)).resolves.toMatchObject({ outcome: 'failed', exitCode: 1 });
     expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_FAILED', reason: 'STATE_UNWRITABLE' });
+    // The next runs end quietly: the alert path, which cannot record its own sends on a full disk either, is started once.
+    for (let i = 0; i < 3; i++) await expect(next(w)).resolves.toMatchObject({ outcome: 'failed', exitCode: 0 });
+    expect(w.logged.at(-1)).toEqual({ event: 'PREVIEW_HEALTH_WATCH_FAILED', reason: 'STATE_UNWRITABLE', alreadyReported: true });
     expect(w.mails).toEqual([]);
+    // Room again: the state is written, the mark goes, and a later failure to write is reported once more.
+    w.writeFails = false;
+    await expect(next(w)).resolves.toMatchObject({ exitCode: 0 });
+    expect(w.unwritableMarked).toBe(false);
+    w.writeFails = true;
+    await expect(next(w)).resolves.toMatchObject({ exitCode: 1 });
+  });
+
+  it('the /run mark is made once: the second call finds it there', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'health-watch-run-')));
+    const config = { ...H, unwritableMark: join(dir, 'unwritable') };
+    const w = server();
+    w.writeFails = true;
+    const deps = { run: commands(w), now: () => w.now, log: (event: unknown) => w.logged.push(event), readText: async (path: string) => w.files.get(path) ?? null, readLink: async () => w.exe, exists: async () => false,
+      readState: async () => ({ value: null, found: false }), writeState: async () => { if (w.writeFails) throw new Error('ENOSPC'); }, mail: async () => ({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT' }) };
+    await expect(watch.runHealthWatch({ config, deps })).resolves.toMatchObject({ exitCode: 1 });
+    await expect(watch.runHealthWatch({ config, deps })).resolves.toMatchObject({ exitCode: 0 });
+    expect(statSync(config.unwritableMark).isFile()).toBe(true);
+    w.writeFails = false;
+    await watch.runHealthWatch({ config, deps });
+    expect(() => statSync(config.unwritableMark)).toThrow();
   });
 
   it('a state file of another shape starts again from nothing announced, and says so', async () => {
@@ -354,19 +432,20 @@ describe('the state is written first, then the email goes', () => {
     w.stateFound = true; w.state = null;
     await run(w);
     expect(w.logged[0]).toMatchObject({ event: 'PREVIEW_HEALTH_WATCH_STATE_RESET' });
-    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, updateAnnounced: null });
-    for (const bad of [{}, { version: 2, announced: [], pending: [], pendingAt: null, updateAnnounced: null }, { version: 1, announced: ['nope'], pending: [], pendingAt: null, updateAnnounced: null },
-      { version: 1, announced: ['units', 'units'], pending: [], pendingAt: null, updateAnnounced: null }, { version: 1, announced: [], pending: [], pendingAt: 1.5, updateAnnounced: null },
-      { version: 1, announced: [], pending: [], pendingAt: null, updateAnnounced: 'a b' }, { version: 1, announced: [], pending: [], pendingAt: null, updateAnnounced: null, more: 1 }])
+    expect(w.state).toEqual({ version: 1, announced: [], pending: [], pendingAt: null, pausedSince: null, updateAnnounced: null });
+    const fresh = { version: 1, announced: [], pending: [], pendingAt: null, pausedSince: null, updateAnnounced: null };
+    for (const bad of [{}, { ...fresh, version: 2 }, { ...fresh, announced: ['nope'] }, { ...fresh, announced: ['units', 'units'] }, { ...fresh, pendingAt: 1.5 }, { ...fresh, pausedSince: -1 },
+      { ...fresh, updateAnnounced: 'a b' }, { ...fresh, updateAnnounced: '18.8-1' }, { ...fresh, more: 1 }, { version: 1, announced: [], pending: [], pendingAt: null, updateAnnounced: null }])
       expect(watch.stateOf(bad), JSON.stringify(bad)).toBeNull();
-    expect(watch.stateOf({ version: 1, announced: ['units', 'database'], pending: [], pendingAt: 5, updateAnnounced: '1:18.8-1' })).toEqual({ version: 1, announced: ['database', 'units'], pending: [], pendingAt: 5, updateAnnounced: '1:18.8-1' });
+    expect(watch.stateOf({ ...fresh, announced: ['units', 'database'], pendingAt: 5, pausedSince: 3, updateAnnounced: 'postgresql-18=1:18.8-1 postgresql-18-jit=1:18.8-1' }))
+      .toEqual({ ...fresh, announced: ['database', 'units'], pendingAt: 5, pausedSince: 3, updateAnnounced: 'postgresql-18=1:18.8-1 postgresql-18-jit=1:18.8-1' });
   });
 
   it('on disk: root-only 0600 in a 0700 folder, read back exactly; a file others may read is not trusted', async () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'health-watch-')));
     const layout = { ...L, stateDir: join(base, 'lifecycle'), ownerUid: process.getuid!(), ownerGid: process.getgid!() };
     await expect(watch.readState(layout)).resolves.toEqual({ value: null, found: false });
-    const value = { version: 1, announced: ['units'], pending: ['units'], pendingAt: START, updateAnnounced: NEW };
+    const value = { version: 1, announced: ['units'], pending: ['units'], pendingAt: START, pausedSince: null, updateAnnounced: `postgresql-18=${NEW}` };
     await watch.writeState(layout, value);
     const path = join(layout.stateDir, 'health-watch.json');
     expect((statSync(path).mode & 0o777).toString(8)).toBe('600');
@@ -422,13 +501,13 @@ describe('the emails, through alert.mjs\'s own owner-only path', () => {
     expect(recovered).toContain('Nothing needs doing, unless its cause is still to be understood.');
     expect(update).toContain('Subject: Preview: a newer version of the database\'s program waits (DBUPDATE)');
     expect(update).toContain('"candidate":"18.8-0ubuntu0.26.04.1"');
-    expect(update).toContain('You get this email once for each new version.');
+    expect(update).toContain('You get this email once for each new set of versions.');
     for (const mail of box.sent) {
       // The notice's own unit line (debateai-preview-notice@<name>.service) is the one '@' the email carries.
       const text = body(mail).split('\r\n').filter(line => !line.startsWith('Unit: debateai-preview-notice@health-')).join('\n');
       expect(text).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/);
       expect(text).not.toMatch(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
-      expect(text).not.toMatch(new RegExp(`${SYMBOL}|plpgsql\\.so|${REQUEST_ID}|/v1/auth/login|\\[EMAIL\\]|\\[IP\\]`));
+      for (const foreign of [SYMBOL, 'plpgsql.so', REQUEST_ID, '/v1/auth/login', '[EMAIL]', '[IP]']) expect(text).not.toContain(foreign);
     }
   });
 
@@ -458,8 +537,9 @@ describe('the emails, through alert.mjs\'s own owner-only path', () => {
   });
 });
 
+const guideText = () => readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/README.md'), 'utf8');
 describe('the watch\'s lists and thresholds, against the guide', () => {
-  const guide = readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/README.md'), 'utf8');
+  const guide = guideText();
   const look = (() => { const at = guide.indexOf('# RESTART_LOOK: '); return guide.slice(at, guide.indexOf('```', at)); })();
 
   it('its core units are RESTART_LOOK\'s core list, with the current release\'s API and website added by label', () => {
@@ -483,7 +563,7 @@ describe('the watch\'s lists and thresholds, against the guide', () => {
   });
 
   it('the thresholds are the ones the guide gives, and the timer runs every 5 minutes, first 10 minutes after a boot', () => {
-    expect(watch.LIMITS).toEqual({ apiWindowMs: 300_000, apiFailuresAt: 3, pendingFreshMs: 900_000 });
+    expect(watch.LIMITS).toEqual({ apiWindowMs: 300_000, apiFailuresAt: 3, pendingFreshMs: 900_000, maxPauseMs: 7_200_000, connectionsShare: 0.75 });
     const timer = readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/systemd/debateai-preview-health-watch.timer'), 'utf8');
     expect(timer).toMatch(/^OnUnitActiveSec=5min$/m);
     expect(timer).toMatch(/^OnBootSec=10min$/m);
@@ -494,14 +574,44 @@ describe('the watch\'s lists and thresholds, against the guide', () => {
     for (const code of ['LIBRARY_LOAD_FAILED', 'CONNECTION_FAILED', 'REFUSED', 'NO_ANSWER_IN_TIME']) expect(section).toContain(`\`${code}\``);
   });
 
-  it('the database check is read-only, one line of its own language, and bounded in time', () => {
-    expect(watch.NEW_CONNECTION_SQL).toEqual(["SET statement_timeout = '10s'", 'SET default_transaction_read_only = on', "DO LANGUAGE plpgsql 'BEGIN PERFORM 1; END'", "SELECT 'new connection ok ' || current_setting('server_version')"]);
-    expect(watch.judgeNewConnection(done('new connection ok 18.7 (Ubuntu 18.7-1)\n'))).toEqual({ ok: true, running: '18.7' });
+  it('the database check is read-only, one line of its own language, and bounded in time; it also counts connections', () => {
+    expect(watch.NEW_CONNECTION_SQL).toEqual(["SET statement_timeout = '10s'", 'SET default_transaction_read_only = on', "DO LANGUAGE plpgsql 'BEGIN PERFORM 1; END'",
+      "SELECT 'new connection ok ' || (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend') || ' ' || current_setting('max_connections') || ' ' || current_setting('server_version')"]);
+    // The count is the connection budget's own alert query.
+    const budget = readFileSync(resolve(import.meta.dirname, '../../docs/operations/2026-10-10-database-connection-budget.md'), 'utf8');
+    expect(budget).toContain("SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend';");
+    expect(budget).toContain('**Connections in use above 375** (three quarters of 500');
+    expect(watch.judgeNewConnection(done('new connection ok 41 500 18.7 (Ubuntu 18.7-1)\n'))).toEqual({ ok: true, running: '18.7', used: 41, limit: 500 });
+    expect(watch.judgeNewConnection(done('new connection ok 18.7 (Ubuntu 18.7-1)\n'))).toMatchObject({ ok: false, why: 'UNEXPECTED_ANSWER' });
     expect(watch.upstreamVersion('1:18.7-0ubuntu0.26.04.1')).toBe('18.7');
     expect(watch.upstreamVersion('18.7')).toBe('18.7');
     expect(watch.upstreamVersion('a b')).toBeNull();
-    expect(watch.parsePolicy(policy('(none)', '18.7-1'))).toEqual({ installed: '(none)', candidate: '18.7-1' });
-    expect(watch.decideUpdate({ state: { updateAnnounced: null }, policy: { installed: '(none)', candidate: '18.7-1' } })).toMatchObject({ mail: false, waiting: false });
+    expect(watch.parseHeld('ii |postgresql-18\nrc |postgresql-18-old\nii |postgresql-18-jit\nun |x\n')).toEqual(['postgresql-18', 'postgresql-18-jit']);
+    expect([...watch.parsePolicies(policy('(none)', '18.7-1'))]).toEqual([['postgresql-18', { installed: '(none)', candidate: '18.7-1' }]]);
+    expect(watch.waitingOf(['postgresql-18'], watch.parsePolicies(policy('(none)', '18.7-1')))).toEqual([]);
+    expect(watch.decideUpdate({ state: { updateAnnounced: null }, waiting: [] })).toEqual({ next: { updateAnnounced: null }, mail: false });
+  });
+
+  it('a unit\'s instance is shown only when it is a release label, and never with its suffix', () => {
+    expect(watch.shownUnit(`debateai-preview-runner@${LABEL}.service`)).toBe(`debateai-preview-runner@${LABEL}`);
+    expect(watch.shownUnit(`sshd@7-${ADDRESS}:22-${ADDRESS}:4242.service`)).toBe('sshd@<instance>');
+    expect(watch.shownUnit('postfix@-.service')).toBe('postfix@<instance>');
+    expect(watch.shownUnit('caddy.service')).toBe('caddy.service');
+  });
+
+  it('one run\'s outside calls, at worst, take 175 s: well under the unit\'s limit of 300 s', () => {
+    const sum = Object.values(watch.RUN_LIMITS_MS).reduce((total: number, ms) => total + (ms as number), 0);
+    expect(sum).toBe(175_000);
+    const unit = readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/systemd/debateai-preview-health-watch.service'), 'utf8');
+    expect(Number(/^TimeoutStartSec=(\d+)$/m.exec(unit)![1]) * 1000).toBeGreaterThanOrEqual(sum + 120_000);
+    expect(unit).toContain('175 s');
+    // Two emails, each bounded by alert.mjs's own sendmail limit.
+    expect(watch.RUN_LIMITS_MS.mails).toBe(2 * 15_000);
+    expect(readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/alert.mjs'), 'utf8')).toMatch(/sendmail, '-t', '-i', '-odi', '-f', layout\.mailFrom\], \{ env: \{ PATH: '\/usr\/sbin:\/usr\/bin:\/bin' \}, stdin: message, timeoutMs: 15000,/);
+  });
+
+  it('the held packages are read with the same format and names as DBHOLD and DBUPDATE read them', () => {
+    expect(guideText()).toContain(`dpkg-query -W -f='${H.heldFormat}' ${H.heldPatterns.map((name: string) => `'${name}'`).join(' ')}`);
   });
 });
 
@@ -527,6 +637,21 @@ describe('the guide\'s install, test and off switch', () => {
     const at = (start: string) => INSTALL.findIndex(line => line.startsWith(start));
     expect(at('systemctl start "$U.service"')).toBeLessThan(at('systemctl enable --now "$U.timer"'));
     expect(at('if [ "$(journalctl -u "$U" --since "@$T1"')).toBeLessThan(at('systemctl enable --now "$U.timer"'));
+  });
+
+  it('a service stopped on purpose: the guide says an email follows unless the planned-work mark is set, and how to set and clear it', () => {
+    const flat = section.replace(/\s+/g, ' ');
+    expect(flat).toContain('**A runner, or any other service, stopped by hand on purpose** is mailed like a crash: one email about 10 minutes later (two runs in a row), unless the planned-work mark is set.');
+    expect(section).toContain(`install -o root -g root -m 0600 /dev/null ${H.plannedMark}`);
+    expect(section).toContain(`mv ${H.plannedMark} "/root/preview-archive/planned-work.done-$(date -u +%Y%m%dT%H%M%SZ)"`);
+    expect(flat).toContain('A pause lasts at most **2 hours** from when the watch first sees the mark.');
+    // Beside the one step of these guides that stops the runner by hand outside a detached run: the whole-server restore.
+    const back = guide.slice(guide.indexOf('### If it does not come back'), guide.indexOf('### What the first restart taught')).replace(/\s+/g, ' ');
+    expect(back).toContain("`systemctl stop 'debateai-preview-ui@*' 'debateai-preview-api@*' 'debateai-preview-runner@*'`, then each gate's `stop` (MAIN-SITE.md 6.5 (a)), so the gates stay halted. Where the health watch is installed, it emails about 10 minutes later that these do not run, unless the planned-work mark is set first");
+    // DBUPDATE says plainly that it starts a runner that was stopped on purpose, and prints what it will start first.
+    const database = guide.slice(guide.indexOf("## The database's program and its updates"), guide.indexOf('## The health watch (HEALTHWATCH)')).replace(/\s+/g, ' ');
+    expect(database).toContain('It starts the runner too when the runner was stopped on purpose: stop it again afterwards if it must stay stopped.');
+    expect(database).toContain('**The order.** Install the health watch first (HEALTHWATCH, at the next upload), then DBHOLD.');
   });
 
   it('the test by hand runs the unit\'s own command with --force-failure, and the off switch and the way out are there', () => {
