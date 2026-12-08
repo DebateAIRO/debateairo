@@ -104,7 +104,11 @@ export type ExportSnapshot = Readonly<{
     /** 0196: the later attempts of the person's own digs' last step: which dig and step, the number, who opened it as a word, and when and how it ended. */
     dig_attempts: Row[];
     /** 0198: each report the person asked to get by email: the debate, the version, when, and how it ended. */
-    reports_by_email: Row[] }>;
+    reports_by_email: Row[];
+    /** 0241: the "Help us improve" setting as Settings shows it (null only where the reader gave no row). */
+    help_us_improve: Row | null;
+    /** 0241: each Publish that waited for its checks: the debate, when it was pressed, how it stands or ended, and a refusal's codes. */
+    publish_waits: Row[] }>;
   /**
    * 0200: `email_codes`, the emailed sign-in codes' switch as last set (null: never changed); `sign_in_steps`, what signed each
    * session in. 0201: `new_passkeys`, each passkey born new and from when it was trusted. 0208: `remembered_devices`, each

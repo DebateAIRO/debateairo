@@ -2119,6 +2119,12 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0240_backups_in_ai_reads.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean)",
     "EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)"]
+},
+// 0241: the export's improve setting and publish waits. Two readers behind 0128's lease gate, for the export worker alone.
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0241_export_improve_setting_and_publish_waits.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_improve_setting(uuid,uuid)", "EXECUTE ON FUNCTION identity.read_data_export_publish_waits(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3456,6 +3462,29 @@ it("discloses exactly 0240's grants: the next AI problems read and read of one d
     "GRANT EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean) TO debateai_billing_runtime;"
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(4);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0241's grants: the export's two new readers to the export worker alone", async () => {
+  const SOURCE = "migrations/0241_export_improve_setting_and_publish_waits.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0236: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Two functions and no table grant: the worker reads neither table itself.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_improve_setting(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_publish_waits(uuid,uuid) TO debateai_data_export_worker;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

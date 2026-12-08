@@ -87,9 +87,9 @@ describe("the worker reads 0200's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 31) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 33) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(31);
+    expect(listed).toHaveLength(33);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_report_mail_wishes(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
   });
@@ -104,7 +104,8 @@ describe("the worker reads 0200's reader", () => {
     expect(sql[0]).toContain("identity.read_data_export_email_sign_in($1,$2) email_sign_in");
     expect(raw.email_code_setting).toEqual(SETTING);
     expect(raw.sign_in_steps).toEqual(STEPS);
-    expect(RAW_SECTIONS.slice(-4, -2)).toEqual(["email_code_setting", "sign_in_steps"]);
+    // 0201's one, 0208's one and 0241's two follow them.
+    expect(RAW_SECTIONS.slice(-6, -4)).toEqual(["email_code_setting", "sign_in_steps"]);
     const empty = await new PostgresDataExportSource(answer(null) as never).readRaw("export", "worker");
     expect("email_code_setting" in empty || "sign_in_steps" in empty).toBe(false);
   });

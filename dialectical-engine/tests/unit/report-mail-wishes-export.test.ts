@@ -50,15 +50,15 @@ function collect(raw: Record<string, unknown>): Promise<ExportSnapshot> {
 }
 
 describe("the reports a person asked to get by email, in account.json", () => {
-  it("holds each wish as the debate, the version, when, and how it ended, oldest first, and nothing else; last in account.json", async () => {
+  it("holds each wish as the debate, the version, when, and how it ended, oldest first, and nothing else; before 0241's two sections", async () => {
     const snapshot = await collect(rawRows(TWO));
     expect(snapshot.account.reports_by_email).toEqual(TWO_OUT);
-    expect(Object.keys(snapshot.account).at(-1)).toBe("reports_by_email");
+    expect(Object.keys(snapshot.account).at(-3)).toBe("reports_by_email");
     const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);
     const text = files.find((entry) => entry.name === "account.json")!.bytes.toString("utf8");
     const account = JSON.parse(text) as Record<string, unknown>;
     expect(account.reports_by_email).toEqual(TWO_OUT);
-    expect(Object.keys(account).at(-1)).toBe("reports_by_email");
+    expect(Object.keys(account).at(-3)).toBe("reports_by_email");
     for (const absent of ["secret-owner", "owner_ref"]) expect(text, absent).not.toContain(absent);
   });
 
@@ -77,7 +77,8 @@ describe("the reports a person asked to get by email, in account.json", () => {
     const lines = renderReadme().split("\n").filter((line) => line.includes("by email"));
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith("account.json — ")).toBe(true);
-    expect(lines[0]!.endsWith("It also holds each report you asked to get by email, with how that ended.")).toBe(true);
+    // 0241's sentence follows it on the same line.
+    expect(lines[0]!).toContain("It also holds each report you asked to get by email, with how that ended. It also holds your \"Help us improve\" setting");
   });
 });
 
@@ -88,12 +89,12 @@ describe("the worker reads 0198's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 31) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 33) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(31);
+    expect(listed).toHaveLength(33);
     expect(listed.indexOf(READER)).toBe(listed.indexOf("identity.read_data_export_dig_attempts(uuid,uuid)") + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 30) as never))
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 32) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
   });
 
@@ -107,8 +108,8 @@ describe("the worker reads 0198's reader", () => {
     expect(sql).toHaveLength(1);
     expect(sql[0]).toContain("identity.read_data_export_report_mail_wishes($1,$2) report_mail_wishes");
     expect(raw.report_mail_wishes).toEqual(TWO);
-    // 0200's two sections, 0201's one and 0208's one follow it.
-    expect(RAW_SECTIONS.at(-5)).toBe("report_mail_wishes");
+    // 0200's two sections, 0201's one, 0208's one and 0241's two follow it.
+    expect(RAW_SECTIONS.at(-7)).toBe("report_mail_wishes");
     expect(KEEP_COLUMNS.report_mail_wishes).toEqual(["run_id", "public", "report_version", "requested_at", "outcome", "settled_at"]);
   });
 });

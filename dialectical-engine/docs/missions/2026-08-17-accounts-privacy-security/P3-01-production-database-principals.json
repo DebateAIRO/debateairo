@@ -4075,6 +4075,14 @@
         "EXECUTE ON FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean)",
         "EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)"
       ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0241_export_improve_setting_and_publish_waits.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_improve_setting(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_data_export_publish_waits(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -3006,6 +3006,74 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0240: 0240, `backups-in-ai-reads-forward0240.json`, and", "0131 to 0240 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains the export's improve setting and publish waits 0241 after 0240 as an expand step that adds two functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Two readers for the person's data export. Found by name, so a later step leaves this test as it is; while it is the chain
+    // head it also pins the list's end and the step-before pointer, below.
+    const at = names.indexOf("0241_export_improve_setting_and_publish_waits.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0240_backups_in_ai_reads.sql", "0241_export_improve_setting_and_publish_waits.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/export-improve-setting-and-publish-waits-forward0241.json")).toString("utf8"))).toEqual({
+      version: "export-improve-setting-and-publish-waits-forward0241-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0240_backups_in_ai_reads.sql", manifestSha256: sha256(await bytesOf("lineage/backups-in-ai-reads-forward0240.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0241_export_improve_setting_and_publish_waits.sql", sha256: sha256(await bytesOf("0241_export_improve_setting_and_publish_waits.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/export-improve-setting-and-publish-waits-forward0241.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: two functions and the export worker's grants on them; no table, column, index or trigger, nothing of billing.
+    const FUNCTIONS = ["identity.read_data_export_improve_setting(uuid,uuid)", "identity.read_data_export_publish_waits(uuid,uuid)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(
+      FUNCTIONS.map((signature) => `GRANT EXECUTE ON FUNCTION ${signature} TO debateai_data_export_worker;`));
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY)\b|\bALTER TABLE\b|\bDROP\b|\b(?:INSERT|UPDATE|DELETE)\s/u);
+    // What a person or a model wrote is never read, nor the team's record of openings, nor a wait's session, digest or tries.
+    expect(statements).not.toMatch(/\braw_text\b|\bparse_error\b|\bcontent_ciphertext\b|\bquestion_line\b/u);
+    const readers = statements.slice(0, statements.indexOf("DO $export_improve_waits_owner$"));
+    expect(readers).not.toMatch(/\bai_work_opening\b|\bsession_id\b|\banswer_id\b|\bpublic_copy_digest\b|\btries\b|\bnext_try_at\b|\bended_seen_at\b|\bpublication_ref\b/u);
+    // The setting is read through 0235's own function, the one Settings reads; each reader asks 0128's lease gate first.
+    expect(readers).toContain("v_state := identity.improve_setting_state_internal(v_user);");
+    expect(readers.match(/identity\.data_export_lease_user\(p_export_id, p_worker\)/gu)).toHaveLength(2);
+    // The one dynamic block, reviewed: it gives the two functions their owners.
+    const lines = step.sql.split("\n");
+    const reviewedAt = lines.flatMap((line, index) => line.startsWith("-- n1: reviewed ") ? [index] : []);
+    expect(reviewedAt.map((index) => lines[index + 1])).toEqual(["DO $export_improve_waits_owner$"]);
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/read_data_export_improve_setting|read_data_export_publish_waits/u);
+    const loader = await readFile(new URL("migration-forward0241.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0240_backups_in_ai_reads.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The export's improve setting and publish waits (0241)"));
+    expect(section.startsWith("## The export's improve setting and publish waits (0241)")).toBe(true);
+    for (const needle of ["0240", "0241_export_improve_setting_and_publish_waits.sql", "export-improve-setting-and-publish-waits-forward0241.json",
+      "packages/db/src/migration-forward0241.ts", "MIGRATION_FORWARD0241_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "identity.improve_setting_state_internal", "identity.ai_work_opening", "identity.publish_wait", "identity.data_export_lease_user",
+      "DATA_EXPORT_LEASE_INVALID", "EXPORT_IMPROVE_WAITS_OWNER_UNABLE", "debateai_data_export_worker", "ON DELETE CASCADE", "help_us_improve",
+      "publish_waits", "public_copy_digest", "packages/db/src/data-export.ts", "tests/integration/export-improve-setting-and-publish-waits-0241.test.ts",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the export's improve setting and publish waits \(0241, below\) the one hundred and thirtieth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0241_export_improve_setting_and_publish_waits.sql") {
+      expect(flat).toContain("(0241, below) the one hundred and thirtieth. A step is added");
+      for (const needle of ["(after 0241: 0241, `export-improve-setting-and-publish-waits-forward0241.json`, and", "0131 to 0241 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

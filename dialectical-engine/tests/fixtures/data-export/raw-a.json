@@ -453,5 +453,14 @@
   "email_code_setting": [],
   "sign_in_steps": [],
   "new_passkeys": [],
-  "remembered_devices": []
+  "remembered_devices": [],
+  "improve_setting": [
+    {
+      "shown_in_settings": true,
+      "state": "off",
+      "turned_off_at": "2026-10-02T00:00:00.000Z",
+      "changed_at": "2026-10-02T00:00:00.000Z"
+    }
+  ],
+  "publish_waits": []
 }
