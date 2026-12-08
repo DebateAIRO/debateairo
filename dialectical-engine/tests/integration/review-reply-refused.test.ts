@@ -1,6 +1,7 @@
 // A reviewer whose reply stays unreadable after every repair: the point it was reviewing is offered to another reviewer,
-// as a point whose reviewer sat out already is, and the debate goes on to its answer and its story. Only when no other
-// reviewer can take the point does the review end as it always has (NODE_REVIEW_UNAVAILABLE).
+// as a point whose reviewer sat out already is, and the debate goes on to its answer and its story. When no other reviewer
+// can take the point, its review is given up as one whose reviewer cannot be reached is: the point is disclosed as unreviewed
+// and the debate goes on.
 //
 // The REAL WalkingSkeletonRunner, composed as apps/runner/src/main.ts composes it on the preview WITH the structure-repair
 // route (tests/support/preview-debate-harness.ts, `structureRepair: true`), argues a four-maker debate over the two preview
@@ -188,7 +189,73 @@ describe("a review reply that stays unreadable after every repair", () => {
     await expectReviewedByAnotherMaker(debate, result.answerId);
   }, 600_000);
 
-  it("with no other reviewer left, the review ends as before (NODE_REVIEW_UNAVAILABLE), after every other maker was asked", async () => {
+  /** The run's points (every node not stale), each with its author's maker. */
+  async function pointsOf(runId: string) {
+    return (await database.pool.query<{ node_id: string; maker: string }>(
+      `SELECT node.node_id::text, artifact.maker FROM core.node AS node
+         JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
+        WHERE node.run_id = $1 AND node.generation_status IS DISTINCT FROM 'stale'`, [runId])).rows;
+  }
+
+  /**
+   * Each of `points` was offered to every maker that did not write it, each reply was refused, and its review was recorded as halted
+   * once, as a review whose reviewer could not be reached is: REVIEW_HALTED, naming the review's site, a FAILED outcome.
+   */
+  async function expectGivenUpAsAfterAnOutage(runId: string, points: readonly { node_id: string; maker: string }[],
+    holdRecords: readonly { state: string; parentNodeId: string | null; callSiteKey: string; attemptsSpent: number }[]): Promise<void> {
+    const calls = await harness.modelCalls(runId);
+    const halts = holdRecords.filter((record) => record.state === "REVIEW_HALTED");
+    expect(halts.map((record) => record.parentNodeId).sort()).toEqual(points.map((point) => point.node_id).sort());
+    for (const point of points) {
+      const asked = calls.filter((call) => call.call_site_key.startsWith("JUDGE:review:") && reviewedNode(call.call_site_key) === point.node_id);
+      expect(asked.every((call) => call.outcome === "FAILED"), point.node_id).toBe(true);
+      expect(new Set(asked.map((call) => MAKER_OF_REF.get(call.actor_ref))), point.node_id)
+        .toEqual(new Set([...MAKER_OF_REF.values()].filter((maker) => maker !== point.maker)));
+      const halt = halts.find((record) => record.parentNodeId === point.node_id)!;
+      expect(halt, point.node_id).toMatchObject({ kind: "ledger.could_not_do", callSiteKey: `JUDGE:review:${point.node_id}`,
+        transportOutcome: "FAILED", plannedLegCount: 1, holdUntil: null });
+      expect(halt.attemptsSpent, point.node_id).toBeGreaterThanOrEqual(asked.length);
+    }
+  }
+
+  // A point whose every other reviewer's reply was refused used to fail the debate (NODE_REVIEW_UNAVAILABLE), where a reviewer that
+  // could not be reached left the point unreviewed, disclosed, and the debate went on. The refused replies now take that path.
+  it.each([
+    { calls: "side by side", callConcurrency: OWNER_CALL_CONCURRENCY },
+    { calls: "one at a time", callConcurrency: undefined }
+  ])("calls $calls: a point no other reviewer is left for is disclosed as unreviewed, as after an outage, and the debate finishes", async ({ callConcurrency }) => {
+    const debate = await harness.admittedRun("review-reply-refused-all-but-mimo", { panelRefs: PANEL_REFS, depth: 1 });
+    // Every maker but MiMo answers every review unreadably: MiMo's own points have no reviewer left; every other point is MiMo's to review.
+    const { seen, override } = unreadableReviews(new Set([DEEPSEEK, QWEN, HAIKU]));
+    const gates = await harness.startGates({}, undefined, override);
+    const composed = await harness.previewRunner(gates, "resend", { structureRepair: true,
+      ...(callConcurrency === undefined ? {} : { callConcurrency }) });
+    const result = await harness.completedRun(composed, debate, gates);
+    expect(seen.broken).toBeGreaterThanOrEqual(3);
+    const mimoMaker = MAKER_OF_REF.get(MIMO_REF)!;
+    const points = await pointsOf(debate.runId);
+    const mimoPoints = points.filter((point) => point.maker === mimoMaker);
+    expect(mimoPoints.length).toBeGreaterThanOrEqual(1);
+    await expectGivenUpAsAfterAnOutage(debate.runId, mimoPoints, composed.holdRecords);
+    // Every other point was reviewed, by MiMo, never by its author's maker.
+    const reviews = await recordedReviews(debate.runId);
+    expect(reviews.map((review) => review.node_id).sort()).toEqual(points.filter((point) => point.maker !== mimoMaker).map((point) => point.node_id).sort());
+    expect(reviews.every((review) => review.reviewer_maker === mimoMaker)).toBe(true);
+    // What the person sees: each of MiMo's points disclosed as unreviewed, exactly as when its reviewer could not be reached.
+    const marks = (await database.pool.query<{ subject_ref: string; call_site_key: string | null; terminal_transport_outcome: string | null }>(
+      `SELECT mark.subject_ref::text, mark.call_site_key, mark.terminal_transport_outcome FROM serve.condition_mark AS mark
+        WHERE mark.answer_id = $1 AND mark.mark IN ('HIDDEN-UNJUDGEABLE', 'DERIVED-STANDING-UNREVIEWED')`, [result.answerId])).rows;
+    expect(marks.map((mark) => mark.subject_ref).sort()).toEqual(mimoPoints.map((point) => point.node_id).sort());
+    for (const mark of marks) {
+      expect(mark).toMatchObject({ call_site_key: `JUDGE:review:${mark.subject_ref}`, terminal_transport_outcome: "FAILED" });
+    }
+    const { answer, story, workItem } = await harness.servedAnswer(debate, result.answerId);
+    expect(["COMPOSED", "RECOMPOSED_ONCE"]).toContain(answer!.serve_state);
+    expect(story).toMatchObject({ outcome: "READY", failureCode: null });
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
+  }, 600_000);
+
+  it("every maker's replies refused: every point is given up as after an outage, and the debate ends as when no reviewer can be reached", async () => {
     const debate = await harness.admittedRun("review-reply-refused-everywhere", { panelRefs: PANEL_REFS, depth: 1 });
     const { seen, override } = unreadableReviews(new Set([DEEPSEEK, MIMO, QWEN, HAIKU]));
     const gates = await harness.startGates({}, undefined, override);
@@ -199,19 +266,11 @@ describe("a review reply that stays unreadable after every repair", () => {
     } catch (error) {
       failure = error;
     }
-    expect(failure).toMatchObject({ code: "NODE_REVIEW_UNAVAILABLE" });
+    // Not NODE_REVIEW_UNAVAILABLE any more: no point is left with a review, so no position can be served, the rule a debate whose
+    // reviewers all could not be reached meets.
+    expect(failure).toMatchObject({ code: "NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW" });
     expect(seen.broken).toBeGreaterThanOrEqual(3);
-    const nodeId = /for node (\S+)$/u.exec((failure as Error).message)?.[1];
-    expect(nodeId).toBeDefined();
-    // The point was offered to each of the three makers that did not write it, and each reply was refused.
-    const calls = await harness.modelCalls(debate.runId);
-    const asked = calls.filter((call) => call.call_site_key.startsWith("JUDGE:review:") && reviewedNode(call.call_site_key) === nodeId);
-    expect(asked.every((call) => call.outcome === "FAILED")).toBe(true);
-    const author = (await database.pool.query<{ maker: string }>(
-      `SELECT artifact.maker FROM core.node AS node JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
-        WHERE node.node_id = $1::uuid`, [nodeId])).rows[0]!.maker;
-    const askedMakers = new Set(asked.map((call) => MAKER_OF_REF.get(call.actor_ref)));
-    expect(askedMakers).toEqual(new Set([...MAKER_OF_REF.values()].filter((maker) => maker !== author)));
     expect(await recordedReviews(debate.runId)).toEqual([]);
+    await expectGivenUpAsAfterAnOutage(debate.runId, await pointsOf(debate.runId), composed.holdRecords);
   }, 600_000);
 });
