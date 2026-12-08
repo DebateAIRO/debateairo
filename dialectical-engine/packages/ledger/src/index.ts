@@ -810,4 +810,39 @@ export class LedgerRepository {
     );
     return Number(result.rows[0]?.count ?? 0);
   }
+
+  /**
+   * The attempts made at one call site (its bare key and its seat keys), counted as `countModelAttempts` counts them (a free
+   * refusal spent nothing), by one maker's route when `actorRef` is given, else by every route; how many of them were replies the
+   * engine refused (a body came back and its reader refused it, so a reply failure class was recorded with it); and the ledger row
+   * of the latest such reply. A copy of a run that finds a site's allowance spent reads it to tell a site spent by refused replies
+   * from one spent by anything else.
+   */
+  async readRefusedReplyAttempts(input: {
+    readonly runId: string;
+    readonly workItemId: string;
+    readonly contractHash: string;
+    readonly callSiteKey: string;
+    readonly actorRef?: string;
+  }): Promise<Readonly<{ attempts: number; refusedReplies: number; latestRefusedLedgerEntryRef: string | null }>> {
+    const result = await this.pool.query<{ attempts: string; refused: string; latest: string | null }>(
+      `SELECT count(*)::text AS attempts,
+              count(*) FILTER (WHERE entry.outcome = 'FAILED' AND raw.reply_failure_class IS NOT NULL)::text AS refused,
+              (array_agg(entry.ledger_entry_id::text ORDER BY entry.sequence DESC)
+                 FILTER (WHERE entry.outcome = 'FAILED' AND raw.reply_failure_class IS NOT NULL))[1] AS latest
+         FROM ledger.ledger_entry AS entry
+         LEFT JOIN ledger.raw_artifact AS raw ON raw.raw_artifact_id = entry.raw_artifact_ref
+        WHERE entry.run_id = $1 AND entry.subject_item_id = $2
+          AND entry.action_kind = 'MODEL_CALL' AND entry.contract_hash = $3 AND entry.outcome <> 'REFUSED'
+          AND (entry.call_site_key = $4 OR left(entry.call_site_key, length($4) + 6) = $4 || ':seat:')
+          AND ($5::text IS NULL OR entry.actor_ref = $5)`,
+      [input.runId, input.workItemId, input.contractHash, input.callSiteKey, input.actorRef ?? null]
+    );
+    const row = result.rows[0];
+    return Object.freeze({
+      attempts: Number(row?.attempts ?? 0),
+      refusedReplies: Number(row?.refused ?? 0),
+      latestRefusedLedgerEntryRef: row?.latest ?? null
+    });
+  }
 }

@@ -9403,6 +9403,28 @@ export class WalkingSkeletonRunner {
         ledgerEntryRef: error.refusal.lastLedgerEntryRef, attempts: (before?.attempts ?? 0) + error.refusal.attempts }));
       return offeredToAnotherReviewer(authoredNode, refusedMaker) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
     };
+    /**
+     * A copy that claims the run again knows nothing of the refusals an earlier copy met (`refusedReviewers` lives in one copy), so
+     * the reviewer it picks may be one whose refused replies already spent its allowance at this site: its call is refused unsent
+     * (CALL_BUDGET_EXHAUSTED), a stop that would end the debate with no Continue. When every attempt that member made at this site
+     * (with none of its own, every attempt made there) was a reply refused after its repairs, this is that refused reply again: the
+     * point goes to another reviewer, or its review is given up (`afterRefusedReview`'s path). Null: the allowance was spent some
+     * other way, which ends as it always has.
+     */
+    const refusedInAnEarlierCopy = async (authoredNode: AuthoredDebateNode, error: unknown, member: SeatMember | null)
+      : Promise<ReviewCallOutcome | null> => {
+      if (!(error instanceof TypedDomainError && error.code === "CALL_BUDGET_EXHAUSTED") || member === null) return null;
+      const callSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
+      const read = (actorRef?: string) => this.#ledger.readRefusedReplyAttempts({ runId: run.runId, workItemId: claimed.workItemId,
+        contractHash: settings.judgeContractHash, callSiteKey, ...(actorRef === undefined ? {} : { actorRef }) });
+      const own = await read(member.providerRef);
+      const spent = own.attempts > 0 ? own : await read();
+      if (spent.refusedReplies === 0 || spent.refusedReplies !== spent.attempts || spent.latestRefusedLedgerEntryRef === null) return null;
+      const before = refusedReviewReplies.get(authoredNode.nodeId);
+      refusedReviewReplies.set(authoredNode.nodeId, Object.freeze({
+        ledgerEntryRef: spent.latestRefusedLedgerEntryRef, attempts: (before?.attempts ?? 0) + spent.refusedReplies }));
+      return offeredToAnotherReviewer(authoredNode, member.maker) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
+    };
     /** How one node's review call ended (nothing recorded yet): `recordReviewOutcome` records it in review order. */
     type ReviewCallOutcome =
       // V4 start step, Task 53b: `reviewerMaker` is the maker of the member that ANSWERED (the one the ledger names as its reviewer).
@@ -9478,6 +9500,8 @@ export class WalkingSkeletonRunner {
           reviewerMaker: reviewAttempt.value.member.maker };
       } catch (error) {
         if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
+        const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
+        if (refusedEarlier !== null) return refusedEarlier;
         const outcome = reviewFailureOutcome(error);
         if (outcome.kind === "RETHROW") throw error;
         // C1: a spend refusal stops REVIEWING, it does not fail the run. The
