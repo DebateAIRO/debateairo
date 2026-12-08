@@ -51,6 +51,7 @@ import {
 import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateRemainingReaders, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
+import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
 import { createRunInFlight } from "./run-in-flight.js";
 import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
 import {
@@ -340,8 +341,10 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
  * for the repair model's slots the original call does not hold (`structureRepairThroughLane`): the owner's limits hold.
  */
 const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
-const structureRepairRoute = previewGate === undefined ? null : structureRepairThroughLane(
-  previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate));
+// A run admitted with no structure repair (its receipt says so) never reaches the route, before any lane slot is asked.
+const structureRepairRoute = previewGate === undefined ? null : runStructureRepairChoice(structureRepairThroughLane(
+  previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
+  runReceiptRefusesStructureRepair(pool));
 // R1: every model call the runner and the story make goes through one of these members, so each is counted here, from
 // the ask until it settles: the preview's one 60-second unbilled resend and a structure repair's call (the route's
 // gateway is only ever called inside the call it repairs) included.

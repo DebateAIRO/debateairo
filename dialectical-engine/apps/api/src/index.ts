@@ -199,10 +199,10 @@ import {
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
-import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
-import { linkPreStartTry, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
+import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
 import {
   MAX_OWNER_PRIVATE_HISTORY_SCAN,
   RELEASE_LIFECYCLE_STATES,
@@ -7671,6 +7671,13 @@ export async function evaluateAskAdmission(
     });
   } catch (error) {
     markAskRefusal(error);
+  }
+  // On the preview, a debate none of whose seats is on the structure-repair model's gate, while that gate is shut, is
+  // admitted with no structure repair for its whole life: its receipt says so, so the estimate below and every holding of
+  // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
+  if (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null })) {
+    envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
   }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
   // money must fit what the gate has left today, BEFORE any run exists. The panel is known and the

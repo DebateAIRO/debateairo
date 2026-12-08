@@ -71,7 +71,7 @@ import {
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
-import { WEB_CALL_ALLOWANCES, WEB_SEARCH_REQUEST_MICROS, webCallTokens, type ProviderTargetPrice, type WebRolePrices } from "@debateai/budget";
+import { WEB_CALL_ALLOWANCES, WEB_SEARCH_REQUEST_MICROS, receiptRefusesStructureRepair, webCallTokens, type ProviderTargetPrice, type WebRolePrices } from "@debateai/budget";
 import type { Pool, PoolClient } from "pg";
 import {
   admittedEngineOf, admittedLengthOf, admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens
@@ -996,7 +996,8 @@ export function previewCallShares(input: Readonly<{
   // ceiling, never as a story retry (a checker's retry asks half the repair's answer cap). The repair call carries no
   // repair packet of its own, so the preview policy gives it owner ruling 5's one resend after an unbilled refusal: that
   // UNBILLED_RETRY is counted with it, as for every debate call (Task 14 review).
-  const repairModel = input.structureRepairModel ?? null;
+  // A run admitted with the repair model's gate shut sends no repair call for its whole life (its receipt says so).
+  const repairModel = receiptRefusesStructureRepair(input.basis) ? null : input.structureRepairModel ?? null;
   if (repairModel !== null) addDebate(repairModel, repairs, "STRUCTURE_REPAIR");
   return Object.freeze({ denominator, shares: Object.freeze(shares) });
 }
@@ -1465,6 +1466,34 @@ export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
     },
     release
   });
+}
+
+/**
+ * Whether a new debate is admitted with no structure repair (`NO_STRUCTURE_REPAIR_RECEIPT_MEMBER` on its receipt): the
+ * settings name a repair model, none of the debate's seats is on that model's gate (the same models the estimate puts on
+ * the gates' lists: the panel, the register's roles when there is no rotation, a path debate's final seats when they are
+ * used), and that gate is shut right now: not wired here, unreachable, not active, or its window closed. Such a gate would
+ * be asked only for repair copies, which fall back to the original AI's own follow-up anyway, so it neither refuses the
+ * debate nor is reserved; the run then never asks it, even if it opens later. Otherwise false, and nothing changes.
+ */
+export async function previewStructureRepairShut(gate: PreviewBudgetGateSettings | undefined, input: Readonly<{
+  basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; rotated: boolean;
+}>): Promise<boolean> {
+  const repairModel = gate?.structureRepairModel ?? null;
+  const repairGate = repairModel === null ? undefined : previewGateKeyOf(repairModel);
+  if (gate === undefined || repairGate === undefined) return false;
+  const panelModels = input.panel.map((member) => member.model_id);
+  const seats = [...panelModels, ...(input.rotated ? [] : roleModelList(gate.roleModels)),
+    ...previewFinalSeatsOf(input.basis, panelModels, input.rotated)];
+  if (seats.some((model) => previewGateKeyOf(model) === repairGate)) return false;
+  const port = gate.remaining[repairGate];
+  if (port === undefined) return true;
+  try {
+    const remaining = await port();
+    return remaining.state !== "active" || !remaining.windowOpen;
+  } catch {
+    return true;
+  }
 }
 
 /**

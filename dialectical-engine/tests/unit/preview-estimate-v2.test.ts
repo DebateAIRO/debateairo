@@ -13,6 +13,7 @@
  * Made-up figures only: the row prices are the preview's reviewed list prices.
  */
 import { describe, expect, it, vi } from "vitest";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
 import { PREVIEW_V2_FINAL_SEATS, previewModelRow, type PreviewGateRemaining, type PreviewModelRow } from "@debateai/providers";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues,
@@ -455,6 +456,25 @@ describe("every gate a priced call lands on is in the needs, a panel member on i
       const byGate = callsByGate(basis, PANEL, asked);
       for (const need of needs) expect(need.expectedCalls, need.gate).toBe(byGate.get(need.gate));
     }
+  });
+
+  it("a receipt admitted with no structure repair counts no repair call, so the repair model's gate is neither needed nor held", () => {
+    for (const basis of [pathBasis("plus", 3, "MENU", { panel: WITHOUT_HAIKU }), plainBasis(WITHOUT_HAIKU)]) {
+      const off = Object.freeze({ ...basis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+      expect(parseCostEnvelopeBasis(off).wire).toMatchObject({ [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+      expect(haikuCalls(off, WITHOUT_HAIKU, "STRUCTURE_REPAIR")).toBe(0n);
+      expect(estimatePreviewGateNeeds({ ...REPAIR, basis: off, panel: WITHOUT_HAIKU, rotated: true }).map((need) => need.gate))
+        .toEqual(["deepinfra"]);
+      for (const phase of ["DEBATE", "STORY"] as const) {
+        expect(estimateUnfinishedRunHolds({ basis: off, panel: WITHOUT_HAIKU, phase, registerVersion: 31, rotated: true }, REPAIR)
+          .map((hold) => hold.gate), phase).toEqual(["deepinfra"]);
+      }
+      // Every other share is the receipt's without the member, to the byte.
+      const { shares } = sharesWith(basis, WITHOUT_HAIKU);
+      expect(sharesWith(off, WITHOUT_HAIKU).shares).toEqual(shares.filter((share) => share.model !== HAIKU));
+    }
+    // Only `true` is the member; anything else is a malformed receipt.
+    expect(() => parseCostEnvelopeBasis({ ...plainBasis(WITHOUT_HAIKU), [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: false })).toThrow();
   });
 
   it("a health check alone adds no gate: a declared model no line-up seats cannot make a gate the debate never calls refuse it", () => {

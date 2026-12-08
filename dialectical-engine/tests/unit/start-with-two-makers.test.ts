@@ -7,6 +7,7 @@
 // gates' answers, the probe store and the clock are fakes.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { evaluateAskAdmission, type RunCreationSettings } from "@debateai/api";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
 import type { AskRequest } from "@debateai/contract";
 import type { ProviderProbeRecord } from "@debateai/db";
 import {
@@ -16,6 +17,7 @@ import {
   previewModelRow,
   previewProbeControls,
   previewTargetJsonRow,
+  PreviewGateUnavailable,
   PreviewVendorRefusedUnbilled,
   PREVIEW_REVIEWED_PROVIDER_REFS,
   type PreviewBudgetPort,
@@ -65,7 +67,7 @@ const NOW = Date.parse("2026-12-08T10:00:00.000Z");
  * What a gate answers for one request: the vendor's OK, the gate's proof of an unbilled refusal (busy), a billed 500, or
  * an OK that names another model (a wrong model).
  */
-type GateStep = "OK" | "UNBILLED" | "BILLED_500" | "WRONG_MODEL";
+type GateStep = "OK" | "UNBILLED" | "BILLED_500" | "WRONG_MODEL" | "GATE_HALTED";
 
 /** One port per gate; each request's model takes the next step of its script (OK once spent). Every request is recorded. */
 function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}) {
@@ -77,6 +79,7 @@ function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}) {
       sent.push(model);
       const step = queues.get(model)?.shift() ?? "OK";
       if (step === "UNBILLED") throw new PreviewVendorRefusedUnbilled();
+      if (step === "GATE_HALTED") throw new PreviewGateUnavailable();
       if (step === "BILLED_500") return { status: 500, body: JSON.stringify({ error: { message: "vendor internal error" } }) };
       const echoed = step === "WRONG_MODEL" ? "another/model" : model;
       return { status: 200, body: provider === "anthropic"
@@ -107,6 +110,9 @@ function resolverOver(gate: ReturnType<typeof gates>, probes: ReturnType<typeof 
   });
 }
 
+/** What the Anthropic gate says when asked what is left (`reads` counts the asks); "unwired": the API has no port for it. */
+type AnthropicGate = { state: "active" | "halted" | "closed" | "unwired"; reads?: number };
+
 /** The gate's "what is left today": plenty of room, with the models it has switched on. */
 function remaining(enabledModels: readonly string[]): PreviewGateRemaining {
   return Object.freeze({ state: "active", windowOpen: true, remainingNanoUsd: 100_000_000_000n, remainingCalls: 100_000,
@@ -119,11 +125,19 @@ function remaining(enabledModels: readonly string[]): PreviewGateRemaining {
  * so an admission with the sat-out model switched off proves the estimate priced only the models that answered.
  */
 function askSettings(resolveDiscoveredPanel: RunCreationSettings["resolveDiscoveredPanel"],
-  options: Readonly<{ rotation?: boolean; enabled?: readonly string[] }> = {}): RunCreationSettings {
+  options: Readonly<{ rotation?: boolean; enabled?: readonly string[]; repair?: true; anthropic?: AnthropicGate }> = {}): RunCreationSettings {
   const enabled = options.enabled ?? PREMIUM;
+  const anthropic = options.anthropic ?? { state: "active" };
   const budgetGate = Object.freeze({
     remaining: { deepinfra: async () => remaining(enabled.filter((model) => model !== HAIKU)),
-      anthropic: async () => remaining(enabled.filter((model) => model === HAIKU)) },
+      ...(anthropic.state === "unwired" ? {} : { anthropic: async () => {
+        anthropic.reads = (anthropic.reads ?? 0) + 1;
+        const open = remaining(enabled.filter((model) => model === HAIKU));
+        return anthropic.state === "closed" ? { ...open, windowOpen: false }
+          : anthropic.state === "halted" ? { ...open, state: "halted" as const } : open;
+      } }) },
+    // As the preview's settings: Claude Haiku copies broken replies when the declared targets name it.
+    ...(options.repair === true ? { structureRepairModel: HAIKU } : {}),
     roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: GLM, storyChecker: DEEPSEEK },
     roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"],
     storyRounds: 2,
@@ -271,5 +285,67 @@ describe("what the round reports, and the estimate shown before Start", () => {
     // ran with that many models, so a debate that started with fewer is never part of it.
     expect(runSettingsClassOfAsk(askOn("premium"), PREVIEW).makerCount).toBe(PREMIUM.length);
     expect(runSettingsClassOfAsk(askOn("free"), PREVIEW).makerCount).toBe(FREE.length);
+  });
+});
+
+/**
+ * Claude Haiku copies broken replies (the structure-repair model). When its gate is shut at Start and none of the debate's
+ * seats is on that gate, the debate starts all the same: its receipt says it sends no repair call for its whole life, so the
+ * estimate neither reserves nor asks that gate. With the gate open nothing changes.
+ */
+describe("a shut repair gate that only repair copies would use never refuses Start", () => {
+  const noRepair = (basis: Readonly<Record<string, unknown>>) => basis[NO_STRUCTURE_REPAIR_RECEIPT_MEMBER];
+
+  it("Haiku's gate halted at Start: Haiku sits out, the debate is admitted, its receipt says no repair, the gate is asked once only", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const anthropic: AnthropicGate = { state: "halted" };
+    const probes = probeStore();
+    const admitted = await evaluateAskAdmission(askSettings(resolverOver(gates({ [HAIKU]: ["GATE_HALTED"] }), probes),
+      { repair: true, anthropic }), askOn("premium"));
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual([GLM, DEEPSEEK, MIMO]);
+    expect(probes.written.find((row) => row.providerRef === "preview:claude-haiku-5-5"))
+      .toMatchObject({ state: "ABSENT", failureCode: "PROVIDER_PROBE_GATE_UNAVAILABLE" });
+    expect(noRepair(admitted.envelopeBasis)).toBe(true);
+    // Once, for the choice; the estimate does not need that gate, or its halted state would have refused the debate.
+    expect(anthropic.reads).toBe(1);
+  });
+
+  it.each([["its window closed", "closed"], ["not wired on this API", "unwired"]] as const)(
+    "Haiku's gate %s, Haiku sat out for a billed failure: admitted with no repair", async (_why, state) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const admitted = await evaluateAskAdmission(askSettings(resolverOver(gates({ [HAIKU]: ["BILLED_500"] }), probeStore()),
+        { repair: true, anthropic: { state } }), askOn("premium"));
+      expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual([GLM, DEEPSEEK, MIMO]);
+      expect(noRepair(admitted.envelopeBasis)).toBe(true);
+    });
+
+  it("Haiku's gate open, Haiku sat out: exactly as before, the gate is reserved for the copies and the receipt has no such member", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const anthropic: AnthropicGate = { state: "active" };
+    const admitted = await evaluateAskAdmission(askSettings(resolverOver(gates({ [HAIKU]: ["BILLED_500"] }), probeStore()),
+      { repair: true, anthropic }), askOn("premium"));
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual([GLM, DEEPSEEK, MIMO]);
+    expect(Object.hasOwn(admitted.envelopeBasis, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER)).toBe(false);
+    // Once for the choice, once by the estimate, which holds the Anthropic gate for Haiku's copies.
+    expect(anthropic.reads).toBe(2);
+    // The receipt is the one admission mints without the rule.
+    const plain = await evaluateAskAdmission(askSettings(resolverOver(gates({ [HAIKU]: ["BILLED_500"] }), probeStore()),
+      { repair: true }), askOn("premium"));
+    expect(admitted.envelopeBasis).toEqual(plain.envelopeBasis);
+  });
+
+  it("Haiku seated while its gate reports halted: the rule does not apply (a seat is on that gate), refused as today", async () => {
+    const anthropic: AnthropicGate = { state: "halted" };
+    expect(await refused(evaluateAskAdmission(askSettings(resolverOver(gates(), probeStore()), { repair: true, anthropic }), askOn("premium"))))
+      .toMatchObject({ name: "AskRefusal", code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });
+  });
+
+  it("no repair model in the settings: nothing is asked and nothing is written", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const anthropic: AnthropicGate = { state: "halted" };
+    const admitted = await evaluateAskAdmission(askSettings(resolverOver(gates({ [HAIKU]: ["GATE_HALTED"] }), probeStore()), { anthropic }),
+      askOn("premium"));
+    expect(Object.hasOwn(admitted.envelopeBasis, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER)).toBe(false);
+    expect(anthropic.reads ?? 0).toBe(0);
   });
 });
