@@ -141,3 +141,25 @@ label.au-clauses,.consentText.stack{cursor:pointer}
 @media (prefers-reduced-motion: reduce){
   .rise > :is(.au-form,.au-group) > *{animation:none}
 }
+/* Continue while the answer is checked (V 2026-12-08, draft "C + 2"; components/auth/continueFeedback.ts sets data-fill):
+   the button fills from its start edge and slows near the end ("on"); right, it fills to the end and a tick takes the
+   words' place ("done"); wrong, the fill drains away in red ("no"). The fill is the button's ::before under its words,
+   moved by transform only; --fill-from is how far it had got when the answer came. A pressed, checking button is
+   disabled but keeps its full colour: it is working, not unavailable. */
+.btn[data-fill]{position:relative;overflow:hidden;isolation:isolate}
+.btn[data-fill]:disabled,.au-flow .btn[data-fill]:disabled:not(.lm *){opacity:1;cursor:progress}
+.btn[data-fill]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;transform-origin:left center;transform:scaleX(var(--fill-from,0));background:color-mix(in srgb,var(--surface) 24%,transparent);pointer-events:none}
+.btn[data-fill]:dir(rtl)::before{transform-origin:right center}
+.btn[data-fill="on"]::before{animation:auFillCreep 2.6s cubic-bezier(.08,.7,.2,1) forwards}
+.btn[data-fill="done"]::before{animation:auFillEnd .3s var(--ease) forwards}
+.btn[data-fill="no"]::before{background:color-mix(in srgb,var(--bad) 60%,transparent);animation:auFillDrain .32s cubic-bezier(.5,0,.75,0) forwards}
+.btn[data-fill="done"]{color:transparent}
+/* the tick: two borders of a box turned 45°, drawn in the button's words' colour (no picture, no link) */
+.btn[data-fill="done"]::after{content:"";position:absolute;inset:0;margin:auto;width:7px;height:13px;border:solid var(--surface);border-width:0 2.5px 2.5px 0;border-radius:1px;transform:translateY(-1.5px) rotate(45deg);animation:auFillTick .32s var(--spring) .26s backwards;pointer-events:none}
+@keyframes auFillCreep{from{transform:scaleX(0)}to{transform:scaleX(.86)}}
+@keyframes auFillEnd{from{transform:scaleX(var(--fill-from,0))}to{transform:scaleX(1)}}
+@keyframes auFillDrain{from{transform:scaleX(var(--fill-from,0));opacity:1}to{transform:scaleX(0);opacity:.6}}
+@keyframes auFillTick{from{opacity:0;transform:translateY(-1.5px) rotate(45deg) scale(.5)}}
+@media (prefers-reduced-motion: reduce){
+  .btn[data-fill]::before,.btn[data-fill="done"]::after{animation:none}
+}

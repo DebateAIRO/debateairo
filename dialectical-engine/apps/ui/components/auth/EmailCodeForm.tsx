@@ -4,6 +4,7 @@ import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode, sixDigitCodeToSend } from '@/lib/sixDigitCode';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
+import { useContinueFeedback, type ContinueFeedback } from './continueFeedback';
 
 /** One emailed code as the site answered it: when it ends, and from when another may be asked for (null: no more). */
 export type SentEmailCode = Readonly<{ expires_at: string; resend_after: string | null }>;
@@ -24,8 +25,10 @@ export function resendWait(catalog: MessageCatalog, resendAfter: string, now = D
  * a new one (a new `sent`) empties the field. `clear` is bumped by the page after a refused code: the field empties and
  * takes focus again. While `sent.resend_after` is in the future "Send a new code" is switched off, with one line beside
  * it saying how long; when it is null the button is not drawn at all.
+ * `feedback` is the page's Continue feedback (it fills the button while the page checks the code); without one the form
+ * keeps its own, which only shakes. A refused code shakes the emptied field, and so does a malformed one sent with the button.
  */
-export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submitLabel, submitClass = 'btn wide', onCode, onResend, before, after }: {
+export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submitLabel, submitClass = 'btn wide', feedback, onCode, onResend, before, after }: {
     catalog: MessageCatalog;
     /** The prefix of the field's ids. */
     id: string;
@@ -35,6 +38,7 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
     inputRef: RefObject<HTMLInputElement | null>;
     submitLabel: string;
     submitClass?: string;
+    feedback?: ContinueFeedback;
     onCode: (digits: string) => void;
     onResend: () => void;
     /** Drawn before or after the submit button in its row (a Cancel). */
@@ -42,6 +46,8 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
     after?: ReactNode;
 }) {
     const attempt = useRef(createCodeAttempt());
+    const ownFeedback = useContinueFeedback();
+    const shown = feedback ?? ownFeedback;
     const [code, setCode] = useState('');
     const [codeError, setCodeError] = useState<string | null>(null);
     const announcer = useFormAnnouncer();
@@ -64,6 +70,7 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
         setCode('');
         setCodeError(null);
         attempt.current.edited();
+        shown.shake([`#${id}-code`]);
     }, [clear]);
     function send(digits: string) {
         // The same six digits are sent once; typing them again after a change sends them again.
@@ -80,6 +87,7 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
                 setCodeError(t(catalog, 'auth.login.codeFormat'));
                 inputRef.current?.focus();
                 announcer.announce(t(catalog, 'auth.login.codeFormat'));
+                shown.shake();
                 return;
             }
             send(digits);
@@ -103,8 +111,8 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
  <p className="help" id={`${id}-help`}>{t(catalog, 'auth.emailCode.help')}</p>
  <InlineFieldMessage id={`${id}-error`} message={codeError}/>
  </div>
- {before || after ? <div className={before ? 'row end g8' : 'row g12'}>{before}<button className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>{after}</div>
- : <button className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>}
+ {before || after ? <div className={before ? 'row end g8' : 'row g12'}>{before}<button ref={shown.button} className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>{after}</div>
+ : <button ref={shown.button} className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>}
  {sent.resend_after !== null ? <div className="stack g4 authEmailCodeResend">
  <button type="button" className="link sm au-txt" disabled={busy || waiting} aria-describedby={waiting ? waitId : undefined} onClick={() => { if (!waiting) onResend(); }}>{t(catalog, 'auth.emailCode.resend')}</button>
  {waiting ? <p className="sm t2" id={waitId}>{resendWait(catalog, sent.resend_after)}</p> : null}
