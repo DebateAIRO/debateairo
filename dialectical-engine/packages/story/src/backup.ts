@@ -16,7 +16,7 @@ import type { StoryRoleMaker } from "./writer.js";
  * story: it could not be reached (the transport failed, or it was busy past its wait budget), it was too slow for the
  * deadline (its call timed out), it ran out of room (its call ended cut off at its output limit, with no send left for
  * it), or its reply stayed unusable after the code fixer, the follow-ups to the same AI its call had sends for and, for a
- * reply broken in form, LG-A's structure-repair call (a follow-up that was itself cut off after an earlier refusal counts
+ * reply broken in form, the structure-repair call (a follow-up that was itself cut off after an earlier refusal counts
  * here; so does a follow-up to a broken form that died, after which the copy of the first reply did not do either: the
  * refusal then names the follow-up's failure beside the unusable reply). Any other follow-up that died records the
  * transport signal. Every other

@@ -461,7 +461,7 @@ describe("a closed-late review reply code does not mend ends as a refusal anothe
 
 /**
  * A reply code mends but whose mended object the step's own check refuses goes on exactly as a reply no object reads:
- * the same follow-up to the original AI (the answer writer's full re-ask in the owner's sentence; a review's own full
+ * the same follow-up to the original AI (the answer writer's full re-ask with the could-not-be-read sentence; a review's own full
  * re-ask), and, when that reply is still broken in form, the same structure-repair call on the reply as it came. The one
  * thing the mend adds is a mended object the step's own check accepts.
  */

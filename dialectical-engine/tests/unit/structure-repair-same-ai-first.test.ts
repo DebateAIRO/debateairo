@@ -1,5 +1,5 @@
 /**
- * The owner's order for an AI reply whose form is broken: code mends the form for free; then the SAME AI is asked again, its
+ * The order of repairs for an AI reply whose form is broken: code mends the form for free; then the SAME AI is asked again, its
  * second send starting with the first send's bytes so the vendor's cache is read; only when that AI's last reply is still broken
  * in form (or the call has no second send to give) does another AI, the cheap word-for-word copy, get it. A reply refused for what
  * it says never goes to the copy, which cannot change it. Through the real gateway, on the preview's own wire, with scripted replies.
@@ -238,8 +238,41 @@ describe("the same AI's follow-up that could not be sent or answered", () => {
     expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
     expect(error).toMatchObject({ attempts: 2, lastParseStatus: "PARSE_FAILED", lastRawArtifactRef: glm.artifacts[0]!.artifactId,
       lastLedgerEntryRef: glm.ledger[0]!.attemptId, followUpFailure: { outcome: "FAILED", ledgerEntryRef: glm.ledger[1]!.attemptId } });
+    // The story's backup reads the unusable reply; the seat moves to its backup AI for the vendor's failure.
     expect(storyBackupSignalOf(error)).toBe("UNUSABLE");
-    expect(seatFailureCause(error)).toBeNull();
+    expect(seatFailureCause(error)).toBe("TRANSPORT_FAILURE");
+  });
+
+  // What can never be a follow-up's failure: the run's own stops. Each keeps its name and ends the call, with no copy.
+  it("a money stop or the attempt allowance before or on the follow-up's send is never a follow-up's failure", async () => {
+    type Stop = Readonly<{ name: string; extra: (glm: ReturnType<typeof glmHarness>) => Partial<ProviderCallRequest>; seam?: ProviderCostEnvelopeSeam }>;
+    const onSecond = (stop: () => never) => { let count = 0; return () => { count += 1; if (count === 2) stop(); }; };
+    const stops: Stop[] = [
+      { name: "CALL_BUDGET_EXHAUSTED", extra: () => ({ assertAttemptAllowed: onSecond(() => { throw new TypedDomainError("CALL_BUDGET_EXHAUSTED", "spent"); }) }) },
+      { name: "RUN_COST_ENVELOPE_EXHAUSTED", extra: () => ({ assertAttemptAllowed: onSecond(() => { throw new TypedDomainError("RUN_COST_ENVELOPE_EXHAUSTED", "spent"); }) }) },
+      { name: "RUN_COST_ENVELOPE_MONEY_REACHED", extra: () => ({}), seam: { assertCallAllowed: onSecond(() => {
+        throw new TypedDomainError("RUN_COST_ENVELOPE_MONEY_REACHED", "spent"); }), recordCall: () => undefined, assertUsageReported: () => undefined } },
+      { name: "PROVIDER_USAGE_UNREPORTED", extra: () => ({}), seam: { assertCallAllowed: () => undefined, recordCall: () => undefined,
+        assertUsageReported: onSecond(() => { throw new TypedDomainError("PROVIDER_USAGE_UNREPORTED", "no usage"); }) } }
+    ];
+    for (const stop of stops) {
+      const glm = glmHarness([{ content: SCORE_BROKEN }, { content: SCORE_COPY }], stop.seam);
+      const repair = untouched();
+      const error = await glm.routed(repair.gateway).call({ ...map(), ...stop.extra(glm) }).catch((caught: unknown) => caught);
+      expect(error, stop.name).toMatchObject({ code: stop.name });
+      expect(error, stop.name).not.toBeInstanceOf(ProviderContentUnacceptedError);
+      expect(repair.requests, stop.name).toEqual([]);
+      expect(seatFailureCause(error), stop.name).toBeNull();
+    }
+    // A send whose money could not be recorded ends the call as a failed call: never a copy, never a follow-up's failure.
+    let charges = 0;
+    const unrecorded: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, assertUsageReported: () => undefined,
+      recordCall: () => { charges += 1; if (charges === 2) throw new Error("the charge's store write failed"); } };
+    const glm = glmHarness([{ content: SCORE_BROKEN }, { content: SCORE_COPY }], unrecorded);
+    const repair = untouched();
+    const error = await glm.routed(repair.gateway).call(map()).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderCallFailedError);
+    expect(repair.requests).toEqual([]);
   });
 
   it("a follow-up refused unbilled is resent once inside the call: the first send is never sent again", async () => {
@@ -280,6 +313,72 @@ describe("the same AI's follow-up that could not be sent or answered", () => {
     expect(bodies).toHaveLength(3);
     // The third send is the follow-up again, never the first question again.
     expect(bodies[2]).toEqual(bodies[1]);
+  });
+});
+
+/**
+ * A judge call (three sends) straight on a native relay gateway, scripted, with the money seam when given: its policy facts set
+ * as the preview sets them. Replies are a content, or a status with its body.
+ */
+function relayJudge(replies: Array<Readonly<{ content: string }> | Readonly<{ status: number; body: unknown }>>, costEnvelope?: ProviderCostEnvelopeSeam) {
+  const bodies: Body[] = [];
+  const fetchImplementation = (async (_url: string, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)) as Body);
+    const next = replies.shift() ?? { status: 599, body: { error: "script_exhausted" } };
+    const headers = { "content-type": "application/json" };
+    if ("content" in next) {
+      return new Response(JSON.stringify({ id: `fixture-${String(bodies.length)}`, model: GLM, choices: [{ message: { content: next.content },
+        finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }), { status: 200, headers });
+    }
+    return new Response(JSON.stringify(next.body), { status: next.status, headers });
+  }) as typeof fetch;
+  const native = new OpenAICompatibleProviderGateway({ endpoint: "https://relay.example/v1", model: GLM, maker: "Z.AI", fetchImplementation,
+    persistRawArtifact: async (artifact) => artifact.artifactId, appendLedgerEntry: async (entry) => entry.attemptId,
+    assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
+  const judge: ProviderGateway = { call: (request) => native.call({ ...request, maxAttemptsThisCall: 2, fullReAskAfterPatch: true,
+    retryOnlyAfterContentRejection: true, ...(costEnvelope === undefined ? {} : { costEnvelope }) }) };
+  return { judge, bodies };
+}
+
+describe("a stop on the judge call's third send after a follow-up that gave nothing: the call ends, the copy is never sent", () => {
+  const routed = (judge: ProviderGateway, repair: ReturnType<typeof scriptedRepairGateway>) =>
+    withStructureRepair(judge, { providerRef: HAIKU_REF, gateway: repair.gateway, bound: ROUTE_BOUND });
+  // The first reply is read and patched, the short follow-up's answer is no object, so the full re-ask is the third send.
+  const FIRST_TWO = [{ content: WRAPPED_QUALITY }, { content: "not json" }] as const;
+
+  it("the third send's money could not be recorded: no paid copy is sent while it is unrecorded", async () => {
+    let charges = 0;
+    const seam: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, assertUsageReported: () => undefined,
+      recordCall: () => { charges += 1; if (charges === 3) throw new Error("the charge's store write failed"); } };
+    const { judge, bodies } = relayJudge([...FIRST_TWO, { content: JSON.stringify(BASE) }], seam);
+    const repair = untouched();
+    const error = await routed(judge, repair).call(panelRequest(scoreRequest())).catch((caught: unknown) => caught);
+    expect(bodies).toHaveLength(3);
+    expect(repair.requests).toEqual([]);
+    expect(error).toBeInstanceOf(ProviderCallFailedError);
+  });
+
+  it("the third send met the subscription's usage cap: the cap reaches the seat caller, which switches at once", async () => {
+    const { judge, bodies } = relayJudge([...FIRST_TWO, { status: 429, body: { x_cli_relay_error: "CLI_RELAY_USAGE_CAP" } }]);
+    const repair = untouched();
+    const error = await routed(judge, repair).call(panelRequest(scoreRequest())).catch((caught: unknown) => caught);
+    expect(bodies).toHaveLength(3);
+    expect(repair.requests).toEqual([]);
+    expect(error).toBeInstanceOf(ProviderCallFailedError);
+    expect(seatFailureCause(error)).toBe("USAGE_CAP");
+  });
+
+  it("the third send's packet was over the cap: the call ends there, as an oversized packet always ends it", async () => {
+    const huge = buildFramedPrompt({ contract: { contractId: "test.oversized.v1", instruction: "Answer.", answerForm: "Return {}." },
+      material: [{ name: "padding", content: "x".repeat(300 * 1024) }] }).packet;
+    const { judge, bodies } = relayJudge([...FIRST_TWO, { content: JSON.stringify(BASE) }]);
+    const repair = untouched();
+    const error = await routed(judge, repair).call({ ...panelRequest(scoreRequest()), buildRepairPacket: () => huge })
+      .catch((caught: unknown) => caught);
+    expect(bodies).toHaveLength(2);
+    expect(repair.requests).toEqual([]);
+    expect(error).toBeInstanceOf(ProviderCallFailedError);
+    expect(seatFailureCause(error)).toBeNull();
   });
 });
 

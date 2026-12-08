@@ -17,7 +17,7 @@ import {
 } from "../support/structure-salvage-shapes.js";
 
 /**
- * The owner's order for a reply whose form is broken: code mends it for free; the SAME AI is asked again (in the same call,
+ * The order of repairs for a reply whose form is broken: code mends it for free; the SAME AI is asked again (in the same call,
  * the first send's bytes first, so the vendor's cache is read); only a reply still broken in form goes to the cheap copy (Haiku).
  * These are the ways each of those can fail, and what the call then ends as.
  */
@@ -128,11 +128,13 @@ describe("the same AI's follow-up that does not do", () => {
     const error = await call(glm, haiku).catch((caught: unknown) => caught);
     expect(haiku.requests).toHaveLength(1);
     expect(readPromptFrame(haiku.requests[0]!.packet).fields.find((field) => field.name === "broken_reply")!.content).toBe(WRAPPED_QUALITY);
-    // The truth on both counts: the reply stayed unusable, and the vendor also failed the follow-up. No seat switch for it.
+    // The truth on both counts: the reply stayed unusable, and the vendor also failed the follow-up. The vendor's failure moves
+    // the seat to its backup AI, as a transport failure always has; the story's backup reads the unusable reply.
     expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
     expect(error).toMatchObject({ attempts: 2, lastLedgerEntryRef: glm.ledger[0]!.attemptId,
       followUpFailure: { outcome: "FAILED", ledgerEntryRef: glm.ledger.at(-1)!.attemptId } });
-    expect(seatFailureCause(error)).toBeNull();
+    expect(seatFailureCause(error)).toBe("TRANSPORT_FAILURE");
+    expect(storyBackupSignalOf(error)).toBe("UNUSABLE");
   });
 
   // The follow-up is a send inside the call: its one resend after an unbilled refusal is made inside the call too, so the
@@ -148,6 +150,8 @@ describe("the same AI's follow-up that does not do", () => {
     expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
     expect(error).toMatchObject({ lastLedgerEntryRef: glm.ledger[0]!.attemptId,
       followUpFailure: { outcome: "REFUSED", ledgerEntryRef: glm.ledger.at(-1)!.attemptId } });
+    // An unbilled refusal that ended a call moved the seat on before this order existed: it still does.
+    expect(seatFailureCause(error)).toBe("TRANSPORT_FAILURE");
   });
 
   it("a money stop or the attempt allowance before the follow-up's send keeps its name; nothing is sent, the copy is not asked", async () => {
@@ -165,7 +169,7 @@ describe("the same AI's follow-up that does not do", () => {
 
 describe("a reply with nothing to patch: the step's own full re-ask", () => {
   it("a judge step whose reply could not be read: its own full re-ask, then the copy of the re-ask's reply", async () => {
-    // The plan itself names no short follow-up and no re-ask of its own: the step's own (pre-flight PF-S18: fails first here).
+    // The plan itself names no short follow-up and no re-ask of its own: the step's own asks.
     expect(structureFollowUpFor(panel(), unreadable("I rate it fair."))).toBeNull();
     const glm = previewGlmHarness([{ content: "I rate it fair." }, { content: "I rate it fair, again." }]);
     const haiku = haikuDown();
@@ -177,7 +181,7 @@ describe("a reply with nothing to patch: the step's own full re-ask", () => {
     expect(readPromptFrame(haiku.requests[0]!.packet).fields.find((field) => field.name === "broken_reply")!.content).toBe("I rate it fair, again.");
   });
 
-  // Task 5 review carried: the story and the map have no re-ask in the owner's sentence for an unreadable reply.
+  // The story and the map have no re-ask with the could-not-be-read sentence for an unreadable reply.
   it("the map asks its own full re-ask; a story call with one send has none to give and keeps its old ending, with no copy", async () => {
     const map = scoreRequest({ callSiteKey: "MAP:angles" });
     expect(structureFollowUpFor(map, unreadable("I rate it fair."))).toBeNull();
@@ -195,8 +199,7 @@ describe("a reply with nothing to patch: the step's own full re-ask", () => {
     expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastLedgerEntryRef: storyGlm.ledger[0]!.attemptId });
   });
 
-  // Owner answer 2 read literally (controller ruling): the re-ask in the owner's sentence for an unreadable reply only when code
-  // found NO object. A writer reply code refuses, or one code shapes but whose refusal names no member to ask for, is readable,
+  // The re-ask with the could-not-be-read sentence goes only where code found NO object. A writer reply code refuses, or one code shapes but whose refusal names no member to ask for, is readable,
   // so the writer's own full re-ask asks instead.
   it("the answer writer: a reply code refuses, and one code shapes with no member to ask for, get the writer's own full re-ask", async () => {
     const writer = "COMPOSER:SYNTHESIZER:INITIAL:1";
@@ -228,7 +231,7 @@ describe("a reply with nothing to patch: the step's own full re-ask", () => {
     }
   });
 
-  // Task 5 review carried: a step classifier that throws while the short follow-up is planned (on code's object) is no plan,
+  // A step classifier that throws while the short follow-up is planned (on code's object) is no plan,
   // never a lost refusal: the step's own full re-ask asks instead.
   it("a step classifier that throws while the short follow-up is planned: the step's own full re-ask", async () => {
     const throwing = (content: string, reply?: ModelReplyFacts): ContentClassification => {
@@ -248,7 +251,7 @@ describe("a reply with nothing to patch: the step's own full re-ask", () => {
       expect(result).toMatchObject({ content: SCORE_COPY, repairForm: "FULL" });
       const sent = (JSON.parse(glm.executions[1]!.requestBody) as { messages: { content: string }[] }).messages.at(-1)!.content;
       expect(sent).toContain(CONTENT_FOLLOW_UP_SENTENCES.STRUCTURE_UNREAD);
-      // Task 4 review (carried): the re-ask is the same call's second POST, at the original key, recorded as a FULL re-ask, attempt 2.
+      // The re-ask is the same call's second POST, at the original key, recorded as a FULL re-ask, attempt 2.
       expect(glm.artifacts[1]).toMatchObject({ replyForm: "FULL", metadata: { attempt: 2 } });
       expect(glm.ledger.map((row) => [row.callSiteKey, row.outcome])).toEqual([[callSiteKey, "FAILED"], [callSiteKey, "OK"]]);
     }

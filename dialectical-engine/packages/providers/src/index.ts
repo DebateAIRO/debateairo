@@ -84,7 +84,7 @@ export type StructureSalvaged = Readonly<{ content: string; classification: Cont
 /**
  * How the SAME AI is asked again about a reply to the original question whose form code could not mend (class STRUCTURE),
  * planned in code from that reply (./structure-repair.ts `structureFollowUpFor`). PATCH asks only the members the step still
- * refuses on the object code read from the reply (A1's, `plan`) and merges the answer into that object; FULL re-asks the
+ * refuses on the object code's salvage read from the reply (`plan`) and merges the answer into that object; FULL re-asks the
  * whole answer with the plain words for a reply that could not be read at all (the answer writer's and checker's own).
  */
 export type StructureFollowUp =
@@ -462,7 +462,7 @@ export class ProviderContentUnacceptedError extends TypedDomainError {
 export const PROVIDER_STRUCTURE_UNREPAIRED = "PROVIDER_STRUCTURE_UNREPAIRED" as const;
 
 /**
- * LG-A (L32): a routed call that may send at least twice ends with a reply whose form is broken and nothing better from
+ * A routed call that may send at least twice ends with a reply whose form is broken and nothing better from
  * the same AI: its last reply still of class STRUCTURE with no send left, or no follow-up could go out, or the follow-up's
  * reply could not be merged or read (or was empty, or cut off with no send left), or the follow-up's send failed. The gateway
  * ends the call after the last attempt's ledger row; `withStructureRepair` catches it and sends the one structure-repair
@@ -472,7 +472,7 @@ export const PROVIDER_STRUCTURE_UNREPAIRED = "PROVIDER_STRUCTURE_UNREPAIRED" as 
  * ProviderContentUnacceptedError built from these same facts. `reply` names who wrote the content (the original AI);
  * `lastRawArtifactRef` and `lastLedgerEntryRef` are the copied reply's, and only the same call's own later sends stand
  * between it and the copy's row, so the copy answers exactly this call (`structureRepairAnsweredSql`). The attempt's ledger
- * rows stay FAILED whatever the repair call does (Task 10 review): the repair call's own row is the call's one OK row, so
+ * rows stay as they were written whatever the repair call does: the repair call's own row is the call's one OK row, so
  * the terminal facts never count a call twice. `attempts`: the call's sends. `repairAttempts`: the follow-ups this call sent
  * since its original packet was last sent (0: none). `followUpFailure`: set when the follow-up's send failed.
  */
@@ -1972,8 +1972,8 @@ export function readRecordedProviderReply(rawText: string, provider: string): Re
  * a run whose structure-repair route is wired), a call the first copy's gateway rescued or followed up is rebuilt as that
  * gateway decided it. An `answered` reply of class STRUCTURE (measured as the gateway measures it) never got today's
  * patch live: its short follow-up was planned on the object code read from it (the same reader live and here,
- * `structureFollowUpPlan`), so that plan only. An OK reply with no `answered` that the step refuses was A1's rescue
- * (`structureSalvage`). Without the readers: today's rebuild.
+ * `structureFollowUpPlan`), so that plan only. An OK reply with no `answered` that the step refuses was code's own rescue
+ * of it (`structureSalvage`). Without the readers: today's rebuild.
  */
 export function rebuildRecordedCallContent(input: Readonly<{
   accepted: RecordedProviderReply;
@@ -3033,8 +3033,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
                 ledgerEntryRef
               };
           /**
-           * The owner's order, its last step: what the copy call gets if the call ends with this reply, so a reply whose form
-           * was broken is never a dead end. Only when the same AI was asked again about a reply to the original question whose
+           * The last step for a reply whose form is broken: what the copy call gets if the call ends with this reply, so such a
+           * reply is never a dead end. Only when the same AI was asked again about a reply to the original question whose
            * form was broken (`structureFirst`) and its follow-up gave nothing usable: an answer that could not be merged or
            * read (keys not asked for, no object, an empty one), an empty reply, or one cut off (should no send be left). Then
            * the best reply the call has: the follow-up's whole answer when it wrote one that is itself broken in form, else the
@@ -3081,8 +3081,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             repairAttempts = 0;
           } else if (routed && attemptFailureClass === "STRUCTURE") {
             /**
-             * LG-A, the owner's order for a reply whose FORM is broken: code's salvage has read it (A1, above, on a reply to
-             * the original question). Then the SAME AI is asked again while the call has a send left, starting with this
+             * A reply whose FORM is broken, cheapest repair first: code's salvage has read it (above, on a reply to the
+             * original question). Then the SAME AI is asked again while the call has a send left, starting with this
              * call's own first bytes so the vendor's cache is read: the short follow-up on the object code read from a reply
              * to the original question (`structureFollowUps.patchPlan`, once per call), else the full re-ask (a judge call's
              * third send after its patch included). Only a reply still of class STRUCTURE when no send is left, or when no
@@ -3091,9 +3091,9 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
              * so the copy's row pairs with exactly this call (`structureRepairAnsweredSql`). A call that may send only once
              * gets no copy and ends refused, as it always did: the start estimate counts no copy for it.
              */
-            // L4-F10 (Task 11 review, finding 1): the copy takes its identity from this reply (deviation 7), and a relabelled
-            // model is not asked again either, so the pinned-model check the accept path runs below is run here first, with
-            // the same comparison and the same refusal (its FAILED row is already written; the refusal short-circuits).
+            // The copy takes its author from this reply, and a model the vendor relabelled is not asked again either, so the
+            // pinned-model check the accept path runs below is run here first, with the same comparison and the same refusal
+            // (its FAILED row is already written; the refusal short-circuits).
             if (!candidate.success || candidate.data.model !== this.#options.model) {
               throw new TypedDomainError(
                 "PROVIDER_MODEL_IDENTITY_CHANGED",
@@ -3374,9 +3374,11 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          * vendor's refusal): never a dead end. A follow-up the gate proved unbilled is resent once, here, inside the call
          * (`followUpResend`, the preview policy's wait), so the call's first send is never paid twice. Then, when the call's
          * reply to the original question was broken in form, the copy call copies that reply, and the call ends for it with
-         * the follow-up's failure named. A usage cap keeps its own path below: the seat caller switches on it at once.
+         * the follow-up's failure named. A usage cap keeps its own path below (the seat caller switches on it at once), and so
+         * does an oversized packet (our own refusal, the same every time): neither is the vendor failing the follow-up.
          */
-        if (routed && followUpAttempt && failedBeforeReply && !(error instanceof TypedDomainError && error.code === PROVIDER_USAGE_CAP)) {
+        if (routed && followUpAttempt && failedBeforeReply && !packetRefused
+          && !(error instanceof TypedDomainError && error.code === PROVIDER_USAGE_CAP)) {
           if (error instanceof ProviderUnbilledRefusal && !followUpResent && request.followUpResend !== undefined) {
             followUpResent = true;
             let report: ((outcome: unknown) => void) | null = null;
@@ -3426,8 +3428,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       if (packetRefused) break;
     }
     // The same AI's follow-up to a reply whose form was broken gave nothing usable: the copy call copies the best reply the call
-    // has (`copyCandidate`), never a dead end.
-    if (copyCandidate !== null) {
+    // has (`copyCandidate`), never a dead end. Only when the call ended on that refused reply (or on a send that could not go out
+    // after it): a later send that ended the call on a stop of its own (its money unrecorded, a usage cap, an oversized packet)
+    // ends it with that stop, and no copy is sent.
+    if (copyCandidate !== null && lastContentRejection !== null) {
       throw new ProviderStructureUnrepairedError(copyCandidate.rejected, attemptsMade, copyCandidate.rawArtifactRef,
         copyCandidate.ledgerEntryRef, copyCandidate.reply, repairAttempts);
     }
@@ -3604,7 +3608,7 @@ export {
   salvageStructureReply, structureSalvageFor, type StructureSalvage, type StructureSalvageRefusal,
   // How the same AI is asked again about a reply whose form is broken, before the structure-repair call.
   structureFollowUpFor, structureFollowUpsFor,
-  // Refused-repair salvage (2026-10-16): a reclaim replays an A1-rescued call, or one its short follow-up answered, from its recorded rows.
+  // A reclaim replays a call code rescued, or one its short follow-up answered, from its recorded rows.
   structureReplayReaders
 } from "./structure-repair.js";
 export * from "./anthropic-token-count.js";

@@ -391,7 +391,7 @@ describe("the same AI first: a reply whose form is broken gets its follow-up ins
       rejected: { rawText: WRAPPED_QUALITY } });
   });
 
-  // R1d Task 14 (pre-flight PF-D5.3). A story v4 round-2 revision packet already carries the storyteller's own draft as its
+  // A story v4 round-2 revision packet already carries the storyteller's own draft as its
   // answer turn, so no short follow-up can be built on it (`buildFramedPatchPrompt` refuses a packet with an answer turn,
   // PROMPT_PATCH_NOT_APPLICABLE): the step's own full re-ask (its revision builder) asks the same AI instead.
   it("a routed revision gets the step's own full re-ask, since no short follow-up can be built on a packet with an answer turn", async () => {
@@ -434,7 +434,7 @@ describe("the same AI first: a reply whose form is broken gets its follow-up ins
     expect(planned).toBe(0);
   });
 
-  // Spec §6 step 3 carried: a full re-ask the step's builder refuses (a TypedDomainError) or the door refuses (not framed) is one
+  // A full re-ask the step's builder refuses (a TypedDomainError) or the door refuses (not framed) is one
   // that cannot be sent: no POST, no row. The same AI cannot be asked, so the copy is.
   it("a full re-ask the builder or the door refuses sends nothing more and ends the call for the copy of the first reply", async () => {
     const refusingBuilders = [
@@ -452,9 +452,9 @@ describe("the same AI first: a reply whose form is broken gets its follow-up ins
     }
   });
 
-  // A1 reads only a reply to the ORIGINAL packet, never a follow-up's, even when the request carries it and the follow-up's reply
-  // is of class STRUCTURE.
-  it("A1 reads the first reply only, never the follow-up's, PATCH or FULL", async () => {
+  // Code's salvage reads only a reply to the ORIGINAL packet, never a follow-up's, even when the request carries it and the
+  // follow-up's reply is of class STRUCTURE.
+  it("code's salvage reads the first reply only, never the follow-up's, PATCH or FULL", async () => {
     for (const form of ["PATCH", "FULL"] as const) {
       const h = harness([{ content: WRAPPED_QUALITY }, { content: form === "PATCH" ? "not json" : WRAPPED_QUALITY }]);
       let salvageCalls = 0;

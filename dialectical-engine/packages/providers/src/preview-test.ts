@@ -924,10 +924,10 @@ export function withPreviewProviderCallPolicy(
     const slipFix = previewSlipFixLevel(levels, reviewed);
     const repairLevel = slipFix === undefined || (!storyRepair && !formatRepair) ? undefined : previewThinkingLevelOnRequest(slipFix);
     /**
-     * Owner ruling 5 (O4, D6): the wait before the one resend after an unbilled refusal, and the reporter of that resend's
-     * outcome (null: the vendor answered). Null when there is no resend: a model or price the gate no longer serves (R5,
-     * side-by-side §9: it is not busy and will not come back within the minute), or the busy model's coordinator gives up.
-     * The busy model's probe reports every outcome, so its waiters are always released.
+     * The wait before the one resend after an unbilled refusal, and the reporter of that resend's outcome (null: the vendor
+     * answered). Null when there is no resend: a model or price the gate no longer serves (it is not busy and will not come
+     * back within the minute), or the busy model's coordinator gives up. The busy model's probe reports every outcome, so the
+     * calls waiting on it are always released.
      */
     const unbilledResendTurn = async (refusal: unknown): Promise<((outcome: unknown) => void) | null> => {
       if (previewRefusalOf(refusal, PreviewModelNotServed) !== undefined) return null;
@@ -949,8 +949,8 @@ export function withPreviewProviderCallPolicy(
         // RESEND: the probe was answered (or ended another way); this is this call's one resend.
         return (outcome) => { if (outcome === null) busy.answered(reviewed.model); };
       }
-      // The gate's own unbilled refusals (its slots, or the vendor unreached / an unbilled error): today's path.
-      // Spec §3.4: a gate that could not reach its vendor is marked before the minute's wait, not after it.
+      // The gate's own unbilled refusals (its slots, or the vendor unreached / an unbilled error). A gate that could not reach
+      // its vendor is marked before the minute's wait, not after it.
       if (providerCallGateUnsent(refusal)) {
         try { options.onGateUnsent?.(reviewed.provider); } catch { /* the hook never changes the call */ }
       }
@@ -984,7 +984,8 @@ export function withPreviewProviderCallPolicy(
     if (storyRepair) return firstSend();
     return firstSend().catch(async (error: unknown) => {
       if (!previewCallWasUnbilled(error)) throw error;
-      // A routed call's refused follow-up (a send after its first) had its one resend inside the call: never the whole call.
+      // A routed call that ends unbilled after more than one send is never sent whole again (that would send its first
+      // send again): a refused follow-up had its one resend inside the call, and a refused retry with more room gets none.
       if (routedFollowUps && error instanceof TypedDomainError && error.code === "PROVIDER_CALL_FAILED"
         && ((error as { attempts?: unknown }).attempts as number) > 1) throw error;
       const report = await unbilledResendTurn(error);

@@ -6,10 +6,10 @@
 // follow-up (the same call's second send); the stand-in Haiku then sends that reply back copied word for word, and the
 // debate must finish: the fixer -> the same AI asked again -> Haiku's repair -> the stored step -> the terminal facts -> serve.
 //
-// By design (contract deviation 7) the repaired result keeps the artifact of the try the repair copied (the call's last at its
-// key), whose ledger row stays FAILED (Task 11: one OK row per call), and Haiku's own row is OK under REPAIR:STRUCTURE:<original
-// key>. Every reader that ties a step's artifact to an OK row must read that pair as answered (C-1); a FAILED row without such
-// a repair stays refused.
+// By design the repaired result keeps the artifact of the try the repair copied (the call's last reply at its key), whose
+// ledger row stays FAILED (one OK row per call), and Haiku's own row is OK under REPAIR:STRUCTURE:<original key>. Every reader
+// that ties a step's artifact to an OK row must read that pair as answered, and so a last send that got no reply before the
+// copy (timed out, or refused unbilled) too; a FAILED row without such a repair stays refused.
 // Integration suites are skipped by the CI gate: run this file by hand, alone.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -25,7 +25,7 @@ import {
 import { migrate, RunRepository, type Pool } from "@debateai/db";
 import { LedgerRepository } from "@debateai/ledger";
 import { STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_CONTRACT_ID, readPromptFrame, type PromptPacket } from "@debateai/providers";
-import { PANEL_REFS, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, previewDebateHarness } from "../support/preview-debate-harness.js";
 import {
   STUB_EVALUATOR_SATISFIED,
   stubComposition,
@@ -80,7 +80,7 @@ const ITEM = "item:lg-a-pairing";
  * the reply form the artifact records (none: no form, as before 0120), or "NONE" for a send that got no reply (no artifact);
  * `actorRef`: who was asked (default the step's one AI).
  */
-async function call(pool: Pool, runId: string, callSiteKey: string, outcome: "OK" | "FAILED" | "REFUSED",
+async function call(pool: Pool, runId: string, callSiteKey: string, outcome: "OK" | "FAILED" | "TIMED_OUT" | "REFUSED",
   options: Readonly<{ reply?: "ORIGINAL" | "PATCH" | "FULL" | "LENGTH_RETRY" | "NONE"; actorRef?: string }> = {}): Promise<{ artifact: string | null; entry: string }> {
   const ledger = new LedgerRepository(pool);
   const attemptId = randomUUID();
@@ -155,6 +155,27 @@ describe("C-1: the ledger reads a structure-repaired call as answered, and nothi
       expect(rows.find((row) => row.artifactRef === first.artifact)?.outcome, later.join(",")).toBe("OK");
       expect(await ledger.findExhaustedModelAttempt({ runId, workItemId: ITEM, contractHash: STEP_CONTRACT, maxAttempts: refused ? 1 : 2 }),
         later.join(",")).toMatchObject({ outcome: "OK" });
+    }
+  });
+
+  // A judge call's three sends (its first reply, the short follow-up, the full re-ask), the last one getting no reply, then the copy of
+  // the first reply. A resumed run reads the site's last try: it must read answered, or the site reads used up and root 0's ends the
+  // work item.
+  it("a site whose last send got no reply (timed out, failed, refused unbilled) before its copy reads answered when the run resumes", async () => {
+    const ledger = new LedgerRepository(database.pool);
+    for (const last of ["TIMED_OUT", "FAILED", "REFUSED"] as const) {
+      const runId = await bareRun();
+      const first = await call(database.pool, runId, SEAT, "FAILED", { reply: "ORIGINAL" });
+      await call(database.pool, runId, SEAT, "FAILED", { reply: "PATCH" });
+      const unanswered = await call(database.pool, runId, SEAT, last, { reply: "NONE" });
+      await call(database.pool, runId, `REPAIR:STRUCTURE:${SEAT}`, "OK");
+      // REFUSED rows count against no allowance, so that site has two tries spent, not three.
+      const spent = last === "REFUSED" ? 2 : 3;
+      expect(await ledger.findExhaustedModelAttempt({ runId, workItemId: ITEM, contractHash: STEP_CONTRACT, maxAttempts: spent }), last)
+        .toMatchObject({ outcome: "OK" });
+      const rows = await ledger.readSeatMarkedModelCalls({ runId, workItemId: ITEM, contractHash: STEP_CONTRACT });
+      expect(rows.find((row) => row.artifactRef === first.artifact)?.outcome, last).toBe("OK");
+      if (last !== "REFUSED") expect(rows.find((row) => row.ledgerEntryRef === unanswered.entry)?.outcome, last).toBe("OK");
     }
   });
 
@@ -344,5 +365,90 @@ describe("I-1: a structure-repaired step on the preview, end to end (fixer -> Ha
     expect((await database.pool.query(`SELECT 1 FROM core.node WHERE run_id=$1 AND provenance_ref=$2::uuid`,
       [debate.runId, repair.raw_artifact_ref])).rows).toEqual([]);
     expect((await harness.servedAnswer(debate, result.answerId)).answer).not.toBeNull();
+  }, 600_000);
+});
+
+/* ------------------------------------------------------------------ a resumed run after the copy of a first reply */
+
+/**
+ * The first judge call's three sends, each broken in a way the next one cannot mend: its first reply wraps one number where the form
+ * asks for the number itself (code reads it and plans the short follow-up), the short follow-up's answer is no object (the full re-ask
+ * goes out as the judge call's third send), and the full re-ask's send fails (`lastSend`). The copy then copies the first reply. Every
+ * other request gets the contract's valid reply.
+ */
+function firstJudgeLosesItsLastSend(lastSend: "vendorError" | "unbilled") {
+  const seen: { fence: string | null; valid: string | null; broken: string | null; followUps: number; repairs: number; copied: string | null } =
+    { fence: null, valid: null, broken: null, followUps: 0, repairs: 0, copied: null };
+  const override = (request: GateRequest, chat: string): GateOverride | null => {
+    let contractId: string | null = null;
+    let fence: string | null = null;
+    try {
+      contractId = readFramedMaterial(wirePacket(chat)).contractId;
+      fence = readPromptFrame(wirePacket(chat) as PromptPacket).fence;
+    } catch { contractId = null; }
+    if (contractId === STRUCTURE_REPAIR_CONTRACT_ID) {
+      seen.repairs += 1;
+      seen.copied = readFramedMaterial(wirePacket(chat)).fields.find((field) => field.name === "broken_reply")?.content ?? null;
+      return { content: seen.valid! };
+    }
+    if (seen.broken !== null && fence !== null && fence === seen.fence) {
+      seen.followUps += 1;
+      if (seen.followUps === 1) return { content: "I keep my earlier answer." };
+      return lastSend === "vendorError" ? { vendorStatus: 502 } : { unbilled: true };
+    }
+    if (seen.broken !== null || request.kind !== "JUDGE" || request.provider !== "deepinfra") return null;
+    seen.valid = validReplyFor("JUDGE", chat);
+    const valid = JSON.parse(seen.valid) as { evidence: { quality: number } };
+    seen.broken = JSON.stringify({ ...valid, evidence: { ...valid.evidence, quality: { value: valid.evidence.quality } } });
+    seen.fence = fence;
+    return { content: seen.broken };
+  };
+  return { seen, override };
+}
+
+describe("a run resumed after a judge call's last send got no reply and the copy answered it", () => {
+  const PREVIEW_RUNNER = { structureRepair: true, callConcurrency: OWNER_CALL_CONCURRENCY, resilience: RUN_RESILIENCE } as const;
+
+  it.each(["vendorError", "unbilled"] as const)("%s: the site reads answered, and the run claimed again finishes", async (lastSend) => {
+    const debate = await harness.admittedRun(`lg-a-resumed-${lastSend}`, { panelRefs: PANEL_REFS, depth: 1 });
+    const { seen, override } = firstJudgeLosesItsLastSend(lastSend);
+    // The first copy is lost at its first call after the copy answered (the keep-alive's time limit, as a lost claim ends it).
+    const abort = new AbortController();
+    const gates = await harness.startGates({}, undefined, (request, chat) => {
+      if (!abort.signal.aborted && request.kind !== "PROBE" && seen.repairs > 0) abort.abort();
+      return override(request, chat);
+    });
+    const first = await harness.previewRunner(gates, "resend", PREVIEW_RUNNER);
+    const ended = await first.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
+      .then((result) => result, (error: unknown) => error);
+    expect(ended, "the first copy was lost").toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+    for (const until = Date.now() + 30_000; !gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    expect([seen.repairs, seen.copied]).toEqual([1, seen.broken]);
+    // The judge site's sends: its first reply and the short follow-up refused, then the full re-ask with no reply; the copy after them.
+    const rows = (await database.pool.query<{ call_site_key: string; outcome: string; raw_artifact_ref: string | null }>(
+      `SELECT entry.call_site_key, entry.outcome, entry.raw_artifact_ref::text FROM ledger.ledger_entry AS entry
+        WHERE entry.run_id=$1 AND entry.action_kind='MODEL_CALL' ORDER BY entry.sequence`, [debate.runId])).rows;
+    const repairAt = rows.findIndex((row) => row.call_site_key.startsWith("REPAIR:STRUCTURE:"));
+    const site = rows[repairAt]!.call_site_key.slice("REPAIR:STRUCTURE:".length);
+    const sends = rows.slice(0, repairAt).filter((row) => row.call_site_key === site);
+    expect(sends.filter((row) => row.outcome !== "REFUSED")).toHaveLength(lastSend === "vendorError" ? 3 : 2);
+    // A vendor's error keeps its body as the send's artifact (a FAILED row); an unbilled refusal and its resend get none.
+    expect(sends.at(-1)!).toMatchObject(lastSend === "vendorError" ? { outcome: "FAILED" } : { outcome: "REFUSED", raw_artifact_ref: null });
+    const lostAtSequence = Number((await database.pool.query<{ s: string }>(
+      `SELECT coalesce(max(sequence), 0)::text AS s FROM ledger.ledger_entry WHERE run_id=$1`, [debate.runId])).rows[0]!.s);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    const second = await harness.previewRunner(gates, "resend", PREVIEW_RUNNER);
+    const outcome = await second.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    expect(outcome, "the second copy finished the debate").toMatchObject({ kind: "COMPLETED" });
+    // The copied answer was replayed from the record: the second copy sent nothing at that site, nor another copy.
+    expect((await database.pool.query(`SELECT 1 FROM ledger.ledger_entry WHERE run_id=$1 AND sequence > $2 AND call_site_key IN ($3, $4)`,
+      [debate.runId, lostAtSequence, site, `REPAIR:STRUCTURE:${site}`])).rows).toEqual([]);
+    const { answer, workItem } = await harness.servedAnswer(debate, (outcome as { answerId: string }).answerId);
+    expect(answer).not.toBeNull();
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
   }, 600_000);
 });

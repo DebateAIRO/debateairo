@@ -1,14 +1,15 @@
 /**
  * LG-A (spec docs/superpowers/specs/2026-10-15-length-guidance-design.md, L32; INTERFACE §2.4) — THE STRUCTURE-REPAIR CALL.
  *
- * Plain words: when an AI's answer cannot be read into its JSON form, the order is the owner's, cheapest first.
- *  1. Code mends the form for free (the step's own fixer; then A1, below).
+ * Plain words: when an AI's answer cannot be read into its JSON form, the cheapest repair goes first.
+ *  1. Code mends the form for free (the step's own fixer; then the salvage below).
  *  2. The SAME AI is asked again, in the same call, while the call has a send left. Its second send starts with the first
  *     send's bytes, so the vendor's cache is read: the short follow-up asks only the members the step still refuses on the
  *     object code read from the reply (`structureFollowUpFor`, PATCH), and an answer that writes the whole answer again is
- *     read as one; a reply with nothing to patch gets the full re-ask (the answer writer's and checker's unreadable reply in
- *     the owner's own sentence, every other step its own re-ask). A judge call whose short follow-up did not do may send
- *     its one full re-ask as a third. A follow-up the gate refused unbilled is resent once, inside the call.
+ *     read as one; a reply with nothing to patch gets the full re-ask (the answer writer's and checker's unreadable reply
+ *     with the sentence that says it could not be read, every other step its own re-ask). A judge call whose short
+ *     follow-up did not do may send its one full re-ask as a third. A follow-up the gate refused unbilled is resent once,
+ *     inside the call.
  *  3. When the same AI leaves nothing better, one cheap, fast model (on the preview, Claude Haiku 5.5 at its `slip_fix`
  *     thinking level) copies the best reply the call has word for word into the form: the last reply when it is still
  *     broken in form; the follow-up's whole answer when it wrote one broken in form; else the first reply (the follow-up
@@ -20,15 +21,16 @@
  *
  * Who wrote what stays true: an answer accepted after a structure repair keeps the original AI as its author (the artifact
  * of the reply that was copied, its maker, its model). The repair call is its own ledger row and artifact (reply_form
- * STRUCTURE), billed to the repair model through that model's own gateway and gate; the copied reply is the original AI's
- * last try at its key, so the repair row pairs with exactly that try (`structureRepairAnsweredSql`).
+ * STRUCTURE), billed to the repair model through that model's own gateway and gate; only the same call's own later sends
+ * stand between the copied reply's try and the repair row, so the repair row pairs with exactly that call
+ * (`structureRepairAnsweredSql`), and a resumed run replays the copy's answer from the record.
  *
- * Refused-repair salvage (2026-10-16, A1): the wrapper hands the gateway the step's own A1 (`structureSalvageFor`). On a
- * routed call's reply to the original question of class STRUCTURE, code reads the reply with no call and leaves out only
- * values the step never asked for (a sentence with no key, a repeat, an echo, a stray note); when the words are all kept
- * and the step's own check accepts the result, the reply is accepted as the original AI's own OK row: no follow-up, no
- * structure-repair call, its artifact PARSED with A1's drops among its repairs. Otherwise the call goes on as above, and
- * the object A1 built is what the short follow-up is planned on.
+ * Code's salvage: the wrapper hands the gateway the step's own salvage (`structureSalvageFor`). On a routed call's reply to
+ * the original question of class STRUCTURE, code reads the reply with no call and leaves out only values the step never
+ * asked for (a sentence with no key, a repeat, an echo, a stray note); when the words are all kept and the step's own check
+ * accepts the result, the reply is accepted as the original AI's own OK row: no follow-up, no structure-repair call, its
+ * artifact PARSED with the salvage's drops among its repairs. Otherwise the call goes on as above, and the object the
+ * salvage built is what the short follow-up is planned on.
  *
  * One bracket slip code puts right the same way, with no call: a list closed one key too late, when no object reads at
  * all (`listCloserMoved`, LIST_CLOSER_MOVED). Code moves that one `]` only under its rule, and the mended object counts
@@ -1120,16 +1122,16 @@ export function structureSalvageFor(request: ProviderCallRequest):
   };
 }
 
-/** Owner answer 2: the steps whose unreadable reply is asked again in the owner's own sentence for it. */
+/** The steps whose unreadable reply is asked again whole, with the sentence that says the reply could not be read. */
 const FULL_FOLLOW_UP_STEPS: ReadonlySet<string> = new Set(["answer_writer", "answer_checker"]);
 
 /**
  * How the SAME AI is asked again about a reply to the original question whose form code could not mend (`rejected`, class
- * STRUCTURE), planned in code with no call. A1 reads that reply again (`salvageStructureReply`, the step's answer form,
- * where it keeps texts and its own check): when A1 built an object the step still refuses at 1-8 settable members
- * (PARTIAL), PATCH asks only those members, on A1's object; when no object could be read at all, the answer writer and the
- * answer checker (each with a full re-ask of its own) get FULL, the whole answer again in the owner's sentence for an
- * unreadable reply (`unreadableReplyRepairPacket`). Anything else is null: the gateway then asks the step's own full re-ask,
+ * STRUCTURE), planned in code with no call. Code's salvage reads that reply again (`salvageStructureReply`, the step's
+ * answer form, where it keeps texts and its own check): when it built an object the step still refuses at 1-8 settable
+ * members (PARTIAL), PATCH asks only those members, on that object; when no object could be read at all, the answer writer
+ * and the answer checker (each with a full re-ask of its own) get FULL, the whole answer again with the sentence that
+ * says the reply could not be read (`unreadableReplyRepairPacket`). Anything else is null: the gateway then asks the step's own full re-ask,
  * when the step has one and the call a send left. It may throw (the step's classifier, `framedAnswerForm`); every caller
  * treats a throw as null.
  */
@@ -1176,9 +1178,9 @@ function structurePatchPlanReader(request: ProviderCallRequest, classify: NonNul
 
 /**
  * What the wrapper hands the gateway (`ProviderCallRequest.structureFollowUps`) so a routed call asks the same AI again about
- * a reply whose form is broken before the copy call: the PATCH plan (`structurePatchPlanReader`), and the full re-ask in the
- * owner's sentence for an answer writer's or checker's unreadable reply (`structureFollowUpFor`'s FULL), else null for the
- * step's own. Null for a request the wrapper does not route.
+ * a reply whose form is broken before the copy call: the PATCH plan (`structurePatchPlanReader`), and the full re-ask with
+ * the could-not-be-read sentence for an answer writer's or checker's unreadable reply (`structureFollowUpFor`'s FULL), else
+ * null for the step's own. Null for a request the wrapper does not route.
  */
 export function structureFollowUpsFor(request: ProviderCallRequest): StructureFollowUps | null {
   if (!structuredStep(request)) return null;
@@ -1196,10 +1198,10 @@ export function structureFollowUpsFor(request: ProviderCallRequest): StructureFo
 }
 
 /**
- * Refused-repair salvage (2026-10-16): the two readers a reclaim's replay hands `rebuildRecordedCallContent` so a call the
- * first copy's gateway rescued (A1) or answered after its short follow-up (PATCH) is rebuilt from its recorded rows exactly
- * as that gateway accepted it, with no POST. `structureSalvage` is A1 (`structureSalvageFor`); `structureFollowUpPlan` is the
- * PATCH plan, built from A1's base (`structurePatchPlanReader`, the gateway's own): null for an accepted reply, any other
+ * The two readers a reclaim's replay hands `rebuildRecordedCallContent` so a call the first copy's gateway rescued in code
+ * or answered after its short follow-up (PATCH) is rebuilt from its recorded rows exactly as that gateway accepted it, with
+ * no POST. `structureSalvage` is code's salvage (`structureSalvageFor`); `structureFollowUpPlan` is the PATCH plan, built
+ * from the salvage's object (`structurePatchPlanReader`, the gateway's own): null for an accepted reply, any other
  * follow-up, or a throw. As in the gateway, a throw is no rescue and no plan (null): the call is rebuilt from its OK reply
  * alone, or made again. Null for a request the wrapper does not route. The runner passes them only on a run whose
  * structure-repair route is wired.
@@ -1221,9 +1223,9 @@ export function structureReplayReaders(request: ProviderCallRequest): Readonly<{
 }
 
 /**
- * The full re-ask of an answer writer's or checker's unreadable reply (controller ruling on Task 3): the step's own packet,
- * then its rejection block (the step's own builder appends the same block to the same packet), whose plain-word reason is
- * the owner's sentence for an unreadable reply, named here by its constant; no code or class selects it.
+ * The full re-ask of an answer writer's or checker's unreadable reply: the step's own packet, then its rejection block (the
+ * step's own builder appends the same block to the same packet), whose plain-word reason is the sentence that says the
+ * reply could not be read, named here by its constant; no code or class selects it.
  */
 function unreadableReplyRepairPacket(packet: PromptPacket): (rejected: RejectedProviderContent) => PromptPacket {
   return (rejected) => appendFramedRejection(packet, { ...schemaFailureLocator({ parseStatus: rejected.parseStatus,
@@ -1344,7 +1346,7 @@ async function repairStructure(request: ProviderCallRequest, unrepaired: Provide
 /**
  * THE WRAPPER (INTERFACE §2.4, deviations 1, 2, 7). With `route` null it is `gateway` itself: hosted production (no
  * preview provider config), local, every unit double. The route is wired whenever the preview provider config is
- * present, whatever the deployment mode (ruling R10, pre-flight PF-A51). Otherwise it marks each routable request
+ * present, whatever the deployment mode. Otherwise it marks each routable request
  * `structureRepairRouted` and hands the gateway code's salvage (`structureSalvageFor`) and the same AI's follow-ups
  * (`structureFollowUpsFor`), so the gateway asks the same AI again first; it catches ProviderStructureUnrepairedError, which
  * the gateway throws only once the same AI's last reply is still broken in form, and sends the ONE structure-repair call.

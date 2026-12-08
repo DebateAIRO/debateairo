@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { webReplyTextRef } from "@debateai/db";
 import {
   ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND,
+  STRUCTURE_REPAIR_PROMPT_CONTRACT,
   buildFramedPrompt,
   planPatchFollowUp,
   readRecordedProviderReply,
@@ -15,6 +17,7 @@ import {
 import { backupCheckerCallSiteKey } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
+  copiedReplyOf,
   createReplayBook,
   recordedCalls,
   replayOf,
@@ -22,7 +25,7 @@ import {
   type RecordedAttempt
 } from "../../apps/runner/src/run-replay.js";
 import {
-  BASE, KEYLESS, PANEL_KEY, PATCH_REPLY, WRAPPED_ECHO, classifyPanel, panelFramed, panelRequest
+  BASE, KEYLESS, PANEL_KEY, PATCH_REPLY, WRAPPED, WRAPPED_ECHO, WRAPPED_QUALITY, classifyPanel, panelFramed, panelRequest
 } from "../support/structure-salvage-shapes.js";
 
 /**
@@ -410,5 +413,85 @@ describe("structure salvage on replay", () => {
     expect(rebuildRecordedCallContent({ accepted: recorded(KEYLESS), answered: null, classifyContent: classifyPanel })).toBeNull();
     expect(rebuildRecordedCallContent({ accepted: recorded(KEYLESS), answered: null, classifyContent: classifyPanel, ...readers }))
       .toBe(JSON.stringify(BASE));
+  });
+});
+
+/**
+ * A call the structure-repair call answered: no send of its own ended OK, and the repair model's copy of one of its replies is its
+ * answer. A copy that claims the run again replays it, named after the try the copy copied, instead of asking again a site whose
+ * sends the call already spent.
+ */
+describe("a call the structure-repair call answered, on replay", () => {
+  const PANEL_FP = canonicalPromptFingerprint(panelFramed.packet.messages);
+  const panelCall = (): ProviderCallRequest => panelRequest({ runId: "00000000-0000-4000-8000-000000000001", subjectItemId: "item",
+    callSiteKey: PANEL_KEY, role: "JUDGE", lane: "served", bound: { maxAttempts: 3, deadlineMs: 1000, tokenCeiling: 100 },
+    contractHash: "contract", providerRef: "preview:vendor", packet: panelFramed.packet });
+  const tried = (content: string, place: number, fingerprint: string, extra: Partial<RecordedAttempt> = {}) =>
+    attempt({ callSiteKey: PANEL_KEY, outcome: "FAILED", promptFingerprint: fingerprint, artifact: artifact(content, place), ...extra });
+  const noReply = (fingerprint: string, outcome = "TIMED_OUT") =>
+    attempt({ callSiteKey: PANEL_KEY, outcome, promptFingerprint: fingerprint, rawArtifactRef: null });
+  const copyOf = (copiedReply: string | null, answer = JSON.stringify(BASE)) => attempt({ callSiteKey: `REPAIR:STRUCTURE:${PANEL_KEY}`,
+    outcome: "OK", promptFingerprint: "copy", actorRef: "preview:claude-haiku-5-5", artifact: artifact(answer, 1), copiedReply });
+  const noPost = (): ProviderGateway & { sent: number } => {
+    const gateway = { sent: 0, call: async (): Promise<ProviderCallResult> => { gateway.sent += 1; throw new Error("no POST on a replay"); } };
+    return gateway;
+  };
+  const SECOND = WRAPPED_QUALITY.replace("\"relevance\": 0.7", "\"relevance\": 0.7 ");
+
+  it("the first reply copied after the follow-up's send got no reply: the copy's answer, named after the first reply, no POST", async () => {
+    for (const outcome of ["TIMED_OUT", "FAILED", "REFUSED"]) {
+      const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), noReply("re-ask", outcome), copyOf(WRAPPED_QUALITY)];
+      const calls = recordedCalls(rows);
+      expect(calls.map((call) => [call.callSiteKey, call.actorRef, call.attempts.length, call.copy === rows[2]])).toEqual([
+        [PANEL_KEY, "preview:vendor", 2, true]]);
+      const inner = noPost();
+      const result = await replayingGateway(createReplayBook({ calls, earlierNodes: [] }), inner, () => undefined, true).call(panelCall());
+      expect(result).toMatchObject({ content: JSON.stringify(BASE), rawArtifactRef: rows[0]!.rawArtifactRef, ledgerEntryRef: rows[0]!.ledgerEntryRef,
+        repairAttempts: outcome === "REFUSED" ? 1 : 2 });
+      expect(inner.sent).toBe(0);
+    }
+  });
+
+  it("the latest reply copied (the same AI's second reply still broken): named after that reply", () => {
+    const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), tried(SECOND, 2, "re-ask"), copyOf(SECOND)];
+    expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: rows[1], copy: rows[2], answered: null, repairAttempts: 2 });
+  });
+
+  it("a merged short follow-up copied, which no reply holds whole: named after the follow-up's try, as the gateway named it", () => {
+    const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), tried("{\"evidence.quality\": {\"value\": 0.5}}", 2, "patch"), copyOf(JSON.stringify(WRAPPED))];
+    expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: rows[1] });
+  });
+
+  it("a stored reply's name in the copy's prompt names the try it copied", () => {
+    const first = tried(WRAPPED_QUALITY, 1, PANEL_FP, { rawArtifactRef: "11111111-1111-4111-8111-111111111111" });
+    const rows = [first, tried(SECOND, 2, "re-ask"), copyOf(webReplyTextRef("11111111-1111-4111-8111-111111111111"))];
+    expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: first });
+  });
+
+  it("no answer to another question, and none when the copy's prompt or its answer cannot be read: the call is made again", async () => {
+    const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), noReply("re-ask"), copyOf(WRAPPED_QUALITY)];
+    expect(replayOf(recordedCalls(rows)[0]!, "another question")).toBeNull();
+    expect(replayOf(recordedCalls([rows[0]!, rows[1]!, copyOf(null)])[0]!, PANEL_FP)).toBeNull();
+    // A copy the step's own check refuses now is no answer to replay.
+    const inner = noPost();
+    await expect(replayingGateway(createReplayBook({ calls: recordedCalls([rows[0]!, rows[1]!, copyOf(WRAPPED_QUALITY, "{}")]), earlierNodes: [] }),
+      inner, () => undefined, true).call(panelCall())).rejects.toThrow("no POST on a replay");
+    expect(inner.sent).toBe(1);
+  });
+
+  it("another call's tries before the copied call are not its own: only the latest open tries at the key are answered", () => {
+    const earlier = tried(WRAPPED_QUALITY, 1, PANEL_FP);
+    const rows = [earlier, tried(WRAPPED_QUALITY, 1, PANEL_FP), noReply("re-ask"), copyOf(WRAPPED_QUALITY)];
+    // The earlier, unanswered call's try sits in the same open run of tries; the copied call starts at its own first send.
+    expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: rows[1] });
+  });
+
+  it("reads the copied reply from the copy's recorded prompt", () => {
+    const packet = buildFramedPrompt({ contract: STRUCTURE_REPAIR_PROMPT_CONTRACT, material: [{ name: "answer_form", content: "the form" },
+      { name: "broken_reply", content: WRAPPED_QUALITY }, { name: "machine_rejection_code", content: "SCHEMA_FAILED" },
+      { name: "machine_rejection_path", content: "evidence.quality" }] }).packet;
+    expect(copiedReplyOf(JSON.stringify(packet.messages))).toBe(WRAPPED_QUALITY);
+    expect(copiedReplyOf("not a prompt")).toBeNull();
+    expect(copiedReplyOf(null)).toBeNull();
   });
 });
