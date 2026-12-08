@@ -769,6 +769,46 @@ function dearestByPricer(pricer: PreviewCallPricer, rowOf: (model: string) => Pr
 export type PreviewCallShare = Readonly<{ model: string; type: PreviewCallType; numerator: bigint }>;
 export type PreviewCallShares = Readonly<{ denominator: bigint; shares: readonly PreviewCallShare[] }>;
 
+/** How many AIs of other companies one answer call site asks after its planned AI, at most (the runner's ANSWER_BACKUPS_PER_SITE). */
+export const PREVIEW_ANSWER_BACKUPS_PER_SITE = 2;
+
+/**
+ * THE ANSWER'S BACKUPS (the runner's apps/runner/src/answer-backups.ts and paths-main-answer.ts): when the planned writer's or
+ * checker's reply is refused after every repair, or it cannot be reached, an answer call site asks at most
+ * PREVIEW_ANSWER_BACKUPS_PER_SITE AIs of other companies, taken from the run's panel. Any panel member may be one, so each gate is
+ * charged, at its dearest member for that call, every backup its own members could make (never under):
+ * - per site, min(PREVIEW_ANSWER_BACKUPS_PER_SITE, the gate's panel members, the panel's companies but one), the planned AI's
+ *   company being never a backup;
+ * - a classic debate: the writer's sites as ANSWER_WRITER and the checker's sites as ANSWER_CHECKER;
+ * - a path debate: the main answer's backup writers write on the rounds after the first writer's, so a gate that can hold both
+ *   carries one failed first write and a whole loop of `rounds` writes, a gate that can hold one carries `rounds`; the loop that
+ *   writes is checked by the fixed checker seat, `rounds` more checks there. The seats' own gates are charged too: when a seat
+ *   sits out, the run's own writer and checker take the seats, and a fixed seat's company may then be a backup. The path debate's
+ *   backup checkers keep the story's own rule (in every round, each remaining company in turn) and are not counted here.
+ * Each backup call is counted with its unbilled retry, as every debate call is. A caller without a seat chooser (`dearestFor`)
+ * puts them on each gate's dearest member by a debate call's price.
+ */
+function addAnswerBackups(input: Readonly<{
+  sites: Readonly<{ answerWriter: number; answerChecker: number }>;
+  panelGates: ReadonlyMap<string, readonly string[]>;
+  pathDebate: boolean;
+  perCall: bigint;
+  dearestOf: (models: readonly string[], role: PreviewRotatedRoleKind) => string;
+  addDebate: (model: string, numerator: bigint, type: PreviewCallType) => void;
+}>): void {
+  const companies = new Set([...input.panelGates.values()].flat().map((model) => previewModelRow(model)?.maker ?? `model:${model}`)).size;
+  const perSite = Math.max(0, Math.min(PREVIEW_ANSWER_BACKUPS_PER_SITE, companies - 1));
+  if (perSite === 0) return;
+  const rounds = input.sites.answerWriter;
+  for (const models of input.panelGates.values()) {
+    const onGate = Math.min(perSite, models.length);
+    const writes = input.pathDebate ? (onGate >= 2 ? 1 + rounds : rounds) : onGate * input.sites.answerWriter;
+    input.addDebate(input.dearestOf(models, "ANSWER_WRITER"), BigInt(writes) * input.perCall, "ANSWER_WRITER");
+    if (!input.pathDebate) input.addDebate(input.dearestOf(models, "ANSWER"), BigInt(onGate * input.sites.answerChecker) * input.perCall, "ANSWER_CHECKER");
+  }
+  if (input.pathDebate) input.addDebate(PREVIEW_V2_FINAL_SEATS.checker, BigInt(rounds) * input.perCall, "ANSWER_CHECKER");
+}
+
 /**
  * Pure: WHO MAKES WHICH CALL (per-gate shares). The debate's calls (previewExpectedCalls), each put on
  * the model that makes it, so each gate is charged only for its own models' calls:
@@ -800,6 +840,8 @@ export type PreviewCallShares = Readonly<{ denominator: bigint; shares: readonly
  * checks) whatever the register's roles or a rotation pin, and engine 2's second story loop (the backup storyteller's)
  * on every gate at its dearest member; every path's answer so far (`path_outcome_sites`), half on each seat as
  * PATH_OUTCOME_WRITER / PATH_OUTCOME_CHECKER, each with its unbilled retry.
+ * The answer's backups on every receipt (`addAnswerBackups`): at most two AIs of other companies per answer call site, on every
+ * gate at its dearest member for that call.
  * Fractions are kept exact: every numerator is over the one `denominator`.
  */
 export function previewCallShares(input: Readonly<{
@@ -941,6 +983,9 @@ export function previewCallShares(input: Readonly<{
         addDebate(input.roleModels.answerWriter, BigInt(sites.answerWriter) * debate * members, writerType);
         addDebate(input.roleModels.answerChecker, BigInt(sites.answerChecker) * debate * members, "ANSWER_CHECKER");
       }
+      // The answer's backups (see `addAnswerBackups`), on every gate of the panel, whatever the receipt.
+      addAnswerBackups({ sites, panelGates, pathDebate: pathDebate !== null, perCall: debate * members, addDebate,
+        dearestOf: input.dearestFor ?? ((models) => dearestPanelMemberPerGate(models)[0]!.model) });
     }
     const pickups = BigInt(previewPickups(input.basis, input.maxCooldownHoldsPerRun)) * denominator;
     const modelOfRef = input.roleModelOfRef ?? ((ref: string) => previewModelRowForRef(ref)?.model ?? `unreviewed-ref:${ref}`);

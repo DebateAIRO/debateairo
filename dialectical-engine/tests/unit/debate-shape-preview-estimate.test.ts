@@ -59,14 +59,16 @@ describe("the preview prices the answer writer at the run's answer length (spec 
       maxCooldownHoldsPerRun: 2, basis: odd, panel: PANEL })).toThrow(/synthesis-loop sites 7 are odd/u);
   });
   it("every receipt puts the writer's sites on ANSWER_WRITER and the checker's on ANSWER_CHECKER (LG-B, L26)", () => {
+    // The answer's backups are those kinds too, at the gate's dearest member (MiMo, the panel's one other company).
     for (const basis of [legacy, shaped]) {
       const { shares } = sharesOf(basis);
-      expect([...new Set(shares.filter((share) => share.type === "ANSWER_WRITER").map((share) => share.model))]).toEqual([GLM]);
-      expect([...new Set(shares.filter((share) => share.type === "ANSWER_CHECKER").map((share) => share.model))]).toEqual([GLM]);
+      expect([...new Set(shares.filter((share) => share.type === "ANSWER_WRITER").map((share) => share.model))]).toEqual([GLM, MIMO]);
+      expect([...new Set(shares.filter((share) => share.type === "ANSWER_CHECKER").map((share) => share.model))]).toEqual([GLM, MIMO]);
     }
     const writer = sharesOf(shaped).shares.filter((share) => share.type === "ANSWER_WRITER");
-    // 3 writer sites x 44 debate calls (one per site: author 18 + panel 10 + reviewer 10 + serve 6) x 2 members.
-    expect(writer).toEqual([{ model: GLM, type: "ANSWER_WRITER", numerator: 264n }]);
+    // 3 writer sites x 44 debate calls (one per site: author 18 + panel 10 + reviewer 10 + serve 6) x 2 members, and as many
+    // backup writes: one AI of the other company per writer site.
+    expect(writer).toEqual([{ model: GLM, type: "ANSWER_WRITER", numerator: 264n }, { model: MIMO, type: "ANSWER_WRITER", numerator: 264n }]);
     expect(sharesOf(shaped).denominator).toBe(88n);
   });
 });
@@ -93,10 +95,11 @@ describe("X1: the map's merge and choose are priced at the run's map step bounds
     // One call each (numerator = denominator), at MiMo, the dearer of the gate's two members.
     expect(shares.filter((share) => share.type === "MAP_MERGE")).toEqual([{ model: MIMO, type: "MAP_MERGE", numerator: 88n }]);
     expect(shares.filter((share) => share.type === "MAP_CHOOSE")).toEqual([{ model: MIMO, type: "MAP_CHOOSE", numerator: 88n }]);
-    // Still exactly one call per site on the one gate: 44 = the 8 map sites (6 DEBATE + merge + choose) and every other site.
+    // Still exactly one call per site on the one gate: 44 = the 8 map sites (6 DEBATE + merge + choose) and every other site,
+    // and the answer's backups: one per writer site and one per checker site (3 + 3).
     const billed = shares.filter((share) => share.type !== "PROBE" && share.type !== "UNBILLED_RETRY")
       .reduce((sum, share) => sum + share.numerator, 0n);
-    expect(billed).toBe(44n * denominator);
+    expect(billed).toBe((44n + 6n) * denominator);
   });
   it("with more lists and gap rounds still two long calls per gate, one gate's dearest member each", () => {
     const pro = resolveDebateShape({ policy: debateShapePolicyStartValues(), plan: "pro", makers: 4,
@@ -119,9 +122,10 @@ describe("PF5: a rotated shaped debate puts its writer on each gate's dearest me
     const pricer: PreviewCallPricer = (row, type) => type === "ANSWER_WRITER" ? (row.model === GLM ? 1000n : 100n) : 0n;
     const needs = estimatePreviewGateNeeds({ roleModels: ROLES, roleProviderRefs: [], storyRounds: 0, callOutputTokens: OUTPUT,
       maxCooldownHoldsPerRun: 2, basis: shaped, panel: [PANEL[1]!, PANEL[0]!], pricer, rotated: true });
-    // 3 writer calls at GLM's 1,000, x 1.15 = 3,450 (at MiMo's 100 it would be 345).
+    // 3 writer calls at GLM's 1,000, and the answer's 3 backup writes at the same dearest writer, x 1.15 = 6,900 (at MiMo's
+    // 100 it would be 690).
     expect(needs).toHaveLength(1);
-    expect(needs[0]!.callsNanoUsd).toBe(3450n);
+    expect(needs[0]!.callsNanoUsd).toBe(6900n);
   });
 });
 
@@ -215,8 +219,10 @@ describe("pre-flight PF-B35 / PF-B36: a shaped run's gate is never charged less 
     // The DeepInfra gate (three members, min(1, 3/3) = 1): every authored, grading and review site; GLM also holds the
     // answer checker's sites (a role, not a panel share), its own kind of call since LG-B (L26).
     expect(debateOf([GLM, MIMO, DEEPSEEK])).toBe((authored + judge + reviewer) * debate * members);
-    expect(shares.filter((entry) => entry.type === "ANSWER_CHECKER")).toEqual([
-      { model: GLM, type: "ANSWER_CHECKER", numerator: BigInt(roles.ANSWER_CHECKER) * debate * members }]);
+    // The answer's backups (two per checker site at most): both on the DeepInfra gate (three members), one on Haiku's.
+    const checks = BigInt(roles.ANSWER_CHECKER) * debate * members;
+    expect(shares.filter((entry) => entry.type === "ANSWER_CHECKER")).toEqual([{ model: GLM, type: "ANSWER_CHECKER", numerator: checks },
+      { model: MIMO, type: "ANSWER_CHECKER", numerator: 2n * checks }, { model: HAIKU, type: "ANSWER_CHECKER", numerator: checks }]);
   });
 
   it("PF-B35 with close-call extras (J=3, E=2 on six members): a one-member gate carries a fifth of the grading, rounded up", () => {
@@ -236,10 +242,12 @@ describe("pre-flight PF-B35 / PF-B36: a shaped run's gate is never charged less 
     const debateOf = (models: readonly string[]) => shares.filter((entry) => models.includes(entry.model) && entry.type === "DEBATE")
       .reduce((sum, entry) => sum + entry.numerator, 0n);
     expect(debateOf([HAIKU])).toBe(authored * debate * members + ceilDiv(judge * debate * members * 1n, 5n) + reviewer * debate * (members - 1n));
-    // g=5 of J+E=5: every grading site. The answer checker's sites are their own kind of call since LG-B (L26).
+    // g=5 of J+E=5: every grading site. The answer checker's sites are their own kind of call since LG-B (L26), and the
+    // answer's backups too (two per checker site at most): both on the DeepInfra gate, one on Haiku's.
     expect(debateOf([GLM, MIMO, DEEPSEEK])).toBe((authored + judge + reviewer) * debate * members);
-    expect(shares.filter((entry) => entry.type === "ANSWER_CHECKER")).toEqual([
-      { model: GLM, type: "ANSWER_CHECKER", numerator: BigInt(roles.ANSWER_CHECKER) * debate * members }]);
+    const checks = BigInt(roles.ANSWER_CHECKER) * debate * members;
+    expect(shares.filter((entry) => entry.type === "ANSWER_CHECKER")).toEqual([{ model: GLM, type: "ANSWER_CHECKER", numerator: checks },
+      { model: MIMO, type: "ANSWER_CHECKER", numerator: 2n * checks }, { model: HAIKU, type: "ANSWER_CHECKER", numerator: checks }]);
   });
 });
 /** Integer division rounded UP (the estimate's own rounding of a gate's grading share). */

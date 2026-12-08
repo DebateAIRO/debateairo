@@ -165,10 +165,17 @@ describe("the main answer, the story and every path's answer so far sit on the f
     for (const rotated of [false, true]) {
       const { denominator, shares } = sharesOf(pathBasis("plus", 5, "MENU"), { rotated });
       const sites = expectedCallsByRoleFromBasis(pathBasis("plus", 5, "MENU"));
-      expect(ofType(shares, "ANSWER_WRITER"), `rotated ${String(rotated)}`)
-        .toEqual([{ model: PREVIEW_V2_FINAL_SEATS.writer, type: "ANSWER_WRITER", numerator: BigInt(sites.ANSWER_WRITER) * denominator }]);
-      expect(ofType(shares, "ANSWER_CHECKER"), `rotated ${String(rotated)}`)
-        .toEqual([{ model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: BigInt(sites.ANSWER_CHECKER) * denominator }]);
+      // Then the answer's backup writers, at most two of other companies from the panel, at each gate's dearest member: the
+      // DeepInfra gate can hold both (the first one's refused write, then the second's whole loop), Haiku's gate one (a whole
+      // loop); the loop a backup writes is checked on the checker seat.
+      const rounds = BigInt(sites.ANSWER_WRITER);
+      expect(ofType(shares, "ANSWER_WRITER"), `rotated ${String(rotated)}`).toEqual([
+        { model: PREVIEW_V2_FINAL_SEATS.writer, type: "ANSWER_WRITER", numerator: rounds * denominator },
+        { model: MIMO, type: "ANSWER_WRITER", numerator: (1n + rounds) * denominator },
+        { model: HAIKU, type: "ANSWER_WRITER", numerator: rounds * denominator }]);
+      expect(ofType(shares, "ANSWER_CHECKER"), `rotated ${String(rotated)}`).toEqual([
+        { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: BigInt(sites.ANSWER_CHECKER) * denominator },
+        { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: rounds * denominator }]);
     }
     expect(PREVIEW_V2_FINAL_SEATS).toEqual({ writer: HAIKU, checker: GLM });
   });
