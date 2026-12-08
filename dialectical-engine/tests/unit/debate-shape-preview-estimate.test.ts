@@ -122,10 +122,10 @@ describe("PF5: a rotated shaped debate puts its writer on each gate's dearest me
     const pricer: PreviewCallPricer = (row, type) => type === "ANSWER_WRITER" ? (row.model === GLM ? 1000n : 100n) : 0n;
     const needs = estimatePreviewGateNeeds({ roleModels: ROLES, roleProviderRefs: [], storyRounds: 0, callOutputTokens: OUTPUT,
       maxCooldownHoldsPerRun: 2, basis: shaped, panel: [PANEL[1]!, PANEL[0]!], pricer, rotated: true });
-    // 3 writer calls at GLM's 1,000, and the answer's 3 backup writes at the same dearest writer, x 1.15 = 6,900 (at MiMo's
-    // 100 it would be 690).
+    // 3 writer calls at GLM's 1,000, x 1.15 = 3,450 (at MiMo's 100 it would be 345). Two makers ask no backup: a backup is of
+    // neither the writer's company nor the checker's.
     expect(needs).toHaveLength(1);
-    expect(needs[0]!.callsNanoUsd).toBe(6900n);
+    expect(needs[0]!.callsNanoUsd).toBe(3450n);
   });
 });
 

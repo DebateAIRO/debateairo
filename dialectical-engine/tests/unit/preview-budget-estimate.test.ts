@@ -1165,12 +1165,13 @@ describe("what one debate is estimated at with today's register (realistic worst
     // = $0.0188416 less on each DeepInfra column; calls and the Anthropic column do not move.
     // Before: [2.05, 3.42, 4.14], [2.29, 4.46, 5.43], [2.77, 6.53, 8.01].
     // LG-B (L26, 2026-10-15): final writers at each model's own maximum. Before: [[2.03, 112], [3.41, 344], [4.12, 470], [0.98, 154]], [[2.27, 167], [4.44, 528], [5.41, 700], [1.25, 237]], [[2.75, 277], [6.51, 896], [7.99, 1160], [1.77, 403]].
-    // The answer's backups (at most two AIs of other companies per answer site, from the panel, on every gate at its dearest member):
-    // DeepInfra +13 calls on free (one other company there) and +28 on premium and all five; Anthropic +14 (Haiku, one member).
+    // The answer's backups (at most two AIs per answer site, of neither the writer's company nor the checker's, from the panel, on
+    // every gate at its dearest eligible member): none on free (no third company), +28 calls on premium and all five (MiMo and Qwen),
+    // Anthropic +14 (Haiku, one member).
     expect(table).toEqual([
-      [[3.34, 125], [5.29, 372], [6, 498], [1.44, 168]],
-      [[3.58, 181], [6.33, 556], [7.3, 728], [1.7, 251]],
-      [[4.07, 291], [8.39, 924], [9.88, 1188], [2.23, 416]]
+      [[2.77, 112], [5.07, 372], [5.78, 498], [1.44, 168]],
+      [[3.01, 167], [6.1, 556], [7.07, 728], [1.7, 251]],
+      [[3.49, 277], [8.17, 924], [9.65, 1188], [2.23, 416]]
     ]);
     // PR B: the real estimate gives each gate exactly its share (the Anthropic gate's hold from its own /remaining).
     for (const depth of [1, 2, 3]) {
@@ -1276,11 +1277,12 @@ describe("a rotated debate: each role on every gate, at that gate's dearest pane
     // DeepInfra columns. Free's checker is not MiMo and Anthropic's is Haiku (still 8,192): unchanged; calls unchanged.
     // Before: premium 3.7 / 4.73 / 6.8, all five 4.41 / 5.7 / 8.29.
     // LG-B (L26, 2026-10-15): final writers at each model's own maximum. Before: [[2.08, 106], [3.75, 338], [4.46, 465], [1.2, 177]], [[2.33, 161], [4.78, 522], [5.75, 695], [1.47, 260]], [[2.81, 272], [6.85, 890], [8.34, 1155], [1.99, 426]].
-    // The answer's backups, as in the table above: DeepInfra +14 calls on free and +28 on premium and all five; Anthropic +14.
+    // The answer's backups, as in the table above: none on free (the rotation's writer and checker are its two companies), +28
+    // calls on premium and all five, Anthropic +14.
     expect(table).toEqual([
-      [[3.77, 120], [5.72, 366], [6.43, 492], [2.56, 191]],
-      [[4.01, 175], [6.75, 550], [7.72, 722], [2.82, 274]],
-      [[4.49, 285], [8.82, 918], [10.31, 1182], [3.35, 439]]
+      [[3.19, 106], [5.72, 366], [6.43, 492], [2.56, 191]],
+      [[3.43, 161], [6.75, 550], [7.72, 722], [2.82, 274]],
+      [[3.92, 272], [8.82, 918], [10.31, 1182], [3.35, 439]]
     ]);
     for (const [free, premium, fiveDeepinfra, fiveAnthropic] of table) {
       for (const [dollars, calls] of [free!, premium!, fiveDeepinfra!]) { expect(dollars).toBeLessThanOrEqual(11); expect(calls).toBeLessThanOrEqual(1320); }

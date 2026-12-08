@@ -68,8 +68,8 @@ describe("who makes which call", () => {
       roleModels: { answerWriter: GLM, answerChecker: DEEPSEEK, storyteller: null, storyChecker: null },
       roleProviderRefs: ["preview:fixture-a", "preview:deepseek-v4-1-flash-1017"], storyRounds: 0, maxCooldownHoldsPerRun: 2 });
     const kinds = (type: string) => [...new Set(shares.shares.filter((share) => share.type === type).map((share) => share.model))];
-    // The answer's backups are those kinds too, at the gate's dearest member (DeepSeek here) for either role.
-    expect([kinds("ANSWER_WRITER"), kinds("ANSWER_CHECKER")]).toEqual([[GLM, DEEPSEEK], [DEEPSEEK]]);
+    // No backup on two makers: a backup is of neither the writer's company nor the checker's.
+    expect([kinds("ANSWER_WRITER"), kinds("ANSWER_CHECKER")]).toEqual([[GLM], [DEEPSEEK]]);
   });
 });
 

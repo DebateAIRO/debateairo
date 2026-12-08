@@ -18,6 +18,7 @@ import {
 } from "../../apps/runner/src/answer-backups.js";
 import { callServeRoleWithBackups, callSynthesisRole, fallbackContentRefusal, type ServeRoleMaker } from "../../apps/runner/src/index.js";
 import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
+import { STRUCTURE_REPAIR_OFF_FOR_RUN, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 
 const MONEY = "RUN_COST_ENVELOPE_MONEY_REACHED";
 /** Every stop that ends this copy, the run's spending or the run itself. */
@@ -241,6 +242,25 @@ describe("the backup checker", () => {
     expect(logged[0]!.detail).toMatchObject({ step: "ANSWER_CHECKER", firstModel: "ref:checker", backupModel: "ref:d" });
   });
 
+  it("is never of the company of the writer the round asked first either, when the draft came from the checker's own company", async () => {
+    // A cheaper maker of the checker's company (B) wrote the draft after the planned writer (company A) could not be paid: the
+    // planned checker may not check it, and neither A nor B checks as a backup, so a backup is of neither role's company.
+    const { asked, backups } = world();
+    const backed = await askAnswerBackups({ ...backups("ref:checker"), alsoNotRefs: ["ref:writer"], role: "EVALUATOR",
+      callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1", plannedRef: "ref:checker",
+      refusal: new TypedDomainError(ANSWER_CHECKER_IS_WRITER_COMPANY, "barred"), signal: "WRITER_COMPANY", call: callThrough });
+    expect(backed.servedBy.providerRef).toBe("ref:d");
+    expect(asked.map((entry) => entry.providerRef)).toEqual(["ref:d"]);
+    // Two companies only (A and B): nobody checks.
+    const two = world();
+    const narrow = Object.freeze({ ...two.backups("ref:checker"), alsoNotRefs: ["ref:writer"],
+      candidates: () => two.members.filter((member) => ["ref:writer", "ref:twin-a", "ref:checker"].includes(member.providerRef)) });
+    await expect(askAnswerBackups({ ...narrow, role: "EVALUATOR", callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1", plannedRef: "ref:checker",
+      refusal: new TypedDomainError(ANSWER_CHECKER_IS_WRITER_COMPANY, "barred"), signal: "WRITER_COMPANY", call: callThrough }))
+      .rejects.toMatchObject({ code: "SYNTHESIS_NO_ARTIFACT" });
+    expect(two.asked).toEqual([]);
+  });
+
   it("none left: SYNTHESIS_NO_ARTIFACT, the ending the code already has for an answer nobody could check", async () => {
     const { asked, logged, backups } = world({ d: refused("EVALUATOR_CONTRACT_ERROR"), e: refused("EVALUATOR_VERDICT_INCOHERENT") });
     await expect(askAnswerBackups({ ...backups("ref:writer"), role: "EVALUATOR", callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1",
@@ -392,6 +412,22 @@ describe("callServeRoleWithBackups: the money fallback first, then the backups f
   });
 });
 
+describe("a run admitted with no structure repair", () => {
+  it("a backup's call is the planned request with another AI and the same run: the run's own choice refuses its repair copy too", async () => {
+    const run = "3b1e9c20-7a4d-4f6e-9d2b-8c5a1e0f7b36";
+    const copies: ProviderCallRequest[] = [];
+    const asked: (string | null)[] = [];
+    const route = runStructureRepairChoice({ providerRef: "ref:repair", bound: { tokenCeiling: 2_048, deadlineMs: 180_000 },
+      gateway: { call: async (request) => { copies.push(request); return {} as ProviderCallResult; } } },
+    async (runId) => { asked.push(runId); return runId === run; })!;
+    const backup = backupAnswerRequest({ ...REQUEST, runId: run } as ProviderCallRequest, "ref:d", "COMPOSER:SYNTHESIZER:INITIAL:1:seat:main");
+    expect(backup).toMatchObject({ runId: run, providerRef: "ref:d", callSiteKey: "COMPOSER:SYNTHESIZER:INITIAL:1:seat:main" });
+    await expect(route.gateway.call(backup)).rejects.toMatchObject({ code: STRUCTURE_REPAIR_OFF_FOR_RUN });
+    expect(asked).toEqual([run]);
+    expect(copies).toEqual([]);
+  });
+});
+
 describe("the owner's row for a round a backup wrote or checked", () => {
   it("names the backup as the role's planned AI, so it is never read as a money fallback; a role no backup took keeps its planned AI", () => {
     const planned = { writerRef: "ref:writer", checkerRef: "ref:checker" };
@@ -404,11 +440,14 @@ describe("the owner's row for a round a backup wrote or checked", () => {
 describe("wired into the shipped runner", () => {
   const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
 
-  it("both answer calls go through the backups, the writer's excluding the round's checker's company, the checker's the draft writer's", () => {
+  it("both answer calls go through the backups, the writer's excluding the round's checker's company, the checker's the draft writer's (and the first-asked writer's when those are one)", () => {
     expect(runner.split("callServeRoleWithBackups({").length - 1).toBe(2);
     expect(runner).toContain("role: \"SYNTHESIZER\",\n          backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),");
     expect(runner).toContain("role: \"EVALUATOR\",");
-    expect(runner).toContain("backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round),");
+    expect(runner).toContain("backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round,\n"
+      + "            draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(planned.providerRef)\n"
+      + "              ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []),");
+    expect(runner).toContain("if (!writerAskedFirstByRound.has(request.round)) writerAskedFirstByRound.set(request.round, planned.providerRef);");
   });
 
   it("an answer site an earlier copy spent no longer ends the work item at claim: it is decided when it is reached", () => {

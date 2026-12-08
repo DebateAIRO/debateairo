@@ -12021,6 +12021,8 @@ export class WalkingSkeletonRunner {
      * answered), so that only a money fallback leaves planned ≠ served (0076's CHECKs).
      */
     const writerPlannedByRound = new Map<number, string>();
+    /** The member each round's writer seat asked first, never overwritten: its company never checks that round as a backup. */
+    const writerAskedFirstByRound = new Map<number, string>();
     const checkerPlannedByRound = new Map<number, string>();
     /**
      * Run resilience (spec 2026-10-12, fix (a)): per round, the member a role moved to because its planned member sat
@@ -12059,13 +12061,13 @@ export class WalkingSkeletonRunner {
       const writerMaker = answerMakerOf(writerRef);
       return writerMaker === null || answerMakerOf(candidate.providerRef) !== writerMaker;
     };
-    const answerBackupsOf = (otherRoleRef: string, round: number): AnswerBackups => Object.freeze({
+    const answerBackupsOf = (otherRoleRef: string, round: number, alsoNotRefs: readonly string[] = []): AnswerBackups => Object.freeze({
       candidates: () => storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
         claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }),
       makers: answerMakers,
       ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
       deadTransport: (failure: unknown) => seatFailureCause(failure) !== null,
-      otherRoleRef, round,
+      otherRoleRef, alsoNotRefs, round,
       log: (event: string, detail: Record<string, unknown>) => (settings.serveDisclosure?.log ?? logServeDisclosure)(event,
         { runId: run.runId, ...detail })
     });
@@ -12655,6 +12657,7 @@ export class WalkingSkeletonRunner {
         const plannedWriter = seatCaller.plan(writerSeat, writerSiteKey, writerOptions) ?? writerSeat.main;
         const planned: ServeRoleMaker = plannedWriter;
         writerPlannedByRound.set(request.round, planned.providerRef);
+        if (!writerAskedFirstByRound.has(request.round)) writerAskedFirstByRound.set(request.round, planned.providerRef);
         // The key the planned call is recorded under on this run (an assigned run's seat marker included; the member the seat
         // last called, after a runner-up switch): a backup writer answers at the same key.
         let writerPlannedKey = seatBook.assigned ? seatKeyOf(writerSiteKey, plannedWriter) : writerSiteKey;
@@ -12905,7 +12908,12 @@ export class WalkingSkeletonRunner {
         // company than the draft's real writer's and the checker's (`callServeRoleWithBackups`).
         const served = await whileServing(() => callServeRoleWithBackups({
           role: "EVALUATOR",
-          backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round),
+          // Of neither the draft's real writer's company nor the planned checker's; when those are one company (a cheaper maker
+          // for money, a member that sat out or a seat's runner-up wrote it), not the company of the writer the round asked first
+          // either, so a site never asks a backup of a company that holds one of its two roles.
+          backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round,
+            draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(planned.providerRef)
+              ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []),
           backupCallSiteKey: () => checkerPlannedKey,
           planned,
           claimEligible: synthesisMakers,

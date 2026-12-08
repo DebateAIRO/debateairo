@@ -778,38 +778,52 @@ export const PREVIEW_ANSWER_BACKUPS_PER_SITE: number = ANSWER_BACKUP_POLICY.perS
 /**
  * THE ANSWER'S BACKUPS (the runner's apps/runner/src/answer-backups.ts and paths-main-answer.ts): when the planned writer's or
  * checker's reply is refused after every repair, or it cannot be reached, an answer call site asks at most
- * PREVIEW_ANSWER_BACKUPS_PER_SITE AIs of other companies, taken from the run's panel. Any panel member may be one, so each gate is
- * charged, at its dearest member for that call, every backup its own members could make (never under):
- * - per site, min(PREVIEW_ANSWER_BACKUPS_PER_SITE, the gate's panel members, the panel's companies but one), the planned AI's
- *   company being never a backup;
- * - a classic debate: the writer's sites as ANSWER_WRITER and the checker's sites as ANSWER_CHECKER;
- * - a path debate: the main answer's backup writers write on the rounds after the first writer's, so a gate that can hold both
- *   carries one failed first write and a whole loop of `rounds` writes, a gate that can hold one carries `rounds`; the loop that
- *   writes is checked by the fixed checker seat, `rounds` more checks there. The seats' own gates are charged too: when a seat
- *   sits out, the run's own writer and checker take the seats, and a fixed seat's company may then be a backup. The path debate's
- *   backup checkers keep the story's own rule (in every round, each remaining company in turn) and are not counted here.
- * Each backup call is counted with its unbilled retry, as every debate call is. A caller without a seat chooser (`dearestFor`)
- * puts them on each gate's dearest member by a debate call's price.
+ * PREVIEW_ANSWER_BACKUPS_PER_SITE AIs taken from the run's panel, each of neither the writer's nor the checker's company. So per site:
+ * - the backups possible: the panel's companies other than those two, at most PREVIEW_ANSWER_BACKUPS_PER_SITE. With both roles'
+ *   makers known (`roleMakers`: a debate with no rotation, its register's writer and checker; a path debate on its fixed final
+ *   seats, those seats' makers), every other panel company; on a rotated debate whose writer and checker are panel members of
+ *   two companies the estimate does not know, the panel's companies but two. Two companies ask none, three one, four or more two;
+ * - each gate carries every backup its own eligible companies could make, at its dearest eligible member for that call (never
+ *   under): a classic debate's writer sites as ANSWER_WRITER and checker sites as ANSWER_CHECKER;
+ * - a path debate: the main answer's backup writers write on the rounds after the first writer's, so a gate that can hold two
+ *   carries one failed first write and a whole loop of `rounds` writes, a gate that can hold one carries `rounds`; the loop they
+ *   write is checked by the debate's checker, `rounds` more checks: on the fixed checker seat when the seats are held, else on
+ *   every gate at its dearest member, as the rotation's checker is priced. Its backup checkers keep the story's own rule (in every
+ *   round, each remaining company in turn) and are not counted here.
+ * Each backup call is counted with its unbilled retry, as every debate call is, and with no structure-repair copy: a backup's call
+ * is the planned request sent to another AI, and the estimate counts a repair copy for the story's tries only. A caller without a
+ * seat chooser (`dearestFor`) puts them on each gate's dearest member by a debate call's price.
  */
 function addAnswerBackups(input: Readonly<{
   sites: Readonly<{ answerWriter: number; answerChecker: number }>;
   panelGates: ReadonlyMap<string, readonly string[]>;
   pathDebate: boolean;
+  /** The two answer roles' makers when known; null: two panel makers the estimate does not know (a rotated debate). */
+  roleMakers: ReadonlySet<string> | null;
+  /** A path debate's checker seat when its fixed seats are held; null: each gate's dearest member may check. */
+  checkerSeat: string | null;
   perCall: bigint;
   dearestOf: (models: readonly string[], role: PreviewRotatedRoleKind) => string;
   addDebate: (model: string, numerator: bigint, type: PreviewCallType) => void;
 }>): void {
-  const companies = new Set([...input.panelGates.values()].flat().map((model) => previewModelRow(model)?.maker ?? `model:${model}`)).size;
-  const perSite = Math.max(0, Math.min(PREVIEW_ANSWER_BACKUPS_PER_SITE, companies - 1));
+  const makerOf = (model: string): string => previewModelRow(model)?.maker ?? `model:${model}`;
+  const roleMakers = input.roleMakers;
+  const panelMakers = new Set([...input.panelGates.values()].flat().map(makerOf));
+  const others = roleMakers === null ? panelMakers.size - 2 : [...panelMakers].filter((maker) => !roleMakers.has(maker)).length;
+  const perSite = Math.max(0, Math.min(PREVIEW_ANSWER_BACKUPS_PER_SITE, others));
   if (perSite === 0) return;
   const rounds = input.sites.answerWriter;
   for (const models of input.panelGates.values()) {
-    const onGate = Math.min(perSite, models.length);
+    const eligible = roleMakers === null ? models : models.filter((model) => !roleMakers.has(makerOf(model)));
+    const onGate = Math.min(perSite, new Set(eligible.map(makerOf)).size);
+    if (onGate === 0) continue;
     const writes = input.pathDebate ? (onGate >= 2 ? 1 + rounds : rounds) : onGate * input.sites.answerWriter;
-    input.addDebate(input.dearestOf(models, "ANSWER_WRITER"), BigInt(writes) * input.perCall, "ANSWER_WRITER");
-    if (!input.pathDebate) input.addDebate(input.dearestOf(models, "ANSWER"), BigInt(onGate * input.sites.answerChecker) * input.perCall, "ANSWER_CHECKER");
+    input.addDebate(input.dearestOf(eligible, "ANSWER_WRITER"), BigInt(writes) * input.perCall, "ANSWER_WRITER");
+    if (!input.pathDebate) input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate * input.sites.answerChecker) * input.perCall, "ANSWER_CHECKER");
   }
-  if (input.pathDebate) input.addDebate(PREVIEW_V2_FINAL_SEATS.checker, BigInt(rounds) * input.perCall, "ANSWER_CHECKER");
+  if (!input.pathDebate) return;
+  if (input.checkerSeat !== null) input.addDebate(input.checkerSeat, BigInt(rounds) * input.perCall, "ANSWER_CHECKER");
+  else for (const models of input.panelGates.values()) input.addDebate(input.dearestOf(models, "ANSWER"), BigInt(rounds) * input.perCall, "ANSWER_CHECKER");
 }
 
 /**
@@ -845,8 +859,8 @@ function addAnswerBackups(input: Readonly<{
  * PATH_OUTCOME_WRITER / PATH_OUTCOME_CHECKER, each with its unbilled retry. A rotated path debate whose panel does not
  * hold both fixed seats (one sat out at Start) has all of those final calls made by the rotation's writer and checker
  * instead, as the runner seats them, so each is priced on every gate at its dearest member, never on the absent seat.
- * The answer's backups on every receipt (`addAnswerBackups`): at most two AIs of other companies per answer call site, on every
- * gate at its dearest member for that call.
+ * The answer's backups on every receipt (`addAnswerBackups`): per answer call site at most two AIs of neither the writer's nor the
+ * checker's company, on every gate at its dearest eligible member for that call.
  * Fractions are kept exact: every numerator is over the one `denominator`.
  */
 export function previewCallShares(input: Readonly<{
@@ -996,8 +1010,14 @@ export function previewCallShares(input: Readonly<{
         addDebate(input.roleModels.answerWriter, BigInt(sites.answerWriter) * debate * members, writerType);
         addDebate(input.roleModels.answerChecker, BigInt(sites.answerChecker) * debate * members, "ANSWER_CHECKER");
       }
-      // The answer's backups (see `addAnswerBackups`), on every gate of the panel, whatever the receipt.
-      addAnswerBackups({ sites, panelGates, pathDebate: pathDebate !== null, perCall: debate * members, addDebate,
+      // The answer's backups (see `addAnswerBackups`), on every gate of the panel, whatever the receipt: never of the writer's
+      // company nor the checker's, as far as the estimate knows them (a path debate's held seats, a debate with no rotation's roles).
+      const makerOf = (model: string): string => previewModelRow(model)?.maker ?? `model:${model}`;
+      const seatsHeld = pathDebate !== null && finalSeatsHeld;
+      const roleMakers = seatsHeld ? new Set([PREVIEW_V2_FINAL_SEATS.writer, PREVIEW_V2_FINAL_SEATS.checker].map(makerOf))
+        : pathDebate === null && !rotated ? new Set([input.roleModels.answerWriter, input.roleModels.answerChecker].map(makerOf)) : null;
+      addAnswerBackups({ sites, panelGates, pathDebate: pathDebate !== null, roleMakers,
+        checkerSeat: seatsHeld ? PREVIEW_V2_FINAL_SEATS.checker : null, perCall: debate * members, addDebate,
         dearestOf: input.dearestFor ?? ((models) => dearestPanelMemberPerGate(models)[0]!.model) });
     }
     const pickups = BigInt(previewPickups(input.basis, input.maxCooldownHoldsPerRun)) * denominator;

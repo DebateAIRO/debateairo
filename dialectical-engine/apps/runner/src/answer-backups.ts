@@ -126,6 +126,12 @@ export type AnswerBackups = Readonly<{
   deadTransport: AnswerFailureFacts["deadTransport"];
   /** The writer: the round's planned checker. The checker: the maker that really wrote the draft. Its company never takes the role. */
   otherRoleRef: string;
+  /**
+   * More members whose companies never take the role. The checker's, when the draft came from the planned checker's own company
+   * (a cheaper maker for money, a member that sat out, a seat's runner-up): the writer the round asked first, so a site never asks
+   * a backup of a company that holds one of its two roles. Absent: none.
+   */
+  alsoNotRefs?: readonly string[];
   round: number;
   /** Codes and refs only, never text. */
   log: (event: string, detail: Record<string, unknown>) => void;
@@ -145,8 +151,9 @@ export function backupAnswerRequest(request: ProviderCallRequest, providerRef: s
 function nextBackup(role: AnswerBackupRole, input: AnswerBackups, plannedRef: string, failed: readonly string[]): StoryRoleMaker | null {
   const known: readonly StoryBackupMaker[] = [...input.makers, ...input.candidates()];
   const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
-  const failedMakers = new Set(failed.map(makerOf).filter((maker): maker is string => maker !== null));
-  const candidates = input.candidates().filter((candidate) => !failed.includes(candidate.providerRef) && !failedMakers.has(candidate.maker));
+  const avoided = [...failed, ...(input.alsoNotRefs ?? [])];
+  const failedMakers = new Set(avoided.map(makerOf).filter((maker): maker is string => maker !== null));
+  const candidates = input.candidates().filter((candidate) => !avoided.includes(candidate.providerRef) && !failedMakers.has(candidate.maker));
   return role === "SYNTHESIZER"
     ? pickBackupStoryteller({ candidates, firstRef: plannedRef, checkerRef: input.otherRoleRef, makers: input.makers })
     : pickBackupChecker({ candidates, writerRef: input.otherRoleRef, checkerRef: plannedRef, makers: input.makers });
