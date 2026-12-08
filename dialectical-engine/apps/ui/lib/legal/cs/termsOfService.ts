@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Zrušení.", text: "Zrušení. Tarif můžete kdykoli zrušit v nabídce Nastavení → Předplatné jedním potvrzovacím kliknutím nebo prostřednictvím stránky pro zrušení na adrese dezbatere.ro/cancel, která nevyžaduje přihlášení. Zrušení nabývá účinku na konci aktuálního fakturačního období a do té doby vám přístup zůstává. Zrušení neučiníme obtížnějším, než bylo sjednání předplatného." },
       { kind: "p", lead: "Změny cen", text: "Změny cen nabývají účinku až při obnovení. Nejméně 30 dnů předem vás upozorníme e-mailem, který obsahuje novou cenu a odkaz ke zrušení. Pokud právo vaší země vyžaduje váš výslovný souhlas se změnou ceny, požádáme vás o něj; jinak se v případě vaší nečinnosti nová cena použije od příštího obnovení. Regionální pravidla uvádí příloha A." },
       { kind: "p", lead: "Neúspěšné platby.", text: "Neúspěšné platby. Pokud platba selže, budeme její provedení opakovat po dobu 7 dnů a před převedením účtu na bezplatný tarif vás upozorníme e-mailem. Kvůli neúspěšné platbě vaše debaty nemažeme." },
-      { kind: "p", lead: "Daně a komu platíte.", text: "Daně a komu platíte. Ceny zahrnují DPH, GST nebo daň z prodeje v závislosti na místě vašeho bydliště, což se zobrazí před zaplacením. Prodejcem je DMS Merchandise Shop S.R.L., která vystavuje vaši fakturu a zůstává odpovědná za samotnou službu a za tyto Podmínky." },
+      { kind: "p", lead: "Daně a komu platíte.", text: "Daně a komu platíte. Ceny zahrnují DPH nebo GST v závislosti na místě vašeho bydliště. Ve Spojených státech a Kanadě se ceny zobrazují bez daně a daň z prodeje (nebo GST, HST či provinční daň) pro vaši fakturační adresu se připočte při placení. V obou případech se celková částka zobrazí před zaplacením. Prodejcem je DMS Merchandise Shop S.R.L., která vystavuje vaši fakturu a zůstává odpovědná za samotnou službu a za tyto Podmínky." },
       { kind: "p", lead: "Platební metody.", text: "Platební metody. Platíte kartou. Přijímáme karty Visa a Mastercard; karty American Express nepřijímáme. Platby kartou zpracovává NETOPIA Payments (netopia-payments.com) a celé číslo vaší karty se k nám nikdy nedostane." },
       { kind: "p", lead: "Dodání.", text: "Dodání. Dialectical Engine je online služba, takže vám nic nezasíláme. Funkce vašeho placeného tarifu jsou ve vašem účtu k dispozici, jakmile je platba potvrzena." },
       { kind: "p", lead: "Zpětné zúčtování platby (chargeback).", text: "Zpětné zúčtování platby (chargeback). Pokud platbu zpochybníte u vydavatele karty, můžeme placené funkce po dobu řešení sporu pozastavit. Neúčtujeme za to žádné poplatky." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "77dccad36bce917488938a49b2a34461d0775cdc37690a4201d2bc76fd16c6a3",
+  sha256: "c6a662d95f9da70635b3440ba8f2378635f9d03508340e82a6f7a0d9037af3d7",
   eyebrow: "PODMÍNKY POSKYTOVÁNÍ SLUŽBY · v1.0 · ÚČINNÉ OD 7. PROSINCE 2026",
   title: "S čím souhlasíte",
   lede: "Smlouva mezi vámi a DMS Merchandise Shop S.R.L. srozumitelným jazykem. Devatenáct oddílů a příloha A — přejděte až na konec.",

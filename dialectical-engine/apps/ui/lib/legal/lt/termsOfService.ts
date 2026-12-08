@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Atšaukimas.", text: "Atšaukimas. Galite bet kada atšaukti pasirinkę Nustatymai → Prenumerata ir vienu spustelėjimu patvirtinę arba naudodamiesi atšaukimo puslapiu adresu dezbatere.ro/cancel, prie kurio prisijungti nereikia. Atšaukimas įsigalioja einamojo atsiskaitymo laikotarpio pabaigoje, o iki tol prieiga išlieka. Atšaukimo nepadarysime sudėtingesnio, nei buvo prenumerata." },
       { kind: "p", lead: "Kainos pakeitimai", text: "Kainos pakeitimai įsigalioja tik atnaujinus planą. Apie naują kainą ir atšaukimo nuorodą pranešame el. paštu bent prieš 30 dienų. Kai pagal jūsų šalies teisę kainai pakeisti būtinas aiškus jūsų sutikimas, jo paprašome; kitais atvejais, jei nieko nedarote, nauja kaina taikoma nuo kito atnaujinimo. Regioninės taisyklės nurodytos A priede." },
       { kind: "p", lead: "Nepavykę mokėjimai.", text: "Nepavykę mokėjimai. Jei mokėjimas nepavyksta, 7 dienas bandome dar kartą ir prieš pakeisdami paskyrą į nemokamą planą įspėjame jus el. paštu. Debatų dėl nepavykusio mokėjimo neištriname." },
-      { kind: "p", lead: "Mokesčiai ir kam mokate.", text: "Mokesčiai ir kam mokate. Į kainas įskaičiuotas PVM, GST ar pardavimo mokestis, priklausantis nuo jūsų gyvenamosios vietos ir parodomas prieš jums mokant. Pardavėjas yra DMS Merchandise Shop S.R.L., kuris išrašo jūsų sąskaitą faktūrą ir išlieka atsakingas už pačią paslaugą bei šias Sąlygas." },
+      { kind: "p", lead: "Mokesčiai ir kam mokate.", text: "Mokesčiai ir kam mokate. Į kainas įskaičiuotas PVM arba GST, priklausantis nuo jūsų gyvenamosios vietos. Jungtinėse Amerikos Valstijose ir Kanadoje kainos rodomos be mokesčių, o jūsų atsiskaitymo adresui taikomas pardavimo mokestis (arba GST, HST ar provincijos mokestis) pridedamas mokant. Bet kuriuo atveju bendra suma parodoma prieš jums mokant. Pardavėjas yra DMS Merchandise Shop S.R.L., kuris išrašo jūsų sąskaitą faktūrą ir išlieka atsakingas už pačią paslaugą bei šias Sąlygas." },
       { kind: "p", lead: "Mokėjimo būdai.", text: "Mokėjimo būdai. Mokate kortele. Priimame Visa ir Mastercard korteles; American Express kortelių nepriimame. Mokėjimus kortele tvarko NETOPIA Payments (netopia-payments.com), o visas jūsų kortelės numeris niekada nepasiekia mūsų." },
       { kind: "p", lead: "Pristatymas.", text: "Pristatymas. Dialectical Engine yra internetinė paslauga, todėl jums nieko nesiunčiame. Jūsų mokamo plano funkcijos jūsų paskyroje tampa prieinamos iškart, kai mokėjimas patvirtinamas." },
       { kind: "p", lead: "Mokėjimo grąžinimo ginčai.", text: "Mokėjimo grąžinimo ginčai. Jei mokėjimą užginčijate savo kortelės išdavėjui, kol ginčas sprendžiamas, galime sustabdyti mokamas funkcijas. Už tai mokesčių netaikome." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "8cf5d497fc78cc325160cf1077a883f4cadc6c04838d0dd83c7f49dbfbb8d8b1",
+  sha256: "b5275f51a92f753711f89469a139535f954438ed18288537e7b6ff59eb27c8a8",
   eyebrow: "PASLAUGŲ TEIKIMO SĄLYGOS · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 7 D.",
   title: "Su kuo sutinkate",
   lede: "Jūsų ir DMS Merchandise Shop S.R.L. sutartis, paaiškinta paprastai. Devyniolika skyrių ir A priedas — slinkite iki pabaigos.",

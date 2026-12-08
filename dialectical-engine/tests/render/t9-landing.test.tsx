@@ -512,7 +512,7 @@ describe("T9-C4 landing content", () => {
   it("names the lowest paid price, with the visitor's country's tax in it, and links to the pricing page (Terms §12)", async () => {
     routeMocks.getBillingPlans.mockResolvedValueOnce({
       currency: "EUR",
-      place: { country: "DE", postal_code: null, status: "PRICED" },
+      place: { country: "DE", status: "PRICED" },
       tax: { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" },
       plans: [
         { plan_id: "FREE", net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: "0.00", allowance_vs_plus: "0.05" },
@@ -533,7 +533,7 @@ describe("T9-C4 landing content", () => {
   it("says no tax is added, never \"tax included\", where the visitor's country adds none", async () => {
     routeMocks.getBillingPlans.mockResolvedValueOnce({
       currency: "USD",
-      place: { country: "CH", postal_code: null, status: "PRICED" },
+      place: { country: "CH", status: "PRICED" },
       tax: { country: "CH", tax_name: "VAT", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
       plans: [
         { plan_id: "FREE", net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: "0.00", allowance_vs_plus: "0.05" },
@@ -545,11 +545,27 @@ describe("T9-C4 landing content", () => {
     expect(pricing?.textContent).not.toMatch(/tax included|plus tax/u);
   });
 
-  it("names no price, never one before tax, when the visitor's place is not priced yet", async () => {
+  it("names our price before tax in the US and Canada, the tax added at checkout, and no postal code is asked", async () => {
+    routeMocks.getBillingPlans.mockResolvedValueOnce({
+      currency: "USD", place: { country: "US", status: "TAX_AT_PAYMENT" }, tax: null,
+      plans: [
+        { plan_id: "FREE", net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: null, allowance_vs_plus: "0.05" },
+        { plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, total_price: null, allowance_vs_plus: "1" },
+        { plan_id: "PRO", net_prices: { USD: "50.00", EUR: "50.00", RON: "250.00" }, total_price: null, allowance_vs_plus: "3" }
+      ]
+    });
+    const pricing = (await renderRoute(null)).querySelector('[data-landing-section="pricing"]');
+    expect(pricing?.textContent).toContain("Start free. Paid plans start at $20.00 a month, plus tax at checkout. Cancel whenever.");
+    expect(pricing?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("$20");
+    expect(pricing?.querySelector('.tile[data-plan="PLUS"] .tTax')?.textContent).toBe("Plus tax, added at checkout");
+    expect(pricing?.querySelector('.tile[data-plan="PLUS"] .tVat')).toBeNull();
+    expect(pricing?.querySelector('[name="postal_code"]')).toBeNull();
+  });
+
+  it("names no price, never one before tax, when the visitor's place outside the US and Canada is not priced yet", async () => {
     const unpriced = [
-      { country: null, postal_code: null, status: "COUNTRY_NEEDED" },
-      { country: "US", postal_code: null, status: "POSTAL_CODE_NEEDED" },
-      { country: "DE", postal_code: null, status: "TAX_UNAVAILABLE" }
+      { country: null, status: "COUNTRY_NEEDED" },
+      { country: "DE", status: "TAX_UNAVAILABLE" }
     ];
     for (const place of unpriced) {
       routeMocks.getBillingPlans.mockResolvedValueOnce({
@@ -575,7 +591,7 @@ describe("T9-C4 landing content", () => {
   /** A plans answer for Germany: every paid price holds its 19 %. */
   const GERMANY_PLANS = Object.freeze({
     currency: "EUR",
-    place: { country: "DE", postal_code: null, status: "PRICED" },
+    place: { country: "DE", status: "PRICED" },
     tax: { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" },
     plans: [
       { plan_id: "FREE", net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: "0.00", allowance_vs_plus: "0.05" },
@@ -681,7 +697,7 @@ describe("T9-C4 landing content", () => {
     // PROPERTY: with no priced place the paid sizes name no price and say what they need; the pricing page's
     // place form stands above them and sends the place back to the landing's own plans, never to another page.
     routeMocks.getBillingPlans.mockResolvedValueOnce({
-      currency: "USD", place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, tax: null,
+      currency: "USD", place: { country: null, status: "COUNTRY_NEEDED" }, tax: null,
       plans: GERMANY_PLANS.plans.map((plan) => ({ ...plan, total_price: null }))
     });
     const unpriced = (await renderRoute(null)).querySelector("[data-landing-plans]");
@@ -708,8 +724,9 @@ describe("T9-C4 landing content", () => {
     expect(chosen?.querySelector("form[data-pricing-place]")?.getAttribute("action")).toBe("/#pricing");
     routeMocks.getBillingPlans.mockClear();
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
+    // An old link's postal code is not passed on.
     await renderRoute(null, { country: "US", postal_code: "75201" });
-    expect(routeMocks.getBillingPlans).toHaveBeenCalledWith({ country: "US", postalCode: "75201" });
+    expect(routeMocks.getBillingPlans).toHaveBeenCalledWith({ country: "US" });
   });
 
   it("shows no plan cards while billing is off or the plans cannot be read", async () => {
@@ -740,11 +757,11 @@ describe("T9-C4 landing content", () => {
 
     const korea = {
       ...GERMANY_PLANS, currency: "USD", purchase: "COUNTRY_CLOSED",
-      place: { country: "KR", postal_code: null, status: "PRICED" },
+      place: { country: "KR", status: "PRICED" },
       tax: { country: "KR", tax_name: "VAT", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
       plans: GERMANY_PLANS.plans.map((plan) => ({ ...plan, total_price: plan.net_prices.USD }))
     };
-    const hawaii = { ...korea, purchase: "REGION_CLOSED", place: { country: "US", postal_code: "96801", status: "PRICED" } };
+    const hawaii = { ...korea, purchase: "REGION_CLOSED", place: { country: "US", status: "PRICED" } };
     const cases: Array<[unknown, string]> = [
       [korea, "Paid plans aren't available in South Korea yet. You can keep using the Free plan."],
       [hawaii, billingEnglish["billing.checkout.regionUnavailable"]],

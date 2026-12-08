@@ -6,8 +6,9 @@ import type { BillingAudit } from "./audit.js";
 import { taxRefusalDetail } from "./quote.js";
 
 /**
- * Terms §12: "Prices include VAT, GST or sales tax, which depends on where you live". The tax one place adds to every
- * plan, priced in that place's currency, as the plans list shows it before any address is given.
+ * Terms §12: "Prices include VAT or GST, which depends on where you live"; in the United States and Canada the sales tax
+ * for the billing address is added at checkout. The tax one place adds to every plan, priced in that place's currency,
+ * as the plans list shows it before any address is given (never for the US or Canada: those cards show the price before tax).
  */
 export type DisplayedTax = Readonly<{
   country: string;

@@ -233,7 +233,7 @@ Ní thagann **athruithe praghais** i bhfeidhm ach tráth athnuachana. Tugaimid f
 
 **Íocaíochtaí teipthe.** Má theipeann ar íocaíocht, bainimid triail eile as ar feadh 7 lá agus tugaimid rabhadh duit ar ríomhphost sula n-íosghrádaímid do chuntas go dtí an plean saor in aisce. Ní scriosaimid do dhíospóireachtaí toisc gur theip ar íocaíocht.
 
-**Cánacha, agus cé leis a n-íocann tú.** Áirítear CBL, GST nó cáin díolacháin sna praghsanna, rud a bhraitheann ar an áit ina bhfuil cónaí ort agus a thaispeántar sula n-íocann tú. Is é DMS Merchandise Shop S.R.L. an díoltóir, a eisíonn do shonrasc agus a fhanann freagrach as an tseirbhís féin agus as na Téarmaí seo.
+**Cánacha, agus cé leis a n-íocann tú.** Áirítear CBL nó GST sna praghsanna, rud a bhraitheann ar an áit ina bhfuil cónaí ort. Sna Stáit Aontaithe agus i gCeanada, taispeántar na praghsanna gan cháin, agus cuirtear an cháin díolacháin (nó GST, HST nó cáin chúige) do do sheoladh billeála leo nuair a íocann tú. Cibé acu, taispeántar an t-iomlán sula n-íocann tú. Is é DMS Merchandise Shop S.R.L. an díoltóir, a eisíonn do shonrasc agus a fhanann freagrach as an tseirbhís féin agus as na Téarmaí seo.
 
 **Modhanna íocaíochta.** Íocann tú le cárta. Glacaimid le Visa agus Mastercard; ní ghlacaimid le American Express. Próiseálann NETOPIA Payments (netopia-payments.com) íocaíochtaí cárta, agus ní shroicheann uimhir iomlán do chárta muid riamh.
 

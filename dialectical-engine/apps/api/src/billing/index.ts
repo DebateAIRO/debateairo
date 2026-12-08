@@ -15,7 +15,7 @@ import type { ChargeStatusPort } from "./charge-status.js";
 import type { CheckoutServicePort } from "./checkout.js";
 import type { DisplayedTaxPort } from "./displayed-tax.js";
 import type { NetopiaNoticeIntakePort } from "./netopia-intake.js";
-import { decidePaymentRegion, pricingPlace, type PricingPlace } from "./place.js";
+import { pricingPlace, type PricingPlace } from "./place.js";
 import type { QuoteResult, QuoteServicePort } from "./quote.js";
 import { answerRefusal, BillingRefusal, billingNotFound, refusedByBuyerRule, type BillingBuyerAdmits, type BillingBuyerVerdict } from "./refusal.js";
 import { installSubscriptionRoutes, SUBSCRIPTION_ROUTE_PATHS } from "./subscription-routes.js";
@@ -195,13 +195,6 @@ async function plansPurchase(input: Readonly<{
   if (place.country === null) return undefined;
   if (countryPolicy !== undefined) {
     if (!countryRule(countryPolicy, place.country).pay) return "COUNTRY_CLOSED";
-    if (place.status === "READY" && place.postalCode !== null) {
-      const region = decidePaymentRegion({
-        policy: countryPolicy, postcodeMustFit: false,
-        location: { country: place.country, postalCode: place.postalCode, region: null, company: null }
-      });
-      if (region.kind === "REFUSE") return region.code === "REGION_TERMS_EXCLUDED" ? "REGION_TERMS_EXCLUDED" : "REGION_CLOSED";
-    }
   }
   if (input.session !== undefined && input.buyerAdmits !== undefined) {
     let verdict: BillingBuyerVerdict;
@@ -297,8 +290,9 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     // A source-keyed scope counts the caller's network (DL5-F3: an IPv6 address is its /64), as G3a's does.
     if (!admit.gate(reply, "publicReads", "GET /v1/billing/plans", clientIpNetworkScope(source(request).ip))) return reply;
     // Terms §12: prices include the tax of where the person lives, so the list prices for a place: the country the
-    // visitor chose, else the signed-in account's sign-up country, else the connection's, else the default country
-    // (and in the US and Canada the postal code). A query that does not parse is no choice at all.
+    // visitor chose, else the signed-in account's sign-up country, else the connection's, else the default country.
+    // In the US and Canada the list shows our price before tax, and the checkout adds the billing address's tax. A
+    // query that does not parse is no choice at all.
     const query = BillingPlansQuerySchema.safeParse(request.query);
     const country = query.success ? query.data.country : undefined;
     // The account's country is read only when nothing was chosen; a read that fails, however it fails, answers as for
@@ -315,14 +309,13 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     const place = pricingPlace({
       geo: deps.geo, ip: source(request).ip, country,
       ...(accountCountry === undefined ? {} : { accountCountry }),
-      ...(deps.defaultCountry === undefined ? {} : { defaultCountry: deps.defaultCountry }),
-      postalCode: query.success ? query.data.postal_code : undefined
+      ...(deps.defaultCountry === undefined ? {} : { defaultCountry: deps.defaultCountry })
     });
     // Spec 2026-10-05 §2.16.1: every plan's net price in each currency, and the one that place pays in.
     const currency: BillingCurrency = priceCurrencyFor(plans, place.country);
     // The list never fails over its tax: a reader that throws is TAX_UNAVAILABLE, and no price is offered.
     const read = place.status !== "READY" || place.country === null || deps.displayedTax === undefined ? null
-      : await deps.displayedTax.read({ country: place.country, postalCode: place.postalCode }).catch(() => null);
+      : await deps.displayedTax.read({ country: place.country, postalCode: null }).catch(() => null);
     // A price is shown with tax only when every plan has one in this currency; never a net price called a total.
     const tax = read !== null && read.currency === currency
       && plans.plans.every((plan) => read.totalMicros.has(plan.planId)) ? read : null;
@@ -333,7 +326,7 @@ export function installBillingRoutes(api: FastifyInstance, deps: BillingRouteDep
     return reply.send(BillingPlansResponseSchema.parse({
       currency,
       place: {
-        country: place.country, postal_code: place.postalCode,
+        country: place.country,
         status: tax !== null ? "PRICED" : place.status === "READY" ? "TAX_UNAVAILABLE" : place.status
       },
       tax: tax === null ? null : {

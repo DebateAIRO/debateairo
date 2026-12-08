@@ -84,6 +84,7 @@
   "home.closingLede": "Esitä yksi kysymys. Saat selkeän vastauksen, kohdat, joiden varassa se on, ja sen, mikä on yhä auki.",
   "home.pricingCopyTaxIncluded": "Aloita maksutta. Maksulliset tilaukset alkaen {price} kuukaudessa, sisältää veron. Voit peruuttaa milloin tahansa.",
   "home.pricingCopyNoTax": "Aloita maksutta. Maksulliset tilaukset alkaen {price} kuukaudessa, ei lisättyä veroa. Voit peruuttaa milloin tahansa.",
+  "home.pricingCopyTaxAtPayment": "Aloita maksutta. Maksulliset tilaukset alkaen {price} kuukaudessa, lisäksi vero kassalla. Voit peruuttaa milloin tahansa.",
   "home.pricingCopyChoose": "Aloita maksutta. Maksullisten tilausten hinnat sisältävät maasi veron. Voit peruuttaa milloin tahansa.",
   "home.pricingCopyFree": "Aloita maksutta. Korttia ei tarvita.",
   "home.pricingLink": "Katso tilaukset",

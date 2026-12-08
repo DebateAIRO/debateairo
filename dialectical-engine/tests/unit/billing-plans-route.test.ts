@@ -61,7 +61,7 @@ describe("P8a GET /v1/billing/plans", () => {
     const response = await api.inject({ method: "GET", url: "/v1/billing/plans" });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      currency: "USD", place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, tax: null, plans: PLANS_ANSWER
+      currency: "USD", place: { country: null, status: "COUNTRY_NEEDED" }, tax: null, plans: PLANS_ANSWER
     });
     expect(response.body).not.toMatch(/credit|6\.60|220\.00|0\.33/);
     expect(BillingPlansResponseSchema.safeParse({
@@ -70,7 +70,7 @@ describe("P8a GET /v1/billing/plans", () => {
     }).success).toBe(false);
     // Part C: one price per plan is gone; every plan carries all three.
     expect(BillingPlansResponseSchema.safeParse({
-      currency: "USD", place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, tax: null,
+      currency: "USD", place: { country: null, status: "COUNTRY_NEEDED" }, tax: null,
       plans: [{ plan_id: "PLUS", net_price: "20.00", total_price: null, allowance_vs_plus: "1" }]
     }).success).toBe(false);
     await api.close();
@@ -88,7 +88,7 @@ describe("P8a GET /v1/billing/plans", () => {
     // With no tax reader composed, a known place is TAX_UNAVAILABLE: no price, never one before tax.
     const answers: Array<[string, string, string]> = [
       ["198.51.100.10", "RON", "TAX_UNAVAILABLE"], ["198.51.100.20", "EUR", "TAX_UNAVAILABLE"],
-      ["198.51.100.30", "USD", "POSTAL_CODE_NEEDED"],
+      ["198.51.100.30", "USD", "TAX_AT_PAYMENT"],
       // An unknown place, a Tor exit and an address that is not an IP say nothing about where the person is billed.
       ["198.51.100.99", "USD", "COUNTRY_NEEDED"], ["198.51.100.40", "USD", "COUNTRY_NEEDED"], ["not-an-address", "USD", "COUNTRY_NEEDED"]
     ];
@@ -150,10 +150,10 @@ describe("P8a GET /v1/billing/plans", () => {
 });
 
 /**
- * Terms §12: "Prices include VAT, GST or sales tax, which depends on where you live". The list prices every plan for a
- * place, from the tax engine the quote asks (FakeTaxEngine's rates: RO 21 %, DE 19 %, FR 20 %, Texas 6.25 % by its
- * postal code; elsewhere none): the country the visitor chose, else the connection's, and in the US and Canada the
- * postal code. A place it cannot price yet gets no price at all, never one before tax.
+ * Terms §12: "Prices include VAT or GST, which depends on where you live". The list prices every plan for a
+ * place, from the tax engine the quote asks (FakeTaxEngine's rates: RO 21 %, DE 19 %, FR 20 %; elsewhere none): the
+ * country the visitor chose, else the connection's. The US and Canada show our price before tax (TAX_AT_PAYMENT), the
+ * checkout adding the billing address's tax; any other place it cannot price yet gets no price at all.
  */
 describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", () => {
   const PLACES: Readonly<Record<string, Readonly<{ country: string; tor: boolean }>>> = {
@@ -198,7 +198,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
   it("prices each plan with its own country's tax, in that country's currency", async () => {
     const { api, read, totals } = taxed();
     const romania = await read("198.51.100.10");
-    expect([romania.currency, romania.place]).toEqual(["RON", { country: "RO", postal_code: null, status: "PRICED" }]);
+    expect([romania.currency, romania.place]).toEqual(["RON", { country: "RO", status: "PRICED" }]);
     expect(romania.tax).toEqual({ country: "RO", tax_name: "VAT", tax_rate_bp: 2_100, tax_status: "TAXABLE" });
     expect(totals(romania)).toEqual({ FREE: "0.00", PLUS: "121.00", PRO: "302.50", MAX: "1210.00" });
     const germany = await read("198.51.100.20");
@@ -225,7 +225,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     expect([chosen.currency, chosen.place.country, chosen.tax?.country]).toEqual(["RON", "RO", "RO"]);
     expect(totals(chosen).PLUS).toBe("121.00");
     // An unknown connection is no obstacle once a country is chosen; a malformed choice is no choice.
-    expect((await read("198.51.100.99", "?country=FR")).place).toEqual({ country: "FR", postal_code: null, status: "PRICED" });
+    expect((await read("198.51.100.99", "?country=FR")).place).toEqual({ country: "FR", status: "PRICED" });
     expect((await read("198.51.100.20", "?country=Germany")).place.country).toBe("DE");
     await api.close();
   });
@@ -234,7 +234,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     const { api, tax, read } = taxed();
     for (const remoteAddress of ["198.51.100.99", "198.51.100.40", "not-an-address"]) {
       const answer = await read(remoteAddress);
-      expect(unpriced(answer), remoteAddress).toEqual({ country: null, postal_code: null, status: "COUNTRY_NEEDED" });
+      expect(unpriced(answer), remoteAddress).toEqual({ country: null, status: "COUNTRY_NEEDED" });
       expect(answer.currency).toBe("USD");
     }
     expect(tax.quotedCurrencies).toEqual([]);
@@ -258,7 +258,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     // An unknown address, a Tor exit, an address that is not one: priced for Romania at once, nothing to press.
     for (const remoteAddress of ["198.51.100.99", "198.51.100.40", "not-an-address"]) {
       const answer = await read(remoteAddress);
-      expect([answer.currency, answer.place], remoteAddress).toEqual(["RON", { country: "RO", postal_code: null, status: "PRICED" }]);
+      expect([answer.currency, answer.place], remoteAddress).toEqual(["RON", { country: "RO", status: "PRICED" }]);
       expect(answer.plans.map((plan) => plan.total_price), remoteAddress).toEqual(["0.00", "121.00", "302.50", "1210.00"]);
     }
     // A known connection and a chosen country still win over the default.
@@ -267,39 +267,37 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     await api.close();
   });
 
-  it("prices the US and Canada by the postal code, as the checkout does, and asks for one until it is given", async () => {
-    const { api, tax, read, totals } = taxed();
+  it("shows the US and Canada our price before tax and asks the tax engine nothing: the checkout adds the tax", async () => {
+    const { api, tax, read } = taxed();
     const quote = vi.spyOn(tax, "quote");
-    expect(unpriced(await read("198.51.100.30"))).toEqual({ country: "US", postal_code: null, status: "POSTAL_CODE_NEEDED" });
-    expect(unpriced(await read("198.51.100.31"))).toEqual({ country: "CA", postal_code: null, status: "POSTAL_CODE_NEEDED" });
-    expect(quote).not.toHaveBeenCalled();
-    // Texas: its 6.25 % is in the price; the ZIP+4's extra digits do not make another place.
-    const texas = await read("198.51.100.30", "?postal_code=75201-1234");
-    expect(texas.place).toEqual({ country: "US", postal_code: "75201", status: "PRICED" });
-    expect(texas.tax).toEqual({ country: "US", tax_name: "Sales tax", tax_rate_bp: 625, tax_status: "TAXABLE" });
-    expect(totals(texas)).toEqual({ FREE: "0.00", PLUS: "21.25", PRO: "53.13", MAX: "212.50" });
-    expect(quote.mock.calls[0]?.[0].location).toEqual(
-      { country: "US", region: null, postalCode: "75201", city: null, street: null, ip: null }
-    );
-    // A state the seller does not collect in: the total is the net, and says no tax is added.
-    const oregon = await read("198.51.100.30", "?postal_code=97201");
-    expect([oregon.place.status, oregon.tax?.tax_rate_bp, totals(oregon).PLUS]).toEqual(["PRICED", 0, "20.00"]);
-    // Canada's code is sent as written on mail ("A1A 1A1"); one that does not fit the country's format is sent back.
-    expect((await read("198.51.100.31", "?postal_code=m5v3l9")).place).toEqual({ country: "CA", postal_code: "M5V 3L9", status: "PRICED" });
-    expect(unpriced(await read("198.51.100.30", "?postal_code=ABCDE")).status).toBe("POSTAL_CODE_INVALID");
-    // Elsewhere a postal code changes nothing.
-    expect((await read("198.51.100.20", "?postal_code=10115")).place).toEqual({ country: "DE", postal_code: null, status: "PRICED" });
+    for (const [remoteAddress, country] of [["198.51.100.30", "US"], ["198.51.100.31", "CA"]] as const) {
+      const answer = await read(remoteAddress);
+      expect([answer.place, answer.tax], country).toEqual([{ country, status: "TAX_AT_PAYMENT" }, null]);
+      expect(answer.plans.map((plan) => plan.total_price), country).toEqual([null, null, null, null]);
+      expect(answer.plans.find((plan) => plan.plan_id === "PLUS")?.net_prices.USD, country).toBe("20.00");
+    }
+    // An old link's postal code is dropped: it neither prices nor changes the place.
+    expect((await read("198.51.100.30", "?postal_code=75201")).place).toEqual({ country: "US", status: "TAX_AT_PAYMENT" });
+    expect((await read("198.51.100.20", "?postal_code=10115")).place).toEqual({ country: "DE", status: "PRICED" });
+    expect(quote.mock.calls.every(([call]) => call.location.country === "DE")).toBe(true);
     await api.close();
   });
 
-  /** The US and Canada are priced by a postal code the visitor gives (New York; Toronto). */
-  const EVERY_COUNTRY_POSTAL_CODES: Readonly<Record<string, string>> = { US: "10001", CA: "M5V 3L9" };
-  /** Each country the page offers comes back PRICED with its own tax, every plan's total its net plus that tax. */
+  /** The US and Canada show our price before tax (owner, 8 Dec 2026): the checkout adds the billing address's tax. */
+  const TAX_AT_PAYMENT_COUNTRIES: ReadonlySet<string> = new Set(["US", "CA"]);
+  /**
+   * Each country the page offers comes back PRICED with its own tax, every plan's total its net plus that tax; the US and
+   * Canada come back TAX_AT_PAYMENT, with no tax and no total.
+   */
   async function expectEveryCountryPriced(read: (remoteAddress: string, query?: string) => Promise<Answer>) {
     expect(COUNTRY_CODES).toHaveLength(249);
     for (const country of COUNTRY_CODES) {
-      const postal = EVERY_COUNTRY_POSTAL_CODES[country];
-      const answer = await read("198.51.100.99", `?country=${country}${postal === undefined ? "" : `&postal_code=${encodeURIComponent(postal)}`}`);
+      const answer = await read("198.51.100.99", `?country=${country}`);
+      if (TAX_AT_PAYMENT_COUNTRIES.has(country)) {
+        expect([answer.place.status, answer.tax, answer.plans.every((plan) => plan.total_price === null)], country)
+          .toEqual(["TAX_AT_PAYMENT", null, true]);
+        continue;
+      }
       expect(answer.place.status, country).toBe("PRICED");
       expect(answer.tax?.country, country).toBe(country);
       const rate = answer.tax!.tax_rate_bp as number;
@@ -335,13 +333,14 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
       answers.set(String(answer.place.country), answer);
       return answer;
     });
-    // Three paid plans per country, each asked once, for that country (and the US/Canadian postal code), in its currency.
+    // Three paid plans per country, each asked once, for that country alone, in its currency; never the US or Canada.
     const calculations = quaderno.requests.filter((request) => request.path === "/api/tax_rates/calculate");
-    expect(calculations).toHaveLength(COUNTRY_CODES.length * 3);
+    expect(calculations).toHaveLength((COUNTRY_CODES.length - TAX_AT_PAYMENT_COUNTRIES.size) * 3);
     for (const request of calculations) {
       const country = request.query.to_country!;
       expect(request.query, country).toMatchObject({ currency: answers.get(country)!.currency, tax_behavior: "exclusive" });
-      expect(request.query.to_postal_code, country).toBe(EVERY_COUNTRY_POSTAL_CODES[country]);
+      expect(TAX_AT_PAYMENT_COUNTRIES.has(country), country).toBe(false);
+      expect(request.query.to_postal_code, country).toBeUndefined();
     }
     await api.close();
     await quaderno.stop();
@@ -367,15 +366,15 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
   it("keeps only so many places, forgetting the least recently read first", async () => {
     const { api, tax, read } = taxed(new FakeTaxEngine(), () => NOW, { maxPlaces: 2 });
     const quote = vi.spyOn(tax, "quote");
-    await read("198.51.100.30", "?postal_code=75201");
-    await read("198.51.100.30", "?postal_code=97201");
-    await read("198.51.100.30", "?postal_code=75201");
+    await read("198.51.100.99", "?country=DE");
+    await read("198.51.100.99", "?country=FR");
+    await read("198.51.100.99", "?country=DE");
     expect(quote).toHaveBeenCalledTimes(6);
-    await read("198.51.100.30", "?postal_code=10001");
-    // 97201 was read least recently, so it made room; 75201 is still kept.
-    await read("198.51.100.30", "?postal_code=75201");
+    await read("198.51.100.99", "?country=IT");
+    // FR was read least recently, so it made room; DE is still kept.
+    await read("198.51.100.99", "?country=DE");
     expect(quote).toHaveBeenCalledTimes(9);
-    await read("198.51.100.30", "?postal_code=97201");
+    await read("198.51.100.99", "?country=FR");
     expect(quote).toHaveBeenCalledTimes(12);
     await api.close();
   });
@@ -385,7 +384,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     const { api, tax, audit, read } = taxed(new FakeTaxEngine(), () => new Date(now));
     tax.failNext("TAX_SERVICE_UNAVAILABLE");
     const down = await read("198.51.100.20");
-    expect([down.currency, unpriced(down)]).toEqual(["EUR", { country: "DE", postal_code: null, status: "TAX_UNAVAILABLE" }]);
+    expect([down.currency, unpriced(down)]).toEqual(["EUR", { country: "DE", status: "TAX_UNAVAILABLE" }]);
     expect(audit).toEqual([
       { event: "billing.plans.tax_unavailable", country: "DE", code: "TAX_SERVICE_UNAVAILABLE", reason: "UNKNOWN" }
     ]);
@@ -396,17 +395,6 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     now += 1;
     expect((await read("198.51.100.20")).tax).toMatchObject({ country: "DE", tax_rate_bp: 1_900 });
     expect(quote).toHaveBeenCalledTimes(3);
-    await api.close();
-  });
-
-  it("never writes a postal code into the audit line", async () => {
-    const { api, tax, audit, read } = taxed();
-    tax.failNext("TAX_SERVICE_REFUSED");
-    await read("198.51.100.30", "?postal_code=75201");
-    expect(audit).toEqual([
-      { event: "billing.plans.tax_unavailable", country: "US", code: "TAX_SERVICE_REFUSED", reason: "UNKNOWN" }
-    ]);
-    expect(JSON.stringify(audit)).not.toContain("75201");
     await api.close();
   });
 
@@ -465,7 +453,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
 
   it("refuses a list whose price, tax and place disagree", () => {
     const tax = { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" };
-    const priced = { country: "DE", postal_code: null, status: "PRICED" };
+    const priced = { country: "DE", status: "PRICED" };
     const plus = { plan_id: "PLUS", net_prices: PLANS_ANSWER[1]!.net_prices, allowance_vs_plus: "1" };
     const parse = (place: unknown, taxed: unknown, total: string | null) =>
       BillingPlansResponseSchema.safeParse({ currency: "EUR", place, tax: taxed, plans: [{ ...plus, total_price: total }] }).success;
@@ -746,7 +734,7 @@ describe("GET /v1/billing/plans names the payment system, so the pages know when
     return root;
   }
   const BASE_ANSWER = {
-    currency: "USD", place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, tax: null, plans: [PLANS_ANSWER[1]]
+    currency: "USD", place: { country: null, status: "COUNTRY_NEEDED" }, tax: null, plans: [PLANS_ANSWER[1]]
   };
 
   it("lets the contract carry sandbox, live or nothing, and nothing else", () => {
@@ -927,11 +915,11 @@ describe("GET /v1/billing/plans starts from the signed-in account's sign-up coun
     expect(seen(await get(api, testSessionHeaders(OWNER), "/v1/billing/plans?country=zz9"))).toEqual([200, "RON", "RO"]);
   });
 
-  it("uses a postal code with the account's country, as with a chosen one", async () => {
+  it("prices a US account's country before tax, as a chosen one", async () => {
     const { api } = plansApi({ read: async () => "US" });
-    const response = await get(api, testSessionHeaders(OWNER), "/v1/billing/plans?postal_code=75201");
+    const response = await get(api, testSessionHeaders(OWNER), "/v1/billing/plans");
     expect(seen(response)).toEqual([200, "USD", "US"]);
-    expect(response.json<{ place: { postal_code: string | null } }>().place.postal_code).toBe("75201");
+    expect(response.json<{ place: { status: string } }>().place.status).toBe("TAX_AT_PAYMENT");
   });
 
   it("prices by the account's country even over a Tor exit", async () => {
@@ -974,8 +962,8 @@ describe("GET /v1/billing/plans starts from the signed-in account's sign-up coun
 /**
  * The plans list says whether the paid plans can be bought from the place it prices, by the account asking, so the
  * cards say it before the checkout refuses: the country's own payment switch in the country policy the quote uses
- * (here the code's own defaults), then the US state or Canadian province the postal code names, then, for a signed-in
- * account only, the buyer rule. Pricing is unchanged by it, and the checkout keeps its own refusals.
+ * (here the code's own defaults), then, for a signed-in account only, the buyer rule (a closed US state or Canadian
+ * province is refused by the checkout alone, from the billing address). Pricing is unchanged by it, and the checkout keeps its own refusals.
  */
 describe("GET /v1/billing/plans says whether the paid plans can be bought there", () => {
   const POLICY = countryPolicyFromValue(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value, COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
@@ -1056,22 +1044,12 @@ describe("GET /v1/billing/plans says whether the paid plans can be bought there"
     expect(buyerAdmits).not.toHaveBeenCalled();
   });
 
-  it("answers REGION_CLOSED or REGION_TERMS_EXCLUDED once the postal code names a closed state or province", async () => {
-    const { read, buyerAdmits } = routes();
-    const purchase = async (query: string) => (await read(query, true, "198.51.100.30")).purchase;
-    // Before a postal code, and with one that does not fit, nothing names a state: the buyer rule decides.
-    expect(await purchase("")).toBe("INVITED_ONLY");
-    expect(await purchase("?postal_code=ABCDE")).toBe("INVITED_ONLY");
-    buyerAdmits.mockClear();
-    expect(await purchase("?postal_code=96801")).toBe("REGION_CLOSED");
-    expect(await purchase("?postal_code=20001")).toBe("REGION_CLOSED");
-    expect(await purchase("?country=CA&postal_code=S4P%203Y2")).toBe("REGION_CLOSED");
-    expect(await purchase("?postal_code=37201")).toBe("REGION_TERMS_EXCLUDED");
-    expect(await purchase("?postal_code=39201")).toBe("REGION_TERMS_EXCLUDED");
-    expect(buyerAdmits).not.toHaveBeenCalled();
-    // Ohio is closed only for business buyers, and the list assumes no company; Texas and Ontario are open.
-    for (const query of ["?postal_code=43215", "?postal_code=75201", "?country=CA&postal_code=M5V%203L9"]) {
+  it("names no closed state or province, since the list takes no postal code: the checkout refuses one", async () => {
+    const { read } = routes();
+    // Hawaii, DC, Tennessee, Mississippi, Saskatchewan: an old link's postal code is dropped, the buyer rule decides.
+    for (const query of ["?postal_code=96801", "?postal_code=20001", "?postal_code=37201", "?postal_code=39201", "?country=CA&postal_code=S4P%203Y2"]) {
       expect((await read(query, false, "198.51.100.30")).purchase, query).toBe("OPEN");
+      expect((await read(query, true, "198.51.100.30")).purchase, query).toBe("INVITED_ONLY");
     }
   });
 
@@ -1088,7 +1066,7 @@ describe("GET /v1/billing/plans says whether the paid plans can be bought there"
   it("without a country policy says nothing about the place, and still follows the buyer rule", async () => {
     const { read } = routes({ countryPolicy: false });
     expect((await read("?country=KR")).purchase).toBe("OPEN");
-    expect((await read("?country=US&postal_code=96801")).purchase).toBe("OPEN");
+    expect((await read("?country=US")).purchase).toBe("OPEN");
     expect((await read("?country=KR", true)).purchase).toBe("INVITED_ONLY");
     // With no buyer rule either, as off the hosted preview: OPEN for everyone.
     const { read: plain } = routes({ countryPolicy: false, buyerRule: false });
@@ -1101,7 +1079,7 @@ describe("GET /v1/billing/plans says whether the paid plans can be bought there"
     });
     const told = routes({ deps: { plans: testRegionalPlans, displayedTax } });
     const untold = routes({ deps: { plans: testRegionalPlans, displayedTax }, countryPolicy: false, buyerRule: false });
-    for (const query of ["?country=KR", "?country=DE", "?country=US&postal_code=96801"]) {
+    for (const query of ["?country=KR", "?country=DE", "?country=US"]) {
       const { purchase, ...priced } = await told.read(query, true);
       const { purchase: _open, ...before } = await untold.read(query, true);
       expect(purchase, query).not.toBe("OPEN");
@@ -1119,7 +1097,7 @@ describe("GET /v1/billing/plans says whether the paid plans can be bought there"
 
   it("lets the contract carry the five values or nothing, and nothing else", () => {
     const base = {
-      currency: "USD", place: { country: "DE", postal_code: null, status: "TAX_UNAVAILABLE" }, tax: null, plans: [PLANS_ANSWER[1]]
+      currency: "USD", place: { country: "DE", status: "TAX_UNAVAILABLE" }, tax: null, plans: [PLANS_ANSWER[1]]
     };
     for (const purchase of ["OPEN", "COUNTRY_CLOSED", "REGION_CLOSED", "REGION_TERMS_EXCLUDED", "INVITED_ONLY"]) {
       expect(BillingPlansResponseSchema.parse({ ...base, purchase }).purchase).toBe(purchase);

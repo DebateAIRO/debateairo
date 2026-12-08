@@ -87,6 +87,7 @@
   "home.closingLede": "Cuir ceist amháin. Faigheann tú freagra simplí, na pointí ar a bhfuil sé bunaithe, agus cad atá oscailte fós.",
   "home.pricingCopyTaxIncluded": "Tosaigh saor in aisce. Tosaíonn pleananna íoctha ag {price} sa mhí, cáin san áireamh. Cealaigh am ar bith.",
   "home.pricingCopyNoTax": "Tosaigh saor in aisce. Tosaíonn pleananna íoctha ag {price} sa mhí, gan cáin curtha leis. Cealaigh am ar bith.",
+  "home.pricingCopyTaxAtPayment": "Tosaigh saor in aisce. Tosaíonn pleananna íoctha ag {price} sa mhí, móide cáin ag an tseiceáil. Cealaigh am ar bith.",
   "home.pricingCopyChoose": "Tosaigh saor in aisce. Áirítear cáin do thíre i bpraghsanna na bpleananna íoctha. Cealaigh am ar bith.",
   "home.pricingCopyFree": "Tosaigh saor in aisce. Níl cárta ag teastáil.",
   "home.pricingLink": "Féach na pleananna",

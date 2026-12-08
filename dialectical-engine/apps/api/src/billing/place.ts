@@ -53,9 +53,14 @@ export const PRICED_REGION_COUNTRIES: ReadonlySet<string> = new Set(["US", "CA"]
 
 export type PricingPlace = Readonly<{
   country: string | null;
-  /** The postal code as the tax engine is sent it (US: the five-digit ZIP; Canada: "A1A 1A1"); null elsewhere. */
-  postalCode: string | null;
-  status: "READY" | "COUNTRY_NEEDED" | "POSTAL_CODE_NEEDED" | "POSTAL_CODE_INVALID";
+  /**
+   * READY: the list shows the place's prices with its tax in them. TAX_AT_PAYMENT (owner, 8 Dec 2026, as Stripe, Paddle,
+   * OpenAI and Anthropic do it): in the US and Canada the tax depends on the state or province, and on the local rates
+   * under it, which only the billing address tells; a connection's address cannot tell it, so the list shows our price
+   * before tax and the checkout works the tax out from the billing address before the buyer pays. COUNTRY_NEEDED: no
+   * country is known and the route has no default.
+   */
+  status: "READY" | "TAX_AT_PAYMENT" | "COUNTRY_NEEDED";
 }>;
 
 /**
@@ -69,9 +74,8 @@ export const PRICING_DEFAULT_COUNTRY = "RO";
 /**
  * Terms §12: the place the plans list prices for. Four sources in order: the country the visitor chose (the checkout's
  * declared country), else the signed-in account's sign-up country, else the connection's, else the default country the
- * route is given; none of them is COUNTRY_NEEDED.
- * In the US and Canada the state's or province's tax comes from the postal code, so a price there waits for one that
- * fits the country's format (the kernel's own check, as the checkout's); elsewhere a postal code is not used.
+ * route is given; none of them is COUNTRY_NEEDED. A US or Canadian place is TAX_AT_PAYMENT: no postal code is asked
+ * before the checkout, where the billing address prices the tax.
  */
 export function pricingPlace(input: Readonly<{
   geo: GeoLookup | undefined; ip: string; country: string | undefined;
@@ -79,19 +83,11 @@ export function pricingPlace(input: Readonly<{
   accountCountry?: string | null;
   /** The country priced when no other source names one; null or absent asks for a country instead. */
   defaultCountry?: string | null;
-  postalCode: string | undefined;
 }>): PricingPlace {
   const country = input.country ?? input.accountCountry ?? connectionCountry({ geo: input.geo, ip: input.ip })
     ?? input.defaultCountry ?? null;
-  if (country === null) return Object.freeze({ country: null, postalCode: null, status: "COUNTRY_NEEDED" as const });
-  if (!PRICED_REGION_COUNTRIES.has(country)) return Object.freeze({ country, postalCode: null, status: "READY" as const });
-  if (input.postalCode === undefined) return Object.freeze({ country, postalCode: null, status: "POSTAL_CODE_NEEDED" as const });
-  const typed = input.postalCode.toUpperCase().replace(/[\s-]+/gu, "");
-  if (paymentRegionsOf({ country, postalCode: typed, region: null }).kind === "POSTCODE_INVALID") {
-    return Object.freeze({ country, postalCode: null, status: "POSTAL_CODE_INVALID" as const });
-  }
-  const postalCode = country === "US" ? typed.slice(0, 5) : `${typed.slice(0, 3)} ${typed.slice(3)}`;
-  return Object.freeze({ country, postalCode, status: "READY" as const });
+  if (country === null) return Object.freeze({ country: null, status: "COUNTRY_NEEDED" as const });
+  return Object.freeze({ country, status: PRICED_REGION_COUNTRIES.has(country) ? "TAX_AT_PAYMENT" as const : "READY" as const });
 }
 
 /**

@@ -45,7 +45,7 @@ type LandingPlans = Readonly<{
 }>;
 
 /** The place a visitor chose in the landing's place form (the pricing page's own form, sent back to the landing). */
-type PlaceParams = Readonly<{ country?: string | string[]; postal_code?: string | string[] }>;
+type PlaceParams = Readonly<{ country?: string | string[] }>;
 
 /** One value of a search parameter, or nothing: a repeated or empty one is no choice (as on the pricing page). */
 function single(value: string | string[] | undefined): string | undefined {
@@ -53,7 +53,7 @@ function single(value: string | string[] | undefined): string | undefined {
 }
 
 /** As on the pricing page: an answer without a place (only a hand-made one) is priced nowhere, so it shows no price. */
-const NO_PLACE: BillingPlansPlace = Object.freeze({ country: null, postal_code: null, status: "TAX_UNAVAILABLE" });
+const NO_PLACE: BillingPlansPlace = Object.freeze({ country: null, status: "TAX_UNAVAILABLE" });
 
 function pickMessages(catalog: MessageCatalog, keep: (key: string) => boolean): MessageCatalog {
   return Object.freeze(Object.fromEntries(Object.entries(catalog).filter(([key]) => keep(key))));
@@ -61,7 +61,8 @@ function pickMessages(catalog: MessageCatalog, keep: (key: string) => boolean): 
 
 /**
  * The landing's one plans read: the lowest paid price for the price line (the total with the connection country's tax
- * in it, Terms §12; with no priced place, no price at all), and whether billing is on for the footer. Only the route's
+ * in it, Terms §12; in the US and Canada our price before tax, the tax added at checkout; with no priced place, no
+ * price at all), and whether billing is on for the footer. Only the route's
  * 404 means off (local mode, or hosted before the switch), exactly as billingIsOn() decides. The same answer says
  * whether card payments run on NETOPIA's sandbox: then the price line carries the test-mode note, which goes away by
  * itself once the server is switched to live payments. The same answer also fills the landing's plans, for the
@@ -72,23 +73,21 @@ async function landingPlans(locale: string, headerStore: Headers, params: PlaceP
   const footer = (billingOn: boolean): SiteFooterBilling =>
     Object.freeze({ billingOn, marks: availablePaymentMarks(), netopiaLogo: netopiaLogoAddress() });
   const country = single(params.country);
-  const postalCode = single(params.postal_code);
-  const chosen = country !== undefined || postalCode !== undefined;
   try {
     const client = createServerContractClient(
       fetch, undefined, headerStore.get("user-agent") ?? undefined, readTrustedClientIp(headerStore)
     );
-    const answer = await (chosen ? client.getBillingPlans({
-      ...(country === undefined ? {} : { country }), ...(postalCode === undefined ? {} : { postalCode })
-    }) : client.getBillingPlans());
+    const answer = await (country !== undefined ? client.getBillingPlans({ country }) : client.getBillingPlans());
     const paid = answer.plans.filter((plan) => plan.plan_id !== "FREE");
     // `!= null`: an answer without the fields (only a hand-made one: the contract client requires them) is UNPRICED. A
-    // place closed for payment is given no price either: the plans say it is closed instead.
-    const tax = paid.every((plan) => plan.total_price != null) && !placeClosedForPayment(answer.purchase)
-      ? pricedTax(answer) : "UNPRICED";
+    // place closed for payment is given no price either: the plans say it is closed instead. Where the tax is added at
+    // checkout (the US and Canada) the line names our price before tax and says so.
+    const told = pricedTax(answer);
+    const tax = !placeClosedForPayment(answer.purchase)
+      && (told === "AT_PAYMENT" || paid.every((plan) => plan.total_price != null)) ? told : "UNPRICED";
     const lowest = tax === "UNPRICED" ? undefined : paid
       // Spec 2026-10-05 §2.16.1: in the currency the visitor's connection pays in.
-      .flatMap((plan) => plan.total_price ?? [])
+      .flatMap((plan) => (tax === "AT_PAYMENT" ? plan.net_prices[answer.currency] : plan.total_price) ?? [])
       .sort((left, right) => Number(left) - Number(right))[0];
     const billingCatalog = await loadNamespace(locale, "billing");
     const testModeNote = answer.environment === "sandbox" ? t(billingCatalog, "billing.testMode.notice") : null;
@@ -100,8 +99,6 @@ async function landingPlans(locale: string, headerStore: Headers, params: PlaceP
         catalog: billingCatalog, locale, currency: answer.currency, place,
         tax: answer.place == null ? null : answer.tax ?? null,
         plans: answer.plans.filter((plan): plan is PricingPlan => isBillingPlanId(plan.plan_id)),
-        // The postal code as typed, given back to the place form when it did not fit.
-        typedPostalCode: postalCode,
         purchase: answer.purchase
       })
     });

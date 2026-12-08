@@ -35,10 +35,8 @@ import {
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
-import { paymentRegionsOf } from "../../packages/kernel/src/payment-regions.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
-import { decidePaymentRegion } from "../../apps/api/src/billing/place.js";
 import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.js";
 import {
   contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedPublicDebates, visibilityOf,
@@ -1111,7 +1109,7 @@ function billingUsage(now = Date.now(), plan_id: PlanMode = planMode, usage: Usa
 /** The register's default plans (packages/register/src/billing-plans.ts), in US dollars, for no place yet. */
 const BILLING_PLANS = Object.freeze({
   currency: "USD",
-  place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" },
+  place: { country: null, status: "COUNTRY_NEEDED" },
   tax: null,
   plans: [
     { plan_id: "FREE", net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: null, allowance_vs_plus: "0.04" },
@@ -1147,35 +1145,25 @@ const QUADERNO = quadernoPricingFromKeyFile({
 });
 
 /**
- * Terms §12, as GET /v1/billing/plans answers: the plans priced for the place asked (?country=, and in the US and
- * Canada ?postal_code=, checked by the kernel's own format as the API does), in that place's currency, each with its
- * total including that place's tax. Until the place is known no total is sent, and the pricing page shows no paid
- * price and asks for the country (Terms §12: prices include the tax, never one before tax).
+ * Terms §12, as GET /v1/billing/plans answers: the plans priced for the place asked (?country=), in that place's
+ * currency, each with its total including that place's tax. In the US and Canada (owner, 8 Dec 2026) the place is
+ * TAX_AT_PAYMENT: no total, the cards show our price before tax and the checkout adds the billing address's tax. Until
+ * the place is known no total is sent, and the pricing page shows no paid price and asks for the country.
  */
-function billingPlans(countryParam: string | null, postalParam: string | null, quaderno?: QuadernoPriced | null) {
+function billingPlans(countryParam: string | null, quaderno?: QuadernoPriced | null) {
   const country = (countryParam ?? "").trim().toUpperCase();
   if (!/^[A-Z]{2}$/u.test(country)) return BILLING_PLANS;
   const currency = priceCurrencyFor(REGISTER_PLANS, country);
-  const unpriced = (status: "POSTAL_CODE_NEEDED" | "POSTAL_CODE_INVALID") =>
-    ({ ...BILLING_PLANS, currency, place: { country, postal_code: null, status } });
-  let postalCode: string | null = null;
-  if (country === "US" || country === "CA") {
-    const typed = (postalParam ?? "").toUpperCase().replace(/[\s-]+/gu, "");
-    if (typed === "") return unpriced("POSTAL_CODE_NEEDED");
-    if (paymentRegionsOf({ country, postalCode: typed, region: null }).kind === "POSTCODE_INVALID") return unpriced("POSTAL_CODE_INVALID");
-    postalCode = country === "US" ? typed.slice(0, 5) : `${typed.slice(0, 3)} ${typed.slice(3)}`;
-  }
+  if (country === "US" || country === "CA") return { ...BILLING_PLANS, currency, place: { country, status: "TAX_AT_PAYMENT" } };
   if (quaderno !== undefined) {
     // Quaderno's own answer for the place; none yet is no price, as the API's TAX_UNAVAILABLE.
-    if (quaderno === null) return { ...BILLING_PLANS, currency, place: { country, postal_code: postalCode, status: "TAX_UNAVAILABLE" } };
+    if (quaderno === null) return { ...BILLING_PLANS, currency, place: { country, status: "TAX_UNAVAILABLE" } };
     return {
-      currency, place: { country, postal_code: postalCode, status: "PRICED" }, tax: quaderno.tax,
+      currency, place: { country, status: "PRICED" }, tax: quaderno.tax,
       plans: BILLING_PLANS.plans.map((plan) => ({ ...plan, total_price: quaderno.totals[plan.plan_id as PlanId] }))
     };
   }
-  const rate = country === "US"
-    ? (postalCode !== null && /^7[5-9]/u.test(postalCode) ? { name: "Sales tax", basisPoints: 625 } : undefined)
-    : MOCK_TAX_RATES[country];
+  const rate = MOCK_TAX_RATES[country];
   const basisPoints = rate?.basisPoints ?? 0;
   const withTax = (net: string) => {
     const cents = Math.round(Number(net) * 100);
@@ -1183,11 +1171,8 @@ function billingPlans(countryParam: string | null, postalParam: string | null, q
   };
   return {
     currency,
-    place: { country, postal_code: postalCode, status: "PRICED" },
-    tax: {
-      country, tax_name: rate?.name ?? (country === "US" ? "Sales tax" : "VAT"), tax_rate_bp: basisPoints,
-      tax_status: rate === undefined ? "NOT_REGISTERED" : "TAXABLE"
-    },
+    place: { country, status: "PRICED" },
+    tax: { country, tax_name: rate?.name ?? "VAT", tax_rate_bp: basisPoints, tax_status: rate === undefined ? "NOT_REGISTERED" : "TAXABLE" },
     plans: BILLING_PLANS.plans.map((plan) => ({ ...plan, total_price: withTax(plan.net_prices[currency]) }))
   };
 }
@@ -1196,20 +1181,15 @@ function billingPlans(countryParam: string | null, postalParam: string | null, q
 const COUNTRY_POLICY = countryPolicyFromValue(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value, COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
 
 /**
- * The plans list with its `purchase`, as the API decides it: nothing with no country; the country's own rule, then the
- * US or Canadian region the postal code names (as a buyer with no company); then, for a signed-in browser, the buyer
- * rule (`MOCK_BUYER`). So `?country=KR` is COUNTRY_CLOSED, `?country=US&postal_code=96801` (Hawaii) REGION_CLOSED and
- * `?country=DE` OPEN.
+ * The plans list with its `purchase`, as the API decides it: nothing with no country; the country's own rule; then, for
+ * a signed-in browser, the buyer rule (`MOCK_BUYER`). So `?country=KR` is COUNTRY_CLOSED and `?country=DE` OPEN. A US
+ * state or Canadian province is refused by the checkout alone, from the billing address.
  */
-function withPurchase<T extends { place: { country: string | null; postal_code: string | null } }>(answer: T, signedIn: boolean) {
-  const { country, postal_code: postalCode } = answer.place;
+function withPurchase<T extends { place: { country: string | null } }>(answer: T, signedIn: boolean) {
+  const { country } = answer.place;
   if (country === null) return answer;
-  const region = postalCode === null ? null : decidePaymentRegion({
-    policy: COUNTRY_POLICY, postcodeMustFit: false, location: { country, postalCode, region: null, company: null }
-  });
   const purchase = !countryRule(COUNTRY_POLICY, country).pay ? "COUNTRY_CLOSED"
-    : region?.kind === "REFUSE" ? (region.code === "REGION_TERMS_EXCLUDED" ? "REGION_TERMS_EXCLUDED" : "REGION_CLOSED")
-      : signedIn && buyerMode === "REFUSE" ? "INVITED_ONLY" : "OPEN";
+    : signedIn && buyerMode === "REFUSE" ? "INVITED_ONLY" : "OPEN";
   return { ...answer, purchase };
 }
 
@@ -1477,8 +1457,8 @@ function startupCheck(): number {
   check("POST /v1/billing/subscription/withdraw", C.BillingWithdrawResponseSchema, { refund: "18.00", currency: "EUR" });
   // The Owner's Gates tab (gates-seed.ts): the five example gates.
   check("GET /v1/admin/gates", C.GatesPageSchema, gatesPage());
-  for (const [country, postal] of [["DE", null], ["RO", null], ["US", "75201"], ["US", null], ["CA", "D1A 1A1"], ["JP", null], ["KR", null], ["US", "96801"]] as const) {
-    check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country, postal), true));
+  for (const country of ["DE", "RO", "US", "CA", "JP", "KR"] as const) {
+    check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country), true));
   }
   // The shelf's draft parts (owner's screen review, 3 Nov) pass their draft schema, and today's contract once held back.
   const index = answerIndex(50, 0);
@@ -2461,14 +2441,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   if (path === "/v1/billing/plans" && isGet) {
     const countryParam = url.searchParams.get("country");
-    const postalParam = url.searchParams.get("postal_code");
-    const table = billingPlans(countryParam, postalParam);
+    const table = billingPlans(countryParam);
     const signedIn = !sessionOut && sessionOf(req.headers.cookie) !== null;
     // With a Quaderno key, a place the table would price is priced by Quaderno instead (MOCK_QUADERNO_API_KEY_PATH).
     if (QUADERNO === null || table.place.status !== "PRICED") return sendJson(req, res, 200, withPurchase(table, signedIn), C.BillingPlansResponseSchema);
-    const place = { country: table.place.country!, postalCode: table.place.postal_code };
+    const place = { country: table.place.country!, postalCode: null };
     const priced = await QUADERNO(place).catch(() => null);
-    return sendJson(req, res, 200, withPurchase(billingPlans(countryParam, postalParam, priced), signedIn), C.BillingPlansResponseSchema);
+    return sendJson(req, res, 200, withPurchase(billingPlans(countryParam, priced), signedIn), C.BillingPlansResponseSchema);
   }
   if (path === "/v1/billing/subscription" && isGet) return sendJson(req, res, 200, billingSubscription(), C.BillingSubscriptionResponseSchema);
   if (path === "/v1/billing/invoices" && isGet) return sendJson(req, res, 200, { invoices: [] }, C.BillingInvoicesResponseSchema);
