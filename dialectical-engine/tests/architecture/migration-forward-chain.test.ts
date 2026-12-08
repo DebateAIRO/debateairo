@@ -2714,9 +2714,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     // The tries are bounded in the table and counted before any AI is asked.
     expect(statements).toContain("CHECK (tries BETWEEN 0 AND 12)");
     expect(statements).toContain("p_max_tries NOT BETWEEN 1 AND 12");
-    // What must hold at every try and inside the publishing transaction: the session that pressed not signed out or revoked, and the
-    // content under 0085's encryption version; the publish takes the press's locks in the press's order and compares the pen name.
+    // What must hold at every try and inside the publishing transaction: the session that pressed not signed out or revoked, no
+    // passkey of the account removed since the press, and the content under 0085's encryption version; the publish takes the
+    // press's locks in the press's order and compares the pen name.
     expect(statements).toContain("WHERE session.session_id = wait.session_id AND identity_user.owner_ref = wait.owner_ref AND session.revoked_at IS NULL)");
+    expect(statements).toContain("WHERE identity_user.owner_ref = wait.owner_ref AND passkey.revoked_at >= wait.asked_at)");
     expect(statements).toContain("AND run.content_encryption_version = 1)");
     for (const name of ["core.open_publish_wait", "core.prepare_waiting_publication", "core.publish_waiting_debate"]) {
       const body = statements.slice(statements.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`));
@@ -2741,6 +2743,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
       "PUBLISH_WAIT_OWNER_UNABLE", "identity.publish_wait", "tests/integration/publish-waits-0237.test.ts", "NOT_CHECKED", "plan_tier",
       "revoked_at", "content_encryption_version", "lock_account_t9_internal", "CHANGED", "public_copy_digest", "debateai_erasure_runtime",
+      "identity.consumer_passkey_credential.revoked_at",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");

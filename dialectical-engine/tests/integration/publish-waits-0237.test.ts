@@ -113,6 +113,26 @@ async function freshSession(): Promise<string> {
   return sessionId;
 }
 
+/** Whether the session is still signed in (not revoked). */
+async function liveSession(sessionId: string): Promise<boolean> {
+  return (await database.pool.query<{ live: boolean }>("SELECT revoked_at IS NULL AS live FROM identity.session WHERE session_id=$1", [sessionId])).rows[0]!.live;
+}
+
+/** A passkey of the owner's, added now as Settings adds one: its id. */
+async function addPasskey(): Promise<string> {
+  const passkey = randomUUID();
+  await seeded([
+    ["INSERT INTO identity.consumer_passkey_subject(user_id,user_handle) VALUES ($1,$2) ON CONFLICT (user_id) DO NOTHING",
+      [owner.userId, randomBytes(32).toString("base64url")]],
+    [`INSERT INTO identity.consumer_passkey_credential(consumer_credential_id,user_id,credential_id,public_key,signature_counter,device_type,backed_up,rp_id,origin)
+      VALUES ($1,$2,$3,'cHVibGlj',0,'singleDevice',false,'debateai.test','https://debateai.test')`, [passkey, owner.userId, randomBytes(16).toString("base64url")]]
+  ]);
+  return passkey;
+}
+/** What a passkey's removal does to its row (0100's identity.remove_consumer_auth_method, 0201's): stamped, never cleared. */
+const removePasskey = (passkey: string) => database.pool.query(
+  "UPDATE identity.consumer_passkey_credential SET revoked_at=clock_timestamp() WHERE consumer_credential_id=$1", [passkey]).then(() => undefined);
+
 /** A finished debate of the owner's, asked on `planTier`, with its settled work, the answer the press and the sweep read, and a session. */
 async function finishedRun(label: string, planTier: "free" | "premium" = "premium", digRun = false): Promise<Run> {
   const marker = `${label}-${randomUUID()}`;
@@ -374,22 +394,56 @@ describe("0237: the wait is bound to the session that pressed", () => {
     const run = await waitingRun("passkey");
     expect(await press(run)).toBe(true);
     await due(run.runId);
-    const passkey = randomUUID();
-    await seeded([
-      ["INSERT INTO identity.consumer_passkey_subject(user_id,user_handle) VALUES ($1,$2) ON CONFLICT (user_id) DO NOTHING",
-        [owner.userId, randomBytes(32).toString("base64url")]],
-      [`INSERT INTO identity.consumer_passkey_credential(consumer_credential_id,user_id,credential_id,public_key,signature_counter,device_type,backed_up,rp_id,origin)
-        VALUES ($1,$2,$3,'cHVibGlj',0,'singleDevice',false,'debateai.test','https://debateai.test')`, [passkey, owner.userId, randomBytes(16).toString("base64url")]],
-      ["INSERT INTO identity.session_sign_in_step(session_id,user_id,first_step,second_step,passkey_id) VALUES ($1,$2,'PASSKEY','PASSKEY',$3)",
-        [run.sessionId, owner.userId, passkey]]
-    ]);
+    const passkey = await addPasskey();
+    await seeded([["INSERT INTO identity.session_sign_in_step(session_id,user_id,first_step,second_step,passkey_id) VALUES ($1,$2,'PASSKEY','PASSKEY',$3)",
+      [run.sessionId, owner.userId, passkey]]]);
     // What removing a new passkey does (0201): the key revoked, and the sessions it signed in ended.
     const remove = async () => {
-      await database.pool.query("UPDATE identity.consumer_passkey_credential SET revoked_at=clock_timestamp() WHERE consumer_credential_id=$1", [passkey]);
+      await removePasskey(passkey);
       await database.pool.query("SELECT identity.end_new_passkey_sessions_internal($1,$2)", [owner.userId, passkey]);
     };
     expect(await sweep(ALLOW, { beforePublish: remove })).toMatchObject({ outcomes: ["ENDED"], ended: 1 });
     expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+  }, 180_000);
+
+  it("an older passkey removed after the press ends the wait at its next try, and inside the publishing transaction too", async () => {
+    // A key the account had before the press, which signed no session in: its removal ends no session, only the wait.
+    const older = await addPasskey();
+    const run = await waitingRun("older-key");
+    expect(await press(run)).toBe(true);
+    await removePasskey(older);
+    await due(run.runId);
+    expect(await sweep(ALLOW)).toMatchObject({ outcomes: [], ended: 1, judgeCalls: 0 });
+    expect(await waitRow(run.runId)).toMatchObject({ outcome: "ENDED" });
+    expect(await ownersRead(run)).toStrictEqual({ ...PRIVATE, publish_wait: { state: "ENDED" } });
+    expect(await liveSession(run.sessionId)).toBe(true);
+    // The removal comes after the checks passed, between the key's intent and the publish: the publishing transaction refuses it.
+    const another = await addPasskey();
+    const late = await waitingRun("older-key-late");
+    expect(await press(late)).toBe(true);
+    await due(late.runId);
+    expect(await sweep(ALLOW, { beforePublish: () => removePasskey(another) })).toMatchObject({ outcomes: ["ENDED"], ended: 1, judgeCalls: PARTS });
+    expect(await publicOf(late.runId)).toEqual({ snapshots: 0, events: [] });
+    expect(await waitRow(late.runId)).toMatchObject({ outcome: "ENDED" });
+  }, 180_000);
+
+  it("a passkey removed before the press leaves the wait standing: the debate goes public", async () => {
+    const before = await addPasskey();
+    await removePasskey(before);
+    const run = await waitingRun("key-gone-before");
+    expect(await press(run)).toBe(true);
+    await due(run.runId);
+    expect(await sweep(ALLOW)).toMatchObject({ outcomes: ["PUBLISHED"], published: 1 });
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 1, events: ["PUBLISHED"] });
+  }, 180_000);
+
+  it("a passkey added after the press leaves the wait standing: the debate goes public", async () => {
+    const run = await waitingRun("key-added-after");
+    expect(await press(run)).toBe(true);
+    await addPasskey();
+    await due(run.runId);
+    expect(await sweep(ALLOW, { beforePublish: () => addPasskey().then(() => undefined) })).toMatchObject({ outcomes: ["PUBLISHED"], published: 1 });
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 1, events: ["PUBLISHED"] });
   }, 180_000);
 
   it("a session that merely ran out by time keeps the wait, and the debate still goes public", async () => {

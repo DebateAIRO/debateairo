@@ -46,11 +46,13 @@
 -- transaction): the wait is open, the debate is still the same owner's (0132's identity.web_evidence_run_owner: the account
 -- active, the debate not erased), no closing of the account was asked for, the session that pressed was not signed out or
 -- revoked (identity.session.revoked_at: a sign-out, a sign-out everywhere, a recovery, a password reset, a removed passkey
--- that signed it in, the team; a session that merely ran out by time or idleness keeps the wait), it is not public, it is not a
--- dig (0171's identity.run_is_dig), it was not asked on the Free plan (core.run.plan_tier, the rule the owner's page offers
--- Publish by) and its content is under encryption version 1 (0085's transition's rule). The publish steps also ask
--- core.run_private_content_is_live. The answer and the digest pressed on are kept: the API ends the wait CHANGED when either
--- no longer matches what would go public.
+-- that signed it in, the team; a session that merely ran out by time or idleness keeps the wait), no passkey of the account was
+-- removed since the press (identity.consumer_passkey_credential.revoked_at, which a removal stamps and nothing clears: whichever
+-- key gave the step-up, since the step-up grant does not record it; a key added after the press changes nothing), it is not
+-- public, it is not a dig (0171's identity.run_is_dig), it was not asked on the Free plan (core.run.plan_tier, the rule the
+-- owner's page offers Publish by) and its content is under encryption version 1 (0085's transition's rule). The publish
+-- steps also ask core.run_private_content_is_live. The answer and the digest pressed on are kept: the API ends the wait
+-- CHANGED when either no longer matches what would go public.
 --
 -- Deleting. The account's rows go with it (the cascade). An erased debate's row goes in the erasure's own transaction
 -- (identity.forget_erased_debate_publish_wait, called beside 0137's identity.forget_erased_debate_public). A refusal's codes are
@@ -102,8 +104,8 @@ SELECT core.install_truncate_guard('identity.publish_wait');
 
 -- 2. What must hold while a debate waits --------------------------------------------------------------------------------
 -- True when the debate's wait is open and it may still go public by itself: the same owner now (account active, debate not
--- erased), no closing of the account asked for, the session that pressed neither signed out nor revoked, not public, not a dig,
--- not asked on the Free plan, its content under encryption version 1.
+-- erased), no closing of the account asked for, the session that pressed neither signed out nor revoked, no passkey of the
+-- account removed since the press, not public, not a dig, not asked on the Free plan, its content under encryption version 1.
 CREATE OR REPLACE FUNCTION identity.publish_wait_holds(p_run_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT COALESCE((
@@ -113,6 +115,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
         WHERE identity_user.owner_ref = wait.owner_ref)
       AND EXISTS (SELECT 1 FROM identity.session AS session JOIN identity."user" AS identity_user ON identity_user.user_id = session.user_id
         WHERE session.session_id = wait.session_id AND identity_user.owner_ref = wait.owner_ref AND session.revoked_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM identity.consumer_passkey_credential AS passkey
+        JOIN identity."user" AS identity_user ON identity_user.user_id = passkey.user_id
+        WHERE identity_user.owner_ref = wait.owner_ref AND passkey.revoked_at >= wait.asked_at)
       AND core.current_publication_of_run(wait.run_id) IS NULL
       AND NOT identity.run_is_dig(wait.run_id)
       AND EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = wait.run_id AND run.plan_tier IS DISTINCT FROM 'free'
@@ -510,6 +515,7 @@ BEGIN
     current_user);
   IF NOT pg_catalog.has_table_privilege(v_owner, 'identity."user"', 'SELECT')
     OR NOT pg_catalog.has_table_privilege(v_owner, 'identity.session', 'SELECT')
+    OR NOT pg_catalog.has_table_privilege(v_owner, 'identity.consumer_passkey_credential', 'SELECT')
     OR NOT pg_catalog.has_table_privilege(v_owner, 'identity.account_erasure_request', 'SELECT')
     OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run', 'SELECT')
     OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_ownership_event', 'SELECT')

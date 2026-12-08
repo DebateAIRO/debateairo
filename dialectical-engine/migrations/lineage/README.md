@@ -3225,9 +3225,13 @@ person's list marks a wait, and an ending until they open the debate's page. The
     wait is open, the debate is still the same owner's (0132's `identity.web_evidence_run_owner`: the account active, the debate
     not erased), no closing of the account was asked for, the session that pressed was not signed out or revoked
     (`identity.session.revoked_at`: a sign-out, a sign-out everywhere, a recovery, a password reset, the removal of a passkey that
-    signed it in, the team; a session that merely ran out by time or idleness keeps the wait), it is not public, it is not a dig
-    (0171's `identity.run_is_dig`), it was not asked on the Free plan (`core.run.plan_tier`, the rule the owner's page offers
-    Publish by) and its content is under `content_encryption_version` 1 (0085's transition's rule). The API ends a wait `CHANGED`
+    signed it in, the team; a session that merely ran out by time or idleness keeps the wait), no passkey of the account was
+    removed since the press (`identity.consumer_passkey_credential.revoked_at`, which a removal stamps and nothing clears: any
+    passkey, since the step-up grant does not record which key gave it; a key removed before the press, or added after it, changes
+    nothing; every account recovery already revokes all the account's sessions, so it ends the wait by the session rule), it is
+    not public, it is not a dig (0171's `identity.run_is_dig`), it was not asked on the Free plan (`core.run.plan_tier`, the
+    rule the owner's page offers Publish by) and its content is under `content_encryption_version` 1 (0085's transition's
+    rule). The API ends a wait `CHANGED`
     when the debate's answer version or the digest of the copy it would publish differs from the press's.
   - The press, on `debateai_billing_runtime` inside the owner's own request: `core.open_publish_wait(...)` asks F5's question
     (`identity.request_owner_matches`), then in 0085's `core.transition_run_publication`'s order the account's security subjects,
