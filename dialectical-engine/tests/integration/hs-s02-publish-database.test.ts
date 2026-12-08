@@ -284,7 +284,8 @@ describe("hate-speech S02 publish path over the real database (R8, R10, R14(a))"
     {
       outcome: "UNAVAILABLE",
       step: { question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") },
-      result: { state: "CHECK_UNAVAILABLE" },
+      // With the digest of the copy built for the check, which a wait for the checks is bound to (0237).
+      result: { state: "CHECK_UNAVAILABLE", public_copy_digest: expect.stringMatching(/^[0-9a-f]{64}$/u) },
       record: { outcome: "UNAVAILABLE", failure_cause: "JUDGE_TRANSPORT_FAILED", rules: [], part_kinds: [], ground: null }
     }
   ] as const;

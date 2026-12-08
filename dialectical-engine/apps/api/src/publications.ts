@@ -467,12 +467,14 @@ function logCheckFailed(requestId: string, diagnostic: string): void {
 /**
  * What one publish attempt ends in (hate-speech S02, SPEC-v2 R6). A refusal
  * carries only the closed-code statement of reasons (R9); an unavailable check
- * carries nothing. `null` stays today's "not found / not allowed".
+ * carries the digest of the copy this attempt built before its check (migration
+ * 0237: a wait is bound to that copy, never to one built after the tries).
+ * `null` stays today's "not found / not allowed".
  */
 export type PublicationPublishResult =
   | Readonly<{ state: "PUBLISHED"; public_ref: string }>
   | Readonly<{ state: "REFUSED"; statement: PublicationRefusalStatement }>
-  | Readonly<{ state: "CHECK_UNAVAILABLE" }>;
+  | Readonly<{ state: "CHECK_UNAVAILABLE"; public_copy_digest?: string }>;
 
 /**
  * Decision 13: what the page shows besides its first snapshot, read through 0137's and 0147's definers; absent: the snapshot alone. A page whose copies cannot be read still serves its snapshot.
@@ -754,11 +756,12 @@ export class PostgresPublicationApplication implements PublicationApplication {
 
   /**
    * Migration 0237: ONE TRY OF A PUBLISH THAT WAITS FOR ITS CHECKS, with no session (the sweep, publish-wait.ts). The owner pressed Publish on
-   * `answerId` at `answerVersion`; a check could not run then. This try asks what an owner's Publish asks, in the same order: the debate's
-   * answer as its owner reads it now (an answer that changed, or a debate erased or no longer theirs, ends the wait), the end-of-debate check
-   * through the gate an owner's Publish passes, the snapshot built as an owner's Publish builds it (stageOwnedPublication), then the
-   * publication check on that very snapshot, which must be the copy the person pressed on (its digest; else the wait ends CHANGED, as it
-   * does for a new answer version). A refusal ends the wait with the check's statement; a check that cannot run leaves it waiting.
+   * `answerId` at `answerVersion`; a check could not run then. This try asks what an owner's Publish asks: the debate's answer as its owner
+   * reads it now (an answer that changed, or a debate erased or no longer theirs, ends the wait), the snapshot built as an owner's Publish
+   * builds it (stageOwnedPublication), which must be the copy the person pressed on (its digest; else the wait ends CHANGED, as it does for
+   * a new answer version, before any check and so with no AI call), then the end-of-debate check through the gate an owner's Publish
+   * passes, then the publication check on that very snapshot. A refusal ends the wait with the check's statement; a check that cannot run
+   * leaves it waiting.
    * Under the lease that publishes, the answer must still be the one both checks read, and the debate neither held nor removed by its
    * check, as an owner's Publish re-reads its answer there; the database then asks every condition of the wait again
    * (0237's identity.publish_wait_holds) and writes what 0137's Free publish writes.
@@ -786,16 +789,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
     }
     if (answer === null || answer.terminal === "BLOCKED") return ended;
     if (!pressedOn(answer)) return changed;
-    if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
-    const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
-    if (endChecked === "WAITING_FOR_APPROVAL") return Object.freeze({ kind: "APPROVAL_REQUIRED" as const });
-    if (endChecked === "REMOVED") return ended;
-    if (endChecked !== null) return unavailable;
     const pressed = answer;
     const staged = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
     if (staged === null) return ended;
     // What would go public now must be the copy the person pressed Publish on: anything changed since ends the wait, before any check.
     if (publicCopyDigestOf(staged.publicDebate, staged.pseudonym) !== input.publicCopyDigest) return changed;
+    if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
+    const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
+    if (endChecked === "WAITING_FOR_APPROVAL") return Object.freeze({ kind: "APPROVAL_REQUIRED" as const });
+    if (endChecked === "REMOVED") return ended;
+    if (endChecked !== null) return unavailable;
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     let checked: Awaited<ReturnType<PublicationContentCheck["check"]>>;
     try {
@@ -1022,6 +1025,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       ?? { run: (use) => use(), readAnswer: async () => input.answer };
     const staged = await lease.run(() => this.stagePublication(input));
     if (staged === null) return null;
+    // Migration 0237: the copy built here, before the check, is the one a wait for the checks is bound to.
+    const unavailable = () => Object.freeze({ state: "CHECK_UNAVAILABLE" as const,
+      public_copy_digest: publicCopyDigestOf(staged.publicDebate, staged.pseudonym) });
     // hate-speech S02 (D-S02-14, amended by FIX-HS2-p1 sd-B1): the content check reads the exact snapshot that
     // would be encrypted, holding NO pooled client while the judge answers (ruling R-P), and a refusal returns
     // before any key provision, cipher, encryption or visibility transition exists for the attempt (SPEC-v2 R8).
@@ -1032,19 +1038,19 @@ export class PostgresPublicationApplication implements PublicationApplication {
     } catch (error) {
       // sd-N4: a check that cannot finish (its record write refused) is the typed 503, never a 500.
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
-      return Object.freeze({ state: "CHECK_UNAVAILABLE" as const });
+      return unavailable();
     }
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       return Object.freeze({ state: "REFUSED" as const, statement: checked.statement });
     }
-    if (checked.outcome !== "ALLOW") return Object.freeze({ state: "CHECK_UNAVAILABLE" as const });
+    if (checked.outcome !== "ALLOW") return unavailable();
     return lease.run(async () => {
       const current = await lease.readAnswer();
       if (current === null) return null;
       // The checked snapshot is the one encrypted below; an answer that moved on while the judge worked is not it.
       if (current.run_ref !== input.runId || current.answer_id !== input.answer.answer_id
         || current.answer_version !== input.answer.answer_version) {
-        return Object.freeze({ state: "CHECK_UNAVAILABLE" as const });
+        return unavailable();
       }
       return this.commitPublication(input, staged);
     });

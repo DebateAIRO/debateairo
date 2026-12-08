@@ -18,7 +18,7 @@ import {
   type CryptoEnvelope
 } from "../../packages/crypto/src/index.js";
 import type { PostgresPublicationRepository } from "@debateai/db";
-import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { PostgresPublicationApplication, type PublicationStoryReader } from "../../apps/api/src/publications.js";
 import { publicDebateOfStoredCopy } from "../../apps/api/src/public-tree.js";
 import { RepositoryAnswerMapViewApplication, type MapViewReader, type MapViewSource } from "../../apps/api/src/map-views.js";
 import type { AuthenticatedSession, SessionApplication } from "../../apps/api/src/sessions.js";
@@ -111,7 +111,7 @@ function publishedTexts(answer: Answer): string[] {
 
 /** Memory fakes in the `publicationHarness` shape (s8-publication.test.ts), counting every side effect. */
 function publicationFakes(options: {
-  preflight?: boolean; dig?: boolean; story?: PublicStoryShort; mapView?: DebateMapView; mapViews?: MapViewReader;
+  preflight?: boolean; dig?: boolean; story?: PublicStoryShort; stories?: PublicationStoryReader; mapView?: DebateMapView; mapViews?: MapViewReader;
   visibility?: "PRIVATE" | "PUBLISHED";
 } = {}) {
   const counts = { prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 };
@@ -144,7 +144,7 @@ function publicationFakes(options: {
     return create(...args);
   }) as PublicationCipher["create"];
   const application = new PostgresPublicationApplication(repository, cipher, () => new Date("2026-09-29T12:00:00.000Z"),
-    repository, options.story === undefined ? undefined : { readStoryShort: async () => options.story! },
+    repository, options.stories ?? (options.story === undefined ? undefined : { readStoryShort: async () => options.story! }),
     options.mapViews ?? (options.mapView === undefined ? undefined : { readMapView: async () => options.mapView! }));
   /** The snapshot that was encrypted and handed to the repository, decrypted back. */
   const decryptStored = async (): Promise<PublicDebate> => {
@@ -249,8 +249,10 @@ function routeApi(input: {
   admission?: AdmissionLimiter;
   admissionClock?: () => Date;
   publishWaits?: PublishWaits;
+  stories?: PublicationStoryReader;
 }) {
   const fakes = publicationFakes({
+    ...(input.stories === undefined ? {} : { stories: input.stories }),
     ...(input.preflight === undefined ? {} : { preflight: input.preflight }),
     ...(input.dig === undefined ? {} : { dig: input.dig }),
     ...(input.visibility === undefined ? {} : { visibility: input.visibility })
@@ -328,7 +330,8 @@ describe("hate-speech S02 publish path", () => {
         state: "REFUSED",
         statement: { outcome: "UNSURE", parts: ["SUMMARY"], ground: "TERMS", automated: true, visibility: "PRIVATE" }
       }],
-      ["UNAVAILABLE", { question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") }, { state: "CHECK_UNAVAILABLE" }]
+      ["UNAVAILABLE", { question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") },
+        { state: "CHECK_UNAVAILABLE", public_copy_digest: expect.stringMatching(/^[0-9a-f]{64}$/u) }]
     ];
     for (const [outcome, step, expected] of refusals) {
       it(`${outcome}: returns ${JSON.stringify(expected).slice(0, 40)}… and provisions, encrypts and publishes nothing`, async () => {
@@ -1089,6 +1092,35 @@ describe("publishing waits for its checks (0237)", () => {
       await api.close();
     });
   }
+
+  it("the wait is bound to the copy built before the check that could not run, never to one built after its tries", async () => {
+    // A story written while the press's checks were tried (they can take a minute or more): the person never saw it.
+    const STORY: PublicStoryShort = { headline: STORY_TEST_BODY.short.headline, summary: STORY_TEST_BODY.short.summary,
+      confidence: STORY_TEST_BODY.short.confidence, paths: [...STORY_TEST_BODY.short.paths], change: STORY_TEST_BODY.short.change, reviewer_note: null };
+    const keptDigest = async (input: { stories: PublicationStoryReader; check?: (written: () => void) => PublicationContentCheck;
+      synthesisPublishGate?: SynthesisPublishGate }) => {
+      const wait = waitFake();
+      const judge = createPartJudgeStub({ question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") });
+      const { api, publish } = routeApi({ publicationContentCheck: contentCheck(judge).check, publishWaits: wait.waits, stories: input.stories,
+        ...(input.check === undefined ? {} : { publicationContentCheck: input.check(() => undefined) }),
+        ...(input.synthesisPublishGate === undefined ? {} : { synthesisPublishGate: input.synthesisPublishGate }) });
+      expect((await publish()).statusCode).toBe(202);
+      await api.close();
+      expect(wait.opened).toHaveLength(1);
+      return wait.opened[0]!.publicCopyDigest;
+    };
+    const seen = await keptDigest({ stories: { readStoryShort: async () => null } });
+    expect(await keptDigest({ stories: { readStoryShort: async () => STORY } })).not.toBe(seen);
+    // The publication check could not run: the story is written while it is tried, after its copy was built.
+    let written = false;
+    const failing = contentCheck(createPartJudgeStub({ question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") })).check;
+    expect(await keptDigest({ stories: { readStoryShort: async () => (written ? STORY : null) },
+      check: () => ({ check: async (input) => { written = true; return failing.check(input); } }) })).toBe(seen);
+    // The end-of-debate check could not run: the story is written while it is tried, after the press's copy was built.
+    written = false;
+    expect(await keptDigest({ stories: { readStoryShort: async () => (written ? STORY : null) },
+      synthesisPublishGate: { decide: async () => { written = true; return "UNAVAILABLE"; } } })).toBe(seen);
+  });
 
   it("the end-of-debate check could not run: 202, and the publication check is not asked", async () => {
     const judge = createPartJudgeStub({});

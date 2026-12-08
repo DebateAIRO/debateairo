@@ -6268,13 +6268,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       /**
        * A check could not run (no verdict): with waits wired, the press is kept as a wait while its grant is still live, and the debate goes
        * public by itself when its checks pass (202). Without them, or when the wait cannot be kept (the grant ran out meanwhile, the debate
-       * may not wait), the house 503 as before. Never for a verdict: a refusal or a flag answers below exactly as before.
+       * may not wait), the house 503 as before. Never for a verdict: a refusal or a flag answers below exactly as before. The wait is bound
+       * to `digest`, the copy built before the check that could not run (null: none, and the press cannot wait).
        */
-      const checkUnavailable = async () => {
-        // The wait is bound to the copy pressed on: the digest of the snapshot this Publish builds, as it builds it.
-        const digest = publishWaits === undefined || options.publications?.publicCopyDigest === undefined ? null
-          : await options.publications.publicCopyDigest({ runId, answer: pressedAnswer, authenticated, source: sourceFor(request), contentLease })
-            .catch(() => null);
+      const checkUnavailable = async (digest: string | null) => {
         const waiting = publishWaits === undefined || digest === null ? false
           : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer, publicCopyDigest: digest })
             .catch(() => false);
@@ -6282,6 +6279,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           ? reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }))
           : reply.status(503).send({ error: "PUBLICATION_CHECK_UNAVAILABLE", message: "PUBLICATION_CHECK_UNAVAILABLE" });
       };
+      // Migration 0237: the copy this press is on, built before the end-of-debate check as a Publish builds its own before its publication
+      // check, so a wait that check leaves is bound to what the person pressed on and not to a copy built after minutes of tries.
+      const pressedCopyDigest = publishWaits === undefined || options.publications.publicCopyDigest === undefined ? null
+        : await options.publications.publicCopyDigest({ runId, answer: pressedAnswer, authenticated, source: sourceFor(request), contentLease })
+          .catch(() => null);
       const synthesisDecision = await (options.synthesisPublishGate ?? UNCONFIGURED_SYNTHESIS_PUBLISH_GATE).decide({
         runId, answer, contentLease, startedAt
       });
@@ -6299,7 +6301,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         }
         return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
       }
-      if (synthesisDecision === "UNAVAILABLE") return checkUnavailable();
+      if (synthesisDecision === "UNAVAILABLE") return checkUnavailable(pressedCopyDigest);
       const published = await options.publications.publish({
         runId,
         answer,
@@ -6319,7 +6321,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           statement: published.statement
         }));
       }
-      if (published.state === "CHECK_UNAVAILABLE") return checkUnavailable();
+      // The copy the publication check was asked about, built before it: what this press is on.
+      if (published.state === "CHECK_UNAVAILABLE") return checkUnavailable(published.public_copy_digest ?? null);
       return reply.status(201).send(PublicationTransitionSchema.parse(published));
     }
   );

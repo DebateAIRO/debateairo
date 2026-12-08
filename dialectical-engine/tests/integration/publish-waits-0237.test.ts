@@ -475,12 +475,40 @@ describe("0237: what goes public is what the person pressed on", () => {
       expect(await press(run)).toBe(true);
       await due(run.runId);
       const input = await change(run);
-      expect(await sweep(ALLOW, input)).toMatchObject({ outcomes: ["CHANGED"], ended: 1, judgeCalls: 0 });
+      // No verdict of the end-of-debate check is stored: asking it would call its AI. A changed copy never reaches it.
+      const asked: string[] = [];
+      const endCheck: FreeEndCheck = { stateOf: async () => { asked.push("state"); return "SHOW"; },
+        decide: async () => { asked.push("decide"); return "PROCEED"; } };
+      expect(await sweep(ALLOW, { ...input, endCheck })).toMatchObject({ outcomes: ["CHANGED"], ended: 1, judgeCalls: 0 });
+      expect(asked).toEqual([]);
       expect(await waitRow(run.runId)).toMatchObject({ outcome: "CHANGED" });
       expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
       expect(await ownersRead(run)).toStrictEqual({ ...PRIVATE, publish_wait: { state: "CHANGED" } });
     }, 120_000);
   }
+
+  it("a story written while the press's own checks were tried is not in the wait's copy: its first try ends it CHANGED", async () => {
+    const run = await waitingRun("written-during-press");
+    const grant = await grantFor(run);
+    let written = false;
+    const stories: PublicationStoryReader = { readStoryShort: async () => (written ? STORY : null) };
+    const failing = createPublicationContentCheck({ judge: () => createPartJudgeStub(UNAVAILABLE),
+      recorder: new PostgresPublicationCheckRecordRepository(database.pool), clock: () => new Date(), deadlineMs: DEADLINE_MS });
+    // The press as the route makes it: Publish builds its copy, its check cannot run (the story is written meanwhile), and the wait is
+    // bound to the copy that Publish built and checked.
+    const kept = await inAccountRequest(ownerToken, async () => {
+      const published = await applicationOn(request, stories).publish({ runId: run.runId, answer: run.answer, authenticated: sessionOf(run.sessionId),
+        grantToken: grant, source: SOURCE, contentCheck: { check: async (input) => { written = true; return failing.check(input); } } });
+      if (published?.state !== "CHECK_UNAVAILABLE" || published.public_copy_digest === undefined) return false;
+      return publishWaitsOf(new PostgresPublishWaitRepository(request)).open({ runId: run.runId, authenticated: sessionOf(run.sessionId),
+        grantToken: grant, answer: run.answer, publicCopyDigest: published.public_copy_digest });
+    });
+    expect(kept).toBe(true);
+    expect(written).toBe(true);
+    await due(run.runId);
+    expect(await sweep(ALLOW, { stories })).toMatchObject({ outcomes: ["CHANGED"], ended: 1, judgeCalls: 0 });
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+  }, 180_000);
 
   it("a new answer version ends it CHANGED; a public name changed inside the publishing transaction too", async () => {
     const run = await waitingRun("new-version");
