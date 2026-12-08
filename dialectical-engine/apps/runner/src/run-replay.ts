@@ -12,9 +12,13 @@ import {
   type Pool
 } from "@debateai/db";
 import {
+  mergePatchReply,
+  readPromptFrame,
   readRecordedProviderReply,
   rebuildRecordedCallContent,
+  structureCopyAccepts,
   structureReplayReaders,
+  type PromptPacket,
   type ProviderCallRequest,
   type ProviderCallResult,
   type ProviderGateway,
@@ -57,7 +61,15 @@ export interface RecordedAttempt {
   readonly attemptId?: string | null;
   /** Task 57f: whether the person was charged for this attempt (a `ledger.model_spend` row of the run names it, more than nothing). */
   readonly charged?: boolean;
+  /**
+   * A structure-repair call's attempt only: the reply its prompt asked to be copied (its `broken_reply` field as recorded, the
+   * text itself or a stored reply's name); null when it cannot be read.
+   */
+  readonly copiedReply?: string | null;
 }
+
+/** The key prefix of a structure-repair call (the copy of another call's reply whose form was broken). */
+const STRUCTURE_REPAIR_KEY_PREFIX = "REPAIR:STRUCTURE:";
 
 /**
  * A recorded call that was ANSWERED: the attempts at one site and member, in ledger order, since the previous answer
@@ -68,27 +80,62 @@ export interface RecordedCall {
   readonly callSiteKey: string;
   readonly actorRef: string;
   readonly attempts: readonly RecordedAttempt[];
+  /**
+   * A call no send of which ended OK, answered by the structure-repair call that copied one of its replies into its form: that
+   * call's OK attempt (at `REPAIR:STRUCTURE:` + the key, by the repair model). Absent for every other call.
+   */
+  readonly copy?: RecordedAttempt;
 }
 
-/** What a replay hands back: the OK attempt, the reply it repaired (if any) and the repairs sent before it. */
+/**
+ * What a replay hands back: the OK attempt, the reply it repaired (if any) and the repairs sent before it. `copy`: the
+ * structure-repair call's attempt whose reply is the call's answer; `accepted` is then the try it copied, the one the answer
+ * names.
+ */
 export interface Replay {
   readonly accepted: RecordedAttempt & { readonly rawArtifactRef: string; readonly artifact: RecordedArtifact };
   readonly answered: RecordedAttempt | null;
   readonly repairAttempts: number;
+  readonly copy?: RecordedAttempt & { readonly artifact: RecordedArtifact };
+  /**
+   * With `copy`: the reply it was given to copy, and, when that reply was a short follow-up's answer merged into the first
+   * reply's object (which no single recorded reply holds), the try with the first reply. A replay checks both before it
+   * answers.
+   */
+  readonly copied?: Readonly<{ text: string; mergedInto: Replay["accepted"] | null }>;
 }
 
-/** Groups a run's recorded attempts (ledger order) into its answered calls; attempts after a site's last answer are dropped. */
+/**
+ * Groups a run's recorded attempts (ledger order) into its answered calls; attempts after a site's last answer are dropped. A
+ * structure-repair call's OK attempt answers the call it copied for: the latest open tries at its original key (the copy follows
+ * its call's last send at once), so that call is an answered call too, its tries with the copy beside them.
+ */
 export function recordedCalls(attempts: readonly RecordedAttempt[]): readonly RecordedCall[] {
-  const open = new Map<string, RecordedAttempt[]>();
+  const open = new Map<string, Readonly<{ segment: RecordedAttempt[]; last: number }>>();
   const calls: RecordedCall[] = [];
-  for (const attempt of attempts) {
+  for (const [index, attempt] of attempts.entries()) {
     const site = JSON.stringify([attempt.callSiteKey, attempt.actorRef]);
-    const segment = [...(open.get(site) ?? []), attempt];
+    const segment = [...(open.get(site)?.segment ?? []), attempt];
     if (attempt.outcome !== "OK") {
-      open.set(site, segment);
+      open.set(site, { segment, last: index });
       continue;
     }
     open.delete(site);
+    if (attempt.callSiteKey.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)) {
+      const key = attempt.callSiteKey.slice(STRUCTURE_REPAIR_KEY_PREFIX.length);
+      let repaired: Readonly<{ site: string; segment: RecordedAttempt[]; last: number }> | null = null;
+      for (const [openSite, entry] of open) {
+        if ((JSON.parse(openSite) as [string, string])[0] === key && (repaired === null || entry.last > repaired.last)) {
+          repaired = { site: openSite, ...entry };
+        }
+      }
+      if (repaired !== null) {
+        open.delete(repaired.site);
+        calls.push(Object.freeze({ callSiteKey: key, actorRef: (JSON.parse(repaired.site) as [string, string])[1],
+          attempts: Object.freeze(repaired.segment), copy: attempt }));
+        continue;
+      }
+    }
     calls.push(Object.freeze({ callSiteKey: attempt.callSiteKey, actorRef: attempt.actorRef, attempts: Object.freeze(segment) }));
   }
   return Object.freeze(calls);
@@ -145,12 +192,14 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
  * last sent. A reply whose place in its call was not recorded is never replayed.
  *
  * A REFUSED row (the preview's provably unbilled refusal) holds no place: its one resend is sent at the same place in the
- * call, so the call's attempts are counted, and its start found, without it (final review Minor 1: a follow-up B resent
- * after an unbilled refusal is replayed, not bought again). A call with no REFUSED row is read exactly as before.
- * The skip assumes the preview policy's whole-call resend; a call whose in-gateway loop goes on to attempt+1 after a
- * REFUSED attempt (story calls) is not replayed (not reachable today: story calls run after the replay book closes).
+ * call, so the call's attempts are counted, and its start found, without it (a call resent after an unbilled refusal of
+ * its follow-up is replayed, not bought again). A call with no REFUSED row is read exactly as before.
+ * The skip assumes the resend is sent at the same place: the preview policy's whole-call resend after a refused first send,
+ * and a routed call's follow-up resent inside its call (`followUpResend`); a call whose in-gateway loop goes on to attempt+1
+ * after a REFUSED attempt (story calls) is not replayed (not reachable today: story calls run after the replay book closes).
  */
 export function replayOf(call: RecordedCall, fingerprint: string): Replay | null {
+  if (call.copy !== undefined) return copiedReplayOf(call, call.copy, fingerprint);
   const acceptedIndex = call.attempts.length - 1;
   const accepted = call.attempts[acceptedIndex];
   if (accepted === undefined || accepted.outcome !== "OK" || accepted.rawArtifactRef === null || accepted.artifact === null) return null;
@@ -168,6 +217,59 @@ export function replayOf(call: RecordedCall, fingerprint: string): Replay | null
     accepted: accepted as Replay["accepted"],
     answered,
     repairAttempts: call.attempts.slice(lastOriginal + 1).filter((attempt) => attempt.outcome !== "REFUSED").length
+  });
+}
+
+/**
+ * Where the call a structure-repair call answered began: its last try that was the first send of a gateway call (its reply's
+ * place 1). That send always had a reply: a reply whose form was broken is what the copy was for.
+ */
+function copiedCallStartOf(call: RecordedCall): number {
+  return call.attempts.findLastIndex((attempt) => attempt.outcome !== "REFUSED" && attempt.artifact?.attempt === 1);
+}
+
+/**
+ * How a call the structure-repair call answered is replayed: the copy's reply is the call's answer, named after the try it
+ * copied, exactly as the gateway named it. The request must be the call's original question (its first try's prompt). The
+ * copied try is the one the copy's prompt names: a stored reply's name; else the latest try whose reply is the copied text.
+ * When no reply is the copied text, it may be the merge of a short follow-up's answer into the first reply's object, which no
+ * single reply holds, named after the follow-up's try (the latest with a reply, after the first): the gateway replays it only
+ * when that merge, made again from the two replies, is the copied text. Null when none of these can be read: the call is made
+ * again.
+ */
+function copiedReplayOf(call: RecordedCall, copy: RecordedAttempt, fingerprint: string): Replay | null {
+  if (copy.artifact === null || copy.rawArtifactRef === null) return null;
+  const start = copiedCallStartOf(call);
+  if (start < 0 || call.attempts[start]!.promptFingerprint !== fingerprint) return null;
+  const tries = call.attempts.slice(start).filter((attempt): attempt is Replay["accepted"] =>
+    attempt.rawArtifactRef !== null && attempt.artifact !== null);
+  const copied = copy.copiedReply ?? null;
+  if (copied === null) return null;
+  const storedId = webReplyTextIdOf(copied);
+  const contentOf = (attempt: Replay["accepted"]): string | null =>
+    readRecordedProviderReply(attempt.artifact.rawText, attempt.artifact.provider).content;
+  let accepted: Replay["accepted"] | undefined;
+  let text: string | null = copied;
+  let mergedInto: Replay["accepted"] | null = null;
+  if (storedId !== null) {
+    accepted = tries.find((attempt) => attempt.rawArtifactRef.toLowerCase() === storedId.toLowerCase());
+    text = accepted === undefined ? null : contentOf(accepted);
+  } else {
+    accepted = tries.findLast((attempt) => contentOf(attempt) === copied);
+    const first = tries[0];
+    if (accepted === undefined && first !== undefined && first === call.attempts[start] && tries.length > 1) {
+      accepted = tries.at(-1);
+      mergedInto = first;
+    }
+  }
+  if (accepted === undefined || text === null) return null;
+  return Object.freeze({
+    accepted,
+    answered: null,
+    // The copy, and the follow-ups sent before it.
+    repairAttempts: call.attempts.slice(start + 1).filter((attempt) => attempt.outcome !== "REFUSED").length + 1,
+    copy: copy as RecordedAttempt & { readonly artifact: RecordedArtifact },
+    copied: Object.freeze({ text, mergedInto })
   });
 }
 
@@ -265,6 +367,7 @@ export function checkedSitesOf(callSiteKey: string): readonly string[] {
 
 /** The fingerprint of the packet a recorded call first sent: what `replayOf` needs to read that call as it was answered. */
 function originalFingerprintOf(call: RecordedCall): string | null {
+  if (call.copy !== undefined) return call.attempts[copiedCallStartOf(call)]?.promptFingerprint ?? null;
   const accepted = call.attempts[call.attempts.length - 1];
   const place = accepted?.artifact?.attempt;
   if (place === null || place === undefined) return null;
@@ -405,6 +508,33 @@ export function createReplayBook(input: Readonly<{
 }
 
 /**
+ * The answer of a call the structure-repair call answered: the copy's reply, as the gateway handed it back, only when it
+ * passes the very check the live copy passed (`structureCopyAccepts`: the step's own check, run on it last so a step that
+ * remembers its reading has it, no value-changing repair, every word of the copied reply kept), against the reply it copied.
+ * A copied merge is first made again from its two replies with the step's own plan (the readers the run passes only when its
+ * structure-repair route is wired) and must be the copied text. Else null, and the call is made again.
+ */
+function copiedContentOf(replay: Replay, request: ProviderCallRequest, structureReplay: boolean): string | null {
+  const { accepted, copy, copied } = replay;
+  if (copy === undefined || copied === undefined) return null;
+  try {
+    if (copied.mergedInto !== null) {
+      const plan = structureReplay ? structureReplayReaders(request)?.structureFollowUpPlan : undefined;
+      const first = readRecordedProviderReply(copied.mergedInto.artifact.rawText, copied.mergedInto.artifact.provider);
+      const patch = readRecordedProviderReply(accepted.artifact.rawText, accepted.artifact.provider);
+      if (plan === undefined || first.content === null || patch.content === null) return null;
+      const planned = plan(first.content, first.reply);
+      const merged = planned === null ? null : mergePatchReply(planned, patch.content, patch.reply);
+      if (merged === null || !merged.ok || merged.content !== copied.text) return null;
+    }
+    const reply = readRecordedProviderReply(copy.artifact.rawText, copy.artifact.provider);
+    return reply.content !== null && structureCopyAccepts(request, copied.text, reply.content, reply.reply) ? reply.content : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A member's gateway that answers a call the book holds from the record, and sends every other call on to `inner`
  * unchanged. The content is rebuilt as the gateway decided it (`rebuildRecordedCallContent`); a recorded call whose
  * content cannot be rebuilt is made again. Nothing is reserved, spent, counted or written for a replayed call; the
@@ -412,7 +542,7 @@ export function createReplayBook(input: Readonly<{
  *
  * Refused-repair salvage (2026-10-16): with `structureReplay` (the runner sets it only on a run whose structure-repair
  * route is wired), the step's structure readers (`structureReplayReaders`) are handed to the rebuild too, so a call the
- * first copy's gateway rescued in code (A1) or answered with its follow-up (B) is replayed, not bought again. Without it
+ * first copy's gateway rescued in code or answered with its short follow-up to a broken form is replayed, not bought again. Without it
  * (hosted, local: no route) the rebuild is today's.
  */
 /** A stood answer could not be read and the step's other members already stood: asking it again would mix the step. */
@@ -423,7 +553,7 @@ export function replayingGateway(
   inner: ProviderGateway,
   /** Asked before an answer is replayed: a copy that must make no further call (its claim lost, its time up) stops. */
   mayCall: () => void = () => undefined,
-  /** The run's structure-repair route is wired: replay A1-rescued and B-answered calls too. */
+  /** The run's structure-repair route is wired: replay calls code rescued, and those a short follow-up to a broken form answered, too. */
   structureReplay = false,
   /**
    * V4 start step, Task 57f: hands an earlier copy's charged attempts to the site (0165's call waiver), when this copy buys a call again that
@@ -460,13 +590,14 @@ export function replayingGateway(
         book.askedAnew?.(request.callSiteKey);
         return redo ? boughtAgain(request, null) : inner.call(request);
       }
-      const { accepted, answered, repairAttempts } = replay;
-      const content = rebuildRecordedCallContent({
-        accepted: readRecordedProviderReply(accepted.artifact.rawText, accepted.artifact.provider),
-        answered: answered?.artifact == null ? null : readRecordedProviderReply(answered.artifact.rawText, answered.artifact.provider),
-        ...(request.classifyContent === undefined ? {} : { classifyContent: request.classifyContent }),
-        ...(structureReplay ? structureReplayReaders(request) ?? {} : {})
-      });
+      const { accepted, answered, repairAttempts, copy } = replay;
+      const content = copy !== undefined ? copiedContentOf(replay, request, structureReplay)
+        : rebuildRecordedCallContent({
+          accepted: readRecordedProviderReply(accepted.artifact.rawText, accepted.artifact.provider),
+          answered: answered?.artifact == null ? null : readRecordedProviderReply(answered.artifact.rawText, answered.artifact.provider),
+          ...(request.classifyContent === undefined ? {} : { classifyContent: request.classifyContent }),
+          ...(structureReplay ? structureReplayReaders(request) ?? {} : {})
+        });
       if (content === null) {
         if (replay.stood && !book.refuseStanding(request.callSiteKey)) {
           throw new TypedDomainError(RUN_HANDOVER_IMPOSSIBLE, "A recorded answer cannot be read and its step has answers standing");
@@ -499,6 +630,17 @@ export function replayingGateway(
 export async function waiveRedoneCalls(pool: Pick<Pool, "query">, runId: string, attemptIds: readonly string[]): Promise<number> {
   const result = await pool.query<{ waived: number }>("SELECT ledger.record_call_waiver($1::uuid, $2::uuid[]) AS waived", [runId, [...attemptIds]]);
   return result.rows[0]?.waived ?? 0;
+}
+
+/** The reply a structure-repair call's recorded prompt asked to be copied (its `broken_reply` field), or null when it cannot be read. */
+export function copiedReplyOf(promptText: string | null): string | null {
+  if (promptText === null) return null;
+  try {
+    const messages = JSON.parse(promptText) as PromptPacket["messages"];
+    return readPromptFrame({ messages }).fields.find((field) => field.name === "broken_reply")?.content ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -556,9 +698,12 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
     };
     const attempts = rows.rows.map((row, index): RecordedAttempt => {
       const prompt = row.attempt_id === null || (row.prompt_text === null && row.prompt_ciphertext === null) ? null
-        : decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown }>>(
-          leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext, { promptFingerprint: row.prompt_fingerprint });
+        : decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown; promptText?: unknown }>>(
+          leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext,
+          { promptFingerprint: row.prompt_fingerprint, promptText: row.prompt_text });
       const replyText = replyOf(opened[index] ?? null);
+      const copy = row.call_site_key.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)
+        ? { copiedReply: copiedReplyOf(typeof prompt?.promptText === "string" ? prompt.promptText : null) } : {};
       return Object.freeze({
         callSiteKey: row.call_site_key,
         actorRef: row.actor_ref,
@@ -574,7 +719,8 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
           rawText: replyText, provider: row.provider!, modelId: row.model_id!, maker: row.maker!,
           modelVersion: row.model_version, thinkingTokens: row.thinking_tokens,
           attempt: row.reply_attempt === null || !/^[0-9]{1,3}$/u.test(row.reply_attempt) ? null : Number(row.reply_attempt)
-        })
+        }),
+        ...copy
       });
     });
     await leased.assertLive();

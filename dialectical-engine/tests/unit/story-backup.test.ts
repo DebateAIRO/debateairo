@@ -71,7 +71,7 @@ describe("the backup storyteller's four signals", () => {
     expect(storyBackupSignalOf(cut(2, { cutOffs: 2, lastAtLowestLevel: false }))).toBe("OUT_OF_ROOM");
     // A cut-off whose facts the gateway did not give (a wrapper's own refusal): still a call that ended cut off.
     expect(storyBackupSignalOf(cut(2))).toBe("OUT_OF_ROOM");
-    // An earlier try was refused for another reason and the repair try after it was cut off (the salvage's follow-up B,
+    // An earlier try was refused for another reason and the repair try after it was cut off (the same AI's follow-up,
     // or a full re-ask off the preview): the reply stayed unusable after repair, signal (d).
     expect(storyBackupSignalOf(cut(2, { cutOffs: 1, lastAtLowestLevel: false }))).toBe("UNUSABLE");
     expect(storyBackupSignalOf(cut(3, { cutOffs: 2, lastAtLowestLevel: false }))).toBe("UNUSABLE");

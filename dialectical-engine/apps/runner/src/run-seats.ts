@@ -4,6 +4,7 @@ import { TypedDomainError, isRunLevelSpendStop, type DebateRole } from "@debatea
 import {
   PROVIDER_USAGE_CAP,
   ProviderCallFailedError,
+  ProviderContentUnacceptedError,
   type ProviderCallRequest,
   type ProviderGateway
 } from "@debateai/providers";
@@ -580,6 +581,9 @@ export function seatFailureCause(error: unknown): BackupSwitchCause | null {
     if (hasCode(cause, PROVIDER_PACKET_TOO_LARGE)) return null;
     return "TRANSPORT_FAILURE";
   }
+  // An unusable reply whose same AI's follow-up then failed at the vendor (the copy of the reply did not do either): the
+  // vendor's failure, as it would have been read had it ended the call. A run's own stop is never such a failure.
+  if (underlying instanceof ProviderContentUnacceptedError && underlying.followUpFailure !== null) return "TRANSPORT_FAILURE";
   return null;
 }
 

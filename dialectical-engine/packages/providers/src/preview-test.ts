@@ -547,8 +547,9 @@ function previewFormatRepairAllowed(request: ProviderCallRequest): boolean {
  * writers and checks, a dig's and a climb's rewrite, the contribution check; a backup checker's key as its first checker's) gets
  * the same one repair try on the preview: a writer's call (SYNTHESIZER) or a check's (EVALUATOR), each only at a site of its own
  * role, with the same conditions as a debate step's. So a reply its own check refused goes on to the engine's repair order instead
- * of ending the call: code's salvage and the cheap word-for-word copy for a broken form (withStructureRepair), the short follow-up
- * to the same AI for a readable reply refused at named members, the retry with more room for a reply cut off at its limit. A
+ * of ending the call: for a broken form, code's salvage, then the same AI asked again, then the cheap word-for-word copy of a reply
+ * still broken (withStructureRepair); the short follow-up to the same AI for a readable reply refused at named members; the retry
+ * with more room for a reply cut off at its limit. A
  * transport failure still ends the call after one POST, and an unbilled refusal still gets its one 60-second resend.
  */
 function previewReportFamilyRepairAllowed(request: ProviderCallRequest): boolean {
@@ -922,6 +923,46 @@ export function withPreviewProviderCallPolicy(
     const lengthRetry = previewLengthRetryOf(request, reviewed, effort);
     const slipFix = previewSlipFixLevel(levels, reviewed);
     const repairLevel = slipFix === undefined || (!storyRepair && !formatRepair) ? undefined : previewThinkingLevelOnRequest(slipFix);
+    /**
+     * The wait before the one resend after an unbilled refusal, and the reporter of that resend's outcome (null: the vendor
+     * answered). Null when there is no resend: a model or price the gate no longer serves (it is not busy and will not come
+     * back within the minute), or the busy model's coordinator gives up. The busy model's probe reports every outcome, so the
+     * calls waiting on it are always released.
+     */
+    const unbilledResendTurn = async (refusal: unknown): Promise<((outcome: unknown) => void) | null> => {
+      if (previewRefusalOf(refusal, PreviewModelNotServed) !== undefined) return null;
+      if (previewCallWasVendorBusy(refusal)) {
+        const turn = await busy.refusedBusy(reviewed.model, retryAfterOf(refusal));
+        if (turn === "GIVE_UP") return null;
+        if (turn === "PROBE") {
+          try {
+            await sleep(Math.max(PREVIEW_UNBILLED_RETRY_COOLDOWN_MS, (retryAfterOf(refusal) ?? 0) * 1000));
+          } catch (error) {
+            busy.probeOutcome(reviewed.model, "OTHER");
+            throw error;
+          }
+          return (outcome) => {
+            const kind = outcome === null ? "ANSWERED" : previewCallWasVendorBusy(outcome) ? "BUSY" : "OTHER";
+            busy.probeOutcome(reviewed.model, kind, kind === "BUSY" ? retryAfterOf(outcome) : undefined);
+          };
+        }
+        // RESEND: the probe was answered (or ended another way); this is this call's one resend.
+        return (outcome) => { if (outcome === null) busy.answered(reviewed.model); };
+      }
+      // The gate's own unbilled refusals (its slots, or the vendor unreached / an unbilled error). A gate that could not reach
+      // its vendor is marked before the minute's wait, not after it.
+      if (providerCallGateUnsent(refusal)) {
+        try { options.onGateUnsent?.(reviewed.provider); } catch { /* the hook never changes the call */ }
+      }
+      await sleep(PREVIEW_UNBILLED_RETRY_COOLDOWN_MS);
+      return (outcome) => { if (outcome === null) busy.answered(reviewed.model); };
+    };
+    /**
+     * A routed call's follow-up (the short follow-up or the full re-ask after a refused reply) is resent INSIDE the call after
+     * an unbilled refusal, with the same wait (`followUpResend`): resending the whole call would pay its first send twice.
+     */
+    const routedFollowUps = formatRepair && request.structureRepairRouted === true;
+    const followUpResend = (refusal: unknown) => previewCallWasUnbilled(refusal) ? unbilledResendTurn(refusal) : Promise.resolve(null);
     const send = async () => {
       const tier = (await finalWriterCall()) ?? standard;
       return gateway.call({ ...request, thinkingLevel: level,
@@ -930,7 +971,8 @@ export function withPreviewProviderCallPolicy(
         ...tier.caps,
         bound: tier.bound, maxAttemptsThisCall: storyRepair || formatRepair ? 2 : 1,
         attemptScope: "actor", ...(formatRepair ? { retryOnlyAfterContentRejection: true } : {}),
-        ...(judgeReAsk ? { fullReAskAfterPatch: true } : {}) });
+        ...(judgeReAsk ? { fullReAskAfterPatch: true } : {}),
+        ...(routedFollowUps ? { followUpResend } : {}) });
     };
     /** The first send, after the coordinator admits it; an answer tells the coordinator. */
     const firstSend = async () => {
@@ -942,42 +984,24 @@ export function withPreviewProviderCallPolicy(
     if (storyRepair) return firstSend();
     return firstSend().catch(async (error: unknown) => {
       if (!previewCallWasUnbilled(error)) throw error;
-      // R5 (final review), side-by-side §9 (D6): a model or price the shared gate no longer serves is not busy and will
-      // not come back within the minute; it ends now, and the runner's sit-out book drops that model for the run. Never
-      // made the busy coordinator's probe either: the model's other calls meet the same refusal and end the same way.
-      if (previewRefusalOf(error, PreviewModelNotServed) !== undefined) throw error;
-      if (previewCallWasVendorBusy(error)) {
-        const turn = await busy.refusedBusy(reviewed.model, retryAfterOf(error));
-        if (turn === "GIVE_UP") throw error;
-        if (turn === "PROBE") {
-          // Every way out of the probe reports its outcome, so the model's waiters are always released.
-          let outcome: Readonly<{ kind: "ANSWERED" | "BUSY" | "OTHER"; retryAfter?: number | undefined }> = { kind: "OTHER" };
-          try {
-            await sleep(Math.max(PREVIEW_UNBILLED_RETRY_COOLDOWN_MS, (retryAfterOf(error) ?? 0) * 1000));
-            const result = await send();
-            outcome = { kind: "ANSWERED" };
-            return result;
-          } catch (probeError: unknown) {
-            outcome = previewCallWasVendorBusy(probeError) ? { kind: "BUSY", retryAfter: retryAfterOf(probeError) } : { kind: "OTHER" };
-            throw probeError;
-          } finally {
-            busy.probeOutcome(reviewed.model, outcome.kind, outcome.retryAfter);
-          }
-        }
-        // RESEND: the probe was answered (or ended another way); this is this call's one resend.
+      // A routed call that ends unbilled after more than one send is never sent whole again (that would send its first
+      // send again): a refused follow-up had its one resend inside the call, and a refused retry with more room gets none.
+      if (routedFollowUps && error instanceof TypedDomainError && error.code === "PROVIDER_CALL_FAILED"
+        && ((error as { attempts?: unknown }).attempts as number) > 1) throw error;
+      const report = await unbilledResendTurn(error);
+      if (report === null) throw error;
+      // Every way out of the resend reports its outcome (the busy model's probe releases its waiters on it).
+      let outcome: unknown = error;
+      try {
         const result = await send();
-        busy.answered(reviewed.model);
+        outcome = null;
         return result;
+      } catch (resendError: unknown) {
+        outcome = resendError;
+        throw resendError;
+      } finally {
+        report(outcome);
       }
-      // The gate's own unbilled refusals (its slots, or the vendor unreached / an unbilled error): today's path.
-      // Spec §3.4: a gate that could not reach its vendor is marked before the minute's wait, not after it.
-      if (providerCallGateUnsent(error)) {
-        try { options.onGateUnsent?.(reviewed.provider); } catch { /* the hook never changes the call */ }
-      }
-      await sleep(PREVIEW_UNBILLED_RETRY_COOLDOWN_MS);
-      const result = await send();
-      busy.answered(reviewed.model);
-      return result;
     });
   } });
 }
