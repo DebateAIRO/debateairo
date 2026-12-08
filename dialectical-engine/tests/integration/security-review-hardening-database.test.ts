@@ -2189,6 +2189,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
     // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
     "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
+    // 0239: the debate's late story or report, for its own page; it asks identity.request_owner_matches first.
+    "identity.read_own_late_work(uuid,uuid)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
@@ -2236,6 +2238,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // attempts for its digger's line, which asks identity.request_owner_matches.
     "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
     "identity.read_dig_attempts(uuid)",
+    // 0239: the Owner's "Try again" of a late story, behind a staff privilege token (TEAM_GRANT), as 0196's "Try again".
+    "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
@@ -2337,6 +2341,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)",
     // 0238: the same door under its new name, each call with what it wrote to the prompt cache.
     "staff.read_debate_ai_calls_v2(jsonb,text,uuid,bigint,boolean,boolean)",
+    // 0239: the stories and reports that did not finish, for the Owner or a member the Owner allowed, gated as 0235's read of the AI
+    // problems beside it.
+    "staff.read_late_work(jsonb,text,integer,boolean)",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").

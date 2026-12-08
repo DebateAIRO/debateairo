@@ -2494,7 +2494,10 @@ export const CONTENT_CARRIERS = Object.freeze([
   // 0160 (V4 start step): each chosen path's answer so far, bound to its path id, and the debate's gap round, bound to its run, sealed under the
   // debate's own key. The roots and their moves are ids and codes only, no carrier.
   "core.path_outcome",
-  "core.path_gap_round"
+  "core.path_gap_round",
+  // 0239: a late story's own material, as the debate handed it to its writer, sealed under the debate's own key and bound to the
+  // story's answer id, so a later try writes the same story from the same words; it goes once the story is written.
+  "identity.late_work"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];
