@@ -115,8 +115,9 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
                     await client.requestPublicationReview(grant.target_run_id, result.step_up_grant.token);
                     message = t(publicCatalog, "public.publicationReview.asked");
                 } else {
-                    await client.publishRun(grant.target_run_id, result.step_up_grant.token);
-                    message = t(publicCatalog, "public.publication.publishedSuccess");
+                    const published = await client.publishRun(grant.target_run_id, result.step_up_grant.token);
+                    // A check could not run: the debate goes public by itself when its checks pass.
+                    message = t(publicCatalog, published.state === "WAITING_FOR_CHECKS" ? "public.publication.waiting" : "public.publication.publishedSuccess");
                 }
             }
             else if (action === 'DELETE_PRIVATE_DEBATE' && 'target_run_id' in grant) {

@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Valtuutettu tarkastus: vain omistajalle, ei saatavilla julkisella sivulla.",
   "public.publication.statusUnavailable": "Julkaisun tila ei ole saatavilla.",
   "public.publication.publishedSuccess": "Julkaistu. Kaikki linkin saaneet voivat lukea väittelyn, ja hakukoneet voivat indeksoida sen.",
+  "public.publication.waiting": "Julkaisu odottaa tarkistuksiaan. Se julkaistaan itsestään, kun ne on läpäisty.",
   "public.publication.changeUnauthorized": "Julkaisun muutosta ei hyväksytty. Tarkista salasanasi ja todennuskoodisi.",
   "public.publication.deletedCleaned": "Yksityinen väittely poistettiin. Sen salatusta sisällöstä on jäljellä vain poistomerkintä, eikä sisältöä voi enää lukea.",
   "public.publication.deletionPending": "Yksityisen väittelyn poisto odottaa salausavainten pysyvää poistamista.",

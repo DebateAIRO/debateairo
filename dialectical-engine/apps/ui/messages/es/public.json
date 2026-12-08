@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Inspección autorizada: reservada al propietario y no disponible en la página pública.",
   "public.publication.statusUnavailable": "El estado de publicación no está disponible.",
   "public.publication.publishedSuccess": "Publicado. Cualquier persona que tenga el enlace puede leerlo y los motores de búsqueda pueden indexarlo.",
+  "public.publication.waiting": "La publicación está esperando sus comprobaciones. Se hará pública sola cuando las supere.",
   "public.publication.changeUnauthorized": "No se autorizó el cambio de publicación. Vuelva a comprobar su contraseña y el código del autenticador.",
   "public.publication.deletedCleaned": "Debate privado eliminado. Su contenido cifrado es ahora un registro residual y no se puede leer.",
   "public.publication.deletionPending": "La eliminación del debate privado espera a que finalice la eliminación definitiva de las claves.",

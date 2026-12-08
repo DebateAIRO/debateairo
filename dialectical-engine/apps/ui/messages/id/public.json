@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Pemeriksaan berizin: hanya pemilik, tidak tersedia di halaman publik.",
   "public.publication.statusUnavailable": "Status publikasi tidak tersedia.",
   "public.publication.publishedSuccess": "Diterbitkan. Siapa pun yang memiliki tautan dapat membacanya, dan mesin pencari dapat mengindeksnya.",
+  "public.publication.waiting": "Penerbitan sedang menunggu pemeriksaannya. Debat akan menjadi publik dengan sendirinya setelah lolos pemeriksaan.",
   "public.publication.changeUnauthorized": "Perubahan publikasi tidak diizinkan. Periksa kembali kata sandi dan kode autentikator Anda.",
   "public.publication.deletedCleaned": "Debat privat dihapus. Konten terenkripsinya kini menjadi penanda penghapusan dan tidak dapat dibaca.",
   "public.publication.deletionPending": "Penghapusan debat privat menunggu pembersihan kunci permanen.",

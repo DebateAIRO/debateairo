@@ -120,6 +120,10 @@ import {
   NodeSchema,
   PrivateDebateErasureStatusSchema,
   PublicationTransitionSchema,
+  PublishRunResponseSchema,
+  PublishWaitCancelledSchema,
+  type PublishWaitCancelled,
+  type PublishWaiting,
   PublicationContentRefusalSchema,
   RunVisibilitySchema,
   type RunVisibility,
@@ -530,7 +534,13 @@ export interface ContractClient {
   readRunVisibility(runId: string): Promise<RunVisibility>;
   /** For the owner of a public debate: the paths digs added from its cards and whether its report is older, as the page shows them. */
   readOwnerPublicChanges(runId: string): Promise<OwnerPublicChanges>;
-  publishRun(runId: string, stepUpGrant: string): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null }>;
+  /**
+   * Published (201: the two visibility fields), or kept as a wait because a check could not run (202, migration 0237: it goes public by
+   * itself when its checks pass; a second press while it waits answers the same).
+   */
+  publishRun(runId: string, stepUpGrant: string): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
+  /** Stops a Publish that waits for its checks (migration 0237): CANCELLED, or NOT_WAITING when none was open. */
+  cancelPublishWait(runId: string): Promise<PublishWaitCancelled>;
   requestPublicationReview(runId: string, stepUpGrant: string): Promise<{ state: "UNDER_REVIEW" }>;
   readPublicationReview(runId: string): Promise<PublicationReviewState>;
   scheduleAccountErasure(stepUpGrant:string):Promise<{
@@ -995,11 +1005,16 @@ export function createContractClient(
     readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes`, OwnerPublicChangesSchema),
     publishRun: (runId: string, stepUpGrant: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish`,
-      PublicationTransitionSchema,
+      PublishRunResponseSchema,
       { method: "POST", body: JSON.stringify({
           step_up_grant: stepUpGrant,
           warning_acknowledged: true
         }) }
+    ),
+    cancelPublishWait: (runId: string) => request(
+      `/v1/runs/${encodeURIComponent(runId)}/publish-wait/cancel`,
+      PublishWaitCancelledSchema,
+      { method: "POST", body: "{}" }
     ),
     requestPublicationReview: (runId: string, stepUpGrant: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publication-review`,

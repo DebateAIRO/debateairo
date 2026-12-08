@@ -1,0 +1,18 @@
+{
+  "version": "publish-waits-forward0237-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0236_debate_ai_calls.sql",
+    "manifestSha256": "65fb01cd6f91ca4b9d55e6e66f5d89201e2a8388294113ea7432ae705299c574",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0237_publish_waits.sql",
+    "sha256": "3580ebf6969b44a841b36464d5ded7aa7a222e78ebc9f8a4dff15b5821a6ba40"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Autorizēta pārbaude: pieejama tikai īpašniekam, publiskajā lapā nav pieejama.",
   "public.publication.statusUnavailable": "Publikācijas statuss nav pieejams.",
   "public.publication.publishedSuccess": "Publicētas. Tās var lasīt ikviens, kam ir saite, un meklētājprogrammas var tās indeksēt.",
+  "public.publication.waiting": "Publicēšana gaida pārbaudes. Kad tās būs izturētas, tā kļūs publiska pati no sevis.",
   "public.publication.changeUnauthorized": "Publikācijas maiņa netika autorizēta. Vēlreiz pārbaudiet paroli un autentifikatora kodu.",
   "public.publication.deletedCleaned": "Privātās debates dzēstas. No to šifrētā satura saglabājies tikai dzēšanas ieraksts, un saturu nevar nolasīt.",
   "public.publication.deletionPending": "Privāto debašu dzēšana gaida pastāvīgās atslēgas tīrīšanu.",

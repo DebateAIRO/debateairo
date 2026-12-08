@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Yetkili inceleme: Yalnızca tartışma sahibine açıktır; herkese açık sayfada kullanılamaz.",
   "public.publication.statusUnavailable": "Yayımlama durumu kullanılamıyor.",
   "public.publication.publishedSuccess": "Yayımlandı. Bağlantıya sahip herkes tartışmayı okuyabilir ve arama motorları tartışmayı dizine ekleyebilir.",
+  "public.publication.waiting": "Yayınlama, kontrollerini bekliyor. Kontrollerden geçince kendiliğinden herkese açık olacak.",
   "public.publication.changeUnauthorized": "Yayımlama değişikliğine izin verilmedi. Parolanızı ve kimlik doğrulayıcı kodunuzu yeniden kontrol edin.",
   "public.publication.deletedCleaned": "Özel tartışma silindi. Şifrelenmiş içeriği artık bir silme kaydıdır ve okunamaz.",
   "public.publication.deletionPending": "Özel tartışmanın silinmesi, kalıcı anahtar temizliğinin tamamlanmasını bekliyor.",

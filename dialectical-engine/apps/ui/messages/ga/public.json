@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Iniúchadh údaraithe: don úinéir amháin; níl sé ar fáil ar an leathanach poiblí.",
   "public.publication.statusUnavailable": "Níl stádas an fhoilsithe ar fáil.",
   "public.publication.publishedSuccess": "Foilsithe. Is féidir le duine ar bith a bhfuil an nasc aige é a léamh, agus féadfaidh innill chuardaigh é a innéacsú.",
+  "public.publication.waiting": "Tá an foilsiú ag fanacht ar a sheiceálacha. Beidh sé poiblí uaidh féin nuair a éireoidh leo.",
   "public.publication.changeUnauthorized": "Níor údaraíodh an t-athrú foilsithe. Seiceáil do phasfhocal agus cód an fhíordheimhnitheora arís.",
   "public.publication.deletedCleaned": "Díospóireacht phríobháideach scriosta. Is leac thuama anois a hábhar criptithe agus ní féidir é a léamh.",
   "public.publication.deletionPending": "Tá scriosadh na díospóireachta príobháidí ag feitheamh ar ghlanadh buan na heochrach.",

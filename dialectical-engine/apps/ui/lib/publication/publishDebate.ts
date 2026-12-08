@@ -4,13 +4,16 @@ import { ContractHttpError, type ContractClient, type PublicationRefusalStatemen
  * Publishing a debate, as every page that offers it presses it: the owner's own debate page, the older debate page's Visibility card and
  * the security check's way back from a sign-in provider. The press is the publish route as it is (a step-up grant, and the warning's
  * acknowledgement, which the contract client sends); the route runs the end-of-debate check and the publication check inside the one
- * request, so its answer is final: published, or one of the outcomes below. Each page says the outcome in its own words.
+ * request, so its answer is published, waiting for its checks (a check could not run: the site tries again by itself and publishes it
+ * when they pass), or one of the outcomes below. Each page says the outcome in its own words.
  */
 
 export type PublishVisibility = Readonly<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null }>;
 
 export type PublishOutcome =
   | Readonly<{ kind: "PUBLISHED"; visibility: PublishVisibility }>
+  /** A check could not run (202): nothing is public yet, and the debate goes public by itself when its checks pass. */
+  | Readonly<{ kind: "WAITING" }>
   /** The publication check refused or doubted it (409 with its statement): it stays private. */
   | Readonly<{ kind: "REFUSED"; statement: PublicationRefusalStatement }>
   /** The end-of-debate check flagged it: a member of the team must approve it first (409). */
@@ -33,7 +36,7 @@ export type PublishOutcome =
   /** No answer, an unreadable one, or a server fault: whether anything changed is not known. */
   | Readonly<{ kind: "UNKNOWN" }>;
 
-export type PublishFailure = Exclude<PublishOutcome, Readonly<{ kind: "PUBLISHED" }>>;
+export type PublishFailure = Exclude<PublishOutcome, Readonly<{ kind: "PUBLISHED" }> | Readonly<{ kind: "WAITING" }>>;
 
 /** What a failed publish press means, from the route's answer. */
 export function publishFailureOf(failure: unknown): PublishFailure {
@@ -52,7 +55,8 @@ export function publishFailureOf(failure: unknown): PublishFailure {
 /** Presses Publish with a step-up grant for this debate; never throws. */
 export async function publishDebate(client: Pick<ContractClient, "publishRun">, runId: string, grantToken: string): Promise<PublishOutcome> {
   try {
-    return { kind: "PUBLISHED", visibility: await client.publishRun(runId, grantToken) };
+    const answer = await client.publishRun(runId, grantToken);
+    return answer.state === "WAITING_FOR_CHECKS" ? { kind: "WAITING" } : { kind: "PUBLISHED", visibility: answer };
   } catch (failure) {
     return publishFailureOf(failure);
   }

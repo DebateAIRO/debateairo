@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Pooblaščeni pregled: samo za lastnika; na javni strani ni na voljo.",
   "public.publication.statusUnavailable": "Stanje objave ni na voljo.",
   "public.publication.publishedSuccess": "Objavljeno. Vsebino lahko prebere vsak s povezavo, iskalniki pa jo lahko indeksirajo.",
+  "public.publication.waiting": "Objava čaka na preverjanja. Javna bo postala sama, ko jih bo opravila.",
   "public.publication.changeUnauthorized": "Sprememba objave ni bila odobrena. Znova preverite geslo in kodo za preverjanje pristnosti.",
   "public.publication.deletedCleaned": "Zasebna razprava je izbrisana. Njena šifrirana vsebina je zdaj le zapis o izbrisu in je ni mogoče prebrati.",
   "public.publication.deletionPending": "Izbris zasebne razprave čaka na trajno odstranjevanje ključev.",

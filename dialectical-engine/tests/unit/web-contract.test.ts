@@ -368,7 +368,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Reading the AIs' work (0235): GET /v1/account/help-improve, POST …/off, POST …/on, POST /v1/admin/ai-work/{ref}/read, and
     // GET /v1/admin/ai-work/readers, POST and DELETE …/{staffId}.
     // Every AI call of one debate (0236): GET /v1/admin/ai-calls/{ref}.
-    expect(contractInventory.routes).toHaveLength(253);
+    // Publishing waits for its checks (0237): POST /v1/runs/{id}/publish-wait/cancel.
+    expect(contractInventory.routes).toHaveLength(254);
   });
 });
 

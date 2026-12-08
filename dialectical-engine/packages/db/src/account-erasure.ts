@@ -19,6 +19,7 @@ import {
   FORGET_ERASED_DEBATE_PASSAGES,
   FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,
   FORGET_ERASED_DEBATE_PUBLIC_TREE,
+  FORGET_ERASED_DEBATE_PUBLISH_WAIT,
   FORGET_ERASED_DEBATE_INVESTIGATION,
   FORGET_ERASED_DEBATE_PAGE_MEMORY,
   FORGET_ERASED_DEBATE_WEB_EVIDENCE,
@@ -73,7 +74,9 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   // 0141: its path suggestions.
   FORGET_ERASED_DEBATE_PATH_SUGGESTIONS,
   // 0147: its copy of the public page, its check's pass, its climb's mark and an answer version under its key.
-  FORGET_ERASED_DEBATE_PUBLIC_TREE
+  FORGET_ERASED_DEBATE_PUBLIC_TREE,
+  // 0237: its publishing wait and the refusal codes it keeps.
+  FORGET_ERASED_DEBATE_PUBLISH_WAIT
 ] as const);
 /** K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release (counting identity, core, serve) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its 0178 section. */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([

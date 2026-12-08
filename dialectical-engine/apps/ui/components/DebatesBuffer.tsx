@@ -136,6 +136,10 @@ export function DebatesBuffer({
             <div className="lb-head">
               <div className="lb-title">
                 {flagged ? <span className="tag line" data-library-flag="">{t(catalog, labelKey)}</span> : null}
+                {/* Migration 0237: a Publish that waits for its checks, or one that ended without publishing, which the debate's page says
+                    why; the mark goes once that page was opened. */}
+                {debate.publish_wait === undefined ? null
+                  : <span className="tag line" data-library-publish-wait={debate.publish_wait}>{t(cardWords, `v4.listPublish.${debate.publish_wait}`)}</span>}
                 {/* Every debate on the main site is a V4 one, so a card opens its V4 page, which is addressed by the run (a
                     served row's own id is its answer's id; an open run's id is already the run). */}
                 <h2 className="q" dir="auto">
