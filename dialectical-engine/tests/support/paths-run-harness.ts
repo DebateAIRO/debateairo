@@ -197,8 +197,11 @@ export function pathsWebSettings(webPlan: "PLUS" | "FREE"): Readonly<{ settings:
     searchSeamOf: () => money.seam(), readRunPlan: async () => webPlan }) };
 }
 
-/** The scripted gates and the runner composed as main.ts for one admitted path debate. */
-async function composedPathsRunner(harness: PathsHarness, debate: AdmittedRun, options: PathsDebateOptions) {
+/**
+ * The scripted gates and the runner composed as main.ts for one admitted path debate. Exported for a test that argues one debate in two
+ * copies (the first lost partway, the second claiming the same work item again), each with its own gates and runner.
+ */
+export async function composedPathsRunner(harness: PathsHarness, debate: AdmittedRun, options: PathsDebateOptions) {
   const scripted = scriptedShapeAnswers(debate.question);
   const before = options.before;
   const planSearch = options.web?.planSearch === true;

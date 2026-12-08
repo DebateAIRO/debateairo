@@ -7695,7 +7695,10 @@ export class WalkingSkeletonRunner {
         // root exceptions name the SITE by its bare key.
         const exhaustedSite = seatBaseCallSiteKey(exhausted.callSiteKey);
         const isJudgeSite = callSite.contractHash === settings.judgeContractHash;
-        const isExemptRoot = exhaustedSite === "JUDGE" || exhaustedSite === "JUDGE:root:secondary";
+        // Root 0's site, and root 1's on every run that does not argue paths, end the work item when spent. A path debate's root 1
+        // is a path's root like every later one: its spent site halts as planned and its path drops again (`rootChain`), as the
+        // copy that spent it dropped it. `pathsShape` is this pass's own reading of the run's receipt: set exactly when it argues paths.
+        const isExemptRoot = exhaustedSite === "JUDGE" || (exhaustedSite === "JUDGE:root:secondary" && pathsShape === null);
         /**
          * A15d (controller carry 6; fix round 1): a judge seat key at its
          * allowance does not end the site while its PARTNER key is not itself
@@ -7826,7 +7829,8 @@ export class WalkingSkeletonRunner {
        * make NO call at ends the way the preflight ends an exhausted key, before
        * any call is made: roots 0 and 1 and every synthesis site fail the work
        * item terminally (the other roots and every other judge site halt, through
-       * `seatCallPlan`, when they are reached). A synthesis site with a slot that
+       * `seatCallPlan`, when they are reached; so does a path debate's root 1,
+       * whose path then drops). A synthesis site with a slot that
        * can still be called is planned to it (`ledgerSeatRule`), so a backup that
        * answered it, or an untried one next to a spent main, answers it again.
        */
@@ -7834,7 +7838,9 @@ export class WalkingSkeletonRunner {
       // Task 13 fix round 1: a shaped run's root i is the i-th seat in the shape's root order (`shapeSeatOrder`, as
       // `rootSeats` below), so its roots 0 and 1 are read there; today's run reads the seat book's own order.
       const claimRootSeats: readonly RunSeat[] = shapeRun === null ? seatBook.position : shapeSeatOrder(seatBook.position);
-      for (const [rootIndex, siteKey] of [[0, "JUDGE"], [1, "JUDGE:root:secondary"]] as const) {
+      // A path debate's root 1 halts as its later roots do when reached (its path drops); only root 0's site ends it here.
+      const terminalRoots: readonly (readonly [number, string])[] = pathsShape === null ? [[0, "JUDGE"], [1, "JUDGE:root:secondary"]] : [[0, "JUDGE"]];
+      for (const [rootIndex, siteKey] of terminalRoots) {
         const seat = claimRootSeats[rootIndex];
         const spent = seat === undefined ? null : seatCallPlan(seat, siteKey, positionRule(seat)).spent;
         // A16c (controller carry 14c): the terminal cites the site's latest FAILURE — an OK row

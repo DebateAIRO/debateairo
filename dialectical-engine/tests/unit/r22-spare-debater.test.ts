@@ -163,6 +163,16 @@ describe("R22 · the runner hands a refused position to a spare", () => {
       .toContain("if (primaryAttempt.kind === \"HALTED\") {\n      throw new TypedDomainError(\n        \"MAKER_POSITION_UNAVAILABLE\",");
   });
 
+  // A copy claiming a path debate again found root 1's spent site and failed the work item for good, as for a two-root debate.
+  // tests/integration/v2-paths-run.test.ts argues it end to end (three copies, the third finishing).
+  it("claimed again, a path debate's spent root-1 site halts as planned; root 0 and every other run keep the terminal", () => {
+    expect(source).toContain("const isExemptRoot = exhaustedSite === \"JUDGE\" || (exhaustedSite === \"JUDGE:root:secondary\" && pathsShape === null);");
+    expect(source).toContain("const terminalRoots: readonly (readonly [number, string])[] = pathsShape === null ? [[0, \"JUDGE\"], "
+      + "[1, \"JUDGE:root:secondary\"]] : [[0, \"JUDGE\"]];");
+    // `pathsShape` is read from the run's receipt before the preflight, never guessed from a key.
+    expect(source.indexOf("const pathsShape: DebateShapeV2Input | null = ")).toBeLessThan(source.indexOf("const isExemptRoot = "));
+  });
+
   it("a resumed pass hands the position over again before any call, and the answer discloses every spare's position", () => {
     expect(source).toContain("answeredBy: replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === siteKey)");
     const root = between("const rootChain = async (", "if (dropSatOutRoot(rootIndex, true)) return;");
