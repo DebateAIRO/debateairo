@@ -604,9 +604,9 @@ describe("T9-C4 landing content", () => {
     const plans = pricing?.querySelector("[data-landing-plans]");
     const sizes = [...(plans?.querySelectorAll("[data-pricing-cards] .tile[data-plan]") ?? [])];
     expect(sizes.map((size) => size.getAttribute("data-plan"))).toEqual(["PLUS", "PRO", "MAX"]);
-    // The large figure is our price plus the tax (owner, 6 Dec 2026: "RON 100 + 21 a month").
+    // The large figure is our price with the tax after it in brackets (owner, 7 Dec 2026: "RON 100 (+21 VAT) a month").
     expect(sizes.map((size) => [size.querySelector(".tAmt")?.textContent, size.querySelector(".tPer")?.textContent])).toEqual([
-      ["€20 + 3.80", "a month"], ["€50 + 9.50", "a month"], ["€200 + 38", "a month"]
+      ["€20 (+3.80 MwSt.)", "a month"], ["€50 (+9.50 MwSt.)", "a month"], ["€200 (+38 MwSt.)", "a month"]
     ]);
     expect(plans?.querySelector('[data-plan="FREE"] .frAmt')?.textContent).toBe("€0.00 a month");
     // Under it, in each size's own tile: the total a month the buyer pays, with the tax named (Terms §12). The size
@@ -703,7 +703,7 @@ describe("T9-C4 landing content", () => {
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
     const chosen = (await renderRoute(null, { country: "DE" })).querySelector("[data-landing-plans]");
     expect(routeMocks.getBillingPlans).toHaveBeenCalledWith({ country: "DE" });
-    expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€20 + 3.80");
+    expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€20 (+3.80 MwSt.)");
     expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tTax')?.textContent).toBe("€23.80 in total, MwSt. included");
     expect(chosen?.querySelector("form[data-pricing-place]")?.getAttribute("action")).toBe("/#pricing");
     routeMocks.getBillingPlans.mockClear();
@@ -765,7 +765,7 @@ describe("T9-C4 landing content", () => {
     }
 
     const invited = await section({ ...GERMANY_PLANS, purchase: "INVITED_ONLY" });
-    expect(invited?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€20 + 3.80");
+    expect(invited?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€20 (+3.80 MwSt.)");
     expect(invited?.querySelector('.tile[data-plan="PLUS"] .tTax')?.textContent).toBe("€23.80 in total, MwSt. included");
     expect(invited?.querySelector(".pFoot > .pNote")?.textContent).toBe(billingEnglish["billing.checkout.invitedBuyersOnly"]);
     expect(invited?.querySelectorAll("a.go")).toHaveLength(0);
