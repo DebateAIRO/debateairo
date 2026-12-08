@@ -3973,6 +3973,32 @@
       "grants": [
         "EXECUTE ON FUNCTION staff.read_ai_problems(jsonb,text,integer)"
       ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0235_reply_reading.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_reply_reading(jsonb)",
+        "EXECUTE ON FUNCTION identity.switch_on_reply_reading(jsonb,jsonb)",
+        "EXECUTE ON FUNCTION identity.switch_off_reply_reading(jsonb,jsonb)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0235_reply_reading.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.reply_read_open_internal(uuid,uuid,text,uuid,boolean)",
+        "EXECUTE ON FUNCTION identity.reply_read_sealed_internal(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.reply_read_confirm_internal(uuid,uuid,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0235_reply_reading.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.open_reply_read(jsonb,text,uuid,text,uuid,jsonb,boolean)",
+        "EXECUTE ON FUNCTION staff.confirm_reply_read(jsonb,text,uuid,boolean)"
+      ]
     }
   ],
   "privilegeRevocations": [

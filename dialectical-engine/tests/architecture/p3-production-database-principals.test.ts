@@ -2040,6 +2040,25 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0234_ai_problems.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems(jsonb,text,integer)"]
+},
+// 0235: reading a problem reply with the person's consent. The person's switch on the API's authorization login, as 0200's; the
+// three internal functions for the staff owner, who owns the Owner's two doors; the doors on the API's billing role, as 0196's.
+{
+  "roleName": "debateai_authorization_runtime",
+  "source": "migrations/0235_reply_reading.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_reply_reading(jsonb)", "EXECUTE ON FUNCTION identity.switch_on_reply_reading(jsonb,jsonb)",
+    "EXECUTE ON FUNCTION identity.switch_off_reply_reading(jsonb,jsonb)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0235_reply_reading.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.reply_read_open_internal(uuid,uuid,text,uuid,boolean)",
+    "EXECUTE ON FUNCTION identity.reply_read_sealed_internal(uuid,uuid,uuid)", "EXECUTE ON FUNCTION identity.reply_read_confirm_internal(uuid,uuid,boolean)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0235_reply_reading.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.open_reply_read(jsonb,text,uuid,text,uuid,jsonb,boolean)", "EXECUTE ON FUNCTION staff.confirm_reply_read(jsonb,text,uuid,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3241,6 +3260,35 @@ it("discloses exactly 0234's grants: the AI problems' read to the staff owner, t
     "GRANT EXECUTE ON FUNCTION staff.read_ai_problems(jsonb,text,integer) TO debateai_billing_runtime;"
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0235's grants: the person's switch to the authorization login, the internal functions to the staff owner, the Owner's two doors to the API's billing role", async () => {
+  const SOURCE = "migrations/0235_reply_reading.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0234: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Eight functions and no table grant: no login reads or writes the step's two tables.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_reply_reading(jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.reply_read_confirm_internal(uuid,uuid,boolean) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION identity.reply_read_open_internal(uuid,uuid,text,uuid,boolean) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION identity.reply_read_sealed_internal(uuid,uuid,uuid) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION identity.switch_off_reply_reading(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.switch_on_reply_reading(jsonb,jsonb) TO debateai_authorization_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.confirm_reply_read(jsonb,text,uuid,boolean) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.open_reply_read(jsonb,text,uuid,text,uuid,jsonb,boolean) TO debateai_billing_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(8);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

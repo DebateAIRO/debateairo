@@ -683,7 +683,8 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // byte-identical.
 // A gate re-opened from the Team page (0209): the module exports the re-open door's repository. migrate() is byte-identical.
 // The Owner's AI problems read (0234): the module exports its repository. migrate() is byte-identical.
-const NATIVE_MIGRATE_MODULE_SHA256 = "fa8d460cafc9d85988f20170fc9cdccc420bfc3dc1c901fdca8249a771691704";
+// Reading a problem reply with consent (0235): the module exports its two repositories. migrate() is byte-identical.
+const NATIVE_MIGRATE_MODULE_SHA256 = "7faf2fe7a00e43915168d7c0f37dcf2ecadbdd8dbdaab6ca1198969ea266c61c";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried
 // SQLSTATE). A6 review (2026-10-22): its doc gained one sentence (a step holds its locks until COMMIT; 2 s bounds each

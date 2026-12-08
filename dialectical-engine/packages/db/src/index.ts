@@ -61,6 +61,8 @@ export * from "./release-state.js";
 export * from "./ai-cost.js";
 // The Owner's AI problems page: the problem sends of a span of days, read by the staff door of 0234.
 export * from "./ai-problems.js";
+// Reading a problem reply with the person's consent (0235): the person's switch, and the Owner's opening and its confirmation.
+export * from "./reply-reading.js";
 // The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
 export * from "./gate-reopen.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";

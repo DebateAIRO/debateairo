@@ -2235,6 +2235,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
     "staff.read_ai_problems(jsonb,text,integer)",
+    // 0235: the Owner's opening of one problem reply and its confirmation, behind a staff privilege token.
+    "staff.open_reply_read(jsonb,text,uuid,text,uuid,jsonb,boolean)", "staff.confirm_reply_read(jsonb,text,uuid,boolean)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",
@@ -2319,6 +2321,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_consumer_auth_methods_v3(jsonb)", "identity.read_email_code_challenge(jsonb)", "identity.read_secure_login_identity_v2(bytea)",
     "identity.request_email_sign_in_code(jsonb,jsonb)", "identity.rotate_email_codes_step_up(jsonb,jsonb)",
     "identity.switch_off_email_codes(jsonb,jsonb)", "identity.switch_on_email_codes(jsonb,jsonb)",
+    // 0235, "Help us fix problems". Gated as 0200's switch beside it is, by the session's current token it is handed: the
+    // person's own switch and count, on and off.
+    "identity.read_reply_reading(jsonb)", "identity.switch_on_reply_reading(jsonb,jsonb)", "identity.switch_off_reply_reading(jsonb,jsonb)",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").

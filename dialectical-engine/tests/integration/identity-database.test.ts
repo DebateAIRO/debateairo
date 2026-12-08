@@ -151,6 +151,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region",
       // 0208 remember this device: one row per remembered browser (the device token's keyed hash), and each session one made; they leave with the account.
       "remembered_device", "remembered_device_session",
+      // 0235 reading a problem reply with consent: each opening of a reply by the Owner, and the person's switch; they leave with the account.
+      "reply_read", "reply_read_consent",
       // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
       "report_mail_wish",
       "restore_fence", "run_execution_binding",
