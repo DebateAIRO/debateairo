@@ -547,8 +547,9 @@ function previewFormatRepairAllowed(request: ProviderCallRequest): boolean {
  * writers and checks, a dig's and a climb's rewrite, the contribution check; a backup checker's key as its first checker's) gets
  * the same one repair try on the preview: a writer's call (SYNTHESIZER) or a check's (EVALUATOR), each only at a site of its own
  * role, with the same conditions as a debate step's. So a reply its own check refused goes on to the engine's repair order instead
- * of ending the call: code's salvage and the cheap word-for-word copy for a broken form (withStructureRepair), the short follow-up
- * to the same AI for a readable reply refused at named members, the retry with more room for a reply cut off at its limit. A
+ * of ending the call: for a broken form, code's salvage, then the same AI asked again, then the cheap word-for-word copy of a reply
+ * still broken (withStructureRepair); the short follow-up to the same AI for a readable reply refused at named members; the retry
+ * with more room for a reply cut off at its limit. A
  * transport failure still ends the call after one POST, and an unbilled refusal still gets its one 60-second resend.
  */
 function previewReportFamilyRepairAllowed(request: ProviderCallRequest): boolean {

@@ -111,14 +111,16 @@ function replyRepairsColumn(repairs: readonly string[] | null | undefined): stri
 
 /**
  * LG-A (final review C-1): the SQL condition "this FAILED try was answered by its structure repair", over the
- * `ledger.ledger_entry` row aliased `entry` (a plain SQL identifier). A routed call whose reply had a structure the code
- * could not mend keeps the ORIGINAL try's artifact and ledger row, and that row stays FAILED (one OK row per call, so the
- * terminal facts count the call once); the repair model's own row is the OK one, under
+ * `ledger.ledger_entry` row aliased `entry` (a plain SQL identifier). A routed call whose last reply still had a structure
+ * the code could not mend (after the same AI was asked again, when the call had a send for it) keeps that try's artifact
+ * and ledger row, the call's last at its key and the one the repair copied, and that row stays FAILED (one OK row per call,
+ * so the terminal facts count the call once); the repair model's own row is the OK one, under
  * `REPAIR:STRUCTURE:<original key>` (contract deviation 7). A reader that requires an OK row for a step's
  * (call site, artifact) reads such a pair as answered with this condition: the try is FAILED, and a later OK MODEL_CALL row
  * of the same run and subject sits at `REPAIR:STRUCTURE:` + its key with no other try at its key in between (the repair
- * follows the try it repairs at once; a later try at the key was answered by nothing earlier). A FAILED row without such
- * a repair is refused exactly as before; the repair row itself is never read as the step's.
+ * follows the try it repairs at once; a later try at the key was answered by nothing earlier). So of a call whose first try
+ * was followed up by the same AI, only the follow-up's try reads answered, and that is the try the call's answer names. A
+ * FAILED row without such a repair is refused exactly as before; the repair row itself is never read as the step's.
  */
 export function structureRepairAnsweredSql(entry: string): string {
   if (!/^[a-z_][a-z0-9_]*$/u.test(entry)) throw new TypeError("STRUCTURE_REPAIR_ANSWERED_ALIAS_INVALID");

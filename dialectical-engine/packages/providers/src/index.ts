@@ -82,20 +82,26 @@ export type ContentClassification =
 export type StructureSalvaged = Readonly<{ content: string; classification: ContentClassification }>;
 
 /**
- * Refused-repair salvage (2026-10-16, B): a routed call's first reply as its ProviderStructureUnrepairedError recorded it —
- * the refusal, its artifact and ledger row, and whether that POST's body carried the material's cache mark — so the
- * follow-up B can be sent as the same call's second POST and, when it does not do, the call ends with these facts.
- */
-export type StructureFirstReply = Readonly<{ rejected: RejectedProviderContent; rawArtifactRef: string; ledgerEntryRef: string; materialMarked: boolean }>;
-
-/**
- * Refused-repair salvage (2026-10-16, B): the one follow-up to the ORIGINAL AI. PATCH asks only the members the step's
- * refusal names (`plan`, built on A's object) and merges the reply into it; FULL re-asks the whole answer with the step's
- * own repair packet (`buildRepairPacket`), when A found no object at all.
+ * How the SAME AI is asked again about a reply to the original question whose form code could not mend (class STRUCTURE),
+ * planned in code from that reply (./structure-repair.ts `structureFollowUpFor`). PATCH asks only the members the step still
+ * refuses on the object code read from the reply (A1's, `plan`) and merges the answer into that object; FULL re-asks the
+ * whole answer with the plain words for a reply that could not be read at all (the answer writer's and checker's own).
  */
 export type StructureFollowUp =
-  | Readonly<{ form: "PATCH"; plan: PatchFollowUpPlan; first: StructureFirstReply }>
-  | Readonly<{ form: "FULL"; first: StructureFirstReply }>;
+  | Readonly<{ form: "PATCH"; plan: PatchFollowUpPlan }>
+  | Readonly<{ form: "FULL" }>;
+
+/**
+ * Set ONLY by `withStructureRepair` (./structure-repair.ts `structureFollowUpsFor`), never by a step: what the gateway needs
+ * to ask the same AI again about a reply of class STRUCTURE before the copy call is asked. `patchPlan` reads a reply to the
+ * original question in code and plans the short follow-up on what it read, or answers null. `fullReAsk` names the full
+ * re-ask packet for a reply the step's own re-ask would not describe (an answer writer's or checker's reply that could not
+ * be read at all), or answers null: the step's own `buildRepairPacket` then asks. Neither sends anything; a throw is no plan.
+ */
+export type StructureFollowUps = Readonly<{
+  patchPlan: (content: string, reply: ModelReplyFacts) => PatchFollowUpPlan | null;
+  fullReAsk: (rejected: RejectedProviderContent) => PromptPacket | null;
+}>;
 
 /**
  * W10/1 (`board/W10-call-budget-truthfulness.md`, audit
@@ -273,12 +279,13 @@ export interface ProviderCallRequest {
   /**
    * LG-A (spec 2026-10-15, L32, L33; INTERFACE §2.4-§2.5): set ONLY by `withStructureRepair` (./structure-repair.ts), never
    * by a step. A routed call sends at most 2 POSTs (R22: a judge call's full re-ask after its patch is a third,
-   * `fullReAskAfterPatch`). Its first reply's class decides the one follow-up: STRUCTURE ends the
-   * call with ProviderStructureUnrepairedError (the wrapper sends the structure-repair call); CONTENT gets one PATCH, or a
-   * full re-ask when no member can be named; EMPTY a full re-ask; CUT_OFF today's length retry. Every follow-up states in
-   * plain words what is missing (`machine_rejection_reason`). Absent: today's loop, byte for byte. Never sent.
-   * Refused-repair salvage (2026-10-16): with `structureFollowUp` the same call is continued instead: its one remaining POST,
-   * the follow-up B, is sent alone as attempt 2.
+   * `fullReAskAfterPatch`). A refused reply's class decides the follow-up to the same AI while a send is left: CONTENT gets
+   * one PATCH, or a full re-ask when no member can be named; EMPTY a full re-ask; CUT_OFF today's length retry; STRUCTURE
+   * (its form broken, code's salvage could not mend it) the PATCH on the object code read from it
+   * (`structureFollowUps.patchPlan`), else the full re-ask. Every follow-up states in plain words what is missing
+   * (`machine_rejection_reason`) and starts with the first POST's bytes, so the vendor's cache is read. A reply still of
+   * class STRUCTURE with no send left ends the call with ProviderStructureUnrepairedError (the wrapper then sends the
+   * structure-repair call, which copies that reply). Absent: today's loop, byte for byte. Never sent.
    */
   readonly structureRepairRouted?: boolean;
   /**
@@ -291,16 +298,12 @@ export interface ProviderCallRequest {
    */
   readonly fullReAskAfterPatch?: boolean;
   /**
-   * Refused-repair salvage (2026-10-16, B): set ONLY by `withStructureRepair` (./structure-repair.ts), after its
-   * structure-repair call did not do, never by a step. Requires `structureRepairRouted: true` and `classifyContent`
-   * (TypeError otherwise, before anything is sent). The call is the routed call's continuation: exactly one POST, the
-   * follow-up (PATCH or FULL) to the original AI, recorded as attempt 2 at the repair thinking level, its body marked as
-   * the first POST's was (`first.materialMarked`). A PATCH reply must keep to the asked members (the whole answer again
-   * is never accepted). A follow-up that cannot go out (over its packet cap or the window, or a packet the wire or the
-   * builder refuses) sends nothing and ends as today's ProviderContentUnacceptedError with the first reply's facts, as
-   * does a PATCH reply that could not be merged. Absent: today's loop, byte for byte. Never sent.
+   * Set ONLY by `withStructureRepair` (./structure-repair.ts), never by a step, on a routed call: how a reply of class
+   * STRUCTURE is followed up by the same AI (`StructureFollowUps`). A PATCH planned here must be answered with the asked
+   * members only (a reply that writes the whole answer again is not read as one). Absent: a STRUCTURE reply gets the step's
+   * own full re-ask while a send is left. Never sent.
    */
-  readonly structureFollowUp?: StructureFollowUp;
+  readonly structureFollowUps?: StructureFollowUps;
   /**
    * Refused-repair salvage (2026-10-16, A1): set ONLY by `withStructureRepair` (./structure-repair.ts, `structureSalvageFor`),
    * never by a step. On a routed call's first reply of class STRUCTURE, before its artifact is written, A1 reads the reply in
@@ -442,27 +445,27 @@ export class ProviderContentUnacceptedError extends TypedDomainError {
 export const PROVIDER_STRUCTURE_UNREPAIRED = "PROVIDER_STRUCTURE_UNREPAIRED" as const;
 
 /**
- * LG-A (L32): a routed call's FIRST reply could not be read into its form by code (class STRUCTURE). The gateway ends the
- * call after that attempt's FAILED row and artifact, with no format re-ask; `withStructureRepair` catches it and sends the
- * one structure-repair call. It never leaves the wrapper: when the repair does not do, the wrapper throws today's
- * ProviderContentUnacceptedError built from these same facts. `reply` names who wrote the content (the original AI).
- * The attempt's ledger row stays FAILED whatever the repair call does (Task 10 review): the repair call's own row is
- * the call's one OK row, so the terminal facts never count a call twice.
+ * LG-A (L32): a routed call's LAST reply could not be read into its form by code (class STRUCTURE), and the same AI could
+ * not be asked again: the call had no send left (it may send once, or its follow-ups were sent), or no follow-up could go
+ * out. The gateway ends the call after that attempt's FAILED row and artifact; `withStructureRepair` catches it and sends
+ * the one structure-repair call, which copies `rejected.rawText`: this reply, or after a merged short follow-up the first
+ * reply's object with the follow-up merged in. It never leaves the wrapper: when the copy does not do, the wrapper throws
+ * today's ProviderContentUnacceptedError built from these same facts. `reply` names who wrote the content (the original
+ * AI); `lastRawArtifactRef` and `lastLedgerEntryRef` are this reply's, the call's last at its key, so the copy's row
+ * answers exactly this try (`structureRepairAnsweredSql`). The attempt's ledger row stays FAILED whatever the repair call
+ * does (Task 10 review): the repair call's own row is the call's one OK row, so the terminal facts never count a call
+ * twice. `repairAttempts`: the follow-ups this call sent since its original packet was last sent (0: none).
  */
 export class ProviderStructureUnrepairedError extends TypedDomainError {
   override readonly code = PROVIDER_STRUCTURE_UNREPAIRED;
 
-  /**
-   * Refused-repair salvage (2026-10-16, B): `materialMarked` is whether this attempt's body carried the material's cache
-   * mark, so the follow-up B (`structureFollowUp.first.materialMarked`) repeats that body's marks and reads the cache.
-   */
   constructor(
     readonly rejected: RejectedProviderContent,
     readonly attempts: number,
     readonly lastRawArtifactRef: string,
     readonly lastLedgerEntryRef: string,
     readonly reply: Readonly<Pick<ProviderCallResult, "provider" | "model" | "maker" | "modelVersion" | "thinkingLevel" | "reasoningTokens">>,
-    readonly materialMarked: boolean = false
+    readonly repairAttempts: number = 0
   ) {
     super(PROVIDER_STRUCTURE_UNREPAIRED, rejected.parseError);
     this.name = "ProviderStructureUnrepairedError";
@@ -499,7 +502,8 @@ export interface ProviderCallResult {
    * it was the short follow-up and `content` is the first reply with the patch merged in, "FULL" when it was the
    * step's full re-ask. Absent when the accepted reply answered the original packet (or a gateway or double builds
    * its own result). STRUCTURE (LG-A) when the structure-repair call put the reply into its form; `content` is that
-   * repaired reply and the identity and refs are the original AI's (ProviderStructureUnrepairedError).
+   * repaired reply and the identity and refs are those of the original AI's last reply, the one copied
+   * (ProviderStructureUnrepairedError); `repairAttempts` then counts the copy and the follow-ups sent before it.
    */
   readonly repairForm?: "PATCH" | "FULL" | "STRUCTURE";
   /**
@@ -1946,8 +1950,9 @@ export function readRecordedProviderReply(rawText: string, provider: string): Re
  * Refused-repair salvage (2026-10-16; pre-flight PF-S2): with the structure readers (`structureReplayReaders`, passed only on
  * a run whose structure-repair route is wired), a call the first copy's gateway rescued or followed up is rebuilt as that
  * gateway decided it. An `answered` reply of class STRUCTURE (measured as the gateway measures it) never got today's
- * patch live: its second POST was B, built from A's base, so the plan is B's (`structureFollowUpPlan`) only. An OK reply
- * with no `answered` that the step refuses was A1's rescue (`structureSalvage`). Without the readers: today's rebuild.
+ * patch live: its short follow-up was planned on the object code read from it (the same reader live and here,
+ * `structureFollowUpPlan`), so that plan only. An OK reply with no `answered` that the step refuses was A1's rescue
+ * (`structureSalvage`). Without the readers: today's rebuild.
  */
 export function rebuildRecordedCallContent(input: Readonly<{
   accepted: RecordedProviderReply;
@@ -2147,6 +2152,32 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     return await sendable(patch, tokenCeiling) ? patch : null;
   }
 
+  /**
+   * The full re-ask of a reply whose form is broken (class STRUCTURE): the packet the wrapper names for it
+   * (`structureFollowUps.fullReAsk`), else the step's own (`buildRepairPacket`), through the door. Null when there is none
+   * or it cannot go out: the builder or the door refuses it, the wire cannot say it, or it would not fit the packet cap,
+   * the declared window or the call's input line. Then the call goes on to the copy call instead of sending a packet that
+   * would end it. Nothing is sent or recorded here.
+   */
+  async #structureReAskPacket(
+    request: ProviderCallRequest, rejected: RejectedProviderContent, tokenCeiling: number, thinkingLevel: string,
+    sendable: (packet: PromptPacket, tokenCeiling: number) => Promise<boolean>, markMaterial: boolean
+  ): Promise<PromptPacket | null> {
+    let packet: PromptPacket | null;
+    try {
+      packet = request.structureFollowUps?.fullReAsk(rejected) ?? request.buildRepairPacket?.(rejected) ?? null;
+      if (packet === null) return null;
+      assertFramedPrompt(packet);
+      if (this.#anthropic) {
+        anthropicMessagesRequestBody({ model: this.#options.model, maxTokens: tokenCeiling, thinkingLevel, messages: packet.messages, cacheFirstUserTurn: markMaterial });
+      }
+    } catch (error) {
+      if (error instanceof TypedDomainError) return null;
+      throw error;
+    }
+    return await sendable(packet, tokenCeiling) ? packet : null;
+  }
+
   async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
     this.#options.assertNoOpenWriteTransaction();
     assertJsonObjectResponseCapability(this.#options);
@@ -2177,11 +2208,6 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       && (!Number.isSafeInteger(request.sentInputTokensBelow) || request.sentInputTokensBelow < 1)) {
       throw new TypeError("ProviderCallRequest.sentInputTokensBelow must be a positive whole number");
     }
-    // Refused-repair salvage (B): the follow-up continues a routed structured call, never any other.
-    const followUp = request.structureFollowUp;
-    if (followUp !== undefined && (request.structureRepairRouted !== true || request.classifyContent === undefined)) {
-      throw new TypeError("ProviderCallRequest.structureFollowUp needs a routed structured call");
-    }
     // L26/L29: the call's own caps when the preview names them (the final writers), else today's.
     const packetCap = request.packetByteCap ?? MAX_PROVIDER_REQUEST_PACKET_BYTES;
     const outputCap = request.outputTokenCap ?? this.#options.maxOutputTokens ?? Number.MAX_SAFE_INTEGER;
@@ -2201,8 +2227,6 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     // LG-A (L32, L33): a routed call follows the routed rule (`structureRepairRouted`); every other call, today's loop.
     const routed = request.structureRepairRouted === true;
     const callAttempts = (): number => {
-      // Refused-repair salvage (B): the continuation is the routed call's second POST and its last.
-      if (followUp !== undefined) return 2;
       // LG-A (L33): a routed call sends at most 2 POSTs in all; the patch's extra POST is never added for it — except
       // R22's judge call (`fullReAskAfterPatch`), whose patch as its second POST leaves room for the one full re-ask.
       const reAsk = patchWasSecondPost && (!routed || request.fullReAskAfterPatch === true) ? 1 : 0;
@@ -2239,9 +2263,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
      * owner's `slip_fix` level when it differs send today's unmarked body, so they never pay the write premium for a read
      * that cannot come. Decided once, before the first byte leaves, so every POST of the call has the same body form.
      */
-    // Refused-repair salvage (B): the continuation repeats its first POST's decision, so its body carries the same marks.
-    const markMaterial = followUp !== undefined ? this.#options.cacheFirstUserTurn === true && followUp.first.materialMarked
-      : this.#options.cacheFirstUserTurn === true && callAttempts() >= 2 && repairThinking.sent === thinking.sent;
+    const markMaterial = this.#options.cacheFirstUserTurn === true && callAttempts() >= 2 && repairThinking.sent === thinking.sent;
     // Length guidance L25: the answer room is a whole number, and the lower level is refused here, before the first byte.
     const lengthRetry = request.lengthRetry;
     if (lengthRetry !== undefined && (!Number.isSafeInteger(lengthRetry.answerRoomTokens) || lengthRetry.answerRoomTokens < 0)) {
@@ -2367,52 +2389,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     /** The first reply's refusal as recorded (its artifact and ledger row): the call's, while a patch was not merged. */
     let patchedRefusal: ContentRefusalRecord | null = null;
     let repairForm: "PATCH" | "FULL" | undefined;
+    /** The patch was planned for a reply whose form was broken (`structureFollowUps`): its answer is read as the asked members only. */
+    let patchForStructure = false;
 
-    /**
-     * Refused-repair salvage (2026-10-16, B): the continuation starts where the routed call's first POST left it — that
-     * reply refused and recorded, one follow-up chosen — so the loop below sends exactly one POST, attempt 2, and merges or
-     * re-reads its reply exactly as it would a follow-up the call had chosen itself. A follow-up that cannot go out (the
-     * builder or the door refuses it, the wire cannot say it, or it would not fit its packet cap or the window: the cap
-     * is this call's own, which may be smaller than the first POST's) sends nothing and writes nothing: the call ends
-     * with the first reply's refusal.
-     */
-    if (followUp !== undefined) {
-      const { first } = followUp;
-      const firstRefusal: ContentRefusalRecord = { attempts: 1, parseStatus: first.rejected.parseStatus,
-        parseError: first.rejected.parseError, rawArtifactRef: first.rawArtifactRef, ledgerEntryRef: first.ledgerEntryRef };
-      const followUpTokenCeiling = Math.min(request.bound.tokenCeiling, outputCap);
-      let followUpPacket: PromptPacket | null;
-      if (followUp.form === "PATCH") {
-        followUpPacket = await this.#patchPacket(request.packet, ownReplyTurn(first.rawArtifactRef, first.rejected.rawText), followUp.plan, followUpTokenCeiling,
-          repairThinking.sent, sendable, markMaterial);
-      } else {
-        // As `#patchPacket`: a packet the step's builder or the door refuses is one that cannot go out. A chosen swallow
-        // (spec §6 step 3, "only if B cannot be sent, today's refusal"): the refusal is the first reply's, never the builder's.
-        let full: PromptPacket | undefined;
-        try {
-          full = request.buildRepairPacket?.({ ...first.rejected, failureClass: "STRUCTURE" });
-          if (full !== undefined) assertFramedPrompt(full);
-        } catch (error) {
-          if (!(error instanceof TypedDomainError)) throw error;
-          full = undefined;
-        }
-        followUpPacket = full !== undefined && await sendable(full, followUpTokenCeiling) ? full : null;
-      }
-      if (followUpPacket === null) {
-        throw new ProviderContentUnacceptedError(firstRefusal.attempts, firstRefusal.parseStatus, firstRefusal.parseError,
-          firstRefusal.rawArtifactRef, firstRefusal.ledgerEntryRef);
-      }
-      attemptPacket = followUpPacket;
-      patchPlan = followUp.form === "PATCH" ? followUp.plan : null;
-      patchTried = true;
-      patchedRejection = first.rejected;
-      patchedRefusal = firstRefusal;
-      lastContentRejection = firstRefusal;
-      repairForm = followUp.form;
-      repairAttempts = 1;
-    }
-
-    for (let attempt = followUp === undefined ? 1 : 2; attempt <= callAttempts(); attempt += 1) {
+    for (let attempt = 1; attempt <= callAttempts(); attempt += 1) {
       const attemptTokenCeiling = Math.min(
         lengthRetryTokenCeiling(request.bound.tokenCeiling, lengthFailures),
         outputCap
@@ -2670,8 +2650,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
                * saving the full re-ask. When it does not, it stays refused as a patch (its record keeps
                * PATCH_KEY_NOT_REQUESTED) and the first reply stands.
                */
-              // Refused-repair salvage (B): never for the follow-up B, whose reply keeps to the asked members.
-              if (merged.parseError === PATCH_KEY_NOT_REQUESTED && followUp === undefined) {
+              // Never for the short follow-up to a reply whose form was broken, whose answer keeps to the asked members.
+              if (merged.parseError === PATCH_KEY_NOT_REQUESTED && !patchForStructure) {
                 const whole = request.classifyContent(content, replyFacts);
                 if (whole.parseStatus === "PARSED") classifiedContent = whole;
               }
@@ -3002,30 +2982,72 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             // it no longer describes the reply that is finally accepted. Count afresh from here.
             repairAttempts = 0;
           } else if (routed && attemptFailureClass === "STRUCTURE") {
-            // LG-A (L32): a format problem never costs a new answer from this AI. On the call's first POST, with a second
-            // allowed, the call ends here for the structure-repair call (withStructureRepair); otherwise it ends as a
-            // content refusal (L33: 2 POSTs in all, never a format re-ask). Pre-flight PF-A42 (ruling R7): the check stays
-            // at 2, never 1 — a call with one POST left ends as a content refusal, a known limit kept on purpose.
-            if (attempt === 1 && callAttempts() >= 2) {
-              // L4-F10 (Task 11 review, finding 1): the structure-repair result takes its identity from this reply
-              // (deviation 7), so the pinned-model check the accept path runs below is run here first, with the same
-              // comparison and the same refusal: a relabelled reply never reaches the repair call (its FAILED row is
-              // already written; the refusal short-circuits).
-              if (!candidate.success || candidate.data.model !== this.#options.model) {
-                throw new TypedDomainError(
-                  "PROVIDER_MODEL_IDENTITY_CHANGED",
-                  `${request.providerRef} is pinned to ${this.#options.model} and the response asserted a different model`
-                );
-              }
-              throw new ProviderStructureUnrepairedError(
-                { rawText: content ?? rawText, parseStatus: contentRejection.parseStatus, parseError: contentRejection.parseError,
-                  failureClass: "STRUCTURE" },
-                attempt, rawArtifactRef, ledgerEntryRef,
-                Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http",
-                  model: candidate.data.model, maker: this.#options.maker, modelVersion: candidate.data.model,
-                  thinkingLevel: thinkingLevelUsed, reasoningTokens }), markMaterial);
+            /**
+             * LG-A, the owner's order for a reply whose FORM is broken: code's salvage has read it (A1, above, on a reply to
+             * the original question). Then the SAME AI is asked again while the call has a send left, starting with this
+             * call's own first bytes so the vendor's cache is read: the short follow-up on the object code read from a reply
+             * to the original question (`structureFollowUps.patchPlan`, once per call), else the full re-ask (a judge call's
+             * third send after its patch included). Only a reply still of class STRUCTURE when no send is left, or when no
+             * follow-up can go out, ends the call here, for the copy call (withStructureRepair). The copy copies THIS reply
+             * (after a merged patch: the object it was merged into), whose artifact and row are the call's last at its key,
+             * so the copy's row pairs with exactly this try (`structureRepairAnsweredSql`).
+             */
+            // L4-F10 (Task 11 review, finding 1): the copy takes its identity from this reply (deviation 7), and a relabelled
+            // model is not asked again either, so the pinned-model check the accept path runs below is run here first, with
+            // the same comparison and the same refusal (its FAILED row is already written; the refusal short-circuits).
+            if (!candidate.success || candidate.data.model !== this.#options.model) {
+              throw new TypedDomainError(
+                "PROVIDER_MODEL_IDENTITY_CHANGED",
+                `${request.providerRef} is pinned to ${this.#options.model} and the response asserted a different model`
+              );
             }
-            break;
+            const rejected: RejectedProviderContent = { rawText: acceptedContent ?? content ?? rawText,
+              parseStatus: contentRejection.parseStatus, parseError: contentRejection.parseError, failureClass: "STRUCTURE" };
+            const answeredPatch = patchPlan !== null;
+            patchPlan = null;
+            if (attempt < callAttempts()) {
+              let plan: PatchFollowUpPlan | null = null;
+              if (request.structureFollowUps !== undefined && !patchTried && attemptPacket === request.packet && content !== null) {
+                try {
+                  plan = request.structureFollowUps.patchPlan(content, replyFacts);
+                } catch {
+                  plan = null; // a plan that cannot be made is none: the full re-ask asks instead
+                }
+              }
+              const patch = plan === null ? null : await this.#patchPacket(request.packet, ownReplyTurn(rawArtifactRef, content!), plan,
+                attemptTokenCeiling, repairThinking.sent, sendable, markMaterial);
+              if (plan !== null && patch !== null) {
+                attemptPacket = patch;
+                patchPlan = plan;
+                patchTried = true;
+                patchForStructure = true;
+                if (attempt === 1) patchWasSecondPost = true;
+                patchedRejection = rejected;
+                patchedRefusal = {
+                  attempts: attempt,
+                  parseStatus: contentRejection.parseStatus,
+                  parseError: contentRejection.parseError,
+                  rawArtifactRef,
+                  ledgerEntryRef
+                };
+                repairForm = "PATCH";
+                repairAttempts += 1;
+                continue;
+              }
+              // After a patch that did not do, the full re-ask describes the first reply's refusal, as for any other class.
+              const reAsk = await this.#structureReAskPacket(request, answeredPatch && patchedRejection !== null ? patchedRejection : rejected,
+                attemptTokenCeiling, repairThinking.sent, sendable, markMaterial);
+              if (reAsk !== null) {
+                attemptPacket = reAsk;
+                repairForm = "FULL";
+                repairAttempts += 1;
+                continue;
+              }
+            }
+            throw new ProviderStructureUnrepairedError(rejected, attempt, rawArtifactRef, ledgerEntryRef,
+              Object.freeze({ provider: this.#anthropic ? ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND : "openai-compatible-http",
+                model: candidate.data.model, maker: this.#options.maker, modelVersion: candidate.data.model,
+                thinkingLevel: thinkingLevelUsed, reasoningTokens }), repairAttempts);
           } else if (request.buildRepairPacket !== undefined) {
             const answeredPatch = patchPlan !== null;
             patchPlan = null;
@@ -3431,9 +3453,9 @@ export {
   type StructureRepairTextsKept,
   // Refused-repair salvage (2026-10-16, A1): the verified subset of a STRUCTURE reply, read in code with no call.
   salvageStructureReply, structureSalvageFor, type StructureSalvage, type StructureSalvageRefusal,
-  // Refused-repair salvage (2026-10-16, B): the one follow-up to the original AI after a structure-repair call that did not do.
-  structureFollowUpFor,
-  // Refused-repair salvage (2026-10-16): a reclaim replays an A1-rescued or B-answered call from its recorded rows.
+  // How the same AI is asked again about a reply whose form is broken, before the structure-repair call.
+  structureFollowUpFor, structureFollowUpsFor,
+  // Refused-repair salvage (2026-10-16): a reclaim replays an A1-rescued call, or one its short follow-up answered, from its recorded rows.
   structureReplayReaders
 } from "./structure-repair.js";
 export * from "./anthropic-token-count.js";

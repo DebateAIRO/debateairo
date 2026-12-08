@@ -145,8 +145,8 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
  * last sent. A reply whose place in its call was not recorded is never replayed.
  *
  * A REFUSED row (the preview's provably unbilled refusal) holds no place: its one resend is sent at the same place in the
- * call, so the call's attempts are counted, and its start found, without it (final review Minor 1: a follow-up B resent
- * after an unbilled refusal is replayed, not bought again). A call with no REFUSED row is read exactly as before.
+ * call, so the call's attempts are counted, and its start found, without it (final review Minor 1: a call resent after an
+ * unbilled refusal of its follow-up is replayed, not bought again). A call with no REFUSED row is read exactly as before.
  * The skip assumes the preview policy's whole-call resend; a call whose in-gateway loop goes on to attempt+1 after a
  * REFUSED attempt (story calls) is not replayed (not reachable today: story calls run after the replay book closes).
  */
@@ -412,7 +412,7 @@ export function createReplayBook(input: Readonly<{
  *
  * Refused-repair salvage (2026-10-16): with `structureReplay` (the runner sets it only on a run whose structure-repair
  * route is wired), the step's structure readers (`structureReplayReaders`) are handed to the rebuild too, so a call the
- * first copy's gateway rescued in code (A1) or answered with its follow-up (B) is replayed, not bought again. Without it
+ * first copy's gateway rescued in code (A1) or answered with its short follow-up to a broken form is replayed, not bought again. Without it
  * (hosted, local: no route) the rebuild is today's.
  */
 /** A stood answer could not be read and the step's other members already stood: asking it again would mix the step. */
@@ -423,7 +423,7 @@ export function replayingGateway(
   inner: ProviderGateway,
   /** Asked before an answer is replayed: a copy that must make no further call (its claim lost, its time up) stops. */
   mayCall: () => void = () => undefined,
-  /** The run's structure-repair route is wired: replay A1-rescued and B-answered calls too. */
+  /** The run's structure-repair route is wired: replay A1-rescued calls, and those a short follow-up to a broken form answered, too. */
   structureReplay = false,
   /**
    * V4 start step, Task 57f: hands an earlier copy's charged attempts to the site (0165's call waiver), when this copy buys a call again that

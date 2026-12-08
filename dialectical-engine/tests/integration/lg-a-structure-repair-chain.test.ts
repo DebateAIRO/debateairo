@@ -2,12 +2,14 @@
 // composed as apps/runner/src/main.ts composes it on the preview WITH the structure-repair route
 // (tests/support/preview-debate-harness.ts, `structureRepair: true`), argues a debate over the two preview gates'
 // unix-socket doubles (tests/support/preview-gate-stubs.ts) on a migrated embedded PostgreSQL. One step's first reply is
-// broken in a way the code fixer cannot mend (a missing comma: STRUCTURE), the stand-in Haiku sends it back copied word for
-// word, and the debate must finish: the fixer -> Haiku's repair -> the stored step -> the terminal facts -> serve.
+// broken in a way the code fixer cannot mend (a doubled colon: STRUCTURE), and so is the same AI's answer to its own
+// follow-up (the same call's second send); the stand-in Haiku then sends that reply back copied word for word, and the
+// debate must finish: the fixer -> the same AI asked again -> Haiku's repair -> the stored step -> the terminal facts -> serve.
 //
-// By design (contract deviation 7) the repaired result keeps the ORIGINAL attempt's artifact, whose ledger row stays FAILED
-// (Task 11: one OK row per call), and Haiku's own row is OK under REPAIR:STRUCTURE:<original key>. Every reader that ties a
-// step's artifact to an OK row must read that pair as answered (C-1); a FAILED row without such a repair stays refused.
+// By design (contract deviation 7) the repaired result keeps the artifact of the try the repair copied (the call's last at its
+// key), whose ledger row stays FAILED (Task 11: one OK row per call), and Haiku's own row is OK under REPAIR:STRUCTURE:<original
+// key>. Every reader that ties a step's artifact to an OK row must read that pair as answered (C-1); a FAILED row without such
+// a repair stays refused.
 // Integration suites are skipped by the CI gate: run this file by hand, alone.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -22,7 +24,7 @@ import {
 } from "@debateai/obs-capture";
 import { migrate, RunRepository, type Pool } from "@debateai/db";
 import { LedgerRepository } from "@debateai/ledger";
-import { STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_CONTRACT_ID } from "@debateai/providers";
+import { STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_CONTRACT_ID, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { PANEL_REFS, previewDebateHarness } from "../support/preview-debate-harness.js";
 import {
   STUB_EVALUATOR_SATISFIED,
@@ -149,29 +151,42 @@ const validReplyFor = (kind: GateRequestKind, chat: string): string => kind === 
   : kind === "EVALUATOR" ? STUB_EVALUATOR_SATISFIED : stubJudgement("Practice debate point 1.", stubReplyLanguage(chat));
 
 /**
- * The gate override: the FIRST request of `kind` (from DeepInfra when `deepInfraOnly`) is answered broken; Haiku's
- * structure-repair request is answered with that reply's valid form, copied word for word. Every other request gets the
- * contract's valid reply.
+ * The gate override: the FIRST request of `kind` (from DeepInfra when `deepInfraOnly`) is answered broken, and so is the same
+ * call's follow-up to it (the same AI asked again: the call's own fence); Haiku's structure-repair request is answered with
+ * that reply's valid form, copied word for word. Every other request gets the contract's valid reply.
  */
 function breakFirst(kind: GateRequestKind, deepInfraOnly = false) {
-  const seen: { broken: string | null; valid: string | null; repairs: number } = { broken: null, valid: null, repairs: 0 };
+  const seen: { broken: string | null; valid: string | null; fence: string | null; followUps: number; repairs: number } =
+    { broken: null, valid: null, fence: null, followUps: 0, repairs: 0 };
   const override = (request: GateRequest, chat: string): GateOverride | null => {
     let contractId: string | null = null;
-    try { contractId = readFramedMaterial(wirePacket(chat)).contractId; } catch { contractId = null; }
+    let fence: string | null = null;
+    try {
+      contractId = readFramedMaterial(wirePacket(chat)).contractId;
+      fence = readPromptFrame(wirePacket(chat) as PromptPacket).fence;
+    } catch { contractId = null; }
     if (contractId === STRUCTURE_REPAIR_CONTRACT_ID) {
       seen.repairs += 1;
       if (seen.valid === null) throw new Error("test: a repair asked before any reply was broken");
       return { content: seen.valid };
     }
+    if (seen.broken !== null && fence !== null && fence === seen.fence) {
+      seen.followUps += 1;
+      return { content: seen.broken };
+    }
     if (seen.broken !== null || request.kind !== kind || (deepInfraOnly && request.provider !== "deepinfra")) return null;
     seen.valid = validReplyFor(kind, chat);
     seen.broken = breakStructure(seen.valid);
+    seen.fence = fence;
     return { content: seen.broken };
   };
   return { seen, override };
 }
 
-/** The repaired call's two rows: the original's FAILED try (its artifact the step keeps) and Haiku's OK repair. */
+/**
+ * The repaired call's rows: its first try, the same AI's follow-up (its artifact the step keeps: the try the repair copied),
+ * both FAILED, and Haiku's OK repair right after the follow-up.
+ */
 async function repairedPair(runId: string) {
   const rows = (await database.pool.query<{
     call_site_key: string; outcome: string; actor_ref: string; raw_artifact_ref: string; model_id: string; maker: string; reply_form: string | null;
@@ -185,8 +200,12 @@ async function repairedPair(runId: string) {
   const repairIndex = rows.findIndex((row) => row.call_site_key.startsWith("REPAIR:STRUCTURE:"));
   expect(repairIndex).toBeGreaterThan(0);
   const repair = rows[repairIndex]!;
-  const original = rows.slice(0, repairIndex).findLast((row) => `REPAIR:STRUCTURE:${row.call_site_key}` === repair.call_site_key)!;
+  const tries = rows.slice(0, repairIndex).filter((row) => `REPAIR:STRUCTURE:${row.call_site_key}` === repair.call_site_key);
+  const original = tries.at(-1)!;
   expect(rows.filter((row) => row.call_site_key.startsWith("REPAIR:STRUCTURE:"))).toHaveLength(1);
+  // The first try, then the same AI's full re-ask (nothing in the reply could be read, so nothing to patch), both FAILED.
+  expect(tries.slice(-2).map((row) => [row.outcome, row.reply_form, row.reply_failure_class])).toEqual([
+    ["FAILED", "ORIGINAL", "STRUCTURE"], ["FAILED", "FULL", "STRUCTURE"]]);
   return { original, repair };
 }
 
@@ -199,7 +218,7 @@ describe("I-1: a structure-repaired step on the preview, end to end (fixer -> Ha
     const captured = recordCaptures();
     const result = await harness.completedRun(composed, debate, gates);
     expect(seen.broken).not.toBeNull();
-    expect(seen.repairs).toBe(1);
+    expect([seen.followUps, seen.repairs]).toEqual([1, 1]);
     // Final review M-2: the writer's call ended for the repair, not exhausted: nothing is captured as a provider failure.
     expect(captured.filter((entry) => JSON.stringify(entry).includes("PROVIDER_EXHAUSTED"))).toEqual([]);
 
@@ -223,7 +242,7 @@ describe("I-1: a structure-repaired step on the preview, end to end (fixer -> Ha
     const gates = await harness.startGates({}, undefined, override);
     const composed = await harness.previewRunner(gates, "resend", { structureRepair: true });
     const result = await harness.completedRun(composed, debate, gates);
-    expect(seen.repairs).toBe(1);
+    expect([seen.followUps, seen.repairs]).toEqual([1, 1]);
 
     const { original, repair } = await repairedPair(debate.runId);
     expect(original.call_site_key).toMatch(/^POST_COMPOSE_R9:EVALUATOR:/u);
@@ -244,7 +263,7 @@ describe("I-1: a structure-repaired step on the preview, end to end (fixer -> Ha
     const gates = await harness.startGates({}, undefined, override);
     const composed = await harness.previewRunner(gates, "resend", { structureRepair: true });
     const result = await harness.completedRun(composed, debate, gates);
-    expect(seen.repairs).toBe(1);
+    expect([seen.followUps, seen.repairs]).toEqual([1, 1]);
 
     const { original, repair } = await repairedPair(debate.runId);
     expect(original.call_site_key).toMatch(/^JUDGE/u);

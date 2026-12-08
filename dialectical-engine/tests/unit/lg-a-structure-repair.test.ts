@@ -469,13 +469,15 @@ describe("LG-A withStructureRepair (L32)", () => {
       .toThrow("STRUCTURE_REPAIR_ROUTE_INVALID");
   });
 
-  it("sends ONE structure-repair call, word for word, and keeps the original AI as the author", async () => {
-    const original = previewGlmHarness([{ content: BROKEN }]);
+  it("asks the same AI again first; its reply still broken in form, ONE structure-repair call copies it word for word, the original AI the author", async () => {
+    const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     const repair = route(COPY);
     const result = await withStructureRepair(original.gateway, repair.route).call(request());
-    expect(result).toMatchObject({ content: COPY, repairForm: "STRUCTURE", repairAttempts: 1, maker: "Z.AI", model: GLM,
-      rawArtifactRef: original.artifacts[0]!.artifactId, ledgerEntryRef: original.ledger[0]!.attemptId });
-    expect(original.executions).toHaveLength(1);
+    // Named after the reply it copied: the same AI's second, the last try at the key, which the copy's row then answers.
+    expect(result).toMatchObject({ content: COPY, repairForm: "STRUCTURE", repairAttempts: 2, maker: "Z.AI", model: GLM,
+      rawArtifactRef: original.artifacts[1]!.artifactId, ledgerEntryRef: original.ledger[1]!.attemptId });
+    expect(original.executions).toHaveLength(2);
+    expect(original.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", "FULL"]);
     const sent = repair.requests[0]!;
     expect(repair.requests).toHaveLength(1);
     expect(sent).toMatchObject({ callSiteKey: "REPAIR:STRUCTURE:JUDGE", role: "JUDGE", lane: "served", runId: "run:lg-a",
@@ -493,21 +495,21 @@ describe("LG-A withStructureRepair (L32)", () => {
     expect(frame.fields[1]!.content).toBe(BROKEN);
   });
 
-  it("refuses a repair that changes a word or a number: the call ends as today, with the original's facts", async () => {
+  it("refuses a repair that changes a word or a number: the call ends refused, with the original AI's last reply's facts", async () => {
     for (const changed of ["{\"answer\": \"It is so, by the city's figures\", \"score\": 0.5}", "{\"answer\": \"It is so, by the city's own figures\", \"score\": 0.9}"]) {
-      const original = previewGlmHarness([{ content: BROKEN }]);
+      const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
       // The error is awaited first: the original's artifact exists only once the call has run.
       const error = await withStructureRepair(original.gateway, route(changed).route).call(request()).catch((caught: unknown) => caught);
-      expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastRawArtifactRef: original.artifacts[0]!.artifactId });
+      expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2, lastRawArtifactRef: original.artifacts[1]!.artifactId });
     }
   });
 
-  it("a refused invented score goes on to the original AI's own short follow-up", async () => {
+  it("a reply code reads, refused at a named member, gets the same AI's short follow-up first: the copy is never asked", async () => {
     const wrapped = "{\"answer\": \"It is so, by the city's own figures\", \"score\": {\"value\": \"high\"}}";
     const original = previewGlmHarness([{ content: wrapped }, { content: "{\"score\": 0.4}" }]);
     const repair = route("{\"answer\": \"It is so, by the city's own figures\", \"score\": 0.7}");
     const result = await withStructureRepair(original.gateway, repair.route).call(request());
-    expect(repair.requests).toHaveLength(1);
+    expect(repair.requests).toHaveLength(0);
     expect(original.executions).toHaveLength(2);
     const fields = readPromptFrame({ messages: (JSON.parse(original.executions[1]!.requestBody) as { messages: never }).messages }).fields;
     expect(fields).toContainEqual({ name: "machine_rejection_paths", content: "score" });
@@ -518,24 +520,24 @@ describe("LG-A withStructureRepair (L32)", () => {
 
   it("refuses a repair the step's fixer would cut down: a part kept, the rest under a key it drops (Important 1)", async () => {
     const broken = "{\"answer\": \"It is so, but not by the city's own figures\" \"score\": 0.5}";
-    const original = previewGlmHarness([{ content: broken }]);
+    const original = previewGlmHarness([{ content: broken }, { content: broken }]);
     const repair = route("{\"answer\": \"It is so, but\", \"x\": \"It is so, but not by the city's own figures\", \"score\": 0.5}");
     const error = await withStructureRepair(original.gateway, repair.route).call(request()).catch((caught: unknown) => caught);
     expect(repair.requests).toHaveLength(1);
-    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastRawArtifactRef: original.artifacts[0]!.artifactId });
+    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2, lastRawArtifactRef: original.artifacts[1]!.artifactId });
   });
 
-  it("a repair call that fails leaves today's refusal; a money stop passes through as itself", async () => {
-    const failed = previewGlmHarness([{ content: BROKEN }]);
+  it("a repair call that fails leaves the original AI's refusal; a money stop passes through as itself", async () => {
+    const failed = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     await expect(withStructureRepair(failed.gateway, route(new ProviderCallFailedError(new Error("busy"), 1, "FAILED", "ledger:x")).route)
-      .call(request())).rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED" });
-    const money = previewGlmHarness([{ content: BROKEN }]);
+      .call(request())).rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2 });
+    const money = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     await expect(withStructureRepair(money.gateway, route(new TypedDomainError("RUN_COST_ENVELOPE_MONEY_REACHED", "spent")).route)
       .call(request())).rejects.toMatchObject({ code: "RUN_COST_ENVELOPE_MONEY_REACHED" });
   });
 
   it("the repair packet for an unreadable reply carries its code and never the full re-ask's sentence (fix round 1)", async () => {
-    const unreadable = previewGlmHarness([{ content: "It is so, by the city's own figures." }]);
+    const unreadable = previewGlmHarness([{ content: "It is so, by the city's own figures." }, { content: "It is so, by the city's own figures." }]);
     const repair = route(COPY);
     const error = await withStructureRepair(unreadable.gateway, repair.route).call(request()).catch((caught: unknown) => caught);
     expect(repair.requests).toHaveLength(1);
@@ -543,18 +545,18 @@ describe("LG-A withStructureRepair (L32)", () => {
     expect(readPromptFrame(sent.packet).fields.find((field) => field.name === "machine_rejection_code")!.content).toBe("PARSE_FAILED");
     // Task 3 review: the repair packet's fields are exactly these four (no reason field, so no sentence of any kind).
     expect(readPromptFrame(sent.packet).fields.map((f) => f.name)).toEqual(["answer_form", "broken_reply", "machine_rejection_code", "machine_rejection_path"]);
-    // Haiku's copy invents a score, so it is refused; a judge step gets no B for an unreadable reply: today's refusal.
-    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED" });
+    // Haiku's copy invents a score, so it is refused; the same AI was asked again before it: the call ends refused.
+    expect(error).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2 });
   });
 
   // Ruling R9 (pre-flight PF-A48): the run's attempt ceiling, raised unwrapped by the repair gateway's `assertAttemptAllowed`
   // before it sends (`@debateai/budget` assertModelAttemptAllowed), is the run's own stop: it passes through as itself.
   it("the run's attempt ceiling on the repair call passes through as itself, not as a content refusal", async () => {
     const ceiling = new TypedDomainError("RUN_COST_ENVELOPE_EXHAUSTED", "the next call would be attempt 41 of a SERVE ceiling of 40");
-    const original = previewGlmHarness([{ content: BROKEN }]);
+    const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     const error = await withStructureRepair(original.gateway, route(ceiling).route).call(request()).catch((caught: unknown) => caught);
     expect(error).toBe(ceiling);
-    expect(original.executions).toHaveLength(1);
+    expect(original.executions).toHaveLength(2);
   });
 
   it("does not route the dormant evaluator lane or a call with no content check", async () => {
@@ -591,14 +593,15 @@ describe("LG-A: a judge's position repaired in structure keeps its author (Revie
 
   it("the judge's provenance is the original AI's own artifact; the statement is its own words", async () => {
     expect(broken).not.toBe(whole);
-    const original = previewGlmHarness([{ content: broken }]);
+    // The same AI is asked again first and answers broken again: the copy is of its second reply, its artifact the provenance.
+    const original = previewGlmHarness([{ content: broken }, { content: broken }]);
     const repair = route(whole);
     const judged = await new Judge(withStructureRepair(original.gateway, repair.route)).judge({
       runId: "run:synthetic", subjectItemId: "node:synthetic", callSiteKey: "JUDGE",
       questionLine: "Ar trebui un oraș de mărime medie să facă gratuite liniile centrale de autobuz?", argumentLanguageName: "Romanian",
       providerRef: "preview:fixture-a", contractHash: "contract:synthetic", leg: { kind: "primary-root" as const },
       bound: { maxAttempts: 3, tokenCeiling: 8192, deadlineMs: 600_000 } });
-    expect(judged.provenanceRef).toBe(original.artifacts[0]!.artifactId);
+    expect(judged.provenanceRef).toBe(original.artifacts[1]!.artifactId);
     expect(judged.statement).toBe((raw.statement as string).trim());
     expect(repair.requests).toHaveLength(1);
   });

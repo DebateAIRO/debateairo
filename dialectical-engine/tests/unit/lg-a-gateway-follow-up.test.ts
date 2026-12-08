@@ -6,11 +6,10 @@ import { TypedDomainError } from "@debateai/kernel";
 import {
   CONTENT_FOLLOW_UP_SENTENCES, OpenAICompatibleProviderGateway, PreviewVendorRefusedUnbilled, ProviderContentUnacceptedError, ProviderStructureUnrepairedError,
   appendFramedRejection, buildFramedPatchPrompt, contentFollowUpSentence, isContentFollowUpSentence, buildFramedPrompt, buildFramedRepairPrompt, buildFramedRevisionPrompt, createPreviewGuardedFetch,
-  parsePreviewProviderTestConfig, planPatchFollowUp, previewTargetGatewayControls, readPromptFrame, schemaFailureLocator, withPreviewProviderCallPolicy,
-  type ModelReplyFacts, type PatchFollowUpPlan, type PreviewBudgetExecution, type ProviderCallRequest, type ProviderLedgerInput, type RawArtifactInput,
-  type StructureFirstReply
+  parsePreviewProviderTestConfig, previewTargetGatewayControls, readPromptFrame, schemaFailureLocator, structureFollowUpsFor, withPreviewProviderCallPolicy,
+  type ModelReplyFacts, type PreviewBudgetExecution, type ProviderCallRequest, type ProviderLedgerInput, type RawArtifactInput
 } from "@debateai/providers";
-import { BASE, PANEL_KEY, PATCH_REPLY, WRAPPED, WRAPPED_QUALITY, classifyPanel, panelFramed, panelRequest } from "../support/structure-salvage-shapes.js";
+import { BASE, PANEL_KEY, PATCH_REPLY, WRAPPED_QUALITY, panelFramed, panelRequest } from "../support/structure-salvage-shapes.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
@@ -78,18 +77,36 @@ describe("LG-A: an unrouted call keeps today's loop byte for byte", () => {
 });
 
 describe("LG-A: the routed rule (L32, L33)", () => {
-  it("a structure the fixer could not repair ends the call after ONE POST, for the structure-repair call", async () => {
-    const { gateway, executions, artifacts, ledger } = harness([{ content: BROKEN }]);
+  it("a structure the fixer could not repair is asked of the same AI again first: its own full re-ask, the first POST's bytes first", async () => {
+    const { gateway, executions, artifacts, ledger } = harness([{ content: BROKEN }, { content: "{\"answer\": \"It is so\", \"score\": 0.5}" }]);
+    const result = await gateway.call(request(true));
+    expect(result).toMatchObject({ repairForm: "FULL", repairAttempts: 1, model: GLM });
+    const [first, second] = executions.map((execution) => sentMessages(execution) as unknown[]);
+    expect(second!.slice(0, first!.length)).toEqual(first);
+    expect(lastBlock(executions[1]!).slice(-3)).toEqual([
+      { name: "machine_rejection_code", content: "PARSE_FAILED" },
+      { name: "machine_rejection_path", content: "" },
+      { name: "machine_rejection_reason", content: CONTENT_FOLLOW_UP_SENTENCES.DEFAULT }
+    ]);
+    expect(artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass])).toEqual([["ORIGINAL", "STRUCTURE"], ["FULL", null]]);
+    expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED", "OK"]);
+  });
+
+  it("a reply still broken in form on the call's last send ends the call for the structure-repair call, with that reply's facts", async () => {
+    const { gateway, executions, artifacts, ledger } = harness([{ content: BROKEN }, { content: BROKEN }]);
     const error = await gateway.call(request(true)).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ProviderStructureUnrepairedError);
     const unrepaired = error as ProviderStructureUnrepairedError;
     expect(unrepaired.code).toBe("PROVIDER_STRUCTURE_UNREPAIRED");
     expect(unrepaired.rejected).toMatchObject({ rawText: BROKEN, parseStatus: "PARSE_FAILED", failureClass: "STRUCTURE" });
-    expect(unrepaired.attempts).toBe(1);
-    expect(unrepaired.lastRawArtifactRef).toBe(artifacts[0]!.artifactId);
+    expect(unrepaired.attempts).toBe(2);
+    expect(unrepaired.repairAttempts).toBe(1);
+    // The call's last try at its key: the copy's row pairs with exactly this one.
+    expect(unrepaired.lastRawArtifactRef).toBe(artifacts[1]!.artifactId);
+    expect(unrepaired.lastLedgerEntryRef).toBe(ledger[1]!.attemptId);
     expect(unrepaired.reply).toMatchObject({ maker: "Z.AI", model: GLM });
-    expect(executions).toHaveLength(1);
-    expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED"]);
+    expect(executions).toHaveLength(2);
+    expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED", "FAILED"]);
   });
 
   it("missing content gets ONE patch that says in plain words what is missing, and its answer is merged", async () => {
@@ -146,25 +163,32 @@ describe("LG-A: the routed rule's other rows (Task 11 review, fix round 1)", () 
     expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED"]);
   });
 
-  it("a structure refusal with only one POST allowed ends as a content refusal after that POST (R7: never lowered to 1)", async () => {
-    const { native, executions } = harness([{ content: BROKEN }, { content: "{\"answer\": \"It is so\", \"score\": 0.5}" }]);
+  it("a structure refusal with only one POST allowed ends after that POST for the structure-repair call: no second send to give", async () => {
+    const { native, executions, artifacts } = harness([{ content: BROKEN }, { content: "{\"answer\": \"It is so\", \"score\": 0.5}" }]);
     // The native gateway behind the preview policy (as the counting gateway's `remaining` of 1 reaches it), at the
     // level the policy would set.
-    await expect(native.call({ ...request(true), thinkingLevel: "high", maxAttemptsThisCall: 1 }))
-      .rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 1, lastParseStatus: "PARSE_FAILED" });
+    const error = await native.call({ ...request(true), thinkingLevel: "high", maxAttemptsThisCall: 1 }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderStructureUnrepairedError);
+    expect(error).toMatchObject({ attempts: 1, repairAttempts: 0, lastRawArtifactRef: artifacts[0]!.artifactId,
+      rejected: { parseStatus: "PARSE_FAILED", failureClass: "STRUCTURE" } });
     expect(executions).toHaveLength(1);
   });
 
-  it("a structure refusal on POST 2 (after an empty answer's re-ask) ends as a content refusal: no third POST", async () => {
+  it("a structure refusal on POST 2 (after an empty answer's re-ask) ends for the structure-repair call: no third POST", async () => {
     const { gateway, executions, artifacts } = harness([{ content: "" }, { content: BROKEN }, { content: "{}" }]);
-    await expect(gateway.call(request(true))).rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2 });
+    const error = await gateway.call(request(true)).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderStructureUnrepairedError);
+    expect(error).toMatchObject({ attempts: 2, repairAttempts: 1, lastRawArtifactRef: artifacts[1]!.artifactId, rejected: { rawText: BROKEN } });
     expect(executions).toHaveLength(2);
     expect(artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass])).toEqual([["ORIGINAL", "EMPTY"], ["FULL", "STRUCTURE"]]);
   });
 
-  it("a structure refusal on POST 2 (after a length retry) ends as a content refusal: no third POST", async () => {
+  it("a structure refusal on POST 2 (after a length retry) ends for the structure-repair call: no third POST", async () => {
     const { gateway, executions, artifacts } = harness([{ content: "{\"answer\": \"It", finish: "length" }, { content: BROKEN }, { content: "{}" }]);
-    await expect(gateway.call(request(true))).rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2 });
+    const error = await gateway.call(request(true)).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderStructureUnrepairedError);
+    // A length retry sends the original question again: it is no repair, so none is counted.
+    expect(error).toMatchObject({ attempts: 2, repairAttempts: 0, lastRawArtifactRef: artifacts[1]!.artifactId });
     expect(executions).toHaveLength(2);
     expect(artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass]))
       .toEqual([["ORIGINAL", "CUT_OFF"], ["LENGTH_RETRY", "STRUCTURE"]]);
@@ -275,35 +299,115 @@ describe("LG-A: the door admits the reason only as one of the code-owned sentenc
   });
 });
 
-describe("B: the routed call's second POST, sent alone", () => {
-  // Pre-flight PF-S8, PF-S21: the file's own `harness` (its `native`; `finish: "length"` for a cut-off step) and the shared
-  // panel request. `request` is the UNROUTED panel request: every call below adds `structureRepairRouted: true` itself.
+describe("the same AI first: a reply whose form is broken gets its follow-up inside the call", () => {
+  // The file's own `harness` (its `native`; `finish: "length"` for a cut-off step) and the shared panel request (a judge call:
+  // through the preview policy it may send a third time after a short follow-up). `routedPanel` is routed as the wrapper routes
+  // it, with the same AI's follow-ups (`structureFollowUpsFor`); `twoSends` is the same request at the native gateway behind the
+  // policy with two sends, as an answer writer's or a map step's call is.
   // Bodies are read with the file's `sentMessages` / `lastBlock`, which parse `requestBody` (pre-flight PF-S6: there is no `execution.body`).
-  const STOP_FACTS = Object.freeze({ finishReason: "stop" });
-  async function routedCall(script: Step[]) {
-    const h = harness(script);
-    const sent = panelRequest(request(false));
-    const caught = await h.gateway.call({ ...sent, structureRepairRouted: true }).catch((error: unknown) => error);
-    if (!(caught instanceof ProviderStructureUnrepairedError)) throw new Error("the first reply must end as an unrepaired structure");
-    return { harness: h, error: caught, request: sent };
-  }
-  const firstOf = (error: ProviderStructureUnrepairedError): StructureFirstReply => ({ rejected: error.rejected,
-    rawArtifactRef: error.lastRawArtifactRef, ledgerEntryRef: error.lastLedgerEntryRef, materialMarked: error.materialMarked });
-  /** `planPatchFollowUp` on JSON.stringify(base) with the step's own refusal of it (here `evidence.quality`), reason the STRUCTURE sentence. */
-  const planFor = (base: Readonly<Record<string, unknown>>): PatchFollowUpPlan => {
-    const content = JSON.stringify(base);
-    const refused = classifyPanel(content, STOP_FACTS);
-    if (refused.parseStatus === "PARSED") throw new Error("planFor needs a base the step refuses");
-    const planned = planPatchFollowUp({ content, reply: STOP_FACTS, parseStatus: refused.parseStatus, parseError: refused.parseError });
-    if (planned === null) throw new Error("planFor needs a base whose refused members can be named");
-    return { ...planned, locator: { ...planned.locator, reason: contentFollowUpSentence(planned.locator.code, "STRUCTURE") } };
+  const panel = (): ProviderCallRequest => panelRequest(request(false));
+  const routedPanel = (base: ProviderCallRequest = panel()): ProviderCallRequest =>
+    ({ ...base, structureRepairRouted: true, structureFollowUps: structureFollowUpsFor(base)! });
+  const twoSends = (base: ProviderCallRequest = routedPanel()): ProviderCallRequest => ({ ...base, thinkingLevel: "high", maxAttemptsThisCall: 2 });
+  const unrepairedOf = (caught: unknown): ProviderStructureUnrepairedError => {
+    if (!(caught instanceof ProviderStructureUnrepairedError)) throw new Error("the call must end for the structure-repair call");
+    return caught;
   };
-  /**
-   * A native gateway with thinking levels ["high", "low"] and a recording plain fetch (as
-   * tests/unit/provider-repair-thinking-level.test.ts builds it): the routed first POST is caught, then B is sent (its
-   * own outcome caught too); returns the parsed request bodies.
-   */
-  async function nativeRoutedThenFollowUp(levels: Readonly<{ thinkingLevel: string; repairThinkingLevel: string }>) {
+
+  it("the short follow-up asks only the members still refused, merges, the step accepts; the packet prefix is byte-identical", async () => {
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: PATCH_REPLY }]);
+    const result = await h.gateway.call(routedPanel());
+    expect(result.content).toBe(JSON.stringify(BASE));
+    expect(result).toMatchObject({ repairForm: "PATCH", repairAttempts: 1, model: GLM });
+    const [first, second] = h.executions.map((execution) => sentMessages(execution) as unknown[]);
+    expect(second!.slice(0, first!.length)).toEqual(first);
+    expect(second![first!.length]).toEqual({ role: "assistant", content: WRAPPED_QUALITY });
+    expect(lastBlock(h.executions[1]!).slice(-4)).toEqual([
+      { name: "machine_rejection_code", content: "SCHEMA_FAILED" },
+      { name: "machine_rejection_paths", content: "evidence.quality" },
+      { name: "machine_rejection_reason", content: CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED },
+      { name: "machine_reply_form", content: "PATCH" }
+    ]);
+    expect(h.artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass])).toEqual([["ORIGINAL", "STRUCTURE"], ["PATCH", null]]);
+    expect(h.artifacts[1]).toMatchObject({ metadata: { attempt: 2 } });
+    expect(h.ledger.map((row) => [row.callSiteKey, row.outcome])).toEqual([[PANEL_KEY, "FAILED"], [PANEL_KEY, "OK"]]);
+  });
+
+  it("a follow-up answer that writes the whole answer again is not read as one: two sends end refused with the first reply's facts", async () => {
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+    const refusal = await h.native.call(twoSends()).catch((caught: unknown) => caught);
+    expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
+    expect(refusal).toMatchObject({ attempts: 2, lastRawArtifactRef: h.artifacts[0]!.artifactId, lastLedgerEntryRef: h.ledger[0]!.attemptId });
+    // Refused for what it says (a key it was not asked for), so the copy call is not asked.
+    expect(h.artifacts[1]).toMatchObject({ replyForm: "PATCH", replyFailureClass: "CONTENT" });
+  });
+
+  it("a judge call whose short follow-up did not do sends its one full re-ask as a third send", async () => {
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }, { content: JSON.stringify(BASE) }]);
+    const result = await h.gateway.call(routedPanel());
+    expect(result).toMatchObject({ repairForm: "FULL", content: JSON.stringify(BASE) });
+    expect(h.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", "PATCH", "FULL"]);
+    // The full re-ask describes the first reply's refusal, as after any short follow-up that did not do.
+    expect(lastBlock(h.executions[2]!)).toContainEqual({ name: "machine_rejection_path", content: "evidence.quality" });
+  });
+
+  it("a follow-up answer rewriting a member code kept is refused", async () => {
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: "{\"evidence.quality\": 0.5, \"steelman.fidelity\": 0.1}" }]);
+    await expect(h.native.call(twoSends())).rejects.toBeInstanceOf(ProviderContentUnacceptedError);
+    expect(h.executions).toHaveLength(2);
+  });
+
+  it("a cut-off follow-up on a two-send call ends the call refused: never a third POST, never the copy", async () => {
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: "{\"evidence.quality\": 0.", finish: "length" }]);
+    const refusal = await h.native.call(twoSends()).catch((caught: unknown) => caught);
+    expect(h.executions).toHaveLength(2);
+    // A cut patch merges into nothing, so the first reply's refusal stands, as after any short follow-up that did not do.
+    expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
+    expect(refusal).toMatchObject({ attempts: 2, lastParseStatus: "SCHEMA_FAILED", lastRawArtifactRef: h.artifacts[0]!.artifactId });
+    expect(h.artifacts[1]).toMatchObject({ replyForm: "PATCH", replyFailureClass: "CUT_OFF" });
+  });
+
+  it("a short follow-up over the packet cap gives way to the full re-ask; with neither able to go out the call ends for the copy", async () => {
+    // The bodies' sizes, read from uncapped calls: the short follow-up (the AI's own reply is in it) and the full re-ask.
+    const patched = harness([{ content: WRAPPED_QUALITY }, { content: PATCH_REPLY }]);
+    await patched.native.call(twoSends());
+    const reAsked = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+    await reAsked.native.call(twoSends({ ...panel(), structureRepairRouted: true }));
+    const messagesBytes = (execution: PreviewBudgetExecution) => Buffer.byteLength(JSON.stringify(sentMessages(execution)), "utf8");
+    const patchBytes = messagesBytes(patched.executions[1]!);
+    const fullBytes = messagesBytes(reAsked.executions[1]!);
+    expect(patchBytes).toBeGreaterThan(fullBytes);
+    // The gateway keeps 4 KiB of the cap for the body's other members around a follow-up's messages.
+    const fullOnly = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+    const result = await fullOnly.native.call(twoSends({ ...routedPanel(), packetByteCap: fullBytes + 4 * 1024 }));
+    expect(result).toMatchObject({ repairForm: "FULL" });
+    expect(fullOnly.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", "FULL"]);
+    // A cap that the first POST fits and no follow-up does: nothing more is sent, and the copy copies the first reply.
+    const firstBytes = Buffer.byteLength(patched.executions[0]!.requestBody, "utf8");
+    const neither = harness([{ content: WRAPPED_QUALITY }]);
+    const caught = await neither.native.call(twoSends({ ...routedPanel(), packetByteCap: firstBytes })).catch((error: unknown) => error);
+    expect(neither.executions).toHaveLength(1);
+    expect(neither.ledger).toHaveLength(1);
+    expect(unrepairedOf(caught)).toMatchObject({ attempts: 1, repairAttempts: 0, lastLedgerEntryRef: neither.ledger[0]!.attemptId,
+      rejected: { rawText: WRAPPED_QUALITY } });
+  });
+
+  // R1d Task 14 (pre-flight PF-D5.3). A story v4 round-2 revision packet already carries the storyteller's own draft as its
+  // answer turn, so no short follow-up can be built on it (`buildFramedPatchPrompt` refuses a packet with an answer turn,
+  // PROMPT_PATCH_NOT_APPLICABLE): the step's own full re-ask (its revision builder) asks the same AI instead.
+  it("a routed revision gets the step's own full re-ask, since no short follow-up can be built on a packet with an answer turn", async () => {
+    const DRAFT = JSON.stringify(BASE);
+    const PROBLEMS = "The evidence score is presented as settled.";
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+    const revision: ProviderCallRequest = { ...panel(), packet: buildFramedRevisionPrompt(panelFramed.packet, DRAFT, PROBLEMS),
+      buildRepairPacket: (rejected) => buildFramedRevisionPrompt(panelFramed.packet, DRAFT, PROBLEMS, schemaFailureLocator(rejected)) };
+    const result = await h.gateway.call(routedPanel(revision));
+    expect(result).toMatchObject({ repairForm: "FULL", content: JSON.stringify(BASE) });
+    expect(h.executions).toHaveLength(2);
+    expect(h.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", "FULL"]);
+  });
+
+  it("the follow-up runs at the repair thinking level", async () => {
     const bodies: Record<string, unknown>[] = [];
     const replies = [WRAPPED_QUALITY, PATCH_REPLY];
     const fetchImplementation = (async (_url: string, init?: RequestInit) => {
@@ -316,163 +420,65 @@ describe("B: the routed call's second POST, sent alone", () => {
       thinking: { parameter: "reasoning_effort", levels: ["high", "low"] }, fetchImplementation,
       persistRawArtifact: async (artifact) => artifact.artifactId, appendLedgerEntry: async (entry) => entry.attemptId,
       assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
-    const sent: ProviderCallRequest = { ...panelRequest(request(false)), ...levels, structureRepairRouted: true };
-    const error = await gateway.call(sent).catch((caught: unknown) => caught);
-    if (!(error instanceof ProviderStructureUnrepairedError)) throw new Error("the first reply must end as an unrepaired structure");
-    await gateway.call({ ...sent, structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(error) } }).catch(() => undefined);
-    return { bodies };
-  }
-
-  it("B asks only the missing members, merges, the step accepts; the packet prefix is byte-identical to the first POST", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }, { content: PATCH_REPLY }]);
-    const result = await harness.gateway.call({ ...request, structureRepairRouted: true,
-      structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(error) } });
-    expect(result.content).toBe(JSON.stringify(BASE));
-    expect(result).toMatchObject({ repairForm: "PATCH", repairAttempts: 1, model: GLM });
-    const [first, second] = harness.executions.map((execution) => sentMessages(execution) as unknown[]);
-    expect(second!.slice(0, first!.length)).toEqual(first);
-    expect(second![first!.length]).toEqual({ role: "assistant", content: WRAPPED_QUALITY });
-    expect(lastBlock(harness.executions[1]!).slice(-4)).toEqual([
-      { name: "machine_rejection_code", content: "SCHEMA_FAILED" },
-      { name: "machine_rejection_paths", content: "evidence.quality" },
-      { name: "machine_rejection_reason", content: CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED },
-      { name: "machine_reply_form", content: "PATCH" }
-    ]);
-    expect(harness.artifacts[1]).toMatchObject({ replyForm: "PATCH", metadata: { attempt: 2 } });
-    expect(harness.ledger.map((row) => [row.callSiteKey, row.outcome])).toEqual([[PANEL_KEY, "FAILED"], [PANEL_KEY, "OK"]]);
-  });
-
-  it("B's reply with an unrequested key ends as today's content refusal, with the first reply's facts", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
-    const refusal = await harness.gateway.call({ ...request, structureRepairRouted: true,
-      structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(error) } })
-      .catch((caught: unknown) => caught);
-    expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
-    expect(refusal).toMatchObject({ lastRawArtifactRef: error.lastRawArtifactRef, lastLedgerEntryRef: error.lastLedgerEntryRef });
-  });
-
-  it("B's reply rewriting a member A kept is refused", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY },
-      { content: "{\"evidence.quality\": 0.5, \"steelman.fidelity\": 0.1}" }]);
-    await expect(harness.gateway.call({ ...request, structureRepairRouted: true,
-      structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(error) } }))
-      .rejects.toBeInstanceOf(ProviderContentUnacceptedError);
-  });
-
-  it("a cut-off B ends the call: never a third POST, never a lower thinking level", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }, { content: "{\"evidence.quality\": 0.", finish: "length" }]);
-    await harness.gateway.call({ ...request, structureRepairRouted: true,
-      structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(error) } }).catch(() => undefined);
-    expect(harness.executions).toHaveLength(2);
-  });
-
-  it("a follow-up over its packet cap sends nothing and ends with the first reply's refusal", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }]);
-    const refusal = await harness.native.call({ ...request, packetByteCap: 1024, structureRepairRouted: true,
-      structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(error) } })
-      .catch((caught: unknown) => caught);
-    expect(harness.executions).toHaveLength(1);
-    expect(harness.ledger).toHaveLength(1);
-    expect(refusal).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", lastLedgerEntryRef: error.lastLedgerEntryRef });
-  });
-
-  it("a FULL follow-up over its packet cap sends nothing and ends with the first reply's refusal (pre-flight PF-S7)", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }]);
-    const refusal = await harness.native.call({ ...request, packetByteCap: 1024, structureRepairRouted: true,
-      structureFollowUp: { form: "FULL", first: firstOf(error) } })
-      .catch((caught: unknown) => caught);
-    expect(harness.executions).toHaveLength(1);
-    expect(harness.ledger).toHaveLength(1);
-    expect(refusal).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", lastLedgerEntryRef: error.lastLedgerEntryRef });
-  });
-
-  // R1d Task 14 (pre-flight PF-D5.3, controller ruling: accept). A story v4 round-2 revision packet already carries the
-  // storyteller's own draft as its answer turn, so B's PATCH cannot be built for it (`#patchPacket` →
-  // `buildFramedPatchPrompt` refuses a packet with an answer turn, PROMPT_PATCH_NOT_APPLICABLE, and returns null): nothing
-  // is sent, and the call ends as today's refusal with the first reply's facts. Known limit: round 2 gets no B.
-  it("a routed revision whose structure repair did not do sends no B and ends PROVIDER_CONTENT_UNACCEPTED with the first reply's facts", async () => {
-    const DRAFT = JSON.stringify(BASE);
-    const PROBLEMS = "The evidence score is presented as settled.";
-    const h = harness([{ content: WRAPPED_QUALITY }]);
-    const revision: ProviderCallRequest = { ...panelRequest(request(false)), structureRepairRouted: true,
-      packet: buildFramedRevisionPrompt(panelFramed.packet, DRAFT, PROBLEMS),
-      buildRepairPacket: (rejected) => buildFramedRevisionPrompt(panelFramed.packet, DRAFT, PROBLEMS, schemaFailureLocator(rejected)) };
-    const caught = await h.gateway.call(revision).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(ProviderStructureUnrepairedError);
-    const first = caught as ProviderStructureUnrepairedError;
-    const refusal = await h.gateway.call({ ...revision,
-      structureFollowUp: { form: "PATCH", plan: planFor(WRAPPED), first: firstOf(first) } }).catch((error: unknown) => error);
-    expect(h.executions).toHaveLength(1);
-    expect(h.ledger).toHaveLength(1);
-    expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
-    expect(refusal).toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED",
-      lastRawArtifactRef: first.lastRawArtifactRef, lastLedgerEntryRef: first.lastLedgerEntryRef });
-  });
-
-  it("B runs at the repair thinking level", async () => {
-    const { bodies } = await nativeRoutedThenFollowUp({ thinkingLevel: "high", repairThinkingLevel: "low" });
+    const result = await gateway.call({ ...routedPanel(), thinkingLevel: "high", repairThinkingLevel: "low" });
+    expect(result).toMatchObject({ repairForm: "PATCH" });
     expect(bodies.map((body) => body.reasoning_effort)).toEqual(["high", "low"]);
   });
 
-  const NOT_ROUTED = "ProviderCallRequest.structureFollowUp needs a routed structured call";
-  it("a follow-up on a call that is not routed throws a TypeError; nothing more is sent", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }]);
-    await expect(harness.native.call({ ...request, structureFollowUp: { form: "FULL", first: firstOf(error) } }))
-      .rejects.toThrow(new TypeError(NOT_ROUTED));
-    expect(harness.executions).toHaveLength(1);
+  it("the follow-ups are read only on a routed call: an unrouted one keeps today's loop", async () => {
+    let planned = 0;
+    const followUps = { patchPlan: () => { planned += 1; return null; }, fullReAsk: () => { planned += 1; return null; } };
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+    const result = await h.gateway.call({ ...panel(), structureFollowUps: followUps });
+    // Today's loop: the reply decodes, so its own short follow-up asks for the member; the whole answer again is read as one.
+    expect(result).toMatchObject({ repairForm: "PATCH", content: JSON.stringify(BASE) });
+    expect(planned).toBe(0);
   });
 
-  // Task 4 review: the check's second branch — routed, but no content check to read B's reply with.
-  it("a follow-up on a routed call with no content check throws a TypeError; nothing more is sent", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }]);
-    const { classifyContent: _none, ...unchecked } = request;
-    await expect(harness.native.call({ ...unchecked, structureRepairRouted: true, structureFollowUp: { form: "FULL", first: firstOf(error) } }))
-      .rejects.toThrow(new TypeError(NOT_ROUTED));
-    expect(harness.executions).toHaveLength(1);
-  });
-
-  // Task 4 review (carried into Task 5): spec §6 step 3, "only if B cannot be sent, today's refusal". A FULL packet the step's
-  // builder refuses (a TypedDomainError) or the door refuses (not framed) is one that cannot be sent: no POST, no row.
-  it("a FULL follow-up the builder or the door refuses sends nothing and ends with the first reply's refusal", async () => {
+  // Spec §6 step 3 carried: a full re-ask the step's builder refuses (a TypedDomainError) or the door refuses (not framed) is one
+  // that cannot be sent: no POST, no row. The same AI cannot be asked, so the copy is.
+  it("a full re-ask the builder or the door refuses sends nothing more and ends the call for the copy of the first reply", async () => {
     const refusingBuilders = [
       () => { throw new TypedDomainError("PROMPT_REPAIR_NOT_A_LOCATOR", "the builder refuses"); },
       () => ({ messages: [{ role: "user" as const, content: "not framed" }] })
     ];
     for (const buildRepairPacket of refusingBuilders) {
-      const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
-      const refusal = await harness.gateway.call({ ...request, buildRepairPacket, structureRepairRouted: true,
-        structureFollowUp: { form: "FULL", first: firstOf(error) } }).catch((caught: unknown) => caught);
-      expect(harness.executions).toHaveLength(1);
-      expect(harness.ledger).toHaveLength(1);
-      expect(refusal).toBeInstanceOf(ProviderContentUnacceptedError);
-      expect(refusal).toMatchObject({ lastRawArtifactRef: error.lastRawArtifactRef, lastLedgerEntryRef: error.lastLedgerEntryRef });
+      const h = harness([{ content: WRAPPED_QUALITY }, { content: JSON.stringify(BASE) }]);
+      // No short follow-up is planned here (no follow-ups handed over), so the full re-ask is the only way to ask again.
+      const caught = await h.gateway.call({ ...panel(), buildRepairPacket, structureRepairRouted: true }).catch((error: unknown) => error);
+      expect(h.executions).toHaveLength(1);
+      expect(h.ledger).toHaveLength(1);
+      expect(unrepairedOf(caught)).toMatchObject({ attempts: 1, lastRawArtifactRef: h.artifacts[0]!.artifactId,
+        lastLedgerEntryRef: h.ledger[0]!.attemptId });
     }
   });
 
-  // Task 4 review (carried into Task 5): A1 reads only a reply to the ORIGINAL packet, never B's, even when B's request
-  // carries it and B's reply is of class STRUCTURE.
-  it("A1 is never called on B's reply, PATCH or FULL, though B's request carries it", async () => {
+  // A1 reads only a reply to the ORIGINAL packet, never a follow-up's, even when the request carries it and the follow-up's reply
+  // is of class STRUCTURE.
+  it("A1 reads the first reply only, never the follow-up's, PATCH or FULL", async () => {
     for (const form of ["PATCH", "FULL"] as const) {
-      const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }, { content: WRAPPED_QUALITY }]);
+      const h = harness([{ content: WRAPPED_QUALITY }, { content: form === "PATCH" ? "not json" : WRAPPED_QUALITY }]);
       let salvageCalls = 0;
-      const structureSalvage = () => { salvageCalls += 1; return { content: JSON.stringify(BASE), classification: classifyPanel(JSON.stringify(BASE)) }; };
-      const followUp = form === "PATCH" ? { form, plan: planFor(WRAPPED), first: firstOf(error) } : { form, first: firstOf(error) };
-      await expect(harness.gateway.call({ ...request, structureRepairRouted: true, structureSalvage, structureFollowUp: followUp }))
-        .rejects.toBeInstanceOf(ProviderContentUnacceptedError);
-      expect(harness.executions).toHaveLength(2);
-      expect(salvageCalls).toBe(0);
+      const structureSalvage = () => { salvageCalls += 1; return null; };
+      const routed = form === "PATCH" ? routedPanel() : { ...panel(), structureRepairRouted: true };
+      await h.native.call(twoSends({ ...routed, structureSalvage })).catch(() => undefined);
+      expect(h.executions).toHaveLength(2);
+      expect(h.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", form]);
+      expect(salvageCalls).toBe(1);
     }
   });
 
   // Task 2 re-review: "A1 never reads a FULL follow-up reply" is stated in the hook, not left to the builder returning a new
   // packet. Here the builder hands back the ORIGINAL packet object itself.
   it("A1 is never called on a FULL reply, even when the builder returned the original packet object", async () => {
-    const { harness, error, request } = await routedCall([{ content: WRAPPED_QUALITY }, { content: WRAPPED_QUALITY }]);
+    const h = harness([{ content: WRAPPED_QUALITY }, { content: WRAPPED_QUALITY }]);
     let salvageCalls = 0;
-    const structureSalvage = () => { salvageCalls += 1; return { content: JSON.stringify(BASE), classification: classifyPanel(JSON.stringify(BASE)) }; };
-    await expect(harness.gateway.call({ ...request, buildRepairPacket: () => request.packet, structureRepairRouted: true, structureSalvage,
-      structureFollowUp: { form: "FULL", first: firstOf(error) } })).rejects.toBeInstanceOf(ProviderContentUnacceptedError);
-    expect(harness.executions).toHaveLength(2);
-    expect(salvageCalls).toBe(0);
+    const structureSalvage = () => { salvageCalls += 1; return null; };
+    const sent = panel();
+    const caught = await h.native.call(twoSends({ ...sent, buildRepairPacket: () => sent.packet, structureRepairRouted: true, structureSalvage }))
+      .catch((error: unknown) => error);
+    expect(h.executions).toHaveLength(2);
+    expect(salvageCalls).toBe(1);
+    expect(unrepairedOf(caught)).toMatchObject({ attempts: 2, lastRawArtifactRef: h.artifacts[1]!.artifactId });
   });
 });

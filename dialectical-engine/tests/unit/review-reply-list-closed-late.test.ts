@@ -11,8 +11,8 @@
 //    form states as a list; and the mended reply is strict JSON, one object, that writes no key twice in any object, no
 //    dotted key and each key at a place the form states. Otherwise code mends nothing, a second fault beside the slip
 //    included;
-//  · a mended object the step's own check refuses is no object at all: the repair call and the follow-up to the original
-//    AI go on as for any reply no object reads;
+//  · a mended object the step's own check refuses is no object at all: the follow-up to the original AI and then the
+//    repair call go on as for any reply no object reads;
 //  · the word-for-word check is the same as for any other reply: on a closed-late reply code does not mend (a second
 //    fault on top, or a guard refusing), it reads the key's name as a text of the still-open list, so it refuses the
 //    repair model's copy, and the review ends with `NodeReviewContentRefusedError`, the refusal the runner hands to
@@ -419,11 +419,12 @@ describe("code mends nothing where, with the key moved out of the list, the repl
 });
 
 /**
- * A closed-late review reply code does not mend goes to the structure-repair call. The repair model's copy passes the
- * review's own check, but the word check reads the reply as it came, the moved key's name a text of the still-open list,
- * and refuses it; so the review ends with `NodeReviewContentRefusedError`, which the runner answers by offering the point
- * to another reviewer. `copy` is the repair model's answer: for the two replies with a doubled colon too, the reply with
- * that colon mended and its `]` moved, every word as written.
+ * A closed-late review reply code does not mend is asked of the same AI again first (the review's own full re-ask); when
+ * that reply is the same again, it goes to the structure-repair call. The repair model's copy passes the review's own
+ * check, but the word check reads the reply as it came, the moved key's name a text of the still-open list, and refuses
+ * it; so the review ends with `NodeReviewContentRefusedError`, which the runner answers by offering the point to another
+ * reviewer. `copy` is the repair model's answer: for the two replies with a doubled colon too, the reply with that colon
+ * mended and its `]` moved, every word as written.
  */
 const [twiceVerdicts] = SAME_NAME as [typeof SAME_NAME[number]];
 const [reasonAfterKey] = KEYLESS as [typeof KEYLESS[number]];
@@ -441,7 +442,7 @@ describe("a closed-late review reply code does not mend ends as a refusal anothe
       expect(salvageOf(broken).kind).toBe("NO_OBJECT");
       expect(classify(copy, STOP).parseStatus).toBe("PARSED");
       expect(structureRepairKeepsWords(broken, JSON.parse(copy), FORM, PLACE)).toBe(false);
-      const original = previewGlmHarness([{ content: broken }]);
+      const original = previewGlmHarness([{ content: broken }, { content: broken }]);
       const repair = route(copy);
       const reviewing = new Judge(withStructureRepair(original.gateway, repair.route)).review({
         runId: "run:review-slip", subjectItemId: "item:review-slip", callSiteKey: REVIEW_KEY,
@@ -453,21 +454,22 @@ describe("a closed-late review reply code does not mend ends as a refusal anothe
       });
       await expect(reviewing).rejects.toBeInstanceOf(NodeReviewContentRefusedError);
       await expect(reviewing).rejects.toMatchObject({ code: "NODE_REVIEW_SCHEMA_FAILURE" });
+      expect(original.executions).toHaveLength(2);
       expect(repair.requests).toHaveLength(1);
     });
 });
 
 /**
  * A reply code mends but whose mended object the step's own check refuses goes on exactly as a reply no object reads:
- * the same structure-repair call, on the reply as it came, and the same follow-up to the original AI (the answer writer's
- * full re-ask; none for a review). The one thing the mend adds is a mended object the step's own check accepts.
+ * the same follow-up to the original AI (the answer writer's full re-ask in the owner's sentence; a review's own full
+ * re-ask), and, when that reply is still broken in form, the same structure-repair call on the reply as it came. The one
+ * thing the mend adds is a mended object the step's own check accepts.
  */
 const brokenReplyOf = (request: ProviderCallRequest): string | undefined =>
   readPromptFrame(request.packet).fields.find((field) => field.name === "broken_reply")?.content;
 const haikuDown = () => route(new ProviderCallFailedError(new PreviewGateUnavailable(), 1, "FAILED", "ledger:haiku"));
-/** A first reply the gateway refused as unreadable, as the wrapper hands it to `structureFollowUpFor`. */
-const unreadable = (rawText: string) => ({ rejected: { rawText, parseStatus: "PARSE_FAILED" as const, parseError: "PARSE_FAILED",
-  failureClass: "STRUCTURE" as const }, rawArtifactRef: "artifact:first", ledgerEntryRef: "ledger:first", materialMarked: false });
+/** A reply the gateway refused as unreadable, as the gateway hands it to `structureFollowUpFor`. */
+const unreadable = (rawText: string) => ({ rawText, parseStatus: "PARSE_FAILED" as const, parseError: "PARSE_FAILED", failureClass: "STRUCTURE" as const });
 /** An answer form that states its keys in quotes, one of them a list, with a check that takes a score of at most 1. */
 const LISTED_FORM = "Return only JSON {\"answer\": string, \"sources\": [string], \"score\": number}.";
 const LISTED_SCHEMA = z.object({ answer: z.string().min(1), sources: z.array(z.string()), score: z.number().min(0).max(1) }).strict();
@@ -483,7 +485,7 @@ function writerRequest(): ProviderCallRequest {
 }
 
 describe("a mended reply the step's own check refuses goes on as a reply no object reads", () => {
-  it("the answer writer: the same repair call on the reply as it came, then the full re-ask of the whole answer", async () => {
+  it("the answer writer: the full re-ask of the whole answer, as for any reply no object reads; the copy is not asked", async () => {
     const broken = "{\"answer\":\"It is so.\",\"sources\":[\"s1\",\"score\":5]}";
     // The writer's own form states no key in quotes, so code mends no reply of it.
     expect(salvageOf(broken, SYNTHESIZER_ANSWER_FORM, "anywhere", acceptAll).kind).toBe("NO_OBJECT");
@@ -495,24 +497,26 @@ describe("a mended reply the step's own check refuses goes on as a reply no obje
     const original = previewGlmHarness([{ content: broken }, { content: answer }]);
     const repair = haikuDown();
     const result = await withStructureRepair(original.gateway, repair.route).call(writerRequest());
-    expect(repair.requests.map(brokenReplyOf)).toEqual([broken]);
+    expect(repair.requests).toEqual([]);
     expect(result).toMatchObject({ content: answer, repairForm: "FULL" });
     expect(original.executions).toHaveLength(2);
   });
 
-  it("the review: the same repair call on the reply as it came, and no follow-up to the reviewer", async () => {
+  it("the review: its own full re-ask first; the same reply again, then the same repair call on the reply as it came", async () => {
     // Two bearings for the one edge the review names: code mends the reply, and the review's check refuses it.
     const broken = "{\"outcome\":\"agree\",\"reasons\":[\"The point holds.\",\"edge_bearings\":[0.85,0.4]]}";
     expect(salvageOf(broken, FORM, "place", acceptAll).kind).toBe("ACCEPTED");
     expect(classify("{\"outcome\":\"agree\",\"reasons\":[\"The point holds.\"],\"edge_bearings\":[0.85,0.4]}", STOP).parseStatus)
       .toBe("SCHEMA_FAILED");
     expect(salvageOf(broken).kind).toBe("NO_OBJECT");
+    // No short follow-up and no re-ask of the plan's own: the review's own full re-ask asks.
     expect(structureFollowUpFor(reviewRequest(), unreadable(broken))).toBeNull();
-    const original = previewGlmHarness([{ content: broken }, { content: "{\"edge_bearings\":[0.85]}" }]);
+    const original = previewGlmHarness([{ content: broken }, { content: broken }]);
     const repair = haikuDown();
     await expect(withStructureRepair(original.gateway, repair.route).call(reviewRequest()))
-      .rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED" });
+      .rejects.toMatchObject({ code: "PROVIDER_CONTENT_UNACCEPTED", attempts: 2 });
+    expect(original.artifacts.map((artifact) => artifact.replyForm)).toEqual(["ORIGINAL", "FULL"]);
     expect(repair.requests.map(brokenReplyOf)).toEqual([broken]);
-    expect(original.executions).toHaveLength(1);
+    expect(original.executions).toHaveLength(2);
   });
 });

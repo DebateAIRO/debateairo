@@ -981,8 +981,8 @@ export class JudgeContentRefusedError extends TypedDomainError {
 }
 
 /**
- * A review's reply refused after the gateway's whole repair chain (code salvage, the structure-repair call, the follow-up
- * its allowance leaves). To every reader it is today's NODE_REVIEW_SCHEMA_FAILURE, with the same message; it also carries
+ * A review's reply refused after the gateway's whole repair chain (code salvage, the follow-ups to the same AI its allowance
+ * leaves, the structure-repair call). To every reader it is today's NODE_REVIEW_SCHEMA_FAILURE, with the same message; it also carries
  * the gateway's refusal, so the runner can offer the point to another reviewer instead of ending the debate.
  */
 export class NodeReviewContentRefusedError extends TypedDomainError {
@@ -1201,8 +1201,9 @@ export class Judge {
    * Engine 2 (spec §4.2b, E13): one investigation of a "cannot assess" point. It stands in for the review the point
    * lacked, so it is a REVIEWER call (`VERDICT:investigate:` reads as REVIEWER, at the `reviewer` thinking level) on the
    * served lane, under the engine seal. The request carries the framed answer form and `classifyContent`, so LG-A's
-   * repair order and the salvage apply: the code fixer; on an unreadable reply, A1's code rescue, then one
-   * structure-repair call, then B's short PATCH follow-up to the original AI (never a full re-ask); on a content
+   * repair order and the salvage apply: the code fixer; on an unreadable reply, A1's code rescue, then the same AI asked
+   * again (the short PATCH follow-up on what code read, else its full re-ask; after a patch that did not do, the judge
+   * call's one full re-ask), then one structure-repair call on its last reply if that is still unreadable; on a content
    * refusal, one follow-up (pre-flight PF-R2a8.14). A reply still refused after that is
    * POINT_INVESTIGATION_SCHEMA_FAILURE. No answer or vendor failure fails the debate (the runner reads it as
    * INVESTIGATION_UNAVAILABLE and goes on); a code defect does (a named TypeError, rethrown by the runner's rule).

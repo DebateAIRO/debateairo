@@ -15,8 +15,10 @@ import type { StoryRoleMaker } from "./writer.js";
  * write failed, the writer reads that write's error here. Four signals mean the first AI really could not provide the
  * story: it could not be reached (the transport failed, or it was busy past its wait budget), it was too slow for the
  * deadline (its call timed out), it ran out of room (its call ended cut off at its output limit, with no send left for
- * it), or its reply stayed unusable after the code fixer, LG-A's structure-repair call and the salvage's follow-up (a
- * repair try that was itself cut off after an earlier refusal counts here). A follow-up that died records the transport signal. Every other
+ * it), or its reply stayed unusable after the code fixer, the follow-ups to the same AI its call had sends for and, for a
+ * reply still broken in form, LG-A's structure-repair call (a follow-up that was itself cut off after an earlier refusal
+ * counts here; so does a call that may send once, whose broken reply goes straight to the structure-repair call). A
+ * follow-up that died records the transport signal. Every other
  * ending — the story's money, the run's money, the day's or the person's allowance, the attempt allowance, the call lane
  * stopping or holding the call back, an erased run, anything unknown — is no signal: another AI would meet the same
  * wall, so no backup is asked. A money stop the structure-repair call met keeps its name (structure-repair.ts passed
