@@ -3485,3 +3485,21 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 });
+
+/**
+ * A guard for the next upload. The release now live reads the database-ahead file (deploy/preview-auth-dev/v1/database-ahead.mjs)
+ * with a bound of 128 chain entries, and the operator folder whose copy pins that file is replaced only late in an upload (SB10,
+ * after the database pin and the migrations). So an upload whose forward chain is longer than 128 steps is refused at its
+ * database pin (SB8), with nothing applied. Delete this test once an upload that carries the larger bound (4,096) is live.
+ */
+const LIVE_RELEASE_CHAIN_BOUND = 128;
+
+describe("the next upload's forward chain fits the live release's database-ahead bound", () => {
+  it(`holds at most ${String(LIVE_RELEASE_CHAIN_BOUND)} forward steps until a release with the larger bound is live`, async () => {
+    const plan = await loadMigrationPlan();
+    expect(plan.forwardChain.length, `The forward chain has ${String(plan.forwardChain.length)} steps, more than the`
+      + ` ${String(LIVE_RELEASE_CHAIN_BOUND)} the release now live accepts in the database-ahead file: the next upload would be`
+      + " refused at its database pin (SB8) with nothing applied. Hold the new step back until an upload that carries the"
+      + " larger bound is live, then delete this test.").toBeLessThanOrEqual(LIVE_RELEASE_CHAIN_BOUND);
+  });
+});
