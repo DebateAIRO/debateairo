@@ -7,16 +7,12 @@ import { RegionField, type RegionPick } from "@/components/RegionField";
 import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
-/** The US and Canada price their tax by the state or province, which only the postal code tells (as at checkout). */
-const POSTAL_CODE_COUNTRIES: ReadonlySet<string> = new Set(["US", "CA"]);
-
 /**
  * Terms §12: the place the cards are priced for, as the checkout asks it: the country where the visitor lives (the
- * connection's, until they choose), picked with sign-up's own region picker among the countries we serve, and in the
- * US and Canada the postal code. A GET form back to /pricing (or, by `action`, to the landing's own plan cards); the
- * place is used for that page only and stored nowhere.
- * The postal code is asked only while the picked country needs it, and is not `required`: one sent empty is asked for
- * again by the cards. The picker needs scripts, so without them (a Tor exit, whose country is never known, often has
+ * connection's, until they choose), picked with sign-up's own region picker among the countries we serve. A GET form
+ * back to /pricing (or, by `action`, to the landing's own plan cards); the place is used for that page only and stored
+ * nowhere. No postal code is asked (owner, 8 Dec 2026): in the US and Canada the cards show our price before tax and
+ * the checkout adds the billing address's tax. The picker needs scripts, so without them (a Tor exit, whose country is never known, often has
  * none) a plain select of the same countries sends the country instead; the picker's hidden field and the disabled
  * button apply only once scripts run, so the two never both send one.
  *
@@ -29,7 +25,6 @@ export function PricingPlaceForm({
   regionCatalog,
   locale,
   place,
-  typedPostalCode,
   action = "/pricing"
 }: Readonly<{
   catalog: MessageCatalog;
@@ -37,8 +32,6 @@ export function PricingPlaceForm({
   regionCatalog: MessageCatalog;
   locale: string;
   place: BillingPlansPlace;
-  /** The postal code as the visitor typed it, given back when it did not fit so they can correct it. */
-  typedPostalCode?: string | undefined;
   /** Where the form sends the place: the pricing page, or the landing's plan cards ("/#plans"). */
   action?: string;
 }>): JSX.Element {
@@ -51,11 +44,6 @@ export function PricingPlaceForm({
   const choices = [...(place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])]
     .map((code) => ({ code, label: regionCountryName(code, locale) }))
     .sort((left, right) => left.label.localeCompare(right.label, locale));
-  const asksPostalCode = pick.country !== null && POSTAL_CODE_COUNTRIES.has(pick.country);
-  // The answer's postal code and its error belong to the answer's country, not to one picked since.
-  const samePlace = pick.country === place.country;
-  const postalInvalid = samePlace && place.status === "POSTAL_CODE_INVALID";
-  const postalDefault = !samePlace ? "" : place.postal_code ?? (postalInvalid ? typedPostalCode ?? "" : "");
   const off = scripted && pick.country === null;
   return (
     <form className={pick.country === null ? "pl-place pl-placeNone" : "pl-place"} method="get" action={action} data-pricing-place>
@@ -75,20 +63,7 @@ export function PricingPlaceForm({
           <I.chev />
         </span>
       </noscript>
-      {asksPostalCode ? (
-        <>
-          <label htmlFor="pricing-postal-code">{t(catalog, "billing.checkout.postalCode")}</label>
-          <input
-            key={pick.country} id="pricing-postal-code" name="postal_code" defaultValue={postalDefault}
-            className="input pl-postal" autoComplete="postal-code" maxLength={16} aria-invalid={postalInvalid}
-            aria-describedby={postalInvalid ? "pricing-postal-code-error" : undefined}
-          />
-        </>
-      ) : null}
       <button className={off ? "btn out off" : "btn out"} type="submit" disabled={off}>{t(catalog, "billing.pricing.showPrices")}</button>
-      {asksPostalCode && postalInvalid
-        ? <p id="pricing-postal-code-error" className="err pl-placeErr"><I.warn /><span>{t(catalog, "billing.checkout.postalCodeInvalid")}</span></p>
-        : null}
     </form>
   );
 }

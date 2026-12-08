@@ -136,13 +136,15 @@ describe("LG-A's routed paths (pre-flight PF-B3.14; owner answer 3, second claus
 
   it("the structure-repair call carries a fence and canary of its own, never the original call's", async () => {
     const framed = routedFramed();
-    const original = previewGlmHarness([{ content: "{\"answer\": \"It is so, by the city's own figures\" \"score\": 0.5}" }]);
+    const broken = "{\"answer\": \"It is so, by the city's own figures\" \"score\": 0.5}";
+    // The same AI is asked again first (its full re-ask, under the call's own frame); still broken, the copy is a new call.
+    const original = previewGlmHarness([{ content: broken }, { content: broken }]);
     const repair = scriptedRepairGateway("{\"answer\": \"It is so, by the city's own figures\", \"score\": 0.5}");
     await withStructureRepair(original.gateway, { providerRef: HAIKU_REF, gateway: repair.gateway,
       bound: { tokenCeiling: 32768, deadlineMs: 1_260_000 } }).call(routedCall(framed, false));
-    expect([original.executions.length, repair.requests.length]).toEqual([1, 1]);
-    // Control: the original POST carries the step's own frame, so the comparison below reads real frames.
-    expect(frames(posted(original.executions))).toEqual([`${framed.fence}|${framed.canary}`]);
+    expect([original.executions.length, repair.requests.length]).toEqual([2, 1]);
+    // Control: the original POSTs carry the step's own frame, so the comparison below reads real frames.
+    expect(frames(posted(original.executions))).toEqual([`${framed.fence}|${framed.canary}`, `${framed.fence}|${framed.canary}`]);
     const repairFrame = readPromptFrame(repair.requests[0]!.packet);
     expect(repairFrame.fence).not.toBe(framed.fence);
     expect(repairFrame.canary).not.toBe(framed.canary);

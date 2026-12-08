@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Preklic.", text: "Preklic. Naročnino lahko kadar koli prekličete v meniju Nastavitve → Naročnina z enim potrditvenim klikom ali na strani za preklic na dezbatere.ro/cancel, za katero se vam ni treba prijaviti. Preklic začne učinkovati ob koncu tekočega obračunskega obdobja, dostop pa obdržite do takrat. Preklica ne bomo otežili bolj, kot je bila otežena sklenitev naročnine." },
       { kind: "p", lead: "Spremembe cen", text: "Spremembe cen začnejo učinkovati šele ob podaljšanju. Po e-pošti vas obvestimo najmanj 30 dni vnaprej ter vključimo novo ceno in povezavo za preklic. Kadar pravo vaše države zahteva izrecno soglasje k spremembi cene, ga zahtevamo; sicer se nova cena, če ne storite ničesar, uporablja od naslednjega podaljšanja. Regionalna pravila so navedena v Prilogi A." },
       { kind: "p", lead: "Neuspela plačila.", text: "Neuspela plačila. Če plačilo ne uspe, ga ponovno poskušamo izvesti 7 dni in vas po e-pošti opozorimo, preden vaš račun prestavimo na brezplačni paket. Vaših razprav zaradi neuspelega plačila ne izbrišemo." },
-      { kind: "p", lead: "Davki in prejemnik plačila.", text: "Davki in prejemnik plačila. Cene vključujejo DDV, GST ali prometni davek, kar je odvisno od kraja, kjer živite, in je prikazano pred plačilom. Prodajalec je DMS Merchandise Shop S.R.L., ki vam izda račun in ostaja odgovoren za samo storitev in za te Pogoje." },
+      { kind: "p", lead: "Davki in prejemnik plačila.", text: "Davki in prejemnik plačila. Cene vključujejo DDV ali GST, kar je odvisno od kraja, kjer živite. V Združenih državah Amerike in Kanadi so cene prikazane brez davka, prometni davek (ali GST, HST ali provincialni davek) za vaš naslov za izstavitev računa pa se doda ob plačilu. V vsakem primeru je skupni znesek prikazan pred plačilom. Prodajalec je DMS Merchandise Shop S.R.L., ki vam izda račun in ostaja odgovoren za samo storitev in za te Pogoje." },
       { kind: "p", lead: "Načini plačila.", text: "Načini plačila. Plačate s kartico. Sprejemamo kartice Visa in Mastercard; kartic American Express ne sprejemamo. Plačila s kartico obdeluje NETOPIA Payments (netopia-payments.com), celotna številka vaše kartice pa nikoli ne pride do nas." },
       { kind: "p", lead: "Dostava.", text: "Dostava. Dialectical Engine je spletna storitev, zato vam ničesar ne pošiljamo. Funkcije vašega plačljivega paketa so v vašem računu na voljo takoj, ko je plačilo potrjeno." },
       { kind: "p", lead: "Povratne bremenitve.", text: "Povratne bremenitve. Če bremenitev izpodbijate pri izdajatelju kartice, lahko plačljive funkcije začasno onemogočimo, dokler spor ni rešen. Za to ne zaračunavamo pristojbin." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "1464aa963255d70bef4bc27be272701aec3a5b007abcafe28897fc843061389f",
+  sha256: "136ea669e45c1ead4c39d362550fd12e0a5a462187cf379423d5ce9ac21c846d",
   eyebrow: "POGOJI UPORABE · v1.0 · VELJAVNI OD 7. DECEMBRA 2026",
   title: "S čim soglašate",
   lede: "Pogodba med vami in družbo DMS Merchandise Shop S.R.L. v razumljivem jeziku. Devetnajst razdelkov in Priloga A — pomaknite se do konca.",

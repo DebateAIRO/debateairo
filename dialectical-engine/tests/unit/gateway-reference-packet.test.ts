@@ -165,29 +165,29 @@ describe("W3-0 the gateway records the reference form and sends the texts, on ev
   });
 
   it("the structure repair: the repair call's record holds no page text, nor does the original's", async () => {
-    const original = harness([BROKEN]);
+    // The original AI is asked again first; its reply still broken in form, the repair call copies it.
+    const original = harness([BROKEN, BROKEN]);
     const repair = harness([GOOD]);
     const route = { providerRef: "provider:repair", gateway: repair.gateway, bound: { tokenCeiling: 512, deadlineMs: 5_000 } };
     const result = await withStructureRepair(original.gateway, route).call(request({ vendorPacketOf: vendor().vendorPacketOf }));
     expect(result.repairForm).toBe("STRUCTURE");
-    expectRecordedRefsSentTexts(original, 1);
+    expectRecordedRefsSentTexts(original, 2);
     expect(repair.bodies).toHaveLength(1);
     expect(repair.record()).not.toContain(CANARY);
     expect(repair.bodies[0]).not.toContain(CANARY);
   });
 
-  it("the structure repair's follow-up to the original AI (B): recorded by reference, sent with the texts", async () => {
+  it("a broken form's follow-up to the same AI: recorded by reference, sent with the texts", async () => {
     const original = harness([BROKEN, GOOD]);
     const routed = request({ vendorPacketOf: vendor().vendorPacketOf, structureRepairRouted: true });
-    const unrepaired = await original.gateway.call(routed).catch((caught: unknown) => caught);
-    expect(unrepaired).toBeInstanceOf(ProviderStructureUnrepairedError);
-    const first = unrepaired as ProviderStructureUnrepairedError;
-    const result = await original.gateway.call({ ...routed, structureFollowUp: { form: "FULL", first: {
-      rejected: first.rejected, rawArtifactRef: first.lastRawArtifactRef, ledgerEntryRef: first.lastLedgerEntryRef,
-      materialMarked: first.materialMarked } } });
+    const result = await original.gateway.call(routed);
     expect(result).toMatchObject({ content: GOOD, repairForm: "FULL" });
     expectRecordedRefsSentTexts(original, 2);
-    expect(JSON.stringify(first)).not.toContain(CANARY);
+    // Still broken on its last send, the call ends for the copy, and what it hands over names no page text either.
+    const twice = harness([BROKEN, BROKEN]);
+    const unrepaired = await twice.gateway.call(routed).catch((caught: unknown) => caught);
+    expect(unrepaired).toBeInstanceOf(ProviderStructureUnrepairedError);
+    expect(JSON.stringify(unrepaired)).not.toContain(CANARY);
   });
 
   it("without vendorPacketOf the recorded packet is what is sent, as before", async () => {

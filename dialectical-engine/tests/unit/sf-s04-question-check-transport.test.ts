@@ -95,7 +95,7 @@ describe("S04 question-check transport", () => {
     "marks HTTP %i as a refusal the same call meets again: %s", async (status, refused) => {
       const fetcher = vi.fn(async () => new Response("bad", { status })) as unknown as typeof fetch;
       await expect(port(fetcher).complete({ packet: packet(), signal: new AbortController().signal }))
-        .rejects.toMatchObject({ code: "QUESTION_CHECK_HTTP_STATUS", refused });
+        .rejects.toMatchObject({ code: "QUESTION_CHECK_HTTP_STATUS", refused, noBackup: refused });
     });
   it("maps a thrown fetch", async () => {
     const fetcher = vi.fn(async () => { throw new Error("offline"); }) as unknown as typeof fetch;

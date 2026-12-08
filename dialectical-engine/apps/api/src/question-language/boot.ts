@@ -98,7 +98,16 @@ function pricedFastCheckRow(model: string): PreviewModelRow {
  */
 export function hostedLanguageCheckPrice(rowPrice: Readonly<{ input: number; output: number }>, model: string,
   inputTokens: number): Readonly<{ input: number; output: number }> {
-  const row = pricedFastCheckRow(model);
+  return reviewedRowCheckPrice(rowPrice, pricedFastCheckRow(model), inputTokens);
+}
+
+/**
+ * The same rule for any reviewed row (hostedLanguageCheckPrice above): the per-million price a check's send to that row's model
+ * is recorded at, never under its list price. A row with no cache-write price of its own (DeepInfra's, NanoGPT's) counts its
+ * input at 1.25 times its list input price, as the rule does for the row price.
+ */
+export function reviewedRowCheckPrice(rowPrice: Readonly<{ input: number; output: number }>, row: PreviewModelRow,
+  inputTokens: number): Readonly<{ input: number; output: number }> {
   const step = row.upperStep !== undefined && inputTokens > row.upperStep.aboveChargedInputTokens ? row.upperStep : row;
   const cacheWrite = step.cacheWriteInputNanoUsdPerToken;
   const tableInput = cacheWrite === undefined ? Math.ceil((microsPerMillion(step.inputNanoUsdPerToken) * 5) / 4) : microsPerMillion(cacheWrite);

@@ -1,0 +1,12 @@
+// Install as /etc/apt/apt.conf.d/51debateai-hold-database (root:root 0644) with the lifecycle guide's DBHOLD.
+// The daily automatic upgrade (unattended-upgrades) leaves the site's database program alone: postgresql-18 holds the
+// program and the libraries a running database loads from disk at each new connection (its language, plpgsql.so, among
+// them), and a postgresql-18-<name> package would hold more of them. Installed while the database runs, they break every
+// new connection until the database restarts. DBUPDATE installs them, then restarts the database and the site in order.
+// Every other package still installs at once, the database's client tools (postgresql-client-18) and client library
+// (libpq5) included. Only unattended-upgrades reads this list: an install by hand is not affected. Each entry is a regular
+// expression matched against a package's name from its start.
+Unattended-Upgrade::Package-Blacklist {
+    "postgresql-18$";
+    "postgresql-18-";
+};

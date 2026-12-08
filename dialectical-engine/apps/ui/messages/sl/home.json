@@ -86,6 +86,7 @@
   "home.closingLede": "Postavite eno vprašanje. Dobite preprost odgovor, točke, na katerih sloni, in kaj je še odprto.",
   "home.pricingCopyTaxIncluded": "Začnite brezplačno. Plačljivi paketi se začnejo pri {price} na mesec z vključenim davkom. Kadar koli lahko prekličete.",
   "home.pricingCopyNoTax": "Začnite brezplačno. Plačljivi paketi se začnejo pri {price} na mesec brez dodanega davka. Kadar koli lahko prekličete.",
+  "home.pricingCopyTaxAtPayment": "Začnite brezplačno. Plačljivi paketi se začnejo pri {price} na mesec, davek se doda v blagajni. Kadar koli lahko prekličete.",
   "home.pricingCopyChoose": "Začnite brezplačno. Cene plačljivih paketov vključujejo davek vaše države. Kadar koli lahko prekličete.",
   "home.pricingCopyFree": "Začnite brezplačno. Kartica ni potrebna.",
   "home.pricingLink": "Oglejte si pakete",

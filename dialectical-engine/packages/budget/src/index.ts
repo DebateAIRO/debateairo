@@ -167,6 +167,7 @@ export {
   COST_READOUT_DEAREST_RUNS,
   COST_READOUT_MAX_DAYS,
   COST_STEP_RUN_WITHOUT_CALL,
+  COST_STEP_NAMES,
   COST_STEP_WEB_SEARCH,
   COST_STEP_WORDS,
   PostgresCostReadoutReader,
@@ -177,6 +178,7 @@ export {
   costReadoutLastDays,
   costReadoutSpan,
   costStepCode,
+  costStepName,
   costStepWords,
   renderCostReadout,
   type CostReadout,
@@ -228,6 +230,18 @@ export {
   type AiProblemsSpanAnswer,
   type AiProblemsStoryAnswer
 } from "./ai-problems.js";
+/** Every AI call of one debate, a page at a time, each named by its step as the AI problems tab names it. */
+export {
+  AI_CALL_OUTCOMES,
+  AI_CALLS_PAGE_ROWS,
+  buildAiCallsPage,
+  type AiCallAnswer,
+  type AiCallOutcome,
+  type AiCallRow,
+  type AiCallsAnswer,
+  type AiCallsPageView,
+  type AiCallsRunAnswer
+} from "./ai-calls.js";
 
 /**
  * Budget spec 2026-09-28 §2.3 with the paid-plans spec §2.4.1 (B1): the room for

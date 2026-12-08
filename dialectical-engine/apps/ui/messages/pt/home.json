@@ -85,6 +85,7 @@
   "home.closingLede": "Faça uma pergunta. Recebe uma resposta clara, os pontos em que assenta e o que continua em aberto.",
   "home.pricingCopyTaxIncluded": "Comece grátis. Os planos pagos começam em {price} por mês, impostos incluídos. Cancele quando quiser.",
   "home.pricingCopyNoTax": "Comece grátis. Os planos pagos começam em {price} por mês, sem impostos adicionais. Cancele quando quiser.",
+  "home.pricingCopyTaxAtPayment": "Comece grátis. Os planos pagos começam em {price} por mês, mais impostos no pagamento. Cancele quando quiser.",
   "home.pricingCopyChoose": "Comece grátis. Os preços dos planos pagos incluem os impostos do seu país. Cancele quando quiser.",
   "home.pricingCopyFree": "Comece grátis. Não é preciso cartão.",
   "home.pricingLink": "Ver os planos",

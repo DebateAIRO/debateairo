@@ -1,0 +1,15 @@
+# Install as /etc/systemd/system/debateai-preview-health-watch.timer (root:root 0644), then (README "The health watch"):
+#   systemctl enable --now debateai-preview-health-watch.timer
+# Every 5 minutes, the first 10 minutes after a boot (the boot's own starts and retries come first). Not Persistent: a
+# missed tick is not worth a catch-up run; the next one comes within 5 minutes.
+[Unit]
+Description=DebateAI preview: the health watch every 5 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=debateai-preview-health-watch.service
+
+[Install]
+WantedBy=timers.target

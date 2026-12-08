@@ -346,7 +346,7 @@ describe("0207: what the server makes of the two reads", () => {
       expect(lines.reduce((sum, line) => sum + line.charge_micros, 0)).toBe(page.total.charge_micros);
       expect(lines.reduce((sum, line) => sum + line.charges, 0)).toBe(page.total.charges);
     }
-    expect(page.steps[0]).toMatchObject({ code: "JUDGE:review", words: "the second AI's check of each point", charge_micros: 190 });
+    expect(page.steps[0]).toMatchObject({ code: "JUDGE:review", name: "Review: second AI check", words: "the second AI's check of each point", charge_micros: 190 });
   });
 
   it("a span of days: the database's answer fits the page's contract once arranged", async () => {

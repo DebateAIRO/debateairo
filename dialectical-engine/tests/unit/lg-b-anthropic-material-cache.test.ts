@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  AnthropicMessagesProviderGateway, OpenAICompatibleProviderGateway, PREVIEW_ANTHROPIC_MESSAGES_URL, ProviderStructureUnrepairedError,
+  AnthropicMessagesProviderGateway, OpenAICompatibleProviderGateway, PREVIEW_ANTHROPIC_MESSAGES_URL,
   anthropicCacheableMessages, anthropicMessagesRequestBody, buildFramedPrompt, buildFramedRepairPrompt, contentFollowUpSentence,
   createPreviewGuardedFetch, parsePreviewProviderTestConfig, planPatchFollowUp, previewTargetGatewayControls, schemaFailureLocator,
   type ContentClassification, type PreviewBudgetExecution, type PromptPacket
@@ -159,9 +159,9 @@ describe("the gateway", () => {
     expect(levelOnlyOnce.marked()).toEqual([true, true]);
   });
 
-  // Refused-repair salvage (B): the follow-up to the ORIGINAL AI is the routed call's second POST, sent alone, so it repeats
-  // the first POST's marks (`materialMarked`, the first POST's own decision) and the cache read can happen.
-  it("the original Haiku's B re-sends the marked material block and its follow-up turn is unmarked", async () => {
+  // A reply whose form is broken: the follow-up to the SAME AI is the routed call's own second POST, so it carries the first
+  // POST's marks (the call's one decision) and the cache read can happen.
+  it("the original Haiku's follow-up to a broken form re-sends the marked material block and its follow-up turn is unmarked", async () => {
     const sent: { messages: { role: string; content: unknown }[] }[] = [];
     const replies = ["{\"ok\":{\"value\":true}}", "{\"ok\":true}"];
     const fetchImplementation = (async (_url: string, init?: RequestInit) => {
@@ -180,19 +180,16 @@ describe("the gateway", () => {
       failureClass: "STRUCTURE" } as const;
     const classifyContent = (content: string): ContentClassification =>
       content === "{\"ok\":true}" ? { parseStatus: "PARSED", parseError: null } : refusedAtOk;
+    // The wrapper's plan for such a reply: the short follow-up at the refused member, on the object code read from it.
+    const patchPlan = (content: string) => {
+      const planned = planPatchFollowUp({ content, reply: { finishReason: "stop" }, parseStatus: refusedAtOk.parseStatus, parseError: refusedAtOk.parseError })!;
+      return { ...planned, locator: { ...planned.locator, reason: contentFollowUpSentence(planned.locator.code, "STRUCTURE") } };
+    };
     const request = { runId: "run:synthetic", subjectItemId: "node", callSiteKey: "JUDGE:critic:n", role: "JUDGE", lane: "served",
       bound: { maxAttempts: 2, tokenCeiling: 512, deadlineMs: 5000 }, contractHash: "c", providerRef: "preview:claude-haiku-5-5",
       packet: framed.packet, classifyContent, buildRepairPacket: (rejected) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected)),
-      structureRepairRouted: true } satisfies Parameters<typeof gateway.call>[0];
-    const error = await gateway.call(request).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ProviderStructureUnrepairedError);
-    const unrepaired = error as ProviderStructureUnrepairedError;
-    expect(unrepaired.materialMarked).toBe(true);
-    const planned = planPatchFollowUp({ content: unrepaired.rejected.rawText, reply: { finishReason: "stop" },
-      parseStatus: refusedAtOk.parseStatus, parseError: refusedAtOk.parseError })!;
-    const plan = { ...planned, locator: { ...planned.locator, reason: contentFollowUpSentence(planned.locator.code, "STRUCTURE") } };
-    const result = await gateway.call({ ...request, structureFollowUp: { form: "PATCH", plan, first: { rejected: unrepaired.rejected,
-      rawArtifactRef: unrepaired.lastRawArtifactRef, ledgerEntryRef: unrepaired.lastLedgerEntryRef, materialMarked: unrepaired.materialMarked } } });
+      structureRepairRouted: true, structureFollowUps: { patchPlan, fullReAsk: () => null } } satisfies Parameters<typeof gateway.call>[0];
+    const result = await gateway.call(request);
     expect(result).toMatchObject({ content: "{\"ok\":true}", repairForm: "PATCH" });
     expect(sent).toHaveLength(2);
     const [first, second] = sent;

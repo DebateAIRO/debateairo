@@ -3,7 +3,7 @@
  * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
  * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
  * requests to get back into an account) in the shapes the render tests use, the Owner's AI cost (ai-cost-seed.ts), the Owner's
- * AI problems (ai-problems-seed.ts) and the Owner's spending gates (gates-seed.ts).
+ * AI problems (ai-problems-seed.ts), every AI call of one debate (ai-calls-seed.ts) and the Owner's spending gates (gates-seed.ts).
  *
  * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
  * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
@@ -14,6 +14,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { aiCallsPage } from "./ai-calls-seed.js";
 import { aiCostDebate, aiCostPage } from "./ai-cost-seed.js";
 import { aiProblemsPage } from "./ai-problems-seed.js";
 import { gatesPage } from "./gates-seed.js";
@@ -148,6 +149,16 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
   if (parts.length === 4 && parts[1] === "ai-cost" && parts[2] === "debate") {
     const debate = aiCostDebate(parts[3]!.toLowerCase());
     if (debate === null) send(404, { error: "NOT_FOUND" }); else send(200, debate, "AiCostDebateSchema");
+    return true;
+  }
+  // Every AI call of one debate (ai-calls-seed.ts): a page of 500 after `after`, or the calls with a problem alone.
+  if (parts.length === 3 && parts[1] === "ai-calls") {
+    const asked = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+    const after = asked.get("after");
+    const only = asked.get("only");
+    if ((after !== null && !/^[1-9][0-9]{0,15}$/u.test(after)) || (only !== null && only !== "problems")) { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
+    const calls = aiCallsPage(parts[2]!.toLowerCase(), after === null ? null : Number(after), only === "problems");
+    if (calls === null) send(404, { error: "NOT_FOUND" }); else send(200, calls, "AiCallsTabSchema");
     return true;
   }
   const reads: Readonly<Record<string, () => readonly [unknown, string]>> = {

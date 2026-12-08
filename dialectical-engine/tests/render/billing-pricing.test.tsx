@@ -44,7 +44,7 @@ const NETS = Object.freeze({
 const ALLOWANCE = Object.freeze({ FREE: "0.05", PLUS: "1", PRO: "3", MAX: "15" });
 type PlanId = keyof typeof NETS;
 const PLAN_IDS: readonly PlanId[] = ["FREE", "PLUS", "PRO", "MAX"];
-type Place = Readonly<{ country: string | null; postal_code: string | null; status: string }>;
+type Place = Readonly<{ country: string | null; status: string }>;
 type Tax = Readonly<{ country: string; tax_name: string; tax_rate_bp: number; tax_status: string }>;
 
 /** A plans answer for one place: priced (its tax and totals) or not (no tax, no totals). */
@@ -56,21 +56,26 @@ function answer(currency: "USD" | "EUR" | "RON", place: Place, tax: Tax | null, 
     }))
   });
 }
-/** Terms §12: Texas, by its ZIP code, adds its 6.25 % sales tax to every paid price. */
-const TEXAS = answer("USD", { country: "US", postal_code: "75201", status: "PRICED" },
+/**
+ * A priced answer in dollars with a 6.25 % tax, to check the figure's shape. The API sends the US TAX_AT_PAYMENT since
+ * 8 Dec 2026 (US_BEFORE_TAX below); the cards still draw whatever a priced answer says.
+ */
+const TEXAS = answer("USD", { country: "US", status: "PRICED" },
   { country: "US", tax_name: "Sales tax", tax_rate_bp: 625, tax_status: "TAXABLE" },
   { FREE: "0.00", PLUS: "21.25", PRO: "53.13", MAX: "212.50" });
 /** A visitor from Germany sees Germany's 19 % in every paid price. */
-const GERMANY = answer("EUR", { country: "DE", postal_code: null, status: "PRICED" },
+const GERMANY = answer("EUR", { country: "DE", status: "PRICED" },
   { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" },
   { FREE: "0.00", PLUS: "23.80", PRO: "59.50", MAX: "238.00" });
-const ROMANIA = answer("RON", { country: "RO", postal_code: null, status: "PRICED" },
+const ROMANIA = answer("RON", { country: "RO", status: "PRICED" },
   { country: "RO", tax_name: "VAT", tax_rate_bp: 2_100, tax_status: "TAXABLE" },
   { FREE: "0.00", PLUS: "121.00", PRO: "302.50", MAX: "1210.00" });
-const SWITZERLAND = answer("USD", { country: "CH", postal_code: null, status: "PRICED" },
+const SWITZERLAND = answer("USD", { country: "CH", status: "PRICED" },
   { country: "CH", tax_name: "VAT", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
   { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
-const NO_COUNTRY = answer("USD", { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, null);
+const NO_COUNTRY = answer("USD", { country: null, status: "COUNTRY_NEEDED" }, null);
+/** Owner, 8 Dec 2026: the US and Canada show our price before tax; the checkout adds the billing address's tax. */
+const US_BEFORE_TAX = answer("USD", { country: "US", status: "TAX_AT_PAYMENT" }, null);
 /** Spec 2026-10-05 §2.16.5: the sentence under the cards (it names no currency). */
 const CURRENCY_NOTE = billingEnglish["billing.pricing.currencyNote"];
 
@@ -285,12 +290,10 @@ describe("P18 /pricing", () => {
     expect(document.body.textContent).not.toContain(billingEnglish["billing.pricing.faqTaxAnswerIncluded"]);
   });
 
-  it("never shows a paid price before tax: it asks for the country, the postal code, or a moment instead", async () => {
+  it("outside the US and Canada never shows a paid price before tax: it asks for the country, or a moment instead", async () => {
     const cases: Array<[unknown, string]> = [
       [NO_COUNTRY, billingEnglish["billing.pricing.chooseCountry"]],
-      [answer("USD", { country: "US", postal_code: null, status: "POSTAL_CODE_NEEDED" }, null), billingEnglish["billing.pricing.enterPostalCode"]],
-      [answer("USD", { country: "US", postal_code: null, status: "POSTAL_CODE_INVALID" }, null), billingEnglish["billing.checkout.postalCodeInvalid"]],
-      [answer("EUR", { country: "DE", postal_code: null, status: "TAX_UNAVAILABLE" }, null), billingEnglish["billing.pricing.unavailable"]],
+      [answer("EUR", { country: "DE", status: "TAX_UNAVAILABLE" }, null), billingEnglish["billing.pricing.unavailable"]],
       // A hand-made answer without the fields (the contract client always parses them in) is no price either.
       [{ currency: "USD", plans: PLAN_IDS.map((plan_id) => ({ plan_id, net_prices: NETS[plan_id], allowance_vs_plus: ALLOWANCE[plan_id] })) },
         billingEnglish["billing.pricing.unavailable"]]
@@ -317,37 +320,38 @@ describe("P18 /pricing", () => {
       expect(document.querySelector('[data-plan="FREE"]')?.textContent).toContain("0.00 a month");
       expect(document.body.textContent, prompt).toContain(billingEnglish["billing.pricing.faqTaxAnswerChoose"]);
     }
-    // Terms §12: no pricing text offers a price before tax.
-    const pricing = Object.entries(billingEnglish).filter(([key]) => key.startsWith("billing.pricing.")).map(([, text]) => text);
-    expect(pricing.join(" ")).not.toMatch(/plus tax|before tax|\+ tax|where it applies/iu);
+    // Terms §12: only the US and Canada's own lines speak of tax added at checkout.
+    const AT_PAYMENT_KEYS = ["billing.pricing.taxAtPayment", "billing.pricing.faqTaxAnswerAtPayment", "billing.pricing.faqTaxAnswerChoose"];
+    const pricing = Object.entries(billingEnglish)
+      .filter(([key]) => key.startsWith("billing.pricing.") && !AT_PAYMENT_KEYS.includes(key)).map(([, text]) => text);
+    expect(pricing.join(" ")).not.toMatch(/plus tax|before tax|\+ tax|where it applies|added at checkout/iu);
   });
 
-  it("asks a US or Canadian visitor for the postal code, and says when it does not fit", async () => {
-    mocks.getBillingPlans.mockResolvedValue(answer("USD", { country: "US", postal_code: null, status: "POSTAL_CODE_NEEDED" }, null));
-    const needed = await renderPricing();
-    const postal = needed.querySelector("#pricing-postal-code") as HTMLInputElement;
-    // Not required: a visitor priced for the US who picks another country is not held back by it.
-    expect([postal.name, postal.required, postal.getAttribute("aria-invalid")]).toEqual(["postal_code", false, "false"]);
-    expect(needed.querySelector('label[for="pricing-postal-code"]')?.textContent).toBe(billingEnglish["billing.checkout.postalCode"]);
-    mocks.getBillingPlans.mockResolvedValue(answer("USD", { country: "US", postal_code: null, status: "POSTAL_CODE_INVALID" }, null));
-    const invalid = await renderPricing({ country: "US", postal_code: "ABCDE" });
-    expect(invalid.querySelector("#pricing-postal-code")?.getAttribute("aria-invalid")).toBe("true");
-    expect(invalid.querySelector("#pricing-postal-code-error")?.textContent).toBe(billingEnglish["billing.checkout.postalCodeInvalid"]);
-    // The code that did not fit is given back to correct, not cleared.
-    expect((invalid.querySelector("#pricing-postal-code") as HTMLInputElement).value).toBe("ABCDE");
-    mocks.getBillingPlans.mockResolvedValue(TEXAS);
-    expect(((await renderPricing({ country: "US", postal_code: "75201" })).querySelector("#pricing-postal-code") as HTMLInputElement).value)
-      .toBe("75201");
+  it("shows a US or Canadian visitor our price before tax, says the tax is added at checkout, and asks no postal code", async () => {
+    mocks.getBillingPlans.mockResolvedValue(US_BEFORE_TAX);
+    const document = await renderPricing();
+    expect(price(tile(document, "PLUS"))).toBe("$20 a month");
+    expect(price(tile(document, "MAX"))).toBe("$200 a month");
+    for (const id of PAID) {
+      expect(tile(document, id)?.querySelector(".tVat"), id).toBeNull();
+      expect(taxLine(document, id)?.textContent, id).toBe("Plus tax, added at checkout");
+      expect(sizeNote(document, id), id).toBe("");
+      expect(choose(document, id)?.getAttribute("href")).toBe(`/checkout?plan=${id}`);
+    }
+    expect(document.body.textContent).toContain(billingEnglish["billing.pricing.faqTaxAnswerAtPayment"]);
+    expect(document.body.textContent).not.toContain(billingEnglish["billing.pricing.faqTaxAnswerIncluded"]);
+    expect(document.querySelector('[name="postal_code"]')).toBeNull();
   });
 
   it("asks the plans for the place the visitor chose, and for the connection's when none was chosen", async () => {
     mocks.getBillingPlans.mockResolvedValue(TEXAS);
+    // An old link's postal code is not passed on.
     await renderPricing({ country: "US", postal_code: "75201" });
-    expect(mocks.getBillingPlans).toHaveBeenLastCalledWith({ country: "US", postalCode: "75201" });
+    expect(mocks.getBillingPlans).toHaveBeenLastCalledWith({ country: "US" });
     await renderPricing();
     expect(mocks.getBillingPlans).toHaveBeenLastCalledWith({});
     // A repeated or empty parameter is no choice.
-    await renderPricing({ country: ["US", "DE"], postal_code: " " });
+    await renderPricing({ country: ["US", "DE"] });
     expect(mocks.getBillingPlans).toHaveBeenLastCalledWith({});
     // With no place yet, the picker is empty. Without scripts (a Tor exit's country is never known, and Tor often runs
     // without them) the plain select of the countries we serve still lets the visitor choose one and send it.
@@ -427,13 +431,13 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
     mocks.client.mockReset();
     mocks.getBillingPlans.mockReset();
   });
-  const KOREA = answer("USD", { country: "KR", postal_code: null, status: "PRICED" },
+  const KOREA = answer("USD", { country: "KR", status: "PRICED" },
     { country: "KR", tax_name: "VAT", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
     { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
-  const HAWAII = answer("USD", { country: "US", postal_code: "96801", status: "PRICED" },
+  const HAWAII = answer("USD", { country: "US", status: "PRICED" },
     { country: "US", tax_name: "Sales tax", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
     { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
-  const TENNESSEE = answer("USD", { country: "US", postal_code: "37201", status: "PRICED" },
+  const TENNESSEE = answer("USD", { country: "US", status: "PRICED" },
     { country: "US", tax_name: "Sales tax", tax_rate_bp: 0, tax_status: "NOT_REGISTERED" },
     { FREE: "0.00", PLUS: "20.00", PRO: "50.00", MAX: "200.00" });
   const cards = (document: Document) => document.querySelector("[data-pricing-cards]")!;
@@ -451,7 +455,7 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
   };
 
   it("shows OPEN exactly as an answer that says nothing", async () => {
-    for (const plans of [GERMANY, TEXAS, NO_COUNTRY]) {
+    for (const plans of [GERMANY, TEXAS, US_BEFORE_TAX, NO_COUNTRY]) {
       mocks.getBillingPlans.mockResolvedValue(plans);
       const before = cards(await renderPricing()).outerHTML;
       mocks.getBillingPlans.mockResolvedValue({ ...plans, purchase: "OPEN" });
@@ -484,7 +488,7 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
 
   it("a country closed for payment whose price could not be shown either: still the one sentence that it is closed", async () => {
     mocks.getBillingPlans.mockResolvedValue({
-      ...answer("USD", { country: "KR", postal_code: null, status: "TAX_UNAVAILABLE" }, null), purchase: "COUNTRY_CLOSED"
+      ...answer("USD", { country: "KR", status: "TAX_UNAVAILABLE" }, null), purchase: "COUNTRY_CLOSED"
     });
     const document = await renderPricing();
     expect(sentences(document)).toEqual(["Paid plans aren't available in South Korea yet. You can keep using the Free plan."]);
@@ -498,7 +502,7 @@ describe("/pricing says before the checkout when the paid plans cannot be bought
     ];
     for (const [plans, sentence] of cases) {
       mocks.getBillingPlans.mockResolvedValue(plans);
-      const document = await renderPricing({ country: "US", postal_code: "96801" });
+      const document = await renderPricing({ country: "US" });
       expect(sentences(document), sentence).toEqual([sentence]);
       for (const id of PAID) {
         expect(price(tile(document, id)), id).toBeNull();

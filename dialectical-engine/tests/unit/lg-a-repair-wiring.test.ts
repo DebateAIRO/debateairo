@@ -109,22 +109,22 @@ describe("LG-A: where the structure repair sits", () => {
     expect(runner).toContain("const provider = throughCallLane(ref, maker.provider);");
   });
 
-  it("the preview policy and the native gateway keep the routed mark: one GLM POST, then the one repair call", async () => {
-    const original = previewGlmHarness([{ content: BROKEN }, { content: COPY }]);
+  it("the preview policy and the native gateway keep the routed mark: GLM asked again first, then the one repair call", async () => {
+    const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }, { content: COPY }]);
     const repair = scriptedRepairGateway(COPY);
     const failures: unknown[] = [];
     const member = withStructureRepair(original.gateway, { providerRef: HAIKU_REF, gateway: repair.gateway,
       bound: { tokenCeiling: 32768, deadlineMs: 1_260_000 } });
     const result = await throughLane(member, failures).call(request());
     expect(result).toMatchObject({ content: COPY, repairForm: "STRUCTURE", model: GLM });
-    // Unrouted, the GLM gateway would have sent its own format repair (a second POST); routed, it stopped after one.
-    expect(original.executions).toHaveLength(1);
+    // Routed, the GLM call sends its own follow-up (a second POST) and, still broken, ends for the copy: never a third POST.
+    expect(original.executions).toHaveLength(2);
     expect(repair.requests).toHaveLength(1);
     expect(failures).toEqual([]);
   });
 
   it("a repair that does not do reaches the run's wrappers as today's content refusal, never as an unrepaired structure", async () => {
-    const original = previewGlmHarness([{ content: BROKEN }]);
+    const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     const repair = scriptedRepairGateway("{\"answer\": \"It is so\", \"score\": 0.5}");
     const failures: unknown[] = [];
     const member = withStructureRepair(original.gateway, { providerRef: HAIKU_REF, gateway: repair.gateway,
@@ -271,7 +271,7 @@ describe("LG-A: a repair stopped by the run keeps the stop's name", () => {
     const lane = scheduler.openLane("run:stop");
     let releaseHaiku!: () => void;
     const haikuArgues = lane.run({ ...HAIKU_SUBJECT, priority: "AUTHOR" }, () => new Promise<void>((resolve) => { releaseHaiku = resolve; }));
-    const original = previewGlmHarness([{ content: BROKEN }]);
+    const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     const repair = scriptedRepairGateway(COPY);
     const admitted: string[] = [];
     const member = laneGateway({ lane, scheduler, subject: GLM_SUBJECT,
@@ -280,8 +280,9 @@ describe("LG-A: a repair stopped by the run keeps the stop's name", () => {
     const ended = member.call(request()).catch((caught: unknown) => caught);
     for (let tries = 0; tries < 100 && !admitted.includes("claude-haiku-5-5"); tries += 1) await flush();
     await flush();
+    // GLM's follow-up is a send inside its own call, in its own slot: only the copy waits for Haiku's.
     expect(admitted).toEqual([GLM, "claude-haiku-5-5"]);
-    expect(original.executions).toHaveLength(1);
+    expect(original.executions).toHaveLength(2);
     lane.stop();
     const error = await ended;
     expect(error).toBeInstanceOf(TypedDomainError);
@@ -293,7 +294,7 @@ describe("LG-A: a repair stopped by the run keeps the stop's name", () => {
   });
 
   it("a repair refused only for root 0's room ends RUN_COST_ENVELOPE_ROOM_KEPT, the room carried on the repair", async () => {
-    const original = previewGlmHarness([{ content: BROKEN }]);
+    const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
     const repair = scriptedRepairGateway(new TypedDomainError(RUN_COST_ENVELOPE_ROOM_KEPT, "room kept"));
     const error = await withStructureRepair(original.gateway, { providerRef: HAIKU_REF, gateway: repair.gateway, bound: BOUND })
       .call({ ...request(), keepRoomMicros: 5_000 }).catch((caught: unknown) => caught);
@@ -305,15 +306,15 @@ describe("LG-A: a repair stopped by the run keeps the stop's name", () => {
   // Engine redesign R1d (pre-flight PF-D6.1; controller ruling: a money stop never starts a backup storyteller, G7).
   for (const code of [STORY_COST_ENVELOPE_REACHED, RUN_COST_ENVELOPE_MONEY_REACHED, "RUN_COST_ENVELOPE_EXHAUSTED",
     DAILY_COST_ENVELOPE_REACHED, PERSON_ALLOWANCE_REACHED, PROVIDER_USAGE_UNREPORTED]) {
-    it(`a repair refused by the money stop ${code} keeps its name: no follow-up to the AI, no backup signal`, async () => {
-      const original = previewGlmHarness([{ content: BROKEN }]);
+    it(`a repair refused by the money stop ${code} keeps its name: nothing more to the AI, no backup signal`, async () => {
+      const original = previewGlmHarness([{ content: BROKEN }, { content: BROKEN }]);
       const repair = scriptedRepairGateway(new TypedDomainError(code, "refused"));
       const error = await withStructureRepair(original.gateway, { providerRef: HAIKU_REF, gateway: repair.gateway, bound: BOUND })
         .call(request()).catch((caught: unknown) => caught);
       expect(error).toMatchObject({ code });
       expect(error).not.toBeInstanceOf(ProviderContentUnacceptedError);
-      // The stop ends the call: the original AI is not asked again (no follow-up B).
-      expect(original.executions).toHaveLength(1);
+      // The stop ends the call: the original AI, asked again before the copy, is not asked a third time.
+      expect(original.executions).toHaveLength(2);
       expect(storyBackupSignalOf(error)).toBeNull();
     });
   }

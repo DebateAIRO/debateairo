@@ -35,7 +35,7 @@ function spanPage(days: number) {
     days, from: days === 30 ? "2026-11-04" : "2026-11-27", to: "2026-12-03",
     total: { charge_micros: days === 30 ? 7_654_321 : 1_234_567, charges: 120 },
     debates: { count: 2, median_micros: 41_000, ninetieth_micros: 380_000, dearest: [line(DEBATE, 412_345, "premium", 2), line(OTHER, 25_000, "classroom", 0)] },
-    outside: [{ source: "START_LISTS", words: "The small AIs before Start", charge_micros: 3_100, charges: 4 }, { source: "PUBLICATION_CHECK", words: null, charge_micros: 900, charges: 1 }],
+    outside: [{ source: "START_LISTS", name: "Debate: start lists", words: "The small AIs before Start", charge_micros: 3_100, charges: 4 }, { source: "PUBLICATION_CHECK", name: null, words: null, charge_micros: 900, charges: 1 }],
     vendors: [{ month: "2026-11", vendor: "vendor-a", charge_micros: 1_000_000, charges: 80 }, { month: "2026-12", vendor: "vendor-b", charge_micros: 234_567, charges: 40 }]
   };
 }
@@ -51,11 +51,22 @@ function debate(listed: boolean) {
       { kind: "DIG", run_id: DIG, started_at: "2026-11-30T11:00:00.000Z", public_dig: true, ...sums(100_000, 8, listed ? 4 : 0) }
     ],
     steps: [
-      { code: "PATH_WRITE", words: "Writing the paths", ...sums(250_000, 10, 0) },
-      { code: "PATH_CHECK:TINY", words: null, ...sums(37, 1, 0) }
+      { code: "PATH_WRITE", name: "Path: writing", words: "Writing the paths", ...sums(250_000, 10, 0) },
+      { code: "PATH_CHECK:TINY", name: null, words: null, ...sums(37, 1, 0) }
     ],
     models: [{ provider_ref: "vendor-a:model-one", maker: "Maker One", model_id: "model-one", ...sums(412_308, 29, 0) }],
     unanswered: { charge_micros: listed ? 1_500 : 0, charges: listed ? 1 : 0 }
+  };
+}
+/** The debate's one AI call, as GET /v1/admin/ai-calls/{ref} answers the Owner. */
+function callsPage() {
+  return {
+    root_run_id: DEBATE, runs: [{ run_id: DEBATE, parent_run_id: null, started_at: "2026-11-30T10:00:00.000Z", public_dig: false }],
+    calls: 1, problems: 0, only_problems: false, next: null, reading: false, money: true,
+    rows: [{ sequence: 7, run_id: DEBATE, started_at: "2026-11-30T10:01:00.000Z", finished_at: "2026-11-30T10:01:30.000Z", step: "PATH_WRITE",
+      name: "Path: writing", words: "Writing the paths", site: "PATH_WRITE:1", model: "vendor-a:model-one", level: "high", outcome: "OK", kind: null,
+      second_send: false, backup: false, repair: false, input_tokens: 1000, output_tokens: 200, thinking_tokens: 0, cached_tokens: 0, limit: 8192,
+      charge_micros: 412_308, reply_ref: null }]
   };
 }
 function server({ refused = false, listed = true, later }: { refused?: boolean; listed?: boolean; later?: number } = {}) {
@@ -71,6 +82,8 @@ function server({ refused = false, listed = true, later }: { refused?: boolean; 
     if (url.pathname === "/v1/admin/ai-cost") return Response.json(spanPage(Number(url.searchParams.get("days"))));
     if (url.pathname === `/v1/admin/ai-cost/debate/${DEBATE}` || url.pathname === `/v1/admin/ai-cost/debate/${PUBLIC}`) return Response.json(debate(listed));
     if (url.pathname.startsWith("/v1/admin/ai-cost/debate/")) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
+    // Every AI call of the debate shown, under its sums (0236; its own render test is tests/render/ai-calls-table.test.tsx).
+    if (url.pathname === `/v1/admin/ai-calls/${DEBATE}`) return Response.json(callsPage());
     return Response.json({ error: "UNEXPECTED" }, { status: 500 });
   }) as typeof fetch;
   return { client: createAiCostClient({ fetchImplementation }), asked };
@@ -114,7 +127,9 @@ describe("the Owner's AI cost", () => {
       ["30 Nov 2026", "c5000000", "classroom", "0", "$0.0250", "9", "Show"]
     ]);
     expect(host.textContent).toContain("These charges belong to a person, not to one debate.");
-    expect(cells("[data-ai-cost-outside]")).toEqual([["The small AIs before Start", "$0.0031", "4"], ["PUBLICATION_CHECK", "$0.0009", "1"]]);
+    // A step's cell: its short name, then its long words for a screen reader; the words are its hover hint too.
+    expect(cells("[data-ai-cost-outside]")).toEqual([["Debate: start lists (The small AIs before Start)", "$0.0031", "4"], ["PUBLICATION_CHECK", "$0.0009", "1"]]);
+    expect(host.querySelector<HTMLElement>("[data-ai-cost-outside] [data-step-hint=START_LISTS]")!.title).toBe("The small AIs before Start");
     expect(host.textContent).toContain("By vendor, by month");
     expect(host.textContent).toContain("to hold against that vendor's invoice");
     expect(cells("[data-ai-cost-vendor-table]")).toEqual([["November 2026", "vendor-a", "$1.00", "80"], ["December 2026", "vendor-b", "$0.2346", "40"]]);
@@ -139,10 +154,17 @@ describe("the Owner's AI cost", () => {
       ["The story", "c2000000", "$0.0123", "2", "3%"],
       ["Public dig", "c3000000", "$0.1000", "8", "24.3%"]
     ]);
-    expect([...host.querySelectorAll("[data-ai-cost-steps] tbody tr")].map((row) => row.querySelector("td")!.textContent)).toEqual(["Writing the paths", "PATH_CHECK:TINY"]);
+    expect([...host.querySelectorAll("[data-ai-cost-steps] tbody tr")].map((row) => row.querySelector("td")!.textContent)).toEqual(["Path: writing (Writing the paths)", "PATH_CHECK:TINY"]);
+    const hint = host.querySelector<HTMLElement>("[data-ai-cost-steps] [data-step-hint=PATH_WRITE]")!;
+    expect([hint.title, hint.firstChild!.textContent]).toEqual(["Writing the paths", "Path: writing"]);
+    expect(host.querySelector("[data-ai-cost-steps] [data-step-hint=\"PATH_CHECK:TINY\"]")).toBeNull();
     expect(text("[data-ai-cost-models] tbody")).toContain("vendor-a:model-one");
     expect(text("[data-ai-cost-cache]")).toBe("The vendors had already seen 20% of the input tokens. 20 of the 30 AI calls and web searches report this; the others count as not seen.");
     expect(text("[data-ai-cost-unanswered]")).toBe("AI calls sent and never answered: 1, costing $0.0015. They are in every sum above.");
+    // Under the sums, every AI call of the debate, asked by its root's id.
+    expect(api.asked).toContain(`/v1/admin/ai-calls/${DEBATE}`);
+    expect(shown.textContent).toContain("Every AI call");
+    expect(text(`[data-ai-calls="${DEBATE}"] [data-ai-calls-count]`)).toBe("Showing 1 of 1 AI calls, in the order they ended.");
   });
 
   it("leaves the list-price line, the cache and the unanswered line out when there is nothing to say", async () => {

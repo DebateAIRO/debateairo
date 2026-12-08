@@ -85,6 +85,7 @@
   "home.closingLede": "Puneți o întrebare. Primiți un răspuns pe înțeles, punctele pe care se sprijină și ce rămâne deschis.",
   "home.pricingCopyTaxIncluded": "Începeți gratuit. Abonamentele plătite pornesc de la {price} pe lună, cu taxe incluse. Anulați oricând.",
   "home.pricingCopyNoTax": "Începeți gratuit. Abonamentele plătite pornesc de la {price} pe lună, fără taxe adăugate. Anulați oricând.",
+  "home.pricingCopyTaxAtPayment": "Începeți gratuit. Abonamentele plătite pornesc de la {price} pe lună, plus taxe la plată. Anulați oricând.",
   "home.pricingCopyChoose": "Începeți gratuit. Prețurile abonamentelor plătite includ taxele țării dvs. Anulați oricând.",
   "home.pricingCopyFree": "Începeți gratuit. Nu este nevoie de card.",
   "home.pricingLink": "Vedeți abonamentele",

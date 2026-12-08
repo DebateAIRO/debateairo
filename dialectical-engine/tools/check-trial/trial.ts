@@ -17,9 +17,10 @@
  * check's transport never hands its time limit to the fetch (question-language/transport.ts, letGoOnAbort), so its bytes
  * and its behaviour are the same either way; the half-closing one only makes sure that nothing in the trial can cut a
  * connection the gate is still writing to, since a reply the gate cannot deliver halts it for the whole site. A second
- * difference, on purpose: the site's checks send a call once more when its answer could not be read or its line failed;
- * here every call is sent once (`secondSend: false`), so the table shows each answer the judge gave and the trial makes
- * only the calls it announced.
+ * difference, on purpose: the site's checks send a call once more when its answer could not be read or its line failed,
+ * and then ask any backup AIs their lists name, through the other gates; here every call is sent once, to the first AI only
+ * (`secondSend: false`, and no backup is built), so the table shows each answer that judge gave and the trial makes only the
+ * calls it announced.
  *
  * It starts nothing and stores nothing: no debate, no run, no record of a check, no ledger row and no database at all.
  * The publication check is asked through the judge core (judgeParts), which the API's check wraps with its recorder; the

@@ -4002,6 +4002,20 @@
         "EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text)",
         "EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"
       ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0236_debate_ai_calls.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_debate_ai_calls(uuid,bigint,boolean,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0236_debate_ai_calls.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)"
+      ]
     }
   ],
   "privilegeRevocations": [

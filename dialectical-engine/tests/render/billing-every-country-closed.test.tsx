@@ -40,7 +40,7 @@ import WithdrawPage from "../../apps/ui/app/withdraw/page.js";
 const PLANS = Object.freeze({
   currency: "USD" as const,
   purchase: "COUNTRY_CLOSED" as const,
-  place: { country: "DE", postal_code: null, status: "PRICED" as const },
+  place: { country: "DE", status: "PRICED" as const },
   tax: { country: "DE", tax_name: "MwSt.", tax_rate_bp: 1_900, tax_status: "TAXABLE" as const },
   plans: [
     { plan_id: "FREE" as const, net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: "0.00", allowance_vs_plus: "0.04" },

@@ -737,7 +737,8 @@ export type BillingPrices = z.infer<typeof BillingPricesSchema>;
 const BillingIso2Schema = z.string().regex(/^[A-Z]{2}$/);
 
 /**
- * Terms §12: "Prices include VAT, GST or sales tax, which depends on where you live". The tax the connection's country
+ * Terms §12: "Prices include VAT or GST, which depends on where you live"; in the United States and Canada the sales tax
+ * for the billing address is added at checkout. The tax the connection's country
  * adds to every plan, as the tax engine the quote asks answers it for that country alone (no address yet).
  */
 export const BillingPlansTaxSchema = z.object({
@@ -750,12 +751,12 @@ export const BillingPlansTaxSchema = z.object({
 export type BillingPlansTax = z.infer<typeof BillingPlansTaxSchema>;
 
 /**
- * GET /v1/billing/plans' optional query: the place the visitor says they live, as the checkout's country (and, in the
- * US and Canada, where the state's or province's tax comes from it, the postal code). Absent, the connection's country.
+ * GET /v1/billing/plans' optional query: the country the visitor says they live in, as the checkout's. Absent, the
+ * connection's country. No postal code is asked: in the US and Canada the checkout prices the tax from the billing
+ * address (an old link's `postal_code` is dropped).
  */
 export const BillingPlansQuerySchema = z.object({
-  country: z.string().trim().toUpperCase().pipe(BillingIso2Schema).optional(),
-  postal_code: z.string().trim().min(1).max(16).optional()
+  country: z.string().trim().toUpperCase().pipe(BillingIso2Schema).optional()
 }).strip();
 export type BillingPlansQuery = z.infer<typeof BillingPlansQuerySchema>;
 
@@ -763,13 +764,15 @@ export type BillingPlansQuery = z.infer<typeof BillingPlansQuerySchema>;
  * Where the list's prices are for, and whether they could be priced there. PRICED: `tax` and every `total_price` are
  * that place's. With no country chosen, no account country and no known connection country (unknown or a Tor exit), a
  * server with a default country prices that one; COUNTRY_NEEDED: no country is known and the server has no default.
- * POSTAL_CODE_NEEDED / POSTAL_CODE_INVALID: a US or Canadian price needs a postal code that fits the country.
- * TAX_UNAVAILABLE: the tax service has not answered for that place. Only PRICED shows a price.
+ * TAX_AT_PAYMENT (owner, 8 Dec 2026): the US and Canada, where the tax depends on the state or province and the local
+ * rates under it, which only the billing address tells; `tax` and every `total_price` are null, the cards show our
+ * price before tax (`net_prices`) and say the tax is added at payment, and the checkout prices it before the buyer pays.
+ * TAX_UNAVAILABLE: the tax service has not answered for that place. PRICED shows a price with its tax, TAX_AT_PAYMENT
+ * one before tax; no other status shows a price.
  */
 export const BillingPlansPlaceSchema = z.object({
   country: BillingIso2Schema.nullable(),
-  postal_code: z.string().max(16).nullable(),
-  status: z.enum(["PRICED", "COUNTRY_NEEDED", "POSTAL_CODE_NEEDED", "POSTAL_CODE_INVALID", "TAX_UNAVAILABLE"])
+  status: z.enum(["PRICED", "TAX_AT_PAYMENT", "COUNTRY_NEEDED", "TAX_UNAVAILABLE"])
 }).strict();
 export type BillingPlansPlace = z.infer<typeof BillingPlansPlaceSchema>;
 
@@ -782,8 +785,9 @@ export type BillingPlansPlace = z.infer<typeof BillingPlansPlaceSchema>;
  * pages show their test-mode note while it is "sandbox", and drop it by themselves once the server is switched to
  * live. Optional, so an answer without it (an older server, a test's hand-made answer) shows no note.
  * `purchase` is whether the paid plans can be bought from that place, by that account, so the cards say so before the
- * checkout does: OPEN; COUNTRY_CLOSED, the country is closed for payment; REGION_CLOSED / REGION_TERMS_EXCLUDED, the US
- * state or Canadian province the postal code names is closed, or excluded by the Terms; INVITED_ONLY, the signed-in
+ * checkout does: OPEN; COUNTRY_CLOSED, the country is closed for payment; REGION_CLOSED / REGION_TERMS_EXCLUDED, a US
+ * state or Canadian province closed, or excluded by the Terms (no longer sent: the list takes no postal code since
+ * 8 Dec 2026, so only the checkout, from the billing address, refuses a region); INVITED_ONLY, the signed-in
  * account is not one of the accounts invited to buy. The prices are told the same in every case. Optional: absent (no
  * country known, an older server, a hand-made answer) says nothing, and the pages show the plans as before. The
  * checkout still refuses on its own.

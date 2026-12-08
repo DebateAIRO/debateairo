@@ -5,6 +5,7 @@ import {
   COST_JOB_WORDS,
   COST_READOUT_MAX_DAYS,
   COST_STEP_RUN_WITHOUT_CALL,
+  COST_STEP_NAMES,
   COST_STEP_WEB_SEARCH,
   COST_STEP_WORDS,
   WEB_SEARCH_PROVIDER_REF,
@@ -15,6 +16,7 @@ import {
   costReadoutLastDays,
   costReadoutSpan,
   costStepCode,
+  costStepName,
   renderCostReadout,
   type CostReadout,
   type CostReadoutGroup
@@ -135,6 +137,34 @@ describe("the cost read-out names a step from what the ledger records about a ca
     for (const source of SOURCES) {
       expect(COST_STEP_WORDS[costStepCode({ spendSource: source, callSiteKey: null, providerRef: "provider:a" })], source).toEqual(expect.any(String));
     }
+  });
+
+  it("gives every step it has words for a short name, \"Area: thing\", on one line of a narrow column and with no model in it", () => {
+    expect(Object.keys(COST_STEP_NAMES).sort()).toEqual(Object.keys(COST_STEP_WORDS).sort());
+    const areas = "Debate|Panel|Review|Verdict|Map|Web|Story|Path|Dig|Report|Public report|Main answer|Repair|Check|Help";
+    for (const [code, name] of Object.entries(COST_STEP_NAMES)) {
+      expect(name, code).toMatch(new RegExp(`^(${areas}): \\S`, "u"));
+      expect(name.length, code).toBeLessThanOrEqual(27);
+      expect(name, code).not.toMatch(/qwen|glm|deepseek|kimi|claude|gpt|gemini|luna|llama|mistral/iu);
+    }
+    // Two steps the words tell apart are told apart by their names too; steps with the same words share a name.
+    const byWords = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const [code, name] of Object.entries(COST_STEP_NAMES)) {
+      const words = COST_STEP_WORDS[code]!;
+      expect(byWords.get(words) ?? name, code).toBe(name);
+      expect(byName.get(name) ?? words, code).toBe(words);
+      byWords.set(words, name);
+      byName.set(name, words);
+    }
+  });
+
+  it("names a step from another family after its source, as its words do, and has no name where it has no words", () => {
+    expect(costStepName("PATH_REWRITE:WRITER")).toBe("Dig: path rewrite");
+    expect(costStepName("PATH_REWRITE/JUDGE:review")).toBe("Dig: path rewrite, at Review: second AI check");
+    expect(costStepName("STORY/SOMETHING:new")).toBe("Story: other, at SOMETHING:new");
+    expect(costStepName("BRAND_NEW_SOURCE/SOMETHING:new")).toBeNull();
+    expect(costStepName("BRAND_NEW")).toBeNull();
   });
 
   it("the sources it has words for are the ledger's own list, as its newest migration states it", async () => {

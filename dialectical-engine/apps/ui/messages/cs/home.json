@@ -86,6 +86,7 @@
   "home.closingLede": "Položte jednu otázku. Dostanete srozumitelnou odpověď, body, o které se opírá, a to, co zůstává otevřené.",
   "home.pricingCopyTaxIncluded": "Začněte zdarma. Placené plány začínají na {price} měsíčně včetně daně. Kdykoli zrušit.",
   "home.pricingCopyNoTax": "Začněte zdarma. Placené plány začínají na {price} měsíčně bez připočtené daně. Kdykoli zrušit.",
+  "home.pricingCopyTaxAtPayment": "Začněte zdarma. Placené plány začínají na {price} měsíčně, plus daň v pokladně. Kdykoli zrušit.",
   "home.pricingCopyChoose": "Začněte zdarma. Ceny placených plánů zahrnují daň vaší země. Kdykoli zrušit.",
   "home.pricingCopyFree": "Začněte zdarma. Karta není potřeba.",
   "home.pricingLink": "Zobrazit plány",

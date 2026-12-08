@@ -117,3 +117,37 @@ describe("the path rewrite's steps (dig-model revision W3-7)", () => {
     expect(previewThinkingLevelFor({ [HAIKU]: { level: "high" } }, haiku, "story_writer")).toBe("high");
   });
 });
+
+/**
+ * Reader 1 and its pick think low by the code's rule. The owner's live table gives Haiku "medium" as its usual level and
+ * names no web step, so before this rule reader 1 ran at "medium"; the table's own step line still wins.
+ */
+describe("reader 1 and its pick", () => {
+  const live = parsePreviewThinkingLevels({ [DEEPSEEK]: { level: "none" }, [GLM]: { level: "high" },
+    [HAIKU]: { level: "medium", steps: { judge_panel: "high", reviewer: "high", answer_checker: "high", story_checker: "high",
+      answer_writer: "high", story_writer: "high", slip_fix: "medium" } } });
+  const haiku = previewModelRow(HAIKU)!;
+
+  it("think low under the owner's live table, and with no table at all", () => {
+    for (const levels of [live, undefined]) {
+      expect(previewThinkingLevelFor(levels, haiku, "web_reader")).toBe("low");
+      expect(previewThinkingLevelFor(levels, haiku, "web_pick")).toBe("low");
+    }
+    for (const callSiteKey of ["WEB:read1:0:0", "WEB:pick:2", "WEB:prepick:1", "WEB_RESEARCHED:read1"]) {
+      expect(previewThinkingLevelFor(live, haiku, previewThinkingStepOf({ callSiteKey, lane: "served" })), callSiteKey).toBe("low");
+    }
+  });
+
+  it("the other web steps and Haiku's other steps keep the table's levels", () => {
+    expect(previewThinkingLevelFor(live, haiku, "web_planner")).toBe("medium");
+    expect(previewThinkingLevelFor(live, haiku, "opening")).toBe("medium");
+    expect(previewThinkingLevelFor(live, haiku, "judge_panel")).toBe("high");
+    expect(previewThinkingLevelFor(live, previewModelRow(DEEPSEEK)!, "web_reader_top")).toBe("none");
+    expect(previewThinkingLevelFor(live, previewModelRow(GLM)!, "web_reader_top")).toBe("high");
+  });
+
+  it("a table that names the step still decides it", () => {
+    expect(previewThinkingLevelFor({ [HAIKU]: { level: "medium", steps: { web_reader: "high", web_pick: "medium" } } }, haiku, "web_reader")).toBe("high");
+    expect(previewThinkingLevelFor({ [HAIKU]: { level: "medium", steps: { web_reader: "high", web_pick: "medium" } } }, haiku, "web_pick")).toBe("medium");
+  });
+});

@@ -44,8 +44,11 @@ describe("S04 production composition", () => {
 
   // R22's first debate (2026-11-02): the test site has the Anthropic gate and no support target; without the gate the check
   // was never on and every ask was refused. tests/unit/question-check-preview-route.test.ts runs what this wiring builds.
-  it("hands the check the preview gate exactly as the language check gets it (ruling L-ROUTE)", () => {
-    expect(main()).toMatch(/composeQuestionCheck\(\{[\s\S]*?preview: previewGate === undefined \? null : \{ fetch: previewFetch, anthropicSocket: previewProviderSocket\(previewGate, "anthropic"\) \}\n\}\)\);/u);
+  // The check's backups (question-check/transport.ts QUESTION_CHECK_BACKUP_AIS) go through the other gates the API has a socket
+  // for, over the same guarded fetch; tests/unit/question-check-preview-route.test.ts runs them.
+  it("hands the check the preview gate exactly as the language check gets it (ruling L-ROUTE), and the other gates for its backups", () => {
+    expect(main()).toMatch(/composeQuestionCheck\(\{[\s\S]*?preview: previewGate === undefined \? null\n    : \{ fetch: previewFetch, anthropicSocket: previewProviderSocket\(previewGate, "anthropic"\), backupGates: checkBackupGates \}\n\}\)\);/u);
+    expect(main()).toContain("const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(previewGate);");
   });
 
   it("composes from the support target and the sealed policy through the local switch", () => {

@@ -14,22 +14,22 @@ import { PlansMotion } from "./PlansMotion";
  * The plans (build/landing/gen.js, Plans): the paid plan is one thing in three sizes, so it is one slab with a
  * size to pick; Free sits under it; the country the prices are for opens the tray. The prices are the plans list's own,
  * in the currency the place pays in (spec 2026-10-05 §2.16.1), and Terms §12 holds here as on the pricing page: a paid
- * price as our price with the place's tax after it ("RON 100 (+21 VAT)"), with the total under it, never one before tax alone.
+ * price as our price with the place's tax after it ("RON 100 (+21 VAT)"), with the total under it. In the US and Canada
+ * (owner, 8 Dec 2026, as Stripe, Paddle, OpenAI and Anthropic do it) our price before tax, with "plus tax, added at
+ * checkout" under it: the tax there depends on the billing address, which the checkout prices before the buyer pays.
  * With no priced place the sizes show no figure and say what the price still needs. Where the plans list says they
  * cannot be bought (`purchase`), as on the pricing page: a place closed for payment shows no figure and says so in place
  * of the price and the choose links; an account not invited to buy keeps the prices and the sentence takes the links'
  * place. Shown only while billing is on and the plans can be read.
  */
 const PRICING_COPY: Readonly<Record<Exclude<PricedTax, "UNPRICED">, string>> = Object.freeze({
-  INCLUDED: "home.pricingCopyTaxIncluded", NONE: "home.pricingCopyNoTax"
+  INCLUDED: "home.pricingCopyTaxIncluded", NONE: "home.pricingCopyNoTax", AT_PAYMENT: "home.pricingCopyTaxAtPayment"
 });
 
 /** What the landing's plans need: the plans list's answer, read without a session, and the billing words. */
 export type LandingPlanCards = Readonly<{
   catalog: MessageCatalog; locale: string; currency: BillingCurrency; place: BillingPlansPlace;
   tax: BillingPlansTax | null; plans: readonly PricingPlan[];
-  /** The postal code as the visitor typed it, given back when it did not fit so they can correct it. */
-  typedPostalCode?: string | undefined;
   /** The plans list's `purchase`; absent or OPEN, the plans are as before. */
   purchase?: BillingPlansPurchase | undefined;
 }>;
@@ -92,6 +92,17 @@ function sizePrice(
     amount: formatPlanMoney(locale, net, currency), vat,
     line: t(catalog, "billing.pricing.totalWithTax", { total: formatPlanMoney(locale, total, currency), taxName: tax.tax_name })
   };
+}
+
+/**
+ * A paid size where the tax is added at checkout (the US and Canada): our price, and under it that the tax is added
+ * when they pay, from the billing address. A net price that is not a price (never one the API sends) shows nothing.
+ */
+function beforeTax(
+  catalog: MessageCatalog, locale: string, currency: BillingCurrency, net: string | undefined
+): { amount: string; vat: null; line: string } | null {
+  if (net === undefined) return null;
+  return { amount: formatPlanMoney(locale, net, currency), vat: null, line: t(catalog, "billing.pricing.taxAtPayment") };
 }
 
 /**
@@ -191,9 +202,12 @@ function PlansTray({
   const free = plans.plans.find((plan) => plan.plan_id === "FREE") ?? null;
   const sizes = plans.plans.filter((plan) => plan.plan_id !== "FREE").map((plan) => {
     const name = planName(billing, plan.plan_id);
-    const total = closed !== null || priced === "UNPRICED" || plans.tax == null ? null : plan.total_price ?? null;
-    const shown = total === null || plans.tax == null
-      ? null : sizePrice(billing, locale, currency, plans.tax, priced === "INCLUDED", total, plan.net_prices[currency]);
+    const total = closed !== null || priced === "UNPRICED" || priced === "AT_PAYMENT" || plans.tax == null
+      ? null : plan.total_price ?? null;
+    const shown = closed === null && priced === "AT_PAYMENT"
+      ? beforeTax(billing, locale, currency, plan.net_prices[currency])
+      : total === null || plans.tax == null
+        ? null : sizePrice(billing, locale, currency, plans.tax, priced === "INCLUDED", total, plan.net_prices[currency]);
     return {
       id: plan.plan_id.toLowerCase(), planId: plan.plan_id, name, fill: ringFill(plan.allowance_vs_plus),
       ring: ringWords(billing, locale, plan.allowance_vs_plus),
@@ -214,18 +228,13 @@ function PlansTray({
   const countries = (place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])
     .map((code) => ({ code, label: regionCountryName(code, locale) }))
     .sort((left, right) => left.label.localeCompare(right.label, locale));
-  const postalInvalid = place.status === "POSTAL_CODE_INVALID";
   return (
     <div className="tray" data-rv="1" data-landing-plans>
       {placeForm ?? <LandingPlaceForm
         // A new answer is a new place: the form starts from it, never from the last page's pick.
-        key={`${place.country ?? ""} ${place.postal_code ?? ""} ${place.status}`}
-        words={{
-          country: t(billing, "billing.checkout.country"), postalCode: t(billing, "billing.checkout.postalCode"),
-          postalCodeInvalid: t(billing, "billing.checkout.postalCodeInvalid"), showPrices: t(billing, "billing.pricing.showPrices")
-        }}
+        key={`${place.country ?? ""} ${place.status}`}
+        words={{ country: t(billing, "billing.checkout.country"), showPrices: t(billing, "billing.pricing.showPrices") }}
         countries={countries} country={place.country}
-        postalCode={place.postal_code ?? (postalInvalid ? plans.typedPostalCode ?? "" : "")} postalInvalid={postalInvalid}
         action={`/#${PLANS_ID}`}
       />}
       {sizes.length === 0 ? null : (

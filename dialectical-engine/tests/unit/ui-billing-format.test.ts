@@ -106,7 +106,7 @@ describe("P18 billing formatting helpers", () => {
   });
 
   it("says in one sentence why the paid plans cannot be bought, and whether it stands in place of the price or only of the button", () => {
-    const place = (country: string | null) => ({ country, postal_code: null, status: "PRICED" as const });
+    const place = (country: string | null) => ({ country, status: "PRICED" as const });
     expect(purchaseNotice(billingEnglish, "en", { purchase: "COUNTRY_CLOSED", place: place("KR") })).toEqual({
       closed: true, text: "Paid plans aren't available in South Korea yet. You can keep using the Free plan."
     });

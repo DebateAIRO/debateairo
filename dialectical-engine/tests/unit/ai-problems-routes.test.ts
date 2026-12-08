@@ -30,7 +30,9 @@ function world(input: Readonly<{ designation?: string; current?: boolean; absent
   const authentication = { context: { userId: "u", staffId: "s", designation: input.designation ?? "OWNER" }, baseSession: { tokenHash: "t" } };
   registerAiProblemRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
     () => input.absent === true ? undefined : ({ readingOffered: input.reading ?? false, repository: {
-      readSpan: async (...args: unknown[]) => { reads.push(args); if ("fails" in input) throw input.fails; return "span" in input ? input.span : OWNER_SPAN; }
+      readSpan: async (...args: unknown[]) => { reads.push(args); if ("fails" in input) throw input.fails; return "span" in input ? input.span : OWNER_SPAN; },
+      // One debate's calls are the other route's (tests/unit/ai-calls-routes.test.ts).
+      readDebateCalls: async () => { throw new Error("NOT_THIS_ROUTE"); }
     } }),
     () => ({ assertCurrent: async () => { if (input.current === false) throw new Error("STAFF_AUTHORITY_INVALID"); } }) as never,
     () => authentication as never);

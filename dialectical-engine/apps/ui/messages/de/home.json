@@ -84,6 +84,7 @@
   "home.closingLede": "Stellen Sie eine Frage. Sie erhalten eine einfache Antwort, die Punkte, auf denen sie beruht, und was noch offen ist.",
   "home.pricingCopyTaxIncluded": "Kostenlos starten. Kostenpflichtige Tarife ab {price} pro Monat inkl. Steuer. Jederzeit kündbar.",
   "home.pricingCopyNoTax": "Kostenlos starten. Kostenpflichtige Tarife ab {price} pro Monat, keine Steuer aufgeschlagen. Jederzeit kündbar.",
+  "home.pricingCopyTaxAtPayment": "Kostenlos starten. Kostenpflichtige Tarife ab {price} pro Monat, zzgl. Steuer an der Kasse. Jederzeit kündbar.",
   "home.pricingCopyChoose": "Kostenlos starten. Die Preise der kostenpflichtigen Tarife enthalten die Steuer Ihres Landes. Jederzeit kündbar.",
   "home.pricingCopyFree": "Kostenlos starten. Keine Karte nötig.",
   "home.pricingLink": "Tarife ansehen",
