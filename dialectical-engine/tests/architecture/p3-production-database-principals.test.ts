@@ -2058,7 +2058,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0235_ai_work_reading.sql",
-  "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer)", "EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)",
+  "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean)", "EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)",
     "EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean)", "EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text)",
     "EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"]
 }
@@ -3290,7 +3290,7 @@ it("discloses exactly 0235's grants: the person's setting to the authorization l
     "GRANT EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean) TO debateai_billing_runtime;",
-    "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text) TO debateai_billing_runtime;"
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(11);

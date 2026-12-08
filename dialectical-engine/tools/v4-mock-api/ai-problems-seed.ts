@@ -50,7 +50,7 @@ export function aiProblemsPage(days: number) {
   const empty = days === 1;
   const shown = empty ? [] : lines(scale);
   return {
-    days, from: dayOf(days - 1), to: dayOf(0), sends: (empty ? 120 : 1_400) * scale, problems: empty ? 0 : 11 * scale, lines_total: shown.length, lines: shown, reading: true,
+    days, from: dayOf(days - 1), to: dayOf(0), sends: (empty ? 120 : 1_400) * scale, problems: empty ? 0 : 11 * scale, lines_total: shown.length, lines: shown, reading: true, money: true as const,
     latest: empty ? [] : [
       row(0.2, {}),
       row(0.21, { model: "practice:checker-d", kind: "CUT_OFF", backup: true, issues: null, site: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP",

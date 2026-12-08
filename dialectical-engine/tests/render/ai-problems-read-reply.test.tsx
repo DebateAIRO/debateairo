@@ -38,7 +38,7 @@ const row = (overrides: Record<string, unknown>) => ({
   ended: "NOT_ANSWERED", reply_ref: REFUSED, ...overrides
 });
 const page = (reading: boolean) => ({
-  days: 7, from: "2026-12-01", to: "2026-12-07", sends: 3, problems: 3, lines_total: 0, lines: [], reading,
+  days: 7, from: "2026-12-01", to: "2026-12-07", sends: 3, problems: 3, lines_total: 0, lines: [], reading, money: true,
   latest: [row({}), row({ at: "2026-12-07T21:20:00.000Z", kind: "BACKUP_ASKED", backup: true, ended: "BACKUP", reply_ref: BACKUP }),
     row({ at: "2026-12-07T21:10:00.000Z", kind: "NO_ANSWER", reply_ref: null, ended: "BACKUP" }),
     row({ at: "2026-12-07T21:05:00.000Z", step: "PUBLIC_REPORT:ANSWER_CHECK", site: "PUBLIC_REPORT:ANSWER_CHECK:1", reply_ref: REPORT })],

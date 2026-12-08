@@ -17,6 +17,9 @@ const FIRST_SPAN = 7;
 const KINDS: readonly AiProblemKind[] = ["CUT_OFF", "FORM_REFUSED", "NO_ANSWER", "BACKUP_ASKED"];
 type Filters = Readonly<{ kind: string; model: string; step: string }>;
 const ALL: Filters = { kind: "", model: "", step: "" };
+/** The columns of numbers of each table, with its Charged column (the Owner's page) and without it (a reader's). */
+const LINE_NUMBERS: Readonly<Record<"money" | "none", readonly number[]>> = Object.freeze({ money: [5, 7], none: [5] });
+const ROW_NUMBERS: Readonly<Record<"money" | "none", readonly number[]>> = Object.freeze({ money: [7, 8], none: [7] });
 
 /** A table of the staff pages: named columns, then one row per line; `numeric` marks the columns of numbers. */
 function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]; rows: readonly (readonly [string, readonly ReactNode[]])[];
@@ -82,6 +85,8 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   const day = (at: string) => formatDate(locale, at, { dateStyle: "medium", timeZone: "UTC" });
   const time = (at: string) => formatDate(locale, at, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   const kindWords = (kind: AiProblemKind) => t(catalog, `${K}.kind.${kind}`);
+  /** A "Charged" cell, or nothing: a member the Owner allowed to read AI work is sent no charge, and their page has no such column. */
+  const charged = (cell: ReactNode): ReactNode[] => page!.money ? [cell] : [];
   const spanWords = (span: number) => span === 1 ? t(catalog, `${K}.daysToday`) : t(catalog, `${K}.daysOption`, { days: span });
   const shown = page.latest.filter((row) => (filters.kind === "" || row.kind === filters.kind) && (filters.model === "" || row.model === filters.model)
     && (filters.step === "" || row.step === filters.step));
@@ -108,16 +113,16 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
             </dl>
             <Hd icon="doc"><h3 className="sf-h">{t(catalog, `${K}.where.title`)}</h3></Hd>
             <p className="sm t2">{t(catalog, `${K}.where.hint`)}</p>
-            <Table attrs={{ "data-ai-problems-lines": "" }} numeric={[5, 7]}
+            <Table attrs={{ "data-ai-problems-lines": "" }} numeric={page.money ? LINE_NUMBERS.money : LINE_NUMBERS.none}
               head={[t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`), t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`),
-                t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.rate`), t(catalog, `${K}.col.detail`), t(catalog, `${K}.col.charged`)]}
+                t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.rate`), t(catalog, `${K}.col.detail`), ...charged(t(catalog, `${K}.col.charged`))]}
               rows={page.lines.map((line) => [`${line.step} ${line.model} ${line.kind}`, [
                 stepName(line), line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
                 line.backup_sends > 0 && line.kind !== "BACKUP_ASKED"
                   ? `${kindWords(line.kind)} (${t(catalog, `${K}.backupSends`, { count: count(line.backup_sends) })})` : kindWords(line.kind),
                 endedLine(locale, catalog, line.ended), rateLine(locale, catalog, line.count, line.sends),
                 line.cut_off !== null ? cutOffLine(locale, catalog, line.cut_off) : line.refused !== null ? refusedLine(locale, catalog, line.refused) : NOTHING,
-                cost(line.charge_micros)
+                ...charged(line.charge_micros === null ? NOTHING : cost(line.charge_micros))
               ]] as const)}/>
             {page.lines_total > page.lines.length
               ? <p className="sm t2" data-ai-problems-more>{t(catalog, `${K}.more`, { shown: count(page.lines.length), total: count(page.lines_total) })}</p> : null}
@@ -147,16 +152,16 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
             </Select>
           </div>
           {shown.length === 0 ? <None data-ai-problems-latest-none="">{t(catalog, `${K}.latest.none`)}</None>
-            : <Table attrs={{ "data-ai-problems-rows": "" }} numeric={[7, 8]}
+            : <Table attrs={{ "data-ai-problems-rows": "" }} numeric={page.money ? ROW_NUMBERS.money : ROW_NUMBERS.none}
               head={[t(catalog, `${K}.col.time`), t(catalog, `${K}.col.debate`), t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`),
                 t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`), t(catalog, `${K}.col.rules`), t(catalog, `${K}.col.tokens`),
-                t(catalog, `${K}.col.charged`), t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.more`)]}
+                ...charged(t(catalog, `${K}.col.charged`)), t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.more`)]}
               rows={shown.map((row, at) => [`${row.at} ${String(at)}`, [
                 page.reading && readableRow(row)
                   ? <div key="time" className="stack g4">{time(row.at)}<Btn cls="out sm" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn></div>
                   : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>, stepName(row), row.model, row.level ?? NOTHING,
                 row.backup ? `${kindWords(row.kind)} (${t(catalog, `${K}.asBackup`)})` : kindWords(row.kind),
-                rowRules(catalog, row), tokensLine(locale, row), row.charge_micros === null ? NOTHING : cost(row.charge_micros),
+                rowRules(catalog, row), tokensLine(locale, row), ...charged(row.charge_micros === null ? NOTHING : cost(row.charge_micros)),
                 t(catalog, `${K}.endedOne.${row.ended}`),
                 <details key="more" data-ai-problems-ids><summary className="sm">{t(catalog, `${K}.latest.more`)}</summary>
                   {row.site === null ? null : <p className="sm t2 sf-id">{t(catalog, `${K}.latest.site`, { site: row.site })}</p>}

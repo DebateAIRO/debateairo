@@ -3,14 +3,19 @@
 -- Plain words. Every reply an AI sends in a debate is stored with its run, and its text is sealed under the debate's own key
 -- (packages/ledger appendRawArtifact), so nobody reads it, the team included. This step lets the team open one such reply, good or
 -- failed, with its technical facts, to find faults and make the answers better. Who may open: the Owner, and each team member the
--- Owner gave "may read AI work" on the Team page (staff.ai_work_reader; it lapses when the member is disabled or when the Owner
--- changes). What may be opened, only while the server offers it (the API's setting IMPROVE_READING_OFFERED; the database cannot read
--- the server's settings, so the API hands its value in on every call and the database refuses when it is off):
---   - a reply of a debate asked on Free (the run's stored plan; for a dig, the plan of the debate it was dug from, as 0207's walk
---     finds it), unless the publication check kept that debate, or that dig, private. A run whose plan is not stored is paid;
---   - a reply of a public debate's report call (packages/story PUBLIC_REPORT_CALL_SITE, its backup and structure repair included);
---   - a reply of any other debate (a paid-plan one, or a Free one or a dig the check kept private) while that person's "Help us
---     improve" is on at that moment. It is on unless they turned it off in Settings (identity.improve_setting: no row means on).
+-- Owner gave "may read AI work" on the Team page during the Owner's current designation (staff.ai_work_reader; it lapses when the
+-- member is disabled and whenever the Owner's designation changes). What may be opened, only while the server offers it (the API's
+-- setting IMPROVE_READING_OFFERED; the database cannot read the server's settings, so the API hands its value in on every call and
+-- the database refuses when it is off):
+--   - a reply of a public Free debate: asked on Free, published by 0137's Free publish (free_public_ask PUBLISHED) and on its public
+--     page now (core.current_publication_of_run: not taken down, not held by a review); for a dig, the same of the debate it was dug
+--     from (0207's walk), and the dig's own contribution allowed onto that page (public_contribution ALLOWED);
+--   - a reply of a public debate's report call (packages/story PUBLIC_REPORT_CALL_SITE, its backup and structure repair included),
+--     while that debate is on its public page now;
+--   - a reply of any other run (a paid-plan debate; a Free debate never published, not yet published, refused, failed, from before
+--     the Free publish, taken down or held; a dig kept private, unsettled or unavailable; a report call whose page is gone) only
+--     while that run's person has "Help us improve" on at that moment. It is on unless they turned it off in Settings
+--     (identity.improve_setting: no row means on).
 -- Always refused: a debate erased or whose key is gone, a debate whose account is closed or closing (Free ones too), a debate that
 -- changed hands, and everything while the server's setting is off. A refusal opens nothing and writes nothing.
 --
@@ -31,8 +36,8 @@
 --   identity.turn_off_improve_setting(jsonb,jsonb)    off, always, whatever the server's setting; the person's own audit event.
 --   identity.turn_on_improve_setting(jsonb,jsonb)     back on, only while the server offers it; the person's own audit event.
 -- The team's doors, on the API's billing role, as 0196's, 0209's and 0234's:
---   staff.read_ai_problems_v2(...)    0234's read for the Owner or a member who may read AI work. 0234's own door stays the
---                                     Owner's and is left as it is.
+--   staff.read_ai_problems_v2(...)    0234's read for the Owner, and for a member who may read AI work only while the server
+--                                     offers the reading and with every charge left out. 0234's own door stays the Owner's.
 --   staff.open_ai_work(...)           in one transaction: the checks, with the person's setting held against a change until the
 --                                     end; then the opening's row and the audit row; only then the sealed reply and its facts.
 --   staff.confirm_ai_work(...)        after the API opened the seal: the server's setting, the reader, the account, the debate and,
@@ -42,7 +47,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          three new tables and fourteen new functions; nothing older is altered, dropped, renamed, revoked or replaced,
+--   expand          three new tables and sixteen new functions; nothing older is altered, dropped, renamed, revoked or replaced,
 --                   and no CHECK of an earlier table is widened: the audit rows use 0085's existing event GRANT with the reasons
 --                   SECURITY_RESPONSE and GRANT_CHANGE, as 0196's "Try again" and 0209's re-open do.
 -- n1: keeps-verifier
@@ -70,8 +75,8 @@ CREATE TABLE IF NOT EXISTS identity.ai_work_opening (
  run_id uuid NOT NULL,
  raw_artifact_id uuid NOT NULL,
  staff_id uuid NOT NULL,
- -- What allowed it: FREE (asked on Free), PUBLIC_REPORT (a public debate's report call) or PAID (the person's setting was on: a
- -- paid-plan debate, or a Free one or a dig the check kept private).
+ -- What allowed it: FREE (a public Free debate, or a dig allowed onto its page), PUBLIC_REPORT (a public debate's report call) or
+ -- PAID (anything else: the person's setting was on).
  basis text NOT NULL CHECK(basis IN('FREE','PUBLIC_REPORT','PAID')),
  opened_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
@@ -85,9 +90,12 @@ CREATE TABLE IF NOT EXISTS staff.ai_work_reader (
  reader_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  staff_id uuid NOT NULL REFERENCES staff.subject,
  granted_by_staff_id uuid NOT NULL,
+ -- The giver's designation as Owner (staff.owner_designation.designation_id): a gift counts only while that very designation is the
+ -- active one, so it lapses when the Owner changes, and stays lapsed when the same person becomes Owner again.
+ granted_designation_id uuid NOT NULL,
  granted_operation_id uuid NOT NULL UNIQUE,
  granted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- -- Taken back by the Owner, or set aside when a new Owner gives it again (a grant counts only while its giver is the Owner).
+ -- Taken back, or set aside by the next gift, by the Owner of the day, whoever gave it.
  revoked_at timestamptz,
  revoked_by_staff_id uuid,
  revoked_operation_id uuid UNIQUE,
@@ -102,9 +110,37 @@ CREATE TRIGGER ai_work_reader_kept BEFORE DELETE OR TRUNCATE ON staff.ai_work_re
 SELECT core.install_truncate_guard('identity.improve_setting');
 SELECT core.install_truncate_guard('identity.ai_work_opening');
 
--- 1. The person's setting -----------------------------------------------------------------------------------------------------------
--- What the person's Settings show: {state: on|off, offSince, shown}. `shown`: the person turned it off at least once, owns a debate
--- that was not asked on Free (a paid-plan one, or one whose plan is not stored), or owns a Free debate or a dig the check kept private.
+-- 1. What is public, and what allows an opening --------------------------------------------------------------------------------------
+-- Whether a run's AI work is public now: its root (0207's walk) was asked on Free, published by 0137's Free publish and is on its
+-- public page now (core.current_publication_of_run, which a takedown or a review's hold empties); and the run is that root, or a dig
+-- whose own contribution the check allowed onto the page. Anything else (no ask row, no outcome yet, refused, failed, taken down,
+-- held, a private dig, an unsettled, refused or unavailable contribution) is not public.
+CREATE OR REPLACE FUNCTION identity.ai_work_public_run_internal(p_run uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT COALESCE((SELECT root.plan_tier='free'
+   AND EXISTS(SELECT 1 FROM identity.free_public_ask AS ask WHERE ask.run_id=root.run_id AND ask.outcome='PUBLISHED')
+   AND core.current_publication_of_run(root.run_id) IS NOT NULL
+   AND (p_run=root.run_id OR EXISTS(SELECT 1 FROM identity.public_contribution AS dig WHERE dig.dig_run_id=p_run AND dig.outcome='ALLOWED'))
+  FROM ledger.ai_cost_roots(ARRAY[p_run]) AS found JOIN core.run AS root ON root.run_id=found.root_run_id),false)
+$$;
+
+-- What allows an opening of one reply of a run, now: PUBLIC_REPORT (a public debate's report call, its backup checker's and its
+-- structure repair's keys included, while that debate is on its public page now), FREE (the run's AI work is public now, above) or
+-- PAID (anything else: the run's person's "Help us improve" decides).
+CREATE OR REPLACE FUNCTION identity.ai_work_basis_internal(p_run uuid,p_artifact uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT CASE
+  WHEN EXISTS(SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id=p_run AND entry.raw_artifact_ref=p_artifact
+    AND entry.call_site_key ~ '^(REPAIR:STRUCTURE:)?PUBLIC_REPORT:')
+   AND core.current_publication_of_run((SELECT found.root_run_id FROM ledger.ai_cost_roots(ARRAY[p_run]) AS found)) IS NOT NULL THEN 'PUBLIC_REPORT'
+  WHEN identity.ai_work_public_run_internal(p_run) THEN 'FREE'
+  ELSE 'PAID' END
+$$;
+
+-- 2. The person's setting -----------------------------------------------------------------------------------------------------------
+-- What the person's Settings show: {state: on|off, offSince, shown}. `shown`: the person turned it off at least once, or owns a run
+-- whose AI work is not public now (identity.ai_work_public_run_internal): a paid-plan debate, or a Free debate or dig that is not on
+-- a public page. A person whose plan is a paid one now but who has no debate yet is shown it by the page, which knows the plan.
 -- Nothing about any opening.
 CREATE OR REPLACE FUNCTION identity.improve_setting_state_internal(p_user uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -112,13 +148,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   'state',CASE WHEN setting.enabled IS DISTINCT FROM false THEN 'on' ELSE 'off' END,
   'offSince',CASE WHEN setting.enabled IS false THEN setting.off_at END,
   'shown',setting.user_id IS NOT NULL
-   OR EXISTS(SELECT 1 FROM identity."user" AS account
-    JOIN core.run_ownership_event AS event ON event.owner_ref=account.owner_ref JOIN core.run AS run ON run.run_id=event.run_id
-    WHERE account.user_id=asked.user_id AND run.plan_tier IS DISTINCT FROM 'free')
-   OR EXISTS(SELECT 1 FROM identity."user" AS account JOIN identity.free_public_ask AS ask ON ask.owner_ref=account.owner_ref
-    WHERE account.user_id=asked.user_id AND ask.outcome='REFUSED')
-   OR EXISTS(SELECT 1 FROM identity."user" AS account JOIN identity.public_contribution AS dig ON dig.owner_ref=account.owner_ref
-    WHERE account.user_id=asked.user_id AND dig.outcome='REFUSED'))
+   OR EXISTS(SELECT 1 FROM identity."user" AS account JOIN core.run_ownership_event AS event ON event.owner_ref=account.owner_ref
+    WHERE account.user_id=asked.user_id AND NOT identity.ai_work_public_run_internal(event.run_id)))
  FROM (SELECT p_user AS user_id) AS asked LEFT JOIN identity.improve_setting AS setting ON setting.user_id=asked.user_id
 $$;
 
@@ -180,16 +211,16 @@ BEGIN
  RETURN identity.improve_setting_state_internal(u);
 END $$;
 
--- 2. An opening, inside the database -------------------------------------------------------------------------------------------------
+-- 3. An opening, inside the database -------------------------------------------------------------------------------------------------
 -- The checks of one opening, then its row. {outcome: OPEN, basis, userId, runId, openedAt} or {outcome: <refusal>} with nothing
 -- written. Refusals, the first that fits: NOT_OFFERED (the server's setting is off), NOT_AI_WORK (no such reply, or not an AI call's
 -- reply of its own run), ACCOUNT_CLOSED (no live account owns the debate, or its closing is asked for), CHANGED_HANDS (the debate
--- has had more than one owner), DEBATE_GONE (the debate was erased or its key is gone), TURNED_OFF (a paid-plan debate, or a Free one
--- or a dig the check kept private, whose person turned "Help us improve" off). For those the person's lock is held shared until the
--- transaction ends, so a change of the setting waits for it and is then seen by the confirmation. Reads no reply and no sealed column.
+-- has had more than one owner), DEBATE_GONE (the debate was erased or its key is gone), TURNED_OFF (basis PAID, and the run's person
+-- turned "Help us improve" off). For PAID the person's lock is held shared until the transaction ends, so a change of the setting
+-- waits for it and is then seen by the confirmation. Reads no reply and no sealed column.
 CREATE OR REPLACE FUNCTION identity.ai_work_open_internal(p_staff uuid,p_artifact uuid,p_operation uuid,p_offered boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_run uuid;v_owner uuid;v_owners integer;v_user uuid;v_basis text;v_plan text;v_root uuid;t timestamptz;
+DECLARE v_run uuid;v_owner uuid;v_owners integer;v_user uuid;v_basis text;t timestamptz;
 BEGIN
  IF p_staff IS NULL OR p_artifact IS NULL OR p_operation IS NULL THEN
   RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='AI_WORK_INPUT_INVALID';
@@ -210,19 +241,7 @@ BEGIN
  END IF;
  IF v_owners<>1 THEN RETURN jsonb_build_object('outcome','CHANGED_HANDS');END IF;
  IF core.run_private_content_is_live(v_run) IS DISTINCT FROM true THEN RETURN jsonb_build_object('outcome','DEBATE_GONE');END IF;
- -- What allows it: a public debate's report call (its backup checker's key and a structure repair's key start the same way, after
- -- REPAIR:STRUCTURE:); else the plan the debate was asked on, a dig's being its root's (0207's walk); a plan not stored is paid.
- IF EXISTS(SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id=v_run AND entry.raw_artifact_ref=p_artifact
-   AND entry.call_site_key ~ '^(REPAIR:STRUCTURE:)?PUBLIC_REPORT:') THEN
-  v_basis:='PUBLIC_REPORT';
- ELSE
-  SELECT root.plan_tier,root.run_id INTO v_plan,v_root FROM ledger.ai_cost_roots(ARRAY[v_run]) AS found JOIN core.run AS root ON root.run_id=found.root_run_id;
-  -- A Free debate the publication check kept private (0137's free_public_ask REFUSED), and a dig into a public debate the check
-  -- kept off the page (0137's public_contribution REFUSED), stay private, as a paid-plan debate does.
-  v_basis:=CASE WHEN v_plan='free' AND NOT EXISTS(SELECT 1 FROM identity.free_public_ask AS ask WHERE ask.run_id=v_root AND ask.outcome='REFUSED')
-    AND NOT EXISTS(SELECT 1 FROM identity.public_contribution AS dig WHERE dig.dig_run_id=v_run AND dig.outcome='REFUSED')
-   THEN 'FREE' ELSE 'PAID' END;
- END IF;
+ v_basis:=identity.ai_work_basis_internal(v_run,p_artifact);
  IF v_basis='PAID' THEN
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('improve-setting:'||v_user::text,0));
   IF EXISTS(SELECT 1 FROM identity.improve_setting AS setting WHERE setting.user_id=v_user AND NOT setting.enabled) THEN
@@ -263,8 +282,8 @@ END $$;
 
 -- After the API opened the seal: 'OPEN' only while the server's setting is on, the opening is this staff member's and at most two
 -- minutes old (else EXPIRED), its account is live with no closing asked for and still the debate's only owner, the debate is live
--- and, for a paid-plan debate (or a Free one or a dig the check kept private), the person's setting is on and was not turned off
--- since the opening began (turned off and on again refuses too). Else the refusal, as above.
+-- and, when the opening was PAID or its basis is PAID now (a public page taken down or held meanwhile, say), the person's setting
+-- is on and was not turned off since the opening began (turned off and on again refuses too). Else the refusal, as above.
 CREATE OR REPLACE FUNCTION identity.ai_work_confirm_internal(p_operation uuid,p_staff uuid,p_offered boolean) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE o identity.ai_work_opening%ROWTYPE;v_owners integer;v_owner uuid;
@@ -283,10 +302,7 @@ BEGIN
   RETURN 'CHANGED_HANDS';
  END IF;
  IF core.run_private_content_is_live(o.run_id) IS DISTINCT FROM true THEN RETURN 'DEBATE_GONE';END IF;
- -- A Free debate, or a dig into a public debate, the check kept private since the opening began is asked as a paid one is.
- IF (o.basis='PAID' OR (o.basis='FREE' AND (EXISTS(SELECT 1 FROM ledger.ai_cost_roots(ARRAY[o.run_id]) AS found
-    JOIN identity.free_public_ask AS ask ON ask.run_id=found.root_run_id WHERE ask.outcome='REFUSED')
-   OR EXISTS(SELECT 1 FROM identity.public_contribution AS dig WHERE dig.dig_run_id=o.run_id AND dig.outcome='REFUSED'))))
+ IF (o.basis='PAID' OR identity.ai_work_basis_internal(o.run_id,o.raw_artifact_id)='PAID')
   AND EXISTS(SELECT 1 FROM identity.improve_setting AS setting WHERE setting.user_id=o.user_id
    AND (NOT setting.enabled OR setting.off_at>=o.opened_at)) THEN
   RETURN 'TURNED_OFF';
@@ -294,10 +310,10 @@ BEGIN
  RETURN 'OPEN';
 END $$;
 
--- 3. Who may read the AIs' work ------------------------------------------------------------------------------------------------------
+-- 4. Who may read the AIs' work ------------------------------------------------------------------------------------------------------
 -- 'OWNER', 'READER' or null for a staff context and its session token. The Owner: TEAM_GRANT and the active owner designation (0142's
--- staff.authorize_action). A reader: an active member, not held, with a gift of "may read AI work" not taken back and given by the
--- Owner who is the Owner now; a new Owner gives it again.
+-- staff.authorize_action). A reader: an active member, not held, with a gift of "may read AI work" not taken back and given during
+-- the owner designation that is active now; after any change of Owner, the Owner of the day gives it again.
 CREATE OR REPLACE FUNCTION staff.ai_work_access_internal(p_context jsonb,p_token text) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
@@ -305,7 +321,7 @@ BEGIN
  IF staff.authorize_action(p_context,'TEAM_GRANT') IS TRUE THEN RETURN 'OWNER';END IF;
  IF EXISTS(SELECT 1 FROM staff.ai_work_reader AS reader
    JOIN staff.subject AS member ON member.staff_id=reader.staff_id
-   JOIN staff.owner_designation AS designation ON designation.staff_id=reader.granted_by_staff_id AND designation.active
+   JOIN staff.owner_designation AS designation ON designation.designation_id=reader.granted_designation_id AND designation.active
    WHERE reader.staff_id=(p_context->>'staffId')::uuid AND reader.revoked_at IS NULL AND member.state='ACTIVE'
     AND member.user_id=(p_context->>'userId')::uuid AND identity.read_account_security_hold(member.user_id) IS DISTINCT FROM true) THEN
   RETURN 'READER';
@@ -313,14 +329,24 @@ BEGIN
  RETURN NULL;
 END $$;
 
--- 0234's AI problems, for the Owner or a reader; asked before anything is read and again at the end.
-CREATE OR REPLACE FUNCTION staff.read_ai_problems_v2(p_context jsonb,p_token text,p_days integer) RETURNS jsonb
+-- 0234's AI problems: the Owner always, as 0234's door; a reader only while the server offers the reading (`p_offered`, the API's
+-- setting), and with every charge left out (`charge_micros` of each line and each send removed, `money` false): the AI cost figures
+-- are the Owner's alone. Asked before anything is read and again at the end.
+CREATE OR REPLACE FUNCTION staff.read_ai_problems_v2(p_context jsonb,p_token text,p_days integer,p_offered boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_result jsonb;
+DECLARE v_access text;v_result jsonb;
 BEGIN
- IF staff.ai_work_access_internal(p_context,p_token) IS NULL THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID';END IF;
+ v_access:=staff.ai_work_access_internal(p_context,p_token);
+ IF v_access IS NULL OR (v_access='READER' AND p_offered IS DISTINCT FROM true) THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID';END IF;
  v_result:=ledger.read_ai_problems(p_days);
- IF staff.ai_work_access_internal(p_context,p_token) IS NULL THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID';END IF;
+ IF v_access='OWNER' THEN
+  v_result:=v_result||jsonb_build_object('money',true);
+ ELSE
+  v_result:=v_result||jsonb_build_object('money',false,
+   'lines',COALESCE((SELECT jsonb_agg(line.item-'charge_micros' ORDER BY line.at) FROM jsonb_array_elements(v_result->'lines') WITH ORDINALITY AS line(item,at)),'[]'::jsonb),
+   'latest',COALESCE((SELECT jsonb_agg(sent.item-'charge_micros' ORDER BY sent.at) FROM jsonb_array_elements(v_result->'latest') WITH ORDINALITY AS sent(item,at)),'[]'::jsonb));
+ END IF;
+ IF staff.ai_work_access_internal(p_context,p_token) IS DISTINCT FROM v_access THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID';END IF;
  RETURN v_result;
 END $$;
 
@@ -360,24 +386,23 @@ BEGIN
  RETURN jsonb_build_object('outcome',v_outcome);
 END $$;
 
--- 4. The Owner gives and takes back "may read AI work" -----------------------------------------------------------------------------
--- The Owner's list: every active member but the Owner, by when they joined, each with whether they may read AI work now and since
--- when. The page names a member by the pseudonym 0146's page uses.
+-- 5. The Owner gives and takes back "may read AI work" -----------------------------------------------------------------------------
+-- The Owner's list: every active member but the Owner, by when they joined, each with since when they may read AI work under the
+-- Owner's current designation (a gift of an earlier one does not count). The page names a member by the pseudonym 0146's page uses.
 CREATE OR REPLACE FUNCTION staff.read_ai_work_readers(p_context jsonb,p_token text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_staff uuid:=(p_context->>'staffId')::uuid;v_result jsonb;
+DECLARE v_staff uuid:=(p_context->>'staffId')::uuid;v_designation uuid;v_result jsonb;
 BEGIN
  PERFORM staff.require_http_authority(p_context,p_token,'TEAM_GRANT');
- IF NOT EXISTS(SELECT 1 FROM staff.owner_designation AS designation WHERE designation.staff_id=v_staff AND designation.active) THEN
-  RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID';
- END IF;
+ SELECT designation.designation_id INTO v_designation FROM staff.owner_designation AS designation WHERE designation.staff_id=v_staff AND designation.active;
+ IF v_designation IS NULL THEN RAISE EXCEPTION 'STAFF_AUTHORITY_INVALID';END IF;
  SELECT COALESCE(jsonb_agg(jsonb_build_object('staff_id',shown.staff_id,'pseudonym','staff-'||replace(shown.staff_id::text,'-',''),
    'since',reader.granted_at) ORDER BY shown.created_at,shown.staff_id),'[]'::jsonb) INTO v_result
  FROM (SELECT member.staff_id,member.created_at FROM staff.subject AS member
    WHERE member.state='ACTIVE' AND member.staff_id<>v_staff
     AND NOT EXISTS(SELECT 1 FROM staff.owner_designation AS designation WHERE designation.staff_id=member.staff_id AND designation.active)
    ORDER BY member.created_at,member.staff_id LIMIT 100) AS shown
- LEFT JOIN staff.ai_work_reader AS reader ON reader.staff_id=shown.staff_id AND reader.revoked_at IS NULL AND reader.granted_by_staff_id=v_staff;
+ LEFT JOIN staff.ai_work_reader AS reader ON reader.staff_id=shown.staff_id AND reader.revoked_at IS NULL AND reader.granted_designation_id=v_designation;
  PERFORM staff.require_http_authority(p_context,p_token,'TEAM_GRANT');
  RETURN jsonb_build_object('members',v_result);
 END $$;
@@ -398,7 +423,7 @@ CREATE OR REPLACE FUNCTION staff.change_ai_work_reader(p_context jsonb,p_proof u
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
  v_staff uuid:=(p_context->>'staffId')::uuid;v_user uuid:=(p_context->>'userId')::uuid;
- v_intent text;v_target uuid;v_operation uuid;v_member staff.subject%ROWTYPE;v_given boolean;t timestamptz;
+ v_intent text;v_target uuid;v_operation uuid;v_member staff.subject%ROWTYPE;v_designation uuid;v_given boolean;v_open boolean;t timestamptz;
 BEGIN
  IF core.jsonb_has_exact_keys(p_command,ARRAY['intent','targetId','operationId']) IS DISTINCT FROM true
   OR jsonb_typeof(p_command->'intent') IS DISTINCT FROM 'string' OR (p_command->>'intent') NOT IN('AI_WORK_READER_GIVE','AI_WORK_READER_TAKE_BACK')
@@ -411,8 +436,8 @@ BEGIN
  PERFORM identity.lock_security_subjects(ARRAY[v_user]||COALESCE((SELECT ARRAY[member.user_id] FROM staff.subject AS member
   WHERE member.staff_id=v_target AND member.user_id IS NOT NULL),ARRAY[]::uuid[]));
  PERFORM pg_advisory_xact_lock(hashtextextended('staff:ai-work-readers',0));
- IF staff.authorize_action(p_context,'TEAM_GRANT') IS DISTINCT FROM true
-  OR NOT EXISTS(SELECT 1 FROM staff.owner_designation WHERE staff_id=v_staff AND active) THEN
+ SELECT designation.designation_id INTO v_designation FROM staff.owner_designation AS designation WHERE designation.staff_id=v_staff AND designation.active;
+ IF staff.authorize_action(p_context,'TEAM_GRANT') IS DISTINCT FROM true OR v_designation IS NULL THEN
   RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='STAFF_AUTHORITY_INVALID';
  END IF;
  IF p_alert IS NULL THEN RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='STAFF_ALERT_UNAVAILABLE';END IF;
@@ -422,7 +447,10 @@ BEGIN
   RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='STAFF_PROOF_INVALID';
  END IF;
  SELECT * INTO v_member FROM staff.subject WHERE staff_id=v_target FOR UPDATE;
- v_given:=EXISTS(SELECT 1 FROM staff.ai_work_reader AS reader WHERE reader.staff_id=v_target AND reader.revoked_at IS NULL AND reader.granted_by_staff_id=v_staff);
+ -- A gift counts only under the designation it was given in; any open row, whoever gave it, is the Owner of the day's to take back.
+ v_given:=EXISTS(SELECT 1 FROM staff.ai_work_reader AS reader WHERE reader.staff_id=v_target AND reader.revoked_at IS NULL
+  AND reader.granted_designation_id=v_designation);
+ v_open:=EXISTS(SELECT 1 FROM staff.ai_work_reader AS reader WHERE reader.staff_id=v_target AND reader.revoked_at IS NULL);
  IF v_intent='AI_WORK_READER_GIVE' THEN
   IF v_member.staff_id IS NULL OR v_member.state<>'ACTIVE' OR v_member.staff_id=v_staff
    OR identity.read_account_security_hold(v_member.user_id) IS DISTINCT FROM false
@@ -430,22 +458,22 @@ BEGIN
    RAISE EXCEPTION 'STAFF_TARGET_INVALID';
   END IF;
   IF v_given THEN RAISE EXCEPTION 'AI_WORK_READER_ALREADY';END IF;
- ELSIF NOT v_given THEN RAISE EXCEPTION 'AI_WORK_READER_NOT_GIVEN';
+ ELSIF NOT v_open THEN RAISE EXCEPTION 'AI_WORK_READER_NOT_GIVEN';
  END IF;
  -- Used once: a second press, or the same proof again, needs a new touch of the key.
  PERFORM staff.consume_action(p_context,p_proof,p_binding,'TEAM_GRANT','TEAM_GRANT',v_target,v_operation);
  t:=clock_timestamp();
- -- A gift a former Owner made is set aside by this change, whichever it is; the new gift is this Owner's.
+ -- Any open gift, an earlier designation's included, is set aside by this change, whichever it is; a new gift is this designation's.
  UPDATE staff.ai_work_reader SET revoked_at=t,revoked_by_staff_id=v_staff,revoked_operation_id=v_operation WHERE staff_id=v_target AND revoked_at IS NULL;
  IF v_intent='AI_WORK_READER_GIVE' THEN
-  INSERT INTO staff.ai_work_reader(staff_id,granted_by_staff_id,granted_operation_id,granted_at) VALUES(v_target,v_staff,v_operation,t);
+  INSERT INTO staff.ai_work_reader(staff_id,granted_by_staff_id,granted_designation_id,granted_operation_id,granted_at) VALUES(v_target,v_staff,v_designation,v_operation,t);
  END IF;
  RETURN staff.record_mutation(v_operation,'GRANT',v_staff,v_target,
   jsonb_build_object('code','GRANT_CHANGE','ticketRef',CASE v_intent WHEN 'AI_WORK_READER_GIVE' THEN 'ai-work-reader:give' ELSE 'ai-work-reader:take-back' END),
   v_user,p_alert,jsonb_build_array(v_staff,p_binding,p_command));
 END $$;
 
--- 5. Owners and the exact grants -----------------------------------------------------------------------------------------------------
+-- 6. Owners and the exact grants -----------------------------------------------------------------------------------------------------
 -- The identity tables and functions take the identity owner of 0200's objects (the owner of identity.read_email_settings), as 0200's
 -- switch does; the staff table, the doors and the body are the staff owner's, as 0186's, 0196's and 0234's are, and that owner may call
 -- the three identity functions the doors call. No login reads or writes a table.
@@ -458,7 +486,8 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY['identity.improve_setting','identity.ai_work_opening'] LOOP
     EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I',v_name,v_owner);
   END LOOP;
-  FOREACH v_name IN ARRAY ARRAY['identity.improve_setting_state_internal(uuid)','identity.read_improve_setting(jsonb)',
+  FOREACH v_name IN ARRAY ARRAY['identity.ai_work_public_run_internal(uuid)','identity.ai_work_basis_internal(uuid,uuid)',
+    'identity.improve_setting_state_internal(uuid)','identity.read_improve_setting(jsonb)',
     'identity.turn_off_improve_setting(jsonb,jsonb)','identity.turn_on_improve_setting(jsonb,jsonb)',
     'identity.ai_work_open_internal(uuid,uuid,uuid,boolean)','identity.ai_work_sealed_internal(uuid,uuid,uuid)',
     'identity.ai_work_confirm_internal(uuid,uuid,boolean)'] LOOP
@@ -468,7 +497,7 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY['identity.consume_runtime_audit_attempt()','identity.assert_session_current(uuid,uuid,text)',
     'identity.email_code_assert_source_internal(jsonb)',
     'identity.append_audit_event_internal(uuid,text,text,text,text,timestamp with time zone,jsonb,text,boolean,text)',
-    'core.run_private_content_is_live(uuid)','ledger.ai_cost_roots(uuid[])'] LOOP
+    'core.run_private_content_is_live(uuid)','ledger.ai_cost_roots(uuid[])','core.current_publication_of_run(uuid)'] LOOP
     IF NOT pg_catalog.has_function_privilege(v_owner,v_name,'EXECUTE') THEN
       RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='AI_WORK_READING_OWNER_UNABLE '||v_name;
     END IF;
@@ -483,7 +512,7 @@ END
 $ai_work_reading_owner$;
 ALTER TABLE staff.ai_work_reader OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.ai_work_access_internal(jsonb,text) OWNER TO debateai_staff_security_owner;
-ALTER FUNCTION staff.read_ai_problems_v2(jsonb,text,integer) OWNER TO debateai_staff_security_owner;
+ALTER FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean) OWNER TO debateai_staff_security_owner;
 ALTER FUNCTION staff.read_ai_work_readers(jsonb,text) OWNER TO debateai_staff_security_owner;
@@ -492,11 +521,12 @@ ALTER FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb) OWNER T
 REVOKE ALL ON identity.improve_setting,identity.ai_work_opening,staff.ai_work_reader
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
 REVOKE ALL ON identity.improve_setting,identity.ai_work_opening FROM debateai_staff_security_owner;
-REVOKE ALL ON FUNCTION identity.improve_setting_state_internal(uuid),identity.read_improve_setting(jsonb),
+REVOKE ALL ON FUNCTION identity.ai_work_public_run_internal(uuid),identity.ai_work_basis_internal(uuid,uuid),
+  identity.improve_setting_state_internal(uuid),identity.read_improve_setting(jsonb),
   identity.turn_off_improve_setting(jsonb,jsonb),identity.turn_on_improve_setting(jsonb,jsonb),
   identity.ai_work_open_internal(uuid,uuid,uuid,boolean),identity.ai_work_sealed_internal(uuid,uuid,uuid),
   identity.ai_work_confirm_internal(uuid,uuid,boolean),
-  staff.ai_work_access_internal(jsonb,text),staff.read_ai_problems_v2(jsonb,text,integer),
+  staff.ai_work_access_internal(jsonb,text),staff.read_ai_problems_v2(jsonb,text,integer,boolean),
   staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean),staff.confirm_ai_work(jsonb,text,uuid,boolean),
   staff.read_ai_work_readers(jsonb,text),staff.ai_work_reader_body(jsonb),staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;
@@ -509,13 +539,13 @@ GRANT EXECUTE ON FUNCTION identity.ai_work_open_internal(uuid,uuid,uuid,boolean)
 GRANT EXECUTE ON FUNCTION identity.ai_work_sealed_internal(uuid,uuid,uuid) TO debateai_staff_security_owner;
 GRANT EXECUTE ON FUNCTION identity.ai_work_confirm_internal(uuid,uuid,boolean) TO debateai_staff_security_owner;
 -- The team's doors: the API's billing role, as 0186's, 0209's and 0234's.
-GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb) TO debateai_billing_runtime;
 
--- 6. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ------------------------------------------------------------------------
+-- 7. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ------------------------------------------------------------------------
 DO $ai_work_reading_contract$
 DECLARE
   v_name text;
@@ -541,11 +571,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid='identity.ai_work_opening'::regclass AND t.tgname='ai_work_opening_immutable' AND NOT t.tgisinternal) THEN
     RAISE EXCEPTION 'AI_WORK_READING_0235_CONTRACT immutable';
   END IF;
-  FOREACH v_name IN ARRAY ARRAY['identity.improve_setting_state_internal(uuid)','identity.read_improve_setting(jsonb)',
+  FOREACH v_name IN ARRAY ARRAY['identity.ai_work_public_run_internal(uuid)','identity.ai_work_basis_internal(uuid,uuid)',
+    'identity.improve_setting_state_internal(uuid)','identity.read_improve_setting(jsonb)',
     'identity.turn_off_improve_setting(jsonb,jsonb)','identity.turn_on_improve_setting(jsonb,jsonb)',
     'identity.ai_work_open_internal(uuid,uuid,uuid,boolean)','identity.ai_work_sealed_internal(uuid,uuid,uuid)',
     'identity.ai_work_confirm_internal(uuid,uuid,boolean)',
-    'staff.ai_work_access_internal(jsonb,text)','staff.read_ai_problems_v2(jsonb,text,integer)',
+    'staff.ai_work_access_internal(jsonb,text)','staff.read_ai_problems_v2(jsonb,text,integer,boolean)',
     'staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)','staff.confirm_ai_work(jsonb,text,uuid,boolean)',
     'staff.read_ai_work_readers(jsonb,text)','staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid=pg_catalog.to_regprocedure(v_name)
@@ -557,11 +588,12 @@ BEGIN
       AND NOT p.prosecdef AND p.provolatile='i' AND pg_catalog.pg_get_userbyid(p.proowner)='debateai_staff_security_owner') THEN
     RAISE EXCEPTION 'AI_WORK_READING_0235_CONTRACT body';
   END IF;
-  FOREACH v_name IN ARRAY ARRAY['identity.improve_setting_state_internal(uuid)','identity.read_improve_setting(jsonb)',
+  FOREACH v_name IN ARRAY ARRAY['identity.ai_work_public_run_internal(uuid)','identity.ai_work_basis_internal(uuid,uuid)',
+    'identity.improve_setting_state_internal(uuid)','identity.read_improve_setting(jsonb)',
     'identity.turn_off_improve_setting(jsonb,jsonb)','identity.turn_on_improve_setting(jsonb,jsonb)',
     'identity.ai_work_open_internal(uuid,uuid,uuid,boolean)','identity.ai_work_sealed_internal(uuid,uuid,uuid)',
     'identity.ai_work_confirm_internal(uuid,uuid,boolean)',
-    'staff.ai_work_access_internal(jsonb,text)','staff.read_ai_problems_v2(jsonb,text,integer)',
+    'staff.ai_work_access_internal(jsonb,text)','staff.read_ai_problems_v2(jsonb,text,integer,boolean)',
     'staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)','staff.confirm_ai_work(jsonb,text,uuid,boolean)',
     'staff.read_ai_work_readers(jsonb,text)','staff.ai_work_reader_body(jsonb)','staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)'] LOOP
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime','debateai_billing_runtime','debateai_authorization_runtime','debateai_erasure_runtime',
@@ -569,13 +601,13 @@ BEGIN
       IF pg_catalog.has_function_privilege(v_role,v_name,'EXECUTE') <> (
           (v_role='debateai_authorization_runtime' AND v_name IN ('identity.read_improve_setting(jsonb)','identity.turn_off_improve_setting(jsonb,jsonb)',
             'identity.turn_on_improve_setting(jsonb,jsonb)'))
-          OR (v_role='debateai_billing_runtime' AND v_name IN ('staff.read_ai_problems_v2(jsonb,text,integer)','staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)',
+          OR (v_role='debateai_billing_runtime' AND v_name IN ('staff.read_ai_problems_v2(jsonb,text,integer,boolean)','staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)',
             'staff.confirm_ai_work(jsonb,text,uuid,boolean)','staff.read_ai_work_readers(jsonb,text)','staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)'))) THEN
         RAISE EXCEPTION 'AI_WORK_READING_0235_CONTRACT privilege % %', v_role, v_name;
       END IF;
     END LOOP;
   END LOOP;
-  FOREACH v_name IN ARRAY ARRAY['staff.ai_work_access_internal(jsonb,text)','staff.read_ai_problems_v2(jsonb,text,integer)',
+  FOREACH v_name IN ARRAY ARRAY['staff.ai_work_access_internal(jsonb,text)','staff.read_ai_problems_v2(jsonb,text,integer,boolean)',
     'staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)','staff.confirm_ai_work(jsonb,text,uuid,boolean)',
     'staff.read_ai_work_readers(jsonb,text)','staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)'] LOOP
     IF pg_catalog.pg_get_userbyid((SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid=pg_catalog.to_regprocedure(v_name)))<>'debateai_staff_security_owner' THEN

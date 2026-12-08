@@ -2504,7 +2504,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth,");
     // The step after it (0235) moved the list's end and the step-before pointer on; that step's own test pins them now.
   });
-  it("chains reading the AIs' work 0235 after 0234 as an expand step that adds three tables and fourteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains reading the AIs' work 0235 after 0234 as an expand step that adds three tables and sixteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // The chain head: the person's "Help us improve", the opening's row, who may read and the team's doors.
@@ -2527,10 +2527,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.replayVerifierSql).toBeUndefined();
     // No amendment: a release already out refuses an amendment made by a step it does not know.
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Only new objects: three tables, fourteen functions, their grants; nothing of billing, nothing earlier altered or dropped.
-    const FUNCTIONS = ["identity.improve_setting_state_internal(uuid)", "identity.read_improve_setting(jsonb)", "identity.turn_off_improve_setting(jsonb,jsonb)",
+    // Only new objects: three tables, sixteen functions, their grants; nothing of billing, nothing earlier altered or dropped.
+    const FUNCTIONS = ["identity.ai_work_public_run_internal(uuid)", "identity.ai_work_basis_internal(uuid,uuid)", "identity.improve_setting_state_internal(uuid)", "identity.read_improve_setting(jsonb)", "identity.turn_off_improve_setting(jsonb,jsonb)",
       "identity.turn_on_improve_setting(jsonb,jsonb)", "identity.ai_work_open_internal(uuid,uuid,uuid,boolean)", "identity.ai_work_sealed_internal(uuid,uuid,uuid)",
-      "identity.ai_work_confirm_internal(uuid,uuid,boolean)", "staff.ai_work_access_internal(jsonb,text)", "staff.read_ai_problems_v2(jsonb,text,integer)",
+      "identity.ai_work_confirm_internal(uuid,uuid,boolean)", "staff.ai_work_access_internal(jsonb,text)", "staff.read_ai_problems_v2(jsonb,text,integer,boolean)",
       "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)", "staff.read_ai_work_readers(jsonb,text)",
       "staff.ai_work_reader_body(jsonb)", "staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"];
     const TABLES = ["identity.improve_setting", "identity.ai_work_opening", "staff.ai_work_reader"];
@@ -2544,7 +2544,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "GRANT EXECUTE ON FUNCTION identity.ai_work_open_internal(uuid,uuid,uuid,boolean) TO debateai_staff_security_owner;",
       "GRANT EXECUTE ON FUNCTION identity.ai_work_sealed_internal(uuid,uuid,uuid) TO debateai_staff_security_owner;",
       "GRANT EXECUTE ON FUNCTION identity.ai_work_confirm_internal(uuid,uuid,boolean) TO debateai_staff_security_owner;",
-      "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean) TO debateai_billing_runtime;",
       "GRANT EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text) TO debateai_billing_runtime;",
@@ -2582,6 +2582,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "previous.manifestSha256", "migration.sha256", "renumber", "TEAM_GRANT", "debateai_billing_runtime", "debateai_staff_security_owner",
       "debateai_authorization_runtime", "IMPROVE_READING_OFFERED", "AI_WORK_READING_OWNER_UNABLE", "ai-work-read:", "ai-work-reader:give",
       "tests/integration/ai-work-reading-0235.test.ts", "PUBLIC_REPORT:", "plan_tier", "ledger.ai_cost_roots", "TURNED_OFF", "drained",
+      "PUBLISHED", "ALLOWED", "core.current_publication_of_run", "granted_designation_id", "money",
       "DROP TRIGGER IF EXISTS", ...TABLES,
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);

@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0235_ai_work_reading.sql",
-    "sha256": "f57b50ec5fa3962e6229590a16ff58c1930db307ba66b6325fdb99c2c9c34ce3"
+    "sha256": "1124d98436d7ff52e6a967994958b19cc2032df153e13c838e19fd4c33586248"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

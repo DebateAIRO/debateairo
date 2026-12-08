@@ -18,6 +18,10 @@ const SPAN: AiProblemsSpanAnswer = {
     output_tokens: 8192, thinking_tokens: 8192, limit: 8192, charge_micros: 55, ended: "BACKUP", reply_ref: null }],
   tasks: { reports: { count: 0, newest: [] }, stories: { count: 0, newest: [] }, debates: { count: 0, newest: [] } }
 };
+/** The Owner's answer carries the charges (`money` true); a reader's has none at all (`money` false). */
+const OWNER_SPAN = { ...SPAN, money: true };
+const READER_SPAN = { ...SPAN, money: false, lines: SPAN.lines.map(({ charge_micros: _left, ...line }) => line),
+  latest: SPAN.latest.map(({ charge_micros: _left, ...row }) => row) };
 
 function world(input: Readonly<{ designation?: string; current?: boolean; absent?: boolean; span?: unknown; fails?: unknown; reading?: boolean }> = {}) {
   const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
@@ -26,7 +30,7 @@ function world(input: Readonly<{ designation?: string; current?: boolean; absent
   const authentication = { context: { userId: "u", staffId: "s", designation: input.designation ?? "OWNER" }, baseSession: { tokenHash: "t" } };
   registerAiProblemRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
     () => input.absent === true ? undefined : ({ readingOffered: input.reading ?? false, repository: {
-      readSpan: async (...args: unknown[]) => { reads.push(args); if ("fails" in input) throw input.fails; return "span" in input ? input.span : SPAN; }
+      readSpan: async (...args: unknown[]) => { reads.push(args); if ("fails" in input) throw input.fails; return "span" in input ? input.span : OWNER_SPAN; }
     } }),
     () => ({ assertCurrent: async () => { if (input.current === false) throw new Error("STAFF_AUTHORITY_INVALID"); } }) as never,
     () => authentication as never);
@@ -42,7 +46,7 @@ describe("the AI problems", () => {
     expect(page.days).toBe(7);
     expect(page.reading).toBe(false);
     expect(page.lines).toEqual([expect.objectContaining({ step: "STORY:CHECKER", words: "checking the story", sends: 7 })]);
-    expect(here.reads).toEqual([[expect.objectContaining({ designation: "OWNER" }), "t", 7]]);
+    expect(here.reads).toEqual([[expect.objectContaining({ designation: "OWNER" }), "t", 7, false]]);
     expect(here.headers["Cache-Control"]).toBe("no-store");
     for (const days of ["1", "30"]) await here.call({ query: { days } });
     expect(here.reads.map((read) => read[2])).toEqual([7, 1, 30]);
@@ -64,23 +68,40 @@ describe("the AI problems", () => {
     expect(stale.reads).toEqual([]);
     const member = world({ designation: "MEMBER" });
     await member.call();
-    expect(member.reads).toEqual([[expect.objectContaining({ designation: "MEMBER" }), "t", 7]]);
+    expect(member.reads).toEqual([[expect.objectContaining({ designation: "MEMBER" }), "t", 7, false]]);
     const refused = Object.assign(new Error("STAFF_AUTHORITY_INVALID"), { code: "P0001" });
     await expect(world({ designation: "MEMBER", fails: refused }).call()).rejects.toBe(refused);
   });
 
-  it("says whether a row's stored reply may be opened here: the server's setting", async () => {
-    expect(await world({ reading: true }).call()).toMatchObject({ reading: true });
+  it("says whether a row's stored reply may be opened here: the server's setting, which the database is handed too", async () => {
+    const here = world({ reading: true });
+    expect(await here.call()).toMatchObject({ reading: true, money: true });
+    expect(here.reads[0]![3]).toBe(true);
+  });
+
+  it("the Owner's page carries the charges; a reader's, which the database sent with none, has every charge null and money false", async () => {
+    const owners = await world().call() as { money: boolean; lines: Array<{ charge_micros: number | null }>; latest: Array<{ charge_micros: number | null }> };
+    expect(owners.money).toBe(true);
+    expect(owners.lines[0]!.charge_micros).toBe(55);
+    expect(owners.latest[0]!.charge_micros).toBe(55);
+    const readers = await world({ designation: "MEMBER", span: READER_SPAN }).call() as typeof owners;
+    expect(readers.money).toBe(false);
+    expect(readers.lines.map((line) => line.charge_micros)).toEqual([null]);
+    expect(readers.latest.map((row) => row.charge_micros)).toEqual([null]);
+    // An answer that says no money but carries a charge, or says nothing of money, is the server's fault and is not shown.
+    const unavailable = new AiProblemsHttpError(503, "STAFF_UNAVAILABLE");
+    await expect(world({ span: { ...READER_SPAN, lines: SPAN.lines } }).call()).rejects.toEqual(unavailable);
+    await expect(world({ span: SPAN }).call()).rejects.toEqual(unavailable);
   });
 
   it("an absent service answers 404; a database answer that does not fit the contract answers 503, never half a page", async () => {
     await expect(world({ absent: true }).call()).rejects.toEqual(new AiProblemsHttpError(404, "NOT_FOUND"));
     const unavailable = new AiProblemsHttpError(503, "STAFF_UNAVAILABLE");
     await expect(world({ span: null }).call()).rejects.toEqual(unavailable);
-    await expect(world({ span: { ...SPAN, from: "yesterday" } }).call()).rejects.toEqual(unavailable);
-    await expect(world({ span: { ...SPAN, sends: -1 } }).call()).rejects.toEqual(unavailable);
-    await expect(world({ span: { ...SPAN, latest: [{ ...SPAN.latest[0], kind: "LOST" }] } }).call()).rejects.toEqual(unavailable);
-    await expect(world({ span: { ...SPAN, latest: [{ ...SPAN.latest[0], run_id: "not-an-id" }] } }).call()).rejects.toEqual(unavailable);
+    await expect(world({ span: { ...OWNER_SPAN, from: "yesterday" } }).call()).rejects.toEqual(unavailable);
+    await expect(world({ span: { ...OWNER_SPAN, sends: -1 } }).call()).rejects.toEqual(unavailable);
+    await expect(world({ span: { ...OWNER_SPAN, latest: [{ ...SPAN.latest[0], kind: "LOST" }] } }).call()).rejects.toEqual(unavailable);
+    await expect(world({ span: { ...OWNER_SPAN, latest: [{ ...SPAN.latest[0], run_id: "not-an-id" }] } }).call()).rejects.toEqual(unavailable);
   });
 
   it("a read the database stopped at its time limit answers 503; any other failure is left to the staff routes", async () => {

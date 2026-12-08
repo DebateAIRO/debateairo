@@ -3039,14 +3039,21 @@ step as 0193's section says and set `previous` to the step then before it.
 The one hundred and twenty-fifth chain step, after the Owner's AI problems (0234). Every reply an AI sends in a debate is stored
 with its run, its text sealed under the debate's own key (`packages/ledger` `appendRawArtifact`), so nobody reads it, the team
 included. This step lets the team open one reply, good or failed, with its technical facts, to find faults and make the answers
-better: the Owner, and each team member the Owner gave "may read AI work" on the Team page. A debate asked on Free (unless the
-publication check kept it, or the dig, private), and a public debate's report call, may be opened; any other debate (a paid-plan
-one, or a Free one or a dig the check kept private) only while its person's "Help us improve" is on, which it is unless they
-turned it off in Settings.
+better: the Owner, and each team member the Owner gave "may read AI work" on the Team page during the Owner's current
+designation. A public Free debate (published and on its page now), a dig allowed onto that page, and a public debate's report
+call while its page is public, may be opened; any other run (a paid-plan debate, a Free debate or dig not on a public page now)
+only while its person's "Help us improve" is on, which it is unless they turned it off in Settings.
 Nothing at all while the server's setting `IMPROVE_READING_OFFERED` is off.
 
 - `0235_ai_work_reading.sql`, `ai-work-reading-forward0235.json`, `packages/db/src/migration-forward0235.ts` (`loadForward0235`,
-  appended last to `STEPS`, `MIGRATION_FORWARD0235_` refusals): three tables and fourteen functions.
+  appended last to `STEPS`, `MIGRATION_FORWARD0235_` refusals): three tables and sixteen functions.
+  - What is public, asked by every function below: `identity.ai_work_public_run_internal(uuid)` is true only when the run's root
+    (0207's `ledger.ai_cost_roots`) has `plan_tier` `free`, 0137's `identity.free_public_ask` outcome `PUBLISHED` and a page
+    now (`core.current_publication_of_run`, which a takedown such as 0190's and a review's hold empty), and the run is that root
+    or a dig whose own `identity.public_contribution` outcome is `ALLOWED`. No ask row, no outcome yet, `REFUSED`, a failed
+    debate, a private dig, an unsettled, `REFUSED` or `UNAVAILABLE` contribution: not public. `identity.ai_work_basis_internal
+    (uuid,uuid)` answers `PUBLIC_REPORT` for a reply whose call site key starts `PUBLIC_REPORT:` (after an optional
+    `REPAIR:STRUCTURE:`) while the root's page is public now, `FREE` when the run is public, and `PAID` otherwise.
   - `identity.improve_setting`: one row per account that turned "Help us improve" off at least once; no row means on. Whether it
     is on now, when it was last turned off (`off_at`, always set) and last turned back on. Only the person's own two functions
     write it, each under the person's advisory lock (`improve-setting:<user id>`, exclusive), with the time taken after the lock.
@@ -3054,33 +3061,34 @@ Nothing at all while the server's setting `IMPROVE_READING_OFFERED` is off.
     (`ON DELETE CASCADE`), the run, the reply, the staff member, the basis (`FREE`, `PUBLIC_REPORT` or `PAID`, a CHECK) and when.
     Ids, a code and a time only, shown to nobody: the confirmation reads it, `ai_work_opening_immutable` refuses an UPDATE, and
     a row older than an hour is deleted at the next opening.
-  - `staff.ai_work_reader`: the members the Owner gave "may read AI work": who, given by whom, under which operation and when,
-    and when and by whom it was taken back. One open row per member (`ai_work_reader_one_open`); `ai_work_reader_kept` refuses a
+  - `staff.ai_work_reader`: the members the Owner gave "may read AI work": who, given by whom, under which designation of the
+    Owner (`granted_designation_id`, 0085's `staff.owner_designation.designation_id`), under which operation and when, and when
+    and by whom it was taken back. One open row per member (`ai_work_reader_one_open`); `ai_work_reader_kept` refuses a
     DELETE or TRUNCATE. Not a capability of `staff.subject` on purpose, as 0142's partner: adding one replaces 0128's
     `staff.valid_capabilities` and `staff.authorize_action`, a drained step. A gift counts only while its member is active and not
-    held and its giver is the Owner now, so it lapses when the member is disabled and when the Owner changes.
+    held and its designation is the active one, so it lapses when the member is disabled and when the Owner changes, and stays
+    lapsed when the same person becomes Owner again (a new designation row).
   - The person's three, on `debateai_authorization_runtime`, gated by the session's current token as 0200's switch:
     `identity.read_improve_setting(jsonb)`, `identity.turn_off_improve_setting(jsonb,jsonb)` (always, whatever the server's
     setting) and `identity.turn_on_improve_setting(jsonb,jsonb)` (only while the API hands in `offered: true`; else
     `IMPROVE_SETTING_NOT_OFFERED`). Each change writes the person's own audit event, `identity.improve_setting.OFF` or
     `identity.improve_setting.ON`. What all three answer is `identity.improve_setting_state_internal(uuid)`'s: on or off, since
-    when it is off, and `shown` (a row exists, the person owns a run whose `plan_tier` is not `free`, or a Free debate or a dig
-    of theirs has 0137's `identity.free_public_ask` or `identity.public_contribution` outcome `REFUSED`), nothing about openings.
+    when it is off, and `shown` (a row exists, or the person owns a run that is not public by the test above), nothing about
+    openings. A person on a paid plan with no debate yet is shown the switch by the Settings page, which reads the plan.
   - The team's five doors, owned by `debateai_staff_security_owner`, EXECUTE for `debateai_billing_runtime` alone:
     - `staff.ai_work_access_internal(jsonb,text)` (no login's) answers `OWNER` (`staff.read_current_context`, then 0142's
       `staff.authorize_action` for `TEAM_GRANT`), `READER` (a gift as above for the context's staff member and account) or null.
-    - `staff.read_ai_problems_v2(jsonb,text,integer)`: 0234's `ledger.read_ai_problems` for the Owner or a reader, asked before and
-      after. 0234's `staff.read_ai_problems` stays as it is, the Owner's alone; the API now calls this one.
+    - `staff.read_ai_problems_v2(jsonb,text,integer,boolean)`: 0234's `ledger.read_ai_problems` for the Owner always (`money`
+      true), and for a reader only while the API hands in the server's setting as on, with every `charge_micros` of the lines
+      and of the newest sends left out (`money` false); asked before and after. 0234's `staff.read_ai_problems` stays as it is,
+      the Owner's alone; the API now calls this one.
     - `staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)`: the Owner or a reader, the alert intent required
       (`STAFF_ALERT_UNAVAILABLE`), then `identity.ai_work_open_internal`'s checks in this order: the server's setting
       (`NOT_OFFERED`), an AI's reply (a `MODEL_CALL` row of the reply's own run names it and no other kind of row does;
       `NOT_AI_WORK`), a live account owning the run with no closing asked for (`ACCOUNT_CLOSED`), one owner in all the run's
       ownership events (`CHANGED_HANDS`), the debate live by 0040's `core.run_private_content_is_live` (`DEBATE_GONE`); then the
-      basis: `PUBLIC_REPORT` when a row naming the reply has a call site key starting `PUBLIC_REPORT:` (after an optional
-      `REPAIR:STRUCTURE:`), else `FREE` when the root of the run by 0207's `ledger.ai_cost_roots` has `plan_tier` `free` and no
-      `identity.free_public_ask` row of the root, and no `identity.public_contribution` row of the run itself, with outcome
-      `REFUSED` (the publication check kept it private), else `PAID` (a plan not stored included). For `PAID` the person's advisory lock is taken shared until the transaction ends and an
-      off row refuses (`TURNED_OFF`). A refusal writes nothing and hands back nothing sealed. Then the opening's row, then the
+      basis by `identity.ai_work_basis_internal` (above). For `PAID` the person's advisory lock is taken shared until the
+      transaction ends and an off row refuses (`TURNED_OFF`). A refusal writes nothing and hands back nothing sealed. Then the opening's row, then the
       audit row by `staff.record_mutation` (event `GRANT`, reason `SECURITY_RESPONSE`, reference `ai-work-read:<reply id>`, the
       request hash binding the staff member, the reply, the run, the basis and the operation, with the independent alert, whose
       sealed metadata carries the same reference), and only then `identity.ai_work_sealed_internal` hands back the sealed reply
@@ -3090,7 +3098,7 @@ Nothing at all while the server's setting `IMPROVE_READING_OFFERED` is off.
     - `staff.confirm_ai_work(jsonb,text,uuid,boolean)`: after the API opened the seal, the Owner or a reader still, and
       `identity.ai_work_confirm_internal` asks again: the server's setting, the opening's row by this staff member and at most two
       minutes old (`EXPIRED`), a live account with no closing asked for, still the run's only owner, the debate live, and for
-      `PAID`, or a `FREE` one whose debate or dig the check has kept private since, the setting on and not turned off since the opening began
+      `PAID`, or whose basis is `PAID` now (a page taken down or held meanwhile), the setting on and not turned off since the opening began
       (`off_at` at or after the opening refuses, even if on again). The API shows nothing unless it answers `OPEN`.
     - `staff.read_ai_work_readers(jsonb,text)`: the Owner's list (`TEAM_GRANT` before and after, and the owner designation):
       each active member but the Owner, by `staff-<id>` as 0146's page names them, with since when they may read AI work.
@@ -3109,7 +3117,7 @@ Nothing at all while the server's setting `IMPROVE_READING_OFFERED` is off.
   those gated by the session's token and the doors among those that ask staff authority
   (`tests/integration/security-review-hardening-database.test.ts`).
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three new tables and fourteen new functions the release before
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three new tables and sixteen new functions the release before
 never reads or calls; no earlier table, function, CHECK or grant changes (the audit rows use 0085's existing event and reasons); no
 billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. One statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the

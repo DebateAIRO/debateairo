@@ -571,10 +571,17 @@ export const AiProblemsPageSchema = z.object({
 }).strict();
 export type AiProblemsPage = z.infer<typeof AiProblemsPageSchema>;
 /**
- * What GET /v1/admin/ai-problems answers: the page, and `reading`, whether a row's stored reply may be opened here ("Read this reply",
- * 0235): the server offers the reading (IMPROVE_READING_OFFERED).
+ * What GET /v1/admin/ai-problems answers: the page, `reading`, whether a row's stored reply may be opened here ("Read this reply",
+ * 0235: the server offers the reading, IMPROVE_READING_OFFERED), and `money`. The Owner's page has `money` true and every charge. A
+ * member the Owner allowed to read AI work gets `money` false and every `charge_micros` null: the AI cost figures are the Owner's
+ * alone, and the database leaves them out of a member's answer.
  */
-export const AiProblemsTabSchema = z.object({ ...AiProblemsPageSchema.shape, reading: z.boolean() }).strict();
+export const AiProblemsTabSchema = z.discriminatedUnion("money", [
+    z.object({ ...AiProblemsPageSchema.shape, reading: z.boolean(), money: z.literal(true) }).strict(),
+    z.object({ ...AiProblemsPageSchema.shape, reading: z.boolean(), money: z.literal(false),
+        lines: z.array(AiProblemLineSchema.extend({ charge_micros: z.null() }).strict()).max(300),
+        latest: z.array(AiProblemRowSchema.extend({ charge_micros: z.null() }).strict()).max(200) }).strict()
+]);
 export type AiProblemsTab = z.infer<typeof AiProblemsTabSchema>;
 
 /**

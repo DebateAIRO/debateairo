@@ -6,7 +6,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0235, reading the AIs' work to help us improve (expand; migrations/lineage/README.md "Reading the AIs' work (0235)"): three
  * tables (the person's "Help us improve", on unless they turned it off; the opening being made, ids and times only; the members the
- * Owner gave "may read AI work") and fourteen functions: the person's read, off and on on the API's authorization login, the team's
+ * Owner gave "may read AI work") and sixteen functions: the person's read, off and on on the API's authorization login, the team's
  * five doors on the API's billing role (0234's AI problems for the Owner or a reader, an opening written down before the sealed reply
  * is handed out, its confirmation once the API opened it, the Owner's list of readers and the Owner's change of it under a key
  * proof), and the functions they call. No CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps
@@ -17,8 +17,10 @@ const VERSION = "ai-work-reading-forward0235-v1";
 const MANIFEST_PATH = "lineage/ai-work-reading-forward0235.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0234_ai_problems.sql";
-/** The fourteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The sixteen functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
+  "identity.ai_work_public_run_internal(uuid)",
+  "identity.ai_work_basis_internal(uuid,uuid)",
   "identity.improve_setting_state_internal(uuid)",
   "identity.read_improve_setting(jsonb)",
   "identity.turn_off_improve_setting(jsonb,jsonb)",
@@ -27,7 +29,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.ai_work_sealed_internal(uuid,uuid,uuid)",
   "identity.ai_work_confirm_internal(uuid,uuid,boolean)",
   "staff.ai_work_access_internal(jsonb,text)",
-  "staff.read_ai_problems_v2(jsonb,text,integer)",
+  "staff.read_ai_problems_v2(jsonb,text,integer,boolean)",
   "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)",
   "staff.confirm_ai_work(jsonb,text,uuid,boolean)",
   "staff.read_ai_work_readers(jsonb,text)",

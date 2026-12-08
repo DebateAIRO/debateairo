@@ -2,11 +2,14 @@
 // Migration 0235 on real PostgreSQL, with the real content cipher: a person's "Help us improve", on with no row, and the team's
 // opening of one AI reply. The reply is sealed by the ledger's own writer under the debate's key; the door checks who may read and
 // what allows the opening, writes the opening's row and the staff audit row, and only then hands back the sealed reply and its facts,
-// which open under the debate's key; the confirmation asks again. A paid-plan debate opens while the person's setting is on (no row
-// included) and is refused while it is off, or when it was turned off and on again while the opening ran; a debate asked on Free and
-// a public debate's report call open whatever the setting. Refused: no staff authority, a member the Owner did not allow (in the
-// database), the server's setting off, an unknown reply, a closed account, an erased debate. The Owner gives and takes back "may read
-// AI work" with a key proof. The step applies a second time. Deleting the account takes its rows. Words and amounts are made up.
+// which open under the debate's key; the confirmation asks again. A run that is not public now opens only while its person's setting
+// is on (no row included), and is refused while it is off or when it was turned off and on again while the opening ran: a paid-plan
+// debate, and a Free debate with no ask row, no outcome yet, a refused or a failed one, or one taken down or held, and a dig not
+// allowed onto a page. A published Free debate on its page, a dig allowed onto it, and a report call of a page public now open
+// whatever the setting. Refused: no staff authority, a member the Owner did not allow (in the database), the server's setting off,
+// an unknown reply, a closed account, an erased debate. The Owner gives and takes back "may read AI work" with a key proof, bound to
+// the Owner's current designation. A member reads the AI problems only while the server offers the reading, and with no charge.
+// The step applies a second time. Deleting the account takes its rows. Words and amounts are made up.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,9 +34,9 @@ const envelope = () => ({ v: 1, keyId: "fixture-key", nonce: "AAAAAAAAAAAAAAAA",
 const ROLES = ["debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay",
   "debateai_data_export_worker", "debateai_rls_all_accounts"];
 const PERSON_FUNCTIONS = ["identity.read_improve_setting(jsonb)", "identity.turn_off_improve_setting(jsonb,jsonb)", "identity.turn_on_improve_setting(jsonb,jsonb)"];
-const DOORS = ["staff.read_ai_problems_v2(jsonb,text,integer)", "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)",
+const DOORS = ["staff.read_ai_problems_v2(jsonb,text,integer,boolean)", "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)",
   "staff.read_ai_work_readers(jsonb,text)", "staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"];
-const INTERNAL = ["identity.improve_setting_state_internal(uuid)", "identity.ai_work_open_internal(uuid,uuid,uuid,boolean)",
+const INTERNAL = ["identity.ai_work_public_run_internal(uuid)", "identity.ai_work_basis_internal(uuid,uuid)", "identity.improve_setting_state_internal(uuid)", "identity.ai_work_open_internal(uuid,uuid,uuid,boolean)",
   "identity.ai_work_sealed_internal(uuid,uuid,uuid)", "identity.ai_work_confirm_internal(uuid,uuid,boolean)", "staff.ai_work_access_internal(jsonb,text)",
   "staff.ai_work_reader_body(jsonb)"];
 const TABLES = ["identity.improve_setting", "identity.ai_work_opening", "staff.ai_work_reader"];
@@ -95,6 +98,31 @@ async function send(runId: string, outcome: "OK" | "FAILED" | "TIMED_OUT" | "REF
 }
 /** The plan a run was asked on, as the API stores it at the start. */
 const asked = (runId: string, plan: "free" | "premium" | null) => seeded([["UPDATE core.run SET plan_tier=$2 WHERE run_id=$1", [runId, plan]]]);
+/** 0137's record of a Free ask and how its publish ended: null for one still waiting. */
+const freeAsk = (runId: string, outcome: "PUBLISHED" | "REFUSED" | null, publicationRef: string | null = null) =>
+  seeded([[`INSERT INTO identity.free_public_ask(run_id,owner_ref,outcome,publication_ref,decided_at) VALUES($1,$2,$3::text,$4,CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)`,
+    [runId, fixture.ownerRef, outcome, publicationRef]]]);
+/** A visibility event of a run, as 0039's publish and unpublish write one: PUBLISHED puts it on its page, PRIVATE takes it down. */
+const visibility = (runId: string, publicationRef: string, state: "PUBLISHED" | "PRIVATE") =>
+  seeded([[`INSERT INTO core.run_visibility_event(run_id,publication_ref,state,actor_audit_token,warning_version,occurred_at,at_seq)
+    VALUES($1,$2,$3::text,gen_random_uuid(),CASE WHEN $3::text='PUBLISHED' THEN 'PUBLIC_INDEXED_V1' ELSE 'COPIES_MAY_PERSIST_V1' END,now(),
+      (SELECT COALESCE(max(at_seq),0)+1 FROM core.run_visibility_event))`, [runId, publicationRef, state]]]);
+/** A Free debate published by 0137's Free publish and on its page now. */
+async function published(runId: string): Promise<string> {
+  const publicationRef = randomUUID();
+  await freeAsk(runId, "PUBLISHED", publicationRef);
+  await visibility(runId, publicationRef, "PUBLISHED");
+  return publicationRef;
+}
+/** A review's hide (0150) or its putting back. */
+let reviewRevision = 0;
+const review = (publicationRef: string, action: "HIDE" | "REPUBLISH") => seeded([[`INSERT INTO identity.public_review_event
+    (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256) VALUES($1,$2,$3,$4,$5,$6)`,
+  [publicationRef, ++reviewRevision, action, randomUUID(), randomUUID(), "e".repeat(64)]]]);
+/** A dig's contribution to a public page and the check's outcome: null for one not settled yet. */
+const contribution = (dig: string, root: string, outcome: "ALLOWED" | "REFUSED" | "UNAVAILABLE" | null) => seeded([[`INSERT INTO identity.public_contribution
+    (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,outcome,checked_at) VALUES($1,$2,$3,$4,$4,$5::text,CASE WHEN $5::text IS NULL THEN NULL ELSE now() END)
+  ON CONFLICT (dig_run_id) DO UPDATE SET outcome=EXCLUDED.outcome,checked_at=EXCLUDED.checked_at`, [dig, fixture.ownerRef, randomUUID(), root, outcome]]]);
 
 const setting = () => new PostgresImproveSettingRepository(person, audit);
 const doors = () => new PostgresAiWorkReadRepository(api);
@@ -107,7 +135,7 @@ async function open(actor: Actor, artifactId: string, offered = true) {
   return { operationId, opened };
 }
 const confirm = (actor: Actor, operationId: string, offered = true) => doors().confirm({ context: actor.context as never, tokenHash: hash(actor.sessionId), operationId, offered });
-const problems = (actor: Actor) => api.query("SELECT staff.read_ai_problems_v2($1::jsonb,$2,7) AS problems", [actor.context, hash(actor.sessionId)]);
+const problems = (actor: Actor, offered = true) => api.query("SELECT staff.read_ai_problems_v2($1::jsonb,$2,7,$3) AS problems", [actor.context, hash(actor.sessionId), offered]);
 const openings = async (artifactId: string) => (await db().query("SELECT operation_id::text, user_id::text, run_id::text, staff_id::text, basis FROM identity.ai_work_opening WHERE raw_artifact_id=$1 ORDER BY opened_at", [artifactId])).rows;
 const audits = async (artifactId: string) => (await db().query("SELECT operation_id::text, event_type, actor_staff_id::text, subject_staff_id::text, reason_code, ticket_ref FROM staff.audit_event WHERE ticket_ref=$1 ORDER BY recorded_at", [`ai-work-read:${artifactId}`])).rows;
 const settingRow = async (userId: string) => (await db().query("SELECT enabled, on_at, off_at FROM identity.improve_setting WHERE user_id=$1", [userId])).rows[0] ?? null;
@@ -134,6 +162,7 @@ let refused: string;
 let healthy: string;
 let freeRun: string;
 let freeReply: string;
+let freePage: string;
 
 beforeAll(async () => {
   fixture = await startContentRunFixture("ai-work-reading");
@@ -158,6 +187,7 @@ beforeAll(async () => {
   freeRun = await fixture.createEncryptedRun("A question asked on Free");
   await asked(freeRun, "free");
   freeReply = await send(freeRun, "REFUSED");
+  freePage = await published(freeRun);
 }, 300_000);
 
 afterAll(async () => {
@@ -196,11 +226,15 @@ describe("0235: who may reach the tables and the functions", () => {
 });
 
 describe("0235: the person's \"Help us improve\"", () => {
-  it("is on with no row and shown to a person with a paid-plan debate; not shown to one without any", async () => {
+  it("is on with no row and shown to a person with a debate not public; not shown to one without any, who can still turn it off", async () => {
     expect(await settingRow(fixture.userId)).toBeNull();
     expect(await setting().read(personSession)).toEqual({ state: "on", offSince: null, shown: true });
-    expect(await setting().read({ userId: member.userId, sessionId: member.sessionId, tokenHash: hash(member.sessionId) }))
-      .toEqual({ state: "on", offSince: null, shown: false });
+    // A new buyer with no debate yet: the database does not show it (the Settings page does, from the plan), and off works.
+    const buyer = await staffActor(false);
+    const own = { userId: buyer.userId, sessionId: buyer.sessionId, tokenHash: hash(buyer.sessionId) };
+    expect(await setting().read(own)).toEqual({ state: "on", offSince: null, shown: false });
+    expect(await setting().turnOff(own, source)).toMatchObject({ state: "off", shown: true });
+    expect(await settingRow(buyer.userId)).toMatchObject({ enabled: false });
   });
 
   it("refuses another account's id or a stale token; off always, on only while offered; each change in the person's own audit trail", async () => {
@@ -264,7 +298,7 @@ describe("0235: the opening", () => {
     expect(await confirm(owner, operationId)).toBe("OPEN");
   });
 
-  it("refuses a paid-plan debate while the setting is off, and writes nothing; a Free debate and a public report call open all the same", async () => {
+  it("with the setting off: a paid-plan debate is refused and nothing written; a published Free debate on its page and its report calls open", async () => {
     await setting().turnOff(personSession, source);
     const before = await audits(refused);
     expect((await open(owner, refused)).opened).toEqual({ outcome: "TURNED_OFF" });
@@ -273,61 +307,102 @@ describe("0235: the opening", () => {
     expect(free.opened).toMatchObject({ outcome: "OPEN", basis: "FREE", runId: freeRun });
     expect(await confirm(owner, free.operationId)).toBe("OPEN");
     for (const key of ["PUBLIC_REPORT:ANSWER_CHECK:1", "PUBLIC_REPORT:ANSWER_CHECK:1:BACKUP", "REPAIR:STRUCTURE:PUBLIC_REPORT:ANSWER:1"]) {
-      const carried = await send(paidRun, "FAILED", "SCHEMA_FAILED", key);
+      const carried = await send(freeRun, "FAILED", "SCHEMA_FAILED", key);
       const report = await open(owner, carried);
       expect(report.opened, key).toMatchObject({ outcome: "OPEN", basis: "PUBLIC_REPORT" });
       expect(await confirm(owner, report.operationId), key).toBe("OPEN");
+      // A report call on a run whose page is not public is the run's person's to allow.
+      const unpublished = await send(paidRun, "FAILED", "SCHEMA_FAILED", key);
+      expect((await open(owner, unpublished)).opened, key).toEqual({ outcome: "TURNED_OFF" });
     }
     await setting().turnOn(personSession, true, source);
   });
 
-  it("opens a Free debate's reply for a person with no row at all", async () => {
-    const someone = await fixture.createEncryptedRun("Another question asked on Free");
-    await asked(someone, "free");
-    const reply = await send(someone, "OK", "PARSED");
-    await db().query("DELETE FROM identity.improve_setting WHERE user_id=$1", [fixture.userId]);
-    expect(await settingRow(fixture.userId)).toBeNull();
-    expect((await open(owner, reply)).opened).toMatchObject({ outcome: "OPEN", basis: "FREE" });
+  it("a Free debate that is not public obeys the switch: no ask row, an ask still waiting, a refused one, a failed one", async () => {
+    const cases: Array<readonly [string, (runId: string) => Promise<void>]> = [
+      ["no ask row (asked before the Free publish)", async () => {}],
+      ["an ask still waiting", async (runId) => { await freeAsk(runId, null); }],
+      ["refused by the check", async (runId) => { await freeAsk(runId, "REFUSED"); }],
+      ["failed", async (runId) => {
+        await freeAsk(runId, null);
+        await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,terminal_reason,created_at_seq)
+          VALUES ($1,$2,'row','[]'::jsonb,$3,'FAILED','RUNNER_EXECUTION_FAILED:PROVIDER',ledger.allocate_sequence())`, [randomUUID(), runId, randomUUID()]]]);
+      }]
+    ];
+    for (const [name, make] of cases) {
+      const run = await fixture.createEncryptedRun(`A Free question: ${name}`);
+      await asked(run, "free");
+      await make(run);
+      const reply = await send(run, "FAILED");
+      await setting().turnOff(personSession, source);
+      expect((await open(owner, reply)).opened, name).toEqual({ outcome: "TURNED_OFF" });
+      await setting().turnOn(personSession, true, source);
+      expect((await open(owner, reply)).opened, name).toMatchObject({ outcome: "OPEN", basis: "PAID" });
+    }
   });
 
-  it("treats a Free debate the publication check kept private as a paid one: only while the setting is on, and Settings shows it", async () => {
-    const kept = await fixture.createEncryptedRun("A Free question the check kept private");
-    await asked(kept, "free");
-    const reply = await send(kept, "FAILED");
-    const owned = { userId: member.userId, sessionId: member.sessionId, tokenHash: hash(member.sessionId) };
-    await db().query("INSERT INTO identity.free_public_ask(run_id,owner_ref,outcome,decided_at) VALUES($1,$2,'REFUSED',now())", [kept, fixture.ownerRef]);
+  it("a published Free debate taken down or held by a review is no longer public: the switch decides, at the opening and at the confirmation", async () => {
+    const run = await fixture.createEncryptedRun("A Free question published, then taken down");
+    await asked(run, "free");
+    const page = await published(run);
+    const reply = await send(run, "FAILED");
+    const report = await send(run, "FAILED", "SCHEMA_FAILED", "PUBLIC_REPORT:STORY:1");
     await setting().turnOff(personSession, source);
+    expect((await open(owner, reply)).opened).toMatchObject({ outcome: "OPEN", basis: "FREE" });
+    // Held by a review: neither the debate nor its report call is public.
+    const early = await open(owner, reply);
+    await review(page, "HIDE");
     expect((await open(owner, reply)).opened).toEqual({ outcome: "TURNED_OFF" });
+    expect((await open(owner, report)).opened).toEqual({ outcome: "TURNED_OFF" });
+    expect(await confirm(owner, early.operationId)).toBe("TURNED_OFF");
+    await review(page, "REPUBLISH");
+    expect((await open(owner, report)).opened).toMatchObject({ outcome: "OPEN", basis: "PUBLIC_REPORT" });
+    // Taken down (0190's takedown and the owner's unpublish write a PRIVATE event).
+    const before = await open(owner, report);
+    await visibility(run, page, "PRIVATE");
+    expect((await open(owner, reply)).opened).toEqual({ outcome: "TURNED_OFF" });
+    expect((await open(owner, report)).opened).toEqual({ outcome: "TURNED_OFF" });
+    expect(await confirm(owner, before.operationId)).toBe("TURNED_OFF");
     await setting().turnOn(personSession, true, source);
     expect((await open(owner, reply)).opened).toMatchObject({ outcome: "OPEN", basis: "PAID" });
-    // A dig into a public Free debate is the root's, unless the check kept the dig off the page: then it is private, as a paid one.
+  });
+
+  it("a dig on a published Free debate opens only when the check allowed it onto the page; otherwise its own person's switch decides", async () => {
     const dig = await fixture.createEncryptedRun("A dig into a public Free debate");
     await asked(dig, "free");
-    const digReply = await send(dig, "FAILED");
-    const contribution = (outcome: "ALLOWED" | "REFUSED") => seeded([[`INSERT INTO identity.public_contribution(dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,outcome,checked_at)
-      VALUES($1,$2,$3,$4,$4,$5,now()) ON CONFLICT (dig_run_id) DO UPDATE SET outcome=EXCLUDED.outcome`, [dig, fixture.ownerRef, randomUUID(), freeRun, outcome]]]);
-    await contribution("ALLOWED");
+    const reply = await send(dig, "FAILED");
     await setting().turnOff(personSession, source);
-    expect((await open(owner, digReply)).opened).toMatchObject({ outcome: "OPEN", basis: "FREE" });
-    await contribution("REFUSED");
-    expect((await open(owner, digReply)).opened).toEqual({ outcome: "TURNED_OFF" });
+    // No contribution row: a private dig, not on any page.
+    expect((await open(owner, reply)).opened).toEqual({ outcome: "TURNED_OFF" });
+    for (const outcome of [null, "UNAVAILABLE", "REFUSED"] as const) {
+      await contribution(dig, freeRun, outcome);
+      expect((await open(owner, reply)).opened, String(outcome)).toEqual({ outcome: "TURNED_OFF" });
+    }
+    await contribution(dig, freeRun, "ALLOWED");
+    const allowed = await open(owner, reply);
+    expect(allowed.opened).toMatchObject({ outcome: "OPEN", basis: "FREE" });
+    // The check's outcome changing to unavailable meanwhile (0190 sets it when a page is deleted) is honoured at the confirmation.
+    await contribution(dig, freeRun, "UNAVAILABLE");
+    expect(await confirm(owner, allowed.operationId)).toBe("TURNED_OFF");
     await setting().turnOn(personSession, true, source);
-    expect((await open(owner, digReply)).opened).toMatchObject({ outcome: "OPEN", basis: "PAID" });
-    // A Free opening whose debate the check keeps private meanwhile is asked as a paid one at its confirmation.
-    const running = await fixture.createEncryptedRun("A Free question still running");
-    await asked(running, "free");
-    const ran = await send(running, "OK", "PARSED");
-    const early = await open(owner, ran);
-    expect(early.opened).toMatchObject({ outcome: "OPEN", basis: "FREE" });
-    await db().query("INSERT INTO identity.free_public_ask(run_id,owner_ref,outcome,decided_at) VALUES($1,$2,'REFUSED',now())", [running, fixture.ownerRef]);
-    await setting().turnOff(personSession, source);
-    expect(await confirm(owner, early.operationId)).toBe("TURNED_OFF");
-    await setting().turnOn(personSession, true, source);
-    // A person with no paid-plan debate is shown the switch once the check kept a Free debate of theirs private.
-    expect((await setting().read(owned)).shown).toBe(false);
-    const memberOwner = (await db().query('SELECT owner_ref::text AS owner_ref FROM identity."user" WHERE user_id=$1', [member.userId])).rows[0].owner_ref as string;
-    await db().query("INSERT INTO identity.free_public_ask(run_id,owner_ref,outcome,decided_at) VALUES($1,$2,'REFUSED',now())", [randomUUID(), memberOwner]);
-    expect((await setting().read(owned)).shown).toBe(true);
+    expect((await open(owner, reply)).opened).toMatchObject({ outcome: "OPEN", basis: "PAID" });
+  });
+
+  it("shows the switch to a person with a run that is not public, and not to one whose only debate is public", async () => {
+    const fan = await staffActor(false);
+    const own = { userId: fan.userId, sessionId: fan.sessionId, tokenHash: hash(fan.sessionId) };
+    const fanOwner = (await db().query('SELECT owner_ref::text AS owner_ref FROM identity."user" WHERE user_id=$1', [fan.userId])).rows[0].owner_ref as string;
+    // For this test only, the published Free debate is named as the fan's one run too.
+    await seeded([["INSERT INTO core.run_ownership_event(run_id,owner_ref,at_seq) VALUES($1,$2,(SELECT COALESCE(max(at_seq),0)+1 FROM core.run_ownership_event))", [freeRun, fanOwner]]]);
+    try {
+      expect((await setting().read(own)).shown).toBe(false);
+      await visibility(freeRun, freePage, "PRIVATE");
+      expect((await setting().read(own)).shown).toBe(true);
+      await visibility(freeRun, freePage, "PUBLISHED");
+      expect((await setting().read(own)).shown).toBe(false);
+    } finally {
+      await seeded([["DELETE FROM core.run_ownership_event WHERE run_id=$1 AND owner_ref=$2", [freeRun, fanOwner]]]);
+    }
   });
 
   it("treats a run whose plan is not stored as paid", async () => {
@@ -340,6 +415,13 @@ describe("0235: the opening", () => {
     expect((await open(owner, reply)).opened).toMatchObject({ outcome: "OPEN", basis: "PAID" });
   });
 
+  it("opens with no setting row at all: a published Free debate, and a paid-plan one (on by default)", async () => {
+    await db().query("DELETE FROM identity.improve_setting WHERE user_id=$1", [fixture.userId]);
+    expect(await settingRow(fixture.userId)).toBeNull();
+    expect((await open(owner, freeReply)).opened).toMatchObject({ outcome: "OPEN", basis: "FREE" });
+    expect((await open(owner, refused)).opened).toMatchObject({ outcome: "OPEN", basis: "PAID" });
+  });
+
   it("refuses while the server does not offer it, an unknown reply, a closed account and an erased debate, and writes nothing", async () => {
     expect((await open(owner, refused, false)).opened).toEqual({ outcome: "NOT_OFFERED" });
     expect((await open(owner, randomUUID())).opened).toEqual({ outcome: "NOT_AI_WORK" });
@@ -349,7 +431,6 @@ describe("0235: the opening", () => {
     expect((await open(owner, freeReply)).opened).toEqual({ outcome: "ACCOUNT_CLOSED" });
     await db().query("UPDATE identity.account_erasure_request SET cancelled_at=now() WHERE erasure_id=$1", [erasure]);
     const erasedRun = await fixture.createEncryptedRun("Another question only a person wrote");
-    await asked(erasedRun, "free");
     const erasedReply = await send(erasedRun, "TIMED_OUT");
     await fixture.eraseRunContent(erasedRun);
     expect((await open(owner, erasedReply)).opened).toEqual({ outcome: "DEBATE_GONE" });
@@ -390,6 +471,16 @@ describe("0235: the opening", () => {
   });
 });
 
+/** Makes `actor` the Owner, as an Owner's recovery does: a new designation row, the old one made inactive; its context read again. */
+async function designate(actor: Actor): Promise<Actor> {
+  await db().query("UPDATE staff.owner_designation SET active=false WHERE active");
+  await db().query("INSERT INTO staff.owner_designation(staff_id) VALUES($1)", [actor.staffId]);
+  const context = (await api.query("SELECT staff.read_context($1,$2,$3) AS context", [actor.userId, actor.sessionId, hash(actor.privilegeId)])).rows[0].context as Record<string, unknown>;
+  return { ...actor, context };
+}
+const charges = (answer: Record<string, unknown>) => [...(answer.lines as Array<Record<string, unknown>>), ...(answer.latest as Array<Record<string, unknown>>)]
+  .filter((row) => "charge_micros" in row).length;
+
 describe("0235: who may read AI work", () => {
   it("the Owner's list names every active member but the Owner; the Owner gives it with the key, and the member then reads", async () => {
     const before = await doors().readReaders(owner.context as never, hash(owner.sessionId));
@@ -412,25 +503,56 @@ describe("0235: who may read AI work", () => {
     expect(opened).toMatchObject({ outcome: "OPEN", basis: "PAID" });
     expect(await confirm(reader, operationId)).toBe("OPEN");
     expect((await audits(refused)).at(-1)).toMatchObject({ operation_id: operationId, actor_staff_id: reader.staffId });
-    expect((await problems(reader)).rows[0].problems).toMatchObject({ sends: expect.any(Number) });
     // The Owner's list stays the Owner's.
     await expect(doors().readReaders(reader.context as never, hash(reader.sessionId))).rejects.toThrow();
   });
 
-  it("taking it back stops the member at once, an opening under way included; a new Owner's team starts with nobody allowed", async () => {
+  it("the AI problems: the Owner always and with every charge; a member only while the server offers the reading, and with no charge", async () => {
+    const owners = (await problems(owner, false)).rows[0].problems as Record<string, unknown>;
+    expect(owners.money).toBe(true);
+    expect(charges(owners)).toBe((owners.lines as unknown[]).length + (owners.latest as unknown[]).length);
+    expect((owners.latest as unknown[]).length).toBeGreaterThan(0);
+    await expect(problems(reader, false)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    const readers = (await problems(reader, true)).rows[0].problems as Record<string, unknown>;
+    expect(readers.money).toBe(false);
+    expect(charges(readers)).toBe(0);
+    expect((readers.latest as unknown[]).length).toBe((owners.latest as unknown[]).length);
+    expect(JSON.stringify(readers)).not.toContain("charge_micros");
+  });
+
+  it("taking it back stops the member at once, an opening under way included", async () => {
     const { operationId } = await open(reader, refused);
     const back = await changeReader(owner, "AI_WORK_READER_TAKE_BACK", reader.staffId);
     expect((await db().query("SELECT ticket_ref FROM staff.audit_event WHERE operation_id=$1", [back.operationId])).rows).toEqual([{ ticket_ref: "ai-work-reader:take-back" }]);
     await expect(confirm(reader, operationId)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
     await expect(open(reader, refused)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
     await expect(problems(reader)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
-    // Given again, then a new Owner: the old Owner's gift no longer counts.
-    await changeReader(owner, "AI_WORK_READER_GIVE", reader.staffId);
+  });
+
+  it("a gift counts only under the designation it was given in: A gives to M, B becomes Owner, then A again; the Owner of the day takes back any gift", async () => {
+    let a = owner;
+    await changeReader(a, "AI_WORK_READER_GIVE", reader.staffId);
     expect((await open(reader, refused)).opened).toMatchObject({ outcome: "OPEN" });
-    const successor = await staffActor(true);
+    const b = await staffActor(true);
     await expect(open(reader, refused)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
-    expect((await doors().readReaders(successor.context as never, hash(successor.sessionId))).find((row) => row.staffId === reader.staffId)?.since).toBeNull();
-    await changeReader(successor, "AI_WORK_READER_GIVE", reader.staffId);
+    a = await designate(a);
+    // A is Owner again under a new designation: A's old gift does not come back.
+    await expect(open(reader, refused)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    expect((await doors().readReaders(a.context as never, hash(a.sessionId))).find((row) => row.staffId === reader.staffId)?.since).toBeNull();
+    await changeReader(a, "AI_WORK_READER_GIVE", reader.staffId);
+    expect((await open(reader, refused)).opened).toMatchObject({ outcome: "OPEN" });
+    // B is Owner again: B can take back A's gift, which counts for nothing under B; nothing is left to take back after.
+    const b2 = await designate(b);
+    await expect(open(reader, refused)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    expect((await changeReader(b2, "AI_WORK_READER_TAKE_BACK", reader.staffId)).outcome).toBe("COMPLETED");
+    await expect(changeReader(b2, "AI_WORK_READER_TAKE_BACK", reader.staffId)).rejects.toThrow("AI_WORK_READER_NOT_GIVEN");
+    expect((await db().query("SELECT count(*)::int AS n FROM staff.ai_work_reader WHERE staff_id=$1 AND revoked_at IS NULL", [reader.staffId])).rows[0].n).toBe(0);
+    // B gives; then A again: B's gift is set aside by A's own, which A may give at once.
+    await changeReader(b2, "AI_WORK_READER_GIVE", reader.staffId);
+    expect((await open(reader, refused)).opened).toMatchObject({ outcome: "OPEN" });
+    a = await designate(a);
+    await expect(open(reader, refused)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    await changeReader(a, "AI_WORK_READER_GIVE", reader.staffId);
     expect((await open(reader, refused)).opened).toMatchObject({ outcome: "OPEN" });
     // A disabled member may not read, whatever the gift.
     await seeded([["UPDATE staff.subject SET state='DISABLED',capabilities='{}' WHERE staff_id=$1", [reader.staffId]]]);
