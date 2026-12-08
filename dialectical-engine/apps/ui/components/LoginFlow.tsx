@@ -8,6 +8,7 @@ import { AuthShell } from '@/components/AuthShell';
 import { SocialProviderButtons } from '@/components/auth/SocialProviderButtons';
 import { InlineFieldMessage, useFormAnnouncer } from '@/components/auth/InlineFieldMessage';
 import { EmailCodeForm, type SentEmailCode } from '@/components/auth/EmailCodeForm';
+import { useContinueFeedback } from '@/components/auth/continueFeedback';
 import { VerificationResend } from '@/components/auth/VerificationResend';
 import { botCheckRefusal, useBotCheck, withProof } from '@/components/auth/BotCheck';
 import { useStepFocus } from '@/components/auth/timedStep';
@@ -100,6 +101,8 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
     // One live region per form: says the first error of a failed submit (review fix, 2026-10-09).
     const credentialsAnnouncer = useFormAnnouncer();
     const codeAnnouncer = useFormAnnouncer();
+    // Continue fills while the answer is checked, and a wrong answer shakes what it is about (continueFeedback.ts).
+    const feedback = useContinueFeedback();
     // Signed in, with "Add a passkey on this device" offered before going on: 'offer' asks, 'added' says it worked,
     // 'ended' says in `error` why it did not. `accountLabel` is the address the person signed in with, the name the
     // browser shows for the new passkey (unknown after a passkey sign-in: it is named once made). Nothing is stored,
@@ -467,11 +470,13 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         if (addressError !== null || secretError !== null) {
             form.querySelector<HTMLElement>(addressError !== null ? '[name=email]' : '[name=password]')?.focus();
             credentialsAnnouncer.announce(addressError ?? secretError);
+            feedback.shake();
             return;
         }
         flight.current = true;
         setBusy(true);
         setError(null);
+        feedback.start();
         const owner = sequence.current;
         let checked = false;
         try {
@@ -484,6 +489,13 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             const result = await client.beginLogin(address, secret, ...withProof(proof));
             if (owner !== sequence.current)
                 return;
+            // Right: the fill reaches the end and the tick shows before the next step comes.
+            const filled = feedback.right();
+            if (filled) {
+                await filled;
+                if (owner !== sequence.current)
+                    return;
+            }
             // A browser remembered for this account: the password was enough, and the session is made.
             if (result.status === 'authenticated') {
                 finish(result, { kind: 'device' });
@@ -502,12 +514,22 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             // The bot check's refusal says what to do about it. Paid plans G3a: an address where the service is not
             // offered gets the sign-up page's sentence.
             const refusal = botCheckRefusal(failure);
-            if (owner === sequence.current)
+            const drained = feedback.wrong();
+            if (drained)
+                await drained;
+            if (owner === sequence.current) {
                 setError(refusal === 'rejected' ? t(catalog, "auth.botCheck.rejected") : refusal === 'unavailable' ? t(catalog, "auth.botCheck.unavailable")
                     : failure instanceof ContractHttpError && failure.serverCode === 'COUNTRY_SERVICE_UNAVAILABLE'
                     ? t(catalog, "auth.signUp.countryUnavailable") : t(catalog, "auth.login.signInFailed"));
+                // The site refused the email and password: both shake together, as the message never says which was wrong.
+                // Any other refusal (the bot check, the country, the site down) shakes the alert that says it.
+                const credentialsRefused = refusal === null && failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500
+                    && failure.serverCode !== 'COUNTRY_SERVICE_UNAVAILABLE';
+                feedback.shake(credentialsRefused ? ['[name=email]', '[name=password]'] : []);
+            }
         }
         finally {
+            feedback.stop();
             // A proof is single-use, whatever the answer, and a check that failed may pass when run again: the widget
             // starts over for the next try.
             if (checked)
@@ -530,6 +552,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         flight.current = true;
         setBusy(true);
         setError(null);
+        feedback.start();
         const owner = sequence.current;
         try {
             dispatched.current = true;
@@ -537,12 +560,18 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             const result = method === 'totp' && rememberDevice
                 ? await client.completeLogin(continuation.challenge_token, value.trim(), true)
                 : await client.completeLogin(continuation.challenge_token, value.trim());
+            const filled = owner === sequence.current ? feedback.right() : null;
+            if (filled)
+                await filled;
             if (owner === sequence.current)
                 finish(result, { kind: 'code', accountHasPasskey: continuation.available_methods.includes('passkey'), address: email });
         }
         catch (failure) {
             const credentialRefused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;
             if (!credentialRefused) clearStoredSupportConversation();
+            const drained = feedback.wrong();
+            if (drained)
+                await drained;
             if (owner === sequence.current) {
                 setError(failure instanceof ContractHttpError && failure.status === 429
                     ? t(catalog, "auth.login.tooManyAttempts")
@@ -551,9 +580,12 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 setCode('');
                 attempt.current.edited();
                 setRefocusCode(n => n + 1);
+                // The wrong code is gone from the field; the field shakes, so the person sees it was that.
+                feedback.shake(['[name=code]']);
             }
         }
         finally {
+            feedback.stop();
             if (owner === sequence.current) {
                 flight.current = false;
                 dispatched.current = false;
@@ -623,18 +655,26 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         flight.current = true;
         setBusy(true);
         setError(null);
+        feedback.start();
         try {
             dispatched.current = true;
             setCompleting(true);
             const result = rememberDevice
                 ? await client.completeEmailSignInCode(continuation.challenge_token, value, true)
                 : await client.completeEmailSignInCode(continuation.challenge_token, value);
+            const filled = owner === sequence.current ? feedback.right() : null;
+            if (filled)
+                await filled;
             if (owner === sequence.current)
                 finish(result, { kind: 'email', address: email });
         }
         catch (failure) {
             const credentialRefused = failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;
             if (!credentialRefused) clearStoredSupportConversation();
+            // A wrong code shakes in EmailCodeForm, once its field is emptied (`clear`).
+            const drained = feedback.wrong();
+            if (drained)
+                await drained;
             if (owner === sequence.current) {
                 // A 401 is a wrong code, or a sign-in that is over; past the code's time it can only be the second.
                 if (failure instanceof ContractHttpError && failure.status === 401 && Date.now() >= Date.parse(expiresAt))
@@ -648,6 +688,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
             }
         }
         finally {
+            feedback.stop();
             if (owner === sequence.current) {
                 flight.current = false;
                 dispatched.current = false;
@@ -730,7 +771,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
         return <AuthShell eyebrow={t(catalog, "auth.login.welcomeBack")} say={t(catalog, "auth.login.welcomeBack")} icon="mail" title={t(catalog, "auth.emailCode.title")} description={t(catalog, "auth.emailCode.sentTo", { email })} focusTitle={moved} footer={null}>
  {error ? <AuthAlert>{error}</AuthAlert> : null}
  {rememberChoice("login-remember-email")}
- <EmailCodeForm catalog={catalog} id="login-email" sent={emailStep} busy={busy} clear={clearEmailCode} inputRef={codeField} submitLabel={t(catalog, "auth.continue")} submitClass="btn wide authPrimary" onCode={value => void submitEmailCode(value)} onResend={() => void sendEmailCode()}/>
+ <EmailCodeForm catalog={catalog} id="login-email" sent={emailStep} busy={busy} clear={clearEmailCode} inputRef={codeField} submitLabel={t(catalog, "auth.continue")} submitClass="btn wide authPrimary" feedback={feedback} onCode={value => void submitEmailCode(value)} onResend={() => void sendEmailCode()}/>
  <div className="row between authMfaAlternatives">
  <button type="button" className="link sm au-txt authBackButton" disabled={busy} onClick={() => {
                 setEmailOpen(false);
@@ -757,6 +798,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                         setCodeError(t(catalog, "auth.login.codeFormat"));
                         codeField.current?.focus();
                         codeAnnouncer.announce(t(catalog, "auth.login.codeFormat"));
+                        feedback.shake();
                         return;
                     }
                     void submitCode(digits);
@@ -787,7 +829,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
  <p className="help" id="login-code-help" hidden={method !== 'totp'}>{t(catalog, "auth.login.authenticatorInstruction")}</p>
  <InlineFieldMessage id="login-code-error" message={codeError}/>
  </div>
- <button className="btn wide" type="submit" disabled={busy}>{t(catalog, "auth.continue")}</button>
+ <button ref={feedback.button} className="btn wide" type="submit" disabled={busy}>{t(catalog, "auth.continue")}</button>
  {codeAnnouncer.region}
  </form> : null}
  {emailChoice}
@@ -836,7 +878,7 @@ export function LoginFlow({ catalog = authEnglish, client = contractClient, onAu
                 setPasswordError(null);
             }} required aria-invalid={!!passwordError} aria-describedby={passwordError ? 'login-password-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-password-error" message={passwordError}/></div>
  {botCheck.widget}
- <button type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>
+ <button ref={feedback.button} type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>
  {credentialsAnnouncer.region}
  </form>
  {/* The question is said as text and the action as a link (30-auth.js); the button keeps the whole sentence as its name. */}

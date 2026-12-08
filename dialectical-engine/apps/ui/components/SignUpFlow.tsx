@@ -5,6 +5,7 @@ import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '
 import { RegionField, EMPTY_REGION_PICK, type RegionPick } from '@/components/RegionField';
 import { AuthShell } from '@/components/AuthShell';
 import { AgeConfirmBox } from '@/components/auth/AgeConfirmBox';
+import { useContinueFeedback } from '@/components/auth/continueFeedback';
 import { AuthAlert } from '@/components/auth/AuthParts';
 import { I } from '@/components/ui/kit';
 import { EmailPendingScreen } from '@/components/auth/EmailPendingScreen';
@@ -104,6 +105,8 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
     const termsInputRef = useRef<HTMLInputElement | null>(null);
     const flight = useRef(false);
     const announcer = useFormAnnouncer();
+    // Create account fills while the account is made, and a refusal shakes what it is about (continueFeedback.ts).
+    const feedback = useContinueFeedback();
     const { locale } = useChromeI18n();
     const legalOverride = canadaLegalLocale(region.country, canadaChoice);
     const documentsLocale = legalOverride ?? catalogLocale(locale);
@@ -177,6 +180,8 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 : !ageConfirmed ? ageInputRef.current : !privacyAccepted ? privacyInputRef.current : !termsAccepted ? termsInputRef.current : italyInputRef.current;
             missing?.focus();
             announcer.announce(submitHint.join(' '));
+            // What is still missing shakes: the region, or the first box not ticked.
+            feedback.shake([missing]);
             return;
         }
         const data = new FormData(form);
@@ -198,17 +203,20 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             const first = checked.email ?? checked.phone ?? checked.password ?? checked.age ?? checked.privacy ?? checked.terms;
             if (first !== undefined)
                 announcer.announce(t(catalog, first));
+            feedback.shake();
             return;
         }
         if (declaredRegion === null) return;
         if (italyMissing) {
             italyInputRef.current?.focus();
             announcer.announce(italyHint);
+            feedback.shake([italyInputRef.current]);
             return;
         }
         if (!proof) {
             setError(t(catalog, "auth.pending.proofUnavailable"));
             focusAfterRefusal(() => alertBox.current);
+            feedback.shake([]);
             return;
         }
         // Only the edition whose text was shown is ever sent.
@@ -220,8 +228,13 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         setBusy(true);
         setError(null);
         setDocumentsStale(false);
+        feedback.start();
         try {
             const acknowledgement = await client.register({ email: submitted, password: rawPassword, ...(rawPhone.trim() === '' ? {} : { phone: rawPhone }), country: declaredRegion.country, ...(declaredRegion.country === "US" ? { us_state: declaredRegion.usState! } : {}), age_confirmed: true, terms: { version: termsDocument.version, sha256: termsDocument.sha256 }, privacy: { version: privacyDocument.version, sha256: privacyDocument.sha256 }, ...(italyShown && italyApproved ? { italy_approval: true as const } : {}), locale: documentsLocale, ui_locale: locale, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, turnstile_token: proof });
+            // Right: the fill reaches the end and the tick shows before "Check your email" comes.
+            const filled = feedback.right();
+            if (filled)
+                await filled;
             setEmail('');
             setPhone('');
             setRegion(EMPTY_REGION_PICK);
@@ -239,6 +252,9 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setSubmittedEmail(submitted);
         }
         catch (failure) {
+            const drained = feedback.wrong();
+            if (drained)
+                await drained;
             if (failure instanceof ContractHttpError && failure.serverCode === ITALY_APPROVAL_REQUIRED) {
                 /* The IP leg, which only the server can see: the box appears unticked and stays shown whatever Region
                    says next, every field is kept, and focus goes to the box. The bot-check token was spent on this
@@ -247,6 +263,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 setItalyApproved(false);
                 setError(t(catalog, "auth.signUp.italyApprovalRequired"));
                 focusAfterRefusal(() => italyInputRef.current);
+                feedback.shake([italyInputRef.current]);
                 return;
             }
             if (failure instanceof ContractHttpError && failure.serverCode === 'LEGAL_DOCUMENT_STALE') {
@@ -258,6 +275,9 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 : code === 'MAIL_DAILY_LIMIT' ? t(catalog, "auth.mailDailyLimit")
                 : code === 'STATE_SIGNUP_UNAVAILABLE' ? t(catalog, "auth.signUp.stateUnavailable")
                 : ['COUNTRY_SIGNUP_UNAVAILABLE', 'COUNTRY_UNKNOWN', 'TOR_REFUSED'].includes(code) ? t(catalog, "auth.signUp.countryUnavailable") : t(catalog, "auth.signUp.creationFailed"));
+            // The refusal shakes what it is about: the address, the region, or else the alert that says it.
+            feedback.shake(code === 'EMAIL_INVALID' ? ['#signup-email'] : code === 'STATE_SIGNUP_UNAVAILABLE' ? ['#signup-region-state']
+                : code === 'COUNTRY_SIGNUP_UNAVAILABLE' ? ['#signup-region-trigger'] : []);
             // Any other refusal names no field: focus goes to the alert that says it (round 4), not back to the foot.
             if (code === 'EMAIL_INVALID')
                 focusAfterRefusal(() => form.querySelector<HTMLElement>('#signup-email'));
@@ -267,6 +287,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 focusAfterRefusal(() => alertBox.current);
         }
         finally {
+            feedback.stop();
             setProof(null);
             setProofReset(x => x + 1);
             flight.current = false;
@@ -360,7 +381,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
  {/* Create account stays unavailable until a region is chosen and the age box and both document boxes are ticked,
      and the Italy approval box too while it is shown; the hint says which of those is still missing. It is
      aria-disabled, not disabled, so Tab still reaches it and its hint; submitRegistration refuses the press. */}
- <button className="btn wide authPrimary" type="submit" aria-describedby={submitHint.length ? 'signup-submit-hint' : undefined} disabled={busy} aria-disabled={unavailable || undefined}>{busy ? t(catalog, "auth.signUp.creating") : t(catalog, "auth.signUp.createAccount")}</button>
+ <button ref={feedback.button} className="btn wide authPrimary" type="submit" aria-describedby={submitHint.length ? 'signup-submit-hint' : undefined} disabled={busy} aria-disabled={unavailable || undefined}>{busy ? t(catalog, "auth.signUp.creating") : t(catalog, "auth.signUp.createAccount")}</button>
  {submitHint.length ? <p className="sm t2" id="signup-submit-hint">{submitHint.join(' ')}</p> : null}
  </div>
  <p className="t2 authPanelFooter">{t(catalog, "auth.signUp.alreadyHaveOne")} <a className="link" href={loginHref}>{t(catalog, "auth.signUp.logIn")}</a></p>
