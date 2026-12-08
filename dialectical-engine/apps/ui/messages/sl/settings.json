@@ -248,11 +248,11 @@
   "settings.sessions.remembered": "Brskalniki, v katerih se prijavite samo z geslom: {count}. Preklic vseh sej pozabi tudi te.",
   "settings.sessions.forgetRemembered": "Pozabi zapomnjene naprave",
   "settings.sessions.rememberedForgotten": "Zapomnjene naprave so pozabljene. Vsaka prijava bo znova zahtevala drugi korak.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Pomagajte nam izboljšati",
+  "settings.improve.text": "Naša ekipa lahko pogleda, kako so modeli UI delali na vaših zasebnih razpravah, da bi našla napake in izboljšala odgovore. Nič ne zapusti naše ekipe. To lahko kadar koli izklopite.",
+  "settings.improve.on": "Vklopljeno.",
+  "settings.improve.offSince": "Izklopljeno od {date}.",
+  "settings.improve.turnOff": "Izklopi",
+  "settings.improve.turnOn": "Vklopi",
+  "settings.improve.failed": "Tega ni bilo mogoče spremeniti. Poskusite znova."
 }

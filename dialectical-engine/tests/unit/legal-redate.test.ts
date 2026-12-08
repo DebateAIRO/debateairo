@@ -106,7 +106,10 @@ describe("the day in each language's words", () => {
 });
 
 describe("the plan on the drafts as they are", () => {
-  const next = dayAfter(current.day, 1);
+  // A day after both documents' days: one of them may carry a later day than the other (the one an upload re-dated
+  // while the other, released, kept its own), and a plan re-dates a document only to a day it does not carry yet.
+  const laterOf = [current.day, currentOf("TERMS").day].sort((a, b) => Date.UTC(a.year, a.month - 1, a.day) - Date.UTC(b.year, b.month - 1, b.day))[1]!;
+  const next = dayAfter(laterOf, 1);
 
   it("starts from a record in which every translation follows the current English text of each document", () => {
     expect(translations()).toEqual(caughtUp());

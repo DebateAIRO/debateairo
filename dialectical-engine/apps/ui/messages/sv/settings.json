@@ -246,11 +246,11 @@
   "settings.sessions.remembered": "Webbläsare där du loggar in med bara lösenordet: {count}. Att återkalla alla sessioner glömmer även dem.",
   "settings.sessions.forgetRemembered": "Glöm ihågkomna enheter",
   "settings.sessions.rememberedForgotten": "Ihågkomna enheter har glömts. Varje inloggning frågar efter det andra steget igen.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Hjälp oss att bli bättre",
+  "settings.improve.text": "Vårt team kan titta på hur AI-modellerna har arbetat med dina privata debatter, för att hitta fel och göra svaren bättre. Ingenting lämnar vårt team. Du kan stänga av det när som helst.",
+  "settings.improve.on": "På.",
+  "settings.improve.offSince": "Av sedan {date}.",
+  "settings.improve.turnOff": "Stäng av",
+  "settings.improve.turnOn": "Slå på",
+  "settings.improve.failed": "Det gick inte att ändra. Försök igen."
 }
