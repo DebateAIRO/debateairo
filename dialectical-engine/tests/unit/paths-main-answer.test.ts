@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PurposeLinesSchema, type PathOutcome } from "@debateai/contract";
 import {
-  TEXT_NOT_IN_QUESTION_LANGUAGE, questionLanguageField, questionLanguageFromRun, questionLanguageSentence, type PathId
+  TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError, questionLanguageField, questionLanguageFromRun, questionLanguageSentence, type PathId
 } from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT, PREVIEW_V2_FINAL_SEATS, ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket,
@@ -712,7 +712,9 @@ describe("a path run's main answer whose checker cannot be reached", () => {
       step: "INVESTIGATION_REPORT_ANSWER_CHECK", signal: "UNREACHABLE", firstModel: GLM.providerRef, backupModel: DEEPSEEK.providerRef });
   });
 
-  it("still no backup writer: a writer that cannot answer is FAILED, whatever lists are handed over", async () => {
+  // Before the main answer had backup writers this read "still no backup writer … whatever lists are handed over": the checkers'
+  // list alone still asks no writer; the writers' own list does (below).
+  it("with the checkers' list alone, no backup writer: a writer that cannot answer is FAILED", async () => {
     const { gateway, requests } = team(() => "not json");
     const { written } = await runPathsMainAnswer(inputOf({ gateway, free: true, checkerBackups: backupsOver(gateway) }));
     expect(requests.map((request) => request.callSiteKey)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1"]);
@@ -730,7 +732,83 @@ describe("a path run's main answer whose checker cannot be reached", () => {
     const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
     const main = runner.indexOf("main = await runPathsMainAnswer({");
     expect(runner.slice(main, runner.indexOf("});", main))).toContain("checkerBackups: pathsCheckerBackups");
+    // The main answer's backup writers are the same members, in the run's panel order.
+    expect(runner.slice(main, runner.indexOf("});", main))).toContain("writerBackups: pathsCheckerBackups");
     const base = runner.indexOf("const pathOutcomesBase");
     expect(runner.slice(base, runner.indexOf("});", base))).toContain("checkerBackups: pathsCheckerBackups");
+  });
+});
+
+/* ----------------------------------------------------------------- the backup writer */
+
+describe("a path run's main answer whose writer gives no draft", () => {
+  const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" });
+  const MIMO = Object.freeze({ providerRef: "ref-mimo", model: "XiaomiMiMo/MiMo-V2.6-Pro", maker: "Xiaomi" });
+  /** The run's members in panel order, each called through the paths' one gateway: Haiku's and GLM's companies never write in Haiku's place. */
+  const membersOver = (gateway: ProviderGateway) => Object.freeze({
+    candidates: [HAIKU, GLM, DEEPSEEK, MIMO].map((entry) => Object.freeze({ provider: gateway, providerRef: entry.providerRef, maker: entry.maker }))
+  });
+  /** Haiku's draft as `haiku` says; every other writer answers. */
+  const writers = (haiku: Answer): Answer => (request, attempt) =>
+    request.providerRef === HAIKU.providerRef ? haiku(request, attempt) : JSON.stringify(ANSWER);
+
+  it("Haiku's reply refused after every repair: a writer of a third company writes it on the round after Haiku's, GLM checks it, the segments are served", async () => {
+    const { gateway, requests } = team(writers(() => "not json"));
+    const logged: Array<Readonly<{ event: string; detail: Record<string, unknown> }>> = [];
+    const { written, segments } = await runPathsMainAnswer(inputOf({ gateway, free: true, checkerBackups: membersOver(gateway),
+      writerBackups: membersOver(gateway), log: (event, detail) => { logged.push({ event, detail }); } }));
+    expect(requests.map((request) => [request.callSiteKey, request.providerRef, request.role, request.lane])).toEqual([
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", HAIKU.providerRef, "SYNTHESIZER", "served"],
+      ["COMPOSER:SYNTHESIZER:RETRY:2", DEEPSEEK.providerRef, "SYNTHESIZER", "served"],
+      ["POST_COMPOSE_R9:EVALUATOR:2", GLM.providerRef, "EVALUATOR", "served"]]);
+    // The same material: the backup writer is asked exactly what Haiku was.
+    expect(frameOf(requests[1]!.packet).fields).toEqual(frameOf(requests[0]!.packet).fields);
+    expect(written.outcome).toMatchObject({ outcome: "READY", body: ANSWER, servedRound: 2 });
+    expect(written.backup).toEqual({ code: "STORY_BACKUP_USED", signal: "UNUSABLE", firstModel: HAIKU.providerRef });
+    expect(segments.length).toBeGreaterThan(0);
+    expect(logged.find((entry) => entry.event === "STORY_BACKUP_USED")?.detail).toMatchObject({
+      runId: RUN, step: "INVESTIGATION_REPORT_ANSWER", signal: "UNUSABLE", firstModel: HAIKU.providerRef, backupModel: DEEPSEEK.providerRef });
+  });
+
+  it("Haiku cut off at its limit with no room left: the backup writes on a paid plan's rounds 3 and 4", async () => {
+    const cutOff = () => { throw new ProviderContentUnacceptedError(2, "LENGTH_EXCEEDED", "LENGTH_EXCEEDED", "raw:cut", "ledger:cut",
+      { cutOffs: 2, lastAtLowestLevel: true }); };
+    const gateway: ProviderGateway = { async call(request) {
+      if (request.providerRef === HAIKU.providerRef) cutOff();
+      return resultOf(request, isWriter(request) ? JSON.stringify(ANSWER) : SATISFIED);
+    } };
+    const asked: string[] = [];
+    const watched: ProviderGateway = { call: (request) => { asked.push(`${request.callSiteKey} ${request.providerRef}`); return gateway.call(request); } };
+    const { written } = await runPathsMainAnswer(inputOf({ gateway: watched, writerBackups: membersOver(watched) }));
+    expect(asked).toEqual([`COMPOSER:SYNTHESIZER:INITIAL:1 ${HAIKU.providerRef}`, `COMPOSER:SYNTHESIZER:RETRY:3 ${DEEPSEEK.providerRef}`,
+      `POST_COMPOSE_R9:EVALUATOR:3 ${GLM.providerRef}`]);
+    expect(written.outcome).toMatchObject({ outcome: "READY", servedRound: 3 });
+    expect(written.backup).toMatchObject({ signal: "OUT_OF_ROOM", firstModel: HAIKU.providerRef });
+  });
+
+  it("each company in turn: a backup refused too hands the answer to the next; none left, FAILED (the paths' own lines are served)", async () => {
+    const both = team((request) => (request.providerRef === MIMO.providerRef ? JSON.stringify(ANSWER) : "not json"));
+    const answered = await runPathsMainAnswer(inputOf({ gateway: both.gateway, free: true, writerBackups: membersOver(both.gateway) }));
+    expect(both.requests.filter(isWriter).map((request) => request.providerRef)).toEqual([HAIKU.providerRef, DEEPSEEK.providerRef, MIMO.providerRef]);
+    expect(answered.written.outcome.outcome).toBe("READY");
+    const none = team(() => "not json");
+    const failed = await runPathsMainAnswer(inputOf({ gateway: none.gateway, free: true, writerBackups: membersOver(none.gateway) }));
+    expect(none.requests.map((request) => request.providerRef)).toEqual([HAIKU.providerRef, DEEPSEEK.providerRef, MIMO.providerRef]);
+    expect(failed.written.outcome.outcome).toBe("FAILED");
+    expect(failed.segments).toEqual([]);
+  });
+
+  it("a writer stopped for money, or a copy that must stop, asks no backup", async () => {
+    for (const stop of [new TypedDomainError("RUN_COST_ENVELOPE_MONEY_REACHED", "money"), new TypedDomainError("RUNNER_CLAIM_LOST", "lost")]) {
+      const asked: string[] = [];
+      const gateway: ProviderGateway = { async call(request) {
+        asked.push(request.providerRef);
+        if (request.providerRef === HAIKU.providerRef) throw stop;
+        return resultOf(request, JSON.stringify(ANSWER));
+      } };
+      const { written } = await runPathsMainAnswer(inputOf({ gateway, writerBackups: membersOver(gateway) }));
+      expect(asked).toEqual([HAIKU.providerRef]);
+      expect(written.outcome.outcome).toBe("FAILED");
+    }
   });
 });

@@ -10920,9 +10920,10 @@ export class WalkingSkeletonRunner {
     }), settings.pathResults!, (error) => endsThisCopy(error) || keepAliveStop(error));
     const pathsGateway: ProviderGateway = pathsStops.gateway;
     /**
-     * Who may check in GLM's place when its check of an answer so far or of the main answer cannot be completed: the members the paths'
-     * gateway routes to, in the run's panel order, each called through that gateway (so a stop that ends this copy is still kept), and
-     * every claim-eligible member's company before the sit-out filter, so a benched writer or checker still excludes its company.
+     * Who may check in GLM's place when its check of an answer so far or of the main answer cannot be completed, and who may write the
+     * main answer in Haiku's place: the members the paths' gateway routes to, in the run's panel order, each called through that
+     * gateway (so a stop that ends this copy is still kept), and every claim-eligible member's company before the sit-out filter, so a
+     * benched writer or checker still excludes its company.
      */
     const pathsCheckerBackups: StoryCheckerBackups = Object.freeze({
       candidates: storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
@@ -12473,6 +12474,8 @@ export class WalkingSkeletonRunner {
               answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
               question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: pathsGateway, checkerBackups: pathsCheckerBackups,
+              // A writer of another company when Haiku's draft cannot be had: the same members, in the run's panel order.
+              writerBackups: pathsCheckerBackups,
               tokenCount: pathsTokenCount, log: pathsLog,
               // Task 50b: the person said what they care about (the purpose lines' marked answer): the answer says how that goal fares.
               goalStated: pathsGoalStated(pathsPurposeLines) });

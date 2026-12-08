@@ -19,8 +19,10 @@ import { fitDossierToTokenLine } from "./token-line.js";
  * V4 start step, Task 50 (spec 2026-11-03 §4.3): THE MAIN ANSWER OF A PATH RUN, written when every path's own chain has ended (Task
  * 54). It is the owner's approved "Overall view, every point" writer (31 Oct), which weighs every path and leaves none out: the
  * report's own answer step, `writeOverallAnswer`, on report.answer.v4 and report.answer-check.v3 byte for byte. Haiku writes and GLM
- * checks (the seats the paths' answers so far sit in), 2 rounds on a paid plan and 1 on Free, no backup writer; a backup checker of a
- * third company when GLM's check cannot be completed (`checkerBackups`).
+ * checks (the seats the paths' answers so far sit in), 2 rounds on a paid plan and 1 on Free; a backup checker of a third company
+ * when GLM's check cannot be completed (`checkerBackups`); and when Haiku's first draft cannot be had (its reply refused after
+ * every repair, cut off with no room left, or Haiku not reached), a writer of a third company writes it, each in turn, by the rule
+ * every report and dig step has (`writerBackups`, `runWithBackupWriters`), on the rounds after the first writer's.
  *
  * THE MATERIAL is the report's dossier (investigation-dossier.ts), built by code from the paths (`pathsDossierInput`): the question
  * (the person's care sentence is inside it, owner answer Q4), then each path in the person's order as a first-debate path: its answer
@@ -75,10 +77,15 @@ export type PathsMainAnswerInput = Readonly<{
   tokenCount: TokenCounter | undefined;
   /**
    * The run's members a backup checker may be, each called through `gateway`, and every member's company: when GLM's check cannot
-   * be completed, one model of a third company runs it, at POST_COMPOSE_R9:EVALUATOR:<r>:BACKUP. Absent: no backup checker. There is
-   * still no backup writer.
+   * be completed, one model of a third company runs it, at POST_COMPOSE_R9:EVALUATOR:<r>:BACKUP. Absent: no backup checker.
    */
   checkerBackups?: StoryCheckerBackups;
+  /**
+   * The run's members a backup writer may be, each called through `gateway`, and every member's company: when Haiku's first draft
+   * cannot be had, a writer of neither Haiku's nor GLM's company writes the answer, then the next company's when that one fails too,
+   * on the rounds after Haiku's (`COMPOSER:SYNTHESIZER:RETRY:<r>`), checked as Haiku's would be. Absent: no backup writer.
+   */
+  writerBackups?: StoryCheckerBackups;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -206,7 +213,8 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     maxRounds: input.free ? INVESTIGATION_REPORT_POLICY.freeMaxRounds : INVESTIGATION_REPORT_POLICY.maxRounds,
     // The first debate's check keeps the bound the price shown before Start counts, not the report's larger one.
     checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
-    later: false, goalStated: input.goalStated === true, writer, checker, backupCandidates: [],
+    later: false, goalStated: input.goalStated === true, writer, checker,
+    backupCandidates: input.writerBackups?.candidates ?? [], backupMakers: input.writerBackups?.makers,
     ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups }),
     material: built.material,
     // The first debate's answer calls are the writer and the checker on the served lane: the answer's own money, never walled.
