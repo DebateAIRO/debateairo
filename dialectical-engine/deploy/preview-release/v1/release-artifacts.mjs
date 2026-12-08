@@ -86,7 +86,7 @@ import { publicSiteOf } from '../../preview-auth-dev/v1/public-origins.mjs';
 import { PREVIEW_MODEL_ROSTER_FLAGS, RELEASE_KEY_PATTERN } from '../../preview-auth-dev/v1/environment.mjs';
 import { runBounded } from '../../preview-lifecycle/v1/common.mjs';
 import { addedMigrations, n1Headers } from '../../preview-lifecycle/v1/migration-steps.mjs';
-import { DATABASE_AHEAD_MAX_BYTES, DATABASE_AHEAD_MAX_STEPS, DATABASE_AHEAD_SCHEMA, validateDatabaseAheadFile } from '../../preview-auth-dev/v1/database-ahead.mjs';
+import { DATABASE_AHEAD_MAX_BYTES, DATABASE_AHEAD_MAX_CHAIN_BYTES, DATABASE_AHEAD_MAX_STEPS, DATABASE_AHEAD_SCHEMA, validateDatabaseAheadFile } from '../../preview-auth-dev/v1/database-ahead.mjs';
 import { SiteInputsRefusal, compareSiteInputs, composeSiteInputs } from './site-inputs.mjs';
 
 /** The fixed server folders the reviewed launchers already require (launch-plan.mjs: ROOT, the artifact file pattern, prepareLaunch's plan path). */
@@ -753,11 +753,12 @@ export function describeChainArgv({ sourceRoot, execPath = process.execPath }) {
     join(engine, 'packages/db/src/migration-ahead.ts')];
 }
 /**
- * Runs that child, bounded (60 s, 256 KiB): any failure, any stderr or output that is not one strict JSON value refuses
- * DATABASE_AHEAD_CHAIN_UNREADABLE. The caller checks the chain itself (validateDatabaseAheadFile).
+ * Runs that child, bounded (60 s, and the longest chain the file may carry: DATABASE_AHEAD_MAX_CHAIN_BYTES): any failure,
+ * any stderr or output that is not one strict JSON value refuses DATABASE_AHEAD_CHAIN_UNREADABLE. The caller checks the
+ * chain itself (validateDatabaseAheadFile).
  */
 async function describeForwardSteps(sourceRoot, { run = runBounded, execPath = process.execPath } = {}) {
-  const result = await run(describeChainArgv({ sourceRoot, execPath }), { cwd: join(sourceRoot, 'dialectical-engine'), env: {}, timeoutMs: 60_000, maxOutputBytes: 262_144 });
+  const result = await run(describeChainArgv({ sourceRoot, execPath }), { cwd: join(sourceRoot, 'dialectical-engine'), env: {}, timeoutMs: 60_000, maxOutputBytes: DATABASE_AHEAD_MAX_CHAIN_BYTES });
   if (result.timedOut || result.overflow || result.error || result.code !== 0 || result.stderr?.length) refuse('DATABASE_AHEAD_CHAIN_UNREADABLE');
   try { return strictJson(result.stdout); } catch { return refuse('DATABASE_AHEAD_CHAIN_UNREADABLE'); }
 }
