@@ -290,14 +290,52 @@ describe("admission prices a path debate, new or unfinished, on its own terms", 
     expect(beside.needs).toBe(deepinfraAt(r22Basis(), null));
   });
 
-  it("both seats are on the gates' model lists, even when no panel member sits on the Anthropic gate", () => {
+  it("both seats are on the gates' model lists, even when no panel member sits on the Anthropic gate, on a debate with no rotation", () => {
     const panel = PANEL.slice(0, 2);
     const needs = estimatePreviewGateNeeds({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT,
-      maxCooldownHoldsPerRun: 2, basis: pathBasis("plus", 3, "MENU", { panel }), panel, rotated: true });
+      maxCooldownHoldsPerRun: 2, basis: pathBasis("plus", 3, "MENU", { panel }), panel });
     expect(needs.map((need) => need.gate)).toEqual(["deepinfra", "anthropic"]);
     expect(needs.find((need) => need.gate === "deepinfra")!.modelIds).toContain(GLM);
     expect(needs.find((need) => need.gate === "anthropic")!.modelIds).toEqual([HAIKU]);
     expect(needs.find((need) => need.gate === "anthropic")!.callsNanoUsd).toBeGreaterThan(0n);
+  });
+
+  // Changed on purpose: this case used to price Haiku's seat on the Anthropic gate and leave the DeepInfra gate without the
+  // final calls. On a rotated debate the runner seats Haiku only when the panel holds it (`pathsFinalSeatsOf`); otherwise the
+  // rotation's writer and checker, both on the DeepInfra gate here, make every final call, so that gate must carry them.
+  it("a rotated debate whose panel lacks a final seat (it sat out at Start) prices the final calls on the panel's own gates", () => {
+    const panel = PANEL.slice(0, 2);
+    const basis = pathBasis("plus", 3, "MENU", { panel });
+    const settings = Object.freeze({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, maxCooldownHoldsPerRun: 2 });
+    const needs = estimatePreviewGateNeeds({ ...settings, callOutputTokens: OUTPUT, basis, panel, rotated: true });
+    // Haiku is asked nothing, so it is on no gate's list (its gate's model switch cannot refuse the debate).
+    expect(needs.map((need) => need.gate)).toEqual(["deepinfra"]);
+    expect(needs[0]!.modelIds).toEqual([GLM, MIMO]);
+    const { denominator, shares } = previewCallShares({ ...settings, basis, panel, dearestFor, rotated: true });
+    const sites = expectedCallsByRoleFromBasis(basis);
+    const outcomes = BigInt(admittedShapeV2Of(basis)!.counts.pathOutcomeSites / 2);
+    // Every final call on the DeepInfra gate's dearest member, in full: the main answer, every path's answer so far, the story.
+    expect(ofType(shares, "ANSWER_WRITER")).toEqual([{ model: MIMO, type: "ANSWER_WRITER", numerator: BigInt(sites.ANSWER_WRITER) * denominator }]);
+    expect(ofType(shares, "ANSWER_CHECKER")).toEqual([{ model: MIMO, type: "ANSWER_CHECKER", numerator: BigInt(sites.ANSWER_CHECKER) * denominator }]);
+    expect(ofType(shares, "PATH_OUTCOME_WRITER")).toEqual([{ model: MIMO, type: "PATH_OUTCOME_WRITER", numerator: outcomes * denominator }]);
+    expect(ofType(shares, "PATH_OUTCOME_CHECKER")).toEqual([{ model: MIMO, type: "PATH_OUTCOME_CHECKER", numerator: outcomes * denominator }]);
+    const rounds = BigInt(STORY_ROUNDS) * denominator;
+    // The first loop (the rotation's pair) and engine 2's second loop, each on the gate's dearest member.
+    expect(ofType(shares, "STORYTELLER")).toEqual([{ model: MIMO, type: "STORYTELLER", numerator: rounds },
+      { model: MIMO, type: "STORYTELLER", numerator: rounds }]);
+    expect(ofType(shares, "STORY_CHECKER")).toEqual([{ model: MIMO, type: "STORY_CHECKER", numerator: rounds },
+      { model: MIMO, type: "STORY_CHECKER", numerator: rounds }]);
+    expect(shares.some((share) => share.model === HAIKU)).toBe(false);
+    // An unfinished debate with that panel is held the same way.
+    expect(estimateUnfinishedRunHolds({ basis, panel, phase: "DEBATE", registerVersion: 31, rotated: true },
+      { ...settings, callOutputTokens: OUTPUT })).toEqual(needs);
+  });
+
+  it("a rotated debate whose panel holds both final seats keeps them, as before", () => {
+    const needs = estimatePreviewGateNeeds({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT,
+      maxCooldownHoldsPerRun: 2, basis: pathBasis("plus", 3, "MENU"), panel: PANEL, rotated: true });
+    expect(needs.find((need) => need.gate === "anthropic")!.modelIds).toEqual([HAIKU]);
+    expect(needs.find((need) => need.gate === "deepinfra")!.modelIds).toContain(GLM);
   });
 
   it("an unfinished path debate with no panel member on the Anthropic gate is still held there, for its seats", () => {
