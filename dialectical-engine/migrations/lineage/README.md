@@ -3151,10 +3151,16 @@ AI problems.
     included, at most 500 runs). SQL NULL when the id names none. The answer: the tree's runs (the root first, then each dig by
     when it was asked, with the run it was dug from and whether it was dug on a public page), how many calls and how many problem
     calls the whole tree holds, and one page of its calls: the next 500 after the call the second argument names (null for the
-    first page; a call of this tree, else `DEBATE_AI_CALLS_INPUT_INVALID`, 22023), in the order they were made (`started_at`,
-    then the ledger's `sequence`), with `next`, the `sequence` of the last call listed when more follow. With the third argument
-    true, the count of the pages and the pages hold the problem calls alone, so no problem call is lost behind the healthy ones;
-    the fourth says whether each call carries its charge (`charge_micros`); without it no call carries the key at all.
+    first page; a call of this tree, else `DEBATE_AI_CALLS_INPUT_INVALID`, 22023), in the order they were recorded: by the
+    ledger's `sequence` alone, which a call's row takes when the call ends. The allocator hands sequences out under one row lock,
+    so they commit in their own order and a call recorded after a page was read always comes after it: paging never skips a call
+    of a debate still running, as paging by `started_at` would skip one that started before a listed call and ended after its
+    page was read. `next` is the `sequence` of the last call listed when more follow. With the third argument true, the count of
+    the pages and the pages hold the problem calls alone, so no problem call is lost behind the healthy ones; the fourth says
+    whether each call carries its charge (`charge_micros`); without it no call carries the key at all.
+    - A call's charge and tokens are shown once, on the newest ledger row of its attempt (`attempt_place`), as 0207's read takes
+      a call's newest row: no key holds an attempt to one `MODEL_CALL` row, and the other readers of a debate's calls read each
+      attempt once. So the Owner's column adds up to what 0207's `ledger.read_ai_cost_debate` charges the same debate's calls.
     - Each call: when it started and finished, its run, the call site (the key with each uuid read as `#`, as 0207's and 0234's
       reads read it), the AI (the provider ref sent), the thinking level, how its row ended (`outcome`), its kind by 0234's rule
       (`CUT_OFF`, `FORM_REFUSED`, `NO_ANSWER`, `BACKUP_ASKED`, or none; a problem call is one with a kind), its tokens in and out and

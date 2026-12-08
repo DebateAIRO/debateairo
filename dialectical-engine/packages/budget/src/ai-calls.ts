@@ -3,7 +3,7 @@
  * call" table of the Team page shows.
  *
  * Plain words: every send of every AI call is one row of the ledger. The database lists one debate's calls (the debate and its
- * digs) in the order they were made, 500 at a time, each with when, which run, its call site, the AI, the thinking level, how it
+ * digs) in the order they ended, 500 at a time, each with when, which run, its call site, the AI, the thinking level, how it
  * ended, the kind of problem as the AI problems tab names it, its tokens and limit, whether it was a second send, a backup or a
  * repair, its charge for the Owner, and the id of its stored reply. This file names each call site's step by its short name and
  * its plain words, with the one mapping the AI problems tab uses (`aiProblemStepOf`), and holds every value to its shape. Pure: it

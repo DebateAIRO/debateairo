@@ -22,8 +22,8 @@ type Shown = Readonly<{ kind: "shown"; page: AiCallsTab; rows: readonly AiCallRo
 type State = Readonly<{ kind: "busy" }> | Readonly<{ kind: "notFound" }> | Readonly<{ kind: "failed" }> | Shown;
 
 /**
- * "Every AI call" of one debate (migration 0236): every call the debate and its digs made, good or failed, in the order they were
- * made, read 500 at a time ("Show the next"), or its calls with a problem alone. Filters by step and AI look at the calls read so
+ * "Every AI call" of one debate (migration 0236): every call the debate and its digs made, good or failed, in the order they ended
+ * (each is recorded when it ends, and the pages follow that record, so a debate still running loses none), read 500 at a time ("Show the next"), or its calls with a problem alone. Filters by step and AI look at the calls read so
  * far, and say so while more are left. A call with a stored reply has "Read this reply" in its first cell, so it is in reach
  * without scrolling the table sideways; the reading panel and its database rules are the AI problems tab's own. The Owner's page
  * has a Charged column; a member the Owner allowed to read AI work is sent no charge and has none.

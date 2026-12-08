@@ -29,7 +29,7 @@ function call(sequence: number, seconds: number, overrides: Record<string, unkno
   };
 }
 
-/** The first debate's calls, in the order they were made. */
+/** The first debate's calls, in the order they ended. */
 function debateCalls(): Call[] {
   const shown: Call[] = [
     call(1, 0, { step: "JUDGE:root", name: "Debate: positions", words: "writing the positions", site: "JUDGE:root:0:seat:main", outcome: "TIMED_OUT",

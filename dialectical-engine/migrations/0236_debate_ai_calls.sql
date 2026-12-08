@@ -3,7 +3,7 @@
 -- Plain words. The "One debate" view of the Team page's AI cost tab adds up one debate's charges by part, step and AI, and the AI
 -- problems tab lists the calls that went wrong; neither lists every call of one debate, so a reply that had no problem could be
 -- opened ("Read this reply", 0235) only by someone who already knew its id. This step gives one read of every AI call of one
--- debate's whole tree (the debate and its digs, as 0207's walk finds them), in the order they were made, a page at a time:
+-- debate's whole tree (the debate and its digs, as 0207's walk finds them), in the order they were recorded, a page at a time:
 --   ledger.read_debate_ai_calls   one debate, named as 0207's read of one debate names it (the debate's run, one of its digs, or its
 --                                 public page): its runs, how many calls and problem calls the tree holds, and the next 500 calls
 --                                 (or problem calls) after the one the page last showed, each with when, which run, the call site,
@@ -30,9 +30,17 @@
 --   repair       the repair AI's own call (`REPAIR:STRUCTURE:` and the key, 0120's pairing, or its reply_form STRUCTURE).
 --
 -- The bound: a tree holds at most 500 runs (0207's walk) and can hold thousands of calls. The answer counts them all and lists 500
--- at a time in the order they were made (started_at, then the ledger's sequence); `next` is the sequence of the last call listed
--- when more follow, and the next page starts after it. With p_problems the count and the pages hold the problem calls only, so
--- not one problem call is lost behind the healthy ones.
+-- at a time in the order they were recorded: by the ledger's sequence alone, which a call's row takes when the call ends. The
+-- allocator hands sequences out under one row lock, so they commit in their own order, and a call recorded after a page was read
+-- always has a higher sequence than every call on it: paging by the sequence never skips a call of a debate still running, as
+-- paging by when calls started would skip one that started before a listed call and ended after its page was read. `next` is the
+-- sequence of the last call listed when more follow, and the next page starts after it. With p_problems the count and the pages
+-- hold the problem calls only, so not one problem call is lost behind the healthy ones.
+--
+-- A call's charge and tokens are shown once: on the newest ledger row of its attempt, as 0207's read of one debate takes a call's
+-- newest row. No key holds an attempt to one MODEL_CALL row, and the other readers of a debate's calls (0204's and 0207's, and
+-- packages/serve run-call-rows.ts) each read an attempt once, by its newest row; so does the money here, and the Owner's column
+-- adds up to what the AI cost tab charges the same debate's calls.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
@@ -53,8 +61,8 @@
 --  second_send, backup, repair, input_tokens, output_tokens, thinking_tokens, cached_tokens, limit, reply_ref[, charge_micros]}],
 --  next}.
 -- site: the call site key with every uuid in it read as '#', as 0207's and 0234's reads read it. model: the provider ref that was
--- sent. Tokens in and out and the charge are what the call's charges (by attempt) add up to, null with no charge; thinking and
--- cached tokens, and the limit, are what its reply records, null with no reply.
+-- sent. Tokens in and out and the charge are what the call's charges (by attempt) add up to, on the newest row of its attempt only,
+-- null on any other and with no charge; thinking and cached tokens, and the limit, are what its reply records, null with no reply.
 CREATE OR REPLACE FUNCTION ledger.read_debate_ai_calls(p_ref uuid, p_after bigint, p_problems boolean, p_money boolean) RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -66,7 +74,6 @@ DECLARE
   v_root uuid;
   v_runs uuid[];
   v_tree jsonb;
-  v_after timestamptz;
 BEGIN
   IF p_problems IS NULL OR p_money IS NULL OR p_after < 1 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DEBATE_AI_CALLS_INPUT_INVALID';
@@ -92,10 +99,10 @@ BEGIN
       (SELECT run.as_of FROM core.run AS run WHERE run.run_id = tree.run_id) AS as_of,
       EXISTS (SELECT 1 FROM identity.public_contribution AS contribution WHERE contribution.dig_run_id = tree.run_id) AS public_dig
     FROM ledger.ai_cost_trees(ARRAY[v_root]) AS tree) AS listed;
-  IF p_after IS NOT NULL THEN
-    SELECT entry.started_at INTO v_after FROM ledger.ledger_entry AS entry
-    WHERE entry.sequence = p_after AND entry.action_kind = 'MODEL_CALL' AND entry.run_id = ANY (v_runs);
-    IF v_after IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DEBATE_AI_CALLS_INPUT_INVALID'; END IF;
+  -- A page's start is a call of this tree, read by the ledger's unique sequence.
+  IF p_after IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+      WHERE entry.sequence = p_after AND entry.action_kind = 'MODEL_CALL' AND entry.run_id = ANY (v_runs)) THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DEBATE_AI_CALLS_INPUT_INVALID';
   END IF;
   RETURN (
     -- The tree's calls, read by 0210's ledger_entry_run index, one run at a time.
@@ -119,14 +126,15 @@ BEGIN
         pg_catalog.row_number() OVER (PARTITION BY sends.run_id, sends.subject_item_id, sends.call_site_key, sends.actor_ref ORDER BY sends.sequence) AS at_key_by_ai,
         -- The same of a writer's rounds.
         pg_catalog.row_number() OVER (PARTITION BY sends.run_id, sends.subject_item_id, sends.writer ORDER BY sends.sequence) AS at_writer,
-        pg_catalog.row_number() OVER (PARTITION BY sends.run_id, sends.subject_item_id, sends.writer, sends.actor_ref ORDER BY sends.sequence) AS at_writer_by_ai
+        pg_catalog.row_number() OVER (PARTITION BY sends.run_id, sends.subject_item_id, sends.writer, sends.actor_ref ORDER BY sends.sequence) AS at_writer_by_ai,
+        -- 1 on the newest row of each attempt, which alone carries the attempt's charge and tokens.
+        pg_catalog.row_number() OVER (PARTITION BY sends.attempt_id ORDER BY sends.sequence DESC) AS attempt_place
       FROM sends
     ), page AS MATERIALIZED (
-      -- One more than a page, to know whether another follows.
+      -- One more than a page, to know whether another follows; by the ledger's sequence alone (above).
       SELECT marked.* FROM marked
-      WHERE (NOT p_problems OR marked.problem)
-        AND (v_after IS NULL OR (marked.started_at, marked.sequence) > (v_after, p_after))
-      ORDER BY marked.started_at, marked.sequence
+      WHERE (NOT p_problems OR marked.problem) AND (p_after IS NULL OR marked.sequence > p_after)
+      ORDER BY marked.sequence
       LIMIT 501
     ), shown AS MATERIALIZED (
       SELECT listed.*, artifact.thinking_tokens, artifact.cached_input_tokens, artifact.reply_form,
@@ -138,18 +146,19 @@ BEGIN
           WHEN listed.outcome IN ('FAILED', 'TIMED_OUT', 'REFUSED') THEN 'NO_ANSWER'
           WHEN listed.outcome = 'OK' AND listed.backup_key THEN 'BACKUP_ASKED'
         END AS kind
-      FROM (SELECT page.* FROM page ORDER BY page.started_at, page.sequence LIMIT 500) AS listed
+      FROM (SELECT page.* FROM page ORDER BY page.sequence LIMIT 500) AS listed
       -- Each listed call's reply is read by its own key, one row at a time: the LIMIT keeps the planner from reading the whole
       -- table of replies to join the few it needs.
       LEFT JOIN LATERAL (SELECT reply.thinking_tokens, reply.cached_input_tokens, reply.reply_form, reply.metadata_json,
           reply.reply_failure_class, reply.parse_status
         FROM ledger.raw_artifact AS reply WHERE reply.raw_artifact_id = listed.raw_artifact_ref LIMIT 1) AS artifact ON true
     ), spend AS MATERIALIZED (
-      -- The listed calls' charges, read by 0066's model_spend_run_idx and added up by attempt.
+      -- The listed calls' charges, read by 0066's model_spend_run_idx and added up by attempt, for the newest row of each attempt.
       SELECT charge.attempt_id, pg_catalog.sum(charge.charge_micros)::bigint AS charge_micros,
         pg_catalog.sum(charge.input_tokens)::bigint AS input_tokens, pg_catalog.sum(charge.output_tokens)::bigint AS output_tokens
       FROM ledger.model_spend AS charge
-      WHERE charge.run_id = ANY (v_runs) AND charge.attempt_id IN (SELECT shown.attempt_id FROM shown WHERE shown.attempt_id IS NOT NULL)
+      WHERE charge.run_id = ANY (v_runs)
+        AND charge.attempt_id IN (SELECT shown.attempt_id FROM shown WHERE shown.attempt_id IS NOT NULL AND shown.attempt_place = 1)
       GROUP BY charge.attempt_id
     )
     SELECT pg_catalog.jsonb_build_object(
@@ -169,10 +178,9 @@ BEGIN
           'input_tokens', spend.input_tokens, 'output_tokens', spend.output_tokens, 'thinking_tokens', shown.thinking_tokens,
           'cached_tokens', shown.cached_input_tokens, 'limit', shown.token_ceiling, 'reply_ref', shown.raw_artifact_ref)
           || CASE WHEN p_money THEN pg_catalog.jsonb_build_object('charge_micros', spend.charge_micros) ELSE '{}'::jsonb END
-          ORDER BY shown.started_at, shown.sequence)
-        FROM shown LEFT JOIN spend ON spend.attempt_id = shown.attempt_id), '[]'::jsonb),
-      'next', CASE WHEN (SELECT pg_catalog.count(*) FROM page) > 500
-        THEN (SELECT shown.sequence FROM shown ORDER BY shown.started_at DESC, shown.sequence DESC LIMIT 1) END)
+          ORDER BY shown.sequence)
+        FROM shown LEFT JOIN spend ON spend.attempt_id = shown.attempt_id AND shown.attempt_place = 1), '[]'::jsonb),
+      'next', CASE WHEN (SELECT pg_catalog.count(*) FROM page) > 500 THEN (SELECT pg_catalog.max(shown.sequence) FROM shown) END)
   );
 END;
 $$;

@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0236_debate_ai_calls.sql",
-    "sha256": "65159d712f25cdc8d0ddcadf6e0e74a4db3dc644d78961304b7d39908c96a284"
+    "sha256": "434bd729dbb6cf5655b3e4e64c06d84aa7379686cba76333f55695f2f84d4d00"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

@@ -13,8 +13,8 @@ import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
  * carries the charges: only the Owner's does; the database leaves every charge out of a reader's answer, and the page is sent with
  * each charge null.
  *
- * Beside it, EVERY AI CALL OF ONE DEBATE (migration 0236): the calls of one debate's tree, good or failed, in the order they were
- * made, 500 at a time, or its problem calls alone, each with its stored reply's id for "Read this reply". The AI cost tab's "One
+ * Beside it, EVERY AI CALL OF ONE DEBATE (migration 0236): the calls of one debate's tree, good or failed, in the order they
+ * ended, 500 at a time, or its problem calls alone, each with its stored reply's id for "Read this reply". The AI cost tab's "One
  * debate" shows it to the Owner, and a row of this tab opens it for the Owner or a reader. Behind the same door rule, with the same
  * `reading` and `money`.
  *

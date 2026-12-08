@@ -588,7 +588,7 @@ export type AiProblemsTab = z.infer<typeof AiProblemsTabSchema>;
 
 /**
  * "Every AI call" of one debate (migration 0236): every call of the debate's tree (the debate, its digs and the digs made on its
- * public page), good or failed, in the order they were made, 500 at a time. Asked by the id of the debate, of one of its digs or of
+ * public page), good or failed, in the order they ended, 500 at a time. Asked by the id of the debate, of one of its digs or of
  * its public page, as the AI cost tab's "One debate" is. The Owner sees it under "One debate"; the Owner and a member the Owner
  * allowed to read AI work (0235) reach it from a row of the AI problems tab. Ids, codes, counts, amounts and times only: nothing a
  * person or a model wrote. `after` is the `next` of the page before; `only=problems` lists the calls with a problem alone.
@@ -603,11 +603,12 @@ export const AiCallsQuerySchema = z.object({
 export const AiCallOutcomeSchema = z.enum(["OK", "FAILED", "TIMED_OUT", "REFUSED", "BLOCKED", "SKIPPED_BY_BUDGET"]);
 export type AiCallOutcome = z.infer<typeof AiCallOutcomeSchema>;
 /**
- * One call. `sequence` is its place in the ledger (the page's cursor). `run_id` names the debate's own run or one of its digs.
- * `kind` the AI problems tab's kind of problem, null for a call with none. `second_send`: the same AI asked again at the same call
- * site, a numbered retry, or a follow-up its reply records. `backup`: a backup checker, a seat's runner-up, another AI at the same
- * call site, or a backup writer. `repair`: the repair AI's call. Tokens in and out and the charge from the call's charges; thinking
- * and cached tokens and the limit from its reply; null where none is on record. `reply_ref` the stored reply's id, never the reply.
+ * One call. `sequence` is its place in the ledger, taken when the call ended (the order of the pages and their cursor). `run_id`
+ * names the debate's own run or one of its digs. `kind` the AI problems tab's kind of problem, null for a call with none.
+ * `second_send`: the same AI asked again at the same call site, a numbered retry, or a follow-up its reply records. `backup`: a
+ * backup checker, a seat's runner-up, another AI at the same call site, or a backup writer. `repair`: the repair AI's call. Tokens
+ * in and out and the charge from the call's charges, on the newest ledger row of its attempt only; thinking and cached tokens and
+ * the limit from its reply; null where none is on record. `reply_ref` the stored reply's id, never the reply.
  */
 export const AiCallRowSchema = z.object({
     sequence: AiProblemCountSchema.min(1), run_id: z.uuid(), started_at: AiProblemInstantSchema, finished_at: AiProblemInstantSchema,

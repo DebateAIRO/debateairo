@@ -73,10 +73,13 @@ async function ownRun(owner: RlsTestAccount, asOf: string): Promise<string> {
 type Reply = Readonly<{ parse: "PARSED" | "PARSE_FAILED" | "SCHEMA_FAILED"; finish?: string; ceiling?: number; thinking?: number | null;
   cached?: number | null; failureClass?: string | null; form?: string | null }>;
 
-/** One call: its ledger row started at `at(minute)` and finished a minute later, its reply when given, and its charge when given. */
+/**
+ * One call: its ledger row started at `at(minute)` and finished a minute later, its reply when given, and its charge when given.
+ * `attemptId`: an attempt another row already names, for a second ledger row of the same attempt.
+ */
 async function send(input: Readonly<{ runId: string; subject: string; key: string; model: string; outcome: string; minute: number; level?: string | null;
-  reply?: Reply; micros?: number; inputTokens?: number; outputTokens?: number }>): Promise<Readonly<{ attemptId: string; replyRef: string | null }>> {
-  const attemptId = randomUUID();
+  reply?: Reply; micros?: number; inputTokens?: number; outputTokens?: number; attemptId?: string }>): Promise<Readonly<{ attemptId: string; replyRef: string | null }>> {
+  const attemptId = input.attemptId ?? randomUUID();
   const replyRef = input.reply === undefined ? null : randomUUID();
   const reply = input.reply;
   await seeded([
@@ -141,7 +144,7 @@ const door = async (actor: Actor, ref: string, offered = true, after: number | n
   (await api.query("SELECT staff.read_debate_ai_calls($1::jsonb,$2,$3::uuid,$4::bigint,$5,$6) AS calls",
     [actor.context, hash(actor.sessionId), ref, after, problems, offered])).rows[0]!.calls as Answer | null;
 
-type Seeded = Readonly<{ root: string; dig: string; publicDig: string; other: string; publication: string; replies: Record<string, string>; problems: number; calls: number }>;
+type Seeded = Readonly<{ ana: RlsTestAccount; root: string; dig: string; publicDig: string; other: string; publication: string; replies: Record<string, string>; problems: number; calls: number }>;
 let s: Seeded;
 
 beforeAll(async () => {
@@ -208,6 +211,10 @@ beforeAll(async () => {
     reply: { parse: "PARSE_FAILED", finish: "length", ceiling: 16_384, failureClass: "CUT_OFF" }, micros: 66 });
   await send({ runId: dig, subject: "rewrite", key: "PATH_REWRITE:WRITER:3", model: GLM, outcome: "OK", minute: 20, reply: { parse: "PARSED" }, micros: 77 });
   await send({ runId: dig, subject: "answer", key: "COMPOSER:SYNTHESIZER:RETRY:2", model: GLM, outcome: "OK", minute: 22, reply: { parse: "PARSED" }, micros: 88 });
+  // One attempt recorded in two ledger rows, with one charge: its charge and tokens are shown once, on its newer row.
+  const twice = await send({ runId: dig, subject: "climb", key: "PATH_CLIMB:WRITER:1", model: GLM, outcome: "OK", minute: 23, reply: { parse: "PARSED" },
+    micros: 121, inputTokens: 1_210, outputTokens: 242 });
+  await send({ runId: dig, subject: "climb", key: "PATH_CLIMB:WRITER:1", model: GLM, outcome: "OK", minute: 23, attemptId: twice.attemptId });
   // Ben's public dig: a reply that says it was a same-AI follow-up with more room, and a healthy call.
   await send({ runId: publicDig, subject: "web-0", key: "WEB:read1:0:0", model: QWEN, outcome: "OK", minute: 24, reply: { parse: "PARSED", form: "LENGTH_RETRY" }, micros: 11 });
   keep("healthy", await send({ runId: publicDig, subject: "web-0", key: "WEB:plan", model: QWEN, outcome: "OK", minute: 26, reply: { parse: "PARSED" }, micros: 11 }));
@@ -218,13 +225,13 @@ beforeAll(async () => {
     SELECT ledger.allocate_sequence(), $1, gen_random_uuid(), 'MODEL_CALL', 'JUDGE:critic:root0:r' || n || ':p0', 'pile-' || n, 'UNASSIGNED', 'OK', $2,
       'input', 'contract', NULL, $3::timestamptz + n * interval '1 second', $3::timestamptz + n * interval '1 second'
     FROM generate_series(1, $4::integer) AS n`, [publicDig, QWEN, at(30), PILE]]]);
-  // The newest call of all is a problem, so a page of everything shows it only at the end, and the problem calls at once.
+  // A problem recorded after the pile, so a page of everything shows it only on the second page, and the problem calls at once.
   keep("newest", await send({ runId: root, subject: "late", key: "STORY:CHECKER:1", model: GLM, outcome: "FAILED", minute: 60, reply: { parse: "SCHEMA_FAILED" }, micros: 22 }));
-  // A call written to the ledger before another but started after it: the order is when each was made.
-  await send({ runId: root, subject: "early", key: "LANGUAGE_CHECK", model: HAIKU, outcome: "OK", minute: 1, reply: { parse: "PARSED" } });
+  // A call that started early but was recorded last of all: the list follows the record, so it comes last.
+  keep("early", await send({ runId: root, subject: "early", key: "LANGUAGE_CHECK", model: HAIKU, outcome: "OK", minute: 1, reply: { parse: "PARSED" } }));
   // Ben's own debate, which is no part of the tree.
   keep("other", await send({ runId: other, subject: "node-1", key: "JUDGE:root:0", model: GLM, outcome: "FAILED", minute: 3, reply: { parse: "SCHEMA_FAILED" }, micros: 99 }));
-  s = { root, dig, publicDig, other, publication, replies, problems: 7, calls: 16 + PILE };
+  s = { ana, root, dig, publicDig, other, publication, replies, problems: 7, calls: 18 + PILE };
 }, 300_000);
 
 afterAll(async () => {
@@ -323,14 +330,16 @@ describe("0236: one debate's calls", () => {
     expect(answer.rows.some((row) => row.reply_ref === s.replies.other)).toBe(false);
   });
 
-  it("lists the calls in the order they were made, each with its run, site, AI, level, ending, kind, way of sending, tokens, limit and reply", async () => {
+  it("lists the calls in the order they ended, each with its run, site, AI, level, ending, kind, way of sending, tokens, limit and reply", async () => {
     const { rows } = (await read(s.root))!;
-    const started = rows.map((row) => Date.parse(row.started_at as string));
-    expect([...started].sort((left, right) => left - right)).toEqual(started);
+    // By the ledger's sequence alone, the order in which the calls were recorded as each ended.
+    const recorded = rows.map((row) => row.sequence as number);
+    expect([...recorded].sort((left, right) => left - right)).toEqual(recorded);
     expect(Object.keys(rows[0]!).sort()).toEqual(["backup", "cached_tokens", "charge_micros", "finished_at", "input_tokens", "kind", "level", "limit", "model",
       "outcome", "output_tokens", "repair", "reply_ref", "run_id", "second_send", "sequence", "site", "started_at", "thinking_tokens"]);
-    // Written to the ledger later, made earlier: second in the list.
-    expect(rows.slice(0, 3).map((row) => row.site)).toEqual(["JUDGE:root:0:seat:main", "LANGUAGE_CHECK", "JUDGE:root:0:seat:runnerUp"]);
+    expect(rows.slice(0, 3).map((row) => row.site)).toEqual(["JUDGE:root:0:seat:main", "JUDGE:root:0:seat:runnerUp", "INVESTIGATION_REPORT:ANSWER_CHECK:1"]);
+    // Started early, recorded last: not on this page at all.
+    expect(rows.some((row) => row.site === "LANGUAGE_CHECK")).toBe(false);
     const by = (site: string, model?: string) => rows.filter((row) => row.site === site && (model === undefined || row.model === model));
     expect(by("JUDGE:root:0:seat:main")[0]).toMatchObject({ run_id: s.root, model: QWEN, level: "none", outcome: "TIMED_OUT", kind: "NO_ANSWER",
       second_send: false, backup: false, repair: false, input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, limit: null,
@@ -364,12 +373,30 @@ describe("0236: one debate's calls", () => {
     expect(second.calls).toBe(s.calls);
     const seen = [...first.rows, ...second.rows].map((row) => row.sequence);
     expect(new Set(seen).size).toBe(s.calls);
-    // The newest call, a problem, is the last of the second page.
-    expect(second.rows.at(-1)).toMatchObject({ site: "STORY:CHECKER:1", kind: "FORM_REFUSED", reply_ref: s.replies.newest });
+    // The problem recorded after the pile, and the call recorded last of all though it started early, end the second page.
+    expect(second.rows.slice(-2)).toMatchObject([{ site: "STORY:CHECKER:1", kind: "FORM_REFUSED", reply_ref: s.replies.newest },
+      { site: "LANGUAGE_CHECK", reply_ref: s.replies.early }]);
     expect(first.rows.some((row) => row.reply_ref === s.replies.newest)).toBe(false);
   });
 
-  it("the problem calls alone: all of them on one page, the newest included, in the order they were made", async () => {
+  it("shows a call's charge and tokens once, on the newest row of its attempt; the Owner's column adds up to the AI cost tab's for the debate", async () => {
+    const first = (await read(s.root))!;
+    const every = [...first.rows, ...(await read(s.root, first.next))!.rows];
+    const [older, newer] = every.filter((row) => row.site === "PATH_CLIMB:WRITER:1");
+    expect(older).toMatchObject({ charge_micros: null, input_tokens: null, output_tokens: null });
+    expect(newer).toMatchObject({ charge_micros: 121, input_tokens: 1_210, output_tokens: 242 });
+    const listed = every.reduce((sum, row) => sum + ((row.charge_micros as number | null) ?? 0), 0);
+    const tokens = every.reduce((sum, row) => sum + ((row.input_tokens as number | null) ?? 0), 0);
+    const cost = (await query(`SELECT sum((line->>'charge_micros')::bigint)::text AS charged, sum((line->>'input_tokens')::bigint)::text AS tokens
+      FROM jsonb_array_elements(ledger.read_ai_cost_debate($1)->'groups') AS line`, [s.root])).rows[0]!;
+    expect(listed).toBe(Number(cost.charged));
+    expect(tokens).toBe(Number(cost.tokens));
+    // The same by the door the Owner calls.
+    const owners = (await door(owner, s.root))!;
+    expect(owners.rows.filter((row) => row.site === "PATH_CLIMB:WRITER:1").map((row) => row.charge_micros)).toEqual([null, 121]);
+  });
+
+  it("the problem calls alone: all of them on one page, the newest included, in the order they ended", async () => {
     const answer = (await read(s.root, null, true))!;
     expect(answer).toMatchObject({ only_problems: true, calls: s.calls, problems: s.problems, next: null });
     expect(answer.rows.map((row) => row.kind)).toEqual(["NO_ANSWER", "FORM_REFUSED", "CUT_OFF", "FORM_REFUSED", "BACKUP_ASKED", "CUT_OFF", "FORM_REFUSED"]);
@@ -456,5 +483,39 @@ describe("0236: applied again", () => {
     expect(await read(s.root, null, true)).toEqual(before);
     expect((await door(reader, s.root))!.money).toBe(false);
     await expect(door(member, s.root)).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+  });
+});
+
+describe("0236: a debate still running loses no call between two pages", () => {
+  it("a call recorded after a page was read, though it started before every call on it, is on the next page; the same with the problem calls alone", async () => {
+    // A debate of its own: 501 healthy calls and three problem calls, recorded in that order.
+    const racing = await ownRun(s.ana, at(200));
+    await seeded([[`INSERT INTO ledger.ledger_entry (
+        sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+        input_hash, contract_hash, raw_artifact_ref, started_at, finished_at)
+      SELECT ledger.allocate_sequence(), $1, gen_random_uuid(), 'MODEL_CALL', 'JUDGE:critic:root0:r' || n || ':p0', 'race-' || n, 'UNASSIGNED', 'OK', $2,
+        'input', 'contract', NULL, $3::timestamptz + n * interval '1 second', $3::timestamptz + n * interval '1 second'
+      FROM generate_series(1, 501) AS n`, [racing, QWEN, at(210)]]]);
+    for (const minute of [230, 231, 232]) {
+      await send({ runId: racing, subject: `failed-${String(minute)}`, key: "STORY:CHECKER:1", model: GLM, outcome: "TIMED_OUT", minute });
+    }
+    const first = (await read(racing))!;
+    expect(first).toMatchObject({ calls: 504, problems: 3 });
+    expect(first.rows).toHaveLength(500);
+    // A long call that started before every call on the first page ends now, after that page was read.
+    await send({ runId: racing, subject: "long", key: "WEB:plan", model: QWEN, outcome: "OK", minute: 190, reply: { parse: "PARSED" } });
+    const second = (await read(racing, first.next))!;
+    expect(second.calls).toBe(505);
+    expect(second.rows.map((row) => row.site)).toEqual(["JUDGE:critic:root0:r501:p0", "STORY:CHECKER:1", "STORY:CHECKER:1", "STORY:CHECKER:1", "WEB:plan"]);
+    expect(first.rows.length + second.rows.length).toBe(second.calls);
+    // The problem calls alone, from a cursor on the second of them: one follows, then a long problem call ends.
+    const problems = (await read(racing, null, true))!;
+    expect(problems.rows).toHaveLength(3);
+    const cursor = problems.rows[1]!.sequence as number;
+    expect((await read(racing, cursor, true))!.rows).toHaveLength(1);
+    await send({ runId: racing, subject: "long-failed", key: "STORY:CHECKER:2", model: GLM, outcome: "FAILED", minute: 180 });
+    const after = (await read(racing, cursor, true))!;
+    expect(after.rows.map((row) => row.site)).toEqual(["STORY:CHECKER:1", "STORY:CHECKER:2"]);
+    expect(after.problems).toBe(4);
   });
 });

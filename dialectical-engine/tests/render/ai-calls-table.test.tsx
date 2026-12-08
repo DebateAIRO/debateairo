@@ -113,7 +113,7 @@ async function pick(id: string, value: string) {
 const button = (words: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === words) ?? null;
 
 describe("every AI call of one debate", () => {
-  it("lists the calls in the order they were made, each with its part, step, AI, level, ending, way of sending, tokens, limit and charge", async () => {
+  it("lists the calls in the order they ended, each with its part, step, AI, level, ending, way of sending, tokens, limit and charge", async () => {
     const api = server();
     await table(api);
     expect(api.asked).toEqual([{ path: `/v1/admin/ai-calls/${DEBATE}`, search: "", method: "GET" }]);
@@ -126,7 +126,7 @@ describe("every AI call of one debate", () => {
       ["Public dig 2 · d3000000", "Repair: reply form", QWEN, "—", "Answered", "repair", "5,500 / 660 / 512 / 4,400", "8,192", "$0.000011"]
     ]);
     expect(rows[0]![0]).toBe("7 Dec 2026, 20:01:00");
-    expect(text("[data-ai-calls-count]")).toBe(`Showing 4 of 5 AI calls, in the order they were made. ${S["staff.aiCalls.partial"]}`);
+    expect(text("[data-ai-calls-count]")).toBe(`Showing 4 of 5 AI calls, in the order they ended. ${S["staff.aiCalls.partial"]}`);
     // The call site and the stored reply's id, on expand; never what the AI wrote.
     expect(text("[data-ai-calls-row='2'] [data-ai-calls-ids]")).toContain("Call site: JUDGE:root:0:seat:runnerUp");
     expect(text("[data-ai-calls-row='2'] [data-ai-calls-ids]")).toContain(`Stored reply: ${REPLY_A}`);
@@ -166,7 +166,7 @@ describe("every AI call of one debate", () => {
     expect(api.asked.at(-1)).toEqual({ path: `/v1/admin/ai-calls/${DEBATE}`, search: "?after=4", method: "GET" });
     expect(cells()).toHaveLength(5);
     expect(cells()[4]!.slice(5, 7)).toEqual(["Failed · Cut off", "—"]);
-    expect(text("[data-ai-calls-count]")).toBe("Showing 5 of 5 AI calls, in the order they were made.");
+    expect(text("[data-ai-calls-count]")).toBe("Showing 5 of 5 AI calls, in the order they ended.");
     expect(host.querySelector("[data-ai-calls-next]")).toBeNull();
     await pick(`ai-calls-step-${DEBATE}`, "PATH_REWRITE:WRITER");
     expect(cells().map((row) => row[2])).toEqual(["Dig: path rewrite (a dig: rewriting its path)", "Dig: path rewrite (a dig: rewriting its path)"]);
@@ -180,7 +180,7 @@ describe("every AI call of one debate", () => {
     await act(async () => { host.querySelector<HTMLInputElement>("[data-ai-calls-only]")!.click(); });
     expect(api.asked.at(-1)).toEqual({ path: `/v1/admin/ai-calls/${DEBATE}`, search: "?only=problems", method: "GET" });
     expect(cells().map((row) => row[5])).toEqual(["Took too long · No answer", "Failed · Cut off"]);
-    expect(text("[data-ai-calls-count]")).toBe("Showing 2 of 2 AI calls with a problem, in the order they were made.");
+    expect(text("[data-ai-calls-count]")).toBe("Showing 2 of 2 AI calls with a problem, in the order they ended.");
   });
 
   it("keeps what was read when the next calls cannot be read, and says so", async () => {

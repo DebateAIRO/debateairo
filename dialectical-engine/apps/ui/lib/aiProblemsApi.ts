@@ -11,7 +11,7 @@ export type AiProblemsClient = ReturnType<typeof createAiProblemsClient>;
  * it is opened. The answer is asked with no-store and kept by nobody but the page that shows it.
  *
  * `readCalls` (migration 0236): every AI call of one debate, named by the id of the debate, of one of its digs or of its public page,
- * 500 at a time in the order they were made (`after` is the page before's `next`), or its calls with a problem alone. The AI cost
+ * 500 at a time in the order they ended (`after` is the page before's `next`), or its calls with a problem alone. The AI cost
  * tab's "One debate" uses it too, so a call's stored reply can be read from there.
  */
 export function createAiProblemsClient({ fetchImplementation = fetch, apiBase = API_BASE }: { fetchImplementation?: typeof fetch; apiBase?: string } = {}) {

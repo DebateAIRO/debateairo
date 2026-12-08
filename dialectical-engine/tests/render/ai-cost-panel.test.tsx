@@ -164,7 +164,7 @@ describe("the Owner's AI cost", () => {
     // Under the sums, every AI call of the debate, asked by its root's id.
     expect(api.asked).toContain(`/v1/admin/ai-calls/${DEBATE}`);
     expect(shown.textContent).toContain("Every AI call");
-    expect(text(`[data-ai-calls="${DEBATE}"] [data-ai-calls-count]`)).toBe("Showing 1 of 1 AI calls, in the order they were made.");
+    expect(text(`[data-ai-calls="${DEBATE}"] [data-ai-calls-count]`)).toBe("Showing 1 of 1 AI calls, in the order they ended.");
   });
 
   it("leaves the list-price line, the cache and the unanswered line out when there is nothing to say", async () => {

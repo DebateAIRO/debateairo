@@ -5,7 +5,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 
 /**
  * 0236, every AI call of one debate (expand; migrations/lineage/README.md "Every AI call of one debate (0236)"): the read of one
- * debate's whole tree of calls in the order they were made, a page at a time (when, which run, the call site, the AI, the thinking
+ * debate's whole tree of calls in the order they ended, a page at a time (when, which run, the call site, the AI, the thinking
  * level, how it ended, the kind of problem, the tokens, the limit, whether it was a second send, a backup or a repair, the charge for
  * the Owner, and the stored reply's id), and its door on the API's billing role for the Owner or a member who may read AI work, as
  * 0235's door to the AI problems. Its postcondition pins both functions (owner, definer, settings, volatility, body and ACL). No

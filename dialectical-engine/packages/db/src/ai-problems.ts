@@ -26,7 +26,7 @@ export class PostgresAiProblemsRepository {
 
   /**
    * Every AI call of one debate's tree (migration 0236), through the same door rule: the debate named by its own id, a dig's or its
-   * public page's; the next 500 calls in the order they were made after the call `after` names (null for the first page); with
+   * public page's; the next 500 calls in the order they ended after the call `after` names (null for the first page); with
    * `problems`, the problem calls only. Null when the id names no debate. A reader's answer carries no charge (`money` false).
    */
   async readDebateCalls(context: StaffContext, tokenHash: string, ref: string, after: number | null, problems: boolean, offered: boolean): Promise<unknown> {
