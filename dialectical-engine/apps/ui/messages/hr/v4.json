@@ -387,6 +387,8 @@
   "v4.map.noPaths": "Još nema pravaca za prikaz.",
   "v4.paths.looking": "Istražuje se",
   "v4.paths.failed": "Ovo nismo uspjeli do kraja istražiti. Ostatak rasprave se nastavio.",
+  "v4.paths.lineAll": "Pročitaj sve",
+  "v4.paths.lineLess": "Prikaži manje",
   "v4.paths.answerSoFar": "Dosadašnji odgovor ovdje",
   "v4.paths.asks": "Što ovo pita",
   "v4.paths.viewpoints": "Što objedinjuje",

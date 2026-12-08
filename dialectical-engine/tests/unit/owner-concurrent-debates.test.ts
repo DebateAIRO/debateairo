@@ -319,6 +319,20 @@ describe("NV-48 the room's options", () => {
     expect(() => new AskRoom({ ...options, gate: gateOf({ ownerConcurrentDebates: 8, ownerActiveDebates: count }) })).not.toThrow();
   });
 
+  it("hasFreePlace, the carry-on's look: no place at the person's share or at the site's cap, on no decision's transaction", async () => {
+    const atShare = arrange({ live: { [A]: 2 } });
+    expect(await atShare.room.hasFreePlace(A)).toBe(false);
+    expect(atShare.asked).toEqual(["owner:other"]);
+    expect(await atShare.room.hasFreePlace(B)).toBe(true);
+    expect(atShare.asked).toEqual(["owner:other", "owner:other", "active:other"]);
+    expect(await arrange({ live: { [A]: 1 }, otherLive: 7 }).room.hasFreePlace(A)).toBe(false);
+    const noShare = arrange({ ownerMembers: false, live: { [A]: 7 } });
+    expect(await noShare.room.hasFreePlace(A)).toBe(true);
+    expect(noShare.asked).toEqual(["active:other"]);
+    const { gate: _gate, ...withoutGate } = noShare.options;
+    expect(await new AskRoom(withoutGate).hasFreePlace(A)).toBe(true);
+  });
+
   it("a gate with neither decides as before: no person's share", async () => {
     const { decideAs, asked } = arrange({ ownerMembers: false });
     for (let index = 0; index < 3; index += 1) {
@@ -339,7 +353,7 @@ describe("NV-48 the constant and the production gate", () => {
     expect(gate.ownerConcurrentDebates).toBe(OWNER_CONCURRENT_DEBATES);
     expect(typeof gate.ownerActiveDebates).toBe("function");
     expect(new PostgresAskAdmissionGate({ releaseKey: RELEASE, hosted: false, siteConcurrentDebates: 1 }).ownerConcurrentDebates).toBe(1);
-    for (const ownerConcurrentDebates of [0, 9]) {
+    for (const ownerConcurrentDebates of [0, SITE_CONCURRENT_DEBATES + 1]) {
       expect(() => new PostgresAskAdmissionGate({ releaseKey: RELEASE, hosted: false, ownerConcurrentDebates }))
         .toThrowError("ASK_ADMISSION_GATE_INVALID");
     }

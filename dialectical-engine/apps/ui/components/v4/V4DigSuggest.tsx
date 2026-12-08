@@ -5,7 +5,6 @@ import type { DigSuggestion } from "@debateai/contract";
 import { cx, I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import type { MoneyLine } from "@/lib/v4/money";
 import {
   isEdited,
   pickedSuggestionIds,
@@ -678,17 +677,8 @@ function OtherPicks(props: Readonly<{
   );
 }
 
-/** The money lines before a dig: its share of today, or when new starts wait for the reset. Never a price. */
-export function V4MoneyLines(props: Readonly<{ lines: readonly MoneyLine[]; catalog: MessageCatalog }>) {
-  if (props.lines.length === 0) return null;
-  return (
-    <>
-      {props.lines.map((line) => (
-        <p key={line.key} className="sm t2 m4PanelHint m4MoneyLine">{t(props.catalog, line.key, line.values)}</p>
-      ))}
-    </>
-  );
-}
+/* The money lines live in V4MoneyLines.tsx (the ask page shows them without this panel); still exported from here. */
+export { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 
 /**
  * The panel of a path: "Choose what to dig". Its suggestions by kind, each with a pick box and "Edit this path"; "Add your

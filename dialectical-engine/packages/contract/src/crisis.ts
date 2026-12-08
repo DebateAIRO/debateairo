@@ -18,7 +18,7 @@ export type { CrisisLexicon, CrisisSignal } from "./crisis-lexicon/index.js";
  * question ("Should assisted dying be legal?", "Does social media raise teen suicide rates?")
  * is not a crisis and still becomes a debate; the models' own prompt rule covers those.
  */
-export const CRISIS_SUPPORT_OFFERED = "CRISIS_SUPPORT_OFFERED" as const;
+export { CRISIS_SUPPORT_OFFERED } from "./crisis-code.js";
 
 /** Names the phrase lists in force; bump with any lexicon change. */
 export const CRISIS_CHECK_VERSION = "debateai.crisis-check.v2" as const;
@@ -113,16 +113,37 @@ export function compileCrisisPattern(source: string, accents?: "keep"): RegExp {
   return new RegExp(spelled.replaceAll(String.raw`\b`, WORD_EDGE), "u");
 }
 
-function compile(lexicons: readonly CrisisLexicon[]): readonly CompiledPattern[] {
-  return Object.freeze(lexicons.flatMap((lexicon) => lexicon.patterns.map((entry) => Object.freeze({
-    signal: entry.signal,
-    language: lexicon.language,
-    pattern: compileCrisisPattern(entry.pattern, entry.accents),
-    keepAccents: entry.accents === "keep"
-  }))));
+/**
+ * The lists are compiled on first use, not when this file is read: every page of the website reads the contract, and
+ * building about 1,570 patterns there cost each of them time and memory, most of them for a check they never run. The
+ * first check compiles what is left at once; a warm-up compiles a pattern just before it warms it, so its slices stay short.
+ */
+type PatternSource = Readonly<{ language: string; entry: CrisisLexicon["patterns"][number] }>;
+let sources: readonly PatternSource[] | undefined;
+const compiledSoFar: CompiledPattern[] = [];
+
+function patternSources(): readonly PatternSource[] {
+  return sources ??= Object.freeze(CRISIS_LEXICONS.flatMap((lexicon) =>
+    lexicon.patterns.map((entry) => Object.freeze({ language: lexicon.language, entry }))));
 }
 
-const COMPILED = compile(CRISIS_LEXICONS);
+/** Compiles the next pattern of the lists, in the lists' order. */
+function compileNext(): void {
+  const { language, entry } = patternSources()[compiledSoFar.length]!;
+  compiledSoFar.push(Object.freeze({
+    signal: entry.signal,
+    language,
+    pattern: compileCrisisPattern(entry.pattern, entry.accents),
+    keepAccents: entry.accents === "keep"
+  }));
+}
+
+/** Every pattern, compiled: what a check runs. */
+function compiledPatterns(): readonly CompiledPattern[] {
+  const total = patternSources().length;
+  while (compiledSoFar.length < total) compileNext();
+  return compiledSoFar;
+}
 
 /**
  * Every language's list is tried whatever the interface language is: people write in the
@@ -132,7 +153,7 @@ export function detectCrisis(text: string): CrisisCheck {
   const normalized = normalizeForCrisisCheck(text);
   if (normalized.length === 0) return Object.freeze({ crisis: false });
   const accented = normalizeKeepingAccents(text);
-  for (const entry of COMPILED) {
+  for (const entry of compiledPatterns()) {
     if (entry.pattern.test(entry.keepAccents ? accented : normalized)) {
       return Object.freeze({ crisis: true, signal: entry.signal, language: entry.language });
     }
@@ -197,22 +218,29 @@ const WARM_SAMPLES = Object.freeze([
   normalizeKeepingAccents("warm up the crisis check before anyone needs it \u0219 ".repeat(15))
 ]);
 let warmedThrough = 0;
+let warmed = false;
 
 /**
  * The first check compiles about 1,500 patterns, and V8 runs each through its interpreter before
  * compiling it to native code: close to a second on the first question, then a few milliseconds.
  * Warming moves that cost off the critical path. Resumable: pass `keepGoing`, which is asked
  * before each pattern (a browser's idle deadline), and call again until it answers `true`. With
- * no argument it warms everything at once (the API, at start).
+ * no argument it warms everything at once (the API, at start). A call whose `keepGoing` answers
+ * `false` at once only reports: it compiles nothing.
  */
 export function warmCrisisCheck(keepGoing: () => boolean = () => true): boolean {
-  while (warmedThrough < COMPILED.length && keepGoing()) {
-    const pattern = COMPILED[warmedThrough]!.pattern;
-    for (const sample of WARM_SAMPLES) {
-      pattern.test(sample);
-      pattern.test(sample);
+  while (!warmed && keepGoing()) {
+    const total = patternSources().length;
+    if (warmedThrough < total) {
+      if (warmedThrough >= compiledSoFar.length) compileNext();
+      const pattern = compiledSoFar[warmedThrough]!.pattern;
+      for (const sample of WARM_SAMPLES) {
+        pattern.test(sample);
+        pattern.test(sample);
+      }
+      warmedThrough += 1;
     }
-    warmedThrough += 1;
+    warmed = warmedThrough >= total;
   }
-  return warmedThrough >= COMPILED.length;
+  return warmed;
 }

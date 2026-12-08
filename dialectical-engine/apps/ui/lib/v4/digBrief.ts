@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type StartPaths } from "@debateai/contract";
-import { contractClient } from "../api.js";
+import { contractClient } from "../contractClient.js";
 
 /*
  * THE DIG BRIEF ON THE PAGE. Pressing "Dig here" on one point asks the server for the brief (POST /v1/asks/dig-brief): what the dig will

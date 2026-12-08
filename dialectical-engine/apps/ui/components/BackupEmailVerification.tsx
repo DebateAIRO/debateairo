@@ -6,7 +6,7 @@ import { Facts } from "@/components/ui/kit";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { OkTag, Sec } from "@/components/settings/SettingsFrame";
 import { I } from "@/components/ui/kit";
-import { API_BASE } from "@/lib/api";
+import { API_BASE } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useMfaRecoveryCatalog } from "@/components/MfaRecoveryCatalog";
 import type { LocaleCode } from "@/lib/i18n/locales";

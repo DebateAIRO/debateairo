@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import next from "next";
+import { createBrotliResponder } from "./built-files-brotli.mjs";
 import { FALLBACK_CONTENT_SECURITY_POLICY } from "./content-security-policy.mjs";
 import { acceptsUpgrade } from "./edge-upgrade.mjs";
 import {
@@ -105,6 +106,9 @@ const readiness = createReadinessResponder({
   draining: () => draining
 });
 
+// Phone loading (7 Dec 2026): a built script or style file goes out as its Brotli copy to a browser that accepts it
+// (built-files-brotli.mjs). A development server's files change under one name and have no copies.
+const useBrotliCopy = development ? null : createBrotliResponder(distDir);
 const app = next({ dev: development, hostname, port });
 await app.prepare();
 const handle = app.getRequestHandler();
@@ -123,6 +127,7 @@ const server = createServer((request, response) => {
   // Spec §6: the health check Caddy polls (with or without the edge secret) is answered here, never by Next, and
   // the website's /readyz proves the UI-to-API proof with its API (NV-03).
   if (readiness(request, response)) return;
+  if (useBrotliCopy !== null) useBrotliCopy(request, response);
   void handle(request, response).catch((error) => {
     console.error("[UI_REQUEST_FAILED]", error);
     if (!response.headersSent) response.statusCode = 500;

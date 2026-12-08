@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ContractHttpError, postcodeOptional, type BillingCurrency, type ContractClient } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { phoneTyped } from "@/lib/billing/callingCodes";
 import { countryName, formatMoney } from "@/lib/billing/format";

@@ -1,4 +1,4 @@
-import { AuthCatalogProvider } from '@/components/AuthShell';
+import { AuthCatalogProvider } from '@/components/AuthCatalogProvider';
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Fira_Sans, Piazzolla } from "next/font/google";
@@ -50,15 +50,23 @@ import { SkipLink } from "@/components/SkipLink";
 
 /*
  * The redesign's two faces (build/app/app.css): Piazzolla for what is said (page titles, questions, answers) and Fira Sans
- * for the interface. Only the faces a first screen paints with are preloaded, Latin Extended included, so Romanian's
- * ă, ș and ț are drawn in the right face on a first visit. app/design/tokens.css names them --f-head and --f-ui, with the
- * Noto faces after them for the scripts these two do not cover.
+ * for the interface. app/design/tokens.css names them --f-head and --f-ui, with the Noto faces after them for the scripts
+ * these two do not cover.
+ *
+ * Neither is fetched ahead of the page (preload: false; phone loading, 6 Dec 2026). Fetched ahead, the ten files (294 kB,
+ * Latin and Latin Extended) went out with the page's style sheets and at the same rank, so on a phone connection the
+ * first paint waited for them: 1.5 to 2.0 s to the first paint, against 0.8 to 1.1 s without. Now the page paints at
+ * once in the device's own face, sized to match (next/font's adjusted fallback, so nothing moves), and each face swaps in
+ * when its file arrives; only the files a page uses are fetched (five for an English page), Latin Extended at the same
+ * moment as Latin, so Romanian's ă, ș and ț arrive with the letters around them. A browser keeps the files for a year
+ * (next.config.mjs), so this is a first visit's half second.
  */
 const display = Piazzolla({
   subsets: ["latin", "latin-ext"],
   axes: ["opsz"],
   style: ["normal"],
   variable: "--font-piazzolla",
+  preload: false,
   display: "swap"
 });
 
@@ -67,6 +75,7 @@ const sans = Fira_Sans({
   weight: ["400", "500", "600", "700"],
   style: ["normal"],
   variable: "--font-fira",
+  preload: false,
   display: "swap"
 });
 

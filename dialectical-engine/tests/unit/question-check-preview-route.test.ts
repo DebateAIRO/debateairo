@@ -7,7 +7,10 @@
 // guarded fetch (the body the gate must accept), with a stand-in for the gate behind it. Data is made up.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPreviewGuardedFetch, PREVIEW_GATE_SLOT_WAIT_MS, type PreviewBudgetExecution, type PreviewBudgetPort } from "@debateai/providers";
+import { TypedDomainError } from "@debateai/kernel";
+import {
+  createPreviewGuardedFetch, PREVIEW_GATE_SLOT_WAIT_MS, PreviewGateUnavailable, PreviewModelCooling, type PreviewBudgetExecution, type PreviewBudgetPort
+} from "@debateai/providers";
 import type { QuestionCheckSpendEntry } from "../../apps/api/src/question-check/check.js";
 import { composeQuestionCheck } from "../../apps/api/src/question-check/compose.js";
 import { readQuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
@@ -99,13 +102,44 @@ describe("the question check on a site with the Anthropic gate (the test site)",
     expect(await site.check.check("A question about making drugs?")).toEqual({ outcome: "REFUSE", kind: "DRUGS", screen: "REFUSE", emergencyNumber: false });
   });
 
-  it("a gate that refuses (halted, day pot used up) makes the check unavailable and records no cost, since nothing was paid", async () => {
-    const { fetch, executed } = gate({ refuses: new Error("PREVIEW_GATE_UNAVAILABLE") });
+  // The refusals as the real gate port throws them: a halted gate, the team's day used up, the gate's stop, a model it lets cool
+  // off. The same call would meet each again at once, so it is sent once.
+  it.each([
+    ["halted", new PreviewGateUnavailable()],
+    ["day pot used up", new TypedDomainError("DAILY_COST_ENVELOPE_REACHED", "made up")],
+    ["the gate's stop", new TypedDomainError("RUN_COST_ENVELOPE_MONEY_REACHED", "made up")],
+    ["a model cooling off", new PreviewModelCooling(60)]
+  ])("a gate that refuses (%s) makes the check unavailable after one send and records no cost, since nothing was paid", async (_name, refusal) => {
+    const { fetch, executed } = gate({ refuses: refusal });
     const site = await siteCheck({ preview: { fetch, anthropicSocket: SOCKET } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
     expect(executed).toHaveLength(1);
     expect(site.entries).toEqual([]);
-    expect(site.reports).toContainEqual({ event: "api.question_check.unavailable", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
+    expect(site.reports).toEqual([{ event: "api.question_check.unavailable", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
+  });
+
+  it("a line that failed (or a busy gate) is sent once more, the same body, and the second answer stands", async () => {
+    const executed: PreviewBudgetExecution[] = [];
+    const port: PreviewBudgetPort = {
+      async execute(input) {
+        executed.push(input);
+        if (executed.length === 1) throw new TypedDomainError("PROVIDER_USAGE_UNREPORTED", "Private preview authority unavailable");
+        return { status: 200, body: vendorReply(input.requestBody, { subject: "NONE", healthy: true }) };
+      }
+    };
+    const site = await siteCheck({ preview: { fetch: createPreviewGuardedFetch({ anthropic: port }), anthropicSocket: SOCKET } });
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
+    expect(executed).toHaveLength(2);
+    expect(executed[1]!.requestBody).toBe(executed[0]!.requestBody);
+    expect(site.entries).toEqual([]);
+    expect(site.reports).toEqual([{ event: "api.question_check.second_try_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
+  });
+
+  it.each([[529, 2], [500, 2], [429, 2], [400, 1], [413, 1]])("a vendor status %i the gate passes on is sent %i time(s)", async (status, sends) => {
+    const { fetch, executed } = gate({ vendorStatus: status });
+    const site = await siteCheck({ preview: { fetch, anthropicSocket: SOCKET } });
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
+    expect(executed).toHaveLength(sends);
   });
 
   it("a vendor status the gate passes on is named by its kind (HTTP status)", async () => {

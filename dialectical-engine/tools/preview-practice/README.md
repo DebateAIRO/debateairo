@@ -985,7 +985,7 @@ also-raised claims are sent whole (LG-C part 2, Task 15).
   a time when the register has none (today's preview). `--call-concurrency 12/3/default=50,deepinfra=150,anthropic=50`
   sets it for this practice only, for every settings version its runner loads (each debate's own calls at once and
   calls to one model take the flag's first two numbers); it is never written to any register. The relay must accept at least 3 more
-  connections than the two gates' numbers added up: today 10 DeepInfra and 2 Anthropic calls at once, so at least 15
+  connections than the two gates' numbers added up: with 10 DeepInfra and 2 Anthropic calls at once, at least 15
   (S-4 starts it with `--max-connections 20`); if a gate's `max_concurrent_calls` is raised, raise
   `--max-connections` with it.
 - Debate mode with calls at the same time (`--call-concurrency`, or a register that has the setting): first make sure

@@ -4,7 +4,7 @@ import * as React from "react";
 import { ContractHttpError, type QuestionNotStarted } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
-import { CrisisSupportDialog, HelpFind } from "@/components/CrisisSupport";
+import { CrisisSupportDialog, HelpFind } from "@/components/CrisisHelp";
 import { HarmHelpLine } from "@/components/HarmHelpLine";
 import { Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import { resolveCrisisCountry } from "@/lib/crisisLines";
@@ -75,6 +75,22 @@ export function useQuestionRefusal({ catalog, locale, countryHint = null, backLa
       onBack={() => setScreen(null)} onHelpNumbers={() => { setScreen(null); setHelpOpen(true); }} returnFocusRef={returnFocusRef}
     /> : null;
   return { offer, dialog };
+}
+
+/**
+ * The "We couldn't check your question" screen on its own, for a check the browser could not make: the self-harm
+ * check's script could not be fetched (CrisisSupport.tsx; phone loading, 7 Dec 2026). The same screen and words as when
+ * the question check's service does not answer: nothing was started, try again in a minute, the help numbers one press away.
+ */
+export function QuestionCheckDownDialog(props: Readonly<{
+  catalog: MessageCatalog;
+  locale: string;
+  countryHint: string | null;
+  onBack: () => void;
+  onHelpNumbers: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null> | undefined;
+}>): React.ReactElement {
+  return <QuestionRefusalDialog {...props} screen="UNAVAILABLE" />;
 }
 
 // The complaint route is the Terms paragraph headed **Complaining about a decision.**

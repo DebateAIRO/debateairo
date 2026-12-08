@@ -373,6 +373,8 @@
   "v4.map.noPaths": "Belum ada jalur untuk ditampilkan.",
   "v4.paths.looking": "Sedang ditelusuri",
   "v4.paths.failed": "Kami tidak dapat menyelesaikan penelusuran ini. Bagian debat lainnya tetap berjalan.",
+  "v4.paths.lineAll": "Baca semuanya",
+  "v4.paths.lineLess": "Tampilkan lebih sedikit",
   "v4.paths.answerSoFar": "Jawaban di sini sejauh ini",
   "v4.paths.asks": "Yang ditanyakan",
   "v4.paths.viewpoints": "Yang dikumpulkannya",

@@ -9,20 +9,21 @@ import {
 import { DigResultFields, isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type ContentClassification, type ModelReplyFacts, type ProviderCallRequest, type ProviderCallResult,
-  type ProviderGateway, type RejectedProviderContent, type TokenCounter
+  buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
+  type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
-import { investigationReportProjectedMicros } from "./investigation-close-sources.js";
+import { investigationReportAttemptMicros, investigationReportProjectedMicros } from "./investigation-close-sources.js";
 import {
   DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeAdvance, type TreeUpdateSettings
 } from "./path-climb.js";
 import { digPathsOf, holdDigPassages, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
+import { backupCandidatesOfRun, configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
@@ -119,7 +120,7 @@ type CheckOutcome = Readonly<{ kind: "ALLOW" | "UNAVAILABLE" }> | Readonly<{ kin
 async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, input: Parameters<typeof framedPublicContributionCheck>[0], lease: StepLease): Promise<CheckOutcome> {
   const framed = framedPublicContributionCheck(input);
   const primary = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
-  const backups = (settings.roles.backupCandidates ?? []).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef);
+  const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef);
   const makers: readonly StoryRoleMaker[] = [...(primary === null ? [] : [primary]), ...backups.map((backup) => ({ provider: backup.provider, providerRef: backup.providerRef }))];
   if (makers.length === 0) return Object.freeze({ kind: "UNAVAILABLE" });
   const ports = publicTreePortsOf(settings.pool, digRunId);
@@ -346,6 +347,8 @@ export function composePublicReport(input: Readonly<{
   mapCarrier?: (carrierRunId: string) => Promise<void>;
   /** Task 57p: the run → version map's reader; the report notes its carrier's version (the closing's root here). Absent: none (NULL). */
   settingsVersionOf?: (runId: string) => number | undefined;
+  /** The models the carrier's own settings version seats: a backup writer or checker is one of them. Absent: any configured member. */
+  seatedModelsOf?: RunSeatedModels;
 }>): Readonly<{ settings: InvestigationCloseSettings; list: () => Promise<readonly PublicReportUnwritten[]>; mapCarrier?: (carrierRunId: string) => Promise<void> }> | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -353,7 +356,6 @@ export function composePublicReport(input: Readonly<{
   const pool = input.pool;
   const publicTree = new PostgresPublicTreeRunnerRepository(pool);
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
-  const members = Object.freeze([...input.members]);
   const rows = new Map<string, PublicReportUnwritten>();
   const spent = async (carrierRunId: string): Promise<number> => Number((await pool.query<{ spent: string }>(
     `SELECT coalesce(sum(charge_micros),0)::text AS spent FROM ledger.model_spend AS spend
@@ -392,19 +394,14 @@ export function composePublicReport(input: Readonly<{
       if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its carrier's run key");
       return sealed;
     }),
-    roles: Object.freeze({
-      resolveProvider: (roleRef: string) => {
-        const member = members.find((candidate) => candidate.providerRef === roleRef);
-        return member === undefined ? null : { provider: member.provider, providerRef: member.providerRef };
-      },
-      backupCandidates: members,
-      backupMakers: Object.freeze(members.map((member) => Object.freeze({ providerRef: member.providerRef, maker: member.maker })))
-    }),
+    roles: configuredStepRoles({ members: input.members, targets: input.targets,
+      ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,
     checkerRoleRef,
     admission: Object.freeze({
       spentMicros: spent,
-      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef))
+      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef)),
+      attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
     payerOf: async (closing: UnreportedClosing) => {

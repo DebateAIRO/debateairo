@@ -237,7 +237,7 @@ describe('the addresses the window opens', () => {
   it("the public pages' own API requests are the ones the window answers", () => {
     const quiet = /^QUIETURI='(.*)'$/m.exec(OPEN)![1]!;
     const cancel = /^CANCEL='(.*)'$/m.exec(OPEN)![1]!;
-    expect(read('apps/ui/lib/api.ts')).toContain('export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api";');
+    expect(read('apps/ui/lib/contractClient.ts')).toContain('export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api";');
     const contract = read('packages/contract/src/client.ts');
     expect(contract).toContain('readSession: () => request("/v1/session", SessionSchema)');
     expect(quiet).toContain('{http.request.orig_uri} == "/api/v1/session"');

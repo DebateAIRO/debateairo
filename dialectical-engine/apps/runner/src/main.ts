@@ -15,6 +15,7 @@ import {
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
+import { runSeatedModelsOf } from "./final-step-backups.js";
 import { targetTokenCounter } from "./token-line.js";
 import { startInvestigationCloseSweep } from "./investigation-close.js";
 import { startPathRewriteSweep } from "./path-rewrite-sweep.js";
@@ -211,6 +212,12 @@ const runCostEnvelopeGuard = runCostEnvelopeGuardOf(runnerSettings, runSettingsV
  */
 const pieceSettingsVersionOf = (runId: string): number | undefined => runSettingsVersions.versionOf(runId);
 /**
+ * The models each run's own settings version seats on its plan side, read through the same map and cache: a backup writer or checker
+ * at a run's final steps (the report, a public report, the sweep's rewrite, a climb, a main-answer update, a contribution check) is
+ * one of them (final-step-backups.ts). Off the preview no version has a line-up, so every configured member may stand in, as before.
+ */
+const runSeatedModels = runSeatedModelsOf(runnerSettings, runSettingsVersions, environment.REGISTER_VERSION);
+/**
  * V4 start step, Task 53 (plan Review Focus 2): each claimed run's final-writer terms, by run id, set by the runner at the claim from
  * the run's own receipt, before any call: a v2 run's plan (Free or paid), a v1 run none. The preview call policy below reads it, so a
  * v2 run's four final writers ask the shared rule (Task 3), and a v1 run's R22's asks.
@@ -387,7 +394,7 @@ const writerTokenCount = (() => {
 })();
 const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-  settingsVersionOf: pieceSettingsVersionOf, log: storyLog, releaseKey: environment.RELEASE_KEY });
+  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY });
 /**
  * W5-1: "WRITE MY REPORT", switched on: the closing (apps/runner/src/investigation-close.ts) on the runner's own pool,
  * Haiku writing and GLM checking, each call admitted against its plan's reserve at its target's price (hosted; local mode
@@ -416,7 +423,7 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
   // R22 decision 7: a written report takes its investigation's page texts and passages with it. A FAILED one may be written
   // again; the sweep takes them once nothing runs either way.
   onReportSettled: (settled) => settled.outcome === "FAILED" ? undefined : wipeInvestigationPassages(pool, settled.rootRunId),
-  settingsVersionOf: pieceSettingsVersionOf, log: storyLog });
+  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
 /**
@@ -626,8 +633,8 @@ await refusePreviewOutsiderWork({
   ...postgresRunnerPreviewTeamGateStore(pool, environment.RELEASE_KEY),
   log: (line) => console.warn(JSON.stringify(line))
 });
-// Connection budget (2026-10-10, owner ruling): at most 8 debates at once, each
-// holding two of the pool's connections; the rest wait in Hatchet's queue
+// Connection budget: at most RUNNER_CAPACITY.concurrentRuns debates at once, each
+// holding its share of the pool's connections; the rest wait in Hatchet's queue
 // (packages/db/src/pool-budget.ts). Unset, Hatchet hands one worker 100.
 const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns });
 await worker.registerWorkflows([task]);
@@ -674,7 +681,7 @@ const treeSweep = pathRewrite === undefined || retireRequestStanding ? null
 // Decision 13: a contribution to a public debate that stopped goes on, an allowed one climbs, and a report on a public debate is written. None while retiring.
 const publicReports = composePublicReport({ pool, targets: providerTargets, reserveMicros: closingReserves, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-  priceOf: (providerRef) => closingPrices.get(providerRef) ?? null, log: storyLog, settingsVersionOf: pieceSettingsVersionOf,
+  priceOf: (providerRef) => closingPrices.get(providerRef) ?? null, log: storyLog, settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels,
   // Task 56h: a report's carrier is charged to its own run's version's guard, as a claimed run is (S6); Task 57l: the one mapper above.
   ...(runVersionMap === undefined ? {} : { mapCarrier: runVersionMap }) });
 const publicTreeSweep = pathRewrite === undefined || retireRequestStanding ? null

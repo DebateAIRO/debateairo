@@ -230,6 +230,12 @@ export function createSupportAnswerService(input: Readonly<{
   snapshots?: HelpCorpusSnapshotLookup;
   requireStructuredDraft?: true;
   noSourceCheck?: Readonly<{ timeoutMs: number }>;
+  /**
+   * How long the one probe that may close the degraded circuit has (default HALF_OPEN_PROBE_TIMEOUT_MS). A real model
+   * cannot answer in 850 ms, so the API passes its model's own answer time on the gate route: otherwise one failed
+   * answer would keep the chat degraded until the next restart.
+   */
+  halfOpenProbeTimeoutMs?: number;
   modelFor: (modelRef: string) => SupportModelPort;
   queue?: Pick<SupportRelayQueue,"execute">;
   degraded?: SupportDegradedPort;
@@ -337,7 +343,7 @@ export function createSupportAnswerService(input: Readonly<{
           }
           halfOpenProbe = input.degraded?.isDegraded().degraded === true;
           const attemptSignal = halfOpenProbe
-            ? AbortSignal.timeout(HALF_OPEN_PROBE_TIMEOUT_MS) : undefined;
+            ? AbortSignal.timeout(input.halfOpenProbeTimeoutMs ?? HALF_OPEN_PROBE_TIMEOUT_MS) : undefined;
           /**
            * FW-B / B-I1 + D-I3 — the visitor's turn goes through the frame.
            *

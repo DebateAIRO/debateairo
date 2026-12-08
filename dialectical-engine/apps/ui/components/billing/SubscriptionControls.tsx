@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ContractHttpError, type BillingCurrency, type ContractClient } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { allowanceText, formatLongDate, formatMoney, planName } from "@/lib/billing/format";
 import { CardGo, I, Note, Says, Spinner, Tile, cx, type IconName } from "@/components/ui/kit";
 import type { PaidPlanId } from "@/lib/billing/plans";

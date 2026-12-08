@@ -1,4 +1,4 @@
-import { contractClient, forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/api.js";
+import { contractClient, forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
 import { clearPendingExport } from "../../lib/dataExportPending.js";
 import {
   browserSupportConversationStorage,

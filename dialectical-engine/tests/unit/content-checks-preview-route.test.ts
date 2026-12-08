@@ -17,13 +17,17 @@ import {
 } from "@debateai/providers";
 import { createPublicationContentCheck, type PublicationCheckRecord, type PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import {
-  contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createPreviewPublicationJudgeTransport
+  CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
 import { runSynthesisCheck, type SynthesisCheckDeps } from "../../apps/api/src/synthesis-check/check.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createPreviewSynthesisCheckTransport } from "../../apps/api/src/synthesis-check/transport.js";
 import { SynthesisCheckWorker } from "../../apps/api/src/synthesis-check/worker.js";
+import { supportDraftAnswerInstruction, structuredInstruction } from "../../apps/api/src/support/answer.js";
+import { createSupportGateModel, SUPPORT_GATE_MODEL_REF } from "../../apps/api/src/support/gate-model.js";
+import { buildSupportDraftAnswerPrompt } from "../../apps/api/src/support/prompt.js";
 
 const MARKER = /DEBATEAI-FENCE-([0-9a-f]{32})/u;
 const QUOTE = "Queues at the pier run long at rush hour.";
@@ -263,22 +267,29 @@ describe("the publication check through the Anthropic gate", () => {
     expect(realGateVerdicts(gate.state.envelopes)).toEqual([{ accepted: true, model: "claude-haiku-5-5" }]);
   });
 
-  // Fail closed, as on every other route: nothing is published, nothing is hidden, the report goes to a person.
+  // Fail closed, as on every other route: nothing is published, nothing is hidden, the report goes to a person. The snapshot's four
+  // calls are each sent once more when the gate's answer is one a second send may cure (busy slots, a vendor that failed, an answer
+  // that could not be read or was cut off), and once when the same call would meet the same refusal (the day used up, a halted gate,
+  // a model it does not serve, a vendor that declined to answer).
   it.each([
-    ["the day's pot used up", { refuse: "TEAM_DAILY_BUDGET_REACHED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["the day's calls used up", { refuse: "DAILY_CALL_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a model the gate does not serve", { refuse: "MODEL_NOT_ALLOWED" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a call the gate booked at its maximum", { refuse: "PROVIDER_CHARGE_BOOKED_MAX" }, "JUDGE_TRANSPORT_FAILED"],
-    ["a vendor status passed on", { vendor: () => ({ status: 529, body: "{}" }) }, "JUDGE_HTTP_STATUS"],
-    ["an answer that is not a message", { vendor: () => ({ status: 200, body: "not json" }) }, "JUDGE_TRANSPORT_FAILED"],
-    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, "JUDGE_TRANSPORT_FAILED"],
-    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{\"call\":", { stop: "max_tokens" }) }) }, "JUDGE_ANSWER_NOT_JSON"]
-  ] as const)("%s is UNAVAILABLE: nothing published, a report to a person", async (_name, behaviour, cause) => {
+    ["the day's pot used up", { refuse: "TEAM_DAILY_BUDGET_REACHED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["the day's calls used up", { refuse: "DAILY_CALL_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, "JUDGE_TRANSPORT_FAILED", 8],
+    ["a model the gate does not serve", { refuse: "MODEL_NOT_ALLOWED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a model the gate lets cool off", { refuse: "MODEL_COOLING" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["the gate's opaque stop", { refuse: "PREVIEW_TEST_AUTHORITY_STOPPED" }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["a call the gate booked at its maximum", { refuse: "PROVIDER_CHARGE_BOOKED_MAX" }, "JUDGE_TRANSPORT_FAILED", 8],
+    ["a vendor status passed on", { vendor: () => ({ status: 529, body: "{}" }) }, "JUDGE_HTTP_STATUS", 8],
+    ["a vendor status that refuses the request", { vendor: () => ({ status: 400, body: "{}" }) }, "JUDGE_HTTP_STATUS", 4],
+    ["an answer that is not a message", { vendor: () => ({ status: 200, body: "not json" }) }, "JUDGE_TRANSPORT_FAILED", 8],
+    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, "JUDGE_TRANSPORT_FAILED", 4],
+    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{\"call\":", { stop: "max_tokens" }) }) }, "JUDGE_ANSWER_NOT_JSON", 8]
+  ] as const)("%s is UNAVAILABLE: nothing published, a report to a person", async (_name, behaviour, cause, sends) => {
     const gate = await standInGate(behaviour);
     const { check, judge } = publicationCheck(gate.fetch, 5_000);
     expect(await check.check({ runId: RUN, snapshot: SNAPSHOT })).toEqual({ outcome: "UNAVAILABLE", cause });
+    expect(gate.state.envelopes).toHaveLength(sends);
     const { answer, settled } = await report(judge);
     expect(answer).toBe("WITH_A_PERSON");
     expect(settled).toEqual([expect.objectContaining({ verdict: "UNAVAILABLE" })]);
@@ -470,19 +481,23 @@ describe("the synthesis check through the Anthropic gate", () => {
   });
 
   it("records nothing for a refusal it can tell reserved nothing, and the estimate for one it cannot tell from a charged call", async () => {
-    for (const refuse of ["TEAM_DAILY_BUDGET_REACHED", "CONCURRENCY_LIMIT_REACHED", "MODEL_COOLING", "MODEL_NOT_ALLOWED"]) {
+    // A busy gate is sent once more; the day used up, a cooling model and one the gate does not serve are not. None is recorded.
+    for (const [refuse, sends] of [["TEAM_DAILY_BUDGET_REACHED", 1], ["CONCURRENCY_LIMIT_REACHED", 2], ["MODEL_COOLING", 1], ["MODEL_NOT_ALLOWED", 1]] as const) {
       const gate = await standInGate({ refuse });
       const { run, records } = synthesis(gate.fetch);
-      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" } });
+      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" }, callCount: sends });
+      expect(gate.state.envelopes, refuse).toHaveLength(sends);
       expect(records, refuse).toEqual([]);
     }
-    // Booked at its maximum by the gate; and the gate's opaque stop and a halted gate, which the guarded fetch cannot tell
-    // from a stop after a reservation: counted as possibly charged, at the check's estimate.
-    for (const refuse of ["PROVIDER_CHARGE_BOOKED_MAX", "PREVIEW_TEST_AUTHORITY_STOPPED", "AUTHORITY_HALTED"]) {
+    // Booked at its maximum by the gate (a vendor that failed after the send: sent once more, and each send recorded); and the
+    // gate's opaque stop and a halted gate, which the guarded fetch cannot tell from a stop after a reservation: counted as
+    // possibly charged, at the check's estimate, and never sent again.
+    for (const [refuse, sends] of [["PROVIDER_CHARGE_BOOKED_MAX", 2], ["PREVIEW_TEST_AUTHORITY_STOPPED", 1], ["AUTHORITY_HALTED", 1]] as const) {
       const gate = await standInGate({ refuse });
       const { run, records } = synthesis(gate.fetch);
-      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" } });
-      expect(records, refuse).toHaveLength(1);
+      expect(await run(), refuse).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" }, callCount: sends });
+      expect(gate.state.envelopes, refuse).toHaveLength(sends);
+      expect(records, refuse).toHaveLength(sends);
     }
   });
 
@@ -592,5 +607,73 @@ describe("the synthesis check through the Anthropic gate", () => {
     expect(await run()).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "DEADLINE" } });
     await gate.settled();
     expect(gate.state).toMatchObject({ sent: 0, cancelledBeforeSending: 1, lostReplies: 0 });
+  });
+});
+
+describe("the support chat through the Anthropic gate", () => {
+  /** The largest packet the chat can send: the instruction at its bound, in Romanian, and a visitor message at its 2000-character limit. */
+  function largestPacket() {
+    const lead = structuredInstruction("ro");
+    const context = "ă".repeat(24_000 - [...lead].length - 2);
+    return buildSupportDraftAnswerPrompt({ instruction: supportDraftAnswerInstruction(context, "ro"), visitorMessage: "ș".repeat(2_000) }).packet;
+  }
+  /** Composed as main.ts composes it: the content checks' gate call, and its cut-off failure named. */
+  const supportModel = (fetch: typeof globalThis.fetch, timeoutMs?: number) => createSupportGateModel({
+    send: createContentCheckGateCall({ fetch }),
+    cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED",
+    ...(timeoutMs === undefined ? {} : { timeoutMs })
+  });
+  const packet = () => buildSupportDraftAnswerPrompt({
+    instruction: supportDraftAnswerInstruction("[S1] Open the new debate page to start your first debate.", "en"),
+    visitorMessage: "How do I start my first debate?"
+  }).packet;
+
+  it("answers through the gate under the gate's ref: Claude Haiku 5.5 at its lowest level, no key, the vendor's token counts", async () => {
+    const gate = await standInGate({ vendor: () => ({ status: 200, body: message("{\"kind\":\"answer\"}") }) });
+    const model = supportModel(gate.fetch);
+    expect(SUPPORT_GATE_MODEL_REF).toBe("anthropic");
+    expect(SUPPORT_GATE_MODEL_REF).toBe(CONTENT_CHECK_GATE_PROVIDER_REF);
+    expect(await model.complete({ packet: packet(), language: "en" })).toEqual({ text: "{\"kind\":\"answer\"}", usage: { input_tokens: 900, output_tokens: 40 } });
+    await gate.settled();
+    const body = JSON.parse(gate.state.envelopes[0]!.requestBody) as Record<string, unknown>;
+    expect(body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 16_000, output_config: { effort: "low" } });
+    expect(gate.state.envelopes[0]!.requestBody).not.toMatch(/sk-ant-|x-api-key/u);
+    for (const sent of gate.headers) expect([...sent.keys()].filter((name) => ["authorization", "x-api-key"].includes(name))).toEqual([]);
+    expect(realGateVerdicts(gate.state.envelopes)).toEqual([{ accepted: true, model: "claude-haiku-5-5" }]);
+  });
+
+  it("the largest packet the chat can build is a standard call the real gate accepts", async () => {
+    const gate = await standInGate({ vendor: () => ({ status: 200, body: message("{}") }) });
+    await supportModel(gate.fetch).complete({ packet: largestPacket(), language: "ro" });
+    await gate.settled();
+    expect(realGateVerdicts(gate.state.envelopes)).toEqual([{ accepted: true, model: "claude-haiku-5-5" }]);
+  });
+
+  it.each([
+    ["the day's pot used up", { refuse: "TEAM_DAILY_BUDGET_REACHED" }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["a vendor status passed on", { vendor: () => ({ status: 529, body: "{}" }) }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, "SUPPORT_MODEL_UNAVAILABLE"],
+    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{\"kind\":", { stop: "max_tokens" }) }) }, "SUPPORT_MODEL_LENGTH_EXCEEDED"]
+  ] as const)("%s is the chat's typed failure, never a half answer", async (_name, behaviour, code) => {
+    const gate = await standInGate(behaviour);
+    await expect(supportModel(gate.fetch).complete({ packet: packet(), language: "en" })).rejects.toMatchObject({ code });
+    await gate.settled();
+  });
+
+  it("a packet the frame builder did not make never leaves the process", async () => {
+    const gate = await standInGate({});
+    await expect(supportModel(gate.fetch).complete({ packet: { messages: [{ role: "user", content: "hello" }] } as never, language: "en" }))
+      .rejects.toMatchObject({ code: "PROMPT_FRAME_ABSENT" });
+    expect(gate.state.envelopes).toEqual([]);
+  });
+
+  it("a call still in the gate's queue when the answer's time runs out is UNAVAILABLE, and the gate sends nothing for it", async () => {
+    const gate = await standInGate({ queueMs: 1_500 });
+    await expect(supportModel(gate.fetch, 300).complete({ packet: packet(), language: "en" }))
+      .rejects.toMatchObject({ code: "SUPPORT_MODEL_UNAVAILABLE" });
+    await gate.settled();
+    expect(gate.state).toMatchObject({ sent: 0, cancelledBeforeSending: 1 });
   });
 });

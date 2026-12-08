@@ -987,6 +987,19 @@ export function framedAnswerForm(packet: PromptPacket): string {
   return system.slice(from + ANSWER_FORM_LABEL.length, to);
 }
 
+/** The names an answer form states: its quoted keys (`"summary":`, enum labels with them) and its `{a,b,c}` lists. */
+const FORM_QUOTED_NAME = /"([A-Za-z_][A-Za-z0-9_]*)"/gu;
+const FORM_BRACE_LIST = /\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)+)\s*\}/gu;
+
+/**
+ * The names `answerForm` states (`FORM_QUOTED_NAME`, `FORM_BRACE_LIST`): the engine's own words for the reply's places, never the
+ * AI's. The structure-repair call checks a copy against them; the refusal record keeps a path's names only when they are among them.
+ */
+export function answerFormNames(answerForm: string): readonly string[] {
+  return [...[...answerForm.matchAll(FORM_QUOTED_NAME)].map((match) => match[1]!),
+    ...[...answerForm.matchAll(FORM_BRACE_LIST)].flatMap((match) => match[1]!.split(",").map((name) => name.trim()))];
+}
+
 /**
  * THE DOOR. The provider gateway calls this on the initial packet and on every
  * repair packet, so a hand-off that assembles a prompt without the frame is

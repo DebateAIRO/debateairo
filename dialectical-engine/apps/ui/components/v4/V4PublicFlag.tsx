@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent,
 import { PublicFlagRequestSchema, type PublicFlagAnswer } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
-import { contractClient, validateSession } from "@/lib/api";
+import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";

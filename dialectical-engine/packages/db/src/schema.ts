@@ -336,7 +336,9 @@ export const rawArtifact = ledger.table("raw_artifact", {
   replyForm: text("reply_form"),
   cachedInputTokens: integer("cached_input_tokens"),
   guidedWords: integer("guided_words"),
-  actualWords: integer("actual_words")
+  actualWords: integer("actual_words"),
+  // The refusal record (0233): for a refused reply, at most eight `code` or `code@path` entries, written once at insert.
+  refusalIssues: text("refusal_issues").array()
 });
 
 // Model scorecard (0090): the exact prompt of ONE model-call attempt. A content

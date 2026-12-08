@@ -14551,7 +14551,7 @@ export function captureFailureEnvelope(input: {
 
 /**
  * How long a debate may wait for a free place on a runner before Hatchet gives
- * it up. The runner takes 8 at once (RUNNER_CAPACITY.concurrentRuns); Hatchet's own
+ * it up. The runner takes the site's places at once (RUNNER_CAPACITY.concurrentRuns); Hatchet's own
  * default is 5 minutes, shorter than one debate. Owner ruling 2026-10-10.
  */
 export const RUNNER_QUEUE_WAIT_LIMIT = "30m" as const;

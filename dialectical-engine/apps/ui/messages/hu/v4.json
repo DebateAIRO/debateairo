@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Még nincs megjeleníthető útvonal.",
   "v4.paths.looking": "Vizsgálják",
   "v4.paths.failed": "Ezt nem tudtuk végigvizsgálni. A vita többi része folytatódott.",
+  "v4.paths.lineAll": "Az egész elolvasása",
+  "v4.paths.lineLess": "Kevesebb megjelenítése",
   "v4.paths.answerSoFar": "Az eddigi válasz itt",
   "v4.paths.asks": "Mit kérdez ez",
   "v4.paths.viewpoints": "Amit összefog",

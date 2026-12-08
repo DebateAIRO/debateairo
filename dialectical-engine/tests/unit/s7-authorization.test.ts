@@ -255,6 +255,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/admin/failed-steps/{dig}/retry", auth: "staff", resource: "staff-team", action: "failed-steps-retry" },
   { route: "GET /v1/admin/ai-cost", auth: "staff", resource: "staff-team", action: "ai-cost-read" },
   { route: "GET /v1/admin/ai-cost/debate/{ref}", auth: "staff", resource: "staff-team", action: "ai-cost-debate-read" },
+  { route: "GET /v1/admin/ai-problems", auth: "staff", resource: "staff-team", action: "ai-problems-read" },
   // The Owner's spending gates: every gate's state, and a re-open with the key; each handler asks TEAM_GRANT and the owner designation itself.
   { route: "GET /v1/admin/gates", auth: "staff", resource: "staff-team", action: "gates-read" },
   { route: "POST /v1/admin/gates/{gate}/reopen", auth: "staff", resource: "staff-team", action: "gates-reopen" },
@@ -409,12 +410,12 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 46 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 47 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, two of the Owner's
-    // AI cost, two of the Owner's spending gates; the four threat-report routes went with the threat reports) + the two
+    // AI cost, one of the Owner's AI problems, two of the Owner's spending gates; the four threat-report routes went with the threat reports) + the two
     // internal-allowance routes + decision 32's three (the Owner's allowance for a member).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(51);
-    expect(staffContractInventory.routes).toHaveLength(46);
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(52);
+    expect(staffContractInventory.routes).toHaveLength(47);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -452,7 +453,8 @@ describe("S7 deny-by-default authorization", () => {
     // Remember this device (0208): how many are remembered, and forget them all: 243.
     // The Owner's spending gates (GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen): 245.
     // Sign-up asks the age with one "I am 18 or over." box, so the date-of-birth pre-check (POST /v1/auth/age-check) goes: 244.
-    expect(contractInventory.routes).toHaveLength(244);
+    // The Owner's AI problems (GET /v1/admin/ai-problems): 245.
+    expect(contractInventory.routes).toHaveLength(245);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

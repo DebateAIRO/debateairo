@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import {
   LENGTH_GUIDANCE_START, THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, answerRoomTokens, debateRoleFromCallSiteKey, lengthCallStepOf,
-  lengthStartWordsOf, storyShortWordsSum, storytellerAnswerRoomTokens
+  lengthStartWordsOf, reportFamilyCallOf, storyShortWordsSum, storytellerAnswerRoomTokens
 } from "@debateai/kernel";
 import type { CallBound, ProviderCallRequest, ProviderDiscoveryTarget, ProviderGateway } from "./index.js";
 import { assertFramedPrompt } from "./prompt-frame.js";
@@ -539,8 +539,26 @@ function previewStoryRepairAllowed(request: ProviderCallRequest): boolean {
  * ran; R22 (owner ruling 2026-10-29) gives it back to the judge calls only (`previewJudgeCall`, `fullReAskAfterPatch`).
  */
 function previewFormatRepairAllowed(request: ProviderCallRequest): boolean {
-  if (request.lane !== "served" || (request.role !== "JUDGE" && request.role !== "SYNTHESIZER" && request.role !== "EVALUATOR")
-    || !Number.isInteger(request.bound.maxAttempts) || request.bound.maxAttempts < 2
+  if (request.lane !== "served" || (request.role !== "JUDGE" && request.role !== "SYNTHESIZER" && request.role !== "EVALUATOR")) return false;
+  return previewRepairTryCarried(request);
+}
+/**
+ * The report family (@debateai/kernel `reportFamilyCallOf`: the final report's, a public report's and the main-answer update's
+ * writers and checks, a dig's and a climb's rewrite, the contribution check; a backup checker's key as its first checker's) gets
+ * the same one repair try on the preview: a writer's call (SYNTHESIZER) or a check's (EVALUATOR), each only at a site of its own
+ * role, with the same conditions as a debate step's. So a reply its own check refused goes on to the engine's repair order instead
+ * of ending the call: code's salvage and the cheap word-for-word copy for a broken form (withStructureRepair), the short follow-up
+ * to the same AI for a readable reply refused at named members, the retry with more room for a reply cut off at its limit. A
+ * transport failure still ends the call after one POST, and an unbilled refusal still gets its one 60-second resend.
+ */
+function previewReportFamilyRepairAllowed(request: ProviderCallRequest): boolean {
+  const call = reportFamilyCallOf(request.callSiteKey, request.lane);
+  if (call === null || request.role !== (call.site === "WRITER" ? "SYNTHESIZER" : "EVALUATOR")) return false;
+  return previewRepairTryCarried(request);
+}
+/** A request that can carry the repair try: its own check and repair packet, a sealed lifetime bound of at least two, a framed prompt. */
+function previewRepairTryCarried(request: ProviderCallRequest): boolean {
+  if (!Number.isInteger(request.bound.maxAttempts) || request.bound.maxAttempts < 2
     || typeof request.classifyContent !== "function" || typeof request.buildRepairPacket !== "function") return false;
   try { assertFramedPrompt(request.packet); return true; }
   catch { return false; }
@@ -701,12 +719,14 @@ function retryAfterOf(error: unknown): number | undefined {
  * (`guidedWords`, set by the runner from the run's frozen numbers, LG-C) x the start values' runaway factor and tokens per
  * word (owner Q-C5: 4 and 3); a call that names none keeps the start words at Standard. The storyteller keeps its own sum
  * (LG-D). A map call's room is its reply's ceiling (`replyWordsCeiling`), never its one-item guided words; a map call with no
- * ceiling keeps the start sum (pre-flight PF-C5.11). Undefined for a call with no step (health checks) and for LG-A's
+ * ceiling keeps the start sum (pre-flight PF-C5.11). A report family call (@debateai/kernel `reportFamilyCallOf`), which has no
+ * length step, is sized as the step it names (`sizedAs`: the answer writer, the storyteller, or a checker), so a check cut off
+ * after thinking ate its room is sent again one level lower. Undefined for a call with no step (health checks) and for LG-A's
  * structure-repair call.
  */
 export function previewLengthRetryOf(request: Readonly<{ callSiteKey: string; lane: string; guidedWords?: number; replyWordsCeiling?: number }>,
   reviewed: PreviewModelRow, effort: PreviewEffort): Readonly<{ answerRoomTokens: number; lowerThinkingLevel: string | null }> | undefined {
-  const step = lengthCallStepOf(request.callSiteKey, request.lane);
+  const step = lengthCallStepOf(request.callSiteKey, request.lane) ?? reportFamilyCallOf(request.callSiteKey, request.lane)?.sizedAs ?? null;
   if (step === null || step === "structure_repair") return undefined;
   const start = LENGTH_GUIDANCE_START;
   const words = step === "story_writer" ? null
@@ -730,7 +750,8 @@ export function previewLengthRetryOf(request: Readonly<{ callSiteKey: string; la
  * passes through (token floor and deadline applied, `maxAttempts` kept; the storyteller's token ceiling is
  * its row's bound), and each call may send ONE POST (`maxAttemptsThisCall`; the storyteller's and the story
  * checker's repair calls two; every other structured step's two, the second only to repair a refused reply:
- * `previewFormatRepairAllowed`, all-steps format robustness, 2026-10-12). The counting gateway behind this
+ * `previewFormatRepairAllowed`, all-steps format robustness, 2026-10-12, and the report family's,
+ * `previewReportFamilyRepairAllowed`). The counting gateway behind this
  * wrapper reads the step's allowance off the ledger, where an unbilled refusal is a REFUSED row it
  * does not count.
  *
@@ -883,7 +904,7 @@ export function withPreviewProviderCallPolicy(
         : gateRemaining().then((remaining) => previewGateOffersFinalWriterTier(remaining) ? finalWriter : tierUnread("NOT_OFFERED"),
           () => tierUnread("READ_FAILED"));
     const storyRepair = previewStoryRepairAllowed(request);
-    const formatRepair = !storyRepair && previewFormatRepairAllowed(request);
+    const formatRepair = !storyRepair && (previewFormatRepairAllowed(request) || previewReportFamilyRepairAllowed(request));
     // R22: a judge call's format repair may go on to the one full re-ask after its patch (a third POST in the call).
     const judgeReAsk = formatRepair && previewJudgeCall(request);
     // Spec 2026-10-12 §4.4: one explicit level replaces whatever the request carried: the owner's table picks it per

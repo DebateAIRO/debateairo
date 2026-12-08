@@ -8,7 +8,7 @@ import type {
   UnreportedClosing, WebSealed
 } from "@debateai/db";
 import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
-import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
+import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
   REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_STORY_PROSE, investigationReportFailureCode, writeInvestigationReport,
@@ -18,6 +18,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
+import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 
 /**
@@ -81,6 +82,12 @@ export type InvestigationCloseAdmission = Readonly<{
   spentMicros: (rootRunId: string) => Promise<number>;
   /** The call's projected maximum at its maker's price (the engine's own counting: bytes / 2 in, the output cap out). */
   projectedMicros: (request: ProviderCallRequest) => number;
+  /**
+   * One send's projected maximum at its maker's price, from what the gateway measures right before it sends (the body's bytes and
+   * its max_tokens). A call may send more than once (a repair, a length retry, the structure-repair model's copy), so every send
+   * after the call's first is admitted against the reserve as a call is, before it leaves. Absent: only the call is admitted.
+   */
+  attemptMicros?: (attempt: AttemptProjection) => number;
 }>;
 
 export type InvestigationReportContent = Readonly<{
@@ -365,15 +372,24 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const subject = investigationReportSubjectOf(reportId);
   const book = settings.replayBookOf === undefined ? null : await settings.replayBookOf(root, subject).catch(() => null);
   const reserve = settings.reserveMicros[payer.free ? "free" : "paid"];
-  const send = async (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
+  const admitted = async (callSiteKey: string, projected: number): Promise<void> => {
     const spent = await spentOf(settings, root, log);
-    const projected = settings.admission.projectedMicros(request);
     if (spent + projected > reserve) {
-      log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey: request.callSiteKey, spentMicros: spent, projectedMicros: projected, reserve });
+      log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve });
       throw new TypedDomainError(INVESTIGATION_REPORT_CEILING_CODE, "The closing keeps to its plan's reserve");
     }
+  };
+  const attemptMicros = settings.admission.attemptMicros;
+  const send = async (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
+    await admitted(request.callSiteKey, settings.admission.projectedMicros(request));
     const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
-    return gateway.call(request);
+    // Every later send inside the call (a repair, a length retry, the structure-repair model's copy) is admitted the same way, on
+    // what the gateway is about to send, with what this closing has been charged by then; the call's first send was admitted above.
+    const admitAttempt = attemptMicros === undefined ? undefined : async (attempt: AttemptProjection): Promise<void> => {
+      if (attempt.attempt === 1 && attempt.callSiteKey === request.callSiteKey && attempt.providerRef === request.providerRef) return;
+      await admitted(attempt.callSiteKey, attemptMicros(attempt));
+    };
+    return gateway.call(admitAttempt === undefined ? request : { ...request, admitAttempt });
   };
   const language = read.input.question.language;
   const seed = settings.closingSeed?.() ?? cryptoRandomBytes(32);
@@ -384,7 +400,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     free: payer.free, later: read.input.earlier !== null,
     // V4 start step, Task 50c: the root's stated goal; the answer's writer and check are the goal versions, the story as before.
     goalStated: read.goalStated === true,
-    writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
+    // A backup is one of the AIs the run's own settings seat on its plan side; every configured member's company is still known.
+    writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, root, payer.free), backupMakers: settings.roles.backupMakers,
     material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(seed),
     answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_ANSWER_PROSE),
     storyLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_STORY_PROSE),

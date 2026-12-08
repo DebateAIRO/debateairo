@@ -4,6 +4,7 @@ import { TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError, replyLanguageCheck } f
 import {
   OpenAICompatibleProviderGateway,
   PREVIEW_STORY_REPAIR_CONTRACT_IDS,
+  ProviderContentUnacceptedError,
   buildFramedPrompt,
   buildFramedRepairPrompt,
   createPreviewGuardedFetch,
@@ -19,6 +20,7 @@ import {
   type ProviderLedgerInput,
   type RawArtifactInput
 } from "@debateai/providers";
+import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
   STORYTELLER_CONTRACT_ID,
   STORYTELLER_V4_CONTRACT_ID,
@@ -27,6 +29,8 @@ import {
   STORY_BODY_PROSE,
   buildStoryRevisionPrompt,
   classifyStoryContent,
+  storyBackupSignalOf,
+  storyCheckerBackupSignalOf,
   type StoryMaterialIndex
 } from "@debateai/story";
 
@@ -387,5 +391,60 @@ describe("story v4: the preview's story repair check accepts contracts v4", () =
     ["the v4 storyteller id on the checker's site", () => checkerSite("story.storyteller.v4")]
   ] as const)("%s keeps one attempt per call", async (_name, makeRequest) => {
     expect((await forwarded(makeRequest())).maxAttemptsThisCall).toBe(1);
+  });
+});
+
+/**
+ * A report's check on a shared gate. Its key is the report's own, not a story site's, and it runs on the story lane; it gets the
+ * report family's repair try (tests/unit/report-checks-second-send.test.ts): a second send only after its own check refused the
+ * reply or the reply was cut off, sent again at the room it has left (here none: 32,768 is the gates' cap). A reply cut off twice
+ * ends the call after those two sends. The writer's rule reads that ending as no signal unless the second ran at the lowest level;
+ * the checker's rule reads any cut-off as out of room, so the write-and-check loop asks a model of another company.
+ */
+describe("a report's check on the shared gate, cut off at its output limit", () => {
+  /** A report's bound for a check; the rewrite's check is sent with it here too. */
+  const CHECKER_BOUND = INVESTIGATION_REPORT_POLICY.checkerBound;
+  function reportCheck(callSiteKey: string): ProviderCallRequest {
+    const framed = buildFramedPrompt({
+      contract: { contractId: "report.answer-check.v5", instruction: "Check the synthetic answer.", answerForm: "Return one JSON object." },
+      material: [{ name: "answer", content: "One synthetic answer." }]
+    });
+    return {
+      runId: "run:synthetic", subjectItemId: "report:synthetic", callSiteKey, role: "EVALUATOR", lane: "story", bound: CHECKER_BOUND,
+      contractHash: "contract:synthetic-report", providerRef: "preview:fixture-a", packet: framed.packet, preferredResponseFormat: "json_object",
+      classifyContent: (content) => {
+        try { JSON.parse(content); return { parseStatus: "PARSED", parseError: null }; }
+        catch { return { parseStatus: "PARSE_FAILED", parseError: "not json" }; }
+      },
+      buildRepairPacket: rejected => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
+    };
+  }
+
+  it.each(["INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", "INVESTIGATION_REPORT:STORY_CHECK:2:BACKUP",
+    "PATH_REWRITE:CHECKER:1:BACKUP"])("%s may send a second time, at the output limit it asked for, after a refusal or a cut-off only", async (callSiteKey) => {
+    const effective = await forwarded(reportCheck(callSiteKey));
+    expect(effective.maxAttemptsThisCall).toBe(2);
+    expect(effective.retryOnlyAfterContentRejection).toBe(true);
+    expect(effective.bound.tokenCeiling).toBe(CHECKER_BOUND.tokenCeiling);
+    // The answer check's room (150 words), the story check's (250); the rewrite's check already thinks at GLM's lowest level, so
+    // it has no lower one.
+    expect(effective.lengthRetry).toEqual({ answerRoomTokens: callSiteKey.includes(":STORY_CHECK:") ? 3_000 : 1_800,
+      lowerThinkingLevel: callSiteKey.startsWith("PATH_REWRITE:") ? null : "low" });
+  });
+
+  it("cut off twice: the call ends after its two sends, and only the checker's rule reads the ending as a reason to ask another company", async () => {
+    const harness = nativeHarness(["{\"satisfied\": fal"], ["length", "length"]);
+    const error: unknown = await harness.gateway.call(reportCheck("INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP")).then(() => null, (thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
+    const refused = error as ProviderContentUnacceptedError;
+    // No thinking count came back, so the retry kept its level: not the lowest one this call can think at.
+    expect({ attempts: refused.attempts, status: refused.lastParseStatus, outOfRoom: refused.outOfRoom }).toEqual({
+      attempts: 2, status: "LENGTH_EXCEEDED", outOfRoom: { cutOffs: 2, lastAtLowestLevel: false } });
+    expect(harness.executions).toHaveLength(2);
+    // The retry asked the same room: 32,768 is already the gates' cap for an ordinary call.
+    expect(harness.executions.map((execution) => (JSON.parse(execution.requestBody) as { max_tokens: number }).max_tokens))
+      .toEqual([CHECKER_BOUND.tokenCeiling, CHECKER_BOUND.tokenCeiling]);
+    expect(storyBackupSignalOf(refused)).toBeNull();
+    expect(storyCheckerBackupSignalOf(refused)).toBe("OUT_OF_ROOM");
   });
 });

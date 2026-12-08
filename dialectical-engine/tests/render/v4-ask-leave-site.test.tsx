@@ -20,7 +20,10 @@ vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alre
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/lib/api", () => ({ contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }), clarifyAsk: async () => ({ source: "NONE" }) } }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
-  useV4Ask: () => ({ planTier: "premium", submit: async () => ({ kind: "STOPPED" }), ensureConsent: async () => true, flagsCrisis: () => false, room: null, submitting: false, dialogs: null })
+  useV4Ask: () => ({
+    planTier: "premium", submit: async () => ({ kind: "STOPPED" }), ensureConsent: async () => true, flagsCrisis: () => false,
+    offerCrisisHelp: () => false, readsAsCrisisNow: () => false, room: null, submitting: false, dialogs: null
+  })
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";

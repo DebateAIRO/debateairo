@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode, ReactElement } from "react";
-import { CrisisHelpNumbers } from "../CrisisSupport.js";
+import { CrisisHelpNumbers } from "../CrisisHelp.js";
 import { Says } from "../ui/kit";
 import { useChromeI18n } from "../../lib/i18n/I18nProvider";
 import { t } from "../../lib/i18n/translate";

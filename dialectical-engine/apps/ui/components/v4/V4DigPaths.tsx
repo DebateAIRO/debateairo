@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { StartCombineMember, StartCombineResponse, StartPaths } from "@debateai/contract";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { digNewPickRefusal, digOverlaps, digPairKey, digPathPlanOf, digPathPlanWithPicks, digStartPaths } from "@/lib/v4/digPathPlan";

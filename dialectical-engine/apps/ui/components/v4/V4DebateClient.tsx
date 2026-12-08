@@ -11,7 +11,8 @@ import {
   type DigLinks,
   type DigSuggestion,
   type OwnerPublicChanges,
-  type RunProjection
+  type RunProjection,
+  type RunTotals
 } from "@debateai/contract";
 import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import { startThreads } from "@/components/ui/threads.mjs";
@@ -66,7 +67,7 @@ import { useV4Ready } from "@/components/v4/useV4Ready";
 import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
 import { phoneBarJob, picksPlaceOf, placeOf as digPlaceOf, showChoices, type PhoneTarget } from "@/components/v4/mapDigHelpers";
-import { contractClient, isNotFound } from "@/lib/api";
+import { contractClient, isNotFound } from "@/lib/contractClient";
 import { isSignedOut, signInHrefHere } from "@/lib/signInWayBack";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords, parseDigQuestion } from "@/lib/v4/askText";
@@ -266,6 +267,17 @@ export type V4DebateClientProps = Readonly<{
    * page reads it itself. With it the map shows at once and that first read is not sent again.
    */
   initialLoad?: V4Load | null;
+  /**
+   * The browser called itself a phone when it asked for the page (app/v4/debate/[id]/page.tsx). The page the server draws,
+   * and the browser's first render of it, then use the phone's layout, so a phone never shows the desktop's map first.
+   * Absent or false: desktop first, as before.
+   */
+  phoneFirst?: boolean;
+  /**
+   * The debate's totals line as the page's server read it beside the debate (GET /v1/runs/{id}/calls); null or absent:
+   * none, and the line shows once the page has read it, as before. Only for the debate `initialLoad` is of.
+   */
+  initialTotals?: RunTotals | null;
 }>;
 
 /**
@@ -308,9 +320,12 @@ function useHandOff(id: string): StartHandOff | null {
   return next.handOff;
 }
 
-/** Desktop on the server render and the first paint; the real width is read once mounted. */
-function useLayout(): Layout {
-  const [layout, setLayout] = useState<Layout>("desktop");
+/**
+ * The server's guess on the server render and the first paint (a phone where the browser says it is one, else desktop); the
+ * real width is read once mounted.
+ */
+function useLayout(first: Layout): Layout {
+  const [layout, setLayout] = useState<Layout>(first);
   useEffect(() => {
     const phone = window.matchMedia(PHONE_QUERY);
     const mid = window.matchMedia(MID_QUERY);
@@ -417,9 +432,11 @@ function V4Debate({
   locale,
   crisisCountryHint,
   handOff,
-  initialLoad = null
+  initialLoad = null,
+  phoneFirst = false,
+  initialTotals = null
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
-  const layout = useLayout();
+  const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
 
   // ── The debate: poll the run until it is served or failed ─────────────────────────────────────────────────────────
@@ -1446,16 +1463,26 @@ function V4Debate({
   const startPicksDig = digQueue.startDig;
   const offerCrisisHelp = ask.offerCrisisHelp;
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice): void => {
-    // A dig started from its brief: what the person wrote in it (an edited question, an answer of their own) is read for crisis words now.
-    if (brief !== undefined && brief.ownWords.length > 0 && offerCrisisHelp(brief.ownWords)) return;
-    const paths = startPathsFor(target);
-    if (paths === undefined) {
-      startPicksDig(target, brief);
-      return;
-    }
-    const written = digRowWords();
-    if (written.length > 0 && offerCrisisHelp(written)) return;
-    queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
+    // The crisis check answers within the press when its script is here, so the dig starts within the press, as before. Only
+    // when the script is still on its way (lib/crisisCheck.ts) does the dig wait for the check's answer on the person's words.
+    void (async (): Promise<void> => {
+      // A dig started from its brief: what the person wrote in it (an edited question, an answer of their own) is read for crisis words now.
+      if (brief !== undefined && brief.ownWords.length > 0) {
+        const inCrisis = offerCrisisHelp(brief.ownWords);
+        if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+      }
+      const paths = startPathsFor(target);
+      if (paths === undefined) {
+        startPicksDig(target, brief);
+        return;
+      }
+      const written = digRowWords();
+      if (written.length > 0) {
+        const inCrisis = offerCrisisHelp(written);
+        if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+      }
+      queueDig({ target, mode: sentDigMode, sendsAt: Date.now() + DIG_UNDO_MS, paths, ...(brief === undefined ? {} : { brief }) });
+    })();
   }, [startPathsFor, digRowWords, startPicksDig, offerCrisisHelp, queueDig, sentDigMode]);
   // The phone's pinned bar opens a point's brief in the panel (V4Panel's dig block answers it once per request).
   const [openBrief, setOpenBrief] = useState<Readonly<{ place: string; at: number }> | null>(null);
@@ -2331,7 +2358,8 @@ function V4Debate({
                         (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
                     }} />
                 ) : null} />}
-              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals" />}
+              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
+                first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
               // The report older than the debate says so before its button, as on the public page; a report ready since the page
               // opened marks the button.
               report={runPhase ? null : <>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}

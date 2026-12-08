@@ -98,7 +98,7 @@ import {
   readCustodyAuthorizationHeader
 } from "@debateai/crypto";
 import type { PreparedPublicationCipher } from "@debateai/crypto";
-import { PostgresAiCostRepository, PostgresGateReopenRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
+import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
@@ -227,7 +227,10 @@ import { createSynthesisAnswerAccess } from "./synthesis-check/hold.js";
 import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, synthesisCheckOffFlagPath } from "./synthesis-check/transport.js";
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
-import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createPreviewPublicationJudgeTransport } from "./publication-check/gate-transport.js";
+import {
+  ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createContentCheckGateCall,
+  createPreviewPublicationJudgeTransport
+} from "./publication-check/gate-transport.js";
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
@@ -281,6 +284,7 @@ import { SupportRelayQueue } from "./support/queue.js";
 import { SupportDegradedState } from "./support/degraded.js";
 import { SupportMessageLimiter } from "./support/memory-limits.js";
 import { createMemorySupportCallRecords } from "./support/memory-call-records.js";
+import { createSupportGateModel, SUPPORT_GATE_ANSWER_TIMEOUT_MS, SUPPORT_GATE_MODEL_REF } from "./support/gate-model.js";
 
 const environment = loadApiEnvironment();
 // NV-11: custody (keys, store, cleanup) is separate from serving; see publicationCustodyOf.
@@ -939,7 +943,7 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
   return Object.freeze({ room, spend, estimator, entitlements, personAllowance, billingPlans });
 });
 const askRoom = askRoomComposition?.room;
-// Side-by-side final fix wave P7: hosted without the room, the site's cap of 8 debates and the SWITCHING hold (both read
+// Side-by-side final fix wave P7: hosted without the room, the site's cap of debates at once and the SWITCHING hold (both read
 // in the room's decision) do not hold. One content-free boot line on stderr; never a refusal.
 const noSiteCapLine = siteCapBootLine({
   hosted: environment.DEPLOYMENT_MODE === "hosted", roomComposed: askRoom !== undefined
@@ -1347,6 +1351,8 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
   aiCost: { repository: new PostgresAiCostRepository(pool) },
+  // The Owner's AI problems read (0234), on the API's billing role, as the AI cost reads.
+  aiProblems: { repository: new PostgresAiProblemsRepository(pool) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
   ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } })
@@ -1800,6 +1806,15 @@ const publicationCheckPolicy = await boot.run("publication-check-policy", () => 
 const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
   : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
+// The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
+// chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support
+// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer.
+if (contentCheckRoute.kind === "GATE") {
+  supportModels.set(SUPPORT_GATE_MODEL_REF, createSupportGateModel({
+    send: createContentCheckGateCall({ fetch: contentCheckRoute.fetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
+    cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED"
+  }));
+}
 const publicationJudgeOffFlag = environment.DEPLOYMENT_MODE === "hosted" ? null : publicationJudgeOffFlagPath(environment.API_PORT);
 const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.kind === "GATE"
   ? createPreviewPublicationJudgeTransport({ fetch: contentCheckRoute.fetch, reportDiagnostic: reportSupportDiagnostic })
@@ -1816,6 +1831,7 @@ const publicationContentCheck = createPublicationContentCheck({
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: publicationCheckPolicy.deadlineMs,
   ...contentCheckCallsAtOnce(contentCheckRoute, "PUBLISH")
 });
@@ -1825,6 +1841,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });
@@ -1834,6 +1851,7 @@ const publicReportContentCheck = createPublicationContentCheck({
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "PUBLIC_REPORT", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: publicReportCheckRecorder(new PostgresPublicPageRepository(pool)),
   clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });
@@ -2003,6 +2021,8 @@ const supportAnswers = createSupportAnswerService({
   queue: supportRelayQueue,
   degraded: supportDegraded,
   noSourceCheck: { timeoutMs: supportNoSourceCheckPolicy.timeoutMs },
+  // On the gate the probe that may close the degraded circuit is a real answer, so it gets an answer's time.
+  ...(contentCheckRoute.kind === "GATE" ? { halfOpenProbeTimeoutMs: SUPPORT_GATE_ANSWER_TIMEOUT_MS } : {}),
   modelFor: () => supportAdmittedModel
 });
 /**

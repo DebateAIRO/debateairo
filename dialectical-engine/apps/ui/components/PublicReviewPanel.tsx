@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ContractHttpError, ModerationGroundSchema, ModerationSourceSchema, type ModerationGround, type ModerationSource, type PublicFlagQueue, type PublicReviewList, type PublicReviewPage } from "@debateai/contract";
 import { createPublicReviewClient, NO_GROUND, publicationRefOf, type PublicReviewClient, type PublicReviewGround, type PublicReviewStepInput } from "../lib/publicReviewApi.js";
 import { t, type MessageCatalog } from "../lib/i18n/translate.js";
-import { holdsNoStaffSession } from "../lib/api.js";
+import { holdsNoStaffSession } from "../lib/contractClient.js";
 import { focusIsLost } from "../lib/focusGuard.js";
 import staffEnglish from "../messages/en/staff.json";
 import { CardGo, I } from "@/components/ui/kit";

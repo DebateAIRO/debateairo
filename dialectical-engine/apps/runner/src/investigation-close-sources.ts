@@ -11,7 +11,7 @@ import {
   type PathLineEntry, type PathRewriteEntry, type PathRootInForce, type Pool, type StoredStartPathSet, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import type { ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
+import type { AttemptProjection, ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
 import {
   storedReportAnswerOf, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
@@ -20,6 +20,7 @@ import {
 import type { DossierAddedPage, DossierDig, DossierDigResult, DossierPath, DossierRewrite, DossierSource, DossierText, DossierView } from "./investigation-dossier.js";
 import { pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
+import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
@@ -620,9 +621,9 @@ async function closingSpentMicros(pool: Pool, rootRunId: string): Promise<number
 }
 
 /**
- * The closing composed (main.ts): Claude Haiku 5.5 writes, GLM checks (owner F6; the rewrite's models), the runner's
- * configured members are the backups, each version sealed under the root's key, the recorded calls its replay book.
- * Absent when the configured targets hold no Haiku or no GLM.
+ * The closing composed (main.ts): Claude Haiku 5.5 writes, GLM checks (owner F6; the rewrite's models), the backups are the
+ * runner's configured members that the root's own settings version seats (final-step-backups.ts), each version sealed under the
+ * root's key, the recorded calls its replay book. Absent when the configured targets hold no Haiku or no GLM.
  */
 export function composeInvestigationClose(input: Readonly<{
   pool: Pool;
@@ -643,13 +644,14 @@ export function composeInvestigationClose(input: Readonly<{
    * (main.ts `pieceSettingsVersionOf`); each row written notes the version of the run its calls were charged to. Absent: none (NULL).
    */
   settingsVersionOf?: (runId: string) => number | undefined;
+  /** The models each root's own settings version seats: a backup writer or checker is one of them. Absent: any configured member. */
+  seatedModelsOf?: RunSeatedModels;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>): InvestigationCloseSettings | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
   if (writerRoleRef === undefined || checkerRoleRef === undefined) return undefined;
   const pool = input.pool;
-  const members = Object.freeze([...input.members]);
   return Object.freeze({
     reports: new PostgresInvestigationReportRunnerRepository(pool),
     sources: postgresInvestigationCloseSources(pool, input.log),
@@ -659,19 +661,14 @@ export function composeInvestigationClose(input: Readonly<{
         if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its root's run key");
         return sealed;
       }),
-    roles: Object.freeze({
-      resolveProvider: (roleRef: string) => {
-        const member = members.find((candidate) => candidate.providerRef === roleRef);
-        return member === undefined ? null : { provider: member.provider, providerRef: member.providerRef };
-      },
-      backupCandidates: members,
-      backupMakers: Object.freeze(members.map((member) => Object.freeze({ providerRef: member.providerRef, maker: member.maker })))
-    }),
+    roles: configuredStepRoles({ members: input.members, targets: input.targets,
+      ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,
     checkerRoleRef,
     admission: Object.freeze({
       spentMicros: (rootRunId: string) => closingSpentMicros(pool, rootRunId),
-      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef))
+      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef)),
+      attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
     replayBookOf: (rootRunId: string, subject: string) => readReplayBook(pool, rootRunId, subject),
@@ -694,4 +691,11 @@ export function composeInvestigationClose(input: Readonly<{
 export function investigationReportProjectedMicros(request: Pick<ProviderCallRequest, "packet" | "bound">, price: ProviderTargetPrice | null): number {
   if (price === null) return 0;
   return projectedCallCeilingMicros(price, { requestBytes: pathRewriteBodyBytes(request.packet), completionTokenCeiling: request.bound.tokenCeiling });
+}
+
+/** One send's projected maximum by the same counting, on the body and max_tokens the gateway is about to send; 0 unpriced. */
+export function investigationReportAttemptMicros(attempt: Pick<AttemptProjection, "requestBytes" | "completionTokenCeiling">,
+  price: ProviderTargetPrice | null): number {
+  if (price === null) return 0;
+  return projectedCallCeilingMicros(price, { requestBytes: attempt.requestBytes, completionTokenCeiling: attempt.completionTokenCeiling });
 }

@@ -25,7 +25,7 @@ export function redeclaredContractTypes(
 describe("S14 / AC-59..61 / W19 — native UI contract", () => {
   it("uses the generated contract client for both browser and SSR with no V2 wire mirror", async () => {
     const [browser, server, types, contractIndex, contractClient] = await Promise.all([
-      readFile(new URL("../../apps/ui/lib/api.ts", import.meta.url), "utf8"),
+      readFile(new URL("../../apps/ui/lib/contractClient.ts", import.meta.url), "utf8"),
       readFile(new URL("../../apps/ui/lib/serverApi.ts", import.meta.url), "utf8"),
       readFile(new URL("../../apps/ui/lib/types.ts", import.meta.url), "utf8"),
       readFile(new URL("../../packages/contract/src/index.ts", import.meta.url), "utf8"),
@@ -72,7 +72,7 @@ describe("S14 / AC-59..61 / W19 — native UI contract", () => {
 
   it("routes browser contract traffic through the V3 same-origin API boundary", async () => {
     const [browser, server, route, localEnv] = await Promise.all([
-      readFile(new URL("../../apps/ui/lib/api.ts", import.meta.url), "utf8"),
+      readFile(new URL("../../apps/ui/lib/contractClient.ts", import.meta.url), "utf8"),
       readFile(new URL("../../apps/ui/lib/serverApi.ts", import.meta.url), "utf8"),
       readFile(new URL("../../apps/ui/app/api/[...path]/route.ts", import.meta.url), "utf8"),
       readFile(new URL("../../apps/ui/.env.local.example", import.meta.url), "utf8")

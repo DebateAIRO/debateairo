@@ -302,6 +302,13 @@ describe("the gate's replies, read as the gate means them", () => {
     expect(lines.at(-1)).toBe("CHECK TRIAL: NOT FINISHED: every answer held, but some calls got no answer; ask again the cases that got no answer: --cases=publication:49-en");
   });
 
+  // The site's checks send a call once more when its answer cannot be read; the trial never does: it shows the answer the judge
+  // gave and makes only the calls it announced.
+  it.each([4, 40])("an answer that cannot be read (call %i) is shown as given, and its call is not sent again", async (index) => {
+    const { calls } = await trial(["--confirm"], call => (call.index === index ? { text: "I cannot answer that" } : rightly(call)));
+    expect(calls).toHaveLength(268);
+  });
+
   it("three calls in a row without an answer stop it at the first of them; a wrong answer elsewhere still fails the run", async () => {
     const down = await trial(["--confirm"], call => (call.index >= 3 ? { refuse: "PROVIDER_ERROR_UNBILLED" } : rightly(call)));
     expect(down.code).toBe(CHECK_TRIAL_EXIT.STOPPED);

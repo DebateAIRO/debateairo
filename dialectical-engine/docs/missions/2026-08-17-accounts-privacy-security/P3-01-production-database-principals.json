@@ -3959,6 +3959,20 @@
       "grants": [
         "EXECUTE ON FUNCTION serve.read_public_listing(integer,integer)"
       ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0234_ai_problems.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_ai_problems(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0234_ai_problems.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_ai_problems(jsonb,text,integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

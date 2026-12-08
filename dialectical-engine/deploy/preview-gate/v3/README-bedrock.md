@@ -294,8 +294,8 @@ another gate's key, and `FOLDER_NOT_SAFE` when step 3 was not done. Nothing is w
 | `scope_id` | `preview-deepinfra-v3-20261010` | The SAME `scope_id` as the app's preview configuration: the app asks every gate with its one `scope_id`. |
 | `target_host` | `vps-a156d797` | The server's host name, as in the other GOs. The gate refuses to run anywhere else. |
 | `allowed_peer_uids` | `[994, 992]` | The API (994) and the runner (992), as for the other gates. |
-| `daily_budget_usd` | the owner's figure, with exactly two decimals and at most two digits before the point | Amazon's share of the team total. `activate` refuses if all gates' GO files add up to more than the team total. |
-| `max_paid_posts_per_day` | the owner's figure, a whole number from 1 to 5000, with no comma or space | A second fuse. |
+| `daily_budget_usd` | the owner's figure, with exactly two decimals and at most three digits before the point | Amazon's share of the team total. `activate` refuses if all gates' GO files add up to more than the team total. |
+| `max_paid_posts_per_day` | the owner's figure, a whole number from 1 to 200000, with no comma or space | A second fuse. |
 | `max_concurrent_calls` | `4` | The owner's choice. |
 | `max_final_writer_calls` | `1` | Luna may be seated as a final writer (a request of up to 1 MiB, an answer of up to 128,000 tokens); one such call at a time. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself at its next call, and you run `activate` again. While no call reaches it (no key yet), its `state` stays `active` with `window_open` false: then `stop`, then `activate`. |

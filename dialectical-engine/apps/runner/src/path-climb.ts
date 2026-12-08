@@ -24,6 +24,7 @@ import {
   type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
+import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 /**
@@ -616,7 +617,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), family: "PATH_CLIMB",
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
       ...(own ? { version: "v4" as const } : {}),
-      writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
+      writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, runId, level.dig.free), backupMakers: settings.roles.backupMakers,
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
@@ -824,7 +825,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
-      writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
+      writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, runId, update.free), backupMakers: settings.roles.backupMakers,
       material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
       answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),

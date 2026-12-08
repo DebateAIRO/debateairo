@@ -19,17 +19,16 @@ import {
  *
  * Owner rulings the same day: size for ONE API process (the server runs exactly
  * one, deploy/vps/README.md "Exactly one API unit"), and let the runner run at
- * most 8 debates at once. The plan and the arithmetic in words:
+ * most 8 debates at once (16 since the site has sixteen places). The plan and the arithmetic in words:
  * docs/operations/2026-10-10-database-connection-budget.md.
  */
 
 const API_MAIN = "apps/api/src/main.ts";
 const RUNNER_MAIN = "apps/runner/src/main.ts";
 
-// The server's limit as provisioned by deploy/postgres: 320 for the side-by-side transition (spec §9). The raise takes
-// effect only at a Postgres restart, in the drained window of the side-by-side transition (spec §9, "The transition");
-// it was 200 before.
-const POSTGRES_MAX_CONNECTIONS = 320;
+// The server's limit as provisioned by deploy/postgres: 500 since the site has 16 places (320 for the side-by-side
+// transition before that, 200 at first). A raise takes effect only at a Postgres restart.
+const POSTGRES_MAX_CONNECTIONS = 500;
 const SUPERUSER_RESERVED = 3; // PostgreSQL's default; backups (pg_dump as postgres) use these
 const HATCHET_ROLE_LIMIT = 50; // deploy/postgres/bootstrap.sql: debateai_prod_hatchet CONNECTION LIMIT 50
 const MIGRATOR_ROLE_LIMIT = 3; // deploy/postgres/bootstrap.sql: debateai_prod_migrator CONNECTION LIMIT 3
@@ -49,8 +48,11 @@ const OPERATOR_COMMANDS = 10; // billing, support and owner commands, run by han
 // review's 0171 runs each paid call's record of the site's day and the room's count of the site's holds on api-system inside
 // requests too (X30 to X33, X23), so api-system is 8, and a passkey's sign-in, a recovery's proof and the recovery mail's lease,
 // held through its send, on api-authorization-system (X36), so that is 4: one API 74, two releases 2 × (74 + 34) = 216, 279 in
-// all, so 38 stay free. max_connections stays 320.
-const SPARE = 38;
+// all, so 38 stayed free of 320. Sixteen places make the runner 58 and two releases 2 × (74 + 58) = 264, 327 in all; of
+// the 497 the server now allows (500 less the superuser's 3), 170 stay free: the same 38 as before, and 132 that more
+// places may take later without a further Postgres restart (6 for each place: 3 in each of two releases).
+const SPARE = 170;
+const SPARE_KEPT_FREE = 38;
 // Two releases live at once during the side-by-side transition (spec §9): the old one keeps its drained debates while
 // the new one takes new work, and each release has its own API and its own runner.
 const LIVE_RELEASES = 2;
@@ -208,9 +210,9 @@ describe("no pool is smaller than what one of its flows holds at once", () => {
     // in flight at once (spec 2026-10-12-parallel-calls-design.md §3.6) their
     // ledger and spend writes overlap, so a third. 8 more serve the claim, the
     // start-up reconciliation, the story writer and bursts.
-    expect(RUNNER_CAPACITY.concurrentRuns).toBe(8);
+    expect(RUNNER_CAPACITY.concurrentRuns).toBe(16);
     expect(RUNNER_DATABASE_POOLS.runtime.max).toBe(RUNNER_CAPACITY.concurrentRuns * 3 + 8);
-    expect(RUNNER_DATABASE_POOLS.runtime.max).toBe(32);
+    expect(RUNNER_DATABASE_POOLS.runtime.max).toBe(56);
     // Claim renewal never waits behind a burst of a debate's writes: its own pool.
     expect(RUNNER_DATABASE_POOLS.keepAlive.max).toBe(2);
     expect(RUNNER_DATABASE_POOLS.keepAlive.name).toBe("runner:keep-alive");
@@ -244,12 +246,12 @@ describe("the whole server stays under Postgres's limit", () => {
     const api = sum(API_DATABASE_POOLS, ["evaluatorDevMenu"]) + SUPPORT_CONTROL_PLANE_POOL.max;
     const runner = sum(RUNNER_DATABASE_POOLS);
     expect(api).toBeLessThanOrEqual(74);
-    expect(runner).toBe(34);
+    expect(runner).toBe(58);
     const ceiling = LIVE_RELEASES * (api + runner) + HATCHET_ROLE_LIMIT + MIGRATOR_ROLE_LIMIT + OPERATOR_COMMANDS;
     expect(ceiling + SPARE).toBeLessThanOrEqual(POSTGRES_MAX_CONNECTIONS - SUPERUSER_RESERVED);
   });
 
-  it("S2.6-a one API holds at most 74 connections and two releases 279 of 317", () => {
+  it("S2.6-a one API holds at most 74 connections and two releases 327 of 497", () => {
     const api = sum(API_DATABASE_POOLS, ["evaluatorDevMenu"]) + SUPPORT_CONTROL_PLANE_POOL.max;
     expect(api).toBe(74);
     expect(API_DATABASE_POOLS.system).toEqual({ name: "api:system", max: 8, connectionTimeoutMillis: 5_000 });
@@ -257,8 +259,30 @@ describe("the whole server stays under Postgres's limit", () => {
       .toEqual({ name: "api:authorization-system", max: 4, connectionTimeoutMillis: 5_000 });
     const ceiling = LIVE_RELEASES * (api + sum(RUNNER_DATABASE_POOLS))
       + HATCHET_ROLE_LIMIT + MIGRATOR_ROLE_LIMIT + OPERATOR_COMMANDS;
-    expect(ceiling).toBe(279);
+    expect(ceiling).toBe(327);
     expect(ceiling + SPARE).toBe(POSTGRES_MAX_CONNECTIONS - SUPERUSER_RESERVED);
+  });
+
+  it("keeps 38 connections free at any number of places the limit can carry, and says how many places that is", () => {
+    // One more place is 3 connections in each of two releases. The room above the 38 kept free carries 22 more places
+    // (38 in all) before the limit must move again.
+    const perPlace = LIVE_RELEASES * 3;
+    const morePlaces = Math.floor((SPARE - SPARE_KEPT_FREE) / perPlace);
+    expect(morePlaces).toBe(22);
+    expect(RUNNER_CAPACITY.concurrentRuns + morePlaces).toBe(38);
+    expect(SPARE - morePlaces * perPlace).toBeGreaterThanOrEqual(SPARE_KEPT_FREE);
+  });
+
+  it("the upload's check asks for the limit and the free connections a release with these pools needs", async () => {
+    // deploy/preview-lifecycle/v1/release-check.mjs (CONNECTIONS): a second release starts beside the first only on a
+    // server that allows this budget's limit and has room for one more API and runner.
+    const check = await readFile("deploy/preview-lifecycle/v1/release-check.mjs", "utf8");
+    const match = /export const MIN_MAX_CONNECTIONS = (\d+), MIN_FREE_CONNECTIONS = (\d+);/u.exec(check);
+    expect(match).not.toBeNull();
+    const oneRelease = sum(API_DATABASE_POOLS, ["evaluatorDevMenu"]) + SUPPORT_CONTROL_PLANE_POOL.max + sum(RUNNER_DATABASE_POOLS);
+    expect(oneRelease).toBe(132);
+    expect(Number(match![1])).toBe(POSTGRES_MAX_CONNECTIONS);
+    expect(Number(match![2])).toBeGreaterThanOrEqual(oneRelease);
   });
 
   it("the server config allows the budget", async () => {

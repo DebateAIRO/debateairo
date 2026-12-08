@@ -190,7 +190,7 @@ const SITE_CONCURRENT_DEBATES_LOCK = "SELECT pg_advisory_xact_lock(hashtextexten
  *   admits while a switch moves the traffic away waits in line (SWITCHING) instead of starting on the old release.
  *   Side-by-side spec §13 (Task S11): given the version the decision would start on, this release must also have
  *   passed it (0124's `register.settings_version_passed`), else SWITCHING too.
- * - `activeDebates` — the runs with a READY or CLAIMED job, across every release; at `siteConcurrentDebates` (8, the
+ * - `activeDebates` — the runs with a READY or CLAIMED job, across every release; at `siteConcurrentDebates` (the
  *   runners' own capacity) the question waits in line (SITE_BUSY). The day lock does NOT serialize it: two decisions on
  *   either side of midnight UTC hold different day keys. So the room counts under one constant site-wide transaction
  *   lock (`SITE_CONCURRENT_DEBATES_LOCK`) on the same transaction, taken after the day and person locks, held to the
@@ -1276,6 +1276,20 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     if (!(await gate.ownReleaseIsCurrent(tx, question.registerVersion))) return "SWITCHING";
     if (await this.#personIsBusy(tx, gate, question.access.ownerRef)) return "PERSON_BUSY";
     return await this.#siteIsBusy(tx, gate) ? "SITE_BUSY" : null;
+  }
+
+  /**
+   * The carry-on's look before each dig: whether one more debate of this person could start now, by places alone: the person
+   * under their share of the site's places and the site under its own. Unlocked and on no decision's transaction, so it only
+   * informs: the dig step's locked decision counts again and may still put the dig in line. True with no gate.
+   */
+  async hasFreePlace(ownerRef: string): Promise<boolean> {
+    const gate = this.#options.gate;
+    if (gate === undefined) return true;
+    const pool = this.#options.lockPool;
+    if (gate.ownerActiveDebates !== undefined && gate.ownerConcurrentDebates !== undefined
+      && await gate.ownerActiveDebates(pool, ownerRef) >= gate.ownerConcurrentDebates) return false;
+    return await gate.activeDebates(pool) < gate.siteConcurrentDebates;
   }
 
   /**

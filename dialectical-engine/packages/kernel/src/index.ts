@@ -510,17 +510,14 @@ export function isRunLevelSpendStop(error: unknown): boolean {
 export * from "./debate-roles.js";
 export * from "./backup-checker-key.js";
 export * from "./length-guidance.js";
+export * from "./report-family-keys.js";
+export * from "./refusal-record.js";
 export * from "./reading-level.js";
 export * from "./web-sentences.js";
 export * from "./support-credentials.js";
 export * from "./support-text-views.js";
 
-export class TypedDomainError extends Error {
-  constructor(readonly code: string, message: string) {
-    super(message);
-    this.name = "TypedDomainError";
-  }
-}
+export { TypedDomainError } from "./typed-domain-error.js";
 
 const SUPPORT_SECRET_LIKE_PATTERN =
   /(?:\b(?:sk|key)-[A-Za-z0-9_-]+\b|\b(?:code|cod(?:ul)?)\s+\d{6}\b|\b\d{6}\b|\b[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+\b|\b[A-Za-z0-9_-]{32,}\b)/giu;

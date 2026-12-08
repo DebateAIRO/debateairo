@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
-import { contractClient, holdsNoSession } from "@/lib/api";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { clearPendingExport, readExportLinkOutcome, readPendingExport, rememberExportLinkOutcome, stashPendingExport } from "@/lib/dataExportPending";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Says, type IconName } from "@/components/ui/kit";

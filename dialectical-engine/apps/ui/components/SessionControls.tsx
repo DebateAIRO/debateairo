@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ContractClient, SessionSummary } from "@debateai/contract";
-import { contractClient } from "../lib/api.js";
+import { contractClient } from "../lib/contractClient.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import settingsEnglish from "../messages/en/settings.json";

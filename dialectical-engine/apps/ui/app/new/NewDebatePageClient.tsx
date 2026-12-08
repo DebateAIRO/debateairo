@@ -6,7 +6,8 @@ import { AiNotice } from "@/components/AiNotice";
 import { CSSProperties, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, expansionDepthMaxFor, type QuestionLanguageChoice } from "@debateai/contract";
-import { createDebate, contractClient } from "@/lib/api";
+import { createDebate } from "@/lib/askApi";
+import { contractClient } from "@/lib/contractClient";
 import { modelDot } from "@/lib/models";
 import {
   classifyRequestFailure,
@@ -372,7 +373,9 @@ function NewDebateForm({
     if (submitFlight.current) return;
     // V, 2026-09-30: a question that reads as a person in crisis gets help numbers, never a
     // debate — and before anything else, the form's own rules and the consent screen included.
-    if (crisis.offerIfCrisis(topic)) return;
+    // Within the press when the check's script is here; a wait only when it is still on its way (CrisisSupport.tsx).
+    const inCrisis = crisis.offerIfCrisis(topic);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!ready) return;
     // Sentence D: one question already waits (the button is disabled too, except for a question
     // the crisis check flags, which the line above has answered).

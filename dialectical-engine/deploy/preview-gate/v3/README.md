@@ -156,7 +156,7 @@ The `stat` line must print `600 root:root`. To change a cap: lower a pot first i
 the same way, then `stop` and `activate` each gate whose check you want run again; no restart is needed.
 
 Each pot is checked once more when it is opened: the calls that may run at the same time must fit in the pot. With
-N = `max_concurrent_calls` (10, the most a GO may allow) and F = `max_final_writer_calls` (0 when the GO does not name
+N = `max_concurrent_calls` (10 here; a GO may ask for 1 to 100) and F = `max_final_writer_calls` (0 when the GO does not name
 it; 1 since length guidance LG-B), that is (N - F) x the largest standard worst case of the switched-on models + F x
 their largest final-writer worst case. `activate` refuses a GO that does not pass (`CONCURRENCY_EXCEEDS_BUDGET`). The
 sums for this GO:
@@ -280,10 +280,9 @@ sums for this GO:
 
   The real limits, in plain words: while a model is cooling off, at most one call for it per wait
   reaches DeepInfra (the trial), plus any calls that were already on their way. When no model is
-  cooling off, nothing limits how fast such answers come except that at most 10 calls (the GO's
-  `max_concurrent_calls`) are on their way at once, and 2 such answers for one model start its
-  cool-off. Over a whole day, the only hard limit on their number is the size of the day's record
-  (about 15 MiB; past it the gate refuses every new call). Each one stays on that record, and the
+  cooling off, nothing limits how fast such answers come except that at most the GO's
+  `max_concurrent_calls` calls are on their way at once, and 2 such answers for one model start its
+  cool-off. Over a whole day nothing else limits their number. Each one stays on that day's record, and the
   daily email above tells you when the count gets large. Nothing is halted for them.
 - **Slow or cut-off answers: booked at their maximum, never a halt** (owner ruling of 2026-10-12,
   "Book max cost, keep going"). The gate now waits up to **20 minutes** (1,200 seconds, was 10) for
@@ -501,9 +500,9 @@ has none yet ("Money: DeepInfra's share of the team total"). Proposed GO values:
 | `scope_id` | `preview-deepinfra-v3-20261010` | A new name for the new pot (use the switch-over date). The app's configuration must carry the same `scope_id`. |
 | `target_host` | `vps-a156d797` | The server's host name (measured for v2). The gate refuses to run anywhere else. |
 | `allowed_peer_uids` | `[994, 992]` | The API (994) and the runner (992), as in v2. No one else may ask. |
-| `daily_budget_usd` | the owner's figure | DeepInfra's share of the team total. A string with two decimals; at most the per-GO cap (the caps file above), and `activate` checks the sum with the other gates' GOs against the team total. |
-| `max_paid_posts_per_day` | the owner's figure | A second fuse on the number of paid calls. Refusals kept as unbilled ($0) do not count. |
-| `max_concurrent_calls` | `10` | Owner ruling ("10 at once"); 10 is the most a v3 GO may ask (v2 stays at most 8). 10 x $0.1421 (MiMo) = $1.42 must fit in the pot. Since LG-B, with one final writer: 9 x $0.1421 + 1 x $0.5088 = $1.79. |
+| `daily_budget_usd` | the owner's figure | DeepInfra's share of the team total. A string with two decimals and at most three digits before the point; at most the per-GO cap (the caps file above), and `activate` checks the sum with the other gates' GOs against the team total. |
+| `max_paid_posts_per_day` | the owner's figure | A second fuse on the number of paid calls: a whole number from 1 to 200000. Refusals kept as unbilled ($0) do not count. |
+| `max_concurrent_calls` | `10` | Owner ruling ("10 at once") for the first install; a v3 GO may ask for 1 to 100 (v2 stays at most 8; "More calls at once, and the day's record in parts" below). 10 x $0.1421 (MiMo) = $1.42 must fit in the pot. Since LG-B, with one final writer: 9 x $0.1421 + 1 x $0.5088 = $1.79. |
 | `max_final_writer_calls` | `1` | Length guidance LG-B (2026-10-15): how many final-writer calls (the answer writer and checker, the storyteller and the story checker) may be on their way at once. Each may send up to 1 MiB and ask the model's own maximum (GLM, DeepSeek, Qwen 131,072 tokens; MiMo 65,536), held under its own cap of $0.75. Without this member the gate refuses every final-writer request; the app of the LG-B release then reads that the gate offers no final-writer tier (`/remaining`) and keeps its final writers at the standard caps. An app older than LG-B (R17) cannot read the `/remaining` answer of a gate whose GO names it, so the live gates get it only in phase 2 of "Length guidance LG-B (2026-10-15): installing this change". `activate` then checks that 9 x $0.14211072 + 1 x $0.50878464 (MiMo) = $1.78778112 ($1.79) fits in the pot. |
 | `open_days` | `31` | The maximum. After that the gate halts by itself, and you run `activate` again. |
 | `predecessor_ledger_sha256` | v2 state hash | Optional. Records which v2 state this pot follows. Written down only; never checked. |
@@ -1214,6 +1213,117 @@ Each website re-open writes one journal line (`preview_provider_gate_reopened`, 
 and shows in `status`: `today_web_reopens` and `reopens` (Daily operations). The halt watcher emails the owner each
 time `today_web_reopens` goes up, with the day's count out of three (its marker is `announced-reopened.json` beside the
 halt marker).
+
+## More calls at once, and the day's record in parts: installing this change
+
+**What was wrong.** For every call the gate read and rewrote the whole list of that day's calls, twice (to set the
+money aside, then to record the answer), while every other call waited. The longer the day's list and the more calls at
+once, the longer each waited. A call that waits more than 10 seconds for its turn fails, and a gate that cannot record
+an answer stops serving until it is restarted. Measured on a development machine with 5,000 calls on the day's list:
+10 calls at once waited 1.5 seconds, and 100 at once would have waited about 15.
+
+**What changes.** The day's record is kept in parts. The open file (`team-ledger-<day>.json`, as before) holds the calls
+on their way and the newest finished ones. Once it holds 256 finished calls, the next call moves them into a closed part
+beside it (`team-ledger-<day>.part-00001.json`, then `-00002` and so on), and the open file keeps their sums: how many
+calls, how much money, the counts and the spend per model. A closed part is written once and never changed; each names
+the one before it by its hash, and the open file names the newest. So the file the gate rewrites for a call stays small
+all day. Measured the same way after 200,000 calls in a day: 100 calls at once wait about one second.
+
+Nothing you read changes: the pot, the day's call count, `status` and the Team page's Gates tab add the closed sums to
+the open file's calls. `status` has one new line, `today_closed_parts` (0 on a day with fewer than 256 finished calls;
+such a day is one file, exactly as before). A call still on its way, a call whose charge is in doubt and a refused
+request always stay in the open file. A call's id is refused a second time wherever its entry lies. If a closed part is
+missing or was changed, the gate refuses every new call of that day (`LEDGER_PART_INVALID` in its journal) and `status`
+still answers: ask before you touch anything.
+
+**The limits a GO may now ask for** (each gate's own figure stays the owner's, in its GO on the server):
+
+| GO member | Before | Now | What bounds it |
+|---|---|---|---|
+| `max_concurrent_calls` | 1 to 10 | 1 to 100 | The gate's own work per call (the load check below measures it on the server), the vendor's own limit, and the pot rule above (`CONCURRENCY_EXCEEDS_BUDGET`), which is unchanged. |
+| `max_paid_posts_per_day` | 1 to 5000 | 1 to 200000 | A day that long is about 200 MiB of closed parts in the gate's state folder. |
+| `daily_budget_usd` | at most two digits before the point | at most three | The owner's two figures in the caps file ("Money: DeepInfra's share of the team total"), as before. Nothing changes until that file allows more. |
+
+The gate also takes 240 connections at once (32 before): twice the most calls at once, and room for the website's
+reads. With four open files for each, that stays under the 1,024 a service may have open, so no unit changes.
+
+**How to choose a gate's calls at once.** Not more than the site can use (places x the calls one debate may have on
+their way at that vendor), well under what the vendor itself allows, and not more than the load check passes on the
+server. Calls beyond the figure are not lost: they wait their turn in the runner.
+
+**Installing it.** The change is in `preview_budget_authority.py` only; `preview_budget_helper.py` is the same file as
+before, and no unit, key or address list changes. Every installed gate takes it (DeepInfra, Anthropic, Perplexity,
+Amazon Bedrock and NanoGPT), one gate at a time, when no debate is running, in the six steps of "Redeploy (2026-10-12)"
+with that gate's own `G`, `GO`, `P` and service:
+1. Keep a copy of both gate files and the GO (its step 1).
+2. `stop` (its step 2).
+3. Install both gate files from the reviewed release and check their hashes (its step 3). Then, for a gate that will
+   get more calls at once, run the load check and the pot line below. Both only read the gate's files.
+4. Write the CURRENT GO again with its two hashes (its step 4, with the `cmp` check). For a gate whose limits change,
+   use the block below instead: it changes the two hashes and the named limits, and nothing else.
+5. Restart the gate's service and check that it is `active` (its step 5). A new figure for calls at once takes effect
+   only at this restart.
+6. Re-open with `activate` (its step 6; owner's yes).
+Restart the runner only after every gate is `active` again: it reads each gate's calls at once when it starts. In an
+upload, the new release's runner reads them at its own start.
+
+The load check (step 3) is a rehearsal on the server's own disk: `gate_load_check.py` from this folder of the release
+runs the gate's own code in a folder it makes under `/var/tmp` and removes again, with a GO and figures it makes up
+there. It reads no key, opens no connection and never opens a gate's state. `R` is the release's source folder, as in
+the release guide's piece 1, and `N` the calls at once you want for this gate:
+
+```sh
+/usr/bin/python3 -I "$R/dialectical-engine/deploy/preview-gate/v3/gate_load_check.py" --gate-folder "$G" --calls-at-once "$N"
+```
+
+It must end with `LOAD_CHECK_OK`: that many calls at once waited less than a quarter of the gate's 10 seconds. If it
+ends with `LOAD_CHECK_SLOW`, try a lower `N` and use the highest one that passes.
+
+The pot line (step 3) prints what the pot rule holds for the calls in flight alone, at the current figure and at the
+new one, and the difference. A pot that passes today keeps passing when it grows by at least that difference. It reads
+the GO and the gate's files only. `F` is the GO's `max_final_writer_calls` (0 for a gate whose GO does not name it):
+
+```sh
+/usr/bin/python3 -I -B - "$G" "$GO" "$N" "$F" <<'PY'
+import json, sys
+from decimal import ROUND_CEILING, Decimal
+sys.path.insert(0, sys.argv[1])
+import preview_budget_authority as gate
+gate.load_helper()
+go = json.load(open(sys.argv[2]))
+profile, models = gate.profile_of(go["provider"]), go["enabled_models"]
+cents = lambda amount: amount.quantize(Decimal("0.01"), ROUND_CEILING)
+now = gate.in_flight_worst_case(profile, models, go["max_concurrent_calls"], go.get("max_final_writer_calls", 0))
+new = gate.in_flight_worst_case(profile, models, int(sys.argv[3]), int(sys.argv[4]))
+print(f"{go['provider']}: the calls in flight hold {cents(now)} at {go['max_concurrent_calls']} at once and {cents(new)} at {sys.argv[3]} at once: the pot grows by at least {cents(max(Decimal(0), new - now))}")
+PY
+```
+
+The GO block (step 4, the gate stopped). Set `N` (calls at once), `C` (calls a day) and `D` (the pot, as text with two
+decimals) to this gate's new figures; to keep one as it is, set it to the value the first line prints. The `diff` is for
+reading. The `cmp` line is the check: it compares the two GOs without the five named members, prints
+`ONLY_NAMED_FIELDS_CHANGED` and only then installs the new GO; otherwise it prints `GO_NOT_REPLACED: stop here`:
+
+```sh
+jq -c '{provider,max_concurrent_calls,max_paid_posts_per_day,daily_budget_usd}' "$GO"
+umask 077
+jq --arg b "$(sha256sum "$G/preview_budget_authority.py" | cut -d' ' -f1)" --arg h "$(sha256sum "$G/preview_budget_helper.py" | cut -d' ' -f1)" --argjson n "$N" --argjson c "$C" --arg d "$D" '.bridge_sha256=$b | .helper_sha256=$h | .max_concurrent_calls=$n | .max_paid_posts_per_day=$c | .daily_budget_usd=$d' "$GO" > "$GO.new"
+diff <(jq -S . "$GO") <(jq -S . "$GO.new") || true
+cmp <(jq -S 'del(.bridge_sha256,.helper_sha256,.max_concurrent_calls,.max_paid_posts_per_day,.daily_budget_usd)' "$GO") <(jq -S 'del(.bridge_sha256,.helper_sha256,.max_concurrent_calls,.max_paid_posts_per_day,.daily_budget_usd)' "$GO.new") && echo ONLY_NAMED_FIELDS_CHANGED && install -o root -g root -m 0600 "$GO.new" "$GO" && rm "$GO.new" && jq -c '{provider,enabled_models,max_concurrent_calls,max_paid_posts_per_day}' "$GO" || { echo "GO_NOT_REPLACED: stop here"; false; }
+```
+
+The last line printed must show this gate's name, the same models as before and the new figures. `activate` (step 6)
+then checks the pot against the calls at once (`CONCURRENCY_EXCEEDS_BUDGET`), against the per-GO cap, and with the
+other gates' pots against the team total (`TEAM_TOTAL_BUDGET_EXCEEDED`); a pot of three digits needs the caps file to
+allow it first. A refusal changes nothing: the gate stays halted under the new GO until a GO that passes is activated,
+or the copy of step 1 is put back.
+
+To go back, per gate, as "Redeploy (2026-10-12)" says: `stop`, the three files from that gate's copy folder back,
+restart, `activate`. Two things to know first. The older gate refuses a GO whose figures are above its own limits
+(`ROOT_GO_INVALID`), so the GO goes back with the gate files, as that way back already does. And on a day that already
+has closed parts, the older gate refuses every call until the next Bucharest day begins (its journal shows
+`LEDGER_INVALID`): it cannot read a day in parts, and it refuses rather than count the open file as the whole day. A
+day with fewer than 256 finished calls has no parts, and the older gate reads it as before.
 
 ## Daily operations
 

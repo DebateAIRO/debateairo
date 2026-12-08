@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ContractClient, NewPasskeysResponse } from "@debateai/contract";
-import { contractClient, holdsNoSession } from "@/lib/api";
+import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { announce } from "@/components/Toast";
 import { I } from "@/components/ui/kit";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";

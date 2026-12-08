@@ -117,6 +117,50 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 /* the level choice: real radio buttons inside the drawn tabs, the ring on the tab that holds the focus */
 .ak-level .tab{cursor:pointer}
 .ak-level .tab:has(input:focus-visible){outline:2px solid var(--pro);outline-offset:2px}
+/* The level choice's glide (owner, 6 Dec 2026, draft A; components/v4/V4LevelTabs.tsx). One pill under the three words
+   glides to the level picked; until the script has placed it, the picked tab keeps its own white pill. The pill is a clip
+   (round left end) holding a fill (round right end), each moved by transform only. Its parts sit at the row's start and
+   are as wide as the row, so they lie the same in either writing direction; the script measures from the left. Expert is gold: the pricing Max tick's
+   gradient under dark ink, with the Max glint (landing.css .tile-max) as it lands and when pointed at again. Not picked,
+   its word is gold too, in golds that keep 4.5:1 on the row. */
+.a4AskLevelRow{position:relative;isolation:isolate}
+.a4AskLevelChip{position:relative;z-index:1;overflow:hidden;isolation:isolate;transition:color .2s var(--ease),transform .18s var(--ease)}
+.a4AskLevelChip .lvWord{position:relative;z-index:2;display:inline-flex;flex-direction:column;align-items:center;transition:transform .3s var(--ease)}
+/* the word's bold width, kept so a pick moves no tab; its alt text is empty, so it is never read out */
+.a4AskLevelChip .lvWord::after{content:attr(data-word);content:attr(data-word) / "";height:0;overflow:hidden;visibility:hidden;font-weight:600;user-select:none}
+.a4AskLevelRow[data-glide] .a4AskLevelChip.on{background:transparent;box-shadow:none}
+/* pointed at: a soft pill grows in under the word, the word lifts 1px, and a press sinks the tab a little */
+.a4AskLevelChip::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;background:color-mix(in srgb,var(--ink) 7%,transparent);opacity:0;transform:scale(.86);transition:opacity .22s var(--ease),transform .32s var(--ease);pointer-events:none}
+@media (hover:hover){
+  .a4AskLevelChip:not(.on):hover::before{opacity:1;transform:none}
+  .a4AskLevelChip:not(.on):hover .lvWord{transform:translateY(-1px)}
+  .a4AskLevelChip[data-gold]:not(.on):hover::before{background:color-mix(in srgb,var(--gold-pill-2) 14%,transparent)}
+}
+.a4AskLevelChip:not(.on):active{transform:scale(.96)}
+/* the pill */
+.lvThumb{position:absolute;z-index:0;inset-block:4px;inset-inline:0;pointer-events:none;visibility:hidden;filter:drop-shadow(0 1px 1px var(--pill-shadow));transition:transform .3s var(--ease)}
+.a4AskLevelRow[data-glide] .lvThumb{visibility:visible}
+.lvClip,.lvGold{position:absolute;inset-block:0;inset-inline-start:0;border-radius:999px;overflow:hidden}
+.lvFill{position:absolute;inset-block:0;inset-inline-start:0;border-radius:999px;background:var(--surface)}
+/* the gold coat lies on the gold tab and comes as the pill arrives, not while it still covers the other words */
+.lvGold{background:linear-gradient(135deg,var(--gold-pill-1),var(--gold-pill-2) 45%,var(--gold-pill-3));opacity:0;transition:opacity .15s var(--ease)}
+.a4AskLevelRow[data-gold-on] .lvGold{opacity:1;transition:opacity .32s var(--ease) .16s}
+.a4AskLevelRow[data-gold-on] .a4AskLevelChip.on{color:var(--gold-ink)}
+.a4AskLevelChip[data-gold]:not(.on) .lvWord{background:linear-gradient(135deg,var(--gold-word-1),var(--gold-word-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+/* the glints: the one a pick plays (.lvGlint, by script), and the ones pointing plays, picked and not picked */
+.lvGlint,.lvGold::after,.a4AskLevelChip[data-gold]:not(.on)::after{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:60%;transform:translateX(-130%) skewX(-20deg);pointer-events:none}
+.lvGlint,.lvGold::after{background:linear-gradient(90deg,transparent,var(--gold-glint),transparent)}
+.a4AskLevelChip[data-gold]:not(.on)::after{z-index:1;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--gold-word-1) 34%,transparent),transparent)}
+@media (hover:hover){
+  .a4AskLevelChip[data-gold]:not(.on):hover::after,.a4AskLevelChip.on[data-gold]:hover ~ .lvThumb .lvGold::after{animation:lvSheen .7s linear}
+}
+@keyframes lvSheen{to{transform:translateX(230%) skewX(-20deg)}}
+/* the gold ripple from the point pressed (landing.css .tileRip), under the word; played by script */
+.lvRip{position:absolute;z-index:1;inset-block-start:0;inset-inline-start:0;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--gold-pill-1) 70%,transparent),color-mix(in srgb,var(--gold-pill-2) 30%,transparent) 72%,transparent);opacity:0;pointer-events:none}
+@media (prefers-reduced-motion: reduce){
+  .a4AskLevelChip,.a4AskLevelChip::before,.a4AskLevelChip .lvWord,.lvThumb,.lvGold,.a4AskLevelRow[data-gold-on] .lvGold{transition:none}
+  .a4AskLevelChip[data-gold]:not(.on):hover::after,.a4AskLevelChip.on[data-gold]:hover ~ .lvThumb .lvGold::after{animation:none}
+}
 .ak-fig{margin:0}
 .ak-seed .q:empty{display:none}
 /* the lines a press adds (a refusal, a declined consent, the used-up line, the site updated) */

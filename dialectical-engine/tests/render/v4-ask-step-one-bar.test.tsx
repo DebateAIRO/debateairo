@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { warmCrisisCheck } from "@debateai/contract";
+import { detectCrisis, warmCrisisCheck } from "@debateai/contract";
 
 /*
  * V4 start step, Task 75b (owner's evening card "Steps aside", ask-d2 A; journey-d3 A, r2-4, ask-f3, ask-f8; owner answer Q15
@@ -54,7 +54,10 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
     submit: (...args: unknown[]) => ask.submit(...args),
     ensureConsent: () => ask.ensureConsent(),
     flagsCrisis: (text: string) => ask.crisis && text.length > 0,
-    offerCrisisHelp: (words: readonly string[]) => ask.offerCrisisHelp(words)
+    // The hook reads the words for crisis itself now (the page no longer does, since the check's script is fetched after the page).
+    // Here the stand-in reads them with the real check, as the hook does once its script is there, and then opens its screen.
+    offerCrisisHelp: (words: readonly string[]) => words.some((text) => detectCrisis(text).crisis) && ask.offerCrisisHelp(words),
+    readsAsCrisisNow: (text: string) => detectCrisis(text).crisis
   })
 }));
 vi.mock("@/lib/api", () => ({

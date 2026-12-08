@@ -401,6 +401,8 @@
   "v4.map.noPaths": "Níl cosáin le taispeáint fós.",
   "v4.paths.looking": "Á fhiosrú",
   "v4.paths.failed": "Níorbh fhéidir linn fiosrú an ruda seo a chríochnú. Lean an chuid eile den díospóireacht ar aghaidh.",
+  "v4.paths.lineAll": "Léigh é ar fad",
+  "v4.paths.lineLess": "Taispeáin níos lú",
   "v4.paths.answerSoFar": "An freagra anseo go dtí seo",
   "v4.paths.asks": "Cad a fhiafraíonn sé seo",
   "v4.paths.viewpoints": "Cad a thugann sé le chéile",

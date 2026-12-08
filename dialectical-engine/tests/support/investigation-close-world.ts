@@ -6,7 +6,7 @@
 // engine's own counting (projectedCallCeilingMicros: bytes / 2 in, the call's output cap out).
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
 import type { InvestigationReportRecord, InvestigationReportsRead, UnreportedClosing } from "@debateai/db";
-import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult } from "@debateai/providers";
+import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import type { InvestigationCloseInput, InvestigationCloseSettings } from "../../apps/runner/src/investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/src/investigation-dossier.js";
 import { pathRewriteBodyBytes } from "../../apps/runner/src/path-rewrite-material.js";
@@ -24,7 +24,16 @@ export const OWN_VIEW = "Winter ferries run half empty, so the pier is only need
 export const PRICES: Readonly<Record<string, ProviderTargetPrice>> = Object.freeze({
   "ref-haiku": Object.freeze({ inputMicrosPerMillionTokens: 100_000, outputMicrosPerMillionTokens: 500_000 }),
   "ref-glm": Object.freeze({ inputMicrosPerMillionTokens: 150_000, outputMicrosPerMillionTokens: 500_000 }),
-  "ref-qwen": Object.freeze({ inputMicrosPerMillionTokens: 113_000, outputMicrosPerMillionTokens: 382_000 })
+  "ref-qwen": Object.freeze({ inputMicrosPerMillionTokens: 113_000, outputMicrosPerMillionTokens: 382_000 }),
+  // Made up, a multiple of eleven each.
+  "ref-deepseek": Object.freeze({ inputMicrosPerMillionTokens: 121_000, outputMicrosPerMillionTokens: 451_000 }),
+  "ref-deepseek-replaced": Object.freeze({ inputMicrosPerMillionTokens: 121_000, outputMicrosPerMillionTokens: 451_000 })
+});
+
+/** Each member's model, as the runner's configured targets name them. */
+export const MODELS = Object.freeze({
+  haiku: "claude-haiku-5-5", glm: "zai-org/GLM-5.3-Flash", deepseek: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  deepseekReplaced: "deepseek-ai/DeepSeek-V4.1-Flash", qwen: "Qwen/Qwen3.8-Flash"
 });
 
 const point = (id: string, text: string, disputed = false, side: "for" | "against" = "for") =>
@@ -156,7 +165,7 @@ export function fittingStory(packet: PromptPacket): string {
 export type Vendor = { requests: ProviderCallRequest[] };
 export type Script = (packet: PromptPacket, call: number) => string;
 
-function vendor(name: "Anthropic" | "Z.AI" | "Alibaba", model: string, script: Script) {
+function vendor(name: "Anthropic" | "Z.AI" | "Alibaba" | "DeepSeek", model: string, script: Script) {
   const state: Vendor & { provider: { call: (request: ProviderCallRequest) => Promise<ProviderCallResult> } } = {
     requests: [],
     provider: {
@@ -181,15 +190,19 @@ function vendor(name: "Anthropic" | "Z.AI" | "Alibaba", model: string, script: S
 export const satisfiedCheck: Script = (packet) => (contractOf(packet).startsWith("report.story-check.") ? SATISFIED_STORY : SATISFIED);
 
 /**
- * Haiku writes (answer and story from the material), GLM checks (satisfied unless scripted otherwise). Qwen, a third company, is a
- * member only when the test scripts it (the backup checker's tests); every other test runs on the two.
+ * Haiku writes (answer and story from the material), GLM checks (satisfied unless scripted otherwise). DeepSeek and Qwen, a third and
+ * a fourth company, are members only when the test scripts them (the backup checker's tests), DeepSeek before Qwen in the run's
+ * order; every other test runs on the two. `deepseekReplaced` is DeepSeek's older build, which a newer settings version no longer
+ * seats: configured before the newer build when scripted, as a runner that still serves older debates has it.
  */
-export function team(scripts: Partial<{ haiku: Script; glm: Script; qwen: Script }> = {}) {
-  const haiku = vendor("Anthropic", "claude-haiku-5-5", scripts.haiku ?? ((packet) =>
+export function team(scripts: Partial<{ haiku: Script; glm: Script; deepseek: Script; deepseekReplaced: Script; qwen: Script }> = {}) {
+  const haiku = vendor("Anthropic", MODELS.haiku, scripts.haiku ?? ((packet) =>
     contractOf(packet).startsWith("report.story") ? fittingStory(packet) : contractOf(packet).startsWith("answer-update.") ? fittingUpdate() : fittingAnswer()));
-  const glm = vendor("Z.AI", "zai-org/GLM-5.3-Flash", scripts.glm ?? satisfiedCheck);
-  const qwen = scripts.qwen === undefined ? undefined : vendor("Alibaba", "Qwen/Qwen3.8-Flash", scripts.qwen);
-  return { haiku, glm, qwen };
+  const glm = vendor("Z.AI", MODELS.glm, scripts.glm ?? satisfiedCheck);
+  const deepseek = scripts.deepseek === undefined ? undefined : vendor("DeepSeek", MODELS.deepseek, scripts.deepseek);
+  const deepseekReplaced = scripts.deepseekReplaced === undefined ? undefined : vendor("DeepSeek", MODELS.deepseekReplaced, scripts.deepseekReplaced);
+  const qwen = scripts.qwen === undefined ? undefined : vendor("Alibaba", MODELS.qwen, scripts.qwen);
+  return { haiku, glm, deepseek, deepseekReplaced, qwen };
 }
 
 /* ----------------------------------------------------------------- the store and the settings */
@@ -210,6 +223,9 @@ export const memoryReports = (): ReportStore => ({ records: [], contents: new Ma
 export const closingOf = (version = 1, closedAt = "2026-10-31T13:00:00.000Z"): UnreportedClosing =>
   Object.freeze({ investigationId: INVESTIGATION, reportVersion: version, rootRunId: ROOT, closedAt });
 
+/** One configured member as the closing calls it: its gateway (each call charged to the store first), its ref and its company. */
+export type WorldMember = Readonly<{ provider: ProviderGateway; providerRef: string; maker: string }>;
+
 /** Made up, the row's: billingPlans' reserves, as `closingReservesOf` gives them to the running closing. */
 export const CLOSING_RESERVES = Object.freeze({ paid: 440_000, free: 88_000 });
 
@@ -221,6 +237,8 @@ export function settingsOver(input: Readonly<{
   now?: string;
   logged?: Array<{ event: string; detail: Record<string, unknown> }>;
   reserveMicros?: Readonly<{ paid: number; free: number }>;
+  /** The roles built from the members and the targets they serve, as a runner's composition builds them. Absent: every member serves. */
+  rolesOf?: (members: readonly WorldMember[], targets: readonly Readonly<{ providerRef: string; model: string }>[]) => InvestigationCloseSettings["roles"];
 }>): InvestigationCloseSettings {
   const { store, vendors } = input;
   const projected = projectedMicrosOf;
@@ -230,11 +248,16 @@ export function settingsOver(input: Readonly<{
       return provider.call(request);
     }
   });
-  const members = [
+  const members: WorldMember[] = [
     { provider: charging(vendors.haiku.provider), providerRef: "ref-haiku", maker: "Anthropic" },
     { provider: charging(vendors.glm.provider), providerRef: "ref-glm", maker: "Z.AI" },
+    ...(vendors.deepseekReplaced === undefined ? [] : [{ provider: charging(vendors.deepseekReplaced.provider), providerRef: "ref-deepseek-replaced", maker: "DeepSeek" }]),
+    ...(vendors.deepseek === undefined ? [] : [{ provider: charging(vendors.deepseek.provider), providerRef: "ref-deepseek", maker: "DeepSeek" }]),
     ...(vendors.qwen === undefined ? [] : [{ provider: charging(vendors.qwen.provider), providerRef: "ref-qwen", maker: "Alibaba" }])
   ];
+  const modelOfRef: Readonly<Record<string, string>> = { "ref-haiku": MODELS.haiku, "ref-glm": MODELS.glm, "ref-deepseek": MODELS.deepseek,
+    "ref-deepseek-replaced": MODELS.deepseekReplaced, "ref-qwen": MODELS.qwen };
+  const targets = members.map((member) => Object.freeze({ providerRef: member.providerRef, model: modelOfRef[member.providerRef]! }));
   const read = (): InvestigationReportsRead => ({ investigation_id: INVESTIGATION, root_run_id: ROOT,
     reports: store.records.map((record) => ({ report_version: record.reportVersion, report_id: record.reportId, outcome: record.outcome,
       story_outcome: record.storyOutcome, failure_code: record.failureCode, covered_rewrite_id: record.coveredRewrite?.rewriteId ?? null,
@@ -264,7 +287,7 @@ export function settingsOver(input: Readonly<{
       store.contents.set(reportId, content);
       return { envelope: { sealedFor: rootRunId, key: reportId } as never, attestation: Buffer.from("a") };
     },
-    roles: {
+    roles: input.rolesOf?.(members, targets) ?? {
       resolveProvider: (roleRef: string) => members.find((member) => member.providerRef === roleRef) ?? null,
       backupCandidates: members,
       backupMakers: members.map((member) => ({ providerRef: member.providerRef, maker: member.maker }))

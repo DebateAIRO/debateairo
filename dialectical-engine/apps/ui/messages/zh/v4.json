@@ -373,6 +373,8 @@
   "v4.map.noPaths": "暂无可显示的路径。",
   "v4.paths.looking": "正在探讨",
   "v4.paths.failed": "我们未能完成对这一部分的探讨。辩论的其余部分照常进行。",
+  "v4.paths.lineAll": "阅读全文",
+  "v4.paths.lineLess": "收起",
   "v4.paths.answerSoFar": "目前这里的答案",
   "v4.paths.asks": "这条路径要问的是",
   "v4.paths.viewpoints": "它汇集了哪些内容",

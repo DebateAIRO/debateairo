@@ -21,7 +21,7 @@ export type DigClickChecks = Readonly<{
   /** useV4Ask's one-time consent (true: given now or before). */
   ensureConsent: () => Promise<boolean>;
   /** useV4Ask's crisis check on these words: true when it opened the help screen (then nothing starts). */
-  offerCrisisHelp: (words: readonly string[]) => boolean;
+  offerCrisisHelp: (words: readonly string[]) => boolean | Promise<boolean>;
 }>;
 
 /**
@@ -50,7 +50,9 @@ export function useDigClickCheck(checks: DigClickChecks): (place: string, words:
   return useCallback(async (place: string, words: readonly string[]): Promise<boolean> => {
     if (open.current.has(place)) return false;
     // V, 2026-09-30: the person's own words that read as a crisis get help numbers, never a dig, before anything else.
-    if (live.current.offerCrisisHelp(words)) return false;
+    // Answered within the press when the check's script is here; waited for only when it is still on its way.
+    const inCrisis = live.current.offerCrisisHelp(words);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return false;
     open.current.add(place);
     try {
       return await askConsent();

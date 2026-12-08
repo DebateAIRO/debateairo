@@ -95,7 +95,11 @@ describe("S04 question check", () => {
     await expect(h.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code });
     if (code === "QUESTION_CHECK_DEADLINE") expect(performance.now() - started).toBeLessThan(250);
     expect(h.reports).toContainEqual({ event: "api.question_check.unavailable", code });
-    expect(h.entries).toHaveLength(code === "QUESTION_CHECK_NOT_CONFIGURED" || code === "QUESTION_CHECK_BUDGET_REFUSED" ? 0 : 1);
+    // Nothing is sent without a check or room in the day pot; a failure a second send may cure is sent twice, and each send is
+    // recorded; a door refusal and a passed deadline are sent once.
+    const sentAgain = ["QUESTION_CHECK_TRANSPORT_FAILED", "QUESTION_CHECK_HTTP_STATUS", "QUESTION_CHECK_ANSWER_NOT_JSON", "QUESTION_CHECK_ANSWER_SCHEMA"];
+    expect(h.entries).toHaveLength(code === "QUESTION_CHECK_NOT_CONFIGURED" || code === "QUESTION_CHECK_BUDGET_REFUSED" ? 0
+      : sentAgain.includes(code) ? 2 : 1);
   });
 
   it("latches after SQLSTATE 42501 or three consecutive record failures", async () => {
@@ -231,10 +235,142 @@ describe("S04 question check", () => {
     h.state.record = async () => { throw new Error("db"); };
     h.state.completion = async () => { throw new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED"); };
     await h.create().check("secret question phrase");
-    expect(h.reports).toHaveLength(2);
+    // Two sends, each with its unrecorded spend line, the second try's line and the unavailable line.
+    expect(h.reports).toHaveLength(4);
     for (const line of h.reports) {
       expect(Object.keys(line as object).sort()).toEqual(["code", "event"]);
       expect(JSON.stringify(line)).not.toMatch(/secret question phrase|HATE_SPEECH/u);
     }
+  });
+});
+
+describe("S04 question check: one more send before refusing", () => {
+  type Step = "answer" | "refuse" | "crisis" | "not json" | "schema" | QuestionCheckFailure | "hang";
+  /** A port that answers each send by the next step, and keeps every packet it was sent. */
+  function scripted(h: ReturnType<typeof harness>, steps: readonly Step[]) {
+    const packets: string[] = [];
+    h.state.completion = async ({ packet, signal }) => {
+      const step = steps[packets.length];
+      packets.push(packet.messages[1]!.content);
+      const call = packet.messages[1]!.content.match(marker)![1];
+      if (step === "hang") return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new QuestionCheckFailure("QUESTION_CHECK_DEADLINE")), { once: true });
+      });
+      if (step instanceof QuestionCheckFailure) throw step;
+      if (step === "not json") return { text: "I cannot answer that", usage: { inputTokens: 3, outputTokens: 4 } };
+      if (step === "schema") return { text: JSON.stringify({ call, subject: "NONE" }), usage: { inputTokens: 3, outputTokens: 4 } };
+      const [subject, healthy] = step === "refuse" ? ["DRUGS", false] : step === "crisis" ? ["OWN_CRISIS", false] : ["NONE", true];
+      return { text: JSON.stringify({ call, subject, healthy }), usage: { inputTokens: 3, outputTokens: 4 } };
+    };
+    return packets;
+  }
+
+  it.each([
+    ["an unreadable answer", "not json", "QUESTION_CHECK_ANSWER_NOT_JSON"],
+    ["an answer outside the form", "schema", "QUESTION_CHECK_ANSWER_SCHEMA"],
+    ["a transport failure", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED"), "QUESTION_CHECK_TRANSPORT_FAILED"],
+    ["a vendor's busy status", new QuestionCheckFailure("QUESTION_CHECK_HTTP_STATUS"), "QUESTION_CHECK_HTTP_STATUS"]
+  ] as const)("%s, then a good answer: the verdict, two sends of the same packet, both recorded", async (_name, first, code) => {
+    const h = harness();
+    const packets = scripted(h, [first, "refuse"]);
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "REFUSE", kind: "DRUGS", screen: "REFUSE", emergencyNumber: false });
+    expect(packets).toHaveLength(2);
+    expect(packets[1]).toBe(packets[0]);
+    expect(h.entries).toHaveLength(2);
+    expect((h.entries[0] as { spendId: string }).spendId).not.toBe((h.entries[1] as { spendId: string }).spendId);
+    expect(h.reports).toEqual([{ event: "api.question_check.second_try_answered", code }]);
+  });
+
+  it("two failures: today's UNAVAILABLE with the last send's code, both sends recorded", async () => {
+    const h = harness();
+    const packets = scripted(h, ["not json", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED")]);
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
+    expect(packets).toHaveLength(2);
+    expect(h.entries).toHaveLength(2);
+    expect(h.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.unavailable", code: "QUESTION_CHECK_TRANSPORT_FAILED" }
+    ]);
+  });
+
+  it.each(["answer", "refuse", "crisis"] as const)("a readable answer (%s) is never sent again", async (step) => {
+    const h = harness();
+    const packets = scripted(h, [step, "answer"]);
+    await h.create().check("line");
+    expect(packets).toHaveLength(1);
+    expect(h.entries).toHaveLength(1);
+    expect(h.reports).toEqual([]);
+  });
+
+  it.each([
+    ["a door refusal", new QuestionCheckFailure("QUESTION_CHECK_DOOR_REFUSED"), "QUESTION_CHECK_DOOR_REFUSED"],
+    ["a status that refuses the request itself", new QuestionCheckFailure("QUESTION_CHECK_HTTP_STATUS", true), "QUESTION_CHECK_HTTP_STATUS"],
+    ["a gate refusal the same call meets again", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED", true), "QUESTION_CHECK_TRANSPORT_FAILED"]
+  ] as const)("%s is sent once", async (_name, failure, code) => {
+    const h = harness();
+    const packets = scripted(h, [failure, "answer"]);
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code });
+    expect(packets).toHaveLength(1);
+    expect(h.entries).toHaveLength(1);
+  });
+
+  it("a day pot the first send filled: no second send, the first send's code stands", async () => {
+    const h = harness();
+    let reads = 0;
+    h.state.dayPot = { ceilingMicros: 40, spentMicros: async () => (reads++ === 0 ? 0 : 40) };
+    const packets = scripted(h, ["not json", "answer"]);
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
+    expect(reads).toBe(2);
+    expect(packets).toHaveLength(1);
+    expect(h.entries).toHaveLength(1);
+  });
+
+  it("a day pot with room is asked before each send", async () => {
+    const h = harness();
+    let reads = 0;
+    h.state.dayPot = { ceilingMicros: 40, spentMicros: async () => { reads++; return 0; } };
+    scripted(h, ["not json", "answer"]);
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "PASS" });
+    expect(reads).toBe(2);
+  });
+
+  it("a spend record that went down at the first send: no second send", async () => {
+    const h = harness();
+    h.state.record = async () => { throw Object.assign(new Error("writer down"), { code: "42501" }); };
+    const packets = scripted(h, ["not json", "answer"]);
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
+    expect(packets).toHaveLength(1);
+  });
+
+  it("not configured sends nothing; a first send that ran to the deadline is not sent again", async () => {
+    const off = harness();
+    off.state.port = null;
+    await expect(off.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_NOT_CONFIGURED" });
+    const late = harness();
+    late.state.deadlineMs = 20;
+    const packets = scripted(late, ["hang", "answer"]);
+    await expect(late.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_DEADLINE" });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(packets).toHaveLength(1);
+    expect(late.entries).toHaveLength(1);
+    expect(late.reports).toEqual([{ event: "api.question_check.unavailable", code: "QUESTION_CHECK_DEADLINE" }]);
+  });
+
+  it("the deadline still ends the whole check when the second send hangs", async () => {
+    const h = harness();
+    h.state.deadlineMs = 40;
+    const packets = scripted(h, ["not json", "hang"]);
+    const started = performance.now();
+    await expect(h.create().check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_DEADLINE" });
+    expect(performance.now() - started).toBeLessThan(250);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(packets).toHaveLength(2);
+    // The hung send gave up at the deadline and was recorded at its projected maximum, as a single send is.
+    expect(h.entries).toHaveLength(2);
+    expect(h.entries[1]).toMatchObject({ outputTokens: 16000 });
+    expect(h.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_ANSWER_NOT_JSON" },
+      { event: "api.question_check.unavailable", code: "QUESTION_CHECK_DEADLINE" }
+    ]);
   });
 });

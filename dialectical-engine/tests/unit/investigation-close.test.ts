@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
 import { InvestigationReportStorySchema } from "@debateai/contract";
 import type { PathRewriteEntry } from "@debateai/db";
 import {
-  ANTHROPIC_DOSSIER_FIRST_SYSTEM, ProviderCallFailedError, anthropicMessagesRequestBody, previewThinkingStepOf, readPromptFrame, type ProviderCallRequest
+  ANTHROPIC_DOSSIER_FIRST_SYSTEM, PROVIDER_CONTENT_LENGTH_EXCEEDED, ProviderCallFailedError, ProviderContentUnacceptedError, anthropicMessagesRequestBody, previewModelRow,
+  previewThinkingLevelFor, previewThinkingStepOf, readPromptFrame, type ProviderCallRequest
 } from "@debateai/providers";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, closingReservesOf } from "@debateai/register";
 import { engineContractHash, ENGINE_SEALED_CONTRACT_IDS } from "../../apps/runner/src/engine-contracts.js";
@@ -18,6 +19,7 @@ import {
   closeInvestigation, closingRandomBytes, investigationReportIdOf, type InvestigationCloseSettings, type InvestigationReportContent,
   type InvestigationReportSettled
 } from "../../apps/runner/src/investigation-close.js";
+import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
 import { buildInvestigationDossier, investigationReportGuard } from "../../apps/runner/src/investigation-dossier.js";
 import {
   REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_ANSWER_FOLLOW_UPS_V6_PROMPT_CONTRACT, REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT,
@@ -28,8 +30,8 @@ import {
 import { pathRewriteBodyBytes, pathRewriteBodyFits } from "../../apps/runner/src/path-rewrite-material.js";
 import { latestWrittenReportOf, servePathRewrites, type RewriteTurn } from "../../packages/serve/src/path-rewrites.js";
 import {
-  CLOSING_RESERVES, DIG_FAILED, DIG_NESTED, DIG_READY, INVESTIGATION, OBJECTION, ROOT, STORY_OBJECTION, closingOf, contractOf, deepChain, fieldsOf,
-  fittingStory, investigationInput, memoryReports, projectedMicrosOf, satisfiedCheck, settingsOver, team
+  CLOSING_RESERVES, DIG_FAILED, DIG_NESTED, DIG_READY, INVESTIGATION, MODELS, OBJECTION, ROOT, STORY_OBJECTION, closingOf, contractOf, deepChain, fieldsOf,
+  fittingStory, investigationInput, memoryReports, projectedMicrosOf, satisfiedCheck, settingsOver, team, type WorldMember
 } from "../support/investigation-close-world.js";
 
 const PAID_RESERVE = CLOSING_RESERVES.paid;
@@ -177,6 +179,20 @@ describe("W5-1 Write my report: the closing", () => {
     expect(worst.records[0]!.spentMicros).toBe(worst.charged);
     // The gateway's seam is the same figure, the largest of the plans' reserves (hide-limits-settings.test.ts builds the seam).
     expect(closingReservesOf(billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, "test"))).toEqual({ ...CLOSING_RESERVES, ceilingMicros: PAID_RESERVE });
+  });
+
+  it("Free's slim report on its normal path: each of its four calls is admitted, the checks at 32,768, inside its reserve", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team();
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged, free: true }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", answerRounds: 1, storyRounds: 1 });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")).toEqual([]);
+    expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.bound.tokenCeiling])).toEqual([
+      ["INVESTIGATION_REPORT:ANSWER_CHECK:1", 32_768], ["INVESTIGATION_REPORT:STORY_CHECK:1", 32_768]]);
+    const calls = [...vendors.haiku.requests, ...vendors.glm.requests].map(projectedMicrosOf);
+    expect(calls.reduce((sum, micros) => sum + micros, 0)).toBe(store.charged);
+    expect(store.charged).toBeLessThanOrEqual(FREE_RESERVE);
   });
 
   it("Free's slim report: one round of each, the slim story cap, and never more than its reserve", async () => {
@@ -521,6 +537,121 @@ describe("the report's checker cannot be reached", () => {
     expect(logged.filter((entry) => entry.event === "STORY_CHECKER_BACKUP_USED").map((entry) => entry.detail)).toEqual([
       expect.objectContaining({ step: "INVESTIGATION_REPORT_ANSWER_CHECK", round: 1, signal: "UNREACHABLE", firstModel: "ref-glm", backupModel: "ref-qwen" }),
       expect.objectContaining({ step: "INVESTIGATION_REPORT_STORY_CHECK", round: 1, signal: "UNREACHABLE", firstModel: "ref-glm", backupModel: "ref-qwen" })]);
+  });
+
+  it("GLM's reply unusable and DeepSeek's one send cut off: the next company checks, and the version is written, not failed", async () => {
+    // A reply still unreadable after the call's own repair try ends the call, and so does a reply still cut off at the output limit.
+    const unusable = (): never => { throw new ProviderContentUnacceptedError(1, "PARSE_FAILED", "not json", "artifact:bad", "ledger:bad"); };
+    const cutOff = (): never => {
+      throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",
+        { cutOffs: 1, lastAtLowestLevel: true });
+    };
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: unusable, deepseek: cutOff, qwen: satisfiedCheck });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", failureCode: null, answerRounds: 1, storyRounds: 1 });
+    expect(store.records[0]!.checkerLineage).toMatchObject({ maker: "Alibaba", provider_ref: "ref-qwen" });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_ANSWER_FAILED")).toEqual([]);
+    // Each step asks its own backups in the run's order: DeepSeek first, then Qwen at the same backup call site, never DeepSeek twice.
+    const sites = ["INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", "INVESTIGATION_REPORT:STORY_CHECK:1:BACKUP"];
+    expect(vendors.deepseek!.requests.map((request) => request.callSiteKey)).toEqual(sites);
+    expect(vendors.qwen!.requests.map((request) => request.callSiteKey)).toEqual(sites);
+    expect(vendors.qwen!.requests.map((request) => request.packet)).toEqual(vendors.glm.requests.map((request) => request.packet));
+    expect(logged.filter((entry) => entry.event.startsWith("STORY_CHECKER_BACKUP_")).map((entry) => [entry.event, entry.detail])).toEqual(
+      ["INVESTIGATION_REPORT_ANSWER_CHECK", "INVESTIGATION_REPORT_STORY_CHECK"].flatMap((step) => [
+        ["STORY_CHECKER_BACKUP_USED", expect.objectContaining({ step, round: 1, signal: "UNUSABLE", firstModel: "ref-glm", backupModel: "ref-deepseek" })],
+        ["STORY_CHECKER_BACKUP_USED", expect.objectContaining({ step, round: 1, signal: "OUT_OF_ROOM", firstModel: "ref-glm",
+          failedModels: ["ref-deepseek"], backupModel: "ref-qwen" })]]));
+  });
+
+  it("every company's check cut off or unusable: the version fails as before, and the log says no company was left", async () => {
+    const cutOff = (): never => {
+      throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",
+        { cutOffs: 1, lastAtLowestLevel: true });
+    };
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team({ glm: cutOff, deepseek: cutOff, qwen: cutOff });
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "FAILED", failureCode: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE" });
+    // Each company once, then none left: the failure the person sees is the last checker's.
+    expect([vendors.glm.requests.length, vendors.deepseek!.requests.length, vendors.qwen!.requests.length]).toEqual([1, 1, 1]);
+    expect(logged.filter((entry) => entry.event.startsWith("STORY_CHECKER_BACKUP_")).map((entry) => [entry.event, entry.detail.signal, entry.detail.backupModel])).toEqual([
+      ["STORY_CHECKER_BACKUP_USED", "OUT_OF_ROOM", "ref-deepseek"], ["STORY_CHECKER_BACKUP_USED", "OUT_OF_ROOM", "ref-qwen"],
+      ["STORY_CHECKER_BACKUP_UNAVAILABLE", "OUT_OF_ROOM", undefined]]);
+    expect(logged.find((entry) => entry.event === "INVESTIGATION_REPORT_ANSWER_FAILED")?.detail).toMatchObject({
+      failureCode: "STORY_CHECK_UNAVAILABLE", cause: "PROVIDER_CONTENT_UNACCEPTED" });
+  });
+
+  /**
+   * The runner still configures DeepSeek's older build, for the debates of older settings versions that seat it, and configures it
+   * before the newer build. A root whose own settings version seats only the newer build must be checked by that build.
+   */
+  describe("a backup is one of the AIs the root's own settings version seats", () => {
+    const refused = (): never => { throw new ProviderContentUnacceptedError(1, "SCHEMA_FAILED", "{}", "artifact:refused", "ledger:refused"); };
+    const cutOff = (): never => {
+      throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",
+        { cutOffs: 1, lastAtLowestLevel: true });
+    };
+    /** The closing's roles as the runner composes them, over the world's members and the targets they serve. */
+    const composedRoles = (seatedModelsOf: (runId: string, free: boolean) => readonly string[] | null) =>
+      (members: readonly WorldMember[], targets: readonly Readonly<{ providerRef: string; model: string }>[]) =>
+        composeInvestigationClose({ pool: {} as never, targets, members, priceOf: () => null, reserveMicros: CLOSING_RESERVES, seatedModelsOf,
+          log: () => undefined })!.roles;
+
+    it("GLM's verdict refused: the newer DeepSeek build checks at its own table line; the older build configured first is never asked", async () => {
+      const store = memoryReports();
+      const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+      // As the older build did when it was asked: it thought until its output limit and wrote no verdict.
+      const vendors = team({ glm: refused, deepseekReplaced: cutOff, deepseek: satisfiedCheck });
+      const asked: Array<readonly [string, boolean]> = [];
+      const seated = (runId: string, free: boolean) => {
+        asked.push([runId, free]);
+        return free ? [MODELS.glm, MODELS.deepseek] : [MODELS.haiku, MODELS.glm, MODELS.deepseek];
+      };
+      expect(await closeInvestigation(settingsOver({ store, vendors, logged, rolesOf: composedRoles(seated) }), closingOf())).toBe("RECORDED");
+      expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", failureCode: null });
+      expect(store.records[0]!.checkerLineage).toMatchObject({ maker: "DeepSeek", provider_ref: "ref-deepseek" });
+      expect(vendors.deepseekReplaced!.requests).toEqual([]);
+      expect(vendors.deepseek!.requests.map((request) => request.callSiteKey)).toEqual(
+        ["INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP", "INVESTIGATION_REPORT:STORY_CHECK:1:BACKUP"]);
+      expect(logged.filter((entry) => entry.event === "STORY_CHECKER_BACKUP_USED").map((entry) => entry.detail.backupModel)).toEqual(["ref-deepseek", "ref-deepseek"]);
+      // The root's own version, on its plan side (this root is paid).
+      expect(new Set(asked.map(([runId, free]) => `${runId}:${String(free)}`))).toEqual(new Set([`${ROOT}:false`]));
+      // Each backup call runs at the level the owner's table gives the newer build at that call's step. The older build has no line
+      // in that table, so at the same step it would have run at its row's default, the level that filled its output limit.
+      const table = { [MODELS.deepseek]: { level: "none" as const } };
+      for (const request of vendors.deepseek!.requests) {
+        const step = previewThinkingStepOf(request);
+        expect(step).not.toBeNull();
+        expect(previewThinkingLevelFor(table, previewModelRow(MODELS.deepseek)!, step)).toBe("none");
+        expect(previewThinkingLevelFor(table, previewModelRow(MODELS.deepseekReplaced)!, step)).toBe("high");
+      }
+    });
+
+    it("a Free root's backup is from the Free roster: a company seated only on paid plans is never asked for it", async () => {
+      const seated = (_runId: string, free: boolean) => free ? [MODELS.haiku, MODELS.glm, MODELS.qwen] : [MODELS.haiku, MODELS.glm, MODELS.deepseek];
+      const free = team({ glm: refused, deepseek: satisfiedCheck, qwen: satisfiedCheck });
+      const freeStore = memoryReports();
+      await closeInvestigation(settingsOver({ store: freeStore, vendors: free, free: true, rolesOf: composedRoles(seated) }), closingOf());
+      expect(freeStore.records[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-qwen" });
+      expect(free.deepseek!.requests).toEqual([]);
+      // The same members on a paid root: DeepSeek, first in the configured order, checks.
+      const paid = team({ glm: refused, deepseek: satisfiedCheck, qwen: satisfiedCheck });
+      const paidStore = memoryReports();
+      await closeInvestigation(settingsOver({ store: paidStore, vendors: paid, rolesOf: composedRoles(seated) }), closingOf());
+      expect(paidStore.records[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-deepseek" });
+      expect(paid.qwen!.requests).toEqual([]);
+    });
+
+    it("no line-up (local mode, or a hosted runner without the preview): every configured member may stand in, in its order, as before", async () => {
+      const store = memoryReports();
+      const vendors = team({ glm: refused, deepseekReplaced: satisfiedCheck, deepseek: satisfiedCheck });
+      await closeInvestigation(settingsOver({ store, vendors, rolesOf: composedRoles(() => null) }), closingOf());
+      expect(store.records[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-deepseek-replaced" });
+      expect(vendors.deepseek!.requests).toEqual([]);
+    });
   });
 
   it("the closing's reserve admits the backup as any other call: one that does not fit is refused before it is sent", async () => {

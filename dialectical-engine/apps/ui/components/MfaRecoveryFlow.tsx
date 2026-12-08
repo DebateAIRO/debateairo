@@ -8,7 +8,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCheck";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
-import { API_BASE, createRecoveryFetch, holdsNoMfaRecovery } from "@/lib/api";
+import { API_BASE, createRecoveryFetch, holdsNoMfaRecovery } from "@/lib/contractClient";
 import { setRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { totpQrMatrix } from "@/lib/totpQr";
 import type { LocaleCode } from "@/lib/i18n/locales";

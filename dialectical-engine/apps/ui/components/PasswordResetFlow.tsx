@@ -9,7 +9,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCheck";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
-import { API_BASE, createRecoveryFetch, holdsNoPasswordReset } from "@/lib/api";
+import { API_BASE, createRecoveryFetch, holdsNoPasswordReset } from "@/lib/contractClient";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { dateLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { TurnstilePublicConfig } from "@/lib/turnstile";

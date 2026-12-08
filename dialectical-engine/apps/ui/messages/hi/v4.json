@@ -380,6 +380,8 @@
   "v4.map.noPaths": "अभी दिखाने के लिए कोई राह नहीं है।",
   "v4.paths.looking": "पड़ताल जारी है",
   "v4.paths.failed": "हम इसकी पड़ताल पूरी नहीं कर सके। बाकी वाद-विवाद जारी रहा।",
+  "v4.paths.lineAll": "पूरा पढ़ें",
+  "v4.paths.lineLess": "कम दिखाएँ",
   "v4.paths.answerSoFar": "यहाँ अब तक का उत्तर",
   "v4.paths.asks": "यह क्या पूछता है",
   "v4.paths.viewpoints": "यह किन बातों को एक साथ लाता है",

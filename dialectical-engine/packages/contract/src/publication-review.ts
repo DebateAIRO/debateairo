@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { PublicDebateSchema } from "./index.js";
 import type { SynthesisCheckCategory } from "./synthesis-check.js";
 
 export const PUBLICATION_REVIEW_ERROR_CODES = [
@@ -51,15 +50,17 @@ export const PublicationReviewQueuePageSchema = z.object({
   has_more: z.boolean().optional()
 }).strict();
 
-// Defer the index dependency until parse time: the public schema is declared by index.ts.
-export const PublicationReviewSnapshotSchema = z.lazy(() => PublicDebateSchema
-  .omit({ public_ref: true, author_pseudonym: true, published_at: true })
-  .extend({
-    review_ref: ReviewRefSchema,
-    asked_at: z.iso.datetime(),
-    ask_ordinal: AskOrdinalSchema,
-    categories: ReviewCategoriesSchema
-  }).strict());
+/**
+ * What a review's snapshot adds to the public debate. The snapshot's own schema is in publication-review-snapshot.ts,
+ * because it reads the public debate's schema from index.ts, and this file must not: index.ts reads staff-access.ts,
+ * which reads this file, so an import of index.ts here made a loop that worked only when index.ts was read first.
+ */
+export const publicationReviewSnapshotFields = Object.freeze({
+  review_ref: ReviewRefSchema,
+  asked_at: z.iso.datetime(),
+  ask_ordinal: AskOrdinalSchema,
+  categories: ReviewCategoriesSchema
+});
 
 export const PublicationReviewApproveRequestSchema = z.object({
   proof_handle: ProofHandleSchema, operation_id: z.uuid()

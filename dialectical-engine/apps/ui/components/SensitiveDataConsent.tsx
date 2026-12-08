@@ -5,7 +5,7 @@ import { ContractHttpError, SENSITIVE_DATA_CONSENT_REQUIRED, type ContractClient
 import { backdropCloseHandler, useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { Facts, I, Tile } from "@/components/ui/kit";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 type ConsentClient = Pick<ContractClient, "readSensitiveDataConsent" | "giveSensitiveDataConsent">;

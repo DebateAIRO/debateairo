@@ -29,7 +29,8 @@ import type { StoryCheckerVerdict } from "./validate.js";
  * rewrite (./path-rewrite.ts) reuses these rounds, this fallback and these failure codes for its own draft.
  *
  * THE BACKUP CHECKER (`backupChecker`, optional). When the checker's own call cannot be completed — one of the backup writer's
- * four signals, or its call site already spent by an earlier copy of the run (`storyCheckerBackupSignalOf`) — the loop asks the
+ * four signals (a call that ended cut off at its output limit always counts as out of room here), or its call site already spent
+ * by an earlier copy of the run (`storyCheckerBackupSignalOf`) — the loop asks the
  * wrapper for one model of another company than the draft's writer's and the failed checker's. That model runs the same check of
  * the same draft, and every later round of this loop is checked by it too, never by the checker that failed. When that backup's
  * own call cannot be completed either (again one of those signals), the loop asks the wrapper again, naming every checker that

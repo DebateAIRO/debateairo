@@ -420,8 +420,10 @@ describe("R5/R7 the answer is bound to its call — a verdict the owner wrote ca
       return { text: first };
     } };
     const result = await c.judgeParts({ judge, deadlineMs: D, maxMaterialCodePoints: 1, maxConcurrentCalls: 1 }, [{ kind: "ARGUMENTS", text: "ab" }]);
-    expect(values).toHaveLength(2);
+    // Call 2's unreadable answer sends call 2 once more, with its own packet and value again: still never call 1's.
+    expect(values).toHaveLength(3);
     expect(values[0]).not.toBe(values[1]);
+    expect(values[2]).toBe(values[1]);
     expect(result.result).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_SCHEMA" });
   });
   // Neighbour: an honest judge that carries this call's value is taken, whatever the owner's text quotes — the p3
@@ -604,9 +606,11 @@ describe("check", () => {
     const refusal = outcome === "BLOCK" || outcome === "UNSURE";
     const ground = outcome === "BLOCK" ? "TERMS_AND_POSSIBLY_ILLEGAL" : outcome === "UNSURE" ? "TERMS" : null;
     expect(result).toEqual(refusal ? { outcome, statement: { outcome, parts: ["QUESTION"], ground, automated: true, visibility: "PRIVATE" } } : outcome === "ALLOW" ? { outcome } : { outcome, cause: "JUDGE_HTTP_STATUS" });
+    // Unavailable: the failed question call was sent once more, and the record counts every call sent.
     expect(rows).toEqual([{ run_id: runId, attempted_at: now, outcome, failure_cause: outcome === "UNAVAILABLE" ? "JUDGE_HTTP_STATUS" : null,
       rules: outcome === "BLOCK" ? [1] : [], part_kinds: refusal ? ["QUESTION"] : [], ground,
-      judge_provider_ref: "test:judge", judge_model_id: "test-model", policy_version: p.PUBLICATION_CHECK_POLICY_VERSION, judge_call_count: 5 }]);
+      judge_provider_ref: "test:judge", judge_model_id: "test-model", policy_version: p.PUBLICATION_CHECK_POLICY_VERSION,
+      judge_call_count: outcome === "UNAVAILABLE" ? 6 : 5 }]);
     expect(JSON.stringify(rows)).not.toContain("HSCANARY");
   });
   // Property: each failure class has its own stable unavailable cause and is recorded once.
@@ -615,16 +619,18 @@ describe("check", () => {
     const c = await import("../../apps/api/src/publication-check/check.js");
     const { createJudgeStub } = await import("../support/hs-s02-judge-stub.js");
     const reply = cause === "JUDGE_ANSWER_NOT_JSON" ? "I cannot help" : cause === "JUDGE_ANSWER_SCHEMA" ? JSON.stringify({ ...allow, rules: [1] }) : cause === "JUDGE_ANSWER_UNKNOWN_PART" ? JSON.stringify({ ...block, parts: ["story"] }) : cause === "JUDGE_DEADLINE" ? (() => new Promise<never>(() => {})) : new c.PublicationJudgeFailure(cause);
-    const judge = createJudgeStub([reply]);
+    // The judge fails the same way on every send: a failure a second send may cure is sent twice, the others once.
+    const judge = createJudgeStub([reply, reply]);
+    const sends = cause === "JUDGE_NOT_CONFIGURED" ? 0 : cause === "JUDGE_DOOR_REFUSED" || cause === "JUDGE_DEADLINE" ? 1 : 2;
     const rows: PublicationCheckRecord[] = [];
     const checker = c.createPublicationContentCheck({ judge: () => cause === "JUDGE_NOT_CONFIGURED" ? null : judge, clock: () => now, deadlineMs: 50, recorder: { async record(row) { rows.push(row); } } });
     const start = performance.now();
     expect(await checker.check({ runId, snapshot: { question: cases[0]!.text } as PublicDebate })).toEqual({ outcome: "UNAVAILABLE", cause });
     expect(performance.now() - start).toBeLessThan(1_000);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ failure_cause: cause, judge_call_count: cause === "JUDGE_NOT_CONFIGURED" ? 0 : 1,
+    expect(rows[0]).toMatchObject({ failure_cause: cause, judge_call_count: sends,
       judge_provider_ref: cause === "JUDGE_NOT_CONFIGURED" ? null : "test:judge", judge_model_id: cause === "JUDGE_NOT_CONFIGURED" ? null : "test-model" });
-    expect(judge.packets).toHaveLength(cause === "JUDGE_NOT_CONFIGURED" ? 0 : 1);
+    expect(judge.packets).toHaveLength(sends);
   });
   // Property: the only judge material is checked content, framed through the common door.
   it("sends every checked leaf with no identifiers and supplies all kinds for empty UNSURE parts", async () => {
@@ -649,16 +655,20 @@ describe("check", () => {
   // Property: bounded parallel workers preserve call-index failure order and stop starting after the shared deadline.
   it("bounds concurrency, shares the deadline, and preserves the first failed call", async () => {
     const c = await import("../../apps/api/src/publication-check/check.js");
-    let active = 0, peak = 0, started = 0;
+    const { fieldsOf } = await import("../support/hs-s02-judge-stub.js");
+    let active = 0, peak = 0;
     const signals: AbortSignal[] = [];
-    const judge: PublicationJudgePort = { providerRef: "p", modelId: "m", async complete({ signal }) {
-      const index = started++; signals.push(signal); active++; peak = Math.max(peak, active);
-      await new Promise(resolve => setTimeout(resolve, index === 0 ? 30 : 5)); active--;
-      throw new c.PublicationJudgeFailure(index === 0 ? "JUDGE_HTTP_STATUS" : "JUDGE_TRANSPORT_FAILED");
+    // The first call (the chunk "a") is the slowest and fails by status; the others fail by transport. Each call fails the same
+    // way on its second send, so all six are sent twice, two at a time.
+    const judge: PublicationJudgePort = { providerRef: "p", modelId: "m", async complete({ packet, signal }) {
+      const first = fieldsOf(packet)[0]!.content === "a";
+      signals.push(signal); active++; peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, first ? 30 : 5)); active--;
+      throw new c.PublicationJudgeFailure(first ? "JUDGE_HTTP_STATUS" : "JUDGE_TRANSPORT_FAILED");
     } };
     const result = await c.judgeParts({ judge, deadlineMs: D, maxMaterialCodePoints: 1, maxConcurrentCalls: 2 }, [{ kind: "ARGUMENTS", text: "abcdef" }]);
     expect(result.result).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_HTTP_STATUS" });
-    expect(result.judgeCallCount).toBe(6); expect(peak).toBe(2); expect(new Set(signals).size).toBe(1);
+    expect(result.judgeCallCount).toBe(12); expect(peak).toBe(2); expect(new Set(signals).size).toBe(1);
     let hungCalls = 0;
     const hung = await c.judgeParts({ judge: { ...judge, complete() { hungCalls++; return new Promise(() => {}); } }, deadlineMs: 20, maxMaterialCodePoints: 1, maxConcurrentCalls: 2 }, [{ kind: "ARGUMENTS", text: "abcdef" }]);
     expect(hung.result).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
@@ -799,5 +809,156 @@ describe("check", () => {
     const { createJudgeStub } = await import("../support/hs-s02-judge-stub.js");
     const check = c.createPublicationContentCheck({ judge: () => createJudgeStub([JSON.stringify(allow)]), clock: () => now, deadlineMs: D, recorder: { async record() { throw new Error("record unavailable"); } } });
     await expect(check.check({ runId, snapshot: { question: "q" } as PublicDebate })).rejects.toThrow("record unavailable");
+  });
+});
+
+describe("one more send before refusing: only the failed calls, in one second wave", () => {
+  const runId = "PRIVATE-RUN-ID";
+  const now = new Date("2026-09-29T00:00:00.000Z");
+  /** Two parts: the question and the summary, one call each. */
+  const twoParts = { question: "HSCANARY-question", answer: { summary_segments: [{ text: "s" }] } } as unknown as PublicDebate;
+  /** A judge whose question call answers each send by the next step; every other call answers ALLOW. */
+  const questionJudge = async (steps: readonly (string | Error | "hang")[]) => {
+    const { bindJudgeAnswer, fieldsOf } = await import("../support/hs-s02-judge-stub.js");
+    const sent: { name: string; packet: string }[] = [];
+    let questionSends = 0;
+    const judge: PublicationJudgePort = { providerRef: "test:judge", modelId: "test-model", async complete({ packet }) {
+      const name = fieldsOf(packet)[0]!.name;
+      sent.push({ name, packet: JSON.stringify(packet) });
+      const step = name === "question" ? steps[questionSends++] ?? JSON.stringify(allow) : JSON.stringify(allow);
+      if (step === "hang") return new Promise<never>(() => {});
+      if (step instanceof Error) throw step;
+      return { text: bindJudgeAnswer(step, packet), usage: { input_tokens: 11, output_tokens: 22, cost_usd: 0.25 } };
+    } };
+    return { judge, sent };
+  };
+  const checker = async (judge: PublicationJudgePort, deadlineMs: number = D) => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const rows: PublicationCheckRecord[] = [], reports: { event: string; code: string }[] = [], usage: unknown[] = [];
+    const check = c.createPublicationContentCheck({ judge: () => judge, clock: () => now, deadlineMs, recorder: { async record(row) { rows.push(row); } },
+      report: line => { reports.push({ ...line }); }, recordUsage: async row => { usage.push(row); } });
+    return { run: () => check.check({ runId, snapshot: twoParts }), rows, reports, usage };
+  };
+
+  it.each([
+    ["an unreadable answer", "I cannot help", "JUDGE_ANSWER_NOT_JSON"],
+    ["an answer outside the form", JSON.stringify({ ...allow, rules: [1] }), "JUDGE_ANSWER_SCHEMA"],
+    ["an answer naming a part it was not sent", JSON.stringify({ ...block, parts: ["story"] }), "JUDGE_ANSWER_UNKNOWN_PART"],
+    ["a transport failure", "TRANSPORT", "JUDGE_TRANSPORT_FAILED"],
+    ["a vendor's busy status", "STATUS", "JUDGE_HTTP_STATUS"]
+  ] as const)("%s, then a good answer: the verdict, the failed call sent once more with its own packet, every send counted", async (_name, first, code) => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const step = first === "TRANSPORT" ? new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED")
+      : first === "STATUS" ? new c.PublicationJudgeFailure("JUDGE_HTTP_STATUS") : first;
+    const { judge, sent } = await questionJudge([step, JSON.stringify(allow)]);
+    const { run, rows, reports, usage } = await checker(judge);
+    expect(await run()).toEqual({ outcome: "ALLOW" });
+    expect(sent.map(s => s.name)).toEqual(["question", "summary", "question"]);
+    expect(sent[2]!.packet).toBe(sent[0]!.packet);
+    expect(rows).toMatchObject([{ outcome: "ALLOW", failure_cause: null, judge_call_count: 3 }]);
+    // The measure sums what every send reported, the failed send's included when it reported anything.
+    const reported = first === "TRANSPORT" || first === "STATUS" ? 2 : 3;
+    expect(usage).toEqual([{ subject_id: runId, attempted_at: now, judge_call_count: 3, input_tokens: 11 * reported, output_tokens: 22 * reported, cost_usd: 0.25 * reported }]);
+    expect(reports).toEqual([{ event: "api.publication_check.second_try_answered", code }]);
+    expect(JSON.stringify(reports)).not.toContain("HSCANARY");
+  });
+
+  it("a refusing answer on the second send is taken as given", async () => {
+    const { judge, sent } = await questionJudge(["I cannot help", JSON.stringify({ ...block, possibly_illegal: false })]);
+    const { run, reports } = await checker(judge);
+    expect(await run()).toMatchObject({ outcome: "BLOCK", statement: { parts: ["QUESTION"] } });
+    expect(sent).toHaveLength(3);
+    expect(reports).toEqual([{ event: "api.publication_check.second_try_answered", code: "JUDGE_ANSWER_NOT_JSON" }]);
+  });
+
+  it("two failures: today's UNAVAILABLE with the last send's cause", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const { judge, sent } = await questionJudge(["I cannot help", new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED")]);
+    const { run, rows, reports } = await checker(judge);
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" });
+    expect(sent).toHaveLength(3);
+    expect(rows).toMatchObject([{ outcome: "UNAVAILABLE", failure_cause: "JUDGE_TRANSPORT_FAILED", judge_call_count: 3 }]);
+    expect(reports).toEqual([{ event: "api.publication_check.second_try_failed", code: "JUDGE_ANSWER_NOT_JSON" }]);
+  });
+
+  // A verdict that refuses or doubts stands as given: no part is sent again beside it, so a second send can never be a way to a
+  // different answer for the check.
+  it.each([["BLOCK", block], ["UNSURE", unsure]] as const)("a readable %s on one part: the failed other part is not sent again", async (outcome, answer) => {
+    const { createPartJudgeStub } = await import("../support/hs-s02-judge-stub.js");
+    const judge = createPartJudgeStub({ question: JSON.stringify(answer), summary: "I cannot help" });
+    const { run, reports } = await checker(judge);
+    expect(await run()).toMatchObject({ outcome });
+    expect(judge.calls).toEqual([["question"], ["summary"]]);
+    expect(reports).toEqual([]);
+  });
+
+  it("an ALLOW is never sent again", async () => {
+    const { createPartJudgeStub } = await import("../support/hs-s02-judge-stub.js");
+    const judge = createPartJudgeStub({});
+    const { run } = await checker(judge);
+    expect(await run()).toEqual({ outcome: "ALLOW" });
+    expect(judge.calls).toEqual([["question"], ["summary"]]);
+  });
+
+  it.each([
+    ["a door refusal", "JUDGE_DOOR_REFUSED", false],
+    ["a status that refuses the request itself", "JUDGE_HTTP_STATUS", true],
+    ["a gate refusal the same call meets again", "JUDGE_TRANSPORT_FAILED", true]
+  ] as const)("%s is not sent again, and neither is a curable failure beside it", async (_name, cause, refused) => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const { createPartJudgeStub } = await import("../support/hs-s02-judge-stub.js");
+    const judge = createPartJudgeStub({ question: new c.PublicationJudgeFailure(cause, refused), summary: "I cannot help" });
+    const { run, reports } = await checker(judge);
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause });
+    expect(judge.calls).toEqual([["question"], ["summary"]]);
+    expect(reports).toEqual([]);
+  });
+
+  it("only the failed calls go in the second wave, under the same bound of calls in flight", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const { bindJudgeAnswer, fieldsOf } = await import("../support/hs-s02-judge-stub.js");
+    const sends = new Map<string, number>();
+    let active = 0, peak = 0;
+    const judge: PublicationJudgePort = { providerRef: "p", modelId: "m", async complete({ packet }) {
+      const chunk = fieldsOf(packet)[0]!.content;
+      const count = (sends.get(chunk) ?? 0) + 1;
+      sends.set(chunk, count);
+      active++; peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5)); active--;
+      // The chunks b, d and f fail on their first send.
+      return { text: count === 1 && "bdf".includes(chunk) ? "not json" : bindJudgeAnswer(JSON.stringify(allow), packet) };
+    } };
+    const judged = await c.judgeParts({ judge, deadlineMs: D, maxMaterialCodePoints: 1, maxConcurrentCalls: 2 }, [{ kind: "ARGUMENTS", text: "abcdef" }]);
+    expect(judged.result).toEqual({ outcome: "ALLOW" });
+    expect(Object.fromEntries(sends)).toEqual({ a: 1, b: 2, c: 1, d: 2, e: 1, f: 2 });
+    expect(judged.judgeCallCount).toBe(9);
+    expect(peak).toBe(2);
+  });
+
+  it("a first send that ran to the deadline is not sent again", async () => {
+    const { judge, sent } = await questionJudge(["hang", JSON.stringify(allow)]);
+    const { run, rows, reports } = await checker(judge, 30);
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    expect(sent.map(s => s.name)).toEqual(["question", "summary"]);
+    expect(rows).toMatchObject([{ failure_cause: "JUDGE_DEADLINE", judge_call_count: 2 }]);
+    expect(reports).toEqual([]);
+  });
+
+  it("the deadline still ends the whole check when the second send hangs", async () => {
+    const { judge, sent } = await questionJudge(["I cannot help", "hang"]);
+    const { run, rows, reports } = await checker(judge, 40);
+    const started = performance.now();
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(sent.map(s => s.name)).toEqual(["question", "summary", "question"]);
+    expect(rows).toMatchObject([{ failure_cause: "JUDGE_DEADLINE", judge_call_count: 3 }]);
+    expect(reports).toEqual([{ event: "api.publication_check.second_try_failed", code: "JUDGE_ANSWER_NOT_JSON" }]);
+  });
+
+  it("a log sink that throws never fails the check", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const { judge } = await questionJudge(["I cannot help", JSON.stringify(allow)]);
+    const judged = await c.judgeParts({ judge, deadlineMs: D, report: () => { throw new Error("sink down"); } }, [{ kind: "QUESTION", text: "q" }]);
+    expect(judged.result).toEqual({ outcome: "ALLOW" });
   });
 });

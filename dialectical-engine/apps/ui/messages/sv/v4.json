@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Inga spår att visa ännu.",
   "v4.paths.looking": "Undersöks",
   "v4.paths.failed": "Vi kunde inte slutföra undersökningen av det här. Resten av debatten fortsatte.",
+  "v4.paths.lineAll": "Läs allt",
+  "v4.paths.lineLess": "Visa mindre",
   "v4.paths.answerSoFar": "Svaret här hittills",
   "v4.paths.asks": "Vad det här frågar",
   "v4.paths.viewpoints": "Vad det samlar",

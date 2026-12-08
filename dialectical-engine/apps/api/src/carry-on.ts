@@ -11,7 +11,9 @@ import type { RoomPreview } from "./ask-room.js";
  * ask carried `carry_on_to_report` and the first debate has settled, the AIs dig once into each path's top suggestion (the first one
  * the map shows on that path), then "Write my report" runs by itself. Five paths: five digs, then the report. Free gets one dig in
  * all, never with web search. It stops early when the day's share runs out, and the report always keeps its reserve. Ticking the
- * box is the person asking (29 Oct: "Auto-finish: never automatically; only when the person asks").
+ * box is the person asking (29 Oct: "Auto-finish: never automatically; only when the person asks"). A person runs only so many
+ * debates at once, and so does the site: while no place is free the remaining paths wait, and a later tick goes on with them,
+ * so seven paths get seven digs, a few at a time.
  *
  * Pure over its ports: a dig is admitted only by POST /v1/asks's own steps and the report only by POST /v1/runs/{id}/report's
  * (`askPreflight`, `askAsOwner`, `writeReportAsOwner`, built inside buildApi), never through a side door. The carry-on acts as the
@@ -22,8 +24,11 @@ import type { RoomPreview } from "./ask-room.js";
 
 /** A run still waiting this long after BEGUN is pressed anyway (private) or given up (public): the runner's own give-up wait. */
 export const CARRY_ON_PRESS_ANYWAY_MS = 6 * 60 * 60_000;
-/** One tick claims at most `due` DUE runs and presses at most `begun` other BEGUN runs without DONE. */
-export const CARRY_ON_TICK_LIMITS = Object.freeze({ due: 10, begun: 50 });
+/**
+ * One tick claims at most `due` DUE runs and presses at most `begun` other BEGUN runs without DONE. `remembered`: the most runs
+ * whose pass the process remembers (CarryOnPasses); past it the oldest are forgotten, and read as runs it knows nothing of.
+ */
+export const CARRY_ON_TICK_LIMITS = Object.freeze({ due: 10, begun: 50, remembered: 5_000 });
 
 export type CarryOnAsker = Readonly<{ session: Session; ownerRef: string; userId: string }>;
 
@@ -193,11 +198,24 @@ export function carryOnHasRoom(input: Readonly<{ room: CarryOnDigRoom | null; re
   return left - input.startedMicros >= room.digMicros;
 }
 
-export type CarryOnStop = "NO_ROOM" | "REFUSED" | "OWNER_GONE";
+/** NO_PLACE is the one stop a later tick goes on from; the others end the digs. */
+export type CarryOnStop = "NO_ROOM" | "REFUSED" | "OWNER_GONE" | "NO_PLACE";
 export type CarryOnStarted =
   | Readonly<{ kind: "NOT_ASKED" }>
   | Readonly<{ kind: "PERSON_PRESSED" }>
-  | Readonly<{ kind: "STARTED"; digs: number; stop: CarryOnStop | null }>;
+  /** A pass taken up again by a process that never ran it, with no dig of the debate still running: nothing more is started. */
+  | Readonly<{ kind: "NOT_RESUMED" }>
+  /** `next`, with NO_PLACE only: the pick the pass goes on from. */
+  | Readonly<{ kind: "STARTED"; digs: number; stop: CarryOnStop | null; next?: number }>;
+/**
+ * What this process remembers of each BEGUN run's dig pass between ticks: a number while paths are still owed a dig (the pick to go
+ * on from, after NO_PLACE), "ENDED" once the pass has finished or stopped for good. Memory only, so a restart or a release switch
+ * forgets it: a run this process knows nothing of is taken up again from its first pick, and only while digs of it still run (a
+ * path already dug is skipped, CARRY_ON_DIG_TAKEN); with none running its report is pressed on what it has.
+ */
+export type CarryOnPasses = Map<string, number | "ENDED">;
+/** How a later tick takes a pass up again: from which pick, and whether this process ran the pass before. */
+export type CarryOnResume = Readonly<{ from: number; known: boolean }>;
 export type CarryOnReport = "WAITING_FOR_DIGS" | "PRESSED" | "PERSON_PRESSED" | "NOT_PRESSED";
 /** Who asks POST /v1/asks's steps: a route's request, or the carry-on's person (no edge country: the Start passed the gate). */
 export type AskAsker = Readonly<{ session: Session; owner: Readonly<{ ownerRef: string; userId: string }> | null; edgeCountry: string | null }>;
@@ -215,6 +233,12 @@ export interface CarryOnPorts {
   planOf(asker: CarryOnAsker, stored: StoredAsk): Promise<Readonly<{ free: boolean; reserveInsideMicros: number }>>;
   /** Null without a room composed; throws ASK_ALREADY_WAITING as the room's precheck does. */
   roomForDig(asker: CarryOnAsker, ask: AskRequest): Promise<CarryOnDigRoom | null>;
+  /**
+   * Whether one more debate of the person could start now: under the person's share of the site's places and under the site's own
+   * (`AskRoom.hasFreePlace`, an unlocked look; the dig step's locked decision still decides). True without a room composed.
+   */
+  placeFree(asker: CarryOnAsker): Promise<boolean>;
+  passes: CarryOnPasses;
   askPreflight(asker: CarryOnAsker): Promise<Readonly<{ allowed: true }> | Readonly<{ allowed: false; code: string }>>;
   askAsOwner(asker: AskAsker, ask: AskRequest): Promise<AskAsOwnerOutcome>;
   /**
@@ -244,6 +268,7 @@ function codeOf(error: unknown): string {
 
 const OWNER_GONE_CODES: ReadonlySet<string> = new Set(["CARRY_ON_DIG_OWNER_GONE", "RUN_OWNER_INVALID"]);
 const NOT_ASKED: CarryOnStarted = Object.freeze({ kind: "NOT_ASKED" });
+const NOT_RESUMED: CarryOnStarted = Object.freeze({ kind: "NOT_RESUMED" });
 const PERSON_PRESSED: CarryOnStarted = Object.freeze({ kind: "PERSON_PRESSED" });
 
 function logLine(ports: CarryOnPorts, event: string, members: Readonly<Record<string, string | number>>): void {
@@ -251,15 +276,20 @@ function logLine(ports: CarryOnPorts, event: string, members: Readonly<Record<st
 }
 
 /**
- * The digs of one claimed run, each through the person's own steps: the crisis check, the room's look (stop early before each
- * dig), the pre-flight (consent, team, the asks budget), then the dig step itself. Only the tick that claimed the run calls it, so
- * its digs start once; it never retries a path.
+ * The digs of one claimed run, each through the person's own steps: the crisis check, the look for a free place (none: NO_PLACE,
+ * and a later tick goes on from this pick), the room's look (stop early before each dig), the pre-flight (consent, team, the asks
+ * budget), then the dig step itself. The tick that claimed the run calls it first; a later tick calls it with `resume`. It never
+ * retries a path: a path that has its dig is skipped by the dig step itself (CARRY_ON_DIG_TAKEN).
  */
-export async function runCarryOnToReport(due: CarryOnDue, ports: CarryOnPorts): Promise<CarryOnStarted> {
+export async function runCarryOnToReport(due: CarryOnDue, ports: CarryOnPorts, resume?: CarryOnResume): Promise<CarryOnStarted> {
   const asker = carryOnAskerOf(due);
+  // A pass waiting for a place asks only that until one is free: nothing of the debate is read for a tick that can start no dig.
+  if (resume?.known === true && !(await ports.placeFree(asker))) return Object.freeze({ kind: "STARTED", digs: 0, stop: "NO_PLACE", next: resume.from });
   const set = await ports.marks.readStartPaths(due.runId);
   if (set === null || !set.carryOnToReport || set.source === "DIG_PICKS") return NOT_ASKED;
-  if ((await ports.readReport(asker, due.runId)).closings >= 1) return PERSON_PRESSED;
+  const report = await ports.readReport(asker, due.runId);
+  if (report.closings >= 1) return PERSON_PRESSED;
+  if (resume?.known === false && (report.public || report.waiting === 0)) return NOT_RESUMED;
   const stored = await ports.readStoredAsk(due.runId);
   if (stored === null) return NOT_ASKED;
   const answer = await ports.readAnswer(asker, due.runId);
@@ -268,22 +298,32 @@ export async function runCarryOnToReport(due: CarryOnDue, ports: CarryOnPorts): 
   const picks = answer === null ? [] : carryOnDigPicksOf({ answer, pathIds, free: plan.free });
   const owner: AskAsker = Object.freeze({ session: asker.session, owner: Object.freeze({ ownerRef: asker.ownerRef, userId: asker.userId }), edgeCountry: null });
   let digs = 0;
-  let startedMicros = 0;
+  // The debate's digs still running (0136's waiting count) may yet take their whole share: they count as started, so a pass taken
+  // up again keeps the reserve as its first tick did. Set at the first room look, which names a dig's share.
+  let startedMicros: number | null = null;
   const stopped = (stop: CarryOnStop, code: string): CarryOnStarted => {
     logLine(ports, "api.carry_on.stopped", { stop, code });
     return Object.freeze({ kind: "STARTED", digs, stop });
   };
-  for (const pick of picks) {
+  for (let at = resume?.from ?? 0; at < picks.length; at += 1) {
+    const pick = picks[at]!;
     const ask = carryOnDigAskOf({ stored, rootRunId: due.runId, pick, free: plan.free, now: new Date() });
     // POST /v1/asks's first step, with its caps (crisisCheckTexts): a question that reads as a person in crisis, or is too long
     // spelled for the check to be read in full, starts no debate.
     if (crisisCheckTexts([ask.question_line])) return stopped("REFUSED", "CRISIS_SUPPORT_OFFERED");
+    // Asked before the dig step, whose locked decision would put the dig in line: a dig in line ends the pass (below) and takes the
+    // person's one waiting place, so the pass waits here instead and the person's own next question can still wait in line.
+    if (!(await ports.placeFree(asker))) {
+      logLine(ports, "api.carry_on.waiting_for_place", { digs });
+      return Object.freeze({ kind: "STARTED", digs, stop: "NO_PLACE", next: at });
+    }
     let room: CarryOnDigRoom | null;
     try {
       room = await ports.roomForDig(asker, ask);
     } catch (error) {
       return stopped("REFUSED", codeOf(error));
     }
+    startedMicros ??= (room?.digMicros ?? 0) * (report.public ? 0 : report.waiting);
     if (!carryOnHasRoom({ room, reserveInsideMicros: plan.reserveInsideMicros, startedMicros })) return stopped("NO_ROOM", "NO_ROOM");
     const preflight = await ports.askPreflight(asker);
     if (!preflight.allowed) return stopped("REFUSED", preflight.code);
@@ -341,41 +381,73 @@ export async function pressCarryOnReport(due: CarryOnDue, ports: CarryOnPorts, n
 export type CarryOnTick = Readonly<{ begun: number; digs: number; pressed: number; waiting: number }>;
 
 /**
- * One tick: claims at most CARRY_ON_TICK_LIMITS.due DUE runs and, for each, its digs then its report; then the report of at most
- * CARRY_ON_TICK_LIMITS.begun other BEGUN runs without DONE, oldest first (a run claimed in this tick is pressed once in it). One
- * line of counts. A run whose pass throws is logged by code and left for the next tick. A pass that stops OWNER_GONE is not
- * pressed after it (Task 56e, owner answer 11: "If the account is no longer active, the digs stop and the report is still
- * written"): the person's own report step writes only for an active account, so the run stays BEGUN and the BEGUN reader, which
- * reads only active accounts, hands it to the press once the account is active again; 0159's claim closes an erased one.
+ * One tick: claims at most CARRY_ON_TICK_LIMITS.due DUE runs and, for each, its digs then its report; then, for at most
+ * CARRY_ON_TICK_LIMITS.begun other BEGUN runs without DONE, oldest first, the digs still owed (a pass that stopped NO_PLACE, or one
+ * this process knows nothing of) and then the report (a run claimed in this tick is pressed once in it). A run whose pass waits for
+ * a place is not pressed: its report would go without the paths still owed a dig; it counts as waiting. Six hours after BEGUN no
+ * further dig starts and the report is pressed on what is there. One line of counts. A run whose pass throws is logged by code
+ * and its pass left as it was for the next tick; it is pressed, unless the pass was waiting for a place (then a failed look, a
+ * database that did not answer, must not send the report off without the paths still owed a dig). A pass that stops OWNER_GONE is not pressed after it (Task 56e, owner
+ * answer 11: "If the account is no longer active, the digs stop and the report is still written"): the person's own report step
+ * writes only for an active account, so the run stays BEGUN and the BEGUN reader, which reads only active accounts, hands it to the
+ * press once the account is active again; 0159's claim closes an erased one.
  */
 export async function carryOnTick(ports: CarryOnPorts, now: Date): Promise<CarryOnTick> {
   const counts = { begun: 0, digs: 0, pressed: 0, waiting: 0 };
-  const pressedRuns = new Set<string>();
+  const passes = ports.passes;
+  const handled = new Set<string>();
   const press = async (due: CarryOnDue): Promise<void> => {
-    pressedRuns.add(due.runId.toLowerCase());
+    handled.add(due.runId.toLowerCase());
     try {
       const report = await pressCarryOnReport(due, ports, now);
       if (report === "PRESSED") counts.pressed += 1;
       if (report === "WAITING_FOR_DIGS") counts.waiting += 1;
+      // DONE: the run is never read again, so nothing of it need be remembered.
+      else passes.delete(due.runId.toLowerCase());
     } catch (error) {
       logLine(ports, "api.carry_on.press_failed", { code: codeOf(error) });
     }
   };
-  for (const due of await ports.marks.claimCarryOnDue(CARRY_ON_TICK_LIMITS.due)) {
-    counts.begun += 1;
-    let ownerGone = false;
+  /** One run's digs, first or taken up again: PRESS its report now, WAIT for a place (not pressed), or LEAVE it (OWNER_GONE). */
+  const dig = async (due: CarryOnDue, resume?: CarryOnResume): Promise<"PRESS" | "WAIT" | "LEAVE"> => {
+    const key = due.runId.toLowerCase();
     try {
-      const started = await runCarryOnToReport(due, ports);
+      const started = await runCarryOnToReport(due, ports, resume);
       if (started.kind === "STARTED") counts.digs += started.digs;
-      ownerGone = started.kind === "STARTED" && started.stop === "OWNER_GONE";
+      if (started.kind === "STARTED" && started.stop === "NO_PLACE") {
+        passes.delete(key);
+        passes.set(key, started.next ?? 0);
+        handled.add(key);
+        counts.waiting += 1;
+        return "WAIT";
+      }
+      passes.delete(key);
+      passes.set(key, "ENDED");
+      return started.kind === "STARTED" && started.stop === "OWNER_GONE" ? "LEAVE" : "PRESS";
     } catch (error) {
       logLine(ports, "api.carry_on.digs_failed", { code: codeOf(error) });
+      if (resume?.known !== true) return "PRESS";
+      handled.add(key);
+      counts.waiting += 1;
+      return "WAIT";
     }
-    if (!ownerGone) await press(due);
+  };
+  for (const due of await ports.marks.claimCarryOnDue(CARRY_ON_TICK_LIMITS.due)) {
+    counts.begun += 1;
+    if (await dig(due) === "PRESS") await press(due);
   }
   for (const due of await ports.marks.readCarryOnBegun(CARRY_ON_TICK_LIMITS.begun)) {
-    if (pressedRuns.has(due.runId.toLowerCase())) continue;
+    const key = due.runId.toLowerCase();
+    if (handled.has(key)) continue;
+    const pass = passes.get(key);
+    const late = now.getTime() - due.begunAt.getTime() >= CARRY_ON_PRESS_ANYWAY_MS;
+    if (pass !== "ENDED" && !late && await dig(due, Object.freeze({ from: pass ?? 0, known: pass !== undefined })) !== "PRESS") continue;
     await press(due);
+  }
+  // Insertion order is oldest first (a run is set again at each change): the oldest go once the memory is full.
+  for (const key of passes.keys()) {
+    if (passes.size <= CARRY_ON_TICK_LIMITS.remembered) break;
+    passes.delete(key);
   }
   logLine(ports, "api.carry_on.tick", counts);
   return Object.freeze({ ...counts });

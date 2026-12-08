@@ -380,6 +380,8 @@
   "v4.map.noPaths": "Ingen argumentstier at vise endnu.",
   "v4.paths.looking": "Undersøges",
   "v4.paths.failed": "Vi kunne ikke færdiggøre undersøgelsen af dette. Resten af debatten fortsatte.",
+  "v4.paths.lineAll": "Læs det hele",
+  "v4.paths.lineLess": "Vis mindre",
   "v4.paths.answerSoFar": "Svaret her indtil nu",
   "v4.paths.asks": "Hvad dette spørger om",
   "v4.paths.viewpoints": "Hvad det samler",

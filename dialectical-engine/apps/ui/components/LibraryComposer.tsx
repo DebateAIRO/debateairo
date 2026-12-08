@@ -2,7 +2,7 @@
 
 import { useGo } from "@/lib/navigationPending";
 import { useCallback, useRef, useState } from "react";
-import { contractClient, validateSession } from "@/lib/api";
+import { contractClient, validateSession } from "@/lib/contractClient";
 import { RoomNotice } from "@/components/billing/RoomNotice";
 import { useAskRoom, waitingRoomOf, type AskRoomQuery } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -76,7 +76,9 @@ export function LibraryComposer({
     if (busy || go.pending) return;
     // V, 2026-09-30: a question that reads as a person in crisis gets help numbers, never a
     // debate — and before anything else, the length rule and the consent screen included.
-    if (crisis.offerIfCrisis(topic)) return;
+    // Within the press when the check's script is here; a wait only when it is still on its way (CrisisSupport.tsx).
+    const inCrisis = crisis.offerIfCrisis(topic);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!ready) return;
     // Sentence D: one question already waits, so this one is not sent. The button is disabled
     // too, except for a question the crisis check flags, which the line above has answered.

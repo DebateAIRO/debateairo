@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FocusEvent } from "react";
-import { contractClient } from "@/lib/api";
+import { contractClient } from "@/lib/contractClient";
 import { readBillingUsage, type BillingUsage } from "@/lib/billing/usage";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { useQuotaRefresh } from "@/lib/v4/quotaPulse";

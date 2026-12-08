@@ -202,8 +202,8 @@ class GoValidationTests(GateTest):
 
     def test_valid_go_is_accepted_with_bounds_inclusive(self):
         for changes in ({}, {'daily_budget_usd': '0.01'}, {'daily_budget_usd': '33.00'},
-                        {'max_paid_posts_per_day': 1}, {'max_paid_posts_per_day': 5000},
-                        {'max_concurrent_calls': 1}, {'max_concurrent_calls': 10},
+                        {'max_paid_posts_per_day': 1}, {'max_paid_posts_per_day': 200000},
+                        {'max_concurrent_calls': 1}, {'max_concurrent_calls': 100},
                         {'open_days': 1}, {'open_days': 31}, {'scope_id': 'a'}, {'scope_id': 'a' + 'b' * 95},
                         {'allowed_peer_uids': [0, 992, 994]}, {'predecessor_ledger_sha256': 'ab' * 32}):
             with self.subTest(changes=changes):
@@ -222,8 +222,8 @@ class GoValidationTests(GateTest):
             {'daily_budget_usd': '44.00'}, {'daily_budget_usd': '5'},
             {'daily_budget_usd': '5.001'}, {'daily_budget_usd': 5.0}, {'daily_budget_usd': '-1.00'},
             {'daily_budget_usd': 'NaN'}, {'daily_budget_usd': '1e1'}, {'max_paid_posts_per_day': 0},
-            {'max_paid_posts_per_day': 5001}, {'max_paid_posts_per_day': True}, {'max_paid_posts_per_day': 2.0},
-            {'max_concurrent_calls': 0}, {'max_concurrent_calls': 11}, {'max_concurrent_calls': True},
+            {'max_paid_posts_per_day': 200001}, {'max_paid_posts_per_day': True}, {'max_paid_posts_per_day': 2.0},
+            {'max_concurrent_calls': 0}, {'max_concurrent_calls': 101}, {'max_concurrent_calls': True},
             {'open_days': 0}, {'open_days': 32}, {'open_days': '7'}, {'predecessor_ledger_sha256': 'abc'},
             {'predecessor_ledger_sha256': 'AB' * 32}, {'predecessor_ledger_sha256': None},
             {'total_budget_usd': '1.00'}, {'unknown': True}]
@@ -326,7 +326,7 @@ class PhaseTests(GateTest):
         self.assertEqual(result, {
             'state': 'active', 'reason': None, 'halted_at': None, 'unsent_streak': 0,
             'provider': 'deepinfra', 'enabled_models': [MODEL],
-            'today_by_model': {MODEL: {'spend_usd': '0.01', 'posts': 1}},
+            'today_by_model': {MODEL: {'spend_usd': '0.01', 'posts': 1}}, 'today_closed_parts': 0,
             'open_until_utc': '2026-10-15T09:00:00+00:00', 'window_open': True,
             'today': '2026-10-08', 'daily_budget_usd': '5.50', 'today_spend_usd': '0.01',
             'remaining_today_usd': '5.49', 'today_posts': 1, 'max_paid_posts_per_day': 500, 'in_flight': 0,
@@ -1897,7 +1897,7 @@ class SocketServerTests(GateTest):
             self.assertFalse(self.close_hangs(server, thread))
 
     def test_production_read_timeout_and_connection_cap(self):
-        self.assertEqual((bridge.IPC_READ_TIMEOUT_SECONDS, bridge.UnixThreadingServer.max_connections), (10, 32))
+        self.assertEqual((bridge.IPC_READ_TIMEOUT_SECONDS, bridge.UnixThreadingServer.max_connections), (10, 240))
         handler = bridge.make_handler(Path('/nonexistent'), [PEER], None, bridge.CallSlots(1))
         self.assertEqual(handler.timeout, 10)
 

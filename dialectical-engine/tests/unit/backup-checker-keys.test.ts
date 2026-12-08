@@ -4,11 +4,11 @@
 import { describe, expect, it } from "vitest";
 import {
   BACKUP_CHECKER_KEY_SUFFIX, STRUCTURE_REPAIR_CALL_SITE_PREFIX, backupCheckerCallSiteKey, debateRoleFromCallSiteKey, firstCheckerKeyOfBackup,
-  lengthCallStepOf, readWithBackupCheckerKey
+  lengthCallStepOf, readWithBackupCheckerKey, reportFamilyCallOf
 } from "@debateai/kernel";
 import {
-  buildFramedPrompt, parsePreviewProviderTestConfig, previewCallTierOf, previewFinalWriterRoleOf, previewThinkingStepOf, withPreviewProviderCallPolicy,
-  type ProviderCallRequest, type ProviderCallResult
+  buildFramedPrompt, parsePreviewProviderTestConfig, previewCallTierOf, previewFinalWriterRoleOf, previewLengthRetryOf, previewModelRow,
+  previewThinkingStepOf, withPreviewProviderCallPolicy, type ProviderCallRequest, type ProviderCallResult
 } from "@debateai/providers";
 import {
   STORY_CHECKER_V4_CONTRACT_ID, answerUpdateCallSiteRole, contributionCheckCallSiteRole, investigationReportCallSiteRole, pathClimbCallSiteRole,
@@ -46,6 +46,7 @@ const OTHER_SITES: readonly Site[] = Object.freeze([
 ]);
 
 const ROLES = ["SYNTHESIZER", "EVALUATOR", "JUDGE"] as const;
+const GLM_ROW = previewModelRow("zai-org/GLM-5.3-Flash")!;
 
 /** Every reader's answer for one key on one lane, in one object, so a twin can be compared whole. */
 function readings(key: string, lane: Lane) {
@@ -53,6 +54,8 @@ function readings(key: string, lane: Lane) {
     debateRole: debateRoleFromCallSiteKey(key),
     lengthStep: lengthCallStepOf(key),
     lengthStepOnLane: lengthCallStepOf(key, lane),
+    reportFamily: reportFamilyCallOf(key, lane),
+    lengthRetry: previewLengthRetryOf({ callSiteKey: key, lane }, GLM_ROW, "high") ?? null,
     thinkingStep: previewThinkingStepOf({ callSiteKey: key, lane }),
     finalWriterRoles: ROLES.map((role) => previewFinalWriterRoleOf({ callSiteKey: key, lane, role })),
     callTiers: ROLES.map((role) => previewCallTierOf({ callSiteKey: key, lane, role })),
@@ -110,6 +113,8 @@ describe("every reader reads a backup checker's key as its first checker's key",
     expect(read.debateRole).toBeNull();
     expect(read.lengthStep).toBeNull();
     expect(read.lengthStepOnLane).toBeNull();
+    expect(read.reportFamily).toBeNull();
+    expect(read.lengthRetry).toBeNull();
     expect(read.thinkingStep).toBeNull();
     expect(read.finalWriterRoles).toEqual([null, null, null]);
     expect(read.callTiers).toEqual(["STANDARD", "STANDARD", "STANDARD"]);
@@ -118,6 +123,23 @@ describe("every reader reads a backup checker's key as its first checker's key",
     expect(read.pathRewriteSite).toBe(false);
     // The story lane takes no such key with any role.
     for (const role of ROLES) expect(storyCallScopeAgrees({ lane: "story", callSiteKey: twin, role })).toBe(false);
+  });
+
+  it("the report family's keys name a call of their own family but still no length step, so no tier, final-writer role or thinking step moves", () => {
+    const family = [...CHECKER_SITES, ...OTHER_SITES].filter((site) => site.lane === "story" && !site.key.startsWith("STORY:")
+      && site.key !== "PATH_REWRITE:SUGGEST:1");
+    expect(family.length).toBeGreaterThan(10);
+    for (const { key, lane } of family) {
+      expect(reportFamilyCallOf(key, lane), key).not.toBeNull();
+      expect([lengthCallStepOf(key), lengthCallStepOf(key, lane)], key).toEqual([null, null]);
+      expect(ROLES.map((role) => previewFinalWriterRoleOf({ callSiteKey: key, lane, role })), key).toEqual([null, null, null]);
+      expect(ROLES.map((role) => previewCallTierOf({ callSiteKey: key, lane, role })), key).toEqual(["STANDARD", "STANDARD", "STANDARD"]);
+      // The room a cut-off reply needed is read for them anyway: the report family's own rule, not a length step.
+      expect(previewLengthRetryOf({ callSiteKey: key, lane }, GLM_ROW, "high"), key).toBeDefined();
+    }
+    for (const key of ["STORY:STORYTELLER:1", "STORY:CHECKER:1", "PATH_REWRITE:SUGGEST:1", "PATH_OUTCOME:CHECKER:3:1"]) {
+      expect(reportFamilyCallOf(key, "story"), key).toBeNull();
+    }
   });
 
   it("the contribution check is not the write-and-check loop: its key takes no backup suffix", () => {
@@ -173,5 +195,17 @@ describe("the preview runs a backup story checker exactly as the first one", () 
     // The story checker's own repair try: two POSTs in the call. A key the preview did not take for a story checker gets one.
     expect(backup.maxAttemptsThisCall).toBe(2);
     expect((await forwarded({ ...request, callSiteKey: "STORY:CHECKER:1:OTHER" })).maxAttemptsThisCall).toBe(1);
+  });
+
+  it("a report family's backup checker gets its first checker's repair try; a writer's key with the suffix keeps one send", async () => {
+    for (const key of ["INVESTIGATION_REPORT:ANSWER_CHECK:1", "PATH_REWRITE:CHECKER:2", "PUBLIC_REPORT:STORY_CHECK:3"]) {
+      const request = checkerRequest(key);
+      const { callSiteKey: _first, ...first } = await forwarded(request);
+      const { callSiteKey: _backup, ...backup } = await forwarded({ ...request, callSiteKey: backupCheckerCallSiteKey(key) });
+      expect(backup, key).toEqual(first);
+      expect(backup.maxAttemptsThisCall, key).toBe(2);
+    }
+    const writer = { ...checkerRequest("PATH_REWRITE:WRITER:1:BACKUP"), role: "SYNTHESIZER" as const };
+    expect((await forwarded(writer)).maxAttemptsThisCall).toBe(1);
   });
 });

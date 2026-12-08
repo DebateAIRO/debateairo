@@ -2320,9 +2320,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains the list of public debates 0232 after 0231 as an expand step that keeps 0130's verifier, amends nothing, adds one reviewed trigger that writes only its own tables, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: three tables of identifiers and counts, the trigger's function, the list's read and its one grant.
-    expect(names.slice(-2)).toEqual(["0231_session_check_without_a_write.sql", "0232_public_listing.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // Three tables of identifiers and counts, the trigger's function, the list's read and its one grant. Found by name: the refusal
+    // record (0233) follows it.
+    const at = names.indexOf("0232_public_listing.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0231_session_check_without_a_write.sql", "0232_public_listing.sql", "0233_refusal_record.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/public-listing-forward0232.json")).toString("utf8"))).toEqual({
       version: "public-listing-forward0232-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2387,9 +2389,120 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second. A step is added");
+      "and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second,");
+    // The step after it (0233) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains the refusal record 0233 after 0232 as an expand step that keeps 0130's verifier, amends nothing, adds one nullable column with its CHECK NOT VALID, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // One nullable column on ledger.raw_artifact and its CHECK. Found by name: the Owner's AI problems (0234) follows it.
+    const at = names.indexOf("0233_refusal_record.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0232_public_listing.sql", "0233_refusal_record.sql", "0234_ai_problems.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/refusal-record-forward0233.json")).toString("utf8"))).toEqual({
+      version: "refusal-record-forward0233-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0232_public_listing.sql", manifestSha256: sha256(await bytesOf("lineage/public-listing-forward0232.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0233_refusal_record.sql", sha256: sha256(await bytesOf("0233_refusal_record.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/refusal-record-forward0233.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\./u);
+    expect(statements).not.toMatch(/\b(?:GRANT|REVOKE|CREATE|DROP TABLE|TRIGGER|POLICY|ROW LEVEL SECURITY|UPDATE|INSERT|DELETE)\b/u);
+    // One nullable column without a default, and its CHECK added NOT VALID after the reviewed drop: nothing else changes.
+    expect(statements.match(/^ALTER TABLE [^\n]+$/gmu)).toEqual([
+      "ALTER TABLE ledger.raw_artifact ADD COLUMN IF NOT EXISTS refusal_issues text[] NULL;",
+      "ALTER TABLE ledger.raw_artifact DROP CONSTRAINT IF EXISTS raw_artifact_refusal_issues_shaped;",
+      "ALTER TABLE ledger.raw_artifact ADD CONSTRAINT raw_artifact_refusal_issues_shaped CHECK ("
+    ]);
+    expect(statements.trimEnd().endsWith(") NOT VALID;")).toBe(true);
+    const lines = step.sql.split("\n");
+    const reviewedAt = lines.flatMap((line, index) => line.startsWith("-- n1: reviewed ") ? [index] : []);
+    expect(reviewedAt.map((index) => lines[index + 1])).toEqual([
+      "ALTER TABLE ledger.raw_artifact DROP CONSTRAINT IF EXISTS raw_artifact_refusal_issues_shaped;"
+    ]);
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/refusal_issues/u);
+    const loader = await readFile(new URL("migration-forward0233.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0232_public_listing.sql";');
+    expect(loader).toContain('const COLUMNS: readonly string[] = ["refusal_issues"];');
+    expect(loader).toContain('const CONSTRAINTS: readonly string[] = ["raw_artifact_refusal_issues_shaped"];');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The refusal record (0233)"));
+    expect(section.startsWith("## The refusal record (0233)")).toBe(true);
+    for (const needle of ["0232", "0233_refusal_record.sql", "refusal-record-forward0233.json",
+      "packages/db/src/migration-forward0233.ts", "MIGRATION_FORWARD0233_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
+      "ledger.raw_artifact", "refusal_issues", "raw_artifact_refusal_issues_shaped", "NOT VALID", "refusalIssuesColumn",
+      "tests/integration/refusal-record-0233.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and the list of public debates (0232, below) the one hundred and twenty-second, and the refusal record (0233, below) the one hundred and twenty-third,");
+    // The step after it (0234) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains the Owner's AI problems 0234 after 0233 as an expand step that adds two functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: the read of a span of days and the Owner's door to it.
+    expect(names.slice(-2)).toEqual(["0233_refusal_record.sql", "0234_ai_problems.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/ai-problems-forward0234.json")).toString("utf8"))).toEqual({
+      version: "ai-problems-forward0234-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0233_refusal_record.sql", manifestSha256: sha256(await bytesOf("lineage/refusal-record-forward0233.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0234_ai_problems.sql", sha256: sha256(await bytesOf("0234_ai_problems.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/ai-problems-forward0234.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: two functions and grants on what it creates; no table, no column, no index, nothing of billing.
+    const FUNCTIONS = ["ledger.read_ai_problems(integer)", "staff.read_ai_problems(jsonb,text,integer)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION ledger.read_ai_problems(integer) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_ai_problems(jsonb,text,integer) TO debateai_billing_runtime;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY)\b|\bALTER TABLE\b|\bDROP\b|\b(?:INSERT|UPDATE|DELETE)\s/u);
+    // What a person or a model wrote is never read: not the reply, not its refusal's code column, not a sealed column.
+    expect(statements).not.toMatch(/\braw_text\b|\bparse_error\b|\bcontent_ciphertext\b|\bquestion_line\b/u);
+    const loader = await readFile(new URL("migration-forward0234.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0233_refusal_record.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The Owner's AI problems (0234)"));
+    expect(section.startsWith("## The Owner's AI problems (0234)")).toBe(true);
+    for (const needle of ["0233", "0234_ai_problems.sql", "ai-problems-forward0234.json", "packages/db/src/migration-forward0234.ts",
+      "MIGRATION_FORWARD0234_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "TEAM_GRANT", "debateai_billing_runtime", "debateai_staff_security_owner",
+      "AI_PROBLEMS_INPUT_INVALID", "refusal_issues", "tests/integration/ai-problems-0234.test.ts",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0232: 0232, `public-listing-forward0232.json`, and", "0131 to 0232 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0234: 0234, `ai-problems-forward0234.json`, and", "0131 to 0234 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
