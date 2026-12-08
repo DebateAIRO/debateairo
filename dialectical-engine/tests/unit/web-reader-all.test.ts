@@ -5,16 +5,20 @@
 // top_count pages (3 Quick, 5 Thorough); the rest are kept as other pages. Scripted stand-ins only, never a real call;
 // made-up pages only.
 import { describe, expect, it } from "vitest";
+import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef } from "@debateai/db";
 import {
   WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_V3_CONTRACT_ID, WEB_READ_ALL_V3_INSTRUCTION, WEB_TOP_COUNT_BY_MODE, type WebTopCount
 } from "@debateai/judgement";
-import { assertFramedPrompt, estimateWindowTokens, type PromptPacket } from "@debateai/providers";
+import {
+  PREVIEW_CODE_STEP_LEVELS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, assertFramedPrompt, estimateWindowTokens, previewModelRow, type PromptPacket
+} from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
-  WEB_READER_ONE_LIMITS, classifyPickReply, classifyReadAllReply, cutReplyWholeEntries, readAllPages,
-  type ReaderOneCallOutcome, type ReaderOneCallRequest, type ReaderOnePage
+  WEB_READER_ONE_LIMITS, WEB_READER_ONE_THINKING, classifyPickReply, classifyReadAllReply, cutReplyWholeEntries, readAllPages,
+  readerOneRoundRoom, type ReaderOneCallOutcome, type ReaderOneCallRequest, type ReaderOnePage
 } from "../../apps/runner/src/web-reader-all.js";
+import { WEB_READER_ONE_MODEL } from "../../apps/runner/src/web-step.js";
 
 const QUESTION = "Should Harbour Town build a second ferry pier?";
 const ANSWER = "Yes: a second pier would cut the queues.";
@@ -439,5 +443,97 @@ describe("a cut-off reply (Task 91j D): its whole entries kept, the rest sent ag
     expect(cutReplyWholeEntries("{\"pages\": [{\"a\": \"raw\nline\"}, {\"b\": 1}, {\"c\"", "pages")).toEqual([{ b: 1 }]);
     expect(cutReplyWholeEntries("Here are the pages: {\"pages\": [{\"a\": 1}", "pages")).toEqual([]);
     expect(cutReplyWholeEntries("{\"top\": [{\"a\": 1}, {\"b\"", "pages")).toEqual([]);
+  });
+
+  it("the pieces of a cut-off batch share what is left of the pack's output room, never below the room every call had before", async () => {
+    const nothingWhole = () => "{\"pages\": [{\"page_id\": \"p1\", \"grade\": 2, \"adds\": \"Cut";
+    const roomsWith = async (callsMax: number) => {
+      const { call, seen } = cutting((_request, _vendor, n) => n === 1 ? nothingWhole() : null);
+      await readAllPages({ answerIndex: 2, question: QUESTION, answer: ANSWER, siteLanguage: "English",
+        topCount: WEB_TOP_COUNT_BY_MODE.quick, pages: four, call, callsMax });
+      return reads(seen).map((entry) => entry.request.outputRoom);
+    };
+    // Room for 7 reserved calls: the first call asks the most and each half of its pages asks the most again.
+    expect(await roomsWith(7)).toEqual([32_768, 32_768, 32_768]);
+    // Room for 3: the first call keeps the floor for each of the two follow-ups the reserve allows, and they get it.
+    expect(await roomsWith(3)).toEqual([32_768, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_GLM_GENERATION_TOKEN_FLOOR]);
+    expect(32_768 + 2 * PREVIEW_GLM_GENERATION_TOKEN_FLOOR).toBe(3 * WEB_CALL_ALLOWANCES.readerOneOutputTokens);
+  });
+});
+
+/**
+ * Reader 1's output room. Claude Haiku's thinking alone filled the old room of 8,192 tokens on long batches, so the reply was
+ * cut off and its pages sent and paid for again. A reading call may now ask the reading model's whole standard answer cap,
+ * while one pack's reading calls together never ask for more than the start estimate holds for them, so nothing is held
+ * or refused beyond what admission counted.
+ */
+describe("reader 1's output room", () => {
+  const ESTIMATE = WEB_CALL_ALLOWANCES.readerOneOutputTokens;
+  const FLOOR = PREVIEW_GLM_GENERATION_TOKEN_FLOOR;
+  const MOST = WEB_READER_ONE_LIMITS.callOutputTokensMax;
+  const readsOf = (seen: ReturnType<typeof stand>["seen"]) => seen.filter((entry) => entry.request.contractId === WEB_READ_ALL_V3_CONTRACT_ID);
+
+  it("is the reading model's whole standard answer cap, at the low thinking level the call policy sets for reader 1 and the pick", () => {
+    expect(MOST).toBe(32_768);
+    expect(MOST).toBe(previewModelRow(WEB_READER_ONE_MODEL)!.outputBound);
+    expect(FLOOR).toBe(8_192);
+    expect(ESTIMATE).toBe(16_384);
+    expect(PREVIEW_CODE_STEP_LEVELS.web_reader).toBe(WEB_READER_ONE_THINKING);
+    expect(PREVIEW_CODE_STEP_LEVELS.web_pick).toBe(WEB_READER_ONE_THINKING);
+  });
+
+  it("a pack of few batches: every reading call asks the most; the pick asks nothing of its own (the run's bound)", async () => {
+    // About 30K window tokens a page: three batches.
+    const pages = [1, 2, 3, 4, 5].map((n) => page(n, 60_000));
+    const { result, seen } = read(pages, readEverything(), { callsMax: 9 });
+    await result;
+    expect(readsOf(seen).map((entry) => entry.request.outputRoom)).toEqual([MOST, MOST, MOST]);
+    const picks = seen.filter((entry) => entry.request.contractId === WEB_PICK_V2_CONTRACT_ID);
+    expect(picks).toHaveLength(1);
+    expect(picks[0]!.request.outputRoom).toBeUndefined();
+  });
+
+  it("a first round as large as the reserve asks the estimate's own figure per call: the pack asks no more than the estimate holds", async () => {
+    // Two pages a batch: nine batches.
+    const pages = Array.from({ length: 18 }, (_, at) => page(at + 1, 60_000));
+    const { result, seen } = read(pages, readEverything(), { callsMax: 9 });
+    await result;
+    const rooms = readsOf(seen).map((entry) => entry.request.outputRoom!);
+    expect(rooms).toEqual(new Array(9).fill(ESTIMATE));
+    expect(rooms.reduce((sum, room) => sum + room, 0)).toBe(9 * ESTIMATE);
+  });
+
+  it("a first round already past the reserve never asks less than the room every call had before", async () => {
+    const pages = Array.from({ length: 18 }, (_, at) => page(at + 1, 60_000));
+    const { result, seen } = read(pages, readEverything(), { callsMax: 2 });
+    await result;
+    expect(readsOf(seen).map((entry) => entry.request.outputRoom)).toEqual(new Array(9).fill(FLOOR));
+  });
+
+  it("with no estimate behind the caller (no reserved count), each reading call asks the most", async () => {
+    const { result, seen } = read([page(1), page(2)], readEverything());
+    await result;
+    expect(readsOf(seen).map((entry) => entry.request.outputRoom)).toEqual([MOST]);
+  });
+
+  it("for every reserve and round: each call between the floor and the most, and the pack within the estimate", () => {
+    for (let callsMax = 0; callsMax <= 20; callsMax += 1) {
+      for (let first = 1; first <= 25; first += 1) {
+        const firstRoom = readerOneRoundRoom({ calls: first, roomLeft: callsMax * ESTIMATE, callsAfter: Math.max(0, callsMax - first) });
+        expect(firstRoom).toBeGreaterThanOrEqual(FLOOR);
+        expect(firstRoom).toBeLessThanOrEqual(MOST);
+        // The estimate's own figure, at least, while the first round stays within the reserve; the most for a small round.
+        if (first <= callsMax) expect(firstRoom).toBeGreaterThanOrEqual(ESTIMATE);
+        if (3 * first <= callsMax) expect(firstRoom).toBe(MOST);
+        for (let followUps = 1; followUps <= Math.max(0, callsMax - first); followUps += 1) {
+          const left = callsMax * ESTIMATE - first * firstRoom;
+          const followUpRoom = readerOneRoundRoom({ calls: followUps, roomLeft: left, callsAfter: 0 });
+          expect(followUpRoom).toBeGreaterThanOrEqual(FLOOR);
+          expect(followUpRoom).toBeLessThanOrEqual(MOST);
+          expect(first * firstRoom + followUps * followUpRoom).toBeLessThanOrEqual(callsMax * ESTIMATE);
+        }
+      }
+    }
+    expect(readerOneRoundRoom({ calls: 4, roomLeft: null, callsAfter: 3 })).toBe(MOST);
   });
 });
