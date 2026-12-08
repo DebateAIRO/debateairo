@@ -641,7 +641,7 @@
   "staff.aiProblems.noCode": "no code",
   "staff.aiProblems.more": "The {shown} worst lines of {total} are shown.",
   "staff.aiProblems.legend.kinds": "Cut off: the reply stopped at its output limit. Refused by its check: the step's own check refused the reply's form. No answer: the vendor failed, took too long or refused. Backup asked: the planned checker could not finish, so an AI of another company checked instead.",
-  "staff.aiProblems.legend.ended": "How it ended: the same AI answered when asked again; the repair AI put the reply into its form; a backup AI answered; nobody answered; or the page cannot tell (no debate on record, or a step it does not know).",
+  "staff.aiProblems.legend.ended": "How it ended: the same AI answered when asked again (web reader 1 asks again in smaller pieces); the repair AI put the reply into its form; a backup AI answered; nobody answered; or the page cannot tell (no debate on record, or a step it does not know).",
   "staff.aiProblems.latest.title": "Latest problems",
   "staff.aiProblems.latest.hint": "The newest AI calls with a problem in these days, at most 200, newest first. Times are UTC.",
   "staff.aiProblems.latest.filterKind": "Problem",

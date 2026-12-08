@@ -3003,7 +3003,10 @@ cost. This step gives the Owner one read of a span of days for the "AI problems"
       refused by the step's check: `PARSE_FAILED` or `SCHEMA_FAILED`), `NO_ANSWER` (one of those three with no such reply),
       `BACKUP_ASKED` (its row is `OK` and its key is a backup checker's, the first checker's key with `:BACKUP` after it once).
     - How a problem send ended, from the later `OK` rows of the same run and subject, the first that fits: `UNKNOWN` (it names
-      no run), `BACKUP` (a backup's own answer), `ASKED_AGAIN` (the same AI at the same key), `REPAIRED` (the repair AI at
+      no run), `BACKUP` (a backup's own answer), `ASKED_AGAIN` (the same AI at the same key; or, for web reader 1's batch
+      `WEB:read1:<answer>:<batch>`, asked again in smaller pieces: the same AI at the same answer with a higher batch index, in a
+      send that started at or after the problem send finished, since reader 1 starts its next round only once every answer of the
+      round before is in; a batch of the same round that merely finished later does not count), `REPAIRED` (the repair AI at
       `REPAIR:STRUCTURE:` and its key, 0120's pairing), `BACKUP` (another AI at the same key, at its backup checker's key, at its
       seat's other key, or, for a write-and-check loop's writer, at a later round of the same writer), `NOT_ANSWERED`.
     - Each reply is read by its own key (a `LATERAL` with `LIMIT 1`), so the whole table of replies is never read; each send's

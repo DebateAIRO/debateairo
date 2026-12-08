@@ -61,12 +61,15 @@ async function ownRun(owner: RlsTestAccount, asOf: string, plan: "free" | "premi
 type Reply = Readonly<{ parse: "PARSED" | "PARSE_FAILED" | "SCHEMA_FAILED" | "UNPARSED"; finish?: string; ceiling?: number; thinking?: number | null;
   failureClass?: string | null; issues?: readonly string[] | null }>;
 
-/** One send: its ledger row (finished `ago` days back), its reply when given, and its charge when given. Its attempt id. */
+/**
+ * One send: its ledger row (started and finished `ago` days back, unless its own times are given), its reply when given, and its
+ * charge when given. Its attempt id.
+ */
 async function send(input: Readonly<{ runId: string | null; subject: string; key: string; model: string; outcome: string; level?: string | null;
-  reply?: Reply; micros?: number; inputTokens?: number; outputTokens?: number; ago?: number }>): Promise<string> {
+  reply?: Reply; micros?: number; inputTokens?: number; outputTokens?: number; ago?: number; startedAt?: string; finishedAt?: string }>): Promise<string> {
   const attemptId = randomUUID();
   const artifactId = input.reply === undefined ? null : randomUUID();
-  const at = new Date(Date.now() - (input.ago ?? 0) * 86_400_000).toISOString();
+  const at = input.finishedAt ?? new Date(Date.now() - (input.ago ?? 0) * 86_400_000).toISOString();
   const reply = input.reply;
   await seeded([
     ...(reply === undefined ? [] : [[`INSERT INTO ledger.raw_artifact (
@@ -81,8 +84,8 @@ async function send(input: Readonly<{ runId: string | null; subject: string; key
     [`INSERT INTO ledger.ledger_entry (
         sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
         input_hash, contract_hash, raw_artifact_ref, started_at, finished_at, thinking_level
-      ) VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,$4,'UNASSIGNED',$5,$6,'input','contract',$7,$8::timestamptz,$8::timestamptz,$9)`,
-      [input.runId, attemptId, input.key, input.subject, input.outcome, input.model, artifactId, at, input.level ?? null]],
+      ) VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,$4,'UNASSIGNED',$5,$6,'input','contract',$7,$10::timestamptz,$8::timestamptz,$9)`,
+      [input.runId, attemptId, input.key, input.subject, input.outcome, input.model, artifactId, at, input.level ?? null, input.startedAt ?? at]],
     ...(input.micros === undefined || input.runId === null ? [] : [[`INSERT INTO ledger.model_spend
         (spend_id,spend_source,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
         VALUES ($1,'RUN',$2,$3,$4::date,$5,$6,$7,$8)`,
@@ -147,6 +150,21 @@ beforeAll(async () => {
   await send({ runId: null, subject: "nowhere", key: "WEB:plan", model: QWEN, outcome: "FAILED" });
   await send({ runId: pub, subject: "node-3", key: `JUDGE:review:${randomUUID()}`, model: DEEPSEEK, outcome: "REFUSED", level: "none" });
   await send({ runId: root, subject: "old", key: "STORY:CHECKER:1", model: GLM, outcome: "FAILED", reply: { parse: "SCHEMA_FAILED" }, micros: 1_100, ago: 40 });
+  // Web reader 1 on Ben's debate, three answers, each with a batch cut off at its limit. Reader 1 sends a cut-off batch's pages again
+  // in its next round, in smaller pieces at higher batch indexes, and starts a round only once every answer of the round before is
+  // in. Answer 0: a batch of the same round that finished later, then the piece of the next round that answered. Answer 1: only a
+  // batch of the same round that finished later, which is no piece of it. Answer 2: nothing later.
+  const clock = (seconds: number): string => new Date(Date.now() - 60_000 + seconds * 1000).toISOString();
+  const readerCut: Reply = { parse: "PARSE_FAILED", finish: "length", ceiling: 8192, thinking: null, failureClass: "CUT_OFF" };
+  for (const answer of [0, 1, 2]) {
+    await send({ runId: pub, subject: `web-${String(answer)}`, key: `WEB:read1:${String(answer)}:0`, model: QWEN, outcome: "FAILED", level: "none",
+      reply: readerCut, micros: 22, startedAt: clock(0), finishedAt: clock(10) });
+    if (answer === 2) continue;
+    await send({ runId: pub, subject: `web-${String(answer)}`, key: `WEB:read1:${String(answer)}:1`, model: QWEN, outcome: "OK", level: "none",
+      reply: { parse: "PARSED" }, micros: 22, startedAt: clock(1), finishedAt: clock(15) });
+  }
+  await send({ runId: pub, subject: "web-0", key: "WEB:read1:0:2", model: QWEN, outcome: "OK", level: "none", reply: { parse: "PARSED" }, micros: 11,
+    startedAt: clock(16), finishedAt: clock(20) });
 
   // Tasks that ended failed: a report version and a first debate's story of Ana's debate; Ben's debate's work item (with a reason
   // that is no code next to it); a dig's own work item, which the Failed steps tab lists instead.
@@ -220,11 +238,12 @@ describe("0234: the span's problem sends", () => {
     expect(Object.keys(answer).sort()).toEqual(["calls", "from", "latest", "lines", "problems", "sends", "tasks", "to"]);
     expect(answer.to).toBe(today);
     expect(answer.from).toBe(daysAgo(6));
-    // Every send of the span: 16 seeded sends, the one forty days ago left out.
-    expect(answer.sends).toBe(15);
+    // Every send of the span: 22 seeded sends, the one forty days ago left out.
+    expect(answer.sends).toBe(21);
     // The problems: the refused check, its cut-off backup, the refused reply before 0233, the silent story check, the story check's
-    // backup that answered, the writer cut off, the seat's main, the broken point, the send with no run, the refused review.
-    expect(answer.problems).toBe(10);
+    // backup that answered, the writer cut off, the seat's main, the broken point, the send with no run, the refused review, and
+    // web reader 1's three cut-off batches.
+    expect(answer.problems).toBe(13);
     expect(lineOf(answer, "INVESTIGATION_REPORT:ANSWER_CHECK:1", GLM, "FORM_REFUSED")).toMatchObject({
       times: 2, asked_again: 1, repaired: 0, backup: 0, not_answered: 1, unknown: 0, backup_sends: 0, charge_micros: 55, levels: ["high"],
       limit_max: null, peak: null, unrecorded: 1, issues: [{ entry: "invalid_type@satisfied", times: 1 }, { entry: "too_big@problem", times: 1 }] });
@@ -238,19 +257,31 @@ describe("0234: the span's problem sends", () => {
     expect(lineOf(answer, "WEB:plan", QWEN, "NO_ANSWER")).toMatchObject({ times: 1, unknown: 1 });
     // A key's uuid reads '#'.
     expect(lineOf(answer, "JUDGE:review:#", DEEPSEEK, "NO_ANSWER")).toMatchObject({ times: 1, not_answered: 1 });
-    expect(answer.lines).toHaveLength(9);
+    expect(answer.lines).toHaveLength(12);
     // The rates' whole: every send by site and model, problems and answers alike.
     expect(answer.calls).toContainEqual({ site: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: GLM, sends: 4 });
     expect(answer.calls).toContainEqual({ site: "JUDGE:root:0:seat:runnerUp", model: GLM, sends: 1 });
-    expect(answer.calls.reduce((sum, line) => sum + (line.sends as number), 0)).toBe(15);
+    expect(answer.calls.reduce((sum, line) => sum + (line.sends as number), 0)).toBe(21);
     // A one-day span holds today's sends only; the old send is in a thirty-day span no more than in a seven-day one.
-    expect((await read(1)).sends).toBe(15);
-    expect((await read(30)).problems).toBe(10);
+    expect((await read(1)).sends).toBe(21);
+    expect((await read(30)).problems).toBe(13);
+  });
+
+  it("web reader 1's cut-off batch asked again in smaller pieces: answered by the next round's piece, never by a batch of the same round", async () => {
+    const answer = await read();
+    // The piece of the next round (a higher batch index, started after the cut-off batch finished, by the same AI) answered it.
+    expect(lineOf(answer, "WEB:read1:0:0", QWEN, "CUT_OFF")).toMatchObject({ times: 1, asked_again: 1, not_answered: 0, backup: 0 });
+    // A batch of the same round that merely finished later is no piece of it.
+    expect(lineOf(answer, "WEB:read1:1:0", QWEN, "CUT_OFF")).toMatchObject({ times: 1, asked_again: 0, not_answered: 1 });
+    expect(lineOf(answer, "WEB:read1:2:0", QWEN, "CUT_OFF")).toMatchObject({ times: 1, asked_again: 0, not_answered: 1 });
+    const page = buildAiProblemsPage(answer as unknown as AiProblemsSpanAnswer, 7);
+    expect(page.lines.find((entry) => entry.step === "WEB:read1")).toMatchObject({ words: "reading the pages found (reader 1)", model: QWEN,
+      kind: "CUT_OFF", count: 3, sends: 6, ended: { asked_again: 1, not_answered: 2 }, cut_off: { limit: 8192, most_thinking: null } });
   });
 
   it("lists the newest problem sends, newest first, each with its debate: the root of a dig, a public page's link, nothing for a send with no run", async () => {
     const answer = await read();
-    expect(answer.latest).toHaveLength(10);
+    expect(answer.latest).toHaveLength(13);
     const at = answer.latest.map((row) => Date.parse(row.at as string));
     expect([...at].sort((left, right) => right - left)).toEqual(at);
     expect(Object.keys(answer.latest[0]!).sort()).toEqual(["at", "backup", "charge_micros", "ended", "input_tokens", "issues", "kind", "level", "limit",
@@ -279,7 +310,7 @@ describe("0234: the span's problem sends", () => {
 
   it("fits the page's contract once arranged: the steps in plain words, the call sites of one step added together", async () => {
     const page = contract.AiProblemsPageSchema.parse(buildAiProblemsPage((await read()) as unknown as AiProblemsSpanAnswer, 7));
-    expect(page).toMatchObject({ days: 7, sends: 15, problems: 10, lines_total: 9 });
+    expect(page).toMatchObject({ days: 7, sends: 21, problems: 13, lines_total: 10 });
     const refused = page.lines.find((entry) => entry.step === "INVESTIGATION_REPORT:ANSWER_CHECK" && entry.model === GLM)!;
     expect(refused).toMatchObject({ words: "the final report: checking its answer", kind: "FORM_REFUSED", count: 2, sends: 4,
       ended: { asked_again: 1, not_answered: 1 }, refused: { unrecorded: 1, issues: [

@@ -26,8 +26,13 @@
 -- How a problem send ended, read from the later OK rows of the same run and subject, the first that fits:
 --   UNKNOWN        the send names no run, so nothing later can be tied to it.
 --   BACKUP         it is a backup's own answer (BACKUP_ASKED).
---   ASKED_AGAIN    the same AI answered at the same key (a short follow-up, a full re-ask, a retry with more room, a later send).
---   REPAIRED       the repair AI answered at `REPAIR:STRUCTURE:` and its key (0120's pairing; packages/ledger
+--   ASKED_AGAIN    the same AI answered at the same key (a short follow-up, a full re-ask, a retry with more room, a later send);
+--                  or, for web reader 1, the batch was asked again in smaller pieces: reader 1 sends a cut-off batch's pages again in
+--                  its next round, as one smaller batch or two halves, at the next free batch index of the same answer
+--                  (`WEB:read1:<answer>:<batch>`, apps/runner web-reader-all.ts), and a round starts only once every answer of the
+--                  round before is in. So a later OK send of the same AI at the same answer with a higher batch index that STARTED
+--                  at or after the problem send finished is that piece; a batch of the same round that merely finished later is not.
+--   REPAIRED      the repair AI answered at `REPAIR:STRUCTURE:` and its key (0120's pairing; packages/ledger
 --                  structureRepairAnsweredSql).
 --   BACKUP         another AI answered: at the same key, at its backup checker's key, at its seat's other key (`:seat:main` and
 --                  `:seat:runnerUp`), or, for a writer of a write-and-check loop, at a later round of the same writer (a backup
@@ -100,7 +105,11 @@ BEGIN
         -- A write-and-check loop's writer, without its round: a backup writer writes the same step at later rounds.
         CASE WHEN sends.call_site_key ~ '^(STORY:STORYTELLER|(INVESTIGATION_REPORT|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|STORY)|ANSWER_UPDATE:(ANSWER|ANSWER_ASKED)|PATH_REWRITE:WRITER|PATH_CLIMB:WRITER):[0-9]+$'
           THEN pg_catalog.regexp_replace(pg_catalog.regexp_replace(sends.call_site_key, ':[0-9]+$', ''), ':ANSWER_ASKED$', ':ANSWER')
-        END AS writer
+        END AS writer,
+        -- Web reader 1's batch: its answer's part of the key, and its batch index. A cut-off batch is asked again in smaller pieces
+        -- at higher indexes of the same answer.
+        CASE WHEN sends.call_site_key ~ '^WEB:read1:[0-9]{1,9}:[0-9]{1,9}$' THEN pg_catalog.split_part(sends.call_site_key, ':', 3) END AS reader_answer,
+        CASE WHEN sends.call_site_key ~ '^WEB:read1:[0-9]{1,9}:[0-9]{1,9}$' THEN pg_catalog.split_part(sends.call_site_key, ':', 4)::integer END AS reader_batch
       FROM sends
       -- Each problem send's reply is read by its own key, one row at a time: the LIMIT keeps the planner from reading the whole
       -- table of replies to join the few it needs.
@@ -120,7 +129,11 @@ BEGIN
       FROM problems
       LEFT JOIN LATERAL (
         SELECT
-          COALESCE(pg_catalog.bool_or(answer.call_site_key = problems.call_site_key AND answer.actor_ref = problems.actor_ref), false) AS again,
+          COALESCE(pg_catalog.bool_or((answer.call_site_key = problems.call_site_key AND answer.actor_ref = problems.actor_ref)
+            OR (problems.reader_answer IS NOT NULL AND answer.actor_ref = problems.actor_ref AND answer.started_at >= problems.finished_at
+              AND (CASE WHEN answer.call_site_key ~ '^WEB:read1:[0-9]{1,9}:[0-9]{1,9}$'
+                AND pg_catalog.split_part(answer.call_site_key, ':', 3) = problems.reader_answer
+                THEN pg_catalog.split_part(answer.call_site_key, ':', 4)::integer END) > problems.reader_batch)), false) AS again,
           COALESCE(pg_catalog.bool_or(answer.call_site_key = 'REPAIR:STRUCTURE:' || problems.call_site_key), false) AS repaired,
           COALESCE(pg_catalog.bool_or((answer.call_site_key = problems.call_site_key AND answer.actor_ref <> problems.actor_ref)
             OR (NOT problems.backup AND answer.call_site_key = problems.call_site_key || ':BACKUP')
