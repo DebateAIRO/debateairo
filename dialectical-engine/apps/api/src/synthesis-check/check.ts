@@ -13,6 +13,22 @@ import { parseSynthesisCheckAnswer } from "./verdict.js";
  */
 const SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS = 192;
 
+/**
+ * The failures a second send of the same packet may end differently, so the check sends it once more. Sent again:
+ * TRANSPORT_FAILED (the call did not come back with an answer: a lost line, an empty reply, a busy gate), HTTP_STATUS (the
+ * vendor was busy or failed; a status that refuses the request itself comes marked `refused` by the transport), ANSWER_NOT_JSON
+ * and ANSWER_SCHEMA (an answer that could not be read, was cut off, or was outside the answer form: never a verdict). Never
+ * sent again: NOT_CONFIGURED (no check to send to), DOOR_REFUSED (the packet itself is refused before it leaves, and would be
+ * again), DEADLINE (the check's time is up), MONEY_REFUSED (the day pot is full) and UNEXPECTED (a failure this code does not
+ * know, so not one it knows a second send can cure). A readable verdict, CLEAR or FLAGGED, is never sent again.
+ */
+const SYNTHESIS_FAILURES_SENT_AGAIN: ReadonlySet<SynthesisCheckFailureCode> = new Set<SynthesisCheckFailureCode>([
+  "TRANSPORT_FAILED", "HTTP_STATUS", "ANSWER_NOT_JSON", "ANSWER_SCHEMA"
+]);
+
+const unavailableOutcome = (code: SynthesisCheckFailureCode): SynthesisCheckOutcome =>
+  ({ verdict: "UNAVAILABLE", categories: [], failureCode: code });
+
 type SpendEntry = Readonly<{
   spendSource: "SYNTHESIS_CHECK";
   runId: string;
@@ -45,7 +61,8 @@ export type SynthesisCheckResult = Readonly<{
   outcome: SynthesisCheckOutcome;
   modelProviderRef: string | null;
   modelId: string | null;
-  callCount: 0 | 1;
+  /** The calls sent: none, one, or two when a second send was made. */
+  callCount: 0 | 1 | 2;
 }>;
 
 async function withinDeadline(port: SynthesisCheckPort, packet: Parameters<SynthesisCheckPort["complete"]>[0]["packet"], signal: AbortSignal) {
@@ -61,14 +78,13 @@ async function withinDeadline(port: SynthesisCheckPort, packet: Parameters<Synth
 
 export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: SynthesisCheckInput): Promise<SynthesisCheckResult> {
   let port: SynthesisCheckPort | null = null;
-  let callCount: 0 | 1 = 0;
+  let callCount: 0 | 1 | 2 = 0;
   const log = (event: string, code: string) => deps.log({ event, answer_id: input.answerId, answer_version: input.answerVersion, code });
   const result = (outcome: SynthesisCheckOutcome): SynthesisCheckResult => {
     log("SYNTHESIS_CHECK", outcome.verdict === "UNAVAILABLE" ? outcome.failureCode : "COMPLETE");
     return { outcome, modelProviderRef: port?.providerRef ?? null, modelId: port?.modelId ?? null, callCount };
   };
-  const unavailable = (code: SynthesisCheckFailureCode): SynthesisCheckResult =>
-    result({ verdict: "UNAVAILABLE", categories: [], failureCode: code });
+  const unavailable = (code: SynthesisCheckFailureCode): SynthesisCheckResult => result(unavailableOutcome(code));
 
   try {
     if (input.synthesisText === null || input.synthesisText.length === 0) return result({ verdict: "NO_SYNTHESIS", categories: [] });
@@ -95,29 +111,57 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     const time = Math.max(0, Math.min(deps.deadlineMs, remaining));
     if (time === 0) return unavailable("DEADLINE");
     const signal = AbortSignal.timeout(Math.floor(time));
-    callCount = 1;
-    let reply: Awaited<ReturnType<SynthesisCheckPort["complete"]>>;
-    try { reply = await withinDeadline(port, framed.packet, signal); }
-    catch (error) {
-      const code = error instanceof SynthesisCheckFailure ? error.code : signal.aborted ? "DEADLINE" : "UNEXPECTED";
-      // A transport failure is billed only when the provider answered; a refused connection costs nothing.
-      const billed = code === "DEADLINE" || code === "ANSWER_NOT_JSON"
-        || (code === "TRANSPORT_FAILED" && error instanceof SynthesisCheckFailure && error.responded);
-      if (billed) {
-        await recordCallSpend(estimatedInputTokens, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
+    /** One send of the packet, its spend recorded as every send's is; `again` when a second send may end differently. */
+    const send = async (): Promise<{ outcome: SynthesisCheckOutcome; failure: SynthesisCheckFailureCode | null; again: boolean }> => {
+      let reply: Awaited<ReturnType<SynthesisCheckPort["complete"]>>;
+      try { reply = await withinDeadline(port!, framed.packet, signal); }
+      catch (error) {
+        const code = error instanceof SynthesisCheckFailure ? error.code : signal.aborted ? "DEADLINE" : "UNEXPECTED";
+        // A transport failure is billed only when the provider answered; a refused connection costs nothing.
+        const billed = code === "DEADLINE" || code === "ANSWER_NOT_JSON"
+          || (code === "TRANSPORT_FAILED" && error instanceof SynthesisCheckFailure && error.responded);
+        if (billed) {
+          await recordCallSpend(estimatedInputTokens, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
+        }
+        const refused = error instanceof SynthesisCheckFailure && error.refused;
+        return { outcome: unavailableOutcome(code), failure: code, again: SYNTHESIS_FAILURES_SENT_AGAIN.has(code) && !refused };
       }
-      return unavailable(code);
-    }
+      const parsed = parseSynthesisCheckAnswer(reply.text, expectedCall);
+      const inputTokens = reply.usage?.input_tokens ?? estimatedInputTokens;
+      const outputTokens = parsed.ok ? SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS
+        : Math.max(reply.usage?.output_tokens ?? 0, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
+      await recordCallSpend(inputTokens, outputTokens);
+      if (!parsed.ok) return { outcome: unavailableOutcome(parsed.code), failure: parsed.code, again: SYNTHESIS_FAILURES_SENT_AGAIN.has(parsed.code) };
+      return { outcome: parsed.verdict === "CLEAR" ? { verdict: "CLEAR", categories: [] } : { verdict: "FLAGGED", categories: parsed.categories },
+        failure: null, again: false };
+    };
+    /**
+     * The day pot, asked again before a second send by the same rule as before the first. A read that fails, or that is still
+     * open when the check's time runs out, refuses the send: the check never waits past its deadline for it.
+     */
+    const dayPotRefuses = async (): Promise<boolean> => {
+      const pot = deps.dayPot;
+      if (pot === undefined) return false;
+      if (signal.aborted) return true;
+      let onAbort = () => {};
+      const timeUp = new Promise<boolean>(resolve => {
+        onAbort = () => resolve(true);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      const read = (async () => await pot.spentMicros(chargedOn) >= pot.ceilingMicros)().catch(() => true);
+      try { return await Promise.race([read, timeUp]); }
+      finally { signal.removeEventListener("abort", onAbort); }
+    };
 
-    const parsed = parseSynthesisCheckAnswer(reply.text, expectedCall);
-    const inputTokens = reply.usage?.input_tokens ?? estimatedInputTokens;
-    const outputTokens = parsed.ok ? SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS
-      : Math.max(reply.usage?.output_tokens ?? 0, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
-    await recordCallSpend(inputTokens, outputTokens);
-    return parsed.ok
-      ? parsed.verdict === "CLEAR" ? result({ verdict: "CLEAR", categories: [] })
-        : result({ verdict: "FLAGGED", categories: parsed.categories })
-      : unavailable(parsed.code);
+    callCount = 1;
+    const first = await send();
+    // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the same
+    // AI, with the same packet, inside the same deadline, when the day pot still has room. Otherwise the first send's end stands.
+    if (first.failure === null || !first.again || signal.aborted || await dayPotRefuses() || signal.aborted) return result(first.outcome);
+    callCount = 2;
+    const second = await send();
+    log(second.failure === null ? "SYNTHESIS_CHECK_SECOND_TRY_ANSWERED" : "SYNTHESIS_CHECK_SECOND_TRY_FAILED", first.failure);
+    return result(second.outcome);
   } catch {
     return unavailable("UNEXPECTED");
   }

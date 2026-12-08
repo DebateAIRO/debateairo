@@ -4,7 +4,7 @@ import type { PromptPacket } from "../../../../packages/providers/src/index.js";
 import { createSupportModelAdapter, type SupportModelTarget, type SupportModelUsage } from "../support/model.js";
 import { localOffFlagPath } from "../publication-check/judge-transport.js";
 import {
-  CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, createContentCheckGateCall
+  CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, createContentCheckGateCall, statusMayPassAgain
 } from "../publication-check/gate-transport.js";
 
 const ADAPTER_BACKSTOP_MARGIN_MS = 10_000;
@@ -17,7 +17,8 @@ export interface SynthesisCheckPort {
 
 export class SynthesisCheckFailure extends Error {
   // responded: the provider sent an HTTP response, so the call may have been billed (t_79c1879c).
-  constructor(readonly code: SynthesisCheckFailureCode, readonly responded = false) {
+  // refused: the transport knows the same call sent again meets the same refusal (publication-check/gate-transport.ts).
+  constructor(readonly code: SynthesisCheckFailureCode, readonly responded = false, readonly refused = false) {
     super(code);
     this.name = "SynthesisCheckFailure";
   }
@@ -59,7 +60,8 @@ export function createSynthesisCheckTransport(target: SupportModelTarget, option
         });
         return await adapter.complete({ ...input, language: "en" });
       } catch (error) {
-        throw new SynthesisCheckFailure(synthesisCheckFailureCode(error, input.signal, httpStatus), httpStatus !== undefined);
+        const code = synthesisCheckFailureCode(error, input.signal, httpStatus);
+        throw new SynthesisCheckFailure(code, httpStatus !== undefined, code === "HTTP_STATUS" && !statusMayPassAgain(httpStatus!));
       }
     }
   };
@@ -94,7 +96,7 @@ export function createPreviewSynthesisCheckTransport(options: Readonly<{
           : failure.kind === "TRUNCATED" ? "ANSWER_NOT_JSON"
           : failure.kind === "HTTP_STATUS" ? "HTTP_STATUS"
           : "TRANSPORT_FAILED";
-        throw new SynthesisCheckFailure(code, failure.billed);
+        throw new SynthesisCheckFailure(code, failure.billed, failure.refused);
       }
     }
   };

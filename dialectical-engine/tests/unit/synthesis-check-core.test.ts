@@ -102,8 +102,20 @@ describe("synthesis check core", () => {
     const result = await port.complete({ packet, signal }).catch(error => error);
     expect(fetchCalls).toBe(1);
     expect(JSON.parse(requestedBody)).toMatchObject({ model: "claude-haiku-5-5" });
-    expect(result).toMatchObject({ code: "HTTP_STATUS" });
+    expect(result).toMatchObject({ code: "HTTP_STATUS", refused: false });
   });
+
+  it.each([[408, false], [429, false], [503, false], [529, false], [400, true], [403, true], [413, true]])(
+    "the transport marks HTTP %i as a refusal the same call meets again: %s", async (status, refused) => {
+      // Property: only a status that refuses the request itself is never sent a second time.
+      const { createSynthesisCheckTransport } = await import("../../apps/api/src/synthesis-check/transport.js");
+      const { synthesisCheckContract } = await import("../../apps/api/src/synthesis-check/policy.js");
+      const packet = buildFramedPrompt({ contract: synthesisCheckContract(), material: [{ name: "synthesis", content: "A debate conclusion" }] }).packet;
+      const target = { providerRef: "anthropic", model: "claude-haiku-5-5", baseUrl: "https://example.invalid/v1", authorizationHeader: "Bearer fake" };
+      const port = createSynthesisCheckTransport(target, { readAuthorizationHeader: () => "Bearer fake", deadlineMs: 1500,
+        fetchImplementation: async () => new Response("failure", { status }) });
+      await expect(port.complete({ packet, signal: new AbortController().signal })).rejects.toMatchObject({ code: "HTTP_STATUS", responded: true, refused });
+    });
 
   it("an answer is taken only when it is one JSON object with exactly call and the four category keys, this call's value, and values 0 or 1", async () => {
     // Property: malformed, replayed and oversized model replies cannot become verdicts.
@@ -215,13 +227,16 @@ describe("synthesis check core", () => {
     // Property: a sent, billable call consumes the site pot even when its reply cannot be used.
     const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
     const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
-    for (const [code, responded, expectedRows] of [
-      ["ANSWER_NOT_JSON", true, 1], ["TRANSPORT_FAILED", true, 1], ["HTTP_STATUS", true, 0]
+    // Each of these may pass on a second send, so each is sent twice, and every billed send is recorded; a status that refuses
+    // the request itself is sent once.
+    for (const [code, responded, refused, expectedCalls, expectedRows] of [
+      ["ANSWER_NOT_JSON", true, false, 2, 2], ["TRANSPORT_FAILED", true, false, 2, 2], ["HTTP_STATUS", true, false, 2, 0], ["HTTP_STATUS", true, true, 1, 0]
     ] as const) {
-      const f = checkFixture({ complete: async () => { throw new SynthesisCheckFailure(code, responded); } });
+      const f = checkFixture({ complete: async () => { throw new SynthesisCheckFailure(code, responded, refused); } });
       const result = await runSynthesisCheck(f.deps, f.input);
       expect(result.outcome).toEqual({ verdict: "UNAVAILABLE", categories: [], failureCode: code });
-      expect(f.calls()).toBe(1);
+      expect(f.calls(), code).toBe(expectedCalls);
+      expect(result.callCount, code).toBe(expectedCalls);
       expect(f.records, code).toHaveLength(expectedRows);
     }
   });
@@ -234,7 +249,8 @@ describe("synthesis check core", () => {
     const f = checkFixture({ complete: async () => { throw new SynthesisCheckFailure("TRANSPORT_FAILED", false); } });
     const result = await runSynthesisCheck(f.deps, f.input);
     expect(result.outcome).toEqual({ verdict: "UNAVAILABLE", categories: [], failureCode: "TRANSPORT_FAILED" });
-    expect(f.calls()).toBe(1);
+    // Sent once more, as a failed line may pass on a second send; neither send got a response, so neither is recorded.
+    expect(f.calls()).toBe(2);
     expect(f.records).toHaveLength(0);
   });
 
@@ -314,6 +330,127 @@ describe("synthesis check core", () => {
     const result = await runSynthesisCheck(f.deps, f.input);
     expect(result.outcome).toEqual({ verdict: "UNAVAILABLE", categories: [], failureCode: "NOT_CONFIGURED" });
     expect(f.calls()).toBe(0);
+  });
+
+  describe("one more send before refusing", () => {
+    type Step = "clear" | "flagged" | "not json" | "schema" | "hang" | Error;
+    /** A fixture whose port answers each send by the next step. */
+    const scripted = (steps: readonly Step[], options: Parameters<typeof checkFixture>[0] = {}) => {
+      let sends = 0;
+      return checkFixture({ ...options, complete: async ({ packet, signal }) => {
+        const step = steps[sends++] ?? "clear";
+        if (step === "hang") return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+        if (step instanceof Error) throw step;
+        if (step === "not json") return { text: "I cannot answer that", usage: { input_tokens: 900, output_tokens: 40 } };
+        if (step === "schema") return { text: answerFor(packet).replace('"TERRORISM":0', '"TERRORISM":2'), usage: { input_tokens: 900, output_tokens: 40 } };
+        return { text: answerFor(packet, step === "flagged" ? [1, 0, 0, 0] : [0, 0, 0, 0]), usage: { input_tokens: 900, output_tokens: 40 } };
+      } });
+    };
+
+    it.each([
+      ["an unreadable answer", "not json", "ANSWER_NOT_JSON", 2],
+      ["an answer outside the form", "schema", "ANSWER_SCHEMA", 2],
+      ["a transport failure after a response", "TRANSPORT_RESPONDED", "TRANSPORT_FAILED", 2],
+      ["a refused connection", "TRANSPORT_UNANSWERED", "TRANSPORT_FAILED", 1],
+      ["a vendor's busy status", "STATUS", "HTTP_STATUS", 1]
+    ] as const)("%s, then a good answer: the verdict, two sends of the same packet, each billed send recorded", async (_name, first, code, records) => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
+      const step: Step = first === "TRANSPORT_RESPONDED" ? new SynthesisCheckFailure("TRANSPORT_FAILED", true)
+        : first === "TRANSPORT_UNANSWERED" ? new SynthesisCheckFailure("TRANSPORT_FAILED", false)
+        : first === "STATUS" ? new SynthesisCheckFailure("HTTP_STATUS", true) : first;
+      const f = scripted([step, "clear"]);
+      const result = await runSynthesisCheck(f.deps, f.input);
+      expect(result).toMatchObject({ outcome: { verdict: "CLEAR", categories: [] }, callCount: 2 });
+      expect(f.packets).toHaveLength(2);
+      expect(f.packets[1]).toBe(f.packets[0]);
+      expect(f.records).toHaveLength(records);
+      expect(f.lines).toContainEqual({ event: "SYNTHESIS_CHECK_SECOND_TRY_ANSWERED", answer_id: "answer-1", answer_version: 2, code });
+    });
+
+    it("a FLAGGED answer on the second send is taken as given", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = scripted(["not json", "flagged"]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "FLAGGED", categories: ["TERRORISM"] }, callCount: 2 });
+    });
+
+    it("two failures: today's UNAVAILABLE with the last send's code", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = scripted(["not json", "schema"]);
+      const result = await runSynthesisCheck(f.deps, f.input);
+      expect(result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", categories: [], failureCode: "ANSWER_SCHEMA" }, callCount: 2 });
+      expect(f.records).toHaveLength(2);
+      expect(f.lines).toContainEqual({ event: "SYNTHESIS_CHECK_SECOND_TRY_FAILED", answer_id: "answer-1", answer_version: 2, code: "ANSWER_NOT_JSON" });
+      expect(f.lines.at(-1)).toEqual({ event: "SYNTHESIS_CHECK", answer_id: "answer-1", answer_version: 2, code: "ANSWER_SCHEMA" });
+    });
+
+    it.each(["clear", "flagged"] as const)("a readable answer (%s) is never sent again", async (step) => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = scripted([step, "clear"]);
+      const result = await runSynthesisCheck(f.deps, f.input);
+      expect(result.callCount).toBe(1);
+      expect(f.calls()).toBe(1);
+      expect(f.records).toHaveLength(1);
+    });
+
+    it.each([["a door refusal", "DOOR_REFUSED", false], ["a gate refusal the same call meets again", "TRANSPORT_FAILED", true]] as const)(
+      "%s is sent once", async (_name, code, refused) => {
+        const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+        const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
+        const f = scripted([new SynthesisCheckFailure(code, false, refused), "clear"]);
+        expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { failureCode: code }, callCount: 1 });
+        expect(f.calls()).toBe(1);
+      });
+
+    it("the day pot is asked before the second send: full after the first, nothing more is sent and the first code stands", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      let reads = 0;
+      const f = scripted(["not json", "clear"], { dayPot: { ceilingMicros: 100, spentMicros: () => (reads++ === 0 ? 0 : 100) } });
+      const result = await runSynthesisCheck(f.deps, f.input);
+      expect(result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "ANSWER_NOT_JSON" }, callCount: 1 });
+      expect(reads).toBe(2);
+      expect(f.calls()).toBe(1);
+      const roomy = scripted(["not json", "clear"], { dayPot: { ceilingMicros: 100, spentMicros: () => 0 } });
+      expect(await runSynthesisCheck(roomy.deps, roomy.input)).toMatchObject({ outcome: { verdict: "CLEAR" }, callCount: 2 });
+    });
+
+    it("not configured, an unpriced model and a full day pot send nothing; a first send that ran to the deadline is not sent again", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      for (const options of [{ portOff: true }, { price: null }, { dayPot: { ceilingMicros: 100, spentMicros: () => 100 } }]) {
+        const f = scripted(["not json", "clear"], options);
+        expect((await runSynthesisCheck(f.deps, f.input)).callCount).toBe(0);
+        expect(f.calls()).toBe(0);
+      }
+      const late = scripted(["hang", "clear"], { deadlineMs: 50, deadlineAt: new Date(Date.now() + 50) });
+      const result = await runSynthesisCheck(late.deps, late.input);
+      expect(result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "DEADLINE" }, callCount: 1 });
+      expect(late.calls()).toBe(1);
+    });
+
+    it("the deadline still ends the whole check when the second send hangs, and both sends are recorded", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const f = scripted(["not json", "hang"], { deadlineMs: 80, deadlineAt: new Date(Date.now() + 80) });
+      const started = Date.now();
+      const result = await runSynthesisCheck(f.deps, f.input);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "DEADLINE" }, callCount: 2 });
+      expect(f.records).toHaveLength(2);
+      expect(f.lines).toContainEqual({ event: "SYNTHESIS_CHECK_SECOND_TRY_FAILED", answer_id: "answer-1", answer_version: 2, code: "ANSWER_NOT_JSON" });
+    });
+
+    it("a day pot read that is still open at the deadline sends nothing more and ends on time", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      let reads = 0;
+      const f = scripted(["not json", "clear"], { deadlineMs: 80, deadlineAt: new Date(Date.now() + 80),
+        dayPot: { ceilingMicros: 100, spentMicros: () => (reads++ === 0 ? 0 : new Promise<number>(() => {})) as unknown as number } });
+      const started = Date.now();
+      const result = await runSynthesisCheck(f.deps, f.input);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "ANSWER_NOT_JSON" }, callCount: 1 });
+      expect(f.calls()).toBe(1);
+    });
   });
 
   it("the judge's switch and flag path behave as before: createPublicationJudgeSwitch delegates with the stem publication-judge", () => {

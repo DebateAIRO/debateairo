@@ -37,6 +37,8 @@ export async function composeQuestionCheck(input: Readonly<{
    * out the gate's slot queue (PREVIEW_GATE_SLOT_WAIT_MS) on top of the policy's time limit.
    */
   preview: Readonly<{ fetch: typeof fetch | undefined; anthropicSocket: string | undefined }> | null;
+  /** False only for the operator's trial of the checks: each packet is sent once (check.ts). The site leaves it out. */
+  secondSend?: boolean;
 }>): Promise<AskQuestionCheck> {
   const preview = input.preview;
   const target = preview === null ? questionCheckTarget(input.target) : null;
@@ -78,7 +80,8 @@ export async function composeQuestionCheck(input: Readonly<{
     spend: { record: onGate ? async () => undefined : input.spend.record },
     dayPot: onGate ? null : input.dayPot,
     clock: input.clock,
-    report: input.report
+    report: input.report,
+    ...(input.secondSend === undefined ? {} : { secondSend: input.secondSend })
   });
   return { check: checker.check };
 }

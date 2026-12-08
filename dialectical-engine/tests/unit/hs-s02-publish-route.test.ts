@@ -338,7 +338,8 @@ describe("hate-speech S02 publish path", () => {
           contentCheck: check
         });
         expect(result).toEqual(expected);
-        expect(judge.calls).toEqual([["question"], ["summary"], ["arguments"], ["reviews"]]);
+        // Unavailable: the failed question call was sent once more before the check gave up.
+        expect(judge.calls).toEqual([["question"], ["summary"], ["arguments"], ["reviews"], ...(outcome === "UNAVAILABLE" ? [["question"]] : [])]);
         expect(counts).toEqual({ prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 });
       });
     }

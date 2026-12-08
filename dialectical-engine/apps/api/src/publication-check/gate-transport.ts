@@ -1,7 +1,8 @@
 import { TypedDomainError } from "@debateai/kernel";
 import {
   anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
-  PREVIEW_REQUEST_BODY_MAX_BYTES, ProviderUnbilledRefusal, readAnthropicMessagesReply, scanPromptTripwires, type PromptFramePresence, type PromptPacket
+  PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewModelCooling, PreviewModelNotServed, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE,
+  PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal, readAnthropicMessagesReply, scanPromptTripwires, type PromptFramePresence, type PromptPacket
 } from "@debateai/providers";
 import { letGoOnAbort } from "../question-language/transport.js";
 import { PublicationJudgeFailure, type JudgeFailureCause, type PublicationJudgePort } from "./check.js";
@@ -92,8 +93,12 @@ export type ContentCheckGateFailureKind =
   | "UNUSABLE";
 
 export class ContentCheckGateFailure extends Error {
-  /** `billed`: the gate may have charged this call; false only for a failure that provably reserved nothing. */
-  constructor(readonly kind: ContentCheckGateFailureKind, readonly billed: boolean) {
+  /**
+   * `billed`: the gate may have charged this call; false only for a failure that provably reserved nothing.
+   * `refused`: the same call sent again would meet the same refusal at once (see refusedAgain below), so the checks do not
+   * send it a second time.
+   */
+  constructor(readonly kind: ContentCheckGateFailureKind, readonly billed: boolean, readonly refused = false) {
     super(kind);
     this.name = "ContentCheckGateFailure";
   }
@@ -110,6 +115,51 @@ export class ContentCheckGateFailure extends Error {
 function reservedNothing(error: unknown): boolean {
   return error instanceof TypeError || error instanceof ProviderUnbilledRefusal
     || (error instanceof TypedDomainError && error.code === "DAILY_COST_ENVELOPE_REACHED");
+}
+
+/**
+ * Whether the guarded fetch's error is a refusal that the same call meets again at once, so a check never sends that call a
+ * second time: the guard's own refusal of the request (a TypeError), the day's pot or call count used up, the gate's stop
+ * (which may be money), a halted gate, and a model the gate does not serve or lets cool off for a while. A busy gate, a
+ * vendor the gate could not reach or that failed, and a line closed without an answer are not refusals of the call itself:
+ * a second send may be answered.
+ */
+export function refusedAgain(error: unknown): boolean {
+  if (error instanceof TypeError || error instanceof PreviewModelNotServed || error instanceof PreviewModelCooling) return true;
+  return error instanceof TypedDomainError && (error.code === "DAILY_COST_ENVELOPE_REACHED"
+    || error.code === "RUN_COST_ENVELOPE_MONEY_REACHED" || error.code === PROVIDER_GATE_UNAVAILABLE);
+}
+
+/**
+ * The guarded fetch, watched for a refusal the same call meets again (refusedAgain), for a sender that folds whatever the fetch
+ * threw into one code of its own (the question check's, through question-language/transport.ts): the caller can still tell
+ * such a refusal from a line that failed. One per call.
+ */
+export function watchForRefusal(guarded: typeof fetch): Readonly<{ fetch: typeof fetch; refused(): boolean }> {
+  let refused = false;
+  return Object.freeze({
+    fetch: (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      try { return await guarded(input, init); } catch (error) { refused = refusedAgain(error); throw error; }
+    }) as typeof fetch,
+    refused: () => refused
+  });
+}
+
+/**
+ * Whether an error status says the vendor could not serve the call just then (it timed out, had too many requests, failed
+ * or was overloaded), so the same call sent again may be answered. Every other status refuses the request itself (a bad
+ * request, no access, not found, too large): the same call is refused again, so it is not sent a second time.
+ */
+export function statusMayPassAgain(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+/**
+ * A reply the provider layer reads as billed and never retried: the vendor declined to answer, or the reply carried something
+ * this app never asked for (packages/providers/src/anthropic-messages.ts). The same call would end the same way.
+ */
+export function replyRefusedAgain(error: unknown): boolean {
+  return error instanceof TypedDomainError && (error.code === PROVIDER_CONTENT_REFUSED || error.code === PROVIDER_REPLY_UNSUPPORTED);
 }
 
 export type ContentCheckGateAnswer = Readonly<{ text: string; usage?: Readonly<{ input_tokens: number; output_tokens: number }> }>;
@@ -137,15 +187,15 @@ export function createContentCheckGateCall(options: Readonly<{ fetch: typeof fet
   };
   return async ({ packet, signal }) => {
     let frame: PromptFramePresence;
-    try { frame = assertFramedPrompt(packet); } catch { throw new ContentCheckGateFailure("DOOR_REFUSED", false); }
+    try { frame = assertFramedPrompt(packet); } catch { throw new ContentCheckGateFailure("DOOR_REFUSED", false, true); }
     let body: string;
     try {
       body = anthropicMessagesRequestBody({ model: CONTENT_CHECK_GATE_MODEL, maxTokens: CONTENT_CHECK_GATE_MAX_OUTPUT_TOKENS,
         thinkingLevel: CONTENT_CHECK_GATE_EFFORT, messages: packet.messages });
     } catch {
-      throw new ContentCheckGateFailure("NOT_SENT", false);
+      throw new ContentCheckGateFailure("NOT_SENT", false, true);
     }
-    if (Buffer.byteLength(body, "utf8") > PREVIEW_REQUEST_BODY_MAX_BYTES) throw new ContentCheckGateFailure("NOT_SENT", false);
+    if (Buffer.byteLength(body, "utf8") > PREVIEW_REQUEST_BODY_MAX_BYTES) throw new ContentCheckGateFailure("NOT_SENT", false, true);
     if (signal.aborted) throw new ContentCheckGateFailure("DEADLINE", false);
     let response: Response;
     try {
@@ -153,11 +203,12 @@ export function createContentCheckGateCall(options: Readonly<{ fetch: typeof fet
         method: "POST", headers: anthropicMessagesRequestHeaders(undefined), body, signal }), signal);
     } catch (error) {
       if (signal.aborted) throw new ContentCheckGateFailure("DEADLINE", true);
-      throw reservedNothing(error) ? new ContentCheckGateFailure("REFUSED", false) : new ContentCheckGateFailure("SEND_FAILED", true);
+      const unbilled = reservedNothing(error);
+      throw new ContentCheckGateFailure(unbilled ? "REFUSED" : "SEND_FAILED", !unbilled, refusedAgain(error));
     }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
-      throw new ContentCheckGateFailure("HTTP_STATUS", true);
+      throw new ContentCheckGateFailure("HTTP_STATUS", true, !statusMayPassAgain(response.status));
     }
     let decoded: unknown;
     try {
@@ -168,7 +219,7 @@ export function createContentCheckGateCall(options: Readonly<{ fetch: typeof fet
       throw new ContentCheckGateFailure("UNUSABLE", true);
     }
     const reply = readAnthropicMessagesReply(decoded);
-    if (reply.failure !== null) throw new ContentCheckGateFailure("UNUSABLE", true);
+    if (reply.failure !== null) throw new ContentCheckGateFailure("UNUSABLE", true, replyRefusedAgain(reply.failure));
     const normalized = reply.normalized as Readonly<{
       choices?: readonly Readonly<{ message?: Readonly<{ content?: unknown }>; finish_reason?: unknown }>[];
       usage?: Readonly<{ prompt_tokens?: unknown; completion_tokens?: unknown }>;
@@ -211,7 +262,7 @@ export function createPreviewPublicationJudgeTransport(options: Readonly<{
           : kind === "TRUNCATED" ? "JUDGE_ANSWER_NOT_JSON"
           : kind === "HTTP_STATUS" ? "JUDGE_HTTP_STATUS"
           : "JUDGE_TRANSPORT_FAILED";
-        throw new PublicationJudgeFailure(cause);
+        throw new PublicationJudgeFailure(cause, error instanceof ContentCheckGateFailure && error.refused);
       }
     }
   };

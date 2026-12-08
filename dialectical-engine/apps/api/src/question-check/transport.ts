@@ -2,6 +2,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { buildFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, type PromptPacket } from "@debateai/providers";
 import type { QuestionLanguageFastCheck } from "@debateai/register";
 import { createSupportModelAdapter, type SupportModelTarget } from "../support/model.js";
+import { replyRefusedAgain, statusMayPassAgain, watchForRefusal } from "../publication-check/gate-transport.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
 import { anthropicFastCheckTransport } from "../question-language/transport.js";
 import { type QuestionCheckFailureCode } from "./contract.js";
@@ -28,7 +29,8 @@ export interface QuestionCheckPort {
 }
 
 export class QuestionCheckFailure extends Error {
-  constructor(readonly code: QuestionCheckFailureCode) {
+  /** `refused`: the transport knows the same call sent again meets the same refusal (publication-check/gate-transport.ts). */
+  constructor(readonly code: QuestionCheckFailureCode, readonly refused = false) {
     super(code);
     this.name = "QuestionCheckFailure";
   }
@@ -84,7 +86,7 @@ export function createQuestionCheckTransport(target: SupportModelTarget, options
           : code === "SUPPORT_MODEL_LENGTH_EXCEEDED" ? "QUESTION_CHECK_ANSWER_NOT_JSON"
           : httpStatus !== undefined && (httpStatus < 200 || httpStatus > 299) ? "QUESTION_CHECK_HTTP_STATUS"
           : "QUESTION_CHECK_TRANSPORT_FAILED";
-        throw new QuestionCheckFailure(failure);
+        throw new QuestionCheckFailure(failure, failure === "QUESTION_CHECK_HTTP_STATUS" && !statusMayPassAgain(httpStatus!));
       }
     }
   };
@@ -102,11 +104,14 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
     provider: "anthropic", model: QUESTION_CHECK_MODEL, effort: "low", timeoutMs: options.deadlineMs,
     maxOutputTokens: PREVIEW_MAX_OUTPUT_TOKENS, priceMicrosUsdPerMillionTokens: Object.freeze({ input: 0, output: 0 })
   });
-  const send = anthropicFastCheckTransport({ fetch: options.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings });
   return {
     providerRef: "anthropic",
     modelId: QUESTION_CHECK_MODEL,
     async complete(input) {
+      // The send below folds whatever the guarded fetch threw into one code; watched, the fetch still tells a refusal the same
+      // call meets again (the gate's day used up, its stop, a halted gate) from a line that failed.
+      const watched = watchForRefusal(options.fetch);
+      const send = anthropicFastCheckTransport({ fetch: watched.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings });
       try {
         return { text: await send(input) };
       } catch (error) {
@@ -115,7 +120,10 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
           : input.signal.aborted ? "QUESTION_CHECK_DEADLINE"
           : code.startsWith("QUESTION_LANGUAGE_FAST_CHECK_HTTP_") ? "QUESTION_CHECK_HTTP_STATUS"
           : "QUESTION_CHECK_TRANSPORT_FAILED";
-        throw new QuestionCheckFailure(failure);
+        const refused = failure === "QUESTION_CHECK_HTTP_STATUS"
+          ? !statusMayPassAgain(Number(code.slice("QUESTION_LANGUAGE_FAST_CHECK_HTTP_".length)))
+          : watched.refused() || replyRefusedAgain(error);
+        throw new QuestionCheckFailure(failure, refused);
       }
     }
   };
