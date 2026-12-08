@@ -25,6 +25,7 @@ vi.mock("@/components/AuthGate", () => ({ AuthGate: ({ children }: { children: (
 vi.mock("@/components/consent/ConsentSettingsPanel", () => ({ ConsentSettingsPanel: () => null }));
 vi.mock("@/components/AccountErasureControls", () => ({ AccountErasureControls: () => null }));
 vi.mock("@/components/DataExportCard", () => ({ DataExportCard: () => null }));
+vi.mock("@/components/settings/ReplyReadingCard", () => ({ REPLY_READING_SECTION: "fixproblems", ReplyReadingCard: () => null }));
 vi.mock("@/components/SessionControls", () => ({ SessionControls: () => null }));
 vi.mock("@/components/billing/SubscriptionControls", () => ({ SubscriptionControls: () => null }));
 vi.mock("@/components/billing/UsageBars", () => ({ UsageBars: () => null }));

@@ -19,6 +19,7 @@ import { UsageBars } from "@/components/billing/UsageBars";
 import { ConsentSettingsPanel } from "@/components/consent/ConsentSettingsPanel";
 import { useConsentCatalog } from "@/components/consent/useConsentCatalog";
 import { SettingsNav, SettingsPage, type SettingsNavLabels } from "@/components/settings/SettingsFrame";
+import { REPLY_READING_SECTION, ReplyReadingCard } from "@/components/settings/ReplyReadingCard";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import { modelDot } from "@/lib/models";
@@ -87,6 +88,9 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
   const onPlan = useCallback((next: Readonly<{ billing: boolean; card: boolean }>) => {
     setPlan((shown) => (shown !== null && shown.billing === next.billing && shown.card === next.card ? shown : next));
   }, []);
+  // "Help us fix problems" is in the page's list only while the server offers it (its card says so once read).
+  const [readingOffered, setReadingOffered] = useState(false);
+  const onReadingOffered = useCallback((offered: boolean) => { setReadingOffered(offered); }, []);
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   // Back from the change form (or its request sent) unmounts the focused control: the Email card takes focus.
@@ -134,6 +138,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     ["email", t(catalog, "settings.email.title")],
     ["sessions", t(catalog, "settings.sessions.title")],
     ["privacy", t(consentCatalog, "consent.settings.title")],
+    ...(readingOffered ? [[REPLY_READING_SECTION, t(catalog, "settings.replyReading.title")] as const] : []),
     ["export", t(catalog, "settings.export.title")],
     ["delete", t(catalog, "settings.erasure.title")]
   ];
@@ -155,6 +160,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
       />
       <SessionControls catalog={catalog} locale={locale} />
       <ConsentSettingsPanel />
+      <ReplyReadingCard catalog={catalog} locale={locale} onOffered={onReadingOffered} />
       <DataExportCard catalog={catalog} locale={locale} />
       <AccountErasureControls catalog={catalog} locale={locale} />
     </SettingsPage>

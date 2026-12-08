@@ -101,6 +101,13 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     send(200, { ...owner.elevation, capabilities: [...owner.elevation.capabilities, "PUBLICATION_REVIEW"], expires_at: at(DAY / 3) }, "StaffElevationResponseSchema", { "set-cookie": staffCookies() });
     return true;
   }
+  // "Read this reply" on the AI problems tab (0235): a made-up reply for a stored reply id, after a reason of a few words.
+  if (method === "POST" && parts.length === 5 && parts[1] === "ai-problems" && parts[2] === "replies" && parts[4] === "read") {
+    if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+    send(200, { reply: "{\"satisfied\": false, \"problem\": \"A practice reply, made up for the mock.\", \"part\": \"answer\"}",
+      refusal_detail: "A practice refusal: problem must be at most 4000 characters.", parse_status: "SCHEMA_FAILED" }, "ReplyReadResponseSchema");
+    return true;
+  }
   if (method !== "GET") { send(403, { error: "STAFF_REQUEST_REFUSED" }); return true; }
   // The team reads need the team sign-in, as the API's do.
   if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }

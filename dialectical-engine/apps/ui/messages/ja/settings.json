@@ -244,5 +244,14 @@
   "settings.sessions.logOut": "ログアウト",
   "settings.sessions.remembered": "パスワードだけでログインできるブラウザ: {count}。すべてのセッションを取り消すと、これらも削除されます。",
   "settings.sessions.forgetRemembered": "記憶したデバイスを削除",
-  "settings.sessions.rememberedForgotten": "記憶したデバイスを削除しました。今後のログインでは再び2段階目が求められます。"
+  "settings.sessions.rememberedForgotten": "記憶したデバイスを削除しました。今後のログインでは再び2段階目が求められます。",
+  "settings.replyReading.title": "Help us fix problems",
+  "settings.replyReading.text": "When something goes wrong in one of your debates, let our team read what the AIs replied in that debate, to find the fault. We read nothing while this is off. Every time someone reads a reply, it is written down. You can turn this off at any time.",
+  "settings.replyReading.onSince": "On since {date}.",
+  "settings.replyReading.off": "Off.",
+  "settings.replyReading.turnOn": "Turn on",
+  "settings.replyReading.turnOff": "Turn off",
+  "settings.replyReading.failed": "This could not be changed. Please try again.",
+  "settings.replyReading.readsNone": "Our team has not read any reply from your debates.",
+  "settings.replyReading.reads.other": "Our team has read replies from your debates {count} times. Last time: {date}."
 }

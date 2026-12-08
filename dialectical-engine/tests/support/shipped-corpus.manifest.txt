@@ -782,11 +782,13 @@ apps/ui/components/legal/LegalNav.tsx
 apps/ui/components/legal/LegalPageLayout.tsx
 apps/ui/components/modeTransition.test.mjs
 apps/ui/components/modeTransition.ts
+apps/ui/components/settings/ReplyReadingCard.tsx
 apps/ui/components/settings/SettingsFrame.tsx
 apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
+apps/ui/components/staff/ReadReplyPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
 apps/ui/components/staff/aiCostWords.ts

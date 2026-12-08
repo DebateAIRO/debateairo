@@ -6,9 +6,10 @@ import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
-import { Failed, Hd, None, Select, Tray, withSlot } from "./StaffParts";
+import { Btn, Failed, Hd, None, Select, Tray, withSlot } from "./StaffParts";
 import { formatCost, formatCount, formatShare, planWords, shortId } from "./aiCostWords";
 import { NOTHING, cutOffLine, endedLine, rateLine, refusedLine, rowRules, stepName, tokensLine } from "./aiProblemsWords";
+import { ReadReplyPanel, readableRow } from "./ReadReplyPanel";
 
 const K = "staff.aiProblems";
 /** The span the tab opens on. */
@@ -32,6 +33,8 @@ function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]
  * step, AI and kind, the worst first, with the rate, how they ended, the money, the limit and thinking of a cut-off, the rules of a
  * refusal), the latest problem calls one by one with filters, and the tasks that ended failed. The server is the only judge of who
  * the Owner is: a refused read renders nothing at all. A later read the server could not finish keeps the last answer and says so.
+ * A problem call's stored reply can be read from its row ("Read this reply", 0235), only with that person's own consent; what was
+ * read stays in the reading panel and goes when it closes, or when the span or the page changes.
  */
 export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiProblemsClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
   const api = useMemo(() => client ?? createAiProblemsClient(), [client]);
@@ -39,26 +42,27 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   const [page, setPage] = useState<AiProblemsPage | null>(null);
   const [failed, setFailed] = useState(false);
   const [filters, setFilters] = useState<Filters>(ALL);
+  const [reading, setReading] = useState<AiProblemRow | null>(null);
   const reads = useRef(0);
   const daysNow = useRef(days);
   async function load(span: number) {
     const current = ++reads.current;
     try {
       const value = await api.readSpan(span);
-      if (current === reads.current) { setPage(value); setFailed(false); }
+      if (current === reads.current) { setPage(value); setFailed(false); setReading(null); }
     } catch (failure) {
       if (current !== reads.current) return;
       // A read the server could not finish, or that never reached it, keeps what is already shown and says so. A refusal is the
       // server saying this is not the Owner: the tab goes, as it does when the first read is refused.
       const serverFault = failure instanceof ContractHttpError && (failure.status === 0 || failure.status >= 500);
-      if (!serverFault) setPage(null);
+      if (!serverFault) { setPage(null); setReading(null); }
       setFailed(serverFault);
     }
   }
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); setReading(null); } else void load(daysNow.current);
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);
@@ -69,6 +73,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   function choose(span: number) {
     daysNow.current = span;
     setDays(span);
+    setReading(null);
     void load(span);
   }
   const cost = (micros: number) => formatCost(locale, micros);
@@ -153,8 +158,10 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
                 <details key="more" data-ai-problems-ids><summary className="sm">{t(catalog, `${K}.latest.more`)}</summary>
                   {row.site === null ? null : <p className="sm t2 sf-id">{t(catalog, `${K}.latest.site`, { site: row.site })}</p>}
                   <p className="sm t2 sf-id" data-ai-problems-reply>{row.reply_ref === null ? t(catalog, `${K}.latest.noReply`) : t(catalog, `${K}.latest.reply`, { id: row.reply_ref })}</p>
+                  {readableRow(row) ? <Btn cls="out" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn> : null}
                 </details>
               ]] as const)}/>}
+          {reading === null ? null : <ReadReplyPanel key={reading.reply_ref ?? ""} row={reading} client={api} catalog={catalog} onClose={() => setReading(null)}/>}
         </div>
       </Tray>}
 

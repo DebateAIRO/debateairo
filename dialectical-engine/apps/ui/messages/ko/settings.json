@@ -244,5 +244,14 @@
   "settings.sessions.logOut": "로그아웃",
   "settings.sessions.remembered": "비밀번호만으로 로그인되는 브라우저: {count}. 모든 세션을 취소하면 이 기기들도 잊힙니다.",
   "settings.sessions.forgetRemembered": "기억된 기기 잊기",
-  "settings.sessions.rememberedForgotten": "기억된 기기를 잊었습니다. 이제 로그인할 때마다 다시 두 번째 단계를 요청합니다."
+  "settings.sessions.rememberedForgotten": "기억된 기기를 잊었습니다. 이제 로그인할 때마다 다시 두 번째 단계를 요청합니다.",
+  "settings.replyReading.title": "Help us fix problems",
+  "settings.replyReading.text": "When something goes wrong in one of your debates, let our team read what the AIs replied in that debate, to find the fault. We read nothing while this is off. Every time someone reads a reply, it is written down. You can turn this off at any time.",
+  "settings.replyReading.onSince": "On since {date}.",
+  "settings.replyReading.off": "Off.",
+  "settings.replyReading.turnOn": "Turn on",
+  "settings.replyReading.turnOff": "Turn off",
+  "settings.replyReading.failed": "This could not be changed. Please try again.",
+  "settings.replyReading.readsNone": "Our team has not read any reply from your debates.",
+  "settings.replyReading.reads.other": "Our team has read replies from your debates {count} times. Last time: {date}."
 }

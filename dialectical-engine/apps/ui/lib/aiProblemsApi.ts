@@ -6,7 +6,9 @@ export type AiProblemsClient = ReturnType<typeof createAiProblemsClient>;
 
 /**
  * The Owner's "AI problems" on the Team page: the AI calls of today, the last 7 or the last 30 days that were cut off, refused by
- * their check or never answered, how each ended, and the tasks that ended failed. Reads only.
+ * their check or never answered, how each ended, and the tasks that ended failed. Reads only, but for "Read this reply" (0235):
+ * one problem reply opened, only with that person's own consent, written down with the Owner's reason before it is opened. The
+ * answer is asked with no-store and kept by nobody but the page that shows it.
  */
 export function createAiProblemsClient({ fetchImplementation = fetch, apiBase = API_BASE }: { fetchImplementation?: typeof fetch; apiBase?: string } = {}) {
   const transport = createSameOriginFetch(apiBase, fetchImplementation);
@@ -15,6 +17,7 @@ export function createAiProblemsClient({ fetchImplementation = fetch, apiBase = 
   const request = privateAdminRequester("/v1/admin/ai-problems", transport, origin, () => generation);
   return Object.freeze({
     cancel() { generation++; },
-    readSpan: (days: number) => request(`?days=${encodeURIComponent(String(days))}`, contract.AiProblemsPageSchema)
+    readSpan: (days: number) => request(`?days=${encodeURIComponent(String(days))}`, contract.AiProblemsPageSchema),
+    readReply: (replyRef: string, reason: string) => request(`/replies/${encodeURIComponent(replyRef)}/read`, contract.ReplyReadResponseSchema, "POST", { reason })
   });
 }

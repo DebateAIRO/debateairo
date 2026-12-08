@@ -245,5 +245,15 @@
   "settings.sessions.logOut": "Logi välja",
   "settings.sessions.remembered": "Brauserid, kus logite sisse ainult parooliga: {count}. Kõigi seansside tühistamine unustab ka need.",
   "settings.sessions.forgetRemembered": "Unusta meeldejäetud seadmed",
-  "settings.sessions.rememberedForgotten": "Meeldejäetud seadmed on unustatud. Iga sisselogimine küsib taas teist sammu."
+  "settings.sessions.rememberedForgotten": "Meeldejäetud seadmed on unustatud. Iga sisselogimine küsib taas teist sammu.",
+  "settings.replyReading.title": "Help us fix problems",
+  "settings.replyReading.text": "When something goes wrong in one of your debates, let our team read what the AIs replied in that debate, to find the fault. We read nothing while this is off. Every time someone reads a reply, it is written down. You can turn this off at any time.",
+  "settings.replyReading.onSince": "On since {date}.",
+  "settings.replyReading.off": "Off.",
+  "settings.replyReading.turnOn": "Turn on",
+  "settings.replyReading.turnOff": "Turn off",
+  "settings.replyReading.failed": "This could not be changed. Please try again.",
+  "settings.replyReading.readsNone": "Our team has not read any reply from your debates.",
+  "settings.replyReading.reads.one": "Our team has read replies from your debates {count} time. Last time: {date}.",
+  "settings.replyReading.reads.other": "Our team has read replies from your debates {count} times. Last time: {date}."
 }
