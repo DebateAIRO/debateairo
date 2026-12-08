@@ -420,13 +420,16 @@ describe("the estimate asks every gate the debate uses, unfinished debates inclu
     expect(needs[1]!.callsNanoUsd > 0n).toBe(true);
   });
   it("the owner's all-five debate fits both sample pots at depths 1 to 3 (the preview's most)", async () => {
+    // A larger made-up Anthropic pot than this file's other one: Haiku may also be asked as one of the answer's backups, at
+    // its own maximum, which took the depth 3 debate past the other.
+    const pot = 2_420_000_000n;
     for (const depth of [1, 2, 3]) {
       const [deepinfraNeed, anthropicNeed] = needsOf(ALL_FIVE, depth);
       expect([deepinfraNeed!.gate, anthropicNeed!.gate]).toEqual(["deepinfra", "anthropic"]);
       // Calls x 1.15 + 2 in flight within the sample calls; money x 1.15 + 2 x $0.24704 within the sample pot.
       expect(anthropicNeed!.callsWithMargin + 2).toBeLessThanOrEqual(600);
-      expect(anthropicNeed!.callsNanoUsd + 494_080_000n <= 2_000_000_000n).toBe(true);
-      await expect(assertPreviewBudgetAdmits(settings({ deepinfra, anthropic: async () => answer([HAIKU]) },
+      expect(anthropicNeed!.callsNanoUsd + 494_080_000n <= pot).toBe(true);
+      await expect(assertPreviewBudgetAdmits(settings({ deepinfra, anthropic: async () => answer([HAIKU], { remainingNanoUsd: pot }) },
         { askProbeModelIds: [GLM, DEEPSEEK, MIMO, QWEN, HAIKU] }), { basis: basisFor(ALL_FIVE.length, depth), panel: ALL_FIVE })).resolves.toBeUndefined();
     }
   });

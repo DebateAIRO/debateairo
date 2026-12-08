@@ -1309,7 +1309,9 @@ export {
   PATH_REWRITE_POLICY,
   PATH_REWRITE_THINKING,
   // W5-1: the final report's code-owned numbers.
-  INVESTIGATION_REPORT_POLICY
+  INVESTIGATION_REPORT_POLICY,
+  // The answer's backups: how many AIs of other companies one answer call site asks, at most.
+  ANSWER_BACKUP_POLICY
 } from "./story-policy.js";
 // A19: the optional model scorecard (absent -> the plan rosters choose the models).
 export {

@@ -63,6 +63,8 @@ import {
 import {
   STORY_CHECKER_CONTRACT_ID,
   STORYTELLER_CONTRACT_ID,
+  STORY_BACKUP_USED,
+  STORY_CHECKER_BACKUP_USED,
   StoryRepository,
   StoryWriter,
   loadStoryPack,
@@ -6113,6 +6115,20 @@ async function serveLedger(runId: string): Promise<readonly Readonly<{ call_site
 }
 
 /**
+ * How the Owner's AI problems read (migration 0234, `ledger.read_ai_problems`) says each failed answer send of the run ended:
+ * [site, AI, ended], oldest first. A send is failed when its row is FAILED, TIMED_OUT or REFUSED.
+ */
+async function answerProblemEndings(runId: string): Promise<readonly (readonly [string, string, string])[]> {
+  const read = await database.pool.query<{ result: { latest: readonly { run_id: string | null; site: string; model: string; ended: string }[] } }>(
+    "SELECT ledger.read_ai_problems(1) AS result"
+  );
+  return read.rows[0]!.result.latest
+    .filter((send) => send.run_id === runId && /^(?:COMPOSER|POST_COMPOSE_R9):/u.test(send.site))
+    .map((send) => [send.site, send.model, send.ended] as const)
+    .reverse();
+}
+
+/**
  * The answer's disclosure row, through the repository's own read (the operator
  * report's: the latest version that has a row, no ownership). Every runner case
  * here writes one answer version, so that is version 1's row.
@@ -6144,13 +6160,15 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
   it("substitutes the healthy maker for MONEY at the same call site with the same framed prompt, persists it through the sealed chain, and discloses it", async () => {
     const primaryDebate = fullDebate("Primary M3 fallback");
     const secondaryDebate = fullDebate("Secondary M3 fallback");
-    const primarySeam = moneySeam({ refuseServe: "ALL" });
+    // The planned maker's writer call cannot be paid (its first SERVE call); its checker call can, and it checks the healthy
+    // maker's draft (a draft is never checked by its own writer's maker).
+    const primarySeam = moneySeam({ refuseServe: [1] });
     const secondarySeam = moneySeam();
     const seen: { maker: "primary" | "secondary"; request: ProviderCallRequest }[] = [];
     const scenario = await executeResil01Scenario({
       label: "m3-money-fallback",
-      primary: [...primaryDebate.judgements, ...primaryDebate.reviews],
-      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition, evaluatorSatisfied()],
+      primary: [...primaryDebate.judgements, ...primaryDebate.reviews, evaluatorSatisfied()],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition],
       primaryCostEnvelope: primarySeam.build,
       secondaryCostEnvelope: secondarySeam.build,
       observe: (maker, request) => {
@@ -6169,27 +6187,84 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
     // The fallback FIT, so nothing was stopped: no envelope record.
     expect(scenario.answer?.condition_marks).not.toContain("ENVELOPE_EXHAUSTED");
 
-    // The planned maker was asked first for each role and refused for money;
-    // the healthy maker then answered the SAME request.
+    // The planned maker was asked first for the writer and refused for money;
+    // the healthy maker then answered the SAME request. The planned checker checked.
     expect(primarySeam.phases().filter((phase) => phase === "SERVE")).toHaveLength(2);
-    expect(secondarySeam.phases().filter((phase) => phase === "SERVE")).toHaveLength(2);
+    expect(secondarySeam.phases().filter((phase) => phase === "SERVE")).toHaveLength(1);
     expect(seen.map((entry) => `${entry.maker}:${entry.request.role}`)).toEqual([
-      "primary:SYNTHESIZER", "secondary:SYNTHESIZER", "primary:EVALUATOR", "secondary:EVALUATOR"
+      "primary:SYNTHESIZER", "secondary:SYNTHESIZER", "primary:EVALUATOR"
     ]);
-    for (const [planned, fallback] of [[seen[0]!, seen[1]!], [seen[2]!, seen[3]!]] as const) {
-      expect(planned.request.providerRef).toBe(PRIMARY_REF);
-      expect(fallback.request.providerRef).toBe(SECONDARY_REF);
-      expect(fallback.request.callSiteKey).toBe(planned.request.callSiteKey);
-      expect(fallback.request.contractHash).toBe(planned.request.contractHash);
-      expect(fallback.request.bound).toEqual(planned.request.bound);
-      // The framed request BYTES are the planned call's, unchanged.
-      expect(JSON.stringify(fallback.request.packet)).toBe(JSON.stringify(planned.request.packet));
-    }
+    const [planned, fallback] = [seen[0]!, seen[1]!];
+    expect(planned.request.providerRef).toBe(PRIMARY_REF);
+    expect(fallback.request.providerRef).toBe(SECONDARY_REF);
+    expect(fallback.request.callSiteKey).toBe(planned.request.callSiteKey);
+    expect(fallback.request.contractHash).toBe(planned.request.contractHash);
+    expect(fallback.request.bound).toEqual(planned.request.bound);
+    // The framed request BYTES are the planned call's, unchanged.
+    expect(JSON.stringify(fallback.request.packet)).toBe(JSON.stringify(planned.request.packet));
     expect(seen[0]!.request.callSiteKey).toBe("COMPOSER:SYNTHESIZER:INITIAL:1");
     expect(seen[2]!.request.callSiteKey).toBe("POST_COMPOSE_R9:EVALUATOR:1");
 
-    // The refused tries left nothing in the ledger; the fallback's calls are
-    // there under the SAME call-site keys, and the sealed persist took them.
+    // The refused try left nothing in the ledger; the fallback's call is
+    // there under the SAME call-site key, and the sealed persist took it.
+    expect(await serveLedger(scenario.runId)).toEqual([
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: SECONDARY_REF, outcome: "OK" },
+      { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: PRIMARY_REF, outcome: "OK" }
+    ]);
+    expect(await servedRoundMakers(answerId)).toEqual([{
+      round: 1, writer: SECONDARY_REF, checker: PRIMARY_REF,
+      candidate_call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", evaluator_call_site_key: "POST_COMPOSE_R9:EVALUATOR:1"
+    }]);
+
+    // Disclosed on the owner-side row — never in the verdict text.
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      answerId,
+      answerVersion: 1,
+      runId: scenario.runId,
+      writerPlannedRef: PRIMARY_REF,
+      checkerPlannedRef: PRIMARY_REF,
+      writerServedRef: SECONDARY_REF,
+      checkerServedRef: PRIMARY_REF,
+      writerFallback: true,
+      checkerFallback: false,
+      fallbackReason: "MONEY",
+      checkerSameAsWriter: false,
+      bodyStop: null,
+      pointsWithoutReview: null,
+      // The fallback FIT: the loop was never cut short.
+      serveStop: null,
+      ...WHOLE_DIGEST_NO_FLOOR
+    });
+  });
+
+  /*
+   * The marked last resort on the shape the backups cannot reach: two makers, the planned writer (the primary) cannot be paid, so
+   * the checker's maker (the secondary) writes the draft for money. No AI of another company could check it: the primary is the
+   * writer the round asked first, which a checker backup never is. So the secondary checks its own draft, as before the backups
+   * existed, one call, and the owner's row says the checker was the writer.
+   */
+  it("two makers, the writer's call moved to the checker's maker for money: that maker checks its own draft, once, and the row says so", async () => {
+    const primaryDebate = fullDebate("Primary M3 last resort");
+    const secondaryDebate = fullDebate("Secondary M3 last resort");
+    const seen: string[] = [];
+    const scenario = await executeResil01Scenario({
+      label: "m3-money-last-resort",
+      primary: [...primaryDebate.judgements, ...primaryDebate.reviews],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition, evaluatorSatisfied()],
+      // The writer's first serve call cannot be paid; the primary is never asked to check.
+      primaryCostEnvelope: moneySeam({ refuseServe: [1] }).build,
+      secondaryCostEnvelope: moneySeam().build,
+      settings: {
+        synthesisRolePolicy: { ...runnerSettings().synthesisRolePolicy, evaluatorRoleRef: SECONDARY_REF, identicalRoleRefs: false }
+      },
+      observe: (maker, request) => {
+        if (request.lane === "served" && (request.role === "SYNTHESIZER" || request.role === "EVALUATOR")) seen.push(`${maker}:${request.role}`);
+      }
+    });
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    expect(seen).toEqual(["primary:SYNTHESIZER", "secondary:SYNTHESIZER", "secondary:EVALUATOR"]);
     expect(await serveLedger(scenario.runId)).toEqual([
       { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: SECONDARY_REF, outcome: "OK" },
       { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: SECONDARY_REF, outcome: "OK" }
@@ -6198,27 +6273,37 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
       round: 1, writer: SECONDARY_REF, checker: SECONDARY_REF,
       candidate_call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", evaluator_call_site_key: "POST_COMPOSE_R9:EVALUATOR:1"
     }]);
-
-    // Disclosed on the owner-side row — never in the verdict text — and the
-    // lost diversity with it (R9): both roles ended on one maker.
     expect(await disclosureRowOf(answerId)).toMatchObject({
-      answerId,
-      answerVersion: 1,
-      runId: scenario.runId,
-      writerPlannedRef: PRIMARY_REF,
-      checkerPlannedRef: PRIMARY_REF,
-      writerServedRef: SECONDARY_REF,
-      checkerServedRef: SECONDARY_REF,
-      writerFallback: true,
-      checkerFallback: true,
-      fallbackReason: "MONEY",
-      checkerSameAsWriter: true,
-      bodyStop: null,
-      pointsWithoutReview: null,
-      // The fallback FIT: the loop was never cut short.
-      serveStop: null,
-      ...WHOLE_DIGEST_NO_FLOOR
+      writerPlannedRef: PRIMARY_REF, checkerPlannedRef: SECONDARY_REF, writerServedRef: SECONDARY_REF, checkerServedRef: SECONDARY_REF,
+      writerFallback: true, checkerFallback: false, fallbackReason: "MONEY", checkerSameAsWriter: true, serveStop: null
     });
+  });
+
+  it("a checker that cannot be paid never moves to the maker that wrote the draft: with no other maker, the money stop travels and nobody checks", async () => {
+    const primaryDebate = fullDebate("Primary M3 no checker");
+    const secondaryDebate = fullDebate("Secondary M3 no checker");
+    const seen: string[] = [];
+    const scenario = await executeResil01Scenario({
+      label: "m3-money-no-checker",
+      primary: [...primaryDebate.judgements, ...primaryDebate.reviews],
+      // The healthy maker could give a verdict, but it wrote the draft.
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition, evaluatorSatisfied()],
+      primaryCostEnvelope: moneySeam({ refuseServe: "ALL" }).build,
+      secondaryCostEnvelope: moneySeam().build,
+      observe: (maker, request) => {
+        if (request.lane === "served" && (request.role === "SYNTHESIZER" || request.role === "EVALUATOR")) seen.push(`${maker}:${request.role}`);
+      }
+    });
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    // The writer moved to the healthy maker for money; the checker's money fallback passed over it.
+    expect(seen).toEqual(["primary:SYNTHESIZER", "secondary:SYNTHESIZER", "primary:EVALUATOR"]);
+    expect(await serveLedger(scenario.runId)).toEqual([
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: SECONDARY_REF, outcome: "OK" }
+    ]);
+    expect(scenario.answer?.terminal).toBe("COMPONENTS_ONLY");
+    expect(await servedRoundMakers(answerId)).toEqual([]);
+    expect(await disclosureRowOf(answerId)).toMatchObject({ checkerServedRef: null, checkerSameAsWriter: false, serveStop: "MONEY" });
   });
 
   it("tries the cheapest maker first by the price map, and lets the checker prefer a maker other than the writer (M=3)", async () => {
@@ -6488,8 +6573,11 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
     expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
     expect(scenario.answer?.serve_state).toBe("COMPOSED");
     expect(scenario.answer?.composed_text.map((segment) => segment.text)).toContain("The judged position survives.");
-    // A dead transport is not money: no maker was substituted for it.
-    expect(seen).toEqual(["primary:COMPOSER:SYNTHESIZER:INITIAL:1", "primary:COMPOSER:SYNTHESIZER:RETRY:2"]);
+    // A dead transport is not money, but it is an AI that could not be reached: an AI of another company is asked in its place,
+    // at the same key. It has no draft to give here, so round 2 ends with nothing new and round 1 is kept.
+    expect(seen).toEqual([
+      "primary:COMPOSER:SYNTHESIZER:INITIAL:1", "primary:COMPOSER:SYNTHESIZER:RETRY:2", "secondary:COMPOSER:SYNTHESIZER:RETRY:2"
+    ]);
     expect(await servedRoundMakers(answerId)).toEqual([{
       round: 1, writer: PRIMARY_REF, checker: PRIMARY_REF,
       candidate_call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", evaluator_call_site_key: "POST_COMPOSE_R9:EVALUATOR:1"
@@ -6502,6 +6590,41 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
       writerServedRef: PRIMARY_REF, checkerServedRef: PRIMARY_REF, writerFallback: false, checkerFallback: false,
       serveStop: "TRANSPORT_DEATH"
     });
+  });
+
+  it("an unreachable round 2 writer: an AI of another company writes round 2 at the same key, the planned checker checks it, and round 2 is served", async () => {
+    const primaryDebate = fullDebate("Primary M3 unreachable writer");
+    const secondaryDebate = fullDebate("Secondary M3 unreachable writer");
+    const scenario = await executeResil01Scenario({
+      label: "m3-unreachable-writer-backup",
+      primary: [
+        ...primaryDebate.judgements, ...primaryDebate.reviews,
+        resil01Composition, evaluatorObjecting("Round one overstates the margin."),
+        // Round 2's writer: a dead transport (the sealed bound allows one attempt); the entry after it only types it.
+        { status: 500 }, m3RoundTwoComposition,
+        evaluatorSatisfied()
+      ],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, m4Composition("A round-two rewrite by another company.")]
+    });
+
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    expect(scenario.answer?.composed_text.map((segment) => segment.text)).toContain("A round-two rewrite by another company.");
+    expect(await servedRoundMakers(answerId)).toEqual([{
+      round: 1, writer: PRIMARY_REF, checker: PRIMARY_REF,
+      candidate_call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", evaluator_call_site_key: "POST_COMPOSE_R9:EVALUATOR:1"
+    }, {
+      round: 2, writer: SECONDARY_REF, checker: PRIMARY_REF,
+      candidate_call_site_key: "COMPOSER:SYNTHESIZER:RETRY:2", evaluator_call_site_key: "POST_COMPOSE_R9:EVALUATOR:2"
+    }]);
+    // The owner's row names the backup as round 2's planned writer: never a money fallback.
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      writerPlannedRef: SECONDARY_REF, writerServedRef: SECONDARY_REF, checkerServedRef: PRIMARY_REF,
+      writerFallback: false, checkerFallback: false, fallbackReason: null, checkerSameAsWriter: false, serveStop: null
+    });
+    // The Owner's AI problems read: the dead send ended by a backup.
+    expect(await answerProblemEndings(scenario.runId)).toEqual([["COMPOSER:SYNTHESIZER:RETRY:2", PRIMARY_REF, "BACKUP"]]);
   });
 
   /**
@@ -7166,7 +7289,38 @@ describe("Engine money rule M5 — the floor: the label and the leading position
     expect(row).toMatchObject({ serveStop: "TRANSPORT_DEATH" });
   });
 
-  it("writes no floor, and no row, for a run that FAILED on a contract error after its label was derived", async () => {
+  /*
+   * A planned writer's draft refused for its content used to fail the run here ("writes no floor, and no row, for a run that FAILED
+   * on a contract error after its label was derived"). It no longer does: a writer of another company writes the answer in its place,
+   * at the same call site with its own attempts; with none able to, the round ends with nothing to serve and the floor answers.
+   */
+  it("a planned writer refused for its content: the other company's writer writes the answer, the planned checker checks it, and the debate answers", async () => {
+    const debate = fullDebate("Primary contract refusal backed");
+    const secondaryDebate = fullDebate("Secondary contract refusal backed");
+    const scenario = await executeResil01Scenario({
+      label: "backup-writer-after-contract",
+      primary: [...debate.judgements, ...debate.reviews, "this is not a composition", evaluatorSatisfied()],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition]
+    });
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    expect(scenario.answer?.composed_text.map((segment) => segment.text)).toContain("The judged position survives.");
+    expect(scenario.answer?.condition_marks).not.toContain("DEFECT");
+    // The planned writer's one attempt was spent and refused; the backup's attempt at the same site is its own.
+    expect(await serveLedger(scenario.runId)).toEqual([
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: PRIMARY_REF, outcome: "FAILED" },
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: SECONDARY_REF, outcome: "OK" },
+      { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: PRIMARY_REF, outcome: "OK" }
+    ]);
+    // The backup is the round's planned writer on the owner's row: never read as a money fallback.
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      writerPlannedRef: SECONDARY_REF, writerServedRef: SECONDARY_REF, checkerPlannedRef: PRIMARY_REF, checkerServedRef: PRIMARY_REF,
+      writerFallback: false, checkerFallback: false, fallbackReason: null, serveStop: null, checkerSameAsWriter: false
+    });
+  });
+
+  it("a planned writer refused for its content and no other company able to write: components-only with its floor, never FAILED", async () => {
     const debate = fullDebate("Primary M5 contract failure");
     const secondaryDebate = fullDebate("Secondary M5 contract failure");
     const scenario = await executeResil01Scenario({
@@ -7174,13 +7328,63 @@ describe("Engine money rule M5 — the floor: the label and the leading position
       primary: [...debate.judgements, ...debate.reviews, "this is not a composition"],
       secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews]
     });
-    // A technical failure: the run failed, so it has no answer, no label and no floor.
-    expect(scenario.result).toBeNull();
-    expect(scenario.error).toBeInstanceOf(TypedDomainError);
-    const answers = await database.pool.query("SELECT 1 FROM serve.answer WHERE run_id=$1", [scenario.runId]);
-    expect(answers.rowCount).toBe(0);
-    const rows = await database.pool.query("SELECT 1 FROM serve.serve_disclosure WHERE run_id=$1", [scenario.runId]);
-    expect(rows.rowCount).toBe(0);
+    const row = await expectFloor(scenario, "NO_ARTIFACT");
+    expect(scenario.answer?.condition_marks).toContain("DEFECT");
+    expect(row).toMatchObject({ serveStop: "NO_ARTIFACT" });
+    const ledger = await serveLedger(scenario.runId);
+    expect(ledger[0]).toEqual({ call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: PRIMARY_REF, outcome: "FAILED" });
+    expect(ledger.slice(1).every((entry) => entry.call_site_key === "COMPOSER:SYNTHESIZER:INITIAL:1" && entry.actor_ref === SECONDARY_REF
+      && entry.outcome !== "OK")).toBe(true);
+  });
+
+  it("a planned checker refused for its verdict: the other company's checker checks the draft, never the writer's company, and the debate answers", async () => {
+    const debate = fullDebate("Primary checker refusal backed");
+    const secondaryDebate = fullDebate("Secondary checker refusal backed");
+    const scenario = await executeResil01Scenario({
+      label: "backup-checker-after-contract",
+      primary: [...debate.judgements, ...debate.reviews, resil01Composition, "this is not a verdict"],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, evaluatorSatisfied()]
+    });
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    expect(await serveLedger(scenario.runId)).toEqual([
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: PRIMARY_REF, outcome: "OK" },
+      { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: PRIMARY_REF, outcome: "FAILED" },
+      { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: SECONDARY_REF, outcome: "OK" }
+    ]);
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      writerPlannedRef: PRIMARY_REF, writerServedRef: PRIMARY_REF, checkerPlannedRef: SECONDARY_REF, checkerServedRef: SECONDARY_REF,
+      writerFallback: false, checkerFallback: false, fallbackReason: null, serveStop: null, checkerSameAsWriter: false
+    });
+  });
+
+  /*
+   * Resumed after a copy lost right after its planned writer's refusal: the writer's site holds that copy's spent attempt. The claim
+   * check used to end the work item on it (CALL_BUDGET_EXHAUSTED) before any call; the site is now reached, the planned writer's call
+   * is refused for its spent allowance before anything is sent, and the same backup the lost copy would have asked writes the answer.
+   */
+  it("resumed after the planned writer's refusal spent its site: the planned writer is not asked again, the other company's writer writes, the debate answers", async () => {
+    const debate = fullDebate("Primary resumed refusal");
+    const secondaryDebate = fullDebate("Secondary resumed refusal");
+    const scenario = await executeResil01Scenario({
+      label: "backup-writer-resumed",
+      beforeExecute: (context) => appendEarlierPassCall(context, "COMPOSER:SYNTHESIZER:INITIAL:1", "FAILED", PRIMARY_REF,
+        "contract:composer:test-layer"),
+      primary: [...debate.judgements, ...debate.reviews, evaluatorSatisfied()],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition]
+    });
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    // The earlier copy's refused attempt, then only the backup's: nothing more was sent to the planned writer.
+    expect(await serveLedger(scenario.runId)).toEqual([
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: PRIMARY_REF, outcome: "FAILED" },
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: SECONDARY_REF, outcome: "OK" },
+      { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: PRIMARY_REF, outcome: "OK" }
+    ]);
+    expect(await disclosureRowOf(answerId)).toMatchObject({ writerPlannedRef: SECONDARY_REF, writerServedRef: SECONDARY_REF,
+      writerFallback: false, serveStop: null });
   });
 
   it("writes no floor, and no row, for a run that FAILED before any label existed", async () => {
@@ -7220,9 +7424,10 @@ describe("Engine money rule M5 — the disclosure read over the runner's own row
     const secondaryDebate = fullDebate("Secondary M5 read fallback");
     const scenario = await executeResil01Scenario({
       label: "m5-read-fallback",
-      primary: [...primaryDebate.judgements, ...primaryDebate.reviews],
-      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition, evaluatorSatisfied()],
-      primaryCostEnvelope: moneySeam({ refuseServe: "ALL" }).build,
+      // The planned maker's writer call cannot be paid; it checks the healthy maker's draft.
+      primary: [...primaryDebate.judgements, ...primaryDebate.reviews, evaluatorSatisfied()],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition],
+      primaryCostEnvelope: moneySeam({ refuseServe: [1] }).build,
       secondaryCostEnvelope: moneySeam().build
     });
     const answerId = answerIdOf(scenario);
@@ -7239,8 +7444,8 @@ describe("Engine money rule M5 — the disclosure read over the runner's own row
       floor: null,
       floor_reason: null,
       writer: { planned_model: PRIMARY_MODEL, served_model: SECONDARY_MODEL, lower_cost: true },
-      checker: { planned_model: PRIMARY_MODEL, served_model: SECONDARY_MODEL, lower_cost: true },
-      checker_same_as_writer: true,
+      checker: { planned_model: PRIMARY_MODEL, served_model: PRIMARY_MODEL, lower_cost: false },
+      checker_same_as_writer: false,
       digest: { compacted: false, points_left_out: 0 },
       cut_short: { arguing: null, answer_writing: null }
     });
@@ -11593,13 +11798,15 @@ describe("A16a · resume gap 1 — a synthesis seat keeps a slot that can still 
     REVIEWER: [pinnedSeat(0, "third"), pinnedSeat(1, "primary")],
     // The writer's runner-up is the third route (share 0: backup only).
     ANSWER_WRITER: [pinnedSeat(0, "secondary", "third", 0)],
-    ANSWER_CHECKER: [pinnedSeat(0, "third")]
+    // The checker's runner-up is the primary (share 0): the third never checks a draft its own route wrote.
+    ANSWER_CHECKER: [pinnedSeat(0, "third", "primary", 0)]
   });
   // The main (secondary) holds NO composition: were it asked, the run would fail on its answer.
   const doubles = (label: string) => ({
     primary: [
       ...Array.from({ length: 2 }, (_, index) => judgementDouble(`Primary ${label} ${index + 1}`, 0.5)),
-      ...Array.from({ length: 8 }, (_, index) => reviewDouble("agree", `Primary ${label} review ${index + 1}`))
+      ...Array.from({ length: 8 }, (_, index) => reviewDouble("agree", `Primary ${label} review ${index + 1}`)),
+      evaluatorSatisfied()
     ],
     secondary: Array.from({ length: 2 }, (_, index) => judgementDouble(`Secondary ${label} ${index + 1}`, 0.5)),
     third: [
@@ -11650,21 +11857,40 @@ describe("A16a · resume gap 1 — a synthesis seat keeps a slot that can still 
     expect(composerRows(scenario.calls)).toEqual([MAIN_FAILED, MAIN_FAILED, BACKUP_OK]);
   });
 
-  it("fails the work item terminally, as today and before any call, when BOTH synthesis slots are spent", async () => {
+  /*
+   * BOTH synthesis slots spent by an earlier pass used to fail the work item terminally before any call ("fails the work item
+   * terminally, as today and before any call, when BOTH synthesis slots are spent"). The earlier pass may have had its writer's
+   * replies refused and handed the round to an AI of another company before it was lost, so the site is now reached as on that
+   * pass: the seat's call is refused for its spent allowance (nothing sent), and a writer of neither the seat's company nor the
+   * checker's writes the answer, with its own attempts, at the key the seat's planned call used (its main's), so the Owner's AI
+   * problems read ties the earlier pass's failures to it.
+   */
+  it("BOTH synthesis slots spent on an earlier pass: the site is reached, a writer of another company writes it, and the debate answers", async () => {
+    const base = doubles("A16a synth both spent");
     const scenario = await executeSeatScenario({
       label: "a16a-synthesis-both-spent",
       assignment: writerRunnerUpAssignment(),
       settings: synthesisSettings(),
       beforeExecute: seedSynthesis([["main", "FAILED", 2], ["runnerUp", "FAILED", 2]]),
-      primary: [], secondary: [], third: []
+      ...base,
+      primary: [...base.primary, resil01Composition]
     });
     expect(scenario.error).toBeNull();
-    expect(scenario.result?.kind).toBe("TERMINAL_FAILED");
-    expect(scenario.calls).toHaveLength(4);
+    expect(scenario.result?.kind).toBe("COMPLETED");
+    // Neither slot was sent anything again. Neither the writer seat's company (secondary) nor the checker's (third): the primary
+    // writes, at the seat's main key, never at the bare site key.
+    const RUNNER_UP_FAILED = [`${SYNTHESIZER_SITE}:seat:runnerUp`, "FAILED", SEAT_ROUTES.third.providerRef];
+    expect(composerRows(scenario.calls)).toEqual([MAIN_FAILED, MAIN_FAILED, RUNNER_UP_FAILED, RUNNER_UP_FAILED,
+      [`${SYNTHESIZER_SITE}:seat:main`, "OK", SEAT_ROUTES.primary.providerRef]]);
+    expect(scenario.calls.filter((call) => call.call_site_key === SYNTHESIZER_SITE)).toEqual([]);
     const work = await database.pool.query<{ state: string; terminal_reason: string | null }>(
       "SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", [scenario.workItemId]
     );
-    expect(work.rows).toEqual([{ state: "FAILED", terminal_reason: "CALL_BUDGET_EXHAUSTED" }]);
+    expect(work.rows).toEqual([{ state: "DONE", terminal_reason: null }]);
+    expect(await disclosureRowOf(answerIdOf(scenario))).toMatchObject({
+      writerPlannedRef: SEAT_ROUTES.primary.providerRef, writerServedRef: SEAT_ROUTES.primary.providerRef,
+      checkerServedRef: SEAT_ROUTES.third.providerRef, writerFallback: false, fallbackReason: null, serveStop: null
+    });
   });
 
   it("S1a: a resumed pass's hand-off to the slot the ledger prefers is disclosed as planned = served, never as money", async () => {
@@ -11757,10 +11983,12 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
     const base = debate("S1a writer cap");
     const scenario = await executeSeatScenario({
       label: "s1a-writer-usage-cap",
-      // Share 0: the runner-up is the backup only, so the main is always asked first.
-      assignment: seats([pinnedSeat(0, "secondary", "third", 0)], [pinnedSeat(0, "third")]),
+      // Share 0: the runner-up is the backup only, so the main is always asked first. The checker seat's main is the writer's
+      // runner-up's own route, so its runner-up (the primary) checks whatever the third writes.
+      assignment: seats([pinnedSeat(0, "secondary", "third", 0)], [pinnedSeat(0, "third", "primary", 0)]),
       settings: log.settings,
       ...base,
+      primary: [...base.primary, evaluatorSatisfied()],
       // The main's draft is refused by a cap; the entry after it only types the failure.
       secondary: [...base.secondary, USAGE_CAP, resil01Composition],
       third: [...base.third, resil01Composition, evaluatorSatisfied()]
@@ -11778,10 +12006,10 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
     expect(scenario.answer?.condition_marks).toContain("BACKUP-MODEL-USED");
     expect(await disclosureRowOf(answerIdOf(scenario))).toMatchObject({
       writerPlannedRef: SEAT_ROUTES.third.providerRef, writerServedRef: SEAT_ROUTES.third.providerRef,
-      checkerPlannedRef: SEAT_ROUTES.third.providerRef, checkerServedRef: SEAT_ROUTES.third.providerRef,
+      checkerPlannedRef: SEAT_ROUTES.primary.providerRef, checkerServedRef: SEAT_ROUTES.primary.providerRef,
       writerFallback: false, checkerFallback: false, fallbackReason: null,
-      // Computed from the members that ANSWERED: the runner-up wrote, the checker's main checked.
-      checkerSameAsWriter: true
+      // Computed from the members that ANSWERED: the runner-up wrote, the checker's runner-up checked.
+      checkerSameAsWriter: false
     });
     expect(log.events).toEqual([]);
   });
@@ -11810,6 +12038,56 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
       writerFallback: false, checkerFallback: false, fallbackReason: null, checkerSameAsWriter: false
     });
     expect(log.events).toEqual([]);
+  });
+
+  /*
+   * The writer and the checker of one answer are never one company, by any route. The writer seat's main (the secondary) has its
+   * draft refused, so a writer of neither its company nor the planned checker's writes it: the primary. The checker seat's main
+   * (the third) cannot be reached, and its runner-up is the primary, which never checks the primary's draft; an AI of a third
+   * company checks it instead: the secondary. Each backup answers at the key its planned call used, so the Owner's AI problems
+   * read (0234) reads both failed sends as ended by a backup.
+   */
+  it("no route lets a draft's writer check it: the refused writer's backup is the checker seat's runner-up, so a third company checks", async () => {
+    const log = logged();
+    const base = debate("S1a never its own checker");
+    const refusedDraft = m4Composition("A draft that cites a point nobody made.", ["node:nowhere"]);
+    const scenario = await executeSeatScenario({
+      label: "s1a-never-its-own-checker",
+      assignment: seats([pinnedSeat(0, "secondary")], [pinnedSeat(0, "third", "primary", 0)]),
+      settings: log.settings,
+      ...base,
+      // The backup writer's draft, and no verdict: asked to check, it would fail.
+      primary: [...base.primary, resil01Composition],
+      // The refused draft (twice, were it asked again), then the verdict it gives as the backup checker.
+      secondary: [...base.secondary, refusedDraft, refusedDraft, evaluatorSatisfied()],
+      // The checker's main fails at the transport (one attempt: the sealed evaluator bound); the entry after it only types it.
+      third: [...base.third, { status: 503 }, evaluatorSatisfied()]
+    });
+    expect(scenario.error).toBeNull();
+    expect(scenario.result?.kind).toBe("COMPLETED");
+    expect(scenario.answer?.serve_state).toBe("COMPOSED");
+    expect(rowsAt(scenario.calls, "COMPOSER:SYNTHESIZER:INITIAL:1")).toEqual([
+      ["COMPOSER:SYNTHESIZER:INITIAL:1:seat:main", "FAILED", SEAT_ROUTES.secondary.providerRef],
+      ["COMPOSER:SYNTHESIZER:INITIAL:1:seat:main", "OK", SEAT_ROUTES.primary.providerRef]
+    ]);
+    expect(rowsAt(scenario.calls, "POST_COMPOSE_R9:EVALUATOR:1")).toEqual([
+      ["POST_COMPOSE_R9:EVALUATOR:1:seat:main", "FAILED", SEAT_ROUTES.third.providerRef],
+      ["POST_COMPOSE_R9:EVALUATOR:1:seat:main", "OK", SEAT_ROUTES.secondary.providerRef]
+    ]);
+    // The primary wrote the draft and was never asked to check it: another company could, so no lower-diversity mark.
+    expect(scenario.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:") && call.actor_ref === SEAT_ROUTES.primary.providerRef))
+      .toEqual([]);
+    expect(scenario.answer?.condition_marks ?? []).not.toContain("DEGRADED-DIVERSITY");
+    expect(await disclosureRowOf(answerIdOf(scenario))).toMatchObject({
+      writerPlannedRef: SEAT_ROUTES.primary.providerRef, writerServedRef: SEAT_ROUTES.primary.providerRef,
+      checkerPlannedRef: SEAT_ROUTES.secondary.providerRef, checkerServedRef: SEAT_ROUTES.secondary.providerRef,
+      writerFallback: false, checkerFallback: false, fallbackReason: null, checkerSameAsWriter: false
+    });
+    expect(log.events).toEqual([STORY_BACKUP_USED, STORY_CHECKER_BACKUP_USED]);
+    expect(await answerProblemEndings(scenario.runId)).toEqual([
+      ["COMPOSER:SYNTHESIZER:INITIAL:1:seat:main", SEAT_ROUTES.secondary.providerRef, "BACKUP"],
+      ["POST_COMPOSE_R9:EVALUATOR:1:seat:main", SEAT_ROUTES.third.providerRef, "BACKUP"]
+    ]);
   });
 
   it("a MONEY refusal of the seat's own call moves the SAME request to a claim-eligible debater, and says MONEY", async () => {
@@ -12145,15 +12423,17 @@ describe("P4-D · a scorecard-picked debate's story is written and checked by it
     const base = debate("P4-D writer cap");
     const scenario = await executeSeatScenario({
       label: "p4d-story-writer-runner-up",
-      // Share 0: the main is always asked first; a usage cap hands the round to the runner-up.
-      assignment: seats([pinnedSeat(0, "secondary", "third", 0)], [pinnedSeat(0, "third")]),
+      // Share 0: the main is always asked first; a usage cap hands the round to the runner-up. The checker seat's main is that
+      // runner-up's own route, so the checker seat's runner-up (the primary) checks the round.
+      assignment: seats([pinnedSeat(0, "secondary", "third", 0)], [pinnedSeat(0, "third", "primary", 0)]),
       judgeOnlyRoutes: true,
       settings: { ...sealedRefsOnFifth(), story: story.writer },
       ...base,
+      primary: [...base.primary, evaluatorSatisfied()],
       // The main's draft is refused by a cap; the entry after it only types the failure (and is never served).
       secondary: [...base.secondary, USAGE_CAP, resil01Composition],
       third: [...base.third, resil01Composition, evaluatorSatisfied()],
-      storyAnswers: { third: SEAT_STORY_ANSWERS }
+      storyAnswers: { third: SEAT_STORY_ANSWERS, primary: SEAT_STORY_ANSWERS }
     });
     expect(scenario.error).toBeNull();
     expect(scenario.result?.kind).toBe("COMPLETED");
@@ -12163,12 +12443,12 @@ describe("P4-D · a scorecard-picked debate's story is written and checked by it
     expect(story.records).toEqual([expect.objectContaining({
       outcome: "READY",
       storytellerLineage: expect.objectContaining({ provider_ref: SEAT_ROUTES.third.providerRef }),
-      checkerLineage: expect.objectContaining({ provider_ref: SEAT_ROUTES.third.providerRef })
+      checkerLineage: expect.objectContaining({ provider_ref: SEAT_ROUTES.primary.providerRef })
     })]);
-    // The runner-up answers as itself: its own candidate, never the main's.
+    // Each runner-up answers as itself: its own candidate, never the main's.
     expect(storyRows(scenario.calls)).toEqual([
       ["STORY:STORYTELLER:1", "OK", SEAT_ROUTES.third.providerRef, "candidate:third", 7],
-      ["STORY:CHECKER:1", "OK", SEAT_ROUTES.third.providerRef, "candidate:third", 7]
+      ["STORY:CHECKER:1", "OK", SEAT_ROUTES.primary.providerRef, "candidate:primary", 7]
     ]);
   });
 
@@ -13685,11 +13965,11 @@ describe("A16c · DEGRADED-DIVERSITY follows the writer and checker that ACTUALL
   const composerRows = (calls: readonly { readonly call_site_key: string; readonly outcome: string; readonly actor_ref: string }[]) =>
     calls.filter((call) => call.call_site_key.startsWith(`${COMPOSER_SITE}:seat:`)).map((call) => [call.call_site_key, call.outcome, call.actor_ref]);
 
-  it("adds the mark when the writer's backup IS the checker's route — a collapse the plan did not predict", async () => {
+  it("a writer's backup on the checker's route never meets that checker: the checker seat's runner-up checks, and no collapse is served", async () => {
     const scenario = await executeSeatScenario({
       label: "a16c-diversity-collapsed",
-      assignment: synthesisAssignment(pinnedSeat(0, "secondary", "third", 0), pinnedSeat(0, "third")),
-      primary: A15_DOUBLES.primary,
+      assignment: synthesisAssignment(pinnedSeat(0, "secondary", "third", 0), pinnedSeat(0, "third", "primary", 0)),
+      primary: [...A15_DOUBLES.primary, evaluatorSatisfied()],
       secondary: [
         ...Array.from({ length: 2 }, (_, index) => judgementDouble(`Secondary A16c collapse ${index + 1}`, 0.5)),
         { status: 503 },
@@ -13708,7 +13988,9 @@ describe("A16c · DEGRADED-DIVERSITY follows the writer and checker that ACTUALL
       [`${COMPOSER_SITE}:seat:main`, "FAILED", SEAT_ROUTES.secondary.providerRef],
       [`${COMPOSER_SITE}:seat:runnerUp`, "OK", SEAT_ROUTES.third.providerRef]
     ]);
-    expect(scenario.answer?.condition_marks).toContain("DEGRADED-DIVERSITY");
+    expect(scenario.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:")).map((call) => [call.call_site_key, call.outcome, call.actor_ref]))
+      .toEqual([["POST_COMPOSE_R9:EVALUATOR:1:seat:runnerUp", "OK", SEAT_ROUTES.primary.providerRef]]);
+    expect(scenario.answer?.condition_marks ?? []).not.toContain("DEGRADED-DIVERSITY");
     expect(scenario.answer?.condition_marks).toContain("BACKUP-MODEL-USED");
     expect(scenario.switchEvents).toEqual([{
       state: "BACKUP_MODEL_ENGAGED", role: "ANSWER_WRITER", seat_index: 0,
@@ -13745,10 +14027,10 @@ describe("A16c · DEGRADED-DIVERSITY follows the writer and checker that ACTUALL
     expect(scenario.answer?.condition_marks).toContain("BACKUP-MODEL-USED");
   });
 
-  it("9: a resumed pass that asks the earlier pass's backup writer again derives the collapse from the ledger's rows", async () => {
+  it("9: a resumed pass that asks the earlier pass's backup writer again reads who wrote from the ledger's rows: that writer's route never checks", async () => {
     const scenario = await executeSeatScenario({
       label: "a16c-diversity-resumed",
-      assignment: synthesisAssignment(pinnedSeat(0, "secondary", "third", 0), pinnedSeat(0, "third")),
+      assignment: synthesisAssignment(pinnedSeat(0, "secondary", "third", 0), pinnedSeat(0, "third", "primary", 0)),
       settings: {
         synthesisRolePolicy: {
           ...runnerSettings().synthesisRolePolicy!,
@@ -13759,7 +14041,7 @@ describe("A16c · DEGRADED-DIVERSITY follows the writer and checker that ACTUALL
         await appendEarlierPassCall(context, `${COMPOSER_SITE}:seat:main`, "FAILED", SEAT_ROUTES.secondary.providerRef, "contract:composer:test-layer");
         await appendEarlierPassCall(context, `${COMPOSER_SITE}:seat:runnerUp`, "OK", SEAT_ROUTES.third.providerRef, "contract:composer:test-layer");
       },
-      primary: A15_DOUBLES.primary,
+      primary: [...A15_DOUBLES.primary, evaluatorSatisfied()],
       secondary: Array.from({ length: 2 }, (_, index) => judgementDouble(`Secondary A16c resumed ${index + 1}`, 0.5)),
       third: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Third A16c resumed leg ${index + 1}`, 0.5)),
@@ -13770,9 +14052,12 @@ describe("A16c · DEGRADED-DIVERSITY follows the writer and checker that ACTUALL
     });
     expect(scenario.error).toBeNull();
     expect(scenario.result?.kind).toBe("COMPLETED");
-    // This pass made no switch (the backup was preferred from the ledger), yet the answer knows who wrote it.
+    // This pass made no switch (the backup was preferred from the ledger), yet the run knows who wrote it: the checker seat's runner-up
+    // checks, and no collapse is served.
     expect(scenario.switchEvents).toEqual([]);
-    expect(scenario.answer?.condition_marks).toContain("DEGRADED-DIVERSITY");
+    expect(scenario.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:")).map((call) => [call.outcome, call.actor_ref]))
+      .toEqual([["OK", SEAT_ROUTES.primary.providerRef]]);
+    expect(scenario.answer?.condition_marks ?? []).not.toContain("DEGRADED-DIVERSITY");
     expect(plainBackupRecords(scenario.answer)).toEqual([standInRecord()]);
   });
 
@@ -13926,13 +14211,19 @@ describe("A16c · carry 14c — a site no slot can answer fails terminally citin
     }]);
   });
 
-  it("a synthesis site: the same rule", async () => {
+  /*
+   * A synthesis site whose every slot an earlier pass spent used to end the work item the same way, citing its latest failure ("a
+   * synthesis site: the same rule"). It no longer ends it: the site is reached, its seat's call is refused for its spent allowance,
+   * and a writer of another company writes the answer at the seat's main key, so the work item settles on that answer, never on the
+   * earlier pass's attempts.
+   */
+  it("a synthesis site no slot can answer is no longer ended at claim: a writer of another company writes it, and the work item settles on the answer", async () => {
     const COMPOSER_CONTRACT = "contract:composer:test-layer";
     const site = "COMPOSER:SYNTHESIZER:INITIAL:1";
     let failure: { readonly attemptId: string; readonly artifactRef: string } | undefined;
     const base = runnerSettings();
     const scenario = await executeSeatScenario({
-      label: "a16c-synthesis-cites-failure",
+      label: "a16c-synthesis-reached",
       assignment: pinnedAssignment({
         POSITION: [pinnedSeat(0, "primary"), pinnedSeat(1, "secondary")],
         SUPPORT_ATTACK: [pinnedSeat(0, "third")],
@@ -13955,15 +14246,31 @@ describe("A16c · carry 14c — a site no slot can answer fails terminally citin
         failure = await appendEarlierPassArtifactCall(context, `${site}:seat:runnerUp`, "FAILED", SEAT_ROUTES.third.providerRef, COMPOSER_CONTRACT);
         await appendEarlierPassArtifactCall(context, `${site}:seat:runnerUp`, "OK", SEAT_ROUTES.third.providerRef, COMPOSER_CONTRACT);
       },
-      primary: [], secondary: [], third: []
+      primary: [
+        ...Array.from({ length: 2 }, (_, index) => judgementDouble(`Primary a16c reached ${index + 1}`, 0.5)),
+        ...Array.from({ length: 8 }, (_, index) => reviewDouble("agree", `Primary a16c reached review ${index + 1}`)),
+        resil01Composition
+      ],
+      secondary: Array.from({ length: 2 }, (_, index) => judgementDouble(`Secondary a16c reached ${index + 1}`, 0.5)),
+      third: [
+        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Third a16c reached leg ${index + 1}`, 0.5)),
+        ...Array.from({ length: 8 }, (_, index) => reviewDouble("agree", `Third a16c reached review ${index + 1}`)),
+        evaluatorSatisfied()
+      ]
     });
     expect(scenario.error).toBeNull();
-    expect(scenario.result).toEqual({ kind: "TERMINAL_FAILED", artifactRef: failure!.artifactRef });
-    const work = await database.pool.query<{ settled_attempt_id: string; settled_artifact_ref: string }>(
-      "SELECT settled_attempt_id::text, settled_artifact_ref::text FROM core.work_item WHERE work_item_id=$1",
+    expect(scenario.result?.kind).toBe("COMPLETED");
+    const answerId = answerIdOf(scenario);
+    expect(scenario.calls.filter((call) => call.call_site_key === `${site}:seat:main` && call.actor_ref === SEAT_ROUTES.primary.providerRef)
+      .map((call) => [call.outcome, call.actor_ref])).toEqual([["OK", SEAT_ROUTES.primary.providerRef]]);
+    expect(scenario.calls.filter((call) => call.call_site_key === site)).toEqual([]);
+    const work = await database.pool.query<{ state: string; settled_attempt_id: string | null; settled_artifact_ref: string | null }>(
+      "SELECT state, settled_attempt_id::text, settled_artifact_ref::text FROM core.work_item WHERE work_item_id=$1",
       [scenario.workItemId]
     );
-    expect(work.rows).toEqual([{ settled_attempt_id: failure!.attemptId, settled_artifact_ref: failure!.artifactRef }]);
+    expect(work.rows[0]?.state).toBe("DONE");
+    expect(work.rows[0]?.settled_artifact_ref).toBe(answerId);
+    expect(work.rows[0]?.settled_attempt_id).not.toBe(failure!.attemptId);
   });
 });
 

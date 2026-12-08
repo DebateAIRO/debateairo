@@ -297,6 +297,10 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       .map(([path]) => path)
       .sort();
     expect(providerFiles).toEqual([
+      // A classic debate's answer backups: a backup writer's or checker's call is handed, unchanged, to the run member's
+      // gateway (lane-wrapped, leased, inside the runner's call), watched only for how it failed. It opens no lease and reads no
+      // content of its own.
+      "apps/runner/src/answer-backups.ts",
       // Parallel AI calls (spec 2026-10-12 §3.2): the debate's call lane hands each runner call, unchanged, to the
       // member's gateway it wraps, once a slot is free, in the caller's own async context (its lease and keep-alive).
       // It opens no lease and reads no content.

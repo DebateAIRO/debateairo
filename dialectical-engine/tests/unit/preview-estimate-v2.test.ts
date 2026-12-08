@@ -166,10 +166,19 @@ describe("the main answer, the story and every path's answer so far sit on the f
     for (const rotated of [false, true]) {
       const { denominator, shares } = sharesOf(pathBasis("plus", 5, "MENU"), { rotated });
       const sites = expectedCallsByRoleFromBasis(pathBasis("plus", 5, "MENU"));
-      expect(ofType(shares, "ANSWER_WRITER"), `rotated ${String(rotated)}`)
-        .toEqual([{ model: PREVIEW_V2_FINAL_SEATS.writer, type: "ANSWER_WRITER", numerator: BigInt(sites.ANSWER_WRITER) * denominator }]);
-      expect(ofType(shares, "ANSWER_CHECKER"), `rotated ${String(rotated)}`)
-        .toEqual([{ model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: BigInt(sites.ANSWER_CHECKER) * denominator }]);
+      // Then the answer's backup writers, at most two, of neither seat's company (MiMo and DeepSeek here), at each gate's dearest
+      // eligible member: the DeepInfra gate can hold both (the first one's refused write, then the second's whole loop); Haiku
+      // holds the writer seat and is never one. The loop a backup writes is checked on the checker seat. The backup checkers, at
+      // most two per check of either loop, of the same companies, on the DeepInfra gate.
+      const rounds = BigInt(sites.ANSWER_WRITER);
+      const checks = BigInt(sites.ANSWER_CHECKER);
+      expect(ofType(shares, "ANSWER_WRITER"), `rotated ${String(rotated)}`).toEqual([
+        { model: PREVIEW_V2_FINAL_SEATS.writer, type: "ANSWER_WRITER", numerator: rounds * denominator },
+        { model: MIMO, type: "ANSWER_WRITER", numerator: (1n + rounds) * denominator }]);
+      expect(ofType(shares, "ANSWER_CHECKER"), `rotated ${String(rotated)}`).toEqual([
+        { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: checks * denominator },
+        { model: MIMO, type: "ANSWER_CHECKER", numerator: 2n * (checks + rounds) * denominator },
+        { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: rounds * denominator }]);
     }
     expect(PREVIEW_V2_FINAL_SEATS).toEqual({ writer: HAIKU, checker: GLM });
   });
@@ -481,5 +490,90 @@ describe("every gate a priced call lands on is in the needs, a panel member on i
     const needs = estimatePreviewGateNeeds({ ...REPAIR, structureRepairModel: null, askProbeModelIds: [GLM, MIMO, HAIKU, "openai/gpt-6-luna"],
       basis: plainBasis(WITHOUT_HAIKU), panel: WITHOUT_HAIKU, rotated: true });
     expect(needs.map((need) => need.gate)).toEqual(["deepinfra"]);
+  });
+});
+
+describe("the answer's backups: of neither the writer's company nor the checker's, on the gates their makers sit on", () => {
+  const LUNA = "openai/gpt-6-luna";
+  const panelOf = (models: readonly string[]): readonly PreviewPanelMember[] =>
+    Object.freeze(models.map((model_id, index) => Object.freeze({ provider_ref: `preview:backup-${String(index)}`, model_id })));
+  const SETTINGS = Object.freeze({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT,
+    maxCooldownHoldsPerRun: 2, structureRepairModel: HAIKU });
+  const plainBasis = (panel: readonly PreviewPanelMember[]) => computeStructuralCeilingBasis({ ...TERMS, panelSize: panel.length, depth: 1 });
+  const sharesWith = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[]) =>
+    previewCallShares({ ...SETTINGS, basis, panel, dearestFor, rotated: true });
+  /** Whole calls of one kind, by model, as the shares put them. */
+  const callsOf = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[], type: PreviewCallShare["type"]) => {
+    const { denominator, shares } = sharesWith(basis, panel);
+    const byModel = new Map<string, bigint>();
+    for (const share of ofType(shares, type)) byModel.set(share.model, (byModel.get(share.model) ?? 0n) + share.numerator);
+    return new Map([...byModel].map(([model, sum]) => [model, sum / denominator]));
+  };
+  const total = (calls: ReadonlyMap<string, bigint>): bigint => [...calls.values()].reduce((sum, value) => sum + value, 0n);
+  const gatesOf = (panel: readonly PreviewPanelMember[]): number => new Set(panel.map((member) => previewGateKeyOf(member.model_id))).size;
+
+  it("a rotated debate that is no path debate: two makers ask none, three one per site, four or more two, each on the gates its makers sit on", () => {
+    // Per writer site and per checker site: the roles on every gate (the careful side), then each gate's possible backups.
+    const cases: readonly (readonly [readonly string[], number])[] = [
+      [[GLM, MIMO], 0], [[GLM, HAIKU], 0], [[GLM, DEEPSEEK, LUNA], 2], [[GLM, DEEPSEEK, MIMO, LUNA], 3], [[GLM, DEEPSEEK, MIMO, HAIKU, LUNA], 4]];
+    for (const [models, backupsOnGates] of cases) {
+      const panel = panelOf(models);
+      const basis = plainBasis(panel);
+      const sites = expectedCallsByRoleFromBasis(basis);
+      expect(total(callsOf(basis, panel, "ANSWER_WRITER")), models.join(" ")).toBe(BigInt((gatesOf(panel) + backupsOnGates) * sites.ANSWER_WRITER));
+      expect(total(callsOf(basis, panel, "ANSWER_CHECKER")), models.join(" ")).toBe(BigInt((gatesOf(panel) + backupsOnGates) * sites.ANSWER_CHECKER));
+    }
+    // Three makers: one backup per site, which may be Luna, so the NanoGPT gate carries it, in the gate needs as in the shares.
+    const panel = panelOf([GLM, DEEPSEEK, LUNA]);
+    const basis = plainBasis(panel);
+    const sites = expectedCallsByRoleFromBasis(basis);
+    expect(callsOf(basis, panel, "ANSWER_WRITER").get(LUNA)).toBe(BigInt(2 * sites.ANSWER_WRITER));
+    const { denominator, shares } = sharesWith(basis, panel);
+    const needs = estimatePreviewGateNeeds({ ...SETTINGS, basis, panel, rotated: true });
+    expect(needs.map((need) => need.gate)).toEqual(["deepinfra", "nanogpt", "anthropic"]);
+    for (const need of needs) {
+      const sum = shares.filter((share) => previewGateKeyOf(share.model) === need.gate).reduce((acc, share) => acc + share.numerator, 0n);
+      expect(need.expectedCalls, need.gate).toBe(Number(ceilDiv(sum, denominator)));
+    }
+  });
+
+  it("a path debate without Haiku: its seats are the rotation's writer and checker, so its backup writers are of neither; two makers, none", () => {
+    // [GLM, DeepSeek, Luna]: one backup per site, possible on either gate (a whole loop each), and its loop checked on each gate.
+    const three = panelOf([GLM, DEEPSEEK, LUNA]);
+    const basis = pathBasis("plus", 3, "MENU", { panel: three });
+    const rounds = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_WRITER);
+    const checks = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_CHECKER);
+    expect(callsOf(basis, three, "ANSWER_WRITER")).toEqual(new Map([[GLM, 2n * rounds], [LUNA, 2n * rounds]]));
+    // On each gate: the rotation's checker's checks, the backup loop's, and one backup checker per check of both loops.
+    expect(callsOf(basis, three, "ANSWER_CHECKER")).toEqual(new Map([[GLM, 2n * (checks + rounds)], [LUNA, 2n * (checks + rounds)]]));
+    expect(callsOf(basis, three, "ANSWER_WRITER").has(HAIKU)).toBe(false);
+    // [GLM, DeepSeek]: the rotation's writer and checker are its two companies: no backup writer.
+    const two = panelOf([GLM, DEEPSEEK]);
+    const twoBasis = pathBasis("plus", 3, "MENU", { panel: two });
+    expect(callsOf(twoBasis, two, "ANSWER_WRITER")).toEqual(new Map([[GLM, BigInt(expectedCallsByRoleFromBasis(twoBasis).ANSWER_WRITER)]]));
+  });
+
+  it("a path debate on its fixed seats: never Haiku's company nor GLM's, on the gates of the companies left", () => {
+    const panel = panelOf([GLM, DEEPSEEK, HAIKU, LUNA]);
+    const basis = pathBasis("plus", 3, "MENU", { panel });
+    const rounds = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_WRITER);
+    // DeepSeek (not GLM, the checker seat's) on the DeepInfra gate and Luna on NanoGPT's, a whole loop each; Haiku writes its seat only.
+    expect(callsOf(basis, panel, "ANSWER_WRITER")).toEqual(new Map([[HAIKU, rounds], [DEEPSEEK, rounds], [LUNA, rounds]]));
+    const checks = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_CHECKER);
+    // GLM's checks and the backup loop's; a backup checker per check of both loops on DeepSeek and on Luna, never Haiku.
+    expect(callsOf(basis, panel, "ANSWER_CHECKER")).toEqual(new Map([[GLM, checks + rounds], [DEEPSEEK, checks + rounds],
+      [LUNA, checks + rounds]]));
+  });
+
+  it("no structure-repair copy for a backup: the copies counted are the story's tries only, and none on a run admitted without repair", () => {
+    const panel = panelOf([GLM, DEEPSEEK, MIMO, LUNA]);
+    for (const basis of [plainBasis(panel), pathBasis("plus", 3, "MENU", { panel })]) {
+      const story = total(callsOf(basis, panel, "STORYTELLER")) + total(callsOf(basis, panel, "STORY_CHECKER"));
+      expect(total(callsOf(basis, panel, "STRUCTURE_REPAIR"))).toBe(story);
+      const off = Object.freeze({ ...basis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+      expect(total(callsOf(off, panel, "STRUCTURE_REPAIR"))).toBe(0n);
+      // The backups themselves are counted the same.
+      expect(callsOf(off, panel, "ANSWER_WRITER")).toEqual(callsOf(basis, panel, "ANSWER_WRITER"));
+    }
   });
 });

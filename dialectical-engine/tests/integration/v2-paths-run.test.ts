@@ -999,6 +999,39 @@ describe("each path's answer so far as soon as its own checks end, then the main
     expect(basis.LOOKED_UP + basis.RAN + basis.REASONING).toBe(roots.length);
   }, 900_000);
 
+  // The main answer used to have no backup writer: a Haiku draft refused after every repair left the debate with its paths' own lines
+  // while other companies stood unasked. A writer of a third company now writes it, by the rule every report and dig step has.
+  it("the main answer's writer refused after every repair: a writer of a third company writes it on the rounds after Haiku's, GLM checks it, and it is served", async () => {
+    const logged: Record<string, unknown>[] = [];
+    const warn = console.warn.bind(console);
+    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].includes("\"STORY_BACKUP_USED\"")) logged.push(JSON.parse(args[0]) as Record<string, unknown>);
+      else warn(...args);
+    });
+    const run = await runFive("paths-main-answer-backup-writer", { question: "preview-paths-main-backup-5404",
+      before: (request) => request.kind === "REPORT_ANSWER" && request.model === HAIKU ? { content: "not a main answer" } : null });
+    expect(run.result.kind).toBe("COMPLETED");
+    const main = run.called.filter((call) => /^(COMPOSER|POST_COMPOSE_R9):/u.test(call.key)).map((call) => [call.key, call.actor, call.outcome]);
+    const backupRef = PANEL_REFS[0]!;
+    // Haiku twice (its own call's second send), then the first company in panel order that is neither Haiku's nor GLM's, on round 3.
+    expect(main).toEqual([
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", expect.stringMatching(/haiku/iu), "FAILED"],
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", expect.stringMatching(/haiku/iu), "FAILED"],
+      ["COMPOSER:SYNTHESIZER:RETRY:3", backupRef, "OK"],
+      ["POST_COMPOSE_R9:EVALUATOR:3", expect.stringMatching(/fixture-a|glm/iu), "OK"]]);
+    expect(run.gates.requests.filter((request) => request.kind === "REPORT_ANSWER").map((request) => [request.model, request.answer]))
+      .toEqual([[HAIKU, "OK"], [HAIKU, "OK"], [DEEPSEEK, "OK"]]);
+    // Served as the backup wrote it: the main answer's segments, not one line per path.
+    const outcomes = await outcomesOf(run.debate.runId);
+    const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: own().ownerRef, legacyAskerId: null });
+    expect(answer!.composed_text.length).toBeGreaterThan(0);
+    expect(answer!.composed_text.map((segment) => segment.text)).not.toEqual([...outcomes.values()].map((outcome) => outcome.text?.line));
+    expect(answer!.serve_state).toBe("RECOMPOSED_ONCE");
+    // What the team reads: the story's backup line, codes and refs only.
+    expect(logged).toEqual([expect.objectContaining({ kind: "DEBATEAI_PATH_OUTCOME", event: "STORY_BACKUP_USED", runId: run.debate.runId,
+      step: "INVESTIGATION_REPORT_ANSWER", signal: "UNUSABLE", backupModel: backupRef })]);
+  }, 900_000);
+
   /*
    * Task 54c (owner, 4 Nov, "Keep all three"): a path debate's story keeps v4's web quotes (W1-5) and its backup storyteller (R1d),
    * through the runner as main.ts composes it. The third feature, the charts and tables call, is proven on the writer

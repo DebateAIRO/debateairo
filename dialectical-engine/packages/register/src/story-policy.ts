@@ -359,3 +359,11 @@ export const INVESTIGATION_REPORT_POLICY = Object.freeze({
   checkerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 32_768, deadlineMs: 300_000 }),
   firstDebateCheckerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 8_192, deadlineMs: 300_000 })
 } as const);
+
+/**
+ * THE ANSWER'S BACKUPS: how many AIs of other companies one answer call site asks, at most, after its planned writer or checker
+ * gave nothing usable or could not be reached: a classic debate's writer and checker (apps/runner answer-backups.ts) and a path
+ * debate's main-answer writer (apps/runner paths-main-answer.ts). Code-owned, as the report's numbers; the start-of-debate
+ * estimate counts the same number (apps/api preview-budget-estimate.ts).
+ */
+export const ANSWER_BACKUP_POLICY = Object.freeze({ perSite: 2 } as const);

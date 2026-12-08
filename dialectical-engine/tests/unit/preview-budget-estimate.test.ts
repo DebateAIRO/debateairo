@@ -119,8 +119,12 @@ const ASK_PROBE_MODELS = Object.freeze([GLM, GLM, DEEPSEEK, MIMO, QWEN]);
 // (2 panel members + fixture-b, the checker, off the panel) = 15; this ask's own health checks 5; one
 // unbilled retry per one-attempt debate call 30. Total 88 (the checker's repair took its unbilled retry's place).
 const EXPECTED_CALLS = 88;
-// With the 15% margin: ceil(101.2) = 102; plus 4 in flight = 106 calls needed.
-const CALLS_NEEDED = 106;
+// The answer's backups (at most two AIs of other companies per answer call site, from the panel): the panel's one other company,
+// DeepSeek, once per site, at its 3 writer and 3 checker sites, each with its unbilled retry: 12 more calls on the gate.
+const BACKUP_CALLS = 12;
+const GATE_CALLS = EXPECTED_CALLS + BACKUP_CALLS;
+// With the 15% margin: ceil(115) = 115; plus 4 in flight = 119 calls needed (before the backups: 102 and 106).
+const CALLS_NEEDED = 119;
 // One call at the realistic worst case, in nano-USD. Owner rulings 2026-10-10: request sizes become tokens at
 // 3 bytes per token (the gate itself keeps bytes = tokens). A debate call's prompt is 64 KiB: (65,536 + 2,048)
 // / 3 = 22,528 tokens; a story call's is its story size's largest measured request (+ 2,048) / 3; the answer
@@ -144,7 +148,9 @@ const REAL = Object.freeze({
   STORY_CHECKER_RETRY_GLM: STORY_IN.high.storyChecker * 150n + 131_072n * 500n,
   // LG-B (L26): the answer writer and checker (final writers) at the row's own maximum (GLM 131,072; MiMo 65,536).
   FW_GLM: IN * 150n + 131_072n * 500n,
-  FW_MIMO: IN * 430n + 65_536n * 870n
+  FW_MIMO: IN * 430n + 65_536n * 870n,
+  // The answer's backups on DeepSeek, the gate's dearest member for a writer's and a checker's call, at its own maximum (131,072).
+  FW_DEEPSEEK: IN * 200n + 131_072n * 600n
 });
 /** x 1.15, rounded up, as the estimate does. */
 const margin = (value: bigint) => (value * 115n + 99n) / 100n;
@@ -160,9 +166,11 @@ const margin = (value: bigint) => (value * 115n + 99n) / 100n;
 // Before the slow-answer ruling (2026-10-12; GLM's storyteller asked 32,768): 2 x (27,392,050 + 27,392,050 + ...),
 // 538,260,880, x 1.15 = 619,000,012 ($0.62).
 // Before story format robustness (2026-10-12): 2 x (17,008,050 + 23,008,050 + 16,332,850), 538,047,257 ($0.54).
+// The answer's backups add 6 calls on DeepSeek, each at its own maximum (REAL.FW_DEEPSEEK).
 const CALLS_BASE = 8n * REAL.GLM + 6n * REAL.FW_GLM + 16n * REAL.DEEPSEEK + 12n * REAL.PROBE_GLM + 6n * REAL.PROBE_DEEPSEEK + REAL.PROBE_MIMO
-  + REAL.PROBE_QWEN + 2n * (REAL.STORYTELLER_GLM + REAL.STORYTELLER_RETRY_GLM + REAL.STORY_CHECKER_GLM + REAL.STORY_CHECKER_RETRY_GLM);
-const CALLS_NANO = 1_297_297_612n;
+  + REAL.PROBE_QWEN + 2n * (REAL.STORYTELLER_GLM + REAL.STORYTELLER_RETRY_GLM + REAL.STORY_CHECKER_GLM + REAL.STORY_CHECKER_RETRY_GLM)
+  + 6n * REAL.FW_DEEPSEEK;
+const CALLS_NANO = 1_871_024_332n;
 /** The gate's largest worst-case reservation under the hard caps with GLM and DeepSeek switched on (DeepSeek, 256 KiB). */
 const LARGEST = 72_499_200n;
 const ESTIMATE = CALLS_NANO + 4n * LARGEST;
@@ -173,11 +181,13 @@ const MIMO_LARGEST = 142_110_720n;
 // (30 sites x 4), so 268 calls in all; an average call (4,000 in, 1,200 out) at each row's list price.
 const CALIBRATED = Object.freeze({ debateCallCount: "BASIS_CEILING" as const, pricer: calibratedEstimatePricer([]) });
 const CAL_EXPECTED_CALLS = 268;
+// On the gate, the answer's backups at the same ceiling (6 sites x 4 each, and their 24 unbilled retries): 316 calls.
+const CAL_GATE_CALLS = CAL_EXPECTED_CALLS + 48;
 const AVG = Object.freeze({ GLM: 1_200_000n, DEEPSEEK: 1_520_000n, MIMO: 2_764_000n, QWEN: 910_400n });
-// GLM: 32 + 12 + 12 debate, 12 checks, 8 story = 76 calls; DeepSeek: 32 + 32 reviews debate, 6 checks = 70;
-// MiMo, Qwen 1 each. 76 x 1,200,000 + 70 x 1,520,000 + 2,764,000 + 910,400 = 201,274,400; x 1.15 = 231,465,560.
-const CAL_BASE = 201_274_400n;
-const CAL_CALLS_NANO = 231_465_560n;
+// GLM: 32 + 12 + 12 debate, 12 checks, 8 story = 76 calls; DeepSeek: 32 + 32 reviews debate, 6 checks = 70, and the answer's
+// 24 backup calls = 94; MiMo, Qwen 1 each; every call at its row's average (AVG), then x 1.15.
+const CAL_BASE = 237_754_400n;
+const CAL_CALLS_NANO = 273_417_560n;
 const UNAVAILABLE = "ASK_MODEL_CANDIDATE_UNAVAILABLE";
 
 function remainingWith(patch: Partial<PreviewGateRemaining> = {}): PreviewGateRemaining {
@@ -253,7 +263,7 @@ describe("the start-of-debate estimate is a realistic worst case, per gate (pure
     expect(previewExpectedCalls({ basis: { panel_size: 2, max_model_attempts: 10 }, panel: PANEL, ...ROLES }).debate).toBe(10);
     const [need] = estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES });
     expect(margin(CALLS_BASE)).toBe(CALLS_NANO);
-    expect(need).toEqual({ gate: "deepinfra", modelIds: [GLM, DEEPSEEK], expectedCalls: EXPECTED_CALLS, callsWithMargin: 102, callsNanoUsd: CALLS_NANO });
+    expect(need).toEqual({ gate: "deepinfra", modelIds: [GLM, DEEPSEEK], expectedCalls: GATE_CALLS, callsWithMargin: 115, callsNanoUsd: CALLS_NANO });
     expect(previewGateEstimateNanoUsd(need!, remainingWith())).toBe(ESTIMATE);
     expect(previewGateEstimateCalls(need!, remainingWith())).toBe(CALLS_NEEDED);
   });
@@ -261,16 +271,18 @@ describe("the start-of-debate estimate is a realistic worst case, per gate (pure
   it("puts each call on the model that makes it: the panel's sites shared by the panel, the answer roles' on their models", () => {
     const calls = previewCallShares({ basis: basis(2), panel: PANEL, ...ROLES });
     expect(callsBy(calls)).toEqual({
-      [`${GLM} DEBATE`]: 8, [`${GLM} ANSWER_WRITER`]: 3, [`${GLM} ANSWER_CHECKER`]: 3, [`${GLM} UNBILLED_RETRY`]: 14, [`${DEEPSEEK} DEBATE`]: 16, [`${DEEPSEEK} UNBILLED_RETRY`]: 16,
+      [`${GLM} DEBATE`]: 8, [`${GLM} ANSWER_WRITER`]: 3, [`${GLM} ANSWER_CHECKER`]: 3, [`${GLM} UNBILLED_RETRY`]: 14, [`${DEEPSEEK} DEBATE`]: 16, [`${DEEPSEEK} UNBILLED_RETRY`]: 22,
+      // The answer's backups: DeepSeek, the panel's one other company, once per writer site and once per checker site.
+      [`${DEEPSEEK} ANSWER_WRITER`]: 3, [`${DEEPSEEK} ANSWER_CHECKER`]: 3,
       [`${GLM} PROBE`]: 12, [`${DEEPSEEK} PROBE`]: 6, [`${MIMO} PROBE`]: 1, [`${QWEN} PROBE`]: 1,
       [`${GLM} STORYTELLER`]: 2, [`${GLM} STORYTELLER_RETRY`]: 2, [`${GLM} STORY_CHECKER`]: 2, [`${GLM} STORY_CHECKER_RETRY`]: 2
     });
-    // The shares add up to the count exactly.
+    // The shares add up to the count exactly, with the answer's backups on top.
     const total = calls.shares.reduce((sum, share) => sum + share.numerator, 0n);
-    expect(total).toBe(BigInt(EXPECTED_CALLS) * calls.denominator);
+    expect(total).toBe(BigInt(GATE_CALLS) * calls.denominator);
     // The basis's ceiling (the calibrated mode) splits its 120 calls in the same proportions.
     expect(callsBy(previewCallShares({ basis: basis(2), panel: PANEL, ...ROLES, debateCallCount: "BASIS_CEILING" }))).toMatchObject({
-      [`${GLM} DEBATE`]: 32, [`${GLM} UNBILLED_RETRY`]: 56, [`${DEEPSEEK} DEBATE`]: 64, [`${DEEPSEEK} UNBILLED_RETRY`]: 64 });
+      [`${GLM} DEBATE`]: 32, [`${GLM} UNBILLED_RETRY`]: 56, [`${DEEPSEEK} DEBATE`]: 64, [`${DEEPSEEK} UNBILLED_RETRY`]: 88 });
     // The reviews (the basis's 8 REVIEWER sites) go to each gate's dearest panel member, here DeepSeek: a
     // node's review goes to another maker in a fixed order (apps/runner/src/index.ts:834), not evenly.
     // The answer checker on MiMo moves its 3 ANSWER_CHECKER calls (and their retries) there, and only those.
@@ -287,8 +299,9 @@ describe("the start-of-debate estimate is a realistic worst case, per gate (pure
   it("each gate is charged only for its own models' calls, each at its own row: an answer checker on another row costs exactly its calls", () => {
     const [need] = estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES, roleModels: { ...ROLE_MODELS, answerChecker: MIMO } });
     // 3 checker calls move from GLM to MiMo at each row's own maximum: + 3 x (66,703,360 - 68,915,200) = -6,635,520 before the margin (LG-B: MiMo's 65,536 out is below GLM's 131,072, so the move is now cheaper).
-    expect(need).toMatchObject({ modelIds: [GLM, DEEPSEEK, MIMO], callsNanoUsd: 1_289_666_764n });
-    expect(margin(CALLS_BASE + 3n * (REAL.FW_MIMO - REAL.FW_GLM))).toBe(1_289_666_764n);
+    // The answer's backups stay on the panel (DeepSeek): MiMo is not on it.
+    expect(need).toMatchObject({ modelIds: [GLM, DEEPSEEK, MIMO], callsNanoUsd: 1_863_393_484n });
+    expect(margin(CALLS_BASE + 3n * (REAL.FW_MIMO - REAL.FW_GLM))).toBe(1_863_393_484n);
     expect(() => estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES, roleModels: { ...ROLE_MODELS, answerWriter: "other/model" } })).toThrow();
     expect(() => estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES, roleProviderRefs: ["preview:unknown"] })).toThrow("PREVIEW_MODEL_UNREVIEWED");
   });
@@ -344,10 +357,10 @@ describe("the start-of-debate estimate is a realistic worst case, per gate (pure
     // An unknown size (and the default) is the largest.
     expect(PREVIEW_STORY_TIER_FALLBACK).toBe("high");
     expect(realisticWorstCasePricer(OUTPUT)(glm, "STORY_CHECKER")).toBe(REAL.STORY_CHECKER_GLM);
-    // The same debate by story size: low 1,241,950,642; medium 1,269,505,792; high 1,297,297,612 (x 1.15, rounded up).
+    // The same debate by story size, low, medium and high (x 1.15, rounded up), each with the answer's 6 backup calls on DeepSeek.
     const needAt = (tier: "low" | "medium" | "high") =>
       estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES, pricer: realisticWorstCasePricer(OUTPUT, tier) })[0]!.callsNanoUsd;
-    expect([needAt("low"), needAt("medium"), needAt("high")]).toEqual([1_241_950_642n, 1_269_505_792n, CALLS_NANO]);
+    expect([needAt("low"), needAt("medium"), needAt("high")]).toEqual([1_815_677_362n, 1_843_232_512n, CALLS_NANO]);
   });
 
   it("the app's own measured average replaces the default once it has 20 calls of that kind by that model, at today's prices", () => {
@@ -367,10 +380,11 @@ describe("the start-of-debate estimate is a realistic worst case, per gate (pure
       expect(previewCallAverage(GLM, type, measured)).toEqual({ inputTokens: 6_000n, outputTokens: 2_001n, measured: true });
     }
     expect(previewCallAverage(GLM, "PROBE", [...measured, sample(GLM, "DEBATE", 50, 9, 9)]).measured).toBe(false);
-    // In the gate's need: DeepSeek's 64 debate calls (its 32 and the 32 reviews) at 3,800,000 instead of 1,520,000.
+    // In the gate's need: DeepSeek's 64 debate calls (its 32 and the 32 reviews) and its 24 answer backup calls at the measured
+    // average instead of the default one.
     const [need] = estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES, debateCallCount: "BASIS_CEILING",
       pricer: calibratedEstimatePricer([sample(DEEPSEEK, "DEBATE", 20, 10_000, 3_000)]) });
-    expect(need!.callsNanoUsd).toBe((CAL_BASE + 64n * (3_800_000n - 1_520_000n)) * 115n / 100n);
+    expect(need!.callsNanoUsd).toBe((CAL_BASE + 88n * (3_800_000n - 1_520_000n)) * 115n / 100n);
   });
 
   it("reads the measured usage from the model-spend ledger: reviewed preview refs, debate and story charges, within the window", () => {
@@ -422,24 +436,24 @@ describe("the start-of-debate estimate is a realistic worst case, per gate (pure
     // The same debate under the strict bound and the basis's ceiling costs far more than the realistic worst case.
     const [bound] = estimatePreviewGateNeeds({ basis: basis(2), panel: PANEL, ...ROLES, pricer: strict, debateCallCount: "BASIS_CEILING" });
     expect(bound!.callsNanoUsd > 5n * CALLS_NANO).toBe(true);
-    expect(bound!.expectedCalls).toBe(CAL_EXPECTED_CALLS);
+    expect(bound!.expectedCalls).toBe(CAL_GATE_CALLS);
   });
 
   it("an unfinished debate holds its whole estimate but its ask's probes; an older model off the rows is priced at the dearest row", () => {
     const [hold] = estimateUnfinishedRunHolds({ registerVersion: 5, basis: basis(2), panel: PANEL }, ROLES);
-    // Without this ask's five health checks (2 x GLM, DeepSeek, MiMo, Qwen: 26,567,680): 1,101,517,200 x 1.15.
+    // Without this ask's five health checks (2 x GLM, DeepSeek, MiMo, Qwen), x 1.15; the answer's backups included.
     const askChecks = 2n * REAL.PROBE_GLM + REAL.PROBE_DEEPSEEK + REAL.PROBE_MIMO + REAL.PROBE_QWEN;
     expect(askChecks).toBe(26_567_680n);
-    expect(hold).toEqual({ gate: "deepinfra", modelIds: [GLM, DEEPSEEK], expectedCalls: EXPECTED_CALLS - 5, callsWithMargin: 96,
-      callsNanoUsd: 1_266_744_780n });
-    expect(margin(CALLS_BASE - askChecks)).toBe(1_266_744_780n);
+    expect(hold).toEqual({ gate: "deepinfra", modelIds: [GLM, DEEPSEEK], expectedCalls: GATE_CALLS - 5, callsWithMargin: 110,
+      callsNanoUsd: 1_840_471_500n });
+    expect(margin(CALLS_BASE - askChecks)).toBe(1_840_471_500n);
     const old = estimateUnfinishedRunHolds({ registerVersion: 5, basis: basis(2), panel: [{ provider_ref: "preview:other", model_id: "old/model" }] }, ROLES);
     const asMimo = estimateUnfinishedRunHolds({ registerVersion: 5, basis: basis(2), panel: [{ provider_ref: "preview:other", model_id: MIMO }] }, ROLES);
     expect(old[0]!.callsNanoUsd).toBe(asMimo[0]!.callsNanoUsd);
     // The same pricing as the new debate: a measured average applies to the held debate too.
     const measuredPricer = calibratedEstimatePricer([sample(DEEPSEEK, "DEBATE", 20, 10_000, 3_000)]);
     expect(estimateUnfinishedRunHolds({ registerVersion: 5, basis: basis(2), panel: PANEL }, ROLES, measuredPricer, "BASIS_CEILING")[0]!.callsNanoUsd)
-      .toBe((193_680_000n + 64n * (3_800_000n - 1_520_000n)) * 115n / 100n);
+      .toBe((193_680_000n + 24n * 1_520_000n + 88n * (3_800_000n - 1_520_000n)) * 115n / 100n);
   });
 
   it("a debate only writing its story holds the story's calls: 4 per round, the storyteller's and the checker's repair included", () => {
@@ -525,14 +539,14 @@ describe("evaluateAskAdmission on the preview asks the gate before any run exist
 
   it("debates still running hold their estimate: a pot that fits one debate refuses the second", async () => {
     const counters = { probes: 0, remaining: 0 };
-    // A running debate holds its estimate without its own ask's health checks: 1,266,744,780 and 96 calls.
-    const pot = remainingWith({ remainingNanoUsd: ESTIMATE + 1_266_744_780n - 1n });
+    // A running debate holds its estimate without its own ask's health checks (110 calls with the margin).
+    const pot = remainingWith({ remainingNanoUsd: ESTIMATE + 1_840_471_500n - 1n });
     const running = [{ basis: basis(2), panel: PANEL, registerVersion: 5 }];
     await expect(evaluateAskAdmission(settings(counters, { previewBudgetGate: gateWith(counters, async () => pot) }), ASK)).resolves.toBeDefined();
     await expect(evaluateAskAdmission(settings(counters, { previewBudgetGate: gateWith(counters, async () => pot, running) }), ASK))
       .rejects.toMatchObject({ name: "AskRefusal", code: "DAILY_COST_ENVELOPE_REACHED" });
     // The calls held count too.
-    const calls = remainingWith({ remainingCalls: CALLS_NEEDED + 95 });
+    const calls = remainingWith({ remainingCalls: CALLS_NEEDED + 109 });
     await expect(evaluateAskAdmission(settings(counters, { previewBudgetGate: gateWith(counters, async () => calls, running) }), ASK))
       .rejects.toMatchObject({ name: "AskRefusal", code: "DAILY_COST_ENVELOPE_REACHED" });
   });
@@ -548,7 +562,7 @@ describe("evaluateAskAdmission on the preview asks the gate before any run exist
       .rejects.toMatchObject({ name: "AskRefusal", code: "DAILY_COST_ENVELOPE_REACHED" });
     // Ten calls in flight need ten calls of room too.
     await expect(evaluateAskAdmission(settings(counters, { previewBudgetGate: gateWith(counters,
-      async () => remainingWith({ maxConcurrentCalls: 10, remainingCalls: 102 + 9 })) }), ASK))
+      async () => remainingWith({ maxConcurrentCalls: 10, remainingCalls: 115 + 9 })) }), ASK))
       .rejects.toMatchObject({ name: "AskRefusal", code: "DAILY_COST_ENVELOPE_REACHED" });
   });
 
@@ -1079,16 +1093,24 @@ describe("what one debate is estimated at with today's register (realistic worst
    * Claude Haiku in the estimate: the lower price step ($0.10 / $0.50), the same realistic sizes as every row. Prompt
    * caching (2026-10-12) leaves it there: only the cached system prefix pays the write premium, and reads cost a tenth.
    */
-  const haikuCall = (type: string): bigint => type === "PROBE" ? 3072n * 100n + 8192n * 500n : IN * 100n + 8192n * 500n;
+  const haikuCall = (type: string): bigint => type === "PROBE" ? 3072n * 100n + 8192n * 500n
+    // Its answer calls (the answer's backups) ask its row's own maximum, 128,000 tokens (LG-B).
+    : type === "ANSWER_WRITER" || type === "ANSWER_CHECKER" ? IN * 100n + 128_000n * 500n : IN * 100n + 8192n * 500n;
   /**
    * One debate's need of each gate at the largest story size: calls x 1.15 + calls in flight (10 DeepInfra, 2 Anthropic),
    * money x 1.15 + the gate's hold. Haiku's calls are the Anthropic gate's share.
    */
   const gateFigures = (panel: readonly { provider_ref: string; model_id: string }[], depth: number) => {
     const hasHaiku = panel.some((entry) => entry.model_id === HAIKU);
-    const shares = previewCallShares({ basis: basisFor(panel.length, depth), panel, roleModels, roleProviderRefs, storyRounds: 2,
-      maxCooldownHoldsPerRun: 2, askProbeModelIds: [...ASK_PROBE_MODELS, ...(hasHaiku ? [HAIKU] : [])] });
     const pricer = realisticWorstCasePricer(sent, "high");
+    const callOf = (model: string, type: string): bigint => model === HAIKU ? haikuCall(type) : pricer(previewModelRow(model)!, type as never);
+    // The answer's backups sit at each gate's dearest member for that call.
+    const dearestFor = (models: readonly string[], role: string): string => {
+      const type = role === "ANSWER" ? "ANSWER_CHECKER" : role;
+      return models.reduce((best, model) => callOf(model, type) > callOf(best, type) ? model : best);
+    };
+    const shares = previewCallShares({ basis: basisFor(panel.length, depth), panel, roleModels, roleProviderRefs, storyRounds: 2,
+      maxCooldownHoldsPerRun: 2, askProbeModelIds: [...ASK_PROBE_MODELS, ...(hasHaiku ? [HAIKU] : [])], dearestFor });
     const sums = { deepinfra: { calls: 0n, money: 0n }, anthropic: { calls: 0n, money: 0n } };
     for (const share of shares.shares) {
       // PR B: Haiku has a reviewed row of its own, on the Anthropic gate; it is priced here independently.
@@ -1096,7 +1118,7 @@ describe("what one debate is estimated at with today's register (realistic worst
       expect(previewModelRow(share.model)!.provider).toBe(haiku ? "anthropic" : "deepinfra");
       const sum = haiku ? sums.anthropic : sums.deepinfra;
       sum.calls += share.numerator;
-      if (share.type !== "UNBILLED_RETRY") sum.money += share.numerator * (haiku ? haikuCall(share.type) : pricer(previewModelRow(share.model)!, share.type));
+      if (share.type !== "UNBILLED_RETRY") sum.money += share.numerator * callOf(share.model, share.type);
     }
     const ceil = (value: bigint) => (value + shares.denominator - 1n) / shares.denominator;
     const figure = (sum: { calls: bigint; money: bigint }, inFlight: number, hold: bigint) =>
@@ -1143,10 +1165,13 @@ describe("what one debate is estimated at with today's register (realistic worst
     // = $0.0188416 less on each DeepInfra column; calls and the Anthropic column do not move.
     // Before: [2.05, 3.42, 4.14], [2.29, 4.46, 5.43], [2.77, 6.53, 8.01].
     // LG-B (L26, 2026-10-15): final writers at each model's own maximum. Before: [[2.03, 112], [3.41, 344], [4.12, 470], [0.98, 154]], [[2.27, 167], [4.44, 528], [5.41, 700], [1.25, 237]], [[2.75, 277], [6.51, 896], [7.99, 1160], [1.77, 403]].
+    // The answer's backups (at most two AIs per answer site, of neither the writer's company nor the checker's, from the panel, on
+    // every gate at its dearest eligible member): none on free (no third company), +28 calls on premium and all five (MiMo and Qwen),
+    // Anthropic +14 (Haiku, one member).
     expect(table).toEqual([
-      [[2.77, 112], [4.15, 344], [4.86, 470], [0.98, 154]],
-      [[3.01, 167], [5.18, 528], [6.15, 700], [1.25, 237]],
-      [[3.49, 277], [7.25, 896], [8.73, 1160], [1.77, 403]]
+      [[2.77, 112], [5.07, 372], [5.78, 498], [1.44, 168]],
+      [[3.01, 167], [6.1, 556], [7.07, 728], [1.7, 251]],
+      [[3.49, 277], [8.17, 924], [9.65, 1188], [2.23, 416]]
     ]);
     // PR B: the real estimate gives each gate exactly its share (the Anthropic gate's hold from its own /remaining).
     for (const depth of [1, 2, 3]) {
@@ -1164,7 +1189,7 @@ describe("what one debate is estimated at with today's register (realistic worst
         expect(calls).toBeLessThanOrEqual(1320);
       }
       expect(fiveAnthropic![0]).toBeLessThanOrEqual(3.3);
-      // Made-up room (all five at depth 3 needs 403).
+      // Made-up room (all five at depth 3 needs 416 calls).
       expect(fiveAnthropic![1]).toBeLessThanOrEqual(440);
     }
   });
@@ -1252,14 +1277,17 @@ describe("a rotated debate: each role on every gate, at that gate's dearest pane
     // DeepInfra columns. Free's checker is not MiMo and Anthropic's is Haiku (still 8,192): unchanged; calls unchanged.
     // Before: premium 3.7 / 4.73 / 6.8, all five 4.41 / 5.7 / 8.29.
     // LG-B (L26, 2026-10-15): final writers at each model's own maximum. Before: [[2.08, 106], [3.75, 338], [4.46, 465], [1.2, 177]], [[2.33, 161], [4.78, 522], [5.75, 695], [1.47, 260]], [[2.81, 272], [6.85, 890], [8.34, 1155], [1.99, 426]].
+    // The answer's backups, as in the table above: none on free (the rotation's writer and checker are its two companies), +28
+    // calls on premium and all five, Anthropic +14.
     expect(table).toEqual([
-      [[3.19, 106], [4.57, 338], [5.28, 465], [2.1, 177]],
-      [[3.43, 161], [5.6, 522], [6.57, 695], [2.36, 260]],
-      [[3.92, 272], [7.67, 890], [9.16, 1155], [2.89, 426]]
+      [[3.19, 106], [5.72, 366], [6.43, 492], [2.56, 191]],
+      [[3.43, 161], [6.75, 550], [7.72, 722], [2.82, 274]],
+      [[3.92, 272], [8.82, 918], [10.31, 1182], [3.35, 439]]
     ]);
     for (const [free, premium, fiveDeepinfra, fiveAnthropic] of table) {
       for (const [dollars, calls] of [free!, premium!, fiveDeepinfra!]) { expect(dollars).toBeLessThanOrEqual(11); expect(calls).toBeLessThanOrEqual(1320); }
-      expect(fiveAnthropic![0]).toBeLessThanOrEqual(3.3);
+      // The answer's backups took the rotated all-five debate at depth 3 past the made-up room here, so the made-up room is larger.
+      expect(fiveAnthropic![0]).toBeLessThanOrEqual(3.41);
       expect(fiveAnthropic![1]).toBeLessThanOrEqual(440);
     }
   });

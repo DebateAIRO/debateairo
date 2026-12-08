@@ -112,7 +112,8 @@ describe("a halted leg's planned count counts only the legs that can run", () =>
 
 describe("re-claim and cross-reply checks read the shape's own roots", () => {
   it("the exhausted-site check at claim reads root 1's seat in the shape's root order", () => {
-    const check = slice("const spentSites: { readonly row: SeatKeyRow }[] = [];", "for (const synthesis of [");
+    // The check ends where the cited row is read; an answer site is no longer part of it (it is reached and its backups answer).
+    const check = slice("const spentSites: { readonly row: SeatKeyRow }[] = [];", "const cited = spentSites.find(");
     expect(check).toContain("const seat = claimRootSeats[rootIndex];");
     expect(RUNNER).toContain("const claimRootSeats: readonly RunSeat[] = shapeRun === null ? seatBook.position : shapeSeatOrder(seatBook.position);");
   });
