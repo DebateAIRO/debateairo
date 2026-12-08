@@ -1,6 +1,6 @@
 import type { AiProblemLine, AiProblemRow } from "@debateai/contract";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
-import { formatCount, formatShare } from "./aiCostWords";
+import { formatCount, formatShare, shownStepName } from "./aiCostWords";
 
 /*
  * What the Team page's "AI problems" tab writes: a step's name, a rate, how the problems ended, a cut-off's limit and thinking, a
@@ -12,9 +12,9 @@ const ENDINGS = ["asked_again", "repaired", "backup", "not_answered", "unknown"]
 /** What the page writes where a number is not known. */
 export const NOTHING = "—";
 
-/** A step by its plain words, else by its code (a step the server has no words for is still shown). */
-export function stepName(step: Readonly<{ step: string; words: string | null }>): string {
-  return step.words ?? step.step;
+/** A step by its short name, else its plain words, else its code (a step the server has no name for is still shown). */
+export function stepName(step: Readonly<{ step: string; name: string | null; words: string | null }>): string {
+  return shownStepName(step.name, step.words, step.step);
 }
 
 /** "3 of 7 (42.9%)": how many of the step's calls by that AI had this problem. */

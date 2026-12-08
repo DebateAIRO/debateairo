@@ -196,6 +196,77 @@ export const COST_STEP_WORDS: Readonly<Record<string, string>> = Object.freeze({
   "SUPPORT": "the help chat"
 });
 
+/**
+ * What each step is called in a table: a short name, "Area: thing", that fits one line of a narrow column. The tables show
+ * the name and keep the step's words above as its hover hint, so one entry here for each entry there. A backup checker's
+ * call keeps its step's name: its family is its step's family.
+ */
+export const COST_STEP_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  "JUDGE": "Debate: positions",
+  "JUDGE:root": "Debate: positions",
+  "JUDGE:defender": "Debate: support points",
+  "JUDGE:critic": "Debate: attack points",
+  "JUDGE:cross-root": "Debate: cross answers",
+  "PANEL": "Panel: grading",
+  "JUDGE:review": "Review: second AI check",
+  "VERDICT:judge": "Verdict: judges",
+  "VERDICT:investigate": "Verdict: look-up",
+  "STOPPING:round": "Debate: another round?",
+  "MAP:gap": "Map: missing points",
+  "MAP:gap-paths": "Map: missing paths",
+  "WEB:plan": "Web: search plan",
+  "WEB:read1": "Web: reader 1",
+  "WEB:pick": "Web: page pick",
+  "WEB:prepick": "Web: whole-page pick",
+  "WEB:read-top": "Web: readers 2 and 3",
+  "WEB_RESEARCHED:read1": "Web: added, reader 1",
+  "WEB_RESEARCHED:read-top": "Web: added, readers 2+3",
+  [COST_STEP_WEB_SEARCH]: "Web: searches",
+  "PATH_OUTCOME:WRITER": "Path: answer",
+  "PATH_OUTCOME:CHECKER": "Path: answer check",
+  "COMPOSER:SYNTHESIZER": "Main answer: writing",
+  "POST_COMPOSE_R9:EVALUATOR": "Main answer: check",
+  "REPAIR:STRUCTURE": "Repair: reply form",
+  [COST_STEP_RUN_WITHOUT_CALL]: "Debate: unrecorded call",
+  "RUN_UNANSWERED": "Debate: never answered",
+  "STORY": "Story: other",
+  "STORY:STORYTELLER": "Story: writing",
+  "STORY:CHECKER": "Story: check",
+  "STORY:CHARTS": "Story: charts",
+  "STORY_UNANSWERED": "Story: never answered",
+  "PATH_REWRITE": "Dig: path rewrite",
+  "PATH_REWRITE:WRITER": "Dig: path rewrite",
+  "PATH_REWRITE:CHECKER": "Dig: rewrite check",
+  "PATH_REWRITE:SUGGEST": "Dig: next-dig ideas",
+  "PATH_CLIMB": "Dig: climb rewrite",
+  "PATH_CLIMB:WRITER": "Dig: climb rewrite",
+  "PATH_CLIMB:CHECKER": "Dig: climb check",
+  "ANSWER_UPDATE": "Dig: answer update",
+  "ANSWER_UPDATE:ANSWER": "Dig: answer update",
+  "ANSWER_UPDATE:ANSWER_ASKED": "Dig: update, asked paths",
+  "ANSWER_UPDATE:ANSWER_CHECK": "Dig: update check",
+  "INVESTIGATION_REPORT": "Report: other",
+  "INVESTIGATION_REPORT:ANSWER": "Report: answer",
+  "INVESTIGATION_REPORT:ANSWER_ASKED": "Report: asked paths",
+  "INVESTIGATION_REPORT:ANSWER_CHECK": "Report: answer check",
+  "INVESTIGATION_REPORT:STORY": "Report: story",
+  "INVESTIGATION_REPORT:STORY_CHECK": "Report: story check",
+  "CONTRIBUTION_CHECK": "Check: contribution",
+  "CONTRIBUTION_CHECK:CHECKER": "Check: contribution",
+  "PUBLIC_REPORT": "Public report: other",
+  "PUBLIC_REPORT:ANSWER": "Public report: answer",
+  "PUBLIC_REPORT:ANSWER_ASKED": "Public report: asked paths",
+  "PUBLIC_REPORT:ANSWER_CHECK": "Public report: answer check",
+  "PUBLIC_REPORT:STORY": "Public report: story",
+  "PUBLIC_REPORT:STORY_CHECK": "Public report: story check",
+  "SYNTHESIS_CHECK": "Check: answer safety",
+  "LANGUAGE_CHECK": "Check: language",
+  "QUESTION_CHECK": "Check: question safety",
+  "ASK_CLARIFY": "Debate: clarifying asks",
+  "PRE_START": "Debate: start paths",
+  "SUPPORT": "Help: chat"
+});
+
 /** The seven jobs in the reader's words, and the line for every call that is none of them. */
 export const COST_JOB_WORDS: Readonly<Record<string, string>> = Object.freeze({
   POSITION: "writing a position",
@@ -216,6 +287,16 @@ export function costStepWords(code: string): string | null {
   if (family === undefined || source === undefined) return null;
   const sourceWords = COST_STEP_WORDS[source];
   return sourceWords === undefined ? null : `${sourceWords}, at ${COST_STEP_WORDS[family] ?? family}`;
+}
+
+/** The short name for a step's code, built as its words are: its own entry, else its source's name with the family's after it, else none. */
+export function costStepName(code: string): string | null {
+  const whole = COST_STEP_NAMES[code];
+  if (whole !== undefined) return whole;
+  const [source, family] = code.split("/", 2);
+  if (family === undefined || source === undefined) return null;
+  const sourceName = COST_STEP_NAMES[source];
+  return sourceName === undefined ? null : `${sourceName}, at ${COST_STEP_NAMES[family] ?? family}`;
 }
 
 const SUMMED = ["charges", "chargeMicros", "inputTokens", "outputTokens", "cachedInputTokens", "cachedReportedCharges"] as const;

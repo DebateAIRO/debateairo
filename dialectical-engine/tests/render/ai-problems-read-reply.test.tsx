@@ -33,7 +33,7 @@ const READ = { reply: ANSWER, refusal_detail: DETAIL, basis: "PAID", facts: { si
   finish_reason: "stop", limit: 8192, thinking_tokens: 512, issues: ["TOO_LONG@problem"] } };
 const row = (overrides: Record<string, unknown>) => ({
   at: "2026-12-07T21:30:00.000Z", run_id: DEBATE, root_run_id: DEBATE, started_at: "2026-12-07T20:00:00.000Z", plan_tier: "premium", publication_ref: null,
-  step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer", site: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: "preview:glm-test",
+  step: "INVESTIGATION_REPORT:ANSWER_CHECK", name: "Report: answer check", words: "the final report: checking its answer", site: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: "preview:glm-test",
   level: "high", kind: "FORM_REFUSED", backup: false, issues: null, input_tokens: 11, output_tokens: 22, thinking_tokens: 0, limit: 8_192, charge_micros: 33,
   ended: "NOT_ANSWERED", reply_ref: REFUSED, ...overrides
 });

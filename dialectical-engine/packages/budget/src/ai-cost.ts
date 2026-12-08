@@ -8,7 +8,7 @@
  * the rows handed in, so each table adds up to its total. Pure: it reads nothing and writes nothing.
  */
 import { TypedDomainError } from "@debateai/kernel";
-import { COST_STEP_WORDS, costStepCode, costStepWords } from "./cost-readout.js";
+import { COST_STEP_NAMES, COST_STEP_WORDS, costStepCode, costStepName, costStepWords } from "./cost-readout.js";
 import { isWebSearchProviderRef } from "./web-charge.js";
 
 /** The sums every line of one debate carries. Amounts in millionths of a dollar. */
@@ -77,7 +77,7 @@ export interface AiCostDebateAnswer {
 }
 
 export type AiCostPart = Readonly<{ kind: "DEBATE" | "STORY" | "DIG"; run_id: string; started_at: string | null; public_dig: boolean }> & Readonly<AiCostSums>;
-export type AiCostStepLine = Readonly<{ code: string; words: string | null }> & Readonly<AiCostSums>;
+export type AiCostStepLine = Readonly<{ code: string; name: string | null; words: string | null }> & Readonly<AiCostSums>;
 export type AiCostModelLine = Readonly<{ provider_ref: string; maker: string | null; model_id: string | null }> & Readonly<AiCostSums>;
 
 export interface AiCostDebateView {
@@ -98,7 +98,7 @@ export interface AiCostPageView {
   to: string;
   total: Readonly<{ charge_micros: number; charges: number }>;
   debates: Readonly<{ count: number; median_micros: number | null; ninetieth_micros: number | null; dearest: readonly AiCostDebateLineAnswer[] }>;
-  outside: readonly Readonly<{ source: string; words: string | null; charge_micros: number; charges: number }>[];
+  outside: readonly Readonly<{ source: string; name: string | null; words: string | null; charge_micros: number; charges: number }>[];
   vendors: readonly Readonly<{ month: string; vendor: string; charge_micros: number; charges: number }>[];
 }
 
@@ -230,7 +230,7 @@ export function buildAiCostDebate(answer: AiCostDebateAnswer): AiCostDebateView 
     parts: Object.freeze(parts),
     steps: linesBy(answer.groups, stepCodeOf, (group) => {
       const code = stepCodeOf(group);
-      return { code, words: costStepWords(code) };
+      return { code, name: costStepName(code), words: costStepWords(code) };
     }),
     models: linesBy(answer.groups, (group) => JSON.stringify([group.provider_ref, group.maker, group.model_id]),
       (group) => ({ provider_ref: group.provider_ref, maker: group.maker, model_id: group.model_id })),
@@ -276,7 +276,9 @@ export function buildAiCostPage(answer: AiCostSpanAnswer, days: number, gateOf: 
         listed_charge_micros: line.listed_charge_micros, listed_charges: line.listed_charges
       })))
     }),
-    outside: Object.freeze([...outside].map(([source, sums]) => Object.freeze({ source, words: Object.hasOwn(COST_STEP_WORDS, source) ? COST_STEP_WORDS[source]! : null, ...sums }))
+    outside: Object.freeze([...outside].map(([source, sums]) => Object.freeze({ source,
+      name: Object.hasOwn(COST_STEP_NAMES, source) ? COST_STEP_NAMES[source]! : null,
+      words: Object.hasOwn(COST_STEP_WORDS, source) ? COST_STEP_WORDS[source]! : null, ...sums }))
       .sort((left, right) => right.charge_micros - left.charge_micros || byText(left.source, right.source))),
     // The latest month first; inside a month the dearest vendor first.
     vendors: Object.freeze([...vendors.values()].map((line) => Object.freeze(line))

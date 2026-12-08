@@ -35,7 +35,7 @@ function spanPage(days: number) {
     days, from: days === 30 ? "2026-11-04" : "2026-11-27", to: "2026-12-03",
     total: { charge_micros: days === 30 ? 7_654_321 : 1_234_567, charges: 120 },
     debates: { count: 2, median_micros: 41_000, ninetieth_micros: 380_000, dearest: [line(DEBATE, 412_345, "premium", 2), line(OTHER, 25_000, "classroom", 0)] },
-    outside: [{ source: "START_LISTS", words: "The small AIs before Start", charge_micros: 3_100, charges: 4 }, { source: "PUBLICATION_CHECK", words: null, charge_micros: 900, charges: 1 }],
+    outside: [{ source: "START_LISTS", name: "Debate: start lists", words: "The small AIs before Start", charge_micros: 3_100, charges: 4 }, { source: "PUBLICATION_CHECK", name: null, words: null, charge_micros: 900, charges: 1 }],
     vendors: [{ month: "2026-11", vendor: "vendor-a", charge_micros: 1_000_000, charges: 80 }, { month: "2026-12", vendor: "vendor-b", charge_micros: 234_567, charges: 40 }]
   };
 }
@@ -51,8 +51,8 @@ function debate(listed: boolean) {
       { kind: "DIG", run_id: DIG, started_at: "2026-11-30T11:00:00.000Z", public_dig: true, ...sums(100_000, 8, listed ? 4 : 0) }
     ],
     steps: [
-      { code: "PATH_WRITE", words: "Writing the paths", ...sums(250_000, 10, 0) },
-      { code: "PATH_CHECK:TINY", words: null, ...sums(37, 1, 0) }
+      { code: "PATH_WRITE", name: "Path: writing", words: "Writing the paths", ...sums(250_000, 10, 0) },
+      { code: "PATH_CHECK:TINY", name: null, words: null, ...sums(37, 1, 0) }
     ],
     models: [{ provider_ref: "vendor-a:model-one", maker: "Maker One", model_id: "model-one", ...sums(412_308, 29, 0) }],
     unanswered: { charge_micros: listed ? 1_500 : 0, charges: listed ? 1 : 0 }
@@ -114,7 +114,9 @@ describe("the Owner's AI cost", () => {
       ["30 Nov 2026", "c5000000", "classroom", "0", "$0.0250", "9", "Show"]
     ]);
     expect(host.textContent).toContain("These charges belong to a person, not to one debate.");
-    expect(cells("[data-ai-cost-outside]")).toEqual([["The small AIs before Start", "$0.0031", "4"], ["PUBLICATION_CHECK", "$0.0009", "1"]]);
+    // A step's cell: its short name, then its long words for a screen reader; the words are its hover hint too.
+    expect(cells("[data-ai-cost-outside]")).toEqual([["Debate: start lists (The small AIs before Start)", "$0.0031", "4"], ["PUBLICATION_CHECK", "$0.0009", "1"]]);
+    expect(host.querySelector<HTMLElement>("[data-ai-cost-outside] [data-step-hint=START_LISTS]")!.title).toBe("The small AIs before Start");
     expect(host.textContent).toContain("By vendor, by month");
     expect(host.textContent).toContain("to hold against that vendor's invoice");
     expect(cells("[data-ai-cost-vendor-table]")).toEqual([["November 2026", "vendor-a", "$1.00", "80"], ["December 2026", "vendor-b", "$0.2346", "40"]]);
@@ -139,7 +141,10 @@ describe("the Owner's AI cost", () => {
       ["The story", "c2000000", "$0.0123", "2", "3%"],
       ["Public dig", "c3000000", "$0.1000", "8", "24.3%"]
     ]);
-    expect([...host.querySelectorAll("[data-ai-cost-steps] tbody tr")].map((row) => row.querySelector("td")!.textContent)).toEqual(["Writing the paths", "PATH_CHECK:TINY"]);
+    expect([...host.querySelectorAll("[data-ai-cost-steps] tbody tr")].map((row) => row.querySelector("td")!.textContent)).toEqual(["Path: writing (Writing the paths)", "PATH_CHECK:TINY"]);
+    const hint = host.querySelector<HTMLElement>("[data-ai-cost-steps] [data-step-hint=PATH_WRITE]")!;
+    expect([hint.title, hint.firstChild!.textContent]).toEqual(["Writing the paths", "Path: writing"]);
+    expect(host.querySelector("[data-ai-cost-steps] [data-step-hint=\"PATH_CHECK:TINY\"]")).toBeNull();
     expect(text("[data-ai-cost-models] tbody")).toContain("vendor-a:model-one");
     expect(text("[data-ai-cost-cache]")).toBe("The vendors had already seen 20% of the input tokens. 20 of the 30 AI calls and web searches report this; the others count as not seen.");
     expect(text("[data-ai-cost-unanswered]")).toBe("AI calls sent and never answered: 1, costing $0.0015. They are in every sum above.");
