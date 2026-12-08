@@ -3203,6 +3203,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               // rejected output back into the instruction compartment. It goes
               // through the same door as the first packet, with no exception.
               assertFramedPrompt(repair);
+              // A routed call with a reply for the copy sends no re-ask that would not fit (the packet cap, the window, the
+              // input line), as for a reply whose form is broken: nothing is sent, and the copy, whose own packet is small,
+              // copies that reply.
+              if (routed && copyCandidate !== null && !await sendable(repair, attemptTokenCeiling)) {
+                throw new ProviderStructureUnrepairedError(copyCandidate.rejected, attempt, copyCandidate.rawArtifactRef,
+                  copyCandidate.ledgerEntryRef, copyCandidate.reply, repairAttempts);
+              }
               attemptPacket = repair;
               repairForm = "FULL";
               repairAttempts += 1;
@@ -3375,7 +3382,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          * (`followUpResend`, the preview policy's wait), so the call's first send is never paid twice. Then, when the call's
          * reply to the original question was broken in form, the copy call copies that reply, and the call ends for it with
          * the follow-up's failure named. A usage cap keeps its own path below (the seat caller switches on it at once), and so
-         * does an oversized packet (our own refusal, the same every time): neither is the vendor failing the follow-up.
+         * does an oversized packet (our own refusal, the same every time): neither is the vendor failing the follow-up. (A
+         * follow-up that would not fit is not sent at all when the call has a reply for the copy: the copy copies it.)
          */
         if (routed && followUpAttempt && failedBeforeReply && !packetRefused
           && !(error instanceof TypedDomainError && error.code === PROVIDER_USAGE_CAP)) {
@@ -3429,8 +3437,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     }
     // The same AI's follow-up to a reply whose form was broken gave nothing usable: the copy call copies the best reply the call
     // has (`copyCandidate`), never a dead end. Only when the call ended on that refused reply (or on a send that could not go out
-    // after it): a later send that ended the call on a stop of its own (its money unrecorded, a usage cap, an oversized packet)
-    // ends it with that stop, and no copy is sent.
+    // after it): a later send that ended the call on a stop of its own (its money unrecorded, a usage cap) ends it with that
+    // stop, and no copy is sent. A later send that would not fit was never sent: the copy was asked for before it.
     if (copyCandidate !== null && lastContentRejection !== null) {
       throw new ProviderStructureUnrepairedError(copyCandidate.rejected, attemptsMade, copyCandidate.rawArtifactRef,
         copyCandidate.ledgerEntryRef, copyCandidate.reply, repairAttempts);
@@ -3608,8 +3616,9 @@ export {
   salvageStructureReply, structureSalvageFor, type StructureSalvage, type StructureSalvageRefusal,
   // How the same AI is asked again about a reply whose form is broken, before the structure-repair call.
   structureFollowUpFor, structureFollowUpsFor,
-  // A reclaim replays a call code rescued, or one its short follow-up answered, from its recorded rows.
-  structureReplayReaders
+  // A reclaim replays a call code rescued, or one its short follow-up answered, from its recorded rows, and a recorded copy
+  // only when it still passes the live copy's check.
+  structureCopyAccepts, structureReplayReaders
 } from "./structure-repair.js";
 export * from "./anthropic-token-count.js";
 export * from "./preview-test.js";

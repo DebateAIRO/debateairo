@@ -1252,6 +1252,41 @@ export const STRUCTURE_REPAIR_PASSED_STOPS = Object.freeze(
 const NOT_VERBATIM = JSON.stringify([{ code: "custom", path: [], message: "STRUCTURE_REPAIR_NOT_VERBATIM" }]);
 
 /**
+ * The check the copy's reply must pass, against the reply it copied (`broken`): the step's own check first. The step's
+ * classifier does not hand back the value it accepts, so the check then reads the copy's decoded value and refuses every reply
+ * the step's fixer would have had to drop, cut or rename a value of (a key the form does not have, a trimmed or renamed id):
+ * what the step accepts is then exactly that value, plus at most a value the step's own schema allows in one form only
+ * (ONLY_VALUE_FILLED, EMPTY_LIST, MAP_LEANS_DEFAULTED), which code fills, never the repair model. Last, every word of the
+ * copied reply must be kept.
+ */
+function structureCopyCheck(classify: NonNullable<ProviderCallRequest["classifyContent"]>, broken: string, answerForm: string,
+  textsKept: StructureRepairTextsKept): (content: string, reply?: ModelReplyFacts) => ContentClassification {
+  return (content, reply) => {
+    const classified = classify(content, reply);
+    if (classified.parseStatus !== "PARSED") return classified;
+    if (contentRepairsOf(classified).some((repair) => VALUE_CHANGING_REPAIRS.has(repair))) {
+      return { parseStatus: "SCHEMA_FAILED", parseError: NOT_VERBATIM };
+    }
+    const decoded = decodeModelJson(content, reply);
+    return decoded.ok && structureRepairKeepsWords(broken, decoded.value, answerForm, { textsKept })
+      ? classified : { parseStatus: "SCHEMA_FAILED", parseError: NOT_VERBATIM };
+  };
+}
+
+/**
+ * A recorded copy, read back on a reclaim: whether its reply (`content`) passes the very check the live copy passed, against
+ * the reply it copied (`copied`) and the call's own request. False for a request with no check of its own. It may throw (the
+ * step's classifier, its answer form); the caller treats a throw as false.
+ */
+export function structureCopyAccepts(request: ProviderCallRequest, copied: string, content: string, reply: ModelReplyFacts): boolean {
+  const classify = request.classifyContent;
+  if (classify === undefined) return false;
+  const check = structureCopyCheck(classify, copied, framedAnswerForm(request.packet),
+    structureRepairTextsKeptAt(request.callSiteKey, request.lane));
+  return check(content, reply).parseStatus === "PARSED";
+}
+
+/**
  * The one copy call, on the best reply the call has whose form is broken (`unrepaired`). Accepted: that reply's own
  * identity and refs with the copy as its content. Not accepted (refused, unavailable, cut off, a transport death): the
  * call ends as the original AI's refused reply, built from the same facts (its send count, its refusal, its artifact and
@@ -1302,22 +1337,7 @@ async function repairStructure(request: ProviderCallRequest, unrepaired: Provide
       // The caller's own check of each send (a closing's reserve) covers the repair model's send too.
       ...(request.admitAttempt === undefined ? {} : { admitAttempt: request.admitAttempt }),
       ...(brokenText === null ? {} : { replyRecord: record!, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, brokenText) }),
-      classifyContent: (content, reply): ContentClassification => {
-        const classified = classify(content, reply);
-        if (classified.parseStatus !== "PARSED") return classified;
-        // Task 12 review (a, b): the step's own classifier does not hand back the value it accepts, so the check reads the
-        // repair's decoded value and refuses every reply the step's fixer would have had to drop, cut or rename a value
-        // of (a key the form does not have, a trimmed or renamed id): what the step accepts is then exactly that value,
-        // plus at most a value the step's own schema allows in one form only (ONLY_VALUE_FILLED, EMPTY_LIST,
-        // MAP_LEANS_DEFAULTED), which code fills, never the repair model.
-        if (contentRepairsOf(classified).some((repair) => VALUE_CHANGING_REPAIRS.has(repair))) {
-          return { parseStatus: "SCHEMA_FAILED", parseError: NOT_VERBATIM };
-        }
-        const decoded = decodeModelJson(content, reply);
-        return decoded.ok && structureRepairKeepsWords(broken, decoded.value, answerForm,
-          { textsKept: structureRepairTextsKeptAt(request.callSiteKey, request.lane) })
-          ? classified : { parseStatus: "SCHEMA_FAILED", parseError: NOT_VERBATIM };
-      }
+      classifyContent: structureCopyCheck(classify, broken, answerForm, structureRepairTextsKeptAt(request.callSiteKey, request.lane))
     });
   } catch (error) {
     // A money stop is the run's own and keeps its name: the cost-envelope refusals, and the run's spend stops

@@ -368,17 +368,24 @@ describe("a stop on the judge call's third send after a follow-up that gave noth
     expect(seatFailureCause(error)).toBe("USAGE_CAP");
   });
 
-  it("the third send's packet was over the cap: the call ends there, as an oversized packet always ends it", async () => {
+});
+
+describe("a judge call's third send that would not fit the packet cap", () => {
+  it("is never sent: no stop of the run's, so the copy copies the best earlier reply, as for a reply whose form is broken", async () => {
     const huge = buildFramedPrompt({ contract: { contractId: "test.oversized.v1", instruction: "Answer.", answerForm: "Return {}." },
       material: [{ name: "padding", content: "x".repeat(300 * 1024) }] }).packet;
-    const { judge, bodies } = relayJudge([...FIRST_TWO, { content: JSON.stringify(BASE) }]);
-    const repair = untouched();
-    const error = await routed(judge, repair).call({ ...panelRequest(scoreRequest()), buildRepairPacket: () => huge })
-      .catch((caught: unknown) => caught);
+    // The first reply is read and patched, the short follow-up's answer is no object, so the full re-ask would be the third send.
+    const { judge, bodies } = relayJudge([{ content: WRAPPED_QUALITY }, { content: "not json" }, { content: JSON.stringify(BASE) }]);
+    const repair = scriptedRepairGateway(JSON.stringify(BASE));
+    const result = await withStructureRepair(judge, { providerRef: HAIKU_REF, gateway: repair.gateway, bound: ROUTE_BOUND })
+      .call({ ...panelRequest(scoreRequest()), buildRepairPacket: () => huge });
     expect(bodies).toHaveLength(2);
-    expect(repair.requests).toEqual([]);
-    expect(error).toBeInstanceOf(ProviderCallFailedError);
-    expect(seatFailureCause(error)).toBeNull();
+    expect(repair.requests).toHaveLength(1);
+    // The short follow-up wrote no whole answer, so the best earlier reply is the first one.
+    expect(brokenReplyOf(repair.requests[0]!)).toBe(WRAPPED_QUALITY);
+    // The patch and the copy: the re-ask that would not fit was not sent.
+    expect(result).toMatchObject({ repairForm: "STRUCTURE", repairAttempts: 2 });
+    expect(JSON.parse(result.content)).toEqual(BASE);
   });
 });
 

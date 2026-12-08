@@ -4,6 +4,7 @@ import {
   ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND,
   STRUCTURE_REPAIR_PROMPT_CONTRACT,
   buildFramedPrompt,
+  mergePatchReply,
   planPatchFollowUp,
   readRecordedProviderReply,
   rebuildRecordedCallContent,
@@ -25,7 +26,7 @@ import {
   type RecordedAttempt
 } from "../../apps/runner/src/run-replay.js";
 import {
-  BASE, KEYLESS, PANEL_KEY, PATCH_REPLY, WRAPPED, WRAPPED_ECHO, WRAPPED_QUALITY, classifyPanel, panelFramed, panelRequest
+  BASE, KEYLESS, PANEL_KEY, PATCH_REPLY, WRAPPED_ECHO, WRAPPED_QUALITY, classifyPanel, panelFramed, panelRequest
 } from "../support/structure-salvage-shapes.js";
 
 /**
@@ -457,9 +458,52 @@ describe("a call the structure-repair call answered, on replay", () => {
     expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: rows[1], copy: rows[2], answered: null, repairAttempts: 2 });
   });
 
-  it("a merged short follow-up copied, which no reply holds whole: named after the follow-up's try, as the gateway named it", () => {
-    const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), tried("{\"evidence.quality\": {\"value\": 0.5}}", 2, "patch"), copyOf(JSON.stringify(WRAPPED))];
-    expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: rows[1] });
+  it("a merged short follow-up copied, which no reply holds whole: replayed, named after the follow-up's try, as the merge made again is the copied text", async () => {
+    const STILL_WRAPPED_PATCH = "{\"evidence.quality\": {\"value\": 0.5}}";
+    const plan = structureReplayReaders(panelCall())!.structureFollowUpPlan(WRAPPED_QUALITY, STOP);
+    const merged = plan === null ? null : mergePatchReply(plan, STILL_WRAPPED_PATCH, STOP);
+    if (merged === null || !merged.ok) throw new Error("the fixture's short follow-up must merge into the first reply's object");
+    const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), tried(STILL_WRAPPED_PATCH, 2, "patch"), copyOf(merged.content)];
+    expect(replayOf(recordedCalls(rows)[0]!, PANEL_FP)).toMatchObject({ accepted: rows[1], copied: { text: merged.content, mergedInto: rows[0] } });
+    const inner = noPost();
+    const result = await replayingGateway(createReplayBook({ calls: recordedCalls(rows), earlierNodes: [] }), inner, () => undefined, true)
+      .call(panelCall());
+    expect(result).toMatchObject({ content: JSON.stringify(BASE), rawArtifactRef: rows[1]!.rawArtifactRef, ledgerEntryRef: rows[1]!.ledgerEntryRef,
+      repairAttempts: 2 });
+    expect(inner.sent).toBe(0);
+  });
+
+  it("a copied text no readable reply holds, and no merge of the two replies makes: the call is made again, never named after another try", async () => {
+    // The copy took the first reply, whose stored reply cannot be read now, while the follow-up's can: the follow-up's reply and
+    // row would be an answer the live call never used.
+    const unreadableFirst = tried(WRAPPED_QUALITY, 1, PANEL_FP, { artifact: { ...artifact(WRAPPED_QUALITY, 1), rawText: "not a vendor body" } });
+    const cases = [
+      [unreadableFirst, tried(SECOND, 2, "re-ask"), copyOf(WRAPPED_QUALITY)],
+      // Both replies read, and the follow-up's whole answer merges into nothing that is the copied text.
+      [tried(WRAPPED_QUALITY, 1, PANEL_FP), tried(SECOND, 2, "re-ask"), copyOf(KEYLESS)]
+    ];
+    for (const rows of cases) {
+      const inner = noPost();
+      await expect(replayingGateway(createReplayBook({ calls: recordedCalls(rows), earlierNodes: [] }), inner, () => undefined, true)
+        .call(panelCall())).rejects.toThrow("no POST on a replay");
+      expect(inner.sent).toBe(1);
+    }
+  });
+
+  it("a recorded copy that changed a word of the reply it copied is not replayed: the live copy's own check refuses it", async () => {
+    const changed = JSON.stringify({ ...BASE, steelman: { ...BASE.steelman, summary: BASE.steelman.summary.replace("strongest", "best") } });
+    // The step's own check accepts it: only the copy's word-for-word check refuses it.
+    expect(classifyPanel(changed).parseStatus).toBe("PARSED");
+    const rows = [tried(WRAPPED_QUALITY, 1, PANEL_FP), noReply("re-ask"), copyOf(WRAPPED_QUALITY, changed)];
+    const inner = noPost();
+    await expect(replayingGateway(createReplayBook({ calls: recordedCalls(rows), earlierNodes: [] }), inner, () => undefined, true)
+      .call(panelCall())).rejects.toThrow("no POST on a replay");
+    expect(inner.sent).toBe(1);
+    // The same copy with every word kept is replayed.
+    const kept = noPost();
+    await replayingGateway(createReplayBook({ calls: recordedCalls([rows[0]!, rows[1]!, copyOf(WRAPPED_QUALITY)]), earlierNodes: [] }), kept,
+      () => undefined, true).call(panelCall());
+    expect(kept.sent).toBe(0);
   });
 
   it("a stored reply's name in the copy's prompt names the try it copied", () => {
