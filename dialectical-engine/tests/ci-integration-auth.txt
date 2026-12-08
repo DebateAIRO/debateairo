@@ -225,3 +225,7 @@ tests/integration/publish-waits-0237.test.ts
 # (a broken count, a part above the whole or without it written as null); the CHECKs refuse a negative count, a part above the whole
 # and a part without it written past the ledger; rows written without the columns stay NULL; and the step applied twice.
 tests/integration/cache-write-tokens-0238.test.ts
+# Late, not lost (0239): a story's first failure kept late with its material sealed; each try taken once, spaced as a dig's steps;
+# after a day one email, ids and codes only; a money stop; the Owner's press of a story and not of a report; the person's page and
+# the estimate's hold; an erased debate; who may call what; the team's list; the account's deletion; and the step applied twice.
+tests/integration/late-work-0239.test.ts
