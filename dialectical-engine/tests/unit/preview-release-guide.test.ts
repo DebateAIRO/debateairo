@@ -3563,3 +3563,42 @@ describe('SB5e: team funding\'s lines in the new release\'s api file follow SB3\
     }
   });
 });
+
+/**
+ * A step prints fixed codes, counts, names and versions, never an address. The gateway witness's output may name one, so
+ * no step in the three server guides prints it: each prints only whether it said PASS, and the guides tell root how to
+ * read the output by hand. Every step that runs the witness is counted, so a new one is read here first.
+ */
+describe('the gateway witness\'s output is never printed', () => {
+  const RUNS = 'gateway-route-witness.mjs check 2>&1)';
+  const NOTE = '(its output stays unprinted: it may name an address)';
+  const guides = {
+    'deploy/preview-release/v1/README.md': 7,
+    'deploy/preview-lifecycle/v1/README.md': 3,
+    'deploy/preview-auth-dev/v1/MAIN-SITE.md': 0
+  } as const;
+
+  for (const [path, count] of Object.entries(guides)) {
+    it(`${path}: ${count} steps run the witness, and none prints what it said`, () => {
+      const lines = read(path).split('\n');
+      const runs = lines.flatMap((line, index) => line.includes(RUNS) ? [index] : []);
+      expect(runs).toHaveLength(count);
+      for (const at of runs) {
+        // The line that runs it and the line after it, which decides on PASS in some steps.
+        for (const line of [lines[at]!, lines[at + 1]!]) {
+          expect(line, line).not.toMatch(/echo "\$W"|printf[^;]*\$W|cut -c1-400/);
+          for (const said of line.match(/"[^"]*the gateway witness (?:did not say PASS|check refused)[^"]*"/g) ?? []) expect(said, line).toContain(NOTE);
+        }
+      }
+    });
+  }
+
+  it('both guides tell root how to read the witness\'s output by hand', () => {
+    const byHand = '/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check';
+    for (const path of ['deploy/preview-release/v1/README.md', 'deploy/preview-lifecycle/v1/README.md']) {
+      const prose = read(path).replace(/\s+/g, ' ');
+      expect(prose, path).toContain(`Root reads ${path.includes('release') ? 'the output' : 'it'} by running the witness by hand`);
+      expect(prose, path).toContain(`\`${byHand}\``);
+    }
+  });
+});

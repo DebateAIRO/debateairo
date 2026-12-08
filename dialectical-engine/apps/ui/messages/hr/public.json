@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Ovlašteni pregled: samo za vlasnika, nije dostupan na javnoj stranici.",
   "public.publication.statusUnavailable": "Status objave nije dostupan.",
   "public.publication.publishedSuccess": "Rasprava je objavljena. Svatko s poveznicom može je pročitati, a tražilice je mogu indeksirati.",
+  "public.publication.waiting": "Objava čeka svoje provjere. Postat će javna sama od sebe kad ih prođe.",
   "public.publication.changeUnauthorized": "Promjena objave nije odobrena. Ponovno provjerite lozinku i autentifikacijski kod.",
   "public.publication.deletedCleaned": "Privatna rasprava izbrisana je. Njezin šifrirani sadržaj sada je nečitljiv; ostao je samo zapis o brisanju.",
   "public.publication.deletionPending": "Brisanje privatne rasprave čeka trajno čišćenje ključeva.",

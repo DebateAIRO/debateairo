@@ -94,6 +94,8 @@ import {
   PLAN_TIER_ROSTERS,
   PublicationContentRefusalSchema,
   PublicationTransitionSchema,
+  PublishWaitCancelledSchema,
+  PublishWaitingSchema,
   RunVisibilitySchema,
   OwnerPublicChangesSchema,
   DIG_NOT_PUBLISHABLE,
@@ -199,10 +201,10 @@ import {
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
-import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
-import { linkPreStartTry, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
+import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
 import {
   MAX_OWNER_PRIVATE_HISTORY_SCAN,
   RELEASE_LIFECYCLE_STATES,
@@ -418,6 +420,7 @@ import type { PublicationApplication } from "./publications.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
+import type { PublishWaits } from "./publish-wait.js";
 import { createPublicationReviewOwnerRoutes } from "./publication-review/owner.js";
 import { OPEN_SYNTHESIS_ANSWER_ACCESS, type SynthesisAnswerAccess } from "./synthesis-check/hold.js";
 import type { AnswerStoryApplication } from "./stories.js";
@@ -1686,6 +1689,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/runs/{id}/events", auth: "user", resource: "run-owner", action: "read-events" },
   { route: "GET /v1/runs/{id}/answer", auth: "user", resource: "run-owner", action: "read-run-answer" },
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
+  // Migration 0237: the person stops a Publish that waits for its checks, owner-scoped in the database.
+  { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
   { route: "GET /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "read-review" },
   // V4 account memory (N7, N11, migration 0131): a debate's last visit and its dig links, owner-scoped in the database.
@@ -2137,6 +2142,12 @@ export interface ApiOptions {
    */
   readonly publicationContentCheck?: PublicationContentCheck;
   readonly synthesisPublishGate?: SynthesisPublishGate;
+  /**
+   * Migration 0237 (./publish-wait.ts): a Publish whose check could not run is kept as a wait and published by the sweep when its checks
+   * pass (202 WAITING_FOR_CHECKS), a second press while it waits starts nothing, and the visibility read tells the owner where it stands.
+   * Absent, a check that could not run answers 503 PUBLICATION_CHECK_UNAVAILABLE as before, and POST /v1/runs/{id}/publish-wait/cancel 404.
+   */
+  readonly publishWaits?: PublishWaits;
   readonly synthesisAnswerAccess?: SynthesisAnswerAccess;
   /**
    * Verdict story (spec 2026-09-26 §10). Optional like `publications`: the
@@ -5796,8 +5807,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         ...(known.digRoot === null ? {} : { dig_root: known.digRoot }),
         ...(served && known.totals !== undefined ? { totals: known.totals } : {}) };
     };
+    // Migration 0237: on the owner's finished debates, a Publish that waits for its checks, or one that ended without publishing and that
+    // the owner has not seen on the debate's page yet. A read that fails leaves the rows without the mark.
+    const authenticatedOwner = request.authenticatedSession;
+    const waitMarks: ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED"> = options.publishWaits === undefined || authenticatedOwner === undefined
+      || items.length === 0 ? new Map()
+      : await options.publishWaits.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
+        .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const waitPart = (runRef: string) => {
+      const mark = waitMarks.get(runRef.toLowerCase());
+      return mark === undefined ? {} : { publish_wait: mark };
+    };
     return reply.send(AnswerIndexSchema.parse({ ...index,
-      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true) })),
+      items: items.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref) })),
       open_runs: index.open_runs.map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false) })) }));
   });
 
@@ -6121,9 +6143,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         runId,
         authenticated
       });
-      return visibility === null
-        ? reply.status(404).send({ error: "RUN_NOT_FOUND" })
-        : reply.send(RunVisibilitySchema.parse(visibility));
+      if (visibility === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      // Migration 0237: a private debate's publishing wait, or how the latest one ended, told to its owner. A read that fails says nothing more.
+      const wait = visibility.state !== "PRIVATE" || visibility.dig === true || options.publishWaits === undefined ? null
+        : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      // An ending told here is no longer news on the owner's list. A mark that fails to be written leaves the list's mark as it was.
+      if (wait !== null && wait.state !== "WAITING") await options.publishWaits?.markSeen({ runId, authenticated }).catch(() => undefined);
+      return reply.send(RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait }));
     }
   );
   // The owner's own map of a public debate: what its page shows that the debate's own answer does not (public-tree.ts
@@ -6207,6 +6233,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (await options.publications.isDig?.({ runId, authenticated }) === true) {
         return reply.status(409).send(DigNotPublishableSchema.parse({ error: DIG_NOT_PUBLISHABLE, message: DIG_NOT_PUBLISHABLE }));
       }
+      // Migration 0237: a press while the debate already waits for its checks starts no second wait and no second set of checks. A read
+      // that fails is no wait: the press goes on as before, and the database's own open answers ALREADY_WAITING if one is open.
+      const publishWaits = options.publishWaits;
+      const waitingAlready = publishWaits === undefined ? null
+        : await publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      if (waitingAlready?.state === "WAITING") return reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
       // NV-46: every content check is counted per owner before any judge call; a failed preflight is not counted.
       if (!admitOrRefuse(reply, "publishChecks", "POST /v1/runs/{id}/publish", authenticated.ownerRef)) return reply;
       // FIX-HS2-p1 sd-B1 (ruling R-P): each private-content phase holds the run's lease (one pooled client) only
@@ -6232,6 +6264,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         }
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
+      const pressedAnswer = answer;
+      /**
+       * A check could not run (no verdict): with waits wired, the press is kept as a wait while its grant is still live, and the debate goes
+       * public by itself when its checks pass (202). Without them, or when the wait cannot be kept (the grant ran out meanwhile, the debate
+       * may not wait), the house 503 as before. Never for a verdict: a refusal or a flag answers below exactly as before. The wait is bound
+       * to `digest`, the copy built before the check that could not run (null: none, and the press cannot wait).
+       */
+      const checkUnavailable = async (digest: string | null) => {
+        const waiting = publishWaits === undefined || digest === null ? false
+          : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer, publicCopyDigest: digest })
+            .catch(() => false);
+        return waiting
+          ? reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }))
+          : reply.status(503).send({ error: "PUBLICATION_CHECK_UNAVAILABLE", message: "PUBLICATION_CHECK_UNAVAILABLE" });
+      };
+      // Migration 0237: the copy this press is on, built before the end-of-debate check as a Publish builds its own before its publication
+      // check, so a wait that check leaves is bound to what the person pressed on and not to a copy built after minutes of tries.
+      const pressedCopyDigest = publishWaits === undefined || options.publications.publicCopyDigest === undefined ? null
+        : await options.publications.publicCopyDigest({ runId, answer: pressedAnswer, authenticated, source: sourceFor(request), contentLease })
+          .catch(() => null);
       const synthesisDecision = await (options.synthesisPublishGate ?? UNCONFIGURED_SYNTHESIS_PUBLISH_GATE).decide({
         runId, answer, contentLease, startedAt
       });
@@ -6249,9 +6301,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         }
         return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
       }
-      if (synthesisDecision === "UNAVAILABLE") {
-        return reply.status(503).send({ error: "PUBLICATION_CHECK_UNAVAILABLE", message: "PUBLICATION_CHECK_UNAVAILABLE" });
-      }
+      if (synthesisDecision === "UNAVAILABLE") return checkUnavailable(pressedCopyDigest);
       const published = await options.publications.publish({
         runId,
         answer,
@@ -6271,13 +6321,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           statement: published.statement
         }));
       }
-      if (published.state === "CHECK_UNAVAILABLE") {
-        return reply.status(503).send({
-          error: "PUBLICATION_CHECK_UNAVAILABLE",
-          message: "PUBLICATION_CHECK_UNAVAILABLE"
-        });
-      }
+      // The copy the publication check was asked about, built before it: what this press is on.
+      if (published.state === "CHECK_UNAVAILABLE") return checkUnavailable(published.public_copy_digest ?? null);
       return reply.status(201).send(PublicationTransitionSchema.parse(published));
+    }
+  );
+  // Migration 0237: the person stops a Publish that waits for its checks. Nothing was public while it waited, so nothing else changes; a
+  // try already under way finds the wait stopped and publishes nothing. NOT_WAITING when none was open (it ended or published first).
+  api.post<{ Params: { id: string } }>(
+    "/v1/runs/:id/publish-wait/cancel",
+    credentialRoutePolicy("POST /v1/runs/{id}/publish-wait/cancel"),
+    async (request, reply) => {
+      const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+      const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
+      const authenticated = request.authenticatedSession;
+      if (runId === null || authenticated === undefined || options.publishWaits === undefined) {
+        return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      }
+      const cancelled = await options.publishWaits.cancel({ runId, authenticated });
+      return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );
   const publicationReviewOwner = options.publicationReviews === undefined ? null : createPublicationReviewOwnerRoutes({
@@ -6972,10 +7034,13 @@ export interface RunCreationSettings {
    * `busyModelIds` (preview only, spec 2026-10-11 busy model §3/§3a): the models whose probe this round
    * was a gate-proven unbilled refusal, none of them in the panel (`createProviderDiscoveryResolver`'s
    * preview round, which never resends at ask time).
+   * `absentFailureCodes` (preview only): for each model the round asked for that is not in the panel, the failure code
+   * its health check recorded this round, by model id; read only for the operator's line when such a model sits out.
    * `probeModelIds`: the models this ask may seat. The preview round probes only their targets; absent means every
    * declared target (`DiscoverProviderPanel`).
    */
-  readonly resolveDiscoveredPanel: (probeModelIds?: readonly string[]) => Promise<readonly DiscoveredPanelMember[] & Readonly<{ busyModelIds?: readonly string[] }>>;
+  readonly resolveDiscoveredPanel: (probeModelIds?: readonly string[]) => Promise<readonly DiscoveredPanelMember[]
+    & Readonly<{ busyModelIds?: readonly string[]; absentFailureCodes?: Readonly<Record<string, string>> }>>;
   readonly resolveEnvelopeBasis: (input: {
     readonly depthParams: Readonly<Record<string, unknown>>;
     readonly riskTier: RiskTier;
@@ -7497,29 +7562,29 @@ async function admitWithScorecard(input: Readonly<{
 }
 
 /**
- * Spec 2026-10-11 busy model §3: on the preview, a roster model missing from the panel sits out instead
- * of refusing the ask when ALL of these hold; otherwise the ask refuses exactly as before.
- *  · every missing model was busy: its probe this round was a gate-proven unbilled refusal (§3a: one
- *    probe per model, no resend at ask time; a billed failure, a wrong model, or a target the gate
- *    does not serve still refuses);
- *  · the remaining panel passes the existing maker admission AND keeps at least two makers, which
- *    rotation needs;
- *  · a role rotation pin will be written (the register row is ON). The pin is picked from the admitted
- *    panel, so no role is ever pinned to the sat-out model and the runner never calls or probes it in
- *    that debate. Without a pin the sealed answer roles stay in force, and a sealed role naming the
- *    busy model would refuse at claim (J24), so the ask keeps today's refusal.
- * The run's frozen panel is then the members that answered; the estimate prices exactly that panel.
+ * On the preview, a plan model that did not pass its health check this round sits out the debate instead of refusing
+ * the ask when ALL of these hold; otherwise the ask refuses exactly as before.
+ *  · the panel came from the preview's own probe round (it reports its busy models), so every plan model was checked
+ *    just now, once, with no resend;
+ *  · the models that did answer are of at least two different makers (the company that made the model, not the one
+ *    that serves it) and pass the existing maker admission. Two makers is what keeps a checker of another maker than
+ *    its writer, and a path debate's two makers;
+ *  · a role rotation pin will be written (the register row is ON). The pin is picked from the models that answered,
+ *    so no role is ever pinned to a model that sits out, and the runner never calls or probes it in that debate. Without
+ *    a pin the sealed answer roles stay in force, and a sealed role naming the missing model would refuse the run when
+ *    it is picked up, so the ask keeps its refusal.
+ * Why a model is missing does not change this: busy, a failed or wrong answer, or a model its gate no longer serves all
+ * sit out the same way. The run's frozen panel is the models that answered, so every seat is filled from them and the
+ * gate estimate prices exactly them.
  */
-function busyModelsSitOut(
+function missingModelsSitOut(
   settings: RunCreationSettings,
   previewConfig: PreviewProviderTestConfig | undefined,
-  missing: readonly string[],
   busyModelIds: readonly string[] | undefined,
   remaining: readonly DiscoveredPanelMember[],
   riskTier: RiskTier
 ): boolean {
   if (previewConfig === undefined || settings.roleRotation === undefined || busyModelIds === undefined) return false;
-  if (!missing.every((modelId) => busyModelIds.includes(modelId))) return false;
   if (new Set(remaining.map((member) => member.maker)).size < 2) return false;
   try {
     assertMakerAdmission(riskTier, makerAvailabilityFor(remaining));
@@ -7605,13 +7670,14 @@ export async function evaluateAskAdmission(
   const missing = roster.filter((modelId) =>
     !filteredPanel.some((member) => member.model_id === modelId)
   );
-  if (missing.length > 0 && !busyModelsSitOut(settings, previewConfig, missing, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
-    markAskRefusal(new TypedDomainError(
-      "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
-      `The ${ask.plan_tier} plan needs ${missing.join(", ")}, and ${
-        missing.length === 1 ? "it is" : "they are"
-      } not available right now`
-    ));
+  const planModelsUnavailable = (): never => markAskRefusal(new TypedDomainError(
+    "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
+    `The ${ask.plan_tier} plan needs ${missing.join(", ")}, and ${
+      missing.length === 1 ? "it is" : "they are"
+    } not available right now`
+  ));
+  if (missing.length > 0 && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
+    planModelsUnavailable();
   }
   const makerAvailability = makerAvailabilityFor(filteredPanel);
   try {
@@ -7641,6 +7707,8 @@ export async function evaluateAskAdmission(
     }
     roleRotation = pickRotatedRoles({ panel: filteredPanel, counts, seed: roleRotationSeed(ask) });
   }
+  // A model sits out only on a debate whose roles are pinned from the models that answered (`missingModelsSitOut`).
+  if (missing.length > 0 && roleRotation === null) planModelsUnavailable();
   let envelopeBasis: Readonly<Record<string, unknown>>;
   try {
     const makers = new Set(filteredPanel.map((entry) => entry.maker)).size;
@@ -7666,6 +7734,13 @@ export async function evaluateAskAdmission(
   } catch (error) {
     markAskRefusal(error);
   }
+  // On the preview, a debate none of whose seats is on the structure-repair model's gate, while that gate is shut, is
+  // admitted with no structure repair for its whole life: its receipt says so, so the estimate below and every holding of
+  // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
+  if (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null })) {
+    envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+  }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
   // money must fit what the gate has left today, BEFORE any run exists. The panel is known and the
   // basis resolved; the only model calls so far are discovery's. A refusal is the daily code (429).
@@ -7682,6 +7757,7 @@ export async function evaluateAskAdmission(
       markAskRefusal(error);
     }
   }
+  if (missing.length > 0) logPlanModelsSatOut(ask.plan_tier, settings.registerVersion, missing, discoveredPanel, filteredPanel);
   return {
     risk,
     envelopeBasis,
@@ -7689,6 +7765,34 @@ export async function evaluateAskAdmission(
     criticUnavailableCap: applyCriticUnavailableCap(makerAvailability),
     ...(roleRotation === null ? {} : { roleRotation })
   };
+}
+
+/**
+ * The operator's line for an ask admitted while plan models sat out (`missingModelsSitOut`), written once the admission
+ * has passed every check, so the team can count such debates and why each model was missing. Each model comes with the
+ * failure code its health check recorded this round (the code its probe row keeps; null when the round recorded none),
+ * and the line says how many models and makers were left. Ids and codes only: never the question or the person.
+ */
+function logPlanModelsSatOut(
+  planTier: string,
+  registerVersion: number,
+  missing: readonly string[],
+  discovered: Readonly<{ absentFailureCodes?: Readonly<Record<string, string>> }>,
+  remaining: readonly DiscoveredPanelMember[]
+): void {
+  const codes = discovered.absentFailureCodes;
+  console.error(JSON.stringify(Object.freeze({
+    event: "api.ask.plan_model_sat_out",
+    code: "PLAN_MODEL_SAT_OUT",
+    planTier,
+    registerVersion,
+    satOut: missing.map((modelId) => Object.freeze({
+      modelId,
+      failureCode: codes !== undefined && Object.hasOwn(codes, modelId) ? codes[modelId] : null
+    })),
+    modelsLeft: remaining.length,
+    makersLeft: new Set(remaining.map((member) => member.maker)).size
+  })));
 }
 
 /**

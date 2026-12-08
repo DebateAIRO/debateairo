@@ -71,7 +71,7 @@ import {
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
-import { WEB_CALL_ALLOWANCES, WEB_SEARCH_REQUEST_MICROS, webCallTokens, type ProviderTargetPrice, type WebRolePrices } from "@debateai/budget";
+import { WEB_CALL_ALLOWANCES, WEB_SEARCH_REQUEST_MICROS, receiptRefusesStructureRepair, webCallTokens, type ProviderTargetPrice, type WebRolePrices } from "@debateai/budget";
 import type { Pool, PoolClient } from "pg";
 import {
   admittedEngineOf, admittedLengthOf, admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens
@@ -739,9 +739,11 @@ function dearestPanelMemberPerGate(panelModels: readonly string[]): readonly Rea
 /**
  * The kinds of call placed on one gate's dearest panel member: the roles a rotated debate places on a panel member
  * (spec 2026-10-11, Part 5; ANSWER is the answer checker, ANSWER_WRITER the writer), and a shaped run's map merge and
- * choose (controller ruling X1: any member may hold that seat).
+ * choose (controller ruling X1: any member may hold that seat). PATH_OUTCOME_WRITER and PATH_OUTCOME_CHECKER: a path's
+ * answer so far, written and checked by the rotation's pair when the fixed final seats are not held.
  */
-type PreviewRotatedRoleKind = "ANSWER" | "ANSWER_WRITER" | "MAP_MERGE" | "MAP_CHOOSE" | "STORYTELLER" | "STORY_CHECKER";
+type PreviewRotatedRoleKind = "ANSWER" | "ANSWER_WRITER" | "MAP_MERGE" | "MAP_CHOOSE" | "STORYTELLER" | "STORY_CHECKER"
+  | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER";
 
 /**
  * Spec 2026-10-11 Part 5: of one gate's panel models, the one whose call of this role kind costs the
@@ -755,7 +757,8 @@ function dearestByPricer(pricer: PreviewCallPricer, rowOf: (model: string) => Pr
     const row = rowOf(model);
     switch (role) {
       case "ANSWER": return pricer(row, "ANSWER_CHECKER");
-      case "ANSWER_WRITER": case "MAP_MERGE": case "MAP_CHOOSE": return pricer(row, role);
+      case "ANSWER_WRITER": case "MAP_MERGE": case "MAP_CHOOSE": case "PATH_OUTCOME_WRITER": case "PATH_OUTCOME_CHECKER":
+        return pricer(row, role);
       case "STORYTELLER": return pricer(row, "STORYTELLER") + pricer(row, "STORYTELLER_RETRY");
       case "STORY_CHECKER": return pricer(row, "STORY_CHECKER") + pricer(row, "STORY_CHECKER_RETRY");
       default: return exhaustive(role);
@@ -799,7 +802,9 @@ export type PreviewCallShares = Readonly<{ denominator: bigint; shares: readonly
  * answer and the story's first loop on the fixed final seats (PREVIEW_V2_FINAL_SEATS: the writer writes, the checker
  * checks) whatever the register's roles or a rotation pin, and engine 2's second story loop (the backup storyteller's)
  * on every gate at its dearest member; every path's answer so far (`path_outcome_sites`), half on each seat as
- * PATH_OUTCOME_WRITER / PATH_OUTCOME_CHECKER, each with its unbilled retry.
+ * PATH_OUTCOME_WRITER / PATH_OUTCOME_CHECKER, each with its unbilled retry. A rotated path debate whose panel does not
+ * hold both fixed seats (one sat out at Start) has all of those final calls made by the rotation's writer and checker
+ * instead, as the runner seats them, so each is priced on every gate at its dearest member, never on the absent seat.
  * Fractions are kept exact: every numerator is over the one `denominator`.
  */
 export function previewCallShares(input: Readonly<{
@@ -863,6 +868,8 @@ export function previewCallShares(input: Readonly<{
   }
   const perGate = (role: PreviewRotatedRoleKind): readonly string[] =>
     [...panelGates.values()].map((models) => input.dearestFor!(models, role));
+  // A path debate's final calls sit on the fixed seats only when they are held (`previewFinalSeatsHeld`).
+  const finalSeatsHeld = previewFinalSeatsHeld(panelModels, rotated);
   const shares: PreviewCallShare[] = [];
   const add = (model: string, type: PreviewCallType, numerator: bigint): void => {
     if (numerator > 0n) shares.push(Object.freeze({ model, type, numerator }));
@@ -921,7 +928,7 @@ export function previewCallShares(input: Readonly<{
       }
       // X1: one merge and one choose per run; any member may hold the seat, so every gate carries each whole call.
       for (const type of mapLongTypes) for (const model of perGate(type)) addDebate(model, debate * members, type);
-      if (pathDebate !== null) {
+      if (pathDebate !== null && finalSeatsHeld) {
         // Task 40: a path debate's main answer and every path's answer so far on the fixed final seats, whatever the
         // register's roles or a rotation pin; the outcome sites are half written and half checked, each with its retry.
         const { writer, checker } = PREVIEW_V2_FINAL_SEATS;
@@ -933,9 +940,15 @@ export function previewCallShares(input: Readonly<{
       } else if (rotated) {
         // The careful side: every gate carries the writer's and checker's sites at its dearest member (spec Part 5); the
         // writer's member at the writer's own price (PF5), the checker's at the checker's (both final writers, LG-B).
+        // A path debate whose panel does not hold both fixed final seats has its answers so far written and checked by
+        // the same pair, so each gate carries those too, at its dearest member for each kind.
+        const outcomesPerSeat = pathDebate === null ? 0n : BigInt(sites.pathOutcomes / 2);
         for (const models of panelGates.values()) {
           addDebate(input.dearestFor!(models, "ANSWER_WRITER"), BigInt(sites.answerWriter) * debate * members, writerType);
           addDebate(input.dearestFor!(models, "ANSWER"), BigInt(sites.answerChecker) * debate * members, "ANSWER_CHECKER");
+          if (outcomesPerSeat === 0n) continue;
+          addDebate(input.dearestFor!(models, "PATH_OUTCOME_WRITER"), outcomesPerSeat * debate * members, "PATH_OUTCOME_WRITER");
+          addDebate(input.dearestFor!(models, "PATH_OUTCOME_CHECKER"), outcomesPerSeat * debate * members, "PATH_OUTCOME_CHECKER");
         }
       } else {
         addDebate(input.roleModels.answerWriter, BigInt(sites.answerWriter) * debate * members, writerType);
@@ -957,7 +970,9 @@ export function previewCallShares(input: Readonly<{
       tellers: () => rotated ? perGate("STORYTELLER") : [input.roleModels.storyteller!],
       checkers: () => rotated ? perGate("STORY_CHECKER") : [input.roleModels.storyChecker!] }]
     : [{ rounds: BigInt(input.storyRounds) * denominator,
-      tellers: () => [PREVIEW_V2_FINAL_SEATS.writer], checkers: () => [PREVIEW_V2_FINAL_SEATS.checker] },
+      // Told on the fixed seats when they are held; else by the rotation's pair, so on each gate at its dearest member.
+      tellers: () => finalSeatsHeld ? [PREVIEW_V2_FINAL_SEATS.writer] : perGate("STORYTELLER"),
+      checkers: () => finalSeatsHeld ? [PREVIEW_V2_FINAL_SEATS.checker] : perGate("STORY_CHECKER") },
     ...(engineSites === null ? [] : [{ rounds: BigInt(input.storyRounds) * denominator,
       tellers: () => perGate("STORYTELLER"), checkers: () => perGate("STORY_CHECKER") }])];
   let repairs = 0n;
@@ -981,7 +996,8 @@ export function previewCallShares(input: Readonly<{
   // ceiling, never as a story retry (a checker's retry asks half the repair's answer cap). The repair call carries no
   // repair packet of its own, so the preview policy gives it owner ruling 5's one resend after an unbilled refusal: that
   // UNBILLED_RETRY is counted with it, as for every debate call (Task 14 review).
-  const repairModel = input.structureRepairModel ?? null;
+  // A run admitted with the repair model's gate shut sends no repair call for its whole life (its receipt says so).
+  const repairModel = receiptRefusesStructureRepair(input.basis) ? null : input.structureRepairModel ?? null;
   if (repairModel !== null) addDebate(repairModel, repairs, "STRUCTURE_REPAIR");
   return Object.freeze({ denominator, shares: Object.freeze(shares) });
 }
@@ -1001,13 +1017,21 @@ export type PreviewGateNeed = Readonly<{
 
 /**
  * Groups `shares` by gate and prices them. `rowOf` resolves a model to its reviewed row (a new debate
- * throws for an unreviewed one; an older unfinished debate falls back to the dearest row). Only the
- * gates in `gateModels` are returned; shares on any other gate (an ask-time health check of a target
- * the debate does not use) are left out.
+ * throws for an unreviewed one; an older unfinished debate falls back to the dearest row). The gates in
+ * `gateModels` come first, in their order; then every other gate a call the debate will still make lands
+ * on, such as the structure-repair model's, which is asked whatever the panel. Such a gate lists no model,
+ * since none of the debate's seats is on it. Health checks alone add no gate: the ask's own were sent
+ * before this estimate, or never (a declared model no line-up seats), and every pickup check is a seated
+ * model's, so a gate the debate will not call never refuses it.
  */
 function gateNeeds(gateModels: ReadonlyMap<PreviewGateKey, readonly string[]>, calls: PreviewCallShares,
   rowOf: (model: string) => PreviewModelRow, pricer: PreviewCallPricer): readonly PreviewGateNeed[] {
-  return Object.freeze([...gateModels].map(([gate, modelIds]) => {
+  const gates = new Map<PreviewGateKey, readonly string[]>(gateModels);
+  for (const share of calls.shares) {
+    const gate = previewGateKeyOf(rowOf(share.model).model) ?? "deepinfra";
+    if (share.type !== "PROBE" && !gates.has(gate)) gates.set(gate, []);
+  }
+  return Object.freeze([...gates].map(([gate, modelIds]) => {
     let callNumerator = 0n;
     let moneyNumerator = 0n;
     for (const share of calls.shares) {
@@ -1037,18 +1061,32 @@ export type PreviewEstimateSettings = Readonly<{
 }>;
 
 /**
- * V4 start step, Task 40: the models a path debate's final writers sit on whatever the roles (PREVIEW_V2_FINAL_SEATS:
- * the writer, then the checker); none for every other receipt. Their gates must serve them, so they join the model lists.
+ * Whether a path debate's fixed final seats (PREVIEW_V2_FINAL_SEATS) are where its final calls go. On a rotated debate
+ * the runner seats them only when the panel holds both models; otherwise the main answer, every path's answer so far
+ * and the story's first loop go to the rotation's own writer and checker, panel members of two makers (a model that sat
+ * out at Start, or one the line-up never had, is never asked). A debate with no rotation keeps the fixed seats.
  */
-function previewFinalSeatsOf(basis: Readonly<Record<string, unknown>>): readonly string[] {
-  return previewShapeV2Of(basis) === null ? [] : [PREVIEW_V2_FINAL_SEATS.writer, PREVIEW_V2_FINAL_SEATS.checker];
+function previewFinalSeatsHeld(panelModels: readonly string[], rotated: boolean): boolean {
+  return !rotated || (panelModels.includes(PREVIEW_V2_FINAL_SEATS.writer) && panelModels.includes(PREVIEW_V2_FINAL_SEATS.checker));
+}
+
+/**
+ * V4 start step, Task 40: the models a path debate's final writers sit on whatever the roles (PREVIEW_V2_FINAL_SEATS:
+ * the writer, then the checker); none for every other receipt, and none when those seats are not held
+ * (`previewFinalSeatsHeld`), since their calls then go to panel members. Their gates must serve them, so they join the
+ * model lists.
+ */
+function previewFinalSeatsOf(basis: Readonly<Record<string, unknown>>, panelModels: readonly string[], rotated: boolean): readonly string[] {
+  return previewShapeV2Of(basis) === null || !previewFinalSeatsHeld(panelModels, rotated) ? []
+    : [PREVIEW_V2_FINAL_SEATS.writer, PREVIEW_V2_FINAL_SEATS.checker];
 }
 
 /**
  * Pure: what a NEW debate needs of each gate, at `pricer` and `debateCallCount` (defaults: the active
  * mode, with no measured usage). Throws for a model the preview does not review. `rotated` (spec
  * 2026-10-11, Part 5): the roles are panel members, priced on each gate at its dearest member, and the
- * register's role models are not on any gate's model list. Task 40: a path debate's final seats always are.
+ * register's role models are not on any gate's model list. Task 40: a path debate's final seats are, whenever its
+ * calls go to them (`previewFinalSeatsHeld`).
  */
 export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readonly<{
   basis: Readonly<Record<string, unknown>>;
@@ -1066,7 +1104,7 @@ export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readon
   const rotated = input.rotated === true;
   const byGate = new Map<PreviewGateKey, string[]>();
   for (const model of new Set([...input.panel.map((member) => member.model_id), ...(rotated ? [] : roleModelList(input.roleModels)),
-    ...previewFinalSeatsOf(input.basis)])) {
+    ...previewFinalSeatsOf(input.basis, input.panel.map((member) => member.model_id), rotated)])) {
     const gate = previewGateKeyOf(reviewedRow(model).model)!;
     byGate.set(gate, [...(byGate.get(gate) ?? []), model]);
   }
@@ -1093,9 +1131,9 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
   // Spec 2026-10-11 Part 5: a rotated debate is held with the rotated pricing (its roles are panel members).
   const rotated = run.rotated === true;
   const byGate = new Map<PreviewGateKey, string[]>();
-  // Task 40: a path debate is held on its final seats' gates too.
+  // Task 40: a path debate is held on its final seats' gates too, when its calls go to them.
   for (const model of new Set([...run.panel.map((member) => member.model_id), ...(rotated ? [] : roleModelList(settings.roleModels)),
-    ...previewFinalSeatsOf(run.basis)])) {
+    ...previewFinalSeatsOf(run.basis, run.panel.map((member) => member.model_id), rotated)])) {
     const gate = previewGateKeyOf(rowOf(model).model) ?? "deepinfra";
     byGate.set(gate, [...(byGate.get(gate) ?? []), model]);
   }
@@ -1428,6 +1466,35 @@ export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
     },
     release
   });
+}
+
+/**
+ * Whether a new debate is admitted with no structure repair (`NO_STRUCTURE_REPAIR_RECEIPT_MEMBER` on its receipt): the
+ * settings name a repair model, none of the debate's seats is on that model's gate (the same models the estimate puts on
+ * the gates' lists: the panel, the register's roles when there is no rotation, a path debate's final seats when they are
+ * used), and that gate is shut right now: not wired here, unreachable, not active, or its window closed. Such a gate would
+ * be asked only for repair copies, and a copy it cannot give ends the call as an unusable reply for the caller's own
+ * backups anyway (the same AI having been asked again first), so it neither refuses the debate nor is reserved; the run then
+ * never asks it, even if it opens later. Otherwise false, and nothing changes.
+ */
+export async function previewStructureRepairShut(gate: PreviewBudgetGateSettings | undefined, input: Readonly<{
+  basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; rotated: boolean;
+}>): Promise<boolean> {
+  const repairModel = gate?.structureRepairModel ?? null;
+  const repairGate = repairModel === null ? undefined : previewGateKeyOf(repairModel);
+  if (gate === undefined || repairGate === undefined) return false;
+  const panelModels = input.panel.map((member) => member.model_id);
+  const seats = [...panelModels, ...(input.rotated ? [] : roleModelList(gate.roleModels)),
+    ...previewFinalSeatsOf(input.basis, panelModels, input.rotated)];
+  if (seats.some((model) => previewGateKeyOf(model) === repairGate)) return false;
+  const port = gate.remaining[repairGate];
+  if (port === undefined) return true;
+  try {
+    const remaining = await port();
+    return remaining.state !== "active" || !remaining.windowOpen;
+  } catch {
+    return true;
+  }
 }
 
 /**

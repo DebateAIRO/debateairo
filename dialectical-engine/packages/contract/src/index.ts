@@ -1664,6 +1664,35 @@ export const PublicationTransitionSchema = z.object({
 // The stages the website's public mark names live in ./run-visibility-stages.ts (phone loading, 7 Dec 2026); exported here as before.
 export { RUN_VISIBILITY_PUBLIC_STAGES };
 /**
+ * Publishing waits for its checks (migration 0237). When an AI check of a Publish could not run at all (no verdict, only failures), the
+ * press is kept as a wait: the site tries the checks again by itself, spaced out and a bounded number of times, and the debate goes public
+ * when they pass. Nothing is public while it waits. POST /v1/runs/{id}/publish then answers 202 with PublishWaitingSchema, and so does a
+ * second press while it waits (no second wait, no second set of checks). POST /v1/runs/{id}/publish-wait/cancel stops it.
+ * The visibility read's `publish_wait`, to the owner alone and only while the debate is private: WAITING, or how the latest wait ended
+ * without publishing: REFUSED (the publication check's statement, as Publish shows it), APPROVAL_REQUIRED (the end-of-debate check flagged
+ * it: a member of the team must approve it first), NOT_CHECKED (the checks still could not run after the last try), CHANGED (what would
+ * go public is no longer what the person pressed Publish on) or ENDED (something publishing needs no longer held: the session that
+ * pressed was signed out, the debate was erased, it changed hands, the account is closing). A wait the person stopped, or one that
+ * published, is not sent.
+ */
+export const PublishWaitSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("WAITING") }).strict(),
+  z.object({ state: z.literal("REFUSED"), statement: PublicationRefusalStatementSchema }).strict(),
+  z.object({ state: z.literal("APPROVAL_REQUIRED") }).strict(),
+  z.object({ state: z.literal("NOT_CHECKED") }).strict(),
+  z.object({ state: z.literal("CHANGED") }).strict(),
+  z.object({ state: z.literal("ENDED") }).strict()
+]);
+export type PublishWait = z.infer<typeof PublishWaitSchema>;
+/** The 202 of POST /v1/runs/{id}/publish: the press is kept, and the debate goes public by itself when its checks pass. */
+export const PublishWaitingSchema = z.object({ state: z.literal("WAITING_FOR_CHECKS") }).strict();
+export type PublishWaiting = z.infer<typeof PublishWaitingSchema>;
+/** What POST /v1/runs/{id}/publish answers when it is not refused: published (201), or waiting for its checks (202). */
+export const PublishRunResponseSchema = z.union([PublicationTransitionSchema, PublishWaitingSchema]);
+/** POST /v1/runs/{id}/publish-wait/cancel: CANCELLED, or NOT_WAITING when no wait of the person's was open (it ended or published first). */
+export const PublishWaitCancelledSchema = z.object({ state: z.enum(["CANCELLED", "NOT_WAITING"]) }).strict();
+export type PublishWaitCancelled = z.infer<typeof PublishWaitCancelledSchema>;
+/**
  * GET /v1/runs/{id}/visibility: the publish's own two fields and, security review F2, `dig`: sent (true) only for a dig, which is never published,
  * so the page offers no Publish for it. The publish's 201 keeps the two fields alone.
  * `public_stage`: sent only to the owner, and only as KEPT_PRIVATE, for a private Free debate the publication check refused (BLOCK or UNSURE,
@@ -1681,9 +1710,12 @@ export const RunVisibilitySchema = z.object({
    * (a Free debate goes public by itself): the one debate the owner's page offers "Make public" on. Absent for every other debate and from
    * an API built before it, and then the page offers nothing. The publish route itself does not read it.
    */
-  may_publish: z.boolean().optional()
+  may_publish: z.boolean().optional(),
+  /** Migration 0237: the owner's own private debate's publishing wait, or how the latest one ended (PublishWaitSchema). Absent: none to tell. */
+  publish_wait: PublishWaitSchema.optional()
 }).strict().refine((read) => read.public_stage_reason === undefined || read.public_stage === "KEPT_PRIVATE",
-  { message: "a reason goes only with KEPT_PRIVATE" });
+  { message: "a reason goes only with KEPT_PRIVATE" })
+  .refine((read) => read.publish_wait === undefined || read.state === "PRIVATE", { message: "a publishing wait is told only of a private debate" });
 export type RunVisibility = z.infer<typeof RunVisibilitySchema>;
 
 export const PublicDebateSummarySchema = z.object({
@@ -1878,6 +1910,10 @@ export const AnswerSummarySchema = z.object({
   // Optional, never invented: a row with no recorded maker lineage says so by
   // omission rather than by an empty claim about what ran.
   models: z.array(z.string().trim().min(1)).optional(),
+  // Migration 0237, the owner's own list only: WAITING while a Publish of this debate waits for its checks, NOT_PUBLISHED when the
+  // latest one ended without publishing and the owner has not opened the debate's page since (that page says why). Absent otherwise.
+  // Before the dig members, which end the row.
+  publish_wait: z.enum(["WAITING", "NOT_PUBLISHED"]).optional(),
   // V4 start step, Task 79c (owner answer Q33 A, 5 Nov), last: whether this is a dig made on someone else's public page, and its pick.
   ...publicDigRowMembers(),
   // The run this one was dug from, as its investigation keeps it (null: a first debate in an investigation); absent when the run is in
@@ -2519,6 +2555,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/runs/{id}/events",
     "GET /v1/runs/{id}/answer",
     "POST /v1/runs/{id}/publish",
+    // Migration 0237: the person stops a Publish that waits for its checks.
+    "POST /v1/runs/{id}/publish-wait/cancel",
     "POST /v1/runs/{id}/publication-review",
     "GET /v1/runs/{id}/publication-review",
     // V4 account memory (N7, N11): the last visit of a debate and the dig links around it.
@@ -2581,7 +2619,7 @@ export const contractInventory = Object.freeze({
     RecoveryEmailSettingsSchema,RecoveryEmailRequestSchema,RecoveryEmailRemoveRequestSchema,
     AccountEmailSchema,EmailChangeRequestSchema,EmailChangePendingSchema,EmailChangeLinkRequestSchema,
     EmailChangeConfirmedSchema,EmailChangeCancelledSchema,
-    PublicationTransitionSchema, RunVisibilitySchema, OwnerPublicChangesSchema, DigNotPublishableSchema, PublicDebateSummarySchema, PublicDebateSchema, PublicDebateListSchema,
+    PublicationTransitionSchema, PublishWaitSchema, PublishWaitingSchema, PublishWaitCancelledSchema, RunVisibilitySchema, OwnerPublicChangesSchema, DigNotPublishableSchema, PublicDebateSummarySchema, PublicDebateSchema, PublicDebateListSchema,
     DeploymentSchema, AnswerSummarySchema, OpenRunSummarySchema, AnswerIndexSchema,
     SynthesisFlagSchema, SynthesisCheckHoldSchema, RemovalNoticeTakeSchema,
     AnswerSchema, InspectionSchema, NodeSchema,

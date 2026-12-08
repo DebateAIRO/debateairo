@@ -261,7 +261,7 @@ function romanianDrawerHtml(overrides: Partial<Answer>): string {
 }
 
 describe("S1b · the drawer speaks the page's language: the stand-in records and the chosen models", () => {
-  it("prints both BACKUP-MODEL-USED records in Romanian, and every other record as the runner wrote it", () => {
+  it("prints both BACKUP-MODEL-USED records in Romanian, and every other record's reason in fixed words", () => {
     const base = buildFairShapedAnswer();
     const html = romanianDrawerHtml({
       condition_marks: [...base.condition_marks, "BACKUP-MODEL-USED"],
@@ -279,8 +279,10 @@ describe("S1b · the drawer speaks the page's language: the stand-in records and
     for (const record of BACKUP_RECORDS) {
       for (const english of [record.subject_ref, record.reason, record.lift_path]) expect(html).not.toContain(escaped(english));
     }
-    // Another mark's record keeps its own text, as today.
-    expect(html).toContain(escaped("The owed consistency check has no recorded execution at terminal."));
+    // Another mark's record never shows the runner's reason (it can name a model): a reason with no code the page
+    // knows gets the catalogue's plain fallback sentence.
+    expect(html).not.toContain(escaped("The owed consistency check has no recorded execution at terminal."));
+    expect(html).toContain(`<p class="t2" data-record-reason="true">${escaped(debateChromeRomanian["debateChrome.conditionReason.unknown"])}</p>`);
   });
 
   it("titles the models section in Romanian, never in English", () => {

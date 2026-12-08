@@ -2,8 +2,8 @@
   "version": "cache-write-tokens-forward0238-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0236_debate_ai_calls.sql",
-    "manifestSha256": "65fb01cd6f91ca4b9d55e6e66f5d89201e2a8388294113ea7432ae705299c574",
+    "name": "0237_publish_waits.sql",
+    "manifestSha256": "37210a280953b1f27b837577688766bfd9c2fa3c3ff2056d161635239cad8a48",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {

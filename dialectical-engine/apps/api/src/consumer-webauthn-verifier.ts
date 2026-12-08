@@ -44,8 +44,15 @@ function clientContext(value: string): void {
     if ((client.crossOrigin !== undefined && client.crossOrigin !== false) || client.topOrigin !== undefined)
         throw new Error('CONSUMER_WEBAUTHN_INVALID');
 }
-/** Pinned SimpleWebAuthn verifies the original signed bytes; browser convenience fields confer no authority. */
-export async function verifyConsumerRegistration(input: unknown, expected: ExpectedCeremony): Promise<VerifiedConsumerCredential> {
+/**
+ * Pinned SimpleWebAuthn verifies the original signed bytes; browser convenience fields confer no authority.
+ * `rules.quietAllowed`: the browser's automatic passkey (WebAuthn conditional create), made with no prompt and so
+ * without the user-presence and user-verification flags. Only a passkey added to an account already signed in may be
+ * one (ADD_PASSKEY, under a step-up grant): the person proved themselves for that sign-in, and every later sign-in
+ * with the passkey still requires user verification (verifyConsumerAuthentication). A first passkey never may.
+ */
+export async function verifyConsumerRegistration(input: unknown, expected: ExpectedCeremony, rules: Readonly<{ quietAllowed?: boolean }> = {}): Promise<VerifiedConsumerCredential> {
+    const strict = rules.quietAllowed !== true;
     try {
         const response = ConsumerRegistrationCredentialSchema.parse(input);
         identifiers(response.id, response.rawId);
@@ -55,8 +62,8 @@ export async function verifyConsumerRegistration(input: unknown, expected: Expec
         if (attestation.get('fmt') !== 'none' || attestation.get('attStmt').size !== 0)
             throw new Error('attestation');
         const result = await verifyRegistrationResponse({ response: { id: response.id, rawId: response.rawId, type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: response.response.clientDataJSON, attestationObject: response.response.attestationObject } }, expectedOrigin: expected.origin, expectedRPID: expected.rpId,
-            expectedChallenge: challenge => challengeMatches(challenge, expected.challengeHash), requireUserVerification: true, requireUserPresence: true, supportedAlgorithmIDs: [-7, -257] });
-        if (!result.verified || !result.registrationInfo?.userVerified)
+            expectedChallenge: challenge => challengeMatches(challenge, expected.challengeHash), requireUserVerification: strict, requireUserPresence: strict, supportedAlgorithmIDs: [-7, -257] });
+        if (!result.verified || (strict && !result.registrationInfo?.userVerified))
             throw new Error('unverified');
         const info = result.registrationInfo;
         if (info.fmt !== 'none' || info.credential.id !== response.id || (info.credentialBackedUp && info.credentialDeviceType !== 'multiDevice'))

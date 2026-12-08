@@ -300,5 +300,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "这场辩论的费用将超过本站对单场辩论允许的额度。",
   "requestFailure.kind.MODEL_UNAVAILABLE": "协调器拒绝了该请求：辩论中的某项任务目前没有可用的 AI 模型。请稍后重试。",
   "debateChrome.condition.backupModelUsed": "计划使用的 AI 模型无法使用时，已由另一个模型接替",
-  "debateChrome.aiNoticeLine": "本场辩论中的一切内容，包括论证、评审、评分和裁决，均由 AI 模型生成，带有机器可读标记，并且可能不准确。这不构成医疗、心理、法律、财务或其他专业建议。"
+  "debateChrome.aiNoticeLine": "本场辩论中的一切内容，包括论证、评审、评分和裁决，均由 AI 模型生成，带有机器可读标记，并且可能不准确。这不构成医疗、心理、法律、财务或其他专业建议。",
+  "debateChrome.conditionReason.satOutOne": "One of the AIs stopped answering and sat out the rest of this debate.",
+  "debateChrome.conditionReason.satOutSome": "Some of the AIs stopped answering and sat out the rest of this debate.",
+  "debateChrome.conditionReason.absentOne": "One of the AIs could not be reached when this debate started, so it did not take part.",
+  "debateChrome.conditionReason.absentSome": "Some of the AIs could not be reached when this debate started, so they did not take part.",
+  "debateChrome.conditionReason.oneCompany": "All the AIs in this debate came from one company, so no AI from another company checked the answer.",
+  "debateChrome.conditionReason.notDeeper": "With AIs from only one company, the debate did not go deeper.",
+  "debateChrome.conditionReason.memberNoAnswer": "One or more of the AIs checking this point did not answer.",
+  "debateChrome.conditionReason.memberNotAsked": "One or more of the AIs checking this point could not be asked.",
+  "debateChrome.conditionReason.memberUnreadable": "One or more of the AIs checking this point answered in a form that could not be read.",
+  "debateChrome.conditionReason.sameCompany": "An answer from the same company as the AI that made this point was not counted.",
+  "debateChrome.conditionReason.spendingLimit": "This debate reached its spending limit.",
+  "debateChrome.conditionReason.callLimit": "This debate reached its limit of AI calls.",
+  "debateChrome.conditionReason.dayLimit": "The site reached its spending limit for the day.",
+  "debateChrome.conditionReason.quotaUsed": "Your quota ran out while this debate was running.",
+  "debateChrome.conditionReason.usageUnreported": "An AI service did not report how much its calls used.",
+  "debateChrome.conditionReason.unknown": "Our team keeps the full details of this."
 }

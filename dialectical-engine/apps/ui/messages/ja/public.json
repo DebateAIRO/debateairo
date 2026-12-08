@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "承認済み検査：所有者限定で、公開ページでは利用できません。",
   "public.publication.statusUnavailable": "公開状態を利用できません。",
   "public.publication.publishedSuccess": "公開しました。リンクを知る人は誰でも閲覧でき、検索エンジンに登録される場合があります。",
+  "public.publication.waiting": "公開はチェックを待っています。チェックに通れば自動的に公開されます。",
   "public.publication.changeUnauthorized": "公開設定の変更は承認されませんでした。パスワードと認証コードを再確認してください。",
   "public.publication.deletedCleaned": "非公開討論を削除しました。暗号化された内容は削除記録となり、読み取れません。",
   "public.publication.deletionPending": "非公開討論の削除は永続キーの消去待ちです。",

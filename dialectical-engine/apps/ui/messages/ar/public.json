@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "الفحص المصرّح به: متاح للمالك وحده، وليس متاحًا في الصفحة العامة.",
   "public.publication.statusUnavailable": "حالة النشر غير متاحة.",
   "public.publication.publishedSuccess": "نُشرت المناظرة. يمكن لأي شخص لديه الرابط قراءتها، وقد تفهرسها محركات البحث.",
+  "public.publication.waiting": "النشر ينتظر عمليات التحقق. سيصبح عامًا تلقائيًا عند اجتيازها.",
   "public.publication.changeUnauthorized": "لم يُصرّح بتغيير حالة النشر. أعد التحقق من كلمة المرور ورمز المصادقة.",
   "public.publication.deletedCleaned": "حُذفت المناظرة الخاصة. وأصبح محتواها المشفّر سجل حذف لا يمكن قراءته.",
   "public.publication.deletionPending": "حذف المناظرة الخاصة في انتظار اكتمال التنظيف الدائم للمفاتيح.",

@@ -779,7 +779,8 @@ export function debateSummariesFromIndex(index: AnswerIndex): DebateSummary[] {
     created_at_sequence: item.created_at_sequence,
     terminal_reason: null,
     ...(item.synthesis_flag !== null && item.synthesis_flag !== undefined ? { synthesis_flag: item.synthesis_flag } : {}),
-    ...(item.synthesis_check === "CHECKING" ? { synthesis_check: "CHECKING" as const } : {})
+    ...(item.synthesis_check === "CHECKING" ? { synthesis_check: "CHECKING" as const } : {}),
+    ...(item.publish_wait === undefined ? {} : { publish_wait: item.publish_wait })
   }));
   const open = index.open_runs
     .filter((run) => !servedRunRefs.has(run.run_ref))

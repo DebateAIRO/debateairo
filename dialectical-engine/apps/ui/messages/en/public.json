@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Authorized inspection: owner-only, not available on the public page.",
   "public.publication.statusUnavailable": "Publication status is unavailable.",
   "public.publication.publishedSuccess": "Published. Anyone with the link can read it, and search engines may index it.",
+  "public.publication.waiting": "Publishing is waiting for its checks. It will go public by itself when they pass.",
   "public.publication.changeUnauthorized": "Publication change was not authorized. Recheck your password and authenticator code.",
   "public.publication.deletedCleaned": "Private debate deleted. Its encrypted content is now a tombstone and cannot be read.",
   "public.publication.deletionPending": "Private debate deletion is pending durable key cleanup.",

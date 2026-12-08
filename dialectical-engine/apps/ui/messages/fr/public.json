@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Contrôle autorisé : réservé au propriétaire et indisponible sur la page publique.",
   "public.publication.statusUnavailable": "L’état de publication est indisponible.",
   "public.publication.publishedSuccess": "Publié. Toute personne disposant du lien peut le lire et les moteurs de recherche peuvent l’indexer.",
+  "public.publication.waiting": "La publication attend ses vérifications. Elle deviendra publique d'elle-même dès qu'elles seront passées.",
   "public.publication.changeUnauthorized": "La modification de la publication n’a pas été autorisée. Vérifiez votre mot de passe et votre code d’authentification.",
   "public.publication.deletedCleaned": "Débat privé supprimé. Son contenu chiffré est désormais un enregistrement résiduel et ne peut plus être lu.",
   "public.publication.deletionPending": "La suppression du débat privé attend l’achèvement du nettoyage permanent des clés.",

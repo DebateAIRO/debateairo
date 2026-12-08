@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "授权检查：仅限所有者，公开页面不可用。",
   "public.publication.statusUnavailable": "发布状态不可用。",
   "public.publication.publishedSuccess": "已发布。任何拥有链接的人都可以阅读，搜索引擎也可能将其索引。",
+  "public.publication.waiting": "发布正在等待检查。检查通过后，它会自动公开。",
   "public.publication.changeUnauthorized": "发布更改未获授权。请重新检查密码和身份验证器代码。",
   "public.publication.deletedCleaned": "私密辩论已删除。其加密内容现为墓碑记录，无法读取。",
   "public.publication.deletionPending": "私密辩论删除正在等待持久密钥清理。",

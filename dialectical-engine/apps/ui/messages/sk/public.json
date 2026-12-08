@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Oprávnená kontrola: iba pre vlastníka, na verejnej stránke nie je k dispozícii.",
   "public.publication.statusUnavailable": "Stav zverejnenia nie je k dispozícii.",
   "public.publication.publishedSuccess": "Zverejnené. Ktokoľvek s odkazom si debatu môže prečítať a vyhľadávače ju môžu indexovať.",
+  "public.publication.waiting": "Zverejnenie čaká na kontroly. Keď prejdú, zverejní sa samo.",
   "public.publication.changeUnauthorized": "Zmena zverejnenia nebola autorizovaná. Znova skontrolujte heslo a kód autentifikátora.",
   "public.publication.deletedCleaned": "Súkromná debata bola odstránená. Jej šifrovaný obsah je teraz iba záznamom o odstránení a nedá sa prečítať.",
   "public.publication.deletionPending": "Odstránenie súkromnej debaty čaká na trvalé odstránenie kľúčov.",

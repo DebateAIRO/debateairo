@@ -29,6 +29,8 @@ const RETIRE = `${OPERATOR}/dialectical-engine/deploy/preview-lifecycle/v1/relea
 const runnerTemplate = () => readFileSync(resolve(folder, '../../preview-auth-dev/v1/debateai-preview-runner@.service'), 'utf8');
 const AFTER_RESTART_UNIT = 'debateai-preview-runner-after-restart.service';
 const AFTER_RESTART_DROPIN = 'debateai-preview.target.d/70-runner-after-restart.conf';
+const HEALTH_UNIT = 'debateai-preview-health-watch.service';
+const HEALTH_TIMER = 'debateai-preview-health-watch.timer';
 
 describe('preview lifecycle systemd templates', () => {
   // systemd >= 254 runs OnFailure= on EVERY failed attempt unless RestartMode=direct: without it a
@@ -204,7 +206,7 @@ describe('preview lifecycle systemd templates', () => {
   });
 
   it('every root node command of the lifecycle units goes through env -i with PATH only', () => {
-    for (const name of ['debateai-preview-alert@.service', 'debateai-preview-notice@.service', 'debateai-preview-backup.service', 'debateai-preview-team-unlock.service', 'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', AFTER_RESTART_UNIT]) {
+    for (const name of ['debateai-preview-alert@.service', 'debateai-preview-notice@.service', 'debateai-preview-backup.service', 'debateai-preview-team-unlock.service', 'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', AFTER_RESTART_UNIT, HEALTH_UNIT]) {
       const value = parse(unit(name));
       const commands = Object.entries(value).filter(([key]) => /^\[Service\]Exec(Start|StartPre|StartPost|Stop|StopPost|Reload|Condition)$/.test(key)).flatMap(([, lines]) => lines);
       expect(commands.length).toBeGreaterThan(0);
@@ -215,7 +217,7 @@ describe('preview lifecycle systemd templates', () => {
   it.each([
     ['debateai-preview-team-unlock.service', 'ExecStart'], ['debateai-preview-team-unlock.service', 'ExecStopPost'],
     ['debateai-preview-alert@.service', 'ExecStart'], ['debateai-preview-notice@.service', 'ExecStart'], ['debateai-preview-backup.service', 'ExecStart'],
-    ['debateai-preview-runner-retire@.service', 'ExecStart'], ['debateai-preview-runner-retire-check@.service', 'ExecStart'], [AFTER_RESTART_UNIT, 'ExecStart']
+    ['debateai-preview-runner-retire@.service', 'ExecStart'], ['debateai-preview-runner-retire-check@.service', 'ExecStart'], [AFTER_RESTART_UNIT, 'ExecStart'], [HEALTH_UNIT, 'ExecStart']
   ])('%s %s, run as written, hands node no inherited NODE_OPTIONS or NODE_PATH', (name, key) => {
     const line = parse(unit(name))[`[Service]${key}`]![0]!;
     const probe = join(mkdtempSync(join(tmpdir(), 'lifecycle-unit-env-')), 'probe.mjs');
@@ -237,7 +239,9 @@ describe('preview lifecycle systemd templates', () => {
     ['alert.mjs', ['--unit', 'debateai-preview-api.service'], 0, 'stdout', { event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', reason: 'ACTOR_REFUSED' }],
     ['alert.mjs', ['--install-owner-list'], 1, 'stdout', { event: 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED', reason: 'ACTOR_REFUSED' }],
     ['backup.mjs', [], 1, 'stderr', { event: 'PREVIEW_BACKUP_FAILED', reason: 'ACTOR_REFUSED' }],
-    ['runner-after-restart.mjs', [], 1, 'stdout', { event: 'PREVIEW_RUNNER_AFTER_RESTART_REFUSED', check: 'unexpected', reason: 'ACTOR_REFUSED' }]
+    ['runner-after-restart.mjs', [], 1, 'stdout', { event: 'PREVIEW_RUNNER_AFTER_RESTART_REFUSED', check: 'unexpected', reason: 'ACTOR_REFUSED' }],
+    ['health-watch.mjs', [], 1, 'stdout', { event: 'PREVIEW_HEALTH_WATCH_FAILED', reason: 'ACTOR_REFUSED' }],
+    ['health-watch.mjs', ['--force-failure'], 1, 'stdout', { event: 'PREVIEW_HEALTH_WATCH_FAILED', reason: 'ACTOR_REFUSED' }]
   ] as const)('%s loads and refuses cleanly with no environment but PATH', (script, args, status, stream, event) => {
     const result = spawnSync('/usr/bin/env', ['-i', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', process.execPath, join(folder, script), ...args], { encoding: 'utf8' });
     expect(result.status).toBe(status);
@@ -325,7 +329,7 @@ describe('preview lifecycle systemd templates', () => {
 
   it('every script a template names exists in this folder', () => {
     const all = ['debateai-preview-alert@.service', 'debateai-preview-notice@.service', 'debateai-preview-backup.service', 'debateai-preview-team-unlock.service', FALLBACK,
-      'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', 'debateai-preview-api@.service.d/50-lifecycle.conf', AFTER_RESTART_UNIT].map(unit).join('\n') + runnerTemplate();
+      'debateai-preview-runner-retire@.service', 'debateai-preview-runner-retire-check@.service', 'debateai-preview-api@.service.d/50-lifecycle.conf', AFTER_RESTART_UNIT, HEALTH_UNIT].map(unit).join('\n') + runnerTemplate();
     const scripts = [...all.matchAll(/deploy\/preview-lifecycle\/v1\/([a-z-]+\.mjs)/g)].map(match => match[1]!);
     expect(scripts.length).toBeGreaterThanOrEqual(9);
     for (const script of scripts) expect(existsSync(join(folder, script))).toBe(true);
@@ -358,5 +362,31 @@ describe('the runner after an unplanned restart', () => {
     expect(value).toEqual({ '[Unit]Wants': [AFTER_RESTART_UNIT] });
     // The target file itself still names no runner: the runner instance stays out of the boot.
     expect(JSON.stringify(parse(unit('debateai-preview.target')))).not.toContain('runner');
+  });
+});
+
+// The health watch (health-watch.mjs): a oneshot every 5 minutes from its own timer, in the boot through timers.target.
+describe('the health watch', () => {
+  it('is a oneshot, root through env -i, that only emails through the alert path when its own email or state failed', () => {
+    const value = parse(unit(HEALTH_UNIT));
+    expect(value['[Service]Type']).toEqual(['oneshot']);
+    expect(value['[Service]ExecStart']).toEqual([`${CLEAN_ENV} ${NODE} ${OPERATOR}/dialectical-engine/deploy/preview-lifecycle/v1/health-watch.mjs`]);
+    expect(value['[Unit]OnFailure']).toEqual(['debateai-preview-alert@%n.service']);
+    expect(value['[Service]UMask']).toEqual(['0077']);
+    expect(value['[Service]NoNewPrivileges']).toEqual(['true']);
+    // It reads nothing under /root: home folders are hidden from it.
+    expect(value['[Service]ProtectHome']).toEqual(['true']);
+    // It starts nothing and pulls nothing in; it never restarts itself (the next tick runs it again).
+    expect(Object.keys(value).filter(key => /^\[Install\]|Wants|Requires|BindsTo|Restart|RemainAfterExit|^\[Unit\]After/.test(key))).toEqual([]);
+    // psql, the journal and apt-cache each wait at most 30 s; two emails at most 15 s each; room to spare.
+    expect(Number(value['[Service]TimeoutStartSec']![0])).toBeGreaterThanOrEqual(3 * 30 + 2 * 15 + 30);
+  });
+
+  it('its timer runs it every 5 minutes, the first time 10 minutes after a boot, and is in the boot by itself', () => {
+    const timer = parse(unit(HEALTH_TIMER));
+    expect(timer).toEqual({ '[Unit]Description': ['DebateAI preview: the health watch every 5 minutes'], '[Timer]OnBootSec': ['10min'], '[Timer]OnUnitActiveSec': ['5min'], '[Timer]AccuracySec': ['30s'],
+      '[Timer]Unit': [HEALTH_UNIT], '[Install]WantedBy': ['timers.target'] });
+    // A missed tick is not worth a catch-up run.
+    expect(timer['[Timer]Persistent']).toBeUndefined();
   });
 });

@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Autoriseret inspektion: kun for ejeren, ikke tilgængelig på den offentlige side.",
   "public.publication.statusUnavailable": "Offentliggørelsesstatus er ikke tilgængelig.",
   "public.publication.publishedSuccess": "Offentliggjort. Alle med linket kan læse den, og søgemaskiner kan indeksere den.",
+  "public.publication.waiting": "Offentliggørelsen venter på sine kontroller. Den bliver offentlig af sig selv, når de er bestået.",
   "public.publication.changeUnauthorized": "Ændringen af offentliggørelsen blev ikke godkendt. Kontrollér din adgangskode og kode fra godkendelsesappen igen.",
   "public.publication.deletedCleaned": "Den private debat er slettet. Dens krypterede indhold er nu kun en slettemarkør og kan ikke læses.",
   "public.publication.deletionPending": "Sletning af den private debat afventer varig oprydning af nøgler.",

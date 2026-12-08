@@ -328,5 +328,21 @@
   "requestFailure.kind.MODEL_BUDGET_TOO_SMALL": "Dan id-dibattitu jiswa aktar milli jippermetti dan is-sit għal dibattitu wieħed.",
   "requestFailure.kind.MODEL_UNAVAILABLE": "Il-koordinatur irrifjuta t-talba: wieħed mill-kompiti tad-dibattitu m’għandu l-ebda mudell tal-IA li jista’ jilħaq bħalissa. Erġa’ pprova aktar tard.",
   "debateChrome.condition.backupModelUsed": "Fejn mudell tal-IA ppjanat ma setax jintuża, daħal ieħor minfloku",
-  "debateChrome.aiNoticeLine": "Kollox f’dan id-dibattitu, l-argumenti, ir-rieżamijiet, il-punteġġi u l-verdett, huwa ġġenerat minn mudelli tal-IA, immarkat b’mod li jista’ jinqara minn magna, u jista’ ma jkunx preċiż. Mhuwiex parir mediku, psikoloġiku, legali, finanzjarju jew parir professjonali ieħor."
+  "debateChrome.aiNoticeLine": "Kollox f’dan id-dibattitu, l-argumenti, ir-rieżamijiet, il-punteġġi u l-verdett, huwa ġġenerat minn mudelli tal-IA, immarkat b’mod li jista’ jinqara minn magna, u jista’ ma jkunx preċiż. Mhuwiex parir mediku, psikoloġiku, legali, finanzjarju jew parir professjonali ieħor.",
+  "debateChrome.conditionReason.satOutOne": "One of the AIs stopped answering and sat out the rest of this debate.",
+  "debateChrome.conditionReason.satOutSome": "Some of the AIs stopped answering and sat out the rest of this debate.",
+  "debateChrome.conditionReason.absentOne": "One of the AIs could not be reached when this debate started, so it did not take part.",
+  "debateChrome.conditionReason.absentSome": "Some of the AIs could not be reached when this debate started, so they did not take part.",
+  "debateChrome.conditionReason.oneCompany": "All the AIs in this debate came from one company, so no AI from another company checked the answer.",
+  "debateChrome.conditionReason.notDeeper": "With AIs from only one company, the debate did not go deeper.",
+  "debateChrome.conditionReason.memberNoAnswer": "One or more of the AIs checking this point did not answer.",
+  "debateChrome.conditionReason.memberNotAsked": "One or more of the AIs checking this point could not be asked.",
+  "debateChrome.conditionReason.memberUnreadable": "One or more of the AIs checking this point answered in a form that could not be read.",
+  "debateChrome.conditionReason.sameCompany": "An answer from the same company as the AI that made this point was not counted.",
+  "debateChrome.conditionReason.spendingLimit": "This debate reached its spending limit.",
+  "debateChrome.conditionReason.callLimit": "This debate reached its limit of AI calls.",
+  "debateChrome.conditionReason.dayLimit": "The site reached its spending limit for the day.",
+  "debateChrome.conditionReason.quotaUsed": "Your quota ran out while this debate was running.",
+  "debateChrome.conditionReason.usageUnreported": "An AI service did not report how much its calls used.",
+  "debateChrome.conditionReason.unknown": "Our team keeps the full details of this."
 }

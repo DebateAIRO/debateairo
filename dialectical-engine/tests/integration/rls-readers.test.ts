@@ -27,9 +27,11 @@
  * security fixes of audit run 3, the runner's stale-READY listing (NV-25, X1) and the estimator's rewritten sample (NV-49,
  * X20, in place of the probe's estimate.ts member), and the owner's cost read-out (its dearest-runs read, on the runner's
  * login only) and the three reads of the API's start check that holds a switch to the payment sandbox while live charges
- * have open work (X11), covers them EXACT, each member once, and the rule
+ * have open work (X11), and the typical-cost sample shown before a start (X20), the refund job's waiting check and the
+ * owner's order-end command's job read (X11), covers them EXACT, each member once, and the rule
  * `probes/REQ-FIX-RLS-2/unkeyed-reads.py` (ported below, verbatim in its regular expressions) re-run on this head tree finds
- * no member that is not one of the 74 (matched by file and SQL text).
+ * no member that is not one of the 76 (matched by file and SQL text). The public list's read left the list when it moved
+ * behind the database function serve.read_public_listing, which the rule does not count as an unkeyed read.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -921,7 +923,7 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
       .toEqual({ before: 2, after: [], answered: [login], legal: before.reduce((sum, row) => sum + row.n, 0) + 2 });
   });
 
-  it("S7.1-R44 the classification constant (D37's three lists, 74 members: the probe's 66, dev's 1667370dd, synthesis-flag's two claim reads, audit run 3's NV-25 listing, the cost read-out's dearest runs and the sandbox start check's three reads; NV-49 rewrote the probe's estimate.ts member) covers probes/REQ-FIX-RLS-2/unkeyed-reads.tsv EXACT, each member once", async () => {
+  it("S7.1-R44 the classification constant (D37's three lists, 76 members: the probe's 66 less the public list's read, dev's 1667370dd, synthesis-flag's two claim reads, audit run 3's NV-25 listing, the cost read-out's dearest runs, the sandbox start check's three reads, the typical-cost sample, the refund waiting check and the order-end job read; NV-49 rewrote the probe's estimate.ts member) covers probes/REQ-FIX-RLS-2/unkeyed-reads.tsv EXACT, each member once", async () => {
     const classified = Object.entries(R44_CLASSIFICATION).flatMap(([kind, members]) => members.map(([member]) => ({ kind, member })));
     const counts = new Map<string, number>();
     for (const { member } of classified) counts.set(member, (counts.get(member) ?? 0) + 1);
@@ -931,12 +933,12 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
       twice: [...counts].filter(([, n]) => n > 1).map(([member]) => member),
       missing: base.filter((member) => !counts.has(member)),
       extra: [...counts.keys()].filter((member) => !base.includes(member))
-    }).toEqual({ lists: { reader: 63, perAccount: 5, neverT1: 6 }, twice: [], missing: [], extra: [] });
-    // R36/R44 at head: the rule re-run on this tree; every member must be one of the 74 (same file, same SQL text).
+    }).toEqual({ lists: { reader: 65, perAccount: 5, neverT1: 6 }, twice: [], missing: [], extra: [] });
+    // R36/R44 at head: the rule re-run on this tree; every member must be one of the 76 (same file, same SQL text).
     const head = await unkeyedReads(PRODUCT_ROOT);
     const known = new Set(R44_BASE_MEMBERS.map(([member, sql]) => `${member.split(":")[0]}\t${sql}`));
     const unclassified = head.filter(({ file, sql }) => !known.has(`${file}\t${sql}`)).map(({ file, line, sql }) => `${file}:${line}\t${sql}`);
-    expect({ head: head.length, unclassified }).toEqual({ head: 74, unclassified: [] });
+    expect({ head: head.length, unclassified }).toEqual({ head: 76, unclassified: [] });
   });
 });
 
@@ -1036,7 +1038,6 @@ const R44_BASE_MEMBERS: readonly (readonly [string, string])[] = Object.freeze([
   ["packages/db/src/identity.ts:710", "SELECT u.user_id,code.recovery_code_id,code.code_hash,code.code_slot FROM identity.channel_binding binding JOIN identity.\"user\" u ON u.user_"],
   ["packages/db/src/index.ts:1603", "WITH picked AS ( SELECT pick.role, pick.model_id, count(*)::integer AS picked FROM core.run_role_rotation CROSS JOIN LATERAL (VALUES ('ANSWE"],
   ["packages/db/src/index.ts:2572", "WHEN count(work.work_item_id) = 0 AND EXISTS ( SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = run.run_id AND NOT EXISTS (SELECT 1 F"],
-  ["packages/db/src/publication.ts:593", "WITH latest AS ( SELECT DISTINCT ON (event.run_id) event.run_id,event.publication_ref,event.state,event.at_seq FROM core.run_visibility_even"],
   ["packages/db/src/run-wait.ts:81", "run_id, waiting_since, owner_ref::text AS owner_ref, legacy_asker_id, plan_tier, composition_budget_tier, depth, maker_count, waits_for, per"],
   ["packages/db/src/run-wait.ts:118", "(line.person_recheck_at <= $1 OR EXISTS ( SELECT 1 FROM billing.entitlement_event AS event WHERE event.owner_ref = line.owner_ref AND event."],
   ["packages/db/src/run-wait.ts:192", "SELECT ${WAITING_COLUMNS} FROM core.run_waiting_v AS line ORDER BY waiting_since, run_id LIMIT $1"],
@@ -1049,7 +1050,8 @@ const R44_BASE_MEMBERS: readonly (readonly [string, string])[] = Object.freeze([
   ["packages/evaluator/src/index.ts:3121", "SELECT observation.observation_id,observation.run_id,observation.provider, observation.model_id,observation.model_version,observation.domain"],
   ["packages/evaluator/src/index.ts:3609", "SELECT entry.ledger_entry_id, artifact.raw_artifact_id, artifact.provider_ref, artifact.provider, artifact.model_id, artifact.model_version,"],
   ["packages/evaluator/src/index.ts:3651", "SELECT usage.provider, usage.model_id, usage.model_version, usage.runtime_class, usage.raw_usage FROM evaluator.model_call_usage AS usage JO"],
-  ["packages/ledger/src/index.ts:110", "(${entry}.outcome = 'FAILED' AND EXISTS ( SELECT 1 FROM ledger.ledger_entry AS repair_answer WHERE repair_answer.run_id = ${entry}.run_id AN"],
+  // The probe's member, widened in place: a last send that got no reply (TIMED_OUT or REFUSED) may read answered too.
+  ["packages/ledger/src/index.ts:133", "((${entry}.outcome = 'FAILED' OR (${entry}.outcome IN ('TIMED_OUT', 'REFUSED') AND ${entry}.raw_artifact_ref IS NULL)) AND EXISTS ( SELECT 1"],
   ["packages/liveness/src/index.ts:366", "WITH subjects AS ( SELECT node.run_id, 'NODE'::text AS subject_kind, node.node_id::text AS subject_ref, node.relevant_as_of FROM core.node A"],
   ["packages/liveness/src/index.ts:415", "WITH ordered AS ( SELECT run_id, provider_ref, model_version, at_seq, lag(model_version) OVER (PARTITION BY run_id, provider_ref ORDER BY at"],
   ["packages/liveness/src/index.ts:473", "SELECT run.run_id, max(query.occurred_at) AS as_of, EXISTS ( SELECT 1 FROM ( SELECT DISTINCT ON (trigger_key) trigger_key, state FROM core.r"],
@@ -1065,6 +1067,15 @@ const R44_BASE_MEMBERS: readonly (readonly [string, string])[] = Object.freeze([
   ["packages/db/src/billing.ts:772 openNetopiaChargeWork", "SELECT ${SUBSCRIPTION_EVENT_COLUMNS} FROM billing.subscription_event AS event WHERE event.subscription_id IN ( SELECT created.subscription_i"],
   ["packages/db/src/billing.ts:786 openNetopiaChargeWork", "SELECT charge.subscription_id, NOT EXISTS ( SELECT 1 FROM billing.charge_event AS final WHERE final.charge_id = charge.charge_id AND final.k"],
   ["packages/db/src/billing.ts:810 openNetopiaChargeWork", "SELECT count(*) AS open_jobs FROM billing.outbox AS job WHERE job.done_at IS NULL AND job.dead_at IS NULL AND EXISTS ( SELECT 1 FROM billing"],
+  // The typical cost shown before a start: finished runs of every account, reduced to one figure, inside the X20 frame
+  // on the API pool, as the estimator's sample (estimate.ts:309) beside it.
+  ["packages/budget/src/typical-estimate.ts:211", "WITH candidate AS ( SELECT run.run_id, run.asker_id, run.envelope_basis->'shape'->>'paths' AS paths, sum(spend.charge_micros) AS cost_micros"],
+  // The billing runtime's refund reminder asks whether one refund's job is still to run: a yes or no for one (kind, ref),
+  // on the X11 pool, as its neighbour outboxJobExists (billing-jobs.ts:405).
+  ["packages/db/src/billing-jobs.ts:412", "SELECT 1 FROM billing.outbox WHERE kind=$1 AND ref=$2 AND done_at IS NULL AND dead_at IS NULL LIMIT 1"],
+  // The owner's order-end command reads the jobs that name one charge (how many are open, the dead payment checks'
+  // codes), on the API's system login, which the command requires in production.
+  ["packages/db/src/billing.ts:833", "SELECT job.kind, job.done_at IS NULL AND job.dead_at IS NULL AS open, CASE WHEN job.dead_at IS NOT NULL THEN job.last_error_code END AS code"],
 ]);
 const R44_IDENTIFIERS: readonly string[] = Object.freeze([
   "abstention_id", "acceptance_id", "alias_revocation_id", "alias_row_id", "answer_id", "answer_outcome_id",
@@ -1107,17 +1118,16 @@ const R44_CLASSIFICATION: Readonly<Record<"reader" | "perAccount" | "neverT1", r
     ["packages/battery/src/index.ts:359", "X1"], ["packages/battery/src/index.ts:445", "X1"], ["packages/battery/src/index.ts:427", "X1"],
     ["packages/battery/src/index.ts:471", "X1"], ["packages/battery/src/index.ts:449", "X1"],
     ["packages/battery/src/index.ts:413", "X13"],
-    ["packages/budget/src/estimate.ts:309", "X20"],
+    ["packages/budget/src/estimate.ts:309", "X20"], ["packages/budget/src/typical-estimate.ts:211", "X20"],
     ["packages/budget/src/model-spend.ts:1032", "X23"], ["packages/budget/src/model-spend.ts:1071", "X23"], ["packages/budget/src/model-spend.ts:1198", "X23"],
-    ...[138, 162, 206, 234, 260, 304, 395, 405].map((line) => [`packages/db/src/billing-jobs.ts:${line}`, "X11"] as const),
-    ...[301, 650, 698, 714, 722, 744, 772, 875, 986, 1017, 1130, 1202, 1236, 1275, 1330, 1355, 1380, 1414, 1454, 1509, 1531, 1619]
+    ...[138, 162, 206, 234, 260, 304, 395, 405, 412].map((line) => [`packages/db/src/billing-jobs.ts:${line}`, "X11"] as const),
+    ...[301, 650, 698, 714, 722, 744, 772, 833, 875, 986, 1017, 1130, 1202, 1236, 1275, 1330, 1355, 1380, 1414, 1454, 1509, 1531, 1619]
       .map((line) => [`packages/db/src/billing.ts:${line}`, "X11"] as const),
     // The sandbox start check's reads: the same API pool outside any request, so the API's system login, as its
     // neighbour openNetopiaSubscriptionCount (billing.ts:744) above.
     ...[772, 786, 810].map((line) => [`packages/db/src/billing.ts:${line} openNetopiaChargeWork`, "X11"] as const),
     ["packages/db/src/identity.ts:556", "X18d"], ["packages/db/src/identity.ts:606", "X18e"], ["packages/db/src/identity.ts:710", "X18f"],
     ["packages/db/src/index.ts:1603", "X24"],
-    ["packages/db/src/publication.ts:593", "X10"],
     ...[81, 118, 192, 208, 254].map((line) => [`packages/db/src/run-wait.ts:${line}`, "X13"] as const),
     ["packages/db/src/run-wait.ts:222", "X22"],
     ["packages/liveness/src/index.ts:366", "X2"], ["packages/liveness/src/index.ts:415", "X2"], ["packages/liveness/src/index.ts:473", "X2"],
@@ -1128,7 +1138,7 @@ const R44_CLASSIFICATION: Readonly<Record<"reader" | "perAccount" | "neverT1", r
     ["packages/db/src/index.ts:2572", "wait.run_id = run.run_id inside readLoadingProjection, keyed by the requested run"],
     ["packages/db/src/serve-disclosure.ts:300", "joined on the requested answer's run_id/answer_id by the enclosing query"],
     ["packages/db/src/serve-disclosure.ts:317", "joined on the requested answer's run_id/answer_id by the enclosing query"],
-    ["packages/ledger/src/index.ts:110", "${entry} alias correlated to the outer entry's run"],
+    ["packages/ledger/src/index.ts:133", "${entry} alias correlated to the outer entry's run"],
     ["packages/serve/src/index.ts:2026", "failed.run_id = run.run_id"]
   ]),
   neverT1: members([

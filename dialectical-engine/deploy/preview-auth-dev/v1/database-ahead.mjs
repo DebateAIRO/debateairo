@@ -18,7 +18,7 @@ import { RELEASE_LABEL, labelOfSourceRoot } from './launch-plan.mjs';
  *   steps                [{name, sha256}], 1..64, ascending: the migrations the newer manifest adds to the older one
  *                        (preview-lifecycle/v1/migration-steps.mjs addedMigrations), each with both n1 header lines
  *   newerChain           the newer release's whole forward chain as its describeForwardSteps() prints it
- *                        (packages/db/src/migration-ahead.ts ForwardStepDeclaration), 1..128 entries, ascending; its
+ *                        (packages/db/src/migration-ahead.ts ForwardStepDeclaration), 1..4096 entries, ascending; its
  *                        last steps are exactly `steps` (same names, sourceSha256 = the step's sha256, n1Expand and
  *                        keepsVerifier). verify-native.ts hands it to plan A's verifyDatabaseAhead as `newerChain`.
  *
@@ -29,10 +29,29 @@ import { RELEASE_LABEL, labelOfSourceRoot } from './launch-plan.mjs';
 export const DATABASE_AHEAD_SCHEMA='preview-database-ahead-v1';
 /** The folder root keeps every per-release file in (native-plan-<label>.json, database-ahead-<label>.json). */
 export const DATABASE_AHEAD_ROOT='/etc/debateai-v3-preview/auth-dev-v1';
-/** The file's byte bound, for its writer and both readers: the newer chain grows by one entry per migration. */
-export const DATABASE_AHEAD_MAX_BYTES=65536;
+/**
+ * The most steps one upload may add while the older release keeps serving: each is applied beside it, and its native
+ * proof names them all (native-attestation.mjs `extraSteps`, 1..64). An upload with more takes the drained path.
+ */
 export const DATABASE_AHEAD_MAX_STEPS=64;
-export const DATABASE_AHEAD_MAX_CHAIN=128;
+/**
+ * The longest newer chain the file may carry. The chain starts at 0111 and grows by one entry per migration, for good
+ * (no step ever leaves it), so the bound is set for years of steps, not for one upload.
+ */
+export const DATABASE_AHEAD_MAX_CHAIN=4096;
+/**
+ * The most one entry of `steps` or `newerChain` may take in the compact file: a chain entry is its name plus at most 328
+ * bytes (three 64-digit hashes, three booleans, the keys, marks and the comma); the longest name so far has 47
+ * characters, so no entry takes more than 375 bytes. 512 leaves room for a name of 184 characters.
+ */
+export const DATABASE_AHEAD_ENTRY_BYTES=512;
+/**
+ * The chain's bytes: 4,096 entries x 512 bytes = 2,097,152, the bound on what the chain child prints
+ * (release-artifacts.mjs describeForwardSteps). The file's bound, for its writer and both readers, adds 65,536 bytes for
+ * the 64 steps (64 x 512 = 32,768) and the other members (well under 1 KiB): 2,162,688 bytes in all.
+ */
+export const DATABASE_AHEAD_MAX_CHAIN_BYTES=DATABASE_AHEAD_MAX_CHAIN*DATABASE_AHEAD_ENTRY_BYTES;
+export const DATABASE_AHEAD_MAX_BYTES=DATABASE_AHEAD_MAX_CHAIN_BYTES+65536;
 const CODE='PREVIEW_DATABASE_AHEAD_REFUSED';
 const KEYS=['schema','olderLabel','olderSourceRevision','newerLabel','newerSourceRevision','newerSourceManifest','steps','newerChain'];
 const CHAIN_KEYS=['name','manifestSha256','sourceSha256','verifierSha256','n1Expand','keepsVerifier','outsideTransaction'];
