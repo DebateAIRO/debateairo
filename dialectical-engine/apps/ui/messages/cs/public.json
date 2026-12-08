@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Oprávněná kontrola: pouze pro vlastníka, na veřejné stránce není k dispozici.",
   "public.publication.statusUnavailable": "Stav zveřejnění není k dispozici.",
   "public.publication.publishedSuccess": "Zveřejněno. Odkaz si může kdokoli přečíst a vyhledávače jej mohou indexovat.",
+  "public.publication.waiting": "Zveřejnění čeká na kontroly. Jakmile projdou, zveřejní se samo.",
   "public.publication.changeUnauthorized": "Změna zveřejnění nebyla autorizována. Znovu zkontrolujte heslo a kód z autentizační aplikace.",
   "public.publication.deletedCleaned": "Soukromá debata byla smazána. Její šifrovaný obsah je nyní pouze záznamem o smazání a nelze jej přečíst.",
   "public.publication.deletionPending": "Smazání soukromé debaty čeká na trvalé odstranění klíčů.",

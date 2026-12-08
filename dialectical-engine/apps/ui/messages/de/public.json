@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Autorisierte Prüfung: nur für die kontoinhabende Person, auf der öffentlichen Seite nicht verfügbar.",
   "public.publication.statusUnavailable": "Der Veröffentlichungsstatus ist nicht verfügbar.",
   "public.publication.publishedSuccess": "Veröffentlicht. Alle Personen mit dem Link können die Debatte lesen, und Suchmaschinen können sie indexieren.",
+  "public.publication.waiting": "Die Veröffentlichung wartet auf ihre Prüfungen. Sie wird von selbst öffentlich, sobald diese bestanden sind.",
   "public.publication.changeUnauthorized": "Die Änderung der Veröffentlichung wurde nicht autorisiert. Prüfen Sie Ihr Passwort und Ihren Authentifizierungscode erneut.",
   "public.publication.deletedCleaned": "Private Debatte gelöscht. Ihr verschlüsselter Inhalt ist nun ein Löschvermerk und kann nicht mehr gelesen werden.",
   "public.publication.deletionPending": "Die Löschung der privaten Debatte wartet auf die dauerhafte Schlüsselbereinigung.",

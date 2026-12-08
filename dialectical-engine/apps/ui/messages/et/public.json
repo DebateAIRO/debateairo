@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Volitatud kontroll: ainult omanikule; pole avalikul lehel saadaval.",
   "public.publication.statusUnavailable": "Avaldamise olek pole saadaval.",
   "public.publication.publishedSuccess": "Väitlus on avaldatud. Kõik lingi saajad saavad seda lugeda ja otsingumootorid võivad selle indekseerida.",
+  "public.publication.waiting": "Avaldamine ootab kontrolle. See muutub avalikuks iseenesest, kui need on läbitud.",
   "public.publication.changeUnauthorized": "Avaldamise muutmist ei autoriseeritud. Kontrollige uuesti parooli ja autentimisrakenduse koodi.",
   "public.publication.deletedCleaned": "Privaatne väitlus on kustutatud. Selle krüpteeritud sisust on järel ainult kustutamismärge ja sisu ei saa enam lugeda.",
   "public.publication.deletionPending": "Privaatse väitluse kustutamine ootab võtmete püsivat kõrvaldamist.",

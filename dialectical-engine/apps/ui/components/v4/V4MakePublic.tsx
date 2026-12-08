@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, RunVisibility } from "@debateai/contract";
+import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, PublishWait, RunVisibility } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";
+import { PUBLIC_STAGE_REREAD_MS } from "@/lib/v4/publicState";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
 import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
@@ -27,10 +28,15 @@ import publicEnglish from "@/messages/en/public.json";
  * that is already public, and an answer that never arrives may still have published it; so before the warning opens, and after every
  * answer that is not a publish, the visibility is read again: a debate that is public by then is shown public, and "still private" is
  * said only when that read says so.
+ *
+ * When a check could not run, the press is kept as a wait (migration 0237): the mark says publishing is waiting for its checks and goes
+ * public by itself when they pass, with "Stop waiting" beside it, and the page reads where it stands every PUBLIC_STAGE_REREAD_MS. How a
+ * wait ended without publishing is said under the mark (the visibility read's `publish_wait`), with the check's reasons behind "Why it was
+ * not published" when it refused, and "Make public" is offered again.
  */
 
-type Client = Pick<ContractClient, "publishRun" | "readRunVisibility" | "readPublicationReview" | "requestPublicationReview" | "readAccountEmail">
-  & SecurityConfirmationClient;
+type Client = Pick<ContractClient, "publishRun" | "readRunVisibility" | "readPublicationReview" | "requestPublicationReview" | "readAccountEmail"
+  | "cancelPublishWait"> & SecurityConfirmationClient;
 
 /** Why the page now shows the debate as public: this press published it, or it already was when the warning was asked for. */
 export type MadePublicBecause = "PUBLISHED" | "ALREADY";
@@ -48,7 +54,8 @@ type Phase =
   | Readonly<{ kind: "WARN" }>
   | Readonly<{ kind: "CONFIRM" }>
   | Readonly<{ kind: "CHECKING" }>
-  | Readonly<{ kind: "RESULT"; result: Result }>
+  /** `fromWait`: the answer of a wait that ended without publishing, opened from its line; closing it goes back to the mark as it was. */
+  | Readonly<{ kind: "RESULT"; result: Result; fromWait?: boolean }>
   /** The answer's dialog was closed: what it said still decides whether "Make public" is offered again. */
   | Readonly<{ kind: "DONE"; result: Result }>;
 
@@ -77,8 +84,10 @@ const line = (key: string, text: string): ReactNode => <span data-refusal-line={
  * such part was also a personal-details part, that some of them were); the grounds; that it was automated and shown only now; the appeal.
  * When the outcome is a doubt, nothing was refused, and each sentence says "could not confirm" alone.
  */
-export function V4PublishRefusal({ statement, privateNow, catalog }: Readonly<{
+export function V4PublishRefusal({ statement, privateNow, catalog, kept = false }: Readonly<{
   statement: PublicationRefusalStatement; privateNow: boolean | null; catalog: MessageCatalog;
+  /** The refusal of a Publish that waited for its checks: the site keeps it to show, so the "shown only now" line is not said. */
+  kept?: boolean;
 }>) {
   const outcome = statement.outcome;
   const personal = statement.personal_details?.parts ?? [];
@@ -104,7 +113,7 @@ export function V4PublishRefusal({ statement, privateNow, catalog }: Readonly<{
       </div>
       <Facts items={[{ key: "automated", icon: "user", text: line("automated", t(catalog, "v4.makePublic.refused.automated")) }]} />
       <PrivateNow privateNow={privateNow} catalog={catalog} />
-      <p className="sm t2">{line("onlyNow", t(catalog, "v4.makePublic.refused.onlyNow"))}</p>
+      {kept ? null : <p className="sm t2">{line("onlyNow", t(catalog, "v4.makePublic.refused.onlyNow"))}</p>}
       <p className="sm t2">{line("appeal", t(catalog, "v4.makePublic.refused.appeal"))}</p>
     </div>
   );
@@ -153,11 +162,11 @@ function ApprovalRequired({ runId, client, catalog, publicCatalog }: Readonly<{
   );
 }
 
-function ResultBody({ result, runId, client, catalog, publicCatalog }: Readonly<{
-  result: Result; runId: string; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+function ResultBody({ result, runId, client, catalog, publicCatalog, kept }: Readonly<{
+  result: Result; runId: string; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog; kept: boolean;
 }>) {
   const { answer, privateNow } = result;
-  if (answer.kind === "REFUSED") return <V4PublishRefusal statement={answer.statement} privateNow={privateNow} catalog={catalog} />;
+  if (answer.kind === "REFUSED") return <V4PublishRefusal statement={answer.statement} privateNow={privateNow} catalog={catalog} kept={kept} />;
   if (answer.kind === "APPROVAL") {
     return (
       <div className="stack g12">
@@ -248,7 +257,8 @@ function MakePublicDialog({ runId, phase, penName, client, catalog, publicCatalo
             <p className="sm t2">{t(catalog, "v4.makePublic.checkingNote")}</p>
           </div>
         ) : null}
-        {phase.kind === "RESULT" ? <ResultBody result={phase.result} runId={runId} client={client} catalog={catalog} publicCatalog={publicCatalog} /> : null}
+        {phase.kind === "RESULT" ? <ResultBody result={phase.result} runId={runId} client={client} catalog={catalog} publicCatalog={publicCatalog}
+          kept={phase.fromWait === true} /> : null}
         {phase.kind === "CHECKING" || phase.kind === "RESULT" ? (
           <div className="row end g8">
             <button type="button" className="btn out" onClick={onClose} data-make-public-close="">{t(catalog, "v4.makePublic.close")}</button>
@@ -276,6 +286,9 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
 }>) {
   const [offered, setOffered] = useState<boolean | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "IDLE" });
+  /** The debate's publishing wait as the server last said it: WAITING, or how the latest one ended (null: none to tell). */
+  const [wait, setWait] = useState<PublishWait | null>(null);
+  const [stopping, setStopping] = useState(false);
   /** The wait's dialog was closed (Escape or Close): the check goes on, and its answer opens the dialog again. */
   const [waitHidden, setWaitHidden] = useState(false);
   const [penName, setPenName] = useState<string | null>(null);
@@ -304,11 +317,31 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setOffered(null);
     // A debate public already is the page's own stage read's to show: nothing is said or moved here as the page opens.
     void readNow().then((read) => {
-      if (active) setOffered(read !== null && read.state === "PRIVATE" && read.may_publish === true);
+      if (!active) return;
+      setOffered(read !== null && read.state === "PRIVATE" && read.may_publish === true);
+      setWait(read?.publish_wait ?? null);
     });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate.
   }, [client, runId]);
+
+  // While publishing waits for its checks, where it stands is read again now and then: public, still waiting, or how the wait ended.
+  const waiting = wait?.state === "WAITING";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      void readNow().then((read) => {
+        if (!live.current || read === null) return;
+        if (isPublic(read)) {
+          onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
+          return;
+        }
+        setWait(read.publish_wait ?? null);
+      });
+    }, PUBLIC_STAGE_REREAD_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again only while it waits.
+  }, [client, runId, waiting]);
 
   /** The warning opens on a fresh read: a debate made public meanwhile (another tab, an earlier press) is shown public instead. */
   const open = async (): Promise<void> => {
@@ -325,19 +358,57 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       setOffered(false);
       return;
     }
+    // A press made meanwhile (another tab) already waits for its checks: the mark says so instead of a second warning.
+    if (read?.publish_wait?.state === "WAITING") {
+      setWait(read.publish_wait);
+      setPhase({ kind: "IDLE" });
+      return;
+    }
     setPenName(account?.pseudonym ?? null);
     setPhase({ kind: "WARN" });
+  };
+
+  /** "Stop waiting": the wait ends and nothing goes public; what the server says afterwards is what the mark shows. */
+  const stop = async (): Promise<void> => {
+    setStopping(true);
+    setSaid("");
+    const stopped = await Promise.resolve().then(() => client.cancelPublishWait(runId)).catch(() => null);
+    const read = await readNow();
+    if (!live.current) return;
+    setStopping(false);
+    if (isPublic(read)) {
+      onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
+      return;
+    }
+    if (stopped === null) {
+      setSaid(t(catalog, "v4.makePublic.stopFailed"));
+      if (read !== null) setWait(read.publish_wait ?? null);
+      return;
+    }
+    if (read !== null) setWait(read.publish_wait ?? null);
+    else if (stopped.state === "CANCELLED") setWait(null);
+    if (stopped.state === "CANCELLED") setSaid(t(catalog, "v4.makePublic.stopped"));
   };
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     setPhase({ kind: "CHECKING" });
     backToOpener.current = false;
     setWaitHidden(false);
+    // This press is the debate's latest: how an earlier wait ended is no longer what the mark says.
+    setWait(null);
     setSaid(t(catalog, "v4.publicMark.BEING_CHECKED"));
     const outcome = await publishDebate(client, runId, result.step_up_grant.token);
     if (!live.current) return;
     if (outcome.kind === "PUBLISHED") {
       onPublished(outcome.visibility, "PUBLISHED");
+      return;
+    }
+    if (outcome.kind === "WAITING") {
+      // A check could not run: nothing is public yet; the mark says it waits and goes public by itself when its checks pass.
+      setWait({ state: "WAITING" });
+      setWaitHidden(false);
+      setPhase({ kind: "IDLE" });
+      setSaid(t(catalog, "v4.makePublic.waiting"));
       return;
     }
     if (outcome.kind === "REMOVED") {
@@ -364,7 +435,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       setPhase({ kind: "IDLE" });
       setSaid(t(catalog, "v4.makePublic.cancelled"));
     } else if (phase.kind === "CHECKING") setWaitHidden(true);
-    else if (phase.kind === "RESULT") setPhase({ kind: "DONE", result: phase.result });
+    else if (phase.kind === "RESULT") setPhase(phase.fromWait === true ? { kind: "IDLE" } : { kind: "DONE", result: phase.result });
   };
 
   if (offered === false) return null;
@@ -378,16 +449,27 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     );
   }
   const checking = phase.kind === "CHECKING";
+  const waitingNow = waiting && !checking;
   const last = phase.kind === "DONE" ? phase.result : null;
   const pressable = phase.kind === "IDLE" || phase.kind === "OPENING" || (last !== null && !final(last.answer));
   const dialogShown = phase.kind === "WARN" || phase.kind === "CONFIRM" || phase.kind === "RESULT" || (checking && !waitHidden);
+  // How the latest wait ended without publishing, while no newer press says more; its reasons open as a press's answer would.
+  const ended = wait !== null && wait.state !== "WAITING" && !checking && last === null ? wait : null;
+  const endedAnswer: Answer | null = ended?.state === "REFUSED" ? { kind: "REFUSED", statement: ended.statement }
+    : ended?.state === "APPROVAL_REQUIRED" ? { kind: "APPROVAL" } : null;
   return (
     <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place="" data-make-public="">
-      <div className="pd-by mp-sNoPrint v4PublicMark" data-public-stage={checking ? "BEING_CHECKED" : "PRIVATE"}>
+      <div className="pd-by mp-sNoPrint v4PublicMark" data-public-stage={checking ? "BEING_CHECKED" : waitingNow ? "WAITING_FOR_CHECKS" : "PRIVATE"}>
         <div className="pd-byW">
-          <Tile icon={checking ? "globe" : "lock"} kind="pair" size="sm" />
+          <Tile icon={checking || waitingNow ? "globe" : "lock"} kind="pair" size="sm" />
           {checking ? (
             <p className="sm t2 row g8"><State kind="run">{t(catalog, "v4.publicMark.BEING_CHECKED")}</State></p>
+          ) : waitingNow ? (
+            <p className="sm t2 row g8" data-make-public-waiting="">
+              <State kind="run">{t(catalog, "v4.makePublic.waiting")}</State>
+              <button type="button" className="link mp-sLinkBtn" data-make-public-stop="" aria-busy={stopping || undefined}
+                onClick={() => { if (!stopping) void stop(); }}>{t(catalog, "v4.makePublic.stopWaiting")}</button>
+            </p>
           ) : (
             <p className="sm t2 row g8">
               <span className="b v4PublicMarkWord">{t(catalog, "v4.makePublic.private")}</span>
@@ -399,9 +481,15 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
                 <button type="button" className="link mp-sLinkBtn" data-make-public-why=""
                   onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: last }); }}>{t(catalog, "v4.makePublic.why")}</button>
               ) : null}
+              {endedAnswer !== null ? (
+                <button type="button" className="link mp-sLinkBtn" data-make-public-why=""
+                  onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: { answer: endedAnswer, privateNow: true }, fromWait: true }); }}>
+                  {t(catalog, "v4.makePublic.why")}</button>
+              ) : null}
             </p>
           )}
         </div>
+        {ended === null ? null : <p className="sm t2" data-make-public-wait-ended={ended.state}>{t(catalog, `v4.makePublic.waitEnded.${ended.state}`)}</p>}
       </div>
       <span className="sr" role="status" data-make-public-said="">{said}</span>
       {dialogShown ? (

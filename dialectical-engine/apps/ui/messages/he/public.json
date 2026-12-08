@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "בדיקה מורשית זמינה לבעלים בלבד ואינה זמינה בדף הציבורי.",
   "public.publication.statusUnavailable": "מצב הפרסום אינו זמין.",
   "public.publication.publishedSuccess": "הדיון פורסם. כל מי שקיבל את הקישור יכול לקרוא אותו, ומנועי חיפוש עשויים להוסיף אותו לאינדקס.",
+  "public.publication.waiting": "הפרסום ממתין לבדיקות. הוא יתפרסם מעצמו כשהן יעברו.",
   "public.publication.changeUnauthorized": "השינוי במצב הפרסום לא אושר. בדקו שוב את הסיסמה ואת הקוד מיישומון האימות.",
   "public.publication.deletedCleaned": "הדיון הפרטי נמחק. תוכנו המוצפן הפך לרשומת מחיקה ואינו ניתן לקריאה.",
   "public.publication.deletionPending": "מחיקת הדיון הפרטי ממתינה לניקוי סופי של המפתחות.",

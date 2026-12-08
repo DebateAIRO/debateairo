@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Kiểm tra được cho phép: chỉ dành cho chủ sở hữu và không có trên trang công khai.",
   "public.publication.statusUnavailable": "Không có thông tin về trạng thái xuất bản.",
   "public.publication.publishedSuccess": "Đã xuất bản. Bất kỳ ai có liên kết đều có thể đọc và các công cụ tìm kiếm có thể lập chỉ mục cuộc tranh luận này.",
+  "public.publication.waiting": "Việc công khai đang chờ các bước kiểm tra. Cuộc tranh luận sẽ tự động công khai khi vượt qua các bước này.",
   "public.publication.changeUnauthorized": "Bạn chưa được xác thực để thay đổi trạng thái xuất bản. Hãy kiểm tra lại mật khẩu và mã xác thực.",
   "public.publication.deletedCleaned": "Đã xóa cuộc tranh luận riêng tư. Nội dung được mã hóa của cuộc tranh luận giờ chỉ còn là bản ghi đánh dấu đã xóa và không thể đọc được.",
   "public.publication.deletionPending": "Việc xóa cuộc tranh luận riêng tư đang chờ quá trình dọn dẹp khóa hoàn tất và được lưu bền vững.",

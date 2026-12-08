@@ -180,6 +180,7 @@ apps/api/src/publication-check/verdict.ts
 apps/api/src/publication-review/owner.ts
 apps/api/src/publication-review/staff.ts
 apps/api/src/publications.ts
+apps/api/src/publish-wait.ts
 apps/api/src/purpose-lines.ts
 apps/api/src/question-check/ask-gate.ts
 apps/api/src/question-check/check.ts

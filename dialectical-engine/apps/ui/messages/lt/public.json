@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Patikra su leidimu: ją gali atlikti tik savininkas, todėl viešajame puslapyje ji nepasiekiama.",
   "public.publication.statusUnavailable": "Paskelbimo būsena nepasiekiama.",
   "public.publication.publishedSuccess": "Paskelbta. Turinį gali skaityti kiekvienas, turintis nuorodą, o paieškos sistemos gali jį indeksuoti.",
+  "public.publication.waiting": "Paskelbimas laukia patikrų. Jas praėjus, jis bus paskelbtas savaime.",
   "public.publication.changeUnauthorized": "Paskelbimo pakeitimas nepatvirtintas. Dar kartą patikrinkite slaptažodį ir tapatybės patvirtinimo kodą.",
   "public.publication.deletedCleaned": "Privatūs debatai ištrinti. Jų užšifruotą turinį pakeitė ištrynimo žymuo, todėl jo nebegalima perskaityti.",
   "public.publication.deletionPending": "Privačių debatų ištrynimas laukia negrįžtamo rakto išvalymo.",

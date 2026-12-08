@@ -168,6 +168,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/runs/{id}/events", auth: "user", resource: "run-owner", action: "read-events" },
   { route: "GET /v1/runs/{id}/answer", auth: "user", resource: "run-owner", action: "read-run-answer" },
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
+  { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
   { route: "GET /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "read-review" },
   { route: "GET /v1/runs/{id}/last-visit", auth: "user", resource: "run-owner", action: "read-last-visit" },
@@ -468,7 +469,8 @@ describe("S7 deny-by-default authorization", () => {
     // Reading the AIs' work (0235): the person's three (GET /v1/account/help-improve, POST …/off, POST …/on), the team's
     // POST /v1/admin/ai-work/{ref}/read and the Owner's three of who may read AI work (GET /v1/admin/ai-work/readers, POST and
     // DELETE …/{staffId}): 252.
-    expect(contractInventory.routes).toHaveLength(252);
+    // Publishing waits for its checks (0237): the person stops a waiting Publish (POST /v1/runs/{id}/publish-wait/cancel): 253.
+    expect(contractInventory.routes).toHaveLength(253);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

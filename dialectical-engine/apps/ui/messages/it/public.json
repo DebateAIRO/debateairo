@@ -34,6 +34,7 @@
   "public.honesty.inspectionUnavailable": "Ispezione autorizzata: riservata al proprietario e non disponibile nella pagina pubblica.",
   "public.publication.statusUnavailable": "Lo stato di pubblicazione non è disponibile.",
   "public.publication.publishedSuccess": "Pubblicazione completata. Chiunque disponga del link può leggere il dibattito e i motori di ricerca potrebbero indicizzarlo.",
+  "public.publication.waiting": "La pubblicazione è in attesa dei controlli. Diventerà pubblica da sola quando li avrà superati.",
   "public.publication.changeUnauthorized": "La modifica della pubblicazione non è stata autorizzata. Verifica nuovamente la password e il codice dell’app di autenticazione.",
   "public.publication.deletedCleaned": "Dibattito privato eliminato. I contenuti cifrati sono ora ridotti a un contrassegno di eliminazione e non possono essere letti.",
   "public.publication.deletionPending": "L’eliminazione del dibattito privato è in attesa della rimozione definitiva delle chiavi.",

@@ -31,6 +31,8 @@ import {
 } from "../../apps/api/src/publication-check/check.js";
 import { createPublicationJudgeSwitch } from "../../apps/api/src/publication-check/judge-transport.js";
 import type { SynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
+import type { PublishWaits } from "../../apps/api/src/publish-wait.js";
+import type { PublishWait } from "@debateai/contract";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import {
   PUBLICATION_CHECK_POLICY_DEPLOYMENT_REGISTER_ROW,
@@ -246,6 +248,7 @@ function routeApi(input: {
   visibility?: "PRIVATE" | "PUBLISHED";
   admission?: AdmissionLimiter;
   admissionClock?: () => Date;
+  publishWaits?: PublishWaits;
 }) {
   const fakes = publicationFakes({
     ...(input.preflight === undefined ? {} : { preflight: input.preflight }),
@@ -262,7 +265,8 @@ function routeApi(input: {
     }),
     ...(input.publicationContentCheck === undefined ? {} : { publicationContentCheck: input.publicationContentCheck }),
     ...(input.admission === undefined ? {} : { admission: input.admission }),
-    ...(input.admissionClock === undefined ? {} : { admissionClock: input.admissionClock })
+    ...(input.admissionClock === undefined ? {} : { admissionClock: input.admissionClock }),
+    ...(input.publishWaits === undefined ? {} : { publishWaits: input.publishWaits })
   });
   const publish = () => api.inject({
     method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers: mutationHeaders,
@@ -1032,5 +1036,150 @@ describe("hate-speech S02 publish path", () => {
       ]);
       expect(records.map((row) => row.failure_cause)).toEqual(["JUDGE_NOT_CONFIGURED", "JUDGE_NOT_CONFIGURED", null]);
     });
+  });
+});
+
+/**
+ * Migration 0237: with waits wired (main.ts), a Publish whose check could not run is kept as a wait (202) while its grant is live; a
+ * verdict is never waited on; a second press while it waits asks nothing; "Stop waiting"; the visibility read tells the owner.
+ */
+describe("publishing waits for its checks (0237)", () => {
+  const WAITING_BODY = { state: "WAITING_FOR_CHECKS" };
+  function waitFake(initial: PublishWait | null = null, keeps = true) {
+    const opened: { runId: string; grantToken: string; answerId: string; answerVersion: number; sessionId: string }[] = [];
+    const counts = { readOwn: 0, cancel: 0 };
+    let current = initial;
+    const waits: PublishWaits = {
+      open: async ({ runId, authenticated, grantToken, answer }) => {
+        opened.push({ runId, grantToken, answerId: answer.answer_id, answerVersion: answer.answer_version, sessionId: authenticated.session.session_id });
+        if (keeps) current = { state: "WAITING" };
+        return keeps;
+      },
+      readOwn: async () => { counts.readOwn += 1; return current; },
+      cancel: async () => {
+        counts.cancel += 1;
+        if (current?.state !== "WAITING") return "NOT_WAITING";
+        current = null;
+        return "CANCELLED";
+      }
+    };
+    return { waits, opened, counts };
+  }
+
+  for (const [name, failure] of [
+    ["every AI it asked failed", new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED")],
+    ["a money stop at the gate (no other AI is asked)", new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", true, true)]
+  ] as const) {
+    it(`the publication check could not run (${name}): 202, the press kept as a wait with its grant and answer, nothing provisioned or published`, async () => {
+      const judge = createPartJudgeStub({ question: failure });
+      const { check } = contentCheck(judge);
+      const answer = servedAnswer();
+      const wait = waitFake();
+      const { api, publish, counts } = routeApi({ answer, publicationContentCheck: check, publishWaits: wait.waits });
+      const response = await publish();
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual(WAITING_BODY);
+      expect(wait.opened).toEqual([{ runId: RUN_ID, grantToken: GRANT_TOKEN, answerId: answer.answer_id, answerVersion: answer.answer_version,
+        sessionId: authenticated.session.session_id }]);
+      expect(counts).toEqual({ prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 });
+      await api.close();
+    });
+  }
+
+  it("the end-of-debate check could not run: 202, and the publication check is not asked", async () => {
+    const judge = createPartJudgeStub({});
+    const { check } = contentCheck(judge);
+    const wait = waitFake();
+    const { api, publish, counts } = routeApi({ publicationContentCheck: check, synthesisPublishGate: { decide: async () => "UNAVAILABLE" }, publishWaits: wait.waits });
+    const response = await publish();
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual(WAITING_BODY);
+    expect(wait.opened).toHaveLength(1);
+    expect(judge.packets).toHaveLength(0);
+    expect(counts.publish).toBe(0);
+    await api.close();
+  });
+
+  it("a verdict is never waited on: a refusal, a flag and a removal answer as before, and an allowed check publishes at its first try", async () => {
+    const refusing = waitFake();
+    const blocked = routeApi({ publicationContentCheck: contentCheck(createPartJudgeStub(BLOCK_TERMS)).check, publishWaits: refusing.waits });
+    const refused = await blocked.publish();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: "PUBLICATION_CONTENT_REFUSED", statement: { outcome: "BLOCK", parts: ["REVIEWS"] } });
+    await blocked.api.close();
+    for (const [decision, status] of [["APPROVAL_REQUIRED", 409], ["REMOVED", 410]] as const) {
+      const flagged = routeApi({ publicationContentCheck: contentCheck(createPartJudgeStub({})).check, synthesisPublishGate: { decide: async () => decision },
+        publishWaits: refusing.waits });
+      expect((await flagged.publish()).statusCode).toBe(status);
+      await flagged.api.close();
+    }
+    const allowed = routeApi({ publicationContentCheck: contentCheck(createPartJudgeStub({})).check, publishWaits: refusing.waits });
+    const published = await allowed.publish();
+    expect(published.statusCode).toBe(201);
+    expect(published.json()).toMatchObject({ state: "PUBLISHED" });
+    expect(allowed.counts.publish).toBe(1);
+    await allowed.api.close();
+    expect(refusing.opened).toEqual([]);
+  });
+
+  it("a wait that cannot be kept (the grant ran out meanwhile, or the debate may not wait): the house 503 as before; and without waits wired", async () => {
+    const judge = createPartJudgeStub({ question: new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED") });
+    const refusedWait = waitFake(null, false);
+    const kept = routeApi({ publicationContentCheck: contentCheck(judge).check, publishWaits: refusedWait.waits });
+    const response = await kept.publish();
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual(UNAVAILABLE_BODY);
+    expect(refusedWait.opened).toHaveLength(1);
+    await kept.api.close();
+    const unwired = routeApi({ publicationContentCheck: contentCheck(judge).check });
+    expect((await unwired.publish()).statusCode).toBe(503);
+    await unwired.api.close();
+  });
+
+  it("a second press while it waits: 202 at once, with no check asked and no second wait", async () => {
+    const judge = createPartJudgeStub({});
+    const decided: string[] = [];
+    const wait = waitFake({ state: "WAITING" });
+    const { api, publish, counts } = routeApi({ publicationContentCheck: contentCheck(judge).check,
+      synthesisPublishGate: { decide: async () => { decided.push("asked"); return "PROCEED"; } }, publishWaits: wait.waits });
+    const response = await publish();
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toEqual(WAITING_BODY);
+    expect(decided).toEqual([]);
+    expect(judge.packets).toHaveLength(0);
+    expect(wait.opened).toEqual([]);
+    expect(counts.publish).toBe(0);
+    await api.close();
+  });
+
+  it("Stop waiting: CANCELLED, then NOT_WAITING; 404 when waits are not wired", async () => {
+    const wait = waitFake({ state: "WAITING" });
+    const { api } = routeApi({ publishWaits: wait.waits });
+    const cancel = () => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish-wait/cancel`, headers: mutationHeaders, payload: {} });
+    const first = await cancel();
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ state: "CANCELLED" });
+    expect((await cancel()).json()).toEqual({ state: "NOT_WAITING" });
+    expect(wait.counts.cancel).toBe(2);
+    await api.close();
+    const unwired = routeApi({});
+    expect((await unwired.api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish-wait/cancel`, headers: mutationHeaders, payload: {} })).statusCode).toBe(404);
+    await unwired.api.close();
+  });
+
+  it("the visibility read tells the owner of a private debate where its wait stands, and nothing for a public one", async () => {
+    const waits: readonly PublishWait[] = [{ state: "WAITING" },
+      { state: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" } }, { state: "NOT_CHECKED" }];
+    for (const wait of waits) {
+      const { api } = routeApi({ publishWaits: waitFake(wait).waits });
+      const read = await api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/visibility`, headers: mutationHeaders });
+      expect(read.statusCode).toBe(200);
+      expect(read.json()).toEqual({ state: "PRIVATE", public_ref: null, publish_wait: wait });
+      await api.close();
+    }
+    const published = routeApi({ visibility: "PUBLISHED", publishWaits: waitFake({ state: "WAITING" }).waits });
+    const read = await published.api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/visibility`, headers: mutationHeaders });
+    expect(read.json()).not.toHaveProperty("publish_wait");
+    await published.api.close();
   });
 });
