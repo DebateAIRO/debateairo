@@ -210,6 +210,8 @@ export interface StorySnapshotSource {
   readonly paths?: StoryPathsInput | undefined;
   readonly pathsFromStep?: number | undefined;
   readonly randomBytes?: ((size: number) => Buffer) | undefined;
+  /** The seed `randomBytes` is derived from, kept with a late story's material so a later try reads the same fence (late-work.ts). */
+  readonly fenceSeed?: Buffer | undefined;
 }
 
 /**
@@ -521,7 +523,8 @@ export function buildStoryRunSnapshot(source: StorySnapshotSource): StoryWriteIn
     ...(source.paths === undefined ? {} : {
       paths: storyPathsFrom(source.paths),
       ...(source.pathsFromStep === undefined ? {} : { pathsFromStep: source.pathsFromStep }),
-      ...(source.randomBytes === undefined ? {} : { randomBytes: source.randomBytes })
+      ...(source.randomBytes === undefined ? {} : { randomBytes: source.randomBytes }),
+      ...(source.fenceSeed === undefined ? {} : { fenceSeed: source.fenceSeed })
     })
   });
 }

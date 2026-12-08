@@ -19,7 +19,7 @@ export const LATE_WORK_CARRIER = "identity.late_work" as const;
 
 export type LateWorkKind = "STORY" | "REPORT" | "PUBLIC_REPORT";
 export type LateWorkState = "RETRYING" | "GIVEN_UP" | "FINISHED" | "ENDED";
-/** A sealed value and its attestation, as the caller sealed it (`encryptAttestedContentForRun`). */
+/** A sealed value and its attestation, as the caller sealed it under the run's key (packages/db index.ts, the attested seal). */
 export type LateWorkSealed = Readonly<{ envelope: unknown; attestation: Buffer }>;
 
 export type LateWorkOpen = Readonly<{

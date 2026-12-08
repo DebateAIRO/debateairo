@@ -18,7 +18,7 @@ import {
 import { DIG_RESULT_RETRY } from "../../apps/runner/src/dig-retry.js";
 import { closeInvestigation, closingRandomBytes, investigationReportIdOf } from "../../apps/runner/src/investigation-close.js";
 import {
-  LATE_WORK_RETRY, holdFirstStoryFailure, lateStoryMaterialFrom, lateStoryMaterialOf, lateStoryWriteInput, lateWorkMoneyStop, lateWorkRetriable,
+  LATE_WORK_RETRY, holdFirstStoryFailure, lateStoryHold, lateStoryMaterialFrom, lateStoryMaterialOf, lateStoryWriteInput, lateWorkMoneyStop, lateWorkRetriable,
   retryLateStory, type LateStoryPorts, type LateStorySettings
 } from "../../apps/runner/src/late-work.js";
 import { createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
@@ -230,6 +230,21 @@ describe("late, not lost: a debate's story", () => {
     expect(checkerTwo.calls.map((call) => [call.callSiteKey, call.subjectItemId])).toEqual([["STORY:CHECKER:1", `${WORK}:try-2`]]);
     expect(inserted).toEqual([expect.objectContaining({ outcome: "READY", answerId: ANSWER, answerVersion: 1, rounds: 1 })]);
     expect(late.ends).toEqual([[ANSWER, "FINISHED"]]);
+  });
+
+  it("the runner's writer holds every first write by itself (its own hold), keeping the fence's seed the write carries", async () => {
+    const late = memoryLate();
+    const inserted: StoryRecordInput[] = [];
+    const writer = new StoryWriter({ pool: {} as Pool, pack: PACK, hosted: false, resolveProvider: () => null, log: () => undefined,
+      repository: { insert: async (record) => { inserted.push(record); return "INSERTED" as const; } }, readEnrichment: async () => new Map(),
+      holdFailure: lateStoryHold(late.ports) });
+    const seed = Buffer.alloc(32, 9);
+    const teller = vendor(() => down());
+    await writer.writeAfterSettle({ ...SNAPSHOT, fenceSeed: seed, resolveProvider: (ref) => ({ provider: teller.provider, providerRef: ref }) });
+    expect(inserted).toEqual([]);
+    expect(late.opened).toEqual([expect.objectContaining({ kind: "STORY", itemId: ANSWER, failureCode: "STORY_TRANSPORT_DEATH" })]);
+    expect((late.sealed() as { fenceSeed: string }).fenceSeed).toBe(seed.toString("hex"));
+    expect(late.sealed()).not.toHaveProperty("input.fenceSeed");
   });
 
   it("a try that fails again on our side records the failure for the next try; a money stop ends the tries at once, with no loop", async () => {

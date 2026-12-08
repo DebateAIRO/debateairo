@@ -446,7 +446,8 @@ export type LateWorkItem = z.infer<typeof LateWorkItemSchema>;
 export const LateWorkPageSchema = z.object({ items: z.array(LateWorkItemSchema).max(200), may_press: z.boolean() }).strict();
 export type LateWorkPage = z.infer<typeof LateWorkPageSchema>;
 export const LateWorkQuerySchema = z.object({
-    days: z.coerce.number().int().refine((days) => [1, 7, 30].includes(days)).default(7)
+    // The spans the AI problems tab offers: today, the last 7 and the last 30 UTC days.
+    days: z.coerce.number().int().refine((days) => days === 1 || days === 7 || days === 30).default(7)
 }).strict();
 export const LateWorkPressParamsSchema = z.object({ kind: LateWorkKindSchema, item: z.uuid() }).strict();
 export const LateWorkPressRequestSchema = z.object({ operation_id: z.uuid() }).strict();

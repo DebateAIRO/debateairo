@@ -270,8 +270,7 @@ import {
   type WayOfKnowing
 } from "@debateai/kernel";
 import { MemoryRepository, renderMemorySentence, validateMemorySentence } from "@debateai/memory";
-import type { StoryCheckerBackups, StoryCostFallback, StorySnapshotFailure, StoryWriteInput, StoryWriteOptions } from "@debateai/story";
-import { holdFirstStoryFailure, type LateStoryPorts } from "./late-work.js";
+import type { StoryCheckerBackups, StoryCostFallback, StorySnapshotFailure, StoryWriteInput } from "@debateai/story";
 import {
   backupModelUsedRecords,
   backupSwitchEventValue,
@@ -2855,14 +2854,9 @@ export interface WalkingSkeletonSettings {
    * acceptance root, which stays story-free on register v3).
    */
   readonly story?: {
-    writeAfterSettle(input: StoryWriteInput, options?: StoryWriteOptions): Promise<void>;
+    writeAfterSettle(input: StoryWriteInput): Promise<void>;
     reportSnapshotFailure(failure: StorySnapshotFailure): void;
   };
-  /**
-   * Late, not lost (0239, late-work.ts): a first debate's story whose writers all failed on our side is kept as late, its material
-   * sealed under the debate's key, instead of being stored FAILED; the late-story sweep writes it again later. Absent: as before.
-   */
-  readonly lateStories?: LateStoryPorts;
   /**
    * Dig-model revision task W3-5: the path rewrite (path-rewrite.ts). Set, a settled run that is a dig (an ask with a
    * parent) keeps its points and its answer text and writes NO story: the path it was dug from is rewritten in the
@@ -6039,7 +6033,7 @@ export class WalkingSkeletonRunner {
      */
     const afterSettle: {
       story:
-        | { readonly kind: "SNAPSHOT"; readonly input: StoryWriteInput; readonly fenceSeed?: Buffer }
+        | { readonly kind: "SNAPSHOT"; readonly input: StoryWriteInput }
         | ({ readonly kind: "SNAPSHOT_FAILED" } & StorySnapshotFailure)
         | null;
       /** V4 start step, Task 54: a path debate's roots in force (b<n> → its root), read in the lease for its suggestions; null otherwise. */
@@ -13477,7 +13471,6 @@ export class WalkingSkeletonRunner {
         try {
           afterSettle.story = {
             kind: "SNAPSHOT",
-            ...(pathsStory === null ? {} : { fenceSeed: pathsStory.fenceSeed }),
             input: buildStoryRunSnapshot({
               runId: run.runId,
               workItemId: claimed.workItemId,
@@ -13487,7 +13480,8 @@ export class WalkingSkeletonRunner {
               // already say, as its legs did; every other run's line, byte for byte.
               questionLine: pathsQuestionLine,
               // V4 start step, Task 54: a path debate's story is v5, told from its paths, at the runner's ladder step, one fence.
-              ...(pathsStory === null ? {} : { paths: pathsStory.paths, pathsFromStep: pathsStory.fromStep, randomBytes: pathsStory.randomBytes }),
+              ...(pathsStory === null ? {} : { paths: pathsStory.paths, pathsFromStep: pathsStory.fromStep, randomBytes: pathsStory.randomBytes,
+                fenceSeed: pathsStory.fenceSeed }),
               // The same language the debate's own prompts were told to write in
               // (argumentLanguageDirective), and the tag the story is stored with.
               argumentLanguage: { tag: run.argumentLanguageTag, name: run.argumentLanguageName },
@@ -13656,11 +13650,7 @@ export class WalkingSkeletonRunner {
             firstDebate = true;
             // Side-by-side spec §13 (S3, ruling R36): every write carries this debate's own version's story policy (null
             // included: the version sealed no story rows); undefined only without per-version settings (the writer's own).
-            const written = settings.storyPolicy === undefined ? settled.input : Object.freeze({ ...settled.input, policy: settings.storyPolicy });
-            // Late, not lost (0239): a story whose writers all failed on our side is kept as late, its material sealed, instead of
-            // being stored FAILED; the late-story sweep writes it again (late-work.ts). Without the ports, every failure is stored.
-            await storyWriter.writeAfterSettle(written, settings.lateStories === undefined ? {}
-              : { holdFailure: holdFirstStoryFailure(settings.lateStories, written, settled.fenceSeed ?? null) });
+            await storyWriter.writeAfterSettle(settings.storyPolicy === undefined ? settled.input : Object.freeze({ ...settled.input, policy: settings.storyPolicy }));
           }
           // What the AI offers to dig into on a debate that got its story, now that it is written; a path debate's suggestions are its
           // paths', each read from its root and keyed b<n>. Beside them, when the run got its story and is a dig under the main question

@@ -205,6 +205,12 @@ export interface StoryWriterDependencies {
    * before, with no chart call.
    */
   readonly charts?: boolean;
+  /**
+   * Late, not lost (0239): asked with a FAILED record of a write that carries no `StoryWriteOptions.holdFailure` of its own, before
+   * it is stored; true keeps it back (the runner has kept the story late, its material sealed), false stores it as before. Absent:
+   * every FAILED record is stored, as before.
+   */
+  readonly holdFailure?: (input: StoryWriteInput, record: StoryRecordInput) => Promise<boolean>;
 }
 
 /**
@@ -294,6 +300,11 @@ export type StoryWriteInput = StoryRunSnapshot & {
    * per call.
    */
   readonly randomBytes?: (size: number) => Buffer;
+  /**
+   * The seed `randomBytes` is derived from (the runner's `closingRandomBytes(seed)`), handed on only so a story kept late keeps it
+   * with its material and a later try reads the same fence (and the vendor's cache). Never read by the writer itself.
+   */
+  readonly fenceSeed?: Buffer;
   /**
    * Story v5 only: the ladder step the runner's real count stopped at (`fitStoryPathsToTokenLine`); the writer's own material
    * starts there (`storyPathsMaterial(…, { fromStep })`), never again at step 1. Absent: step 1.
@@ -701,6 +712,8 @@ export class StoryWriter {
   /** `writeAfterSettle`, saying how it ended (a later try of a late story reads it); never rejects. */
   async writeWithOutcome(input: StoryWriteInput, options: StoryWriteOptions = {}): Promise<StoryWriteOutcome> {
     const lease = input.stepLease ?? BARE_STEP;
+    const ownHold = this.#deps.holdFailure;
+    if (options.holdFailure === undefined && ownHold !== undefined) options = { holdFailure: (record) => ownHold(input, record) };
     try {
       const record = await this.#compose(input);
       if (await this.#held(record, options)) return outcomeOf(record, "HELD");

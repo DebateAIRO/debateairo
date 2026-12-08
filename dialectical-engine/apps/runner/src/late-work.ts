@@ -69,7 +69,7 @@ function safe(log: Log | undefined): Log {
 
 /** The members of a write that are not data: the runner's functions and gateways, taken again at each try. */
 const NOT_DATA: ReadonlySet<string> = new Set(["resolveProvider", "stepLease", "costFallback", "roleMakers", "backupCandidates",
-  "backupMakers", "randomBytes", "judgeArtifactRefs"]);
+  "backupMakers", "randomBytes", "fenceSeed", "judgeArtifactRefs"]);
 
 /**
  * What is sealed for a late story: every data member of its write as the debate handed it over (`input`), each node's judge
@@ -189,6 +189,14 @@ export function holdFirstStoryFailure(ports: LateStoryPorts, input: StoryWriteIn
     log("LATE_STORY_OPENED", { runId: input.runId, answerId: input.answerId, failureCode: record.failureCode, opened });
     return opened === "OPENED" || opened === "ALREADY";
   };
+}
+
+/**
+ * The story writer's own hold (packages/story `StoryWriterDependencies.holdFailure`), composed once per runner: every first write
+ * is held as `holdFirstStoryFailure` says, with the fence's seed the write carries.
+ */
+export function lateStoryHold(ports: LateStoryPorts): (input: StoryWriteInput, record: StoryRecordInput) => Promise<boolean> {
+  return (input, record) => holdFirstStoryFailure(ports, input, input.fenceSeed ?? null)(record);
 }
 
 /* ------------------------------------------------------------------------------------------------ a later try of a story */

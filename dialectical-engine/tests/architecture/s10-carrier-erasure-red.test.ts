@@ -220,6 +220,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // R22 decision 9: what the whole debate already investigated, for a dig's planners and its suggestions: each debate's story,
       // rewrite and web notes opened under its own run's key, inside withRunContentLease or through prepareLeasedContentEncryptionForRun.
       "apps/runner/src/investigation-digest.ts",
+      // Late, not lost (0239): a late story's own material sealed under the debate's key, and opened again for a later try, each inside
+      // withRunContentLease (prepareLeasedContentEncryptionForRun to open); a debate erased meanwhile opens nothing.
+      "apps/runner/src/late-work-sources.ts",
       // R22 decision 7: the sweep writes a shown quote a stopped runner left out, its extract opened and the quote sealed under
       // that run's key, in a short lease of its own (prepareLeasedContentEncryptionForRun).
       "apps/runner/src/passage-sweep.ts",

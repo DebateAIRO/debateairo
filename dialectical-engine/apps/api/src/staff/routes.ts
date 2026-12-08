@@ -95,7 +95,11 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'DELETE /v1/admin/ai-work/readers/{staffId}', auth: 'staff', resource: 'staff-team', action: 'ai-work-reader-take-back' },
     // The Owner's spending gates: every gate's state, and a re-open with the key. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before any gate is asked.
     { route: 'GET /v1/admin/gates', auth: 'staff', resource: 'staff-team', action: 'gates-read' },
-    { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' }
+    { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' },
+    // The stories and reports that did not finish (0239): the list, for the Owner or a member who may read AI work (0235), asked inside the
+    // database before anything is read; and "Try again", the Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
+    { route: 'GET /v1/admin/late-work', auth: 'staff', resource: 'staff-team', action: 'late-work-read' },
+    { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' }
 ] as const);
 /** Explicit v2 composition only. No ready flags, command prepare/commit, or private content readers. */
 export interface StaffHttpApplication {

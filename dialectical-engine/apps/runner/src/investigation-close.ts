@@ -311,7 +311,7 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
     const composed: Composed = late?.outcome === "GIVEN_UP"
       ? { record: failedRecord(closing, reportId, late.lastFailureCode ?? "INVESTIGATION_REPORT_UNEXPECTED_ERROR",
         Object.freeze({ dossier: null, failureCode: null }), await spentOf(settings, closing.rootRunId, log), null), payer: null }
-      : await composeRecord(settings, closing, log);
+      : await composeRecord(settings, closing, log, late?.outcome === "TAKEN");
     const { record, payer } = composed;
     if (settings.lateWork !== undefined && late !== null && record.outcome === "FAILED" && record.failureCode !== null
       && late.outcome !== "GIVEN_UP") {
@@ -395,7 +395,7 @@ async function spentOf(settings: InvestigationCloseSettings, rootRunId: string, 
 
 type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null }>;
 
-async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log): Promise<Composed> {
+async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log, retry = false): Promise<Composed> {
   const reportId = reportIdOf(settings, closing);
   const root = closing.rootRunId;
   const nothing: Built = Object.freeze({ dossier: null, failureCode: null });
@@ -420,9 +420,9 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const checker = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
   if (writer === null || checker === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_ROLE_UNAVAILABLE", done, 0, null), payer };
   // Each try of a late version asks under a subject of its own (`<subject>:try-<n>`, so its call allowance is its own) and replays
-  // every call an earlier try was answered. A first closing, or one with no late-work ports, asks under the version's own subject.
+  // every call an earlier try was answered. A first closing, or one run again after a runner stopped, asks under its own subject, as before.
   const base = investigationReportSubjectOf(reportId);
-  const earlier = settings.lateWork === undefined ? [] : await settings.lateWork.trySubjectsOf(root, base).catch(() => []);
+  const earlier = settings.lateWork === undefined || !retry ? [] : await settings.lateWork.trySubjectsOf(root, base).catch(() => []);
   const subject = trySubjectOf(base, earlier);
   const book = settings.replayBookOf === undefined ? null
     : await settings.replayBookOf(root, earlier.length === 0 ? base : earlier).catch(() => null);

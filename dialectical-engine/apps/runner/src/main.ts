@@ -18,7 +18,7 @@ import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
 import { targetTokenCounter } from "./token-line.js";
 import { closingRandomBytes, pokeInvestigationClosing, startInvestigationCloseSweep } from "./investigation-close.js";
-import { startLateStorySweep } from "./late-work.js";
+import { lateStoryHold, startLateStorySweep } from "./late-work.js";
 import { lateStoryPortsOf } from "./late-work-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { startPathRewriteSweep } from "./path-rewrite-sweep.js";
@@ -364,6 +364,11 @@ assertRunnerPrimaryProviderConfiguration({
   declared: environment
 });
 /**
+ * Late, not lost (0239): a first debate's story whose writers all failed on our side is kept as late, its material sealed under the
+ * debate's key, instead of being stored FAILED (the story writer's own hold, below); the late-story sweep writes it again.
+ */
+const lateStories = lateStoryPortsOf(pool, storyLog);
+/**
  * VERDICT STORY: one writer for this runner, on the runner's OWN pool (the
  * content lease is borrowed by pool identity). Its boot resolver covers every
  * configured provider, but the runner hands every run's story that run's own
@@ -387,7 +392,9 @@ const storyWriter = new StoryWriter({
   },
   log: storyLog,
   // Charts in the verdict PDF (design 2026-10-28): one chart call after every accepted story.
-  charts: true
+  charts: true,
+  // 0239: a FAILED story whose failure is ours is kept late rather than stored (late-work.ts).
+  holdFailure: lateStoryHold(lateStories)
 });
 /**
  * Dig-model revision W3-7: THE PATH REWRITE, switched on. A settled dig writes no story; the path it was dug from is
@@ -432,11 +439,6 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
   settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
-/**
- * Late, not lost (0239): a first debate's story whose writers all failed on our side is kept as late, its material sealed under the
- * debate's key, instead of being stored FAILED (the runner's story stage asks these ports); the late-story sweep below writes it again.
- */
-const lateStories = lateStoryPortsOf(pool, storyLog);
 /**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
@@ -535,7 +537,6 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   },
   // Verdict story (spec §3): written after each settled debate; never inside it.
   story: storyWriter,
-  lateStories,
   // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
   ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
   // W5-1: the closing, poked from the story stage when a member of a closing investigation settles.
