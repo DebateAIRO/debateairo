@@ -8,8 +8,11 @@ import { Btn, Failed, Hd } from "./StaffParts";
 const K = "staff.aiProblems.read";
 const OPEN_BUTTON = "ai-problems-read-open-now";
 
+/** A row of either list a reply can be read from: a problem call of the AI problems tab, or any call of one debate (0236). */
+type ReplyRow = Pick<AiProblemRow, "reply_ref">;
+
 /** Whether a row's reply may be asked for here: it has a stored reply. The server decides whether it may be opened. */
-export function readableRow(row: AiProblemRow): boolean {
+export function readableRow(row: ReplyRow): boolean {
   return row.reply_ref !== null;
 }
 
@@ -36,7 +39,7 @@ function refusalWords(catalog: MessageCatalog, failure: unknown): string {
  * read lives in this panel's state only: closing the panel drops it, and nothing else on the page keeps it.
  */
 export function ReadReplyPanel({ row, client, catalog, locale, onClose }: {
-  row: AiProblemRow; client: Pick<AiProblemsClient, "readReply">; catalog: MessageCatalog; locale: string; onClose: () => void;
+  row: ReplyRow; client: Pick<AiProblemsClient, "readReply">; catalog: MessageCatalog; locale: string; onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
