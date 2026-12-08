@@ -2507,9 +2507,11 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains reading the AIs' work 0235 after 0234 as an expand step that adds three tables and sixteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: the person's "Help us improve", the opening's row, who may read and the team's doors.
-    expect(names.slice(-2)).toEqual(["0234_ai_problems.sql", "0235_ai_work_reading.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // The person's "Help us improve", the opening's row, who may read and the team's doors. Found by name: every AI call of one
+    // debate (0236) follows it.
+    const at = names.indexOf("0235_ai_work_reading.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0234_ai_problems.sql", "0235_ai_work_reading.sql", "0236_debate_ai_calls.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/ai-work-reading-forward0235.json")).toString("utf8"))).toEqual({
       version: "ai-work-reading-forward0235-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2588,9 +2590,65 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth. A step is added");
+      "and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth,");
+    // The step after it (0236) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains every AI call of one debate 0236 after 0235 as an expand step that adds two functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: the read of one debate's calls and its door.
+    expect(names.slice(-2)).toEqual(["0235_ai_work_reading.sql", "0236_debate_ai_calls.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/debate-ai-calls-forward0236.json")).toString("utf8"))).toEqual({
+      version: "debate-ai-calls-forward0236-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0235_ai_work_reading.sql", manifestSha256: sha256(await bytesOf("lineage/ai-work-reading-forward0235.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0236_debate_ai_calls.sql", sha256: sha256(await bytesOf("0236_debate_ai_calls.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/debate-ai-calls-forward0236.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: two functions and grants on what it creates; no table, no column, no index, nothing of billing.
+    const FUNCTIONS = ["ledger.read_debate_ai_calls(uuid,bigint,boolean,boolean)", "staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION ledger.read_debate_ai_calls(uuid,bigint,boolean,boolean) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean) TO debateai_billing_runtime;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY)\b|\bALTER TABLE\b|\bDROP\b|\b(?:INSERT|UPDATE|DELETE)\s/u);
+    // What a person or a model wrote is never read: not the reply, not its refusal's code column, not a sealed column.
+    expect(statements).not.toMatch(/\braw_text\b|\bparse_error\b|\bcontent_ciphertext\b|\bquestion_line\b/u);
+    // The door asks 0235's test of who may read, before and after; the charge only for the Owner.
+    expect(statements.match(/staff\.ai_work_access_internal\(p_context,p_token\)/gu)).toHaveLength(2);
+    expect(statements).toContain("ledger.read_debate_ai_calls(p_ref,p_after,p_problems,v_access='OWNER')");
+    const loader = await readFile(new URL("migration-forward0236.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0235_ai_work_reading.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Every AI call of one debate (0236)"));
+    expect(section.startsWith("## Every AI call of one debate (0236)")).toBe(true);
+    for (const needle of ["0235", "0236_debate_ai_calls.sql", "debate-ai-calls-forward0236.json", "packages/db/src/migration-forward0236.ts",
+      "MIGRATION_FORWARD0236_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "TEAM_GRANT", "debateai_billing_runtime", "debateai_staff_security_owner",
+      "IMPROVE_READING_OFFERED", "DEBATE_AI_CALLS_INPUT_INVALID", "ledger_entry_run", "model_spend_run_idx", "staff.ai_work_access_internal",
+      "staff.open_ai_work", "money", "tests/integration/debate-ai-calls-0236.test.ts",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and reading the AIs' work (0235, below) the one hundred and twenty-fifth, and every AI call of one debate (0236, below) the one hundred and twenty-sixth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0235: 0235, `ai-work-reading-forward0235.json`, and", "0131 to 0235 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0236: 0236, `debate-ai-calls-forward0236.json`, and", "0131 to 0236 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
