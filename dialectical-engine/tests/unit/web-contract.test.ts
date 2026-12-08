@@ -364,7 +364,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Remember this device (0208): GET and DELETE /v1/auth/remembered-devices.
     // The Owner's spending gates: GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen.
     // The date-of-birth pre-check (POST /v1/auth/age-check) goes: sign-up asks the age with one box.
-    expect(contractInventory.routes).toHaveLength(244);
+    // The Owner's AI problems (0234): GET /v1/admin/ai-problems.
+    expect(contractInventory.routes).toHaveLength(245);
   });
 });
 

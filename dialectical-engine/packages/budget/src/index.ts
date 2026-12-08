@@ -205,6 +205,29 @@ export {
   type AiCostStepLine,
   type AiCostSums
 } from "./ai-cost.js";
+/** The Owner's AI problems page on the Team page: the problem sends of a span of days by step, AI and kind, and how they ended. */
+export {
+  AI_PROBLEM_ENDINGS,
+  AI_PROBLEM_KINDS,
+  AI_PROBLEM_LINES_SHOWN,
+  AI_PROBLEM_NO_CALL_SITE,
+  AI_PROBLEM_RULES_SHOWN,
+  aiProblemStepOf,
+  buildAiProblemsPage,
+  type AiProblemEnded,
+  type AiProblemEnding,
+  type AiProblemKind,
+  type AiProblemLine,
+  type AiProblemRow,
+  type AiProblemRule,
+  type AiProblemsDebateAnswer,
+  type AiProblemsLineAnswer,
+  type AiProblemsPageView,
+  type AiProblemsReportAnswer,
+  type AiProblemsRowAnswer,
+  type AiProblemsSpanAnswer,
+  type AiProblemsStoryAnswer
+} from "./ai-problems.js";
 
 /**
  * Budget spec 2026-09-28 §2.3 with the paid-plans spec §2.4.1 (B1): the room for
