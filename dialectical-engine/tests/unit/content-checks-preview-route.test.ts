@@ -715,6 +715,41 @@ describe("the backup AIs through their own gates (DeepInfra, then NanoGPT)", () 
     expect(records).toEqual([expect.objectContaining({ judge_provider_ref: "anthropic", judge_model_id: "claude-haiku-5-5" })]);
   });
 
+  // A vendor status that refuses the request itself, where a gate passes it on, ends the asking: no second send, no backup.
+  it("a vendor status 400 from Claude Haiku asks DeepSeek nothing; one from DeepSeek asks Luna nothing: nothing is published", async () => {
+    const first = await threeGates({ anthropic: { vendor: () => ({ status: 400, body: "{}" }) }, deepinfra: { vendor: chatAllow }, nanogpt: { vendor: chatAllow } });
+    const fromFirst = publicationWithBackups(first.fetch);
+    expect(await fromFirst.check.check({ runId: RUN, snapshot: SNAPSHOT })).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_HTTP_STATUS" });
+    await first.settled();
+    expect([first.anthropic.state.envelopes.length, first.deepinfra.state.envelopes.length, first.nanogpt.state.envelopes.length]).toEqual([4, 0, 0]);
+    const backup = await threeGates({ anthropic: { refuse: "AUTHORITY_HALTED" }, deepinfra: { vendor: () => ({ status: 413, body: "{}" }) },
+      nanogpt: { vendor: chatAllow } });
+    const fromBackup = publicationWithBackups(backup.fetch);
+    expect(await fromBackup.check.check({ runId: RUN, snapshot: SNAPSHOT })).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_HTTP_STATUS" });
+    await backup.settled();
+    expect([backup.anthropic.state.envelopes.length, backup.deepinfra.state.envelopes.length, backup.nanogpt.state.envelopes.length]).toEqual([4, 4, 0]);
+    expect(fromBackup.reports).toEqual([{ event: "api.publication_check.backups_failed", code: "JUDGE_TRANSPORT_FAILED" }]);
+  });
+
+  it("the end-of-debate check: a vendor status 400 from Claude Haiku asks no backup; a 529 does, after its second send", async () => {
+    const run = async (status: number) => {
+      const gates = await threeGates({ anthropic: { vendor: () => ({ status, body: "{}" }) }, deepinfra: { vendor: chatClear }, nanogpt: { vendor: chatClear } });
+      const result = await runSynthesisCheck({
+        port: () => createPreviewSynthesisCheckTransport({ fetch: gates.fetch }),
+        backups: previewSynthesisCheckBackups({ fetch: gates.fetch, gates: ["deepinfra", "nanogpt"] }),
+        deadlineMs: 5_000, recordSpend: async () => undefined, priceOf: (model) => previewModelRow(model) ?? null, clock: () => new Date(), log: () => undefined
+      }, { runId: RUN, answerId: RUN, answerVersion: 1, synthesisText: "The town should build the pier.", deadlineAt: new Date(Date.now() + 5_000) });
+      await gates.settled();
+      return { result, sends: [gates.anthropic.state.envelopes.length, gates.deepinfra.state.envelopes.length, gates.nanogpt.state.envelopes.length] };
+    };
+    const refusing = await run(400);
+    expect(refusing.result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "HTTP_STATUS" }, modelProviderRef: "anthropic", callCount: 1 });
+    expect(refusing.sends).toEqual([1, 0, 0]);
+    const busy = await run(529);
+    expect(busy.result).toMatchObject({ outcome: { verdict: "CLEAR" }, modelProviderRef: "deepinfra", callCount: 3 });
+    expect(busy.sends).toEqual([2, 1, 0]);
+  });
+
   // The gate's own word after its slot wait, through the real ports: CONCURRENCY_LIMIT_REACHED. Without a backup the check sends
   // each call twice, as before ("a gate whose slots stayed full" above, and the end-of-debate check's table below).
   it("the Anthropic gate's slots full for its whole slot wait: each call goes to DeepSeek at once, never to Haiku a second time", async () => {

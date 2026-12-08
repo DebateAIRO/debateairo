@@ -203,15 +203,18 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     }
     // Then the backups, in their order, each once, with the same packet: only while there is no readable verdict and the last
     // failure is one another AI may end differently, and by the same money and time rules as every send. A backup this site
-    // cannot price is never sent to.
+    // cannot price is never sent to. The log line names the backup that answered by its place among those asked: the first one
+    // asked is the first backup, even when one before it in the list could not be priced.
     let backupsAfter: SynthesisCheckFailureCode | null = null;
+    let backupsAsked = 0;
     let answeredByBackup: number | null = null;
-    for (const [position, backup] of backups.entries()) {
+    for (const backup of backups) {
       if (backup === null) continue;
       if (last.failure === null || !last.backup || !(await mayStillSend())) break;
       backupsAfter ??= last.failure;
       last = await send(backup);
-      if (last.failure === null) answeredByBackup = position;
+      if (last.failure === null) answeredByBackup = backupsAsked;
+      backupsAsked++;
     }
     if (backupsAfter !== null) {
       log(answeredByBackup === 0 ? "SYNTHESIS_CHECK_FIRST_BACKUP_ANSWERED" : answeredByBackup === 1 ? "SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED"

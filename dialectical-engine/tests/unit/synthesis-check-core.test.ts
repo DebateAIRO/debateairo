@@ -114,7 +114,7 @@ describe("synthesis check core", () => {
       const target = { providerRef: "anthropic", model: "claude-haiku-5-5", baseUrl: "https://example.invalid/v1", authorizationHeader: "Bearer fake" };
       const port = createSynthesisCheckTransport(target, { readAuthorizationHeader: () => "Bearer fake", deadlineMs: 1500,
         fetchImplementation: async () => new Response("failure", { status }) });
-      await expect(port.complete({ packet, signal: new AbortController().signal })).rejects.toMatchObject({ code: "HTTP_STATUS", responded: true, refused });
+      await expect(port.complete({ packet, signal: new AbortController().signal })).rejects.toMatchObject({ code: "HTTP_STATUS", responded: true, refused, noBackup: refused });
     });
 
   it("an answer is taken only when it is one JSON object with exactly call and the four category keys, this call's value, and values 0 or 1", async () => {
@@ -621,8 +621,9 @@ describe("synthesis check core", () => {
       const f = withBackups(["not json", "not json"], [["clear"], ["clear"]], { unpriced: "deepseek-ai/DeepSeek-V4.1-Flash-1017" });
       expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "CLEAR" }, modelProviderRef: "nanogpt", callCount: 3 });
       expect(f.backups.map(packets => packets.length)).toEqual([0, 1]);
-      // Told as the second backup's answer: its place in the check's order.
-      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED", "ANSWER_NOT_JSON"));
+      // Told by its place among the backups asked: the only one asked is the first backup asked.
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_FIRST_BACKUP_ANSWERED", "ANSWER_NOT_JSON"));
+      expect(f.lines).not.toContainEqual(expect.objectContaining({ event: "SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED" }));
     });
 
     it("the deadline ends a hanging backup, and the hung send is recorded as a call that may have been paid", async () => {

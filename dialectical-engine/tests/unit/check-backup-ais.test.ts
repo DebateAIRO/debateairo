@@ -13,7 +13,8 @@ import {
 import { buildFramedPrompt } from "../../packages/providers/src/prompt-frame.js";
 import {
   CHECK_BACKUP_AIS_CHOSEN, CONTENT_CHECK_GATE_MODEL, ContentCheckGateFailure, checkBackupGatesOf, createChatCompletionsCheckGateCall,
-  createContentCheckGateCall, gateSlotsFull, PUBLICATION_CHECK_BACKUP_AIS, reachableCheckBackups, watchForRefusal, type CheckBackupAi
+  createContentCheckGateCall, gateSlotsFull, PUBLICATION_CHECK_BACKUP_AIS, reachableCheckBackups, vendorRefusedRequest, watchForRefusal,
+  type CheckBackupAi
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { QUESTION_CHECK_BACKUP_AIS, QUESTION_CHECK_MODEL } from "../../apps/api/src/question-check/transport.js";
 import { SYNTHESIS_CHECK_BACKUP_AIS } from "../../apps/api/src/synthesis-check/transport.js";
@@ -131,11 +132,26 @@ describe("one call to a backup through its own gate", () => {
     ["a reply with no choice", { status: 200, body: { error: "made up" } }, "UNUSABLE", false, false],
     ["a reply that is not JSON", { status: 200, body: "not json" }, "UNUSABLE", false, false],
     ["a vendor that was busy", { status: 529, body: "{}" }, "HTTP_STATUS", false, false],
-    ["a status that refuses the request itself", { status: 400, body: "{}" }, "HTTP_STATUS", true, false]
+    ["a status that refuses the request itself", { status: 400, body: "{}" }, "HTTP_STATUS", true, true]
   ] as const)("%s: %s, sent again to the same AI: %s; another AI asked: %s", async (_name, reply, kind, refused, noBackup) => {
     const { fetch } = fetchAnswering(reply);
     const failure = await failureOf(createChatCompletionsCheckGateCall({ fetch, ai: DEEPSEEK })({ packet: packet(), signal: new AbortController().signal }));
     expect([failure.kind, failure.billed, failure.refused, failure.noBackup]).toEqual([kind, true, refused, noBackup]);
+  });
+
+  // A vendor's status, where the app sees it, that refuses the request itself ends the asking on either wire: no second send and
+  // no other AI. One it may pass on a second send (timed out, too many requests, a server error) stays curable.
+  it.each([
+    [400, true, true], [401, true, true], [403, true, true], [404, true, true], [413, true, true], [422, true, true],
+    [408, false, false], [429, false, false], [500, false, false], [503, false, false], [529, false, false]
+  ] as const)("a vendor status %i passed on: not sent again to the same AI: %s; no other AI asked: %s, on both wires", async (status, refused, noBackup) => {
+    expect(vendorRefusedRequest(status)).toBe(noBackup);
+    for (const wire of ["anthropic", "chat-completions"] as const) {
+      const { fetch } = fetchAnswering({ status, body: "{}" });
+      const send = wire === "anthropic" ? createContentCheckGateCall({ fetch }) : createChatCompletionsCheckGateCall({ fetch, ai: LUNA });
+      const failure = await failureOf(send({ packet: packet(), signal: new AbortController().signal }));
+      expect([wire, failure.kind, failure.refused, failure.noBackup]).toEqual([wire, "HTTP_STATUS", refused, noBackup]);
+    }
   });
 
   it.each([

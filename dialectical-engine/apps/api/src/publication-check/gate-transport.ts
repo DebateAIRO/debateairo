@@ -100,8 +100,8 @@ export class ContentCheckGateFailure extends Error {
    * `billed`: the gate may have charged this call; false only for a failure that provably reserved nothing.
    * `refused`: the same call sent again would meet the same refusal at once (see refusedAgain below), so the checks do not
    * send it a second time.
-   * `noBackup`: no other AI is asked after this failure: a money stop at the gate (moneyStop below), or a vendor that declined
-   * to answer the packet (replyDeclined below).
+   * `noBackup`: no other AI is asked after this failure: a money stop at the gate (moneyStop below), a vendor that declined to
+   * answer the packet (replyDeclined below), or a vendor status that refuses the request itself (vendorRefusedRequest below).
    * `slotsFull`: the gate's slots stayed full for its whole slot wait (gateSlotsFull below): a check with a backup asks the
    * backup at once instead of sending the same call to this gate a second time.
    */
@@ -202,6 +202,22 @@ export function statusMayPassAgain(status: number): boolean {
 }
 
 /**
+ * Whether a vendor's error status, where the app can see it, refuses the request itself: a 4xx other than 408 (timed out) and
+ * 429 (too many requests). Like a reply the vendor declined, it ends the asking: no second send and no other AI, so a backup is
+ * never the way a text one vendor refused gets past a check.
+ *
+ * Where the app sees the status: the support target's own route (no gates), and a reply a gate passes on with the vendor's
+ * status. Today's gates pass on only a settled 200 (preview_budget_authority.py assess_reply); a vendor's error status reaches
+ * the app as one of the gate's own words, which do not carry it: Anthropic's well-formed 400, 404, 413 and 500 alike as
+ * PROVIDER_ERROR_UNBILLED (PreviewGateUnsent, also the word for a vendor that was not reached), another 4xx that names no bill
+ * as PROVIDER_CHARGE_BOOKED_MAX (also the word for a call that failed after it was sent), and 401, 402, 403 and 407 as a halted
+ * gate or its opaque stop. Those stay as the gate words them.
+ */
+export function vendorRefusedRequest(status: number): boolean {
+  return status >= 400 && status <= 499 && status !== 408 && status !== 429;
+}
+
+/**
  * A reply the provider layer reads as billed and never retried: the vendor declined to answer, or the reply carried something
  * this app never asked for (packages/providers/src/anthropic-messages.ts). The same call would end the same way.
  */
@@ -255,7 +271,7 @@ export function createContentCheckGateCall(options: Readonly<{ fetch: typeof fet
     }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
-      throw new ContentCheckGateFailure("HTTP_STATUS", true, !statusMayPassAgain(response.status));
+      throw new ContentCheckGateFailure("HTTP_STATUS", true, !statusMayPassAgain(response.status), vendorRefusedRequest(response.status));
     }
     let decoded: unknown;
     try {
@@ -401,7 +417,7 @@ export function createChatCompletionsCheckGateCall(options: Readonly<{
     }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
-      throw new ContentCheckGateFailure("HTTP_STATUS", true, !statusMayPassAgain(response.status));
+      throw new ContentCheckGateFailure("HTTP_STATUS", true, !statusMayPassAgain(response.status), vendorRefusedRequest(response.status));
     }
     let decoded: unknown;
     try {

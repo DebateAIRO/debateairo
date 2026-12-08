@@ -6,7 +6,7 @@ import { localOffFlagPath } from "../publication-check/judge-transport.js";
 import type { PreviewProviderName } from "../../../../packages/providers/src/preview-models.js";
 import {
   CHECK_BACKUP_AIS_CHOSEN, CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, createChatCompletionsCheckGateCall,
-  createContentCheckGateCall, reachableCheckBackups, statusMayPassAgain, type CheckBackupAi
+  createContentCheckGateCall, reachableCheckBackups, statusMayPassAgain, vendorRefusedRequest, type CheckBackupAi
 } from "../publication-check/gate-transport.js";
 
 const ADAPTER_BACKSTOP_MARGIN_MS = 10_000;
@@ -77,7 +77,8 @@ export function createSynthesisCheckTransport(target: SupportModelTarget, option
         return await adapter.complete({ ...input, language: "en" });
       } catch (error) {
         const code = synthesisCheckFailureCode(error, input.signal, httpStatus);
-        throw new SynthesisCheckFailure(code, httpStatus !== undefined, code === "HTTP_STATUS" && !statusMayPassAgain(httpStatus!));
+        throw new SynthesisCheckFailure(code, httpStatus !== undefined, code === "HTTP_STATUS" && !statusMayPassAgain(httpStatus!),
+          code === "HTTP_STATUS" && vendorRefusedRequest(httpStatus!));
       }
     }
   };

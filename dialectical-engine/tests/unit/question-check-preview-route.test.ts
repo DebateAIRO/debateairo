@@ -334,6 +334,23 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     expect(JSON.parse(g.executed.deepinfra![0]!.requestBody)).toMatchObject({ model: DEEPSEEK });
   });
 
+  it.each([400, 404, 413])("a vendor status %i passed on refuses the request itself: no second send, no backup, Start stays refused", async (status) => {
+    const answer: Behaviour = (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) });
+    const g = gates({ anthropic: () => ({ status, body: "{}" }), deepinfra: answer, nanogpt: answer });
+    const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 0, 0]);
+    expect(site.reports).toEqual([{ event: "api.question_check.unavailable", code: "QUESTION_CHECK_HTTP_STATUS" }]);
+  });
+
+  it("a backup's vendor status that refuses the request itself asks the next backup nothing", async () => {
+    const g = gates({ anthropic: busy, deepinfra: () => ({ status: 400, body: "{}" }),
+      nanogpt: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
+    const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
+  });
+
   // The gate's CONCURRENCY_LIMIT_REACHED, after its slot wait, as its port hands it on: the plain unbilled refusal.
   const slotsFull = refusing(new PreviewUnbilledRefusal("Private preview gate is at its limit of calls in flight"));
 

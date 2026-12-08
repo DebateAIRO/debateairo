@@ -4,7 +4,7 @@ import type { QuestionLanguageFastCheck } from "@debateai/register";
 import { createSupportModelAdapter, type SupportModelTarget } from "../support/model.js";
 import {
   CHECK_BACKUP_AIS_CHOSEN, ContentCheckGateFailure, createChatCompletionsCheckGateCall, replyDeclined, replyRefusedAgain, statusMayPassAgain,
-  watchForRefusal, type CheckBackupAi
+  vendorRefusedRequest, watchForRefusal, type CheckBackupAi
 } from "../publication-check/gate-transport.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
 import { anthropicFastCheckTransport } from "../question-language/transport.js";
@@ -104,7 +104,8 @@ export function createQuestionCheckTransport(target: SupportModelTarget, options
           : code === "SUPPORT_MODEL_LENGTH_EXCEEDED" ? "QUESTION_CHECK_ANSWER_NOT_JSON"
           : httpStatus !== undefined && (httpStatus < 200 || httpStatus > 299) ? "QUESTION_CHECK_HTTP_STATUS"
           : "QUESTION_CHECK_TRANSPORT_FAILED";
-        throw new QuestionCheckFailure(failure, failure === "QUESTION_CHECK_HTTP_STATUS" && !statusMayPassAgain(httpStatus!));
+        const status = failure === "QUESTION_CHECK_HTTP_STATUS" ? httpStatus! : null;
+        throw new QuestionCheckFailure(failure, status !== null && !statusMayPassAgain(status), status !== null && vendorRefusedRequest(status));
       }
     }
   };
@@ -138,10 +139,10 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
           : input.signal.aborted ? "QUESTION_CHECK_DEADLINE"
           : code.startsWith("QUESTION_LANGUAGE_FAST_CHECK_HTTP_") ? "QUESTION_CHECK_HTTP_STATUS"
           : "QUESTION_CHECK_TRANSPORT_FAILED";
-        const refused = failure === "QUESTION_CHECK_HTTP_STATUS"
-          ? !statusMayPassAgain(Number(code.slice("QUESTION_LANGUAGE_FAST_CHECK_HTTP_".length)))
-          : watched.refused() || replyRefusedAgain(error);
-        throw new QuestionCheckFailure(failure, refused, watched.moneyStop() || replyDeclined(error), watched.slotsFull());
+        const status = failure === "QUESTION_CHECK_HTTP_STATUS" ? Number(code.slice("QUESTION_LANGUAGE_FAST_CHECK_HTTP_".length)) : null;
+        const refused = status !== null ? !statusMayPassAgain(status) : watched.refused() || replyRefusedAgain(error);
+        const noBackup = status !== null ? vendorRefusedRequest(status) : watched.moneyStop() || replyDeclined(error);
+        throw new QuestionCheckFailure(failure, refused, noBackup, watched.slotsFull());
       }
     }
   };
