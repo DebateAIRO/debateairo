@@ -606,6 +606,8 @@ apps/ui/app/verify-email/page.tsx
 apps/ui/app/verify-recovery-email/layout.tsx
 apps/ui/app/verify-recovery-email/page.tsx
 apps/ui/app/withdraw/page.tsx
+apps/ui/built-files-brotli.d.mts
+apps/ui/built-files-brotli.mjs
 apps/ui/components/AccountErasureControls.tsx
 apps/ui/components/AccountMenu.tsx
 apps/ui/components/AgeConfirmationFlow.tsx
