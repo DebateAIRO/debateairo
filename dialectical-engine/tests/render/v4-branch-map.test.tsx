@@ -222,8 +222,19 @@ describe("the served map of a path debate", () => {
     expect(panel.textContent).toContain("What you left out before Start. Dig into one to look into it next.");
     expect(panel.textContent).toContain("Falling prices");
     expect(panel.textContent).toContain("New");
-    const dig = [...panel.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent === "Dig into this");
+    // The whole card is the dig button (owner, 6 Dec 2026, draft "B. Two threads" v6): a screen reader hears the action and
+    // the title as its name and the question as its description, not the card's every word as one long name.
+    const dig = [...panel.querySelectorAll<HTMLButtonElement>("button.m4MoreCard")];
     expect(dig).toHaveLength(2);
+    const words = (button: HTMLElement, attribute: string) =>
+      (button.getAttribute(attribute) ?? "").split(" ").map((id) => panel.querySelector(`[id="${id}"]`)?.textContent ?? "?").join(" ");
+    expect(dig.map((button) => words(button, "aria-labelledby"))).toEqual(["Dig into this Falling prices", "Dig into this Building delays"]);
+    expect(words(dig[0]!, "aria-describedby")).toBe("Will falling prices of solar change the choice?");
+    expect(dig[0]!.querySelector(".tile.ask")).not.toBeNull();
+    expect(dig[0]!.querySelector(".m4MoreNew")).toBeNull();
+    expect(dig[1]!.querySelector(".m4MoreFoot .m4MoreNew")!.textContent).toBe("New");
+    expect(dig[0]!.querySelector(".m4MoreTitle")!.getAttribute("data-ai-generated")).toBe("true");
+    expect(dig[0]!.querySelector(".m4MoreQ")!.getAttribute("data-ai-generated")).toBe("true");
     await act(async () => dig[0]!.click());
     expect(asked).toEqual([{ id: "more-kp02", title: "Falling prices", question: "Will falling prices of solar change the choice?", isNew: false }]);
     const none = dom(<V4MapTree {...pieces(served({ more: [] }))} />);
@@ -398,6 +409,10 @@ describe("the map while the AIs look into each path", () => {
     const panel = root.querySelector<HTMLElement>(".m4Panel")!;
     expect(panel.textContent).toContain("You can dig into these once your answer is ready.");
     expect(panel.textContent).not.toContain("Dig into this");
+    // Nothing can be dug yet, so the cards are not buttons, and no orange tile asks the person to act.
+    expect(panel.querySelectorAll(".m4MoreCard")).toHaveLength(2);
+    expect(panel.querySelector("button.m4MoreCard")).toBeNull();
+    expect(panel.querySelector(".m4MoreCard .tile.ask")).toBeNull();
   });
 
   it("the outline's rows while the AIs work: the title, the step line and the dots", () => {

@@ -365,7 +365,47 @@ li.mp-reason{padding:2px}
 .mp-sec > .btn,.mp-pSug > .btn{align-self:flex-start}
 .mp-pRows{display:flex;flex-direction:column;gap:14px;min-width:0}
 .mp-pRows > li{min-width:0}
-.mp-pMore{gap:20px}
+/* "More to explore" (owner, 6 Dec 2026, draft "B. Two threads" v6): one lit card per item, the whole card its dig button.
+   The corner rule (app.css, "Corners") at both levels. The list is the panel's corner-most thing and would stand 27px in,
+   further than the panel's 20px curve, so it sits 8px inside the panel's border (8 - 26 = -18px) with 8px between cards,
+   and a card takes 20 - 8 - 1 = 11px. Its side padding is 26 - 8 - 1 = 17px, so its words stay on the heading's column.
+   The tile (top start) and the New tag (bottom end) are each the card's corner-most thing, so they sit 8px inside the
+   card's border and take 11 - 8 - 1 = 2px: the card's top and bottom padding are that 8px, and the last row keeps the
+   tag's 26px height so "Dig into this" stands at the same place with or without the tag. On a phone the panel has no box,
+   so nothing pulls out and a card stands alone at 16px, as the phone's dig block does; its tile and tag take 16 - 9 = 7px. */
+.m4MoreCards{--mr:calc(20px - 8px - 1px);display:grid;gap:8px;min-width:0}
+.mp-pBody > .m4MoreCards:last-child{margin:0 calc(8px - 26px) calc(8px - 26px)}
+.mp-pPhone .m4MoreCards{--mr:16px}
+.mp-pPhone > .mp-pBody > .m4MoreCards:last-child{margin:0}
+.m4MoreCards > li{min-width:0}
+.m4MoreCard{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;min-width:0;padding:8px 17px;border:1px solid var(--line);border-radius:var(--mr);background-color:var(--raised);box-shadow:var(--depth);text-align:start;appearance:none;transition:transform .4s var(--spring),border-color .2s var(--ease),box-shadow .25s var(--ease)}
+.m4MoreCard::before,.m4MoreCard::after{content:"";position:absolute;top:-1px;height:2px;border-radius:2px;pointer-events:none;transition:inset-inline-start .35s var(--ease),inset-inline-end .35s var(--ease)}
+.m4MoreCard::before{inset-inline:20px calc(50% + 22px);background:linear-gradient(90deg,transparent,var(--pro) 70%)}
+.m4MoreCard::after{inset-inline:calc(50% + 22px) 20px;background:linear-gradient(270deg,transparent,var(--con) 70%)}
+.m4MoreCard:dir(rtl)::before{background:linear-gradient(270deg,transparent,var(--pro) 70%)}
+.m4MoreCard:dir(rtl)::after{background:linear-gradient(90deg,transparent,var(--con) 70%)}
+button.m4MoreCard:is(:hover,:focus-visible){transform:translateY(-2px);border-color:var(--line-strong);box-shadow:var(--shadow-lift)}
+button.m4MoreCard:is(:hover,:focus-visible)::before{inset-inline-end:calc(50% + 4px)}
+button.m4MoreCard:is(:hover,:focus-visible)::after{inset-inline-start:calc(50% + 4px)}
+button.m4MoreCard:active{transform:scale(.985);transition-duration:.1s}
+.m4MoreCard:focus-visible{border-radius:var(--mr)}
+.m4MoreHead{display:flex;align-items:flex-start;gap:12px;width:100%;min-width:0}
+.m4MoreHead > .tile{margin-inline-start:-9px;border-radius:calc(var(--mr) - 8px - 1px);transform-origin:0 0}
+.m4MoreHead > .tile:dir(rtl){transform-origin:100% 0}
+button.m4MoreCard:is(:hover,:focus-visible) .m4MoreHead > .tile{transform:scale(1.06)}
+.m4MoreTitle{flex:1;display:flex;align-items:center;min-width:0;min-height:32px;text-wrap:balance;overflow-wrap:anywhere}
+.m4MoreQ{overflow-wrap:anywhere}
+.m4MoreFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:26px;margin-top:2px}
+.m4MoreFoot > .m4MoreNew{margin-inline:auto -9px;border-radius:calc(var(--mr) - 8px - 1px);background:var(--surface)}
+/* the card is --raised, so the parts that are --raised elsewhere (the New tag, the plain tile) take the surface here */
+.m4MoreCard.is-still .m4MoreHead > .tile{background:var(--surface)}
+.m4MoreGo{display:inline-flex;align-items:center;gap:6px;font-size:.875rem;font-weight:600;line-height:1.45;color:var(--ink)}
+.m4MoreGo > svg{width:16px;height:16px;transition:transform .4s var(--spring)}
+.m4MoreGo > svg:dir(rtl){transform:scaleX(-1)}
+button.m4MoreCard:is(:hover,:focus-visible) .m4MoreGo > svg{transform:translateX(3px)}
+button.m4MoreCard:is(:hover,:focus-visible) .m4MoreGo > svg:dir(rtl){transform:scaleX(-1) translateX(3px)}
+.m4MoreCard.is-still{padding-bottom:14px}
+.m4MoreCard.is-still:has(.m4MoreFoot){padding-bottom:8px}
 .mp-pPre{white-space:pre-wrap;overflow-wrap:anywhere}
 .mp-pTagLine{display:flex;flex-wrap:wrap;gap:6px}
 .mp-pChips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
