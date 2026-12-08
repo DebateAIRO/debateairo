@@ -285,6 +285,7 @@ import {
   roleFallbackEventValue,
   rotateSeats,
   rotatedSeatSelection,
+  seatFailureCause,
   seatRotationOffset,
   seatSiteOrdinal,
   stampCandidateGateway,
@@ -12021,8 +12022,9 @@ export class WalkingSkeletonRunner {
       makers: storyBackupMakersFrom([...synthesisMakers, ...[seatBook.answerWriter, seatBook.answerChecker]
         .flatMap((seat) => seat === null ? [] : membersOf(seat))]),
       ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
+      deadTransport: (failure: ProviderCallFailedError) => seatFailureCause(failure) !== null,
       otherRoleRef, round,
-      log: (event: string, detail: Record<string, unknown>) => (this.settings.serveDisclosure?.log ?? logServeDisclosure)(event,
+      log: (event: string, detail: Record<string, unknown>) => (settings.serveDisclosure?.log ?? logServeDisclosure)(event,
         { runId: run.runId, ...detail })
     });
     let servePhaseFailure: unknown = null;

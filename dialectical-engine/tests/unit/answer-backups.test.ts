@@ -17,6 +17,7 @@ import {
   type AnswerBackups
 } from "../../apps/runner/src/answer-backups.js";
 import { callServeRoleWithBackups, fallbackContentRefusal, type ServeRoleMaker } from "../../apps/runner/src/index.js";
+import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
 
 const MONEY = "RUN_COST_ENVELOPE_MONEY_REACHED";
 const COPY_STOPS = ["RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", "RUN_MONTH_PAUSED", "CALL_LANE_STOPPED",
@@ -66,6 +67,7 @@ function world(behaviours: Readonly<Partial<Record<"twinA" | "d" | "e", Behaviou
     candidates: () => members.filter((candidate) => !sittingOut.has(candidate.providerRef)),
     makers: members.map((entry) => Object.freeze({ providerRef: entry.providerRef, maker: entry.maker })),
     sitsOut: (providerRef: string) => sittingOut.has(providerRef),
+    deadTransport: (failure: ProviderCallFailedError) => seatFailureCause(failure) !== null,
     otherRoleRef, round: 1,
     log: (event: string, detail: Record<string, unknown>) => { logged.push({ event, detail }); }
   });
@@ -96,28 +98,31 @@ describe("which failure of the planned writer or checker asks a backup", () => {
 });
 
 describe("which failure of a backup asks the next backup", () => {
+  /** What the backup rule reads beside the failure: the gateway's own failure, the sit-out book, and the seat rule the runner hands over. */
+  const facts = (raw: unknown, sitsOut: boolean) => ({ raw, sitsOut, deadTransport: (failure: ProviderCallFailedError) => seatFailureCause(failure) !== null });
+
   it("the planned call's signals", () => {
-    expect(nextAnswerBackupSignalOf(refused("EVALUATOR_VERDICT_INCOHERENT"), null, false)).toBe("UNUSABLE");
-    expect(nextAnswerBackupSignalOf(new TypedDomainError("CALL_BUDGET_EXHAUSTED", "w"), null, false)).toBe("SPENT_EARLIER");
+    expect(nextAnswerBackupSignalOf(refused("EVALUATOR_VERDICT_INCOHERENT"), facts(null, false))).toBe("UNUSABLE");
+    expect(nextAnswerBackupSignalOf(new TypedDomainError("CALL_BUDGET_EXHAUSTED", "w"), facts(null, false))).toBe("SPENT_EARLIER");
   });
 
   it("a dead transport after the gateway's own retries, read off the gateway's own failure: UNREACHABLE, or TOO_SLOW for a timeout", () => {
     const typed = new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead");
-    expect(nextAnswerBackupSignalOf(typed, transport("FAILED"), false)).toBe("UNREACHABLE");
-    expect(nextAnswerBackupSignalOf(typed, transport("TIMED_OUT"), false)).toBe("TOO_SLOW");
+    expect(nextAnswerBackupSignalOf(typed, facts(transport("FAILED"), false))).toBe("UNREACHABLE");
+    expect(nextAnswerBackupSignalOf(typed, facts(transport("TIMED_OUT"), false))).toBe("TOO_SLOW");
   });
 
   it("never a stop carried inside a dead transport, an oversized packet, or a dead transport read only off its typed code", () => {
     const typed = new TypedDomainError("SYNTHESIS_TRANSPORT_DEATH", "dead");
-    expect(nextAnswerBackupSignalOf(typed, transport("FAILED", new TypedDomainError(MONEY, "money")), false)).toBeNull();
-    expect(nextAnswerBackupSignalOf(typed, transport("FAILED", new TypedDomainError("PROVIDER_PACKET_TOO_LARGE", "big")), false)).toBeNull();
-    expect(nextAnswerBackupSignalOf(typed, null, false)).toBeNull();
+    expect(nextAnswerBackupSignalOf(typed, facts(transport("FAILED", new TypedDomainError(MONEY, "money")), false))).toBeNull();
+    expect(nextAnswerBackupSignalOf(typed, facts(transport("FAILED", new TypedDomainError("PROVIDER_PACKET_TOO_LARGE", "big")), false))).toBeNull();
+    expect(nextAnswerBackupSignalOf(typed, facts(null, false))).toBeNull();
   });
 
   it("a backup that sits out the rest of the run now, unless what it met was a stop", () => {
-    expect(nextAnswerBackupSignalOf(new Error("refused unbilled"), null, true)).toBe("UNREACHABLE");
+    expect(nextAnswerBackupSignalOf(new Error("refused unbilled"), facts(null, true))).toBe("UNREACHABLE");
     for (const code of [...RUN_LEVEL_SPEND_STOP_CODES, ...COPY_STOPS]) {
-      expect(nextAnswerBackupSignalOf(new TypedDomainError(code, "stop"), null, true), code).toBeNull();
+      expect(nextAnswerBackupSignalOf(new TypedDomainError(code, "stop"), facts(null, true)), code).toBeNull();
     }
   });
 });

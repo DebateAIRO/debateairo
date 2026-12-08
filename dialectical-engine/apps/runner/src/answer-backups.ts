@@ -6,7 +6,6 @@ import {
 } from "@debateai/story";
 import { endsThisCopy } from "./engine-judging.js";
 import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
-import { seatFailureCause } from "./run-seats.js";
 
 /**
  * A CLASSIC DEBATE'S ANSWER WHEN ITS PLANNED WRITER OR CHECKER GIVES NOTHING USABLE.
@@ -67,15 +66,20 @@ export function answerBackupSignalOf(error: unknown): "UNUSABLE" | "SPENT_EARLIE
 /**
  * The signal a BACKUP's own failure gives for the next backup, or null (its failure travels). The planned call's signals,
  * and two more a backup has no seat runner-up for: its call ended for its transport after the gateway's own retries (`raw`, the
- * gateway's own failure, read by the seat rule, so a spend stop carried inside it is never read as one), or the AI sits out the
- * rest of the run now.
+ * gateway's own failure, read by `deadTransport`, the seat rule's reading, so a spend stop carried inside it is never read as
+ * one), or the AI sits out the rest of the run now.
  */
-export function nextAnswerBackupSignalOf(error: unknown, raw: unknown, sitsOut: boolean): AnswerBackupSignal | null {
+export function nextAnswerBackupSignalOf(error: unknown, facts: Readonly<{
+  raw: unknown;
+  sitsOut: boolean;
+  deadTransport: (failure: ProviderCallFailedError) => boolean;
+}>): AnswerBackupSignal | null {
+  const { raw } = facts;
   if (isStop(error) || isStop(raw)) return null;
   const planned = answerBackupSignalOf(error);
   if (planned !== null) return planned;
-  if (raw instanceof ProviderCallFailedError && seatFailureCause(raw) !== null) return raw.lastOutcome === "TIMED_OUT" ? "TOO_SLOW" : "UNREACHABLE";
-  return sitsOut ? "UNREACHABLE" : null;
+  if (raw instanceof ProviderCallFailedError && facts.deadTransport(raw)) return raw.lastOutcome === "TIMED_OUT" ? "TOO_SLOW" : "UNREACHABLE";
+  return facts.sitsOut ? "UNREACHABLE" : null;
 }
 
 /** The lists a backup is taken from, and where its choice is told. */
@@ -86,6 +90,11 @@ export type AnswerBackups = Readonly<{
   makers: readonly StoryBackupMaker[];
   /** Whether a member sits out the rest of the run now (the preview's book); absent, none does. */
   sitsOut?: (providerRef: string) => boolean;
+  /**
+   * Whether a backup's call ended for its transport after the gateway's own retries, or for a usage cap: the rule that moves a
+   * seat to its runner-up (`seatFailureCause`), handed over by the runner, the one module that holds the seats.
+   */
+  deadTransport: (failure: ProviderCallFailedError) => boolean;
   /** The writer: the round's planned checker. The checker: the maker that really wrote the draft. Its company never takes the role. */
   otherRoleRef: string;
   round: number;
@@ -162,7 +171,8 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
     try {
       return Object.freeze({ result: await input.call(watched), servedBy: backup });
     } catch (error) {
-      const next = nextAnswerBackupSignalOf(error, raw, input.sitsOut?.(backup.providerRef) === true);
+      const next = nextAnswerBackupSignalOf(error, { raw, sitsOut: input.sitsOut?.(backup.providerRef) === true,
+        deadTransport: input.deadTransport });
       if (next === null) throw error;
       failed.push(backup.providerRef);
       signal = next;
