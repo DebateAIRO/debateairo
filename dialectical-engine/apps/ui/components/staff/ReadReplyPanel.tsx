@@ -1,17 +1,20 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ContractHttpError, ReplyReadRequestSchema, type AiProblemRow, type ReplyReadResponse } from "@debateai/contract";
+import { ContractHttpError, REPLY_READ_REASONS, type AiProblemRow, type ReplyReadReason, type ReplyReadResponse } from "@debateai/contract";
 import type { AiProblemsClient } from "../../lib/aiProblemsApi.js";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
-import { Btn, Failed, Field, Hd } from "./StaffParts";
+import { Btn, Failed, Hd, Select } from "./StaffParts";
 
 const K = "staff.aiProblems.read";
-/** The longest reason the contract takes (ReplyReadRequestSchema); the schema decides, this only stops the typing there. */
-const REASON_MAX = 200;
+const REASON_FIELD = "ai-problems-read-reason";
 
-/** Whether a row may be read: a problem send with a stored reply. A backup that answered is a healthy reply, never offered. */
+/**
+ * Whether a row may be read: a problem send with a stored reply. A backup that answered is a healthy reply, never offered; a report
+ * on a public debate runs on someone else's run (the author's or another digger's), so its calls are never offered either. The
+ * server is the judge of both; this only keeps the button off rows it would refuse.
+ */
 export function readableRow(row: AiProblemRow): boolean {
-  return row.reply_ref !== null && row.kind !== "BACKUP_ASKED";
+  return row.reply_ref !== null && row.kind !== "BACKUP_ASKED" && !/^(?:REPAIR:STRUCTURE:)?PUBLIC_REPORT:/u.test(row.site ?? "");
 }
 
 /** The plain words for why a reply was not read; nothing was opened in any of them. */
@@ -22,6 +25,7 @@ function refusalWords(catalog: MessageCatalog, failure: unknown): string {
     case "REPLY_READ_NOT_OFFERED": return t(catalog, `${K}.notOffered`);
     case "REPLY_READ_DEBATE_GONE": return t(catalog, `${K}.debateGone`);
     case "REPLY_READ_NOT_A_PROBLEM": return t(catalog, `${K}.notAProblem`);
+    case "REPLY_READ_NOT_THEIRS": return t(catalog, `${K}.notTheirs`);
     case "REPLY_READ_ACCOUNT_CLOSED": return t(catalog, `${K}.accountClosed`);
     case "STAFF_ALERT_UNAVAILABLE": return t(catalog, `${K}.locked`);
     case "STAFF_INPUT_INVALID": return t(catalog, `${K}.reasonInvalid`);
@@ -31,28 +35,27 @@ function refusalWords(catalog: MessageCatalog, failure: unknown): string {
 
 /**
  * "Read this reply" (migration 0235): the Owner opens one problem reply, only with that person's own "Help us fix problems" on.
- * First the Owner's reason, a few words kept with the record of the reading; then the reply and the check's own words on why it
- * refused it. What was read lives in this panel's state only: closing the panel drops it, and nothing else on the page keeps it.
+ * First the Owner's reason, chosen from a fixed list and kept with the record of the reading (never words of the Owner's own); then
+ * the reply and the check's own words on why it refused it. What was read lives in this panel's state only: closing the panel drops
+ * it, and nothing else on the page keeps it.
  */
 export function ReadReplyPanel({ row, client, catalog, onClose }: {
   row: AiProblemRow; client: Pick<AiProblemsClient, "readReply">; catalog: MessageCatalog; onClose: () => void;
 }) {
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState<ReplyReadReason | "">("");
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [read, setRead] = useState<ReplyReadResponse | null>(null);
-  const field = useRef<HTMLInputElement>(null);
   const shown = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { field.current?.focus(); }, [row.reply_ref]);
+  useEffect(() => { document.getElementById(REASON_FIELD)?.focus(); }, [row.reply_ref]);
   useEffect(() => { if (read !== null) shown.current?.focus(); }, [read]);
   if (row.reply_ref === null) return null;
   const replyRef = row.reply_ref;
-  const valid = ReplyReadRequestSchema.safeParse({ reason }).success;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    if (!valid) { setRefused(t(catalog, `${K}.reasonInvalid`)); return; }
+    if (reason === "") { setRefused(t(catalog, `${K}.reasonInvalid`)); return; }
     setBusy(true);
     setRefused(null);
     try {
@@ -71,9 +74,11 @@ export function ReadReplyPanel({ row, client, catalog, onClose }: {
       <p className="sm t2 sf-id">{t(catalog, "staff.aiProblems.latest.reply", { id: replyRef })}</p>
       {read === null
         ? <form className="sf-contents" onSubmit={(event) => { void submit(event); }}><fieldset className="sf-fs sf-inline">
-          <Field ref={field} id="ai-problems-read-reason" name="reason" autoComplete="off" maxLength={REASON_MAX} value={reason}
-            onChange={(event) => setReason(event.target.value)} label={t(catalog, `${K}.reason`)} help={t(catalog, `${K}.reasonHelp`)}
-            helpId="ai-problems-read-reason-help" aria-describedby="ai-problems-read-reason-help"/>
+          <Select id={REASON_FIELD} name="reason" value={reason} label={t(catalog, `${K}.reason`)}
+            onChange={(event) => setReason((REPLY_READ_REASONS as readonly string[]).includes(event.target.value) ? event.target.value as ReplyReadReason : "")}>
+            <option value="">{t(catalog, `${K}.reasonChoose`)}</option>
+            {REPLY_READ_REASONS.map((code) => <option key={code} value={code}>{t(catalog, `${K}.reasons.${code}`)}</option>)}
+          </Select>
           <Btn type="submit" cls="out" disabled={busy}>{t(catalog, `${K}.open`)}</Btn>
         </fieldset></form>
         : <div className="stack g8" data-ai-problems-read-shown>

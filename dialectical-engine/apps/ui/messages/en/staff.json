@@ -781,7 +781,6 @@
   "staff.aiProblems.read.title": "Read this reply",
   "staff.aiProblems.read.hint": "Only for a person who turned on “Help us fix problems” in Settings. Each reading is written down with your reason before the reply is opened, and the person sees how many times replies from their debates were read. The reply is shown here only and goes when you close this.",
   "staff.aiProblems.read.reason": "Why you are reading it",
-  "staff.aiProblems.read.reasonHelp": "A few words, kept with the record of this reading.",
   "staff.aiProblems.read.open": "Open the reply",
   "staff.aiProblems.read.reply": "What the AI replied",
   "staff.aiProblems.read.detail": "Why the step's check refused it",
@@ -793,6 +792,13 @@
   "staff.aiProblems.read.notAProblem": "This call had no problem, or its reply is no longer stored. Nothing was opened.",
   "staff.aiProblems.read.accountClosed": "This person's account is closed or being closed. Nothing was opened.",
   "staff.aiProblems.read.locked": "Team tools are locked, so nothing was opened.",
-  "staff.aiProblems.read.reasonInvalid": "Write a reason of 3 to 200 characters, with no space at either end.",
-  "staff.aiProblems.read.failed": "The reply could not be read. Nothing is shown."
+  "staff.aiProblems.read.reasonInvalid": "Choose a reason first.",
+  "staff.aiProblems.read.failed": "The reply could not be read. Nothing is shown.",
+  "staff.aiProblems.read.reasonChoose": "Choose a reason",
+  "staff.aiProblems.read.reasons.REFUSAL_UNCLEAR": "The broken rule's code does not explain the fault",
+  "staff.aiProblems.read.reasons.CUT_OFF": "The reply was cut off",
+  "staff.aiProblems.read.reasons.WRONG_RESULT_REPORTED": "A person reported a wrong result",
+  "staff.aiProblems.read.reasons.FIX_CHECK": "Checking that a fix worked",
+  "staff.aiProblems.read.reasons.OTHER": "Another reason",
+  "staff.aiProblems.read.notTheirs": "This call ran for someone other than the debate's owner (a report on a public debate), so it cannot be read. Nothing was opened."
 }

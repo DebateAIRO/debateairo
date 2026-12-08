@@ -14,7 +14,8 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 
 /**
  * "Read this reply" on the AI problems tab (migration 0235), through the real client over a fake server: offered only on a problem
- * call with a stored reply, never on a backup that answered; the Owner's reason first, then the reply and the check's words; each
+ * call with a stored reply, never on a backup that answered nor on a public debate's report; the Owner's reason first, chosen from
+ * a fixed list, then the reply and the check's words; each
  * refusal in plain words; closing the panel drops what was read. The words of the reply are made up.
  */
 const S = english as Readonly<Record<string, string>>;
@@ -32,7 +33,8 @@ const row = (overrides: Record<string, unknown>) => ({
 const PAGE = {
   days: 7, from: "2026-12-01", to: "2026-12-07", sends: 3, problems: 3, lines_total: 0, lines: [],
   latest: [row({}), row({ at: "2026-12-07T21:20:00.000Z", kind: "BACKUP_ASKED", backup: true, ended: "BACKUP", reply_ref: BACKUP }),
-    row({ at: "2026-12-07T21:10:00.000Z", kind: "NO_ANSWER", reply_ref: null, ended: "BACKUP" })],
+    row({ at: "2026-12-07T21:10:00.000Z", kind: "NO_ANSWER", reply_ref: null, ended: "BACKUP" }),
+    row({ at: "2026-12-07T21:05:00.000Z", step: "PUBLIC_REPORT:ANSWER_CHECK", site: "PUBLIC_REPORT:ANSWER_CHECK:1", reply_ref: "e4000000-0000-4000-8000-000000000004" })],
   tasks: { reports: { count: 0, newest: [] }, stories: { count: 0, newest: [] }, debates: { count: 0, newest: [] } }
 };
 
@@ -55,12 +57,9 @@ beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); host = docum
 afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const mount = async (api: ReturnType<typeof server>) => { await act(async () => root.render(<AiProblemsPanel client={api.client} catalog={english}/>)); };
 const text = (selector: string) => host.querySelector(selector)?.textContent ?? "";
-async function type(selector: string, value: string) {
-  const input = host.querySelector<HTMLInputElement>(selector)!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+async function choose(selector: string, value: string) {
+  const select = host.querySelector<HTMLSelectElement>(selector)!;
+  await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 async function press(element: Element | null) { await act(async () => { (element as HTMLElement).click(); }); }
 const button = (words: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === words) ?? null;
@@ -75,6 +74,9 @@ describe("Read this reply", () => {
     expect(readableRow(row({ kind: "BACKUP_ASKED" }) as never)).toBe(false);
     expect(readableRow(row({ kind: "CUT_OFF", reply_ref: null }) as never)).toBe(false);
     expect(readableRow(row({ kind: "CUT_OFF", backup: true }) as never)).toBe(true);
+    // A report on a public debate runs on someone else's run: never offered, its repair's key included.
+    expect(readableRow(row({ site: "PUBLIC_REPORT:STORY:1" }) as never)).toBe(false);
+    expect(readableRow(row({ site: "REPAIR:STRUCTURE:PUBLIC_REPORT:ANSWER:1" }) as never)).toBe(false);
   });
 
   it("asks the Owner's reason first, then shows the reply and the check's words; closing drops them", async () => {
@@ -88,10 +90,15 @@ describe("Read this reply", () => {
     await submit();
     expect(text("[data-ai-problems-read-said]")).toBe(S["staff.aiProblems.read.reasonInvalid"]);
     expect(api.asked.filter((request) => request.method === "POST")).toEqual([]);
-    await type("#ai-problems-read-reason", "The report check keeps refusing");
+    // The reasons are the fixed list, each in plain words; nothing can be typed.
+    expect([...host.querySelectorAll<HTMLOptionElement>("#ai-problems-read-reason option")].map((option) => [option.value, option.textContent])).toEqual([
+      ["", "Choose a reason"], ["REFUSAL_UNCLEAR", "The broken rule's code does not explain the fault"], ["CUT_OFF", "The reply was cut off"],
+      ["WRONG_RESULT_REPORTED", "A person reported a wrong result"], ["FIX_CHECK", "Checking that a fix worked"], ["OTHER", "Another reason"]]);
+    expect(host.querySelector("[data-ai-problems-read] input")).toBeNull();
+    await choose("#ai-problems-read-reason", "REFUSAL_UNCLEAR");
     await submit();
     expect(api.asked.filter((request) => request.method === "POST")).toEqual([{ path: `/v1/admin/ai-problems/replies/${REFUSED}/read`, method: "POST",
-      body: { reason: "The report check keeps refusing" }, cache: "no-store", csrf: expect.any(String) }]);
+      body: { reason: "REFUSAL_UNCLEAR" }, cache: "no-store", csrf: expect.any(String) }]);
     expect(text("[data-ai-problems-read-reply]")).toBe(ANSWER);
     expect(text("[data-ai-problems-read-detail]")).toBe(DETAIL);
     expect(host.querySelector("#ai-problems-read-reason")).toBeNull();
@@ -101,7 +108,7 @@ describe("Read this reply", () => {
     // Opened again, the panel starts empty: nothing of the earlier reading was kept.
     await press(host.querySelector(`[data-ai-problems-read-open="${REFUSED}"]`));
     expect(host.innerHTML).not.toContain(ANSWER);
-    expect(host.querySelector<HTMLInputElement>("#ai-problems-read-reason")!.value).toBe("");
+    expect(host.querySelector<HTMLSelectElement>("#ai-problems-read-reason")!.value).toBe("");
   });
 
   it("says each refusal in plain words, and shows no reply", async () => {
@@ -111,6 +118,7 @@ describe("Read this reply", () => {
       [409, "REPLY_READ_DEBATE_GONE", S["staff.aiProblems.read.debateGone"]!],
       [404, "REPLY_READ_NOT_A_PROBLEM", S["staff.aiProblems.read.notAProblem"]!],
       [409, "REPLY_READ_ACCOUNT_CLOSED", S["staff.aiProblems.read.accountClosed"]!],
+      [409, "REPLY_READ_NOT_THEIRS", S["staff.aiProblems.read.notTheirs"]!],
       [503, "STAFF_ALERT_UNAVAILABLE", S["staff.aiProblems.read.locked"]!],
       [503, "STAFF_UNAVAILABLE", S["staff.aiProblems.read.failed"]!]
     ];
@@ -119,7 +127,7 @@ describe("Read this reply", () => {
       root = createRoot(host);
       await mount(server(() => Response.json({ error: code }, { status })));
       await press(host.querySelector(`[data-ai-problems-read-open="${REFUSED}"]`));
-      await type("#ai-problems-read-reason", "Looking at the fault");
+      await choose("#ai-problems-read-reason", "FIX_CHECK");
       await submit();
       expect(text("[data-ai-problems-read-said]"), code).toBe(words);
       expect(host.querySelector("[data-ai-problems-read-reply]"), code).toBeNull();
@@ -129,7 +137,7 @@ describe("Read this reply", () => {
   it("the Romanian catalogue holds every new key with the English words until it is translated", () => {
     const ro = romanian as Readonly<Record<string, string>>;
     const keys = Object.keys(S).filter((key) => key.startsWith("staff.aiProblems.read."));
-    expect(keys.length).toBe(18);
+    expect(keys.length).toBe(24);
     for (const key of keys) expect(ro[key], key).toBe(S[key]);
   });
 });

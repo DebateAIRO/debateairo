@@ -8,9 +8,10 @@ import settings from "../../apps/ui/messages/en/settings.json" with { type: "jso
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
 /**
- * Settings → "Help us fix problems" (migration 0235): the person's own switch, off unless they turn it on, shown only while the
- * server offers it; "On since {date}." while on; turning it on and off; how many times our team read a reply of their debates and
- * when last. The whole Settings page with the server's setting on and off is below. Dates are made up.
+ * Settings → "Help us fix problems" (migration 0235): the person's own switch, off unless they turn it on, shown while the server
+ * offers it; "On since {date}." while on; turning it on and off; how many times our team read a reply of their debates and when
+ * last. While the server does not offer it, a yes still on is shown alone, with one sentence and Turn off, so it can be taken back.
+ * The whole Settings page with the server's setting on and off is below. Dates are made up.
  */
 const S = settings as Readonly<Record<string, string>>;
 const reading = vi.hoisted(() => ({ value: { offered: false } as unknown }));
@@ -49,9 +50,28 @@ const button = () => host.querySelector<HTMLButtonElement>("#fixproblems button"
 describe("Help us fix problems", () => {
   it("shows nothing while the server does not offer it, and says so to the page", async () => {
     const offered = vi.fn();
-    await mount(<ReplyReadingCard catalog={S} locale="en" client={fakeClient({ offered: false })} onOffered={offered}/>);
+    await mount(<ReplyReadingCard catalog={S} locale="en" client={fakeClient({ offered: false })} onShown={offered}/>);
     expect(host.innerHTML).toBe("");
     expect(offered).toHaveBeenLastCalledWith(false);
+  });
+
+  it("not offered but the person's own yes still on: one sentence that nothing is read now, and Turn off as the only action", async () => {
+    const client = fakeClient({ offered: false, on_since: "2026-12-08T03:00:00.000Z" }, { offered: false });
+    const shown = vi.fn();
+    await mount(<ReplyReadingCard catalog={S} locale="en" client={client} onShown={shown}/>);
+    expect(shown).toHaveBeenLastCalledWith(true);
+    expect(host.querySelector("#reply-reading-heading")!.textContent).toBe("Help us fix problems");
+    expect(host.querySelector("#reply-reading-state")!.textContent).toBe(
+      "Our team is not reading any replies now; your yes from 8 December 2026 is still on, and turning it off keeps it that way.");
+    expect([...host.querySelectorAll("#fixproblems button")].map((item) => item.textContent)).toEqual(["Turn off"]);
+    expect(host.querySelector("#reply-reading-text")).toBeNull();
+    expect(host.querySelector("[data-reply-reading-count]")).toBeNull();
+    await act(async () => { button().click(); });
+    expect(client.switchOffReplyReading).toHaveBeenCalledTimes(1);
+    expect(client.switchOnReplyReading).not.toHaveBeenCalled();
+    // Taken back: nothing new is left on the page.
+    expect(host.innerHTML).toBe("");
+    expect(shown).toHaveBeenLastCalledWith(false);
   });
 
   it("shows nothing when the read fails or there is no session", async () => {
@@ -63,7 +83,7 @@ describe("Help us fix problems", () => {
   it("off: the title, the words, Off, and Turn on, which turns it on with the person's own yes", async () => {
     const client = fakeClient(OFF, { ...ON, reads: 0, last_read_at: null });
     const offered = vi.fn();
-    await mount(<ReplyReadingCard catalog={S} locale="en" client={client} onOffered={offered}/>);
+    await mount(<ReplyReadingCard catalog={S} locale="en" client={client} onShown={offered}/>);
     expect(offered).toHaveBeenLastCalledWith(true);
     expect(host.querySelector("#reply-reading-heading")!.textContent).toBe("Help us fix problems");
     expect(host.querySelector("#reply-reading-text")!.textContent).toBe("When something goes wrong in one of your debates, let our team read what the AIs replied in that debate, to find the fault. We read nothing while this is off. Every time someone reads a reply, it is written down. You can turn this off at any time.");
@@ -104,7 +124,7 @@ describe("Help us fix problems", () => {
     const base = resolve(import.meta.dirname, "../../apps/ui/messages");
     const plural = "settings.replyReading.reads.";
     const keys = Object.keys(S).filter((key) => key.startsWith("settings.replyReading.") && !key.startsWith(plural));
-    expect(keys).toHaveLength(8);
+    expect(keys).toHaveLength(9);
     expect(readdirSync(base)).toHaveLength(35);
     for (const locale of readdirSync(base)) {
       const catalog = JSON.parse(readFileSync(resolve(base, locale, "settings.json"), "utf8")) as Record<string, string>;
@@ -125,6 +145,15 @@ describe("the Settings page", () => {
     await mount(<SettingsPageClient />);
     expect(host.querySelector("#fixproblems")).toBeNull();
     expect(host.textContent).not.toContain("Help us fix problems");
+  });
+
+  it("with the server's setting off and the person's own yes still on: the section, only to take it back, and in the list", async () => {
+    reading.value = { offered: false, on_since: "2026-12-08T03:00:00.000Z" };
+    const { SettingsPageClient } = await import("../../apps/ui/components/SettingsPageClient.js");
+    await mount(<SettingsPageClient />);
+    expect(host.querySelector("#fixproblems [data-reply-reading=paused]")).not.toBeNull();
+    expect([...host.querySelectorAll("#fixproblems button")].map((item) => item.textContent)).toEqual(["Turn off"]);
+    expect(sections()).toContain("Help us fix problems");
   });
 
   it("with the server's setting on: the section after Privacy, and in the list of sections", async () => {

@@ -257,5 +257,6 @@
   "settings.replyReading.readsNone": "Our team has not read any reply from your debates.",
   "settings.replyReading.reads.one": "Our team has read replies from your debates {count} time. Last time: {date}.",
   "settings.replyReading.reads.many": "Our team has read replies from your debates {count} times. Last time: {date}.",
-  "settings.replyReading.reads.other": "Our team has read replies from your debates {count} times. Last time: {date}."
+  "settings.replyReading.reads.other": "Our team has read replies from your debates {count} times. Last time: {date}.",
+  "settings.replyReading.paused": "Our team is not reading any replies now; your yes from {date} is still on, and turning it off keeps it that way."
 }

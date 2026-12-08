@@ -88,9 +88,9 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
   const onPlan = useCallback((next: Readonly<{ billing: boolean; card: boolean }>) => {
     setPlan((shown) => (shown !== null && shown.billing === next.billing && shown.card === next.card ? shown : next));
   }, []);
-  // "Help us fix problems" is in the page's list only while the server offers it (its card says so once read).
-  const [readingOffered, setReadingOffered] = useState(false);
-  const onReadingOffered = useCallback((offered: boolean) => { setReadingOffered(offered); }, []);
+  // "Help us fix problems" is in the page's list only while its card is shown (offered, or a yes still on to take back).
+  const [readingShown, setReadingShown] = useState(false);
+  const onReadingShown = useCallback((shown: boolean) => { setReadingShown(shown); }, []);
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   // Back from the change form (or its request sent) unmounts the focused control: the Email card takes focus.
@@ -138,7 +138,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     ["email", t(catalog, "settings.email.title")],
     ["sessions", t(catalog, "settings.sessions.title")],
     ["privacy", t(consentCatalog, "consent.settings.title")],
-    ...(readingOffered ? [[REPLY_READING_SECTION, t(catalog, "settings.replyReading.title")] as const] : []),
+    ...(readingShown ? [[REPLY_READING_SECTION, t(catalog, "settings.replyReading.title")] as const] : []),
     ["export", t(catalog, "settings.export.title")],
     ["delete", t(catalog, "settings.erasure.title")]
   ];
@@ -160,7 +160,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
       />
       <SessionControls catalog={catalog} locale={locale} />
       <ConsentSettingsPanel />
-      <ReplyReadingCard catalog={catalog} locale={locale} onOffered={onReadingOffered} />
+      <ReplyReadingCard catalog={catalog} locale={locale} onShown={onReadingShown} />
       <DataExportCard catalog={catalog} locale={locale} />
       <AccountErasureControls catalog={catalog} locale={locale} />
     </SettingsPage>
