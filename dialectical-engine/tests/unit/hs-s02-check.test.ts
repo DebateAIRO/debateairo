@@ -1104,6 +1104,39 @@ describe("the backup AIs: only the calls still without a verdict, one wave each,
     expect(reports).toEqual([{ event: "api.publication_check.first_backup_answered", code: "JUDGE_TRANSPORT_FAILED" }]);
   });
 
+  it("the first gate's slots full on one part: that call goes to the backup at once, the other failed call to the same AI first", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const full = new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", false, false, true);
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [full], summary: [NOT_JSON] });
+    const deepseek = await ai("deepinfra", DEEPSEEK);
+    const { run, rows, reports } = await checker(first.judge, [deepseek.judge]);
+    expect(await run()).toEqual({ outcome: "ALLOW" });
+    expect(first.sent.map(s => s.name)).toEqual(["question", "summary", "summary"]);
+    expect(deepseek.sent.map(s => s.name)).toEqual(["question"]);
+    expect(rows).toMatchObject([{ judge_call_count: 4, judge_provider_ref: "anthropic+deepinfra" }]);
+    expect(reports).toEqual([
+      { event: "api.publication_check.second_try_failed", code: "JUDGE_TRANSPORT_FAILED" },
+      { event: "api.publication_check.first_backup_answered", code: "JUDGE_TRANSPORT_FAILED" }
+    ]);
+    // Only full slots: no second wave at all, the backup at once.
+    const allFull = await ai("anthropic", "claude-haiku-5-5", { question: [full], summary: [full] });
+    const backup = await ai("deepinfra", DEEPSEEK);
+    const direct = await checker(allFull.judge, [backup.judge]);
+    expect(await direct.run()).toEqual({ outcome: "ALLOW" });
+    expect([allFull.sent.length, backup.sent.length]).toEqual([2, 2]);
+    expect(direct.reports).toEqual([{ event: "api.publication_check.first_backup_answered", code: "JUDGE_TRANSPORT_FAILED" }]);
+  });
+
+  it("the first gate's slots full and no backup reachable: as before, the same AI once more, then UNAVAILABLE", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const full = new c.PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", false, false, true);
+    const first = await ai("anthropic", "claude-haiku-5-5", { question: [full, full] });
+    const { run, rows } = await checker(first.judge, []);
+    expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" });
+    expect(first.sent.map(s => s.name)).toEqual(["question", "summary", "question"]);
+    expect(rows).toMatchObject([{ judge_call_count: 3, judge_provider_ref: "anthropic" }]);
+  });
+
   it.each([
     ["a money stop at the gate, or a vendor that declined to answer", "JUDGE_TRANSPORT_FAILED", true],
     ["a door refusal", "JUDGE_DOOR_REFUSED", false]

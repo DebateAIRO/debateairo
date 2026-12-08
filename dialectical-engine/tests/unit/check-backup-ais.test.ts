@@ -6,11 +6,14 @@
 // made up.
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
-import { PreviewGateUnavailable, PreviewModelCooling, previewModelRow, previewModelSeatable, type PreviewProviderName } from "@debateai/providers";
+import {
+  PreviewGateUnavailable, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow, previewModelSeatable, PreviewUnbilledRefusal,
+  PreviewVendorRefusedUnbilled, type PreviewProviderName
+} from "@debateai/providers";
 import { buildFramedPrompt } from "../../packages/providers/src/prompt-frame.js";
 import {
   CHECK_BACKUP_AIS_CHOSEN, CONTENT_CHECK_GATE_MODEL, ContentCheckGateFailure, checkBackupGatesOf, createChatCompletionsCheckGateCall,
-  createContentCheckGateCall, PUBLICATION_CHECK_BACKUP_AIS, reachableCheckBackups, watchForRefusal, type CheckBackupAi
+  createContentCheckGateCall, gateSlotsFull, PUBLICATION_CHECK_BACKUP_AIS, reachableCheckBackups, watchForRefusal, type CheckBackupAi
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { QUESTION_CHECK_BACKUP_AIS, QUESTION_CHECK_MODEL } from "../../apps/api/src/question-check/transport.js";
 import { SYNTHESIS_CHECK_BACKUP_AIS } from "../../apps/api/src/synthesis-check/transport.js";
@@ -168,15 +171,40 @@ describe("one call to a backup through its own gate", () => {
     expect(seen).toEqual([]);
   });
 
-  it("the question check's watched fetch tells a money stop from a refusal the same call meets again", async () => {
-    for (const [error, refused, money] of [
-      [new TypedDomainError("DAILY_COST_ENVELOPE_REACHED", "made up"), true, true],
-      [new PreviewGateUnavailable(), true, false],
-      [new Error("socket closed"), false, false]
+  it("the question check's watched fetch tells a money stop and full slots from a refusal the same call meets again", async () => {
+    for (const [error, refused, money, full] of [
+      [new TypedDomainError("DAILY_COST_ENVELOPE_REACHED", "made up"), true, true, false],
+      [new PreviewGateUnavailable(), true, false, false],
+      [new PreviewUnbilledRefusal("Private preview gate is at its limit of calls in flight"), false, false, true],
+      [new Error("socket closed"), false, false, false]
     ] as const) {
       const watched = watchForRefusal(fetchAnswering(error).fetch);
       await expect(watched.fetch("https://example.invalid", {})).rejects.toBe(error);
-      expect([watched.refused(), watched.moneyStop()]).toEqual([refused, money]);
+      expect([watched.refused(), watched.moneyStop(), watched.slotsFull()]).toEqual([refused, money, full]);
     }
   });
+});
+
+describe("the gate's slots full: the one refusal that goes straight to a backup", () => {
+  // The gate's ports hand its CONCURRENCY_LIMIT_REACHED (its slots full for its whole slot wait) on as the plain
+  // PreviewUnbilledRefusal; every other kind of that class says something else. The gate-route tests send the real word through
+  // the real ports (tests/unit/content-checks-preview-route.test.ts).
+  it("is the plain unbilled refusal the gate's full slots become, and none of the other unbilled refusals", () => {
+    expect(gateSlotsFull(new PreviewUnbilledRefusal("Private preview gate is at its limit of calls in flight"))).toBe(true);
+    for (const other of [new PreviewVendorRefusedUnbilled(), new PreviewModelCooling(60), new PreviewModelNotServed("MODEL_NOT_ALLOWED"),
+      new PreviewGateUnsent(), new PreviewGateUnavailable(), new TypedDomainError("DAILY_COST_ENVELOPE_REACHED", "made up"), new Error("socket closed")]) {
+      expect(gateSlotsFull(other), other.constructor.name).toBe(false);
+    }
+  });
+
+  it.each([["the first AI's call (Anthropic)", "anthropic"], ["a backup's call (DeepInfra)", "deepinfra"]] as const)(
+    "%s marks it: unbilled, not refused, another AI may answer, and its slots were full", async (_name, wire) => {
+      const { fetch } = fetchAnswering(new PreviewUnbilledRefusal("Private preview gate is at its limit of calls in flight"));
+      const send = wire === "anthropic" ? createContentCheckGateCall({ fetch }) : createChatCompletionsCheckGateCall({ fetch, ai: DEEPSEEK });
+      const failure = await failureOf(send({ packet: packet(), signal: new AbortController().signal }));
+      expect([failure.kind, failure.billed, failure.refused, failure.noBackup, failure.slotsFull]).toEqual(["REFUSED", false, false, false, true]);
+      const busy = await failureOf((wire === "anthropic" ? createContentCheckGateCall({ fetch: fetchAnswering(new PreviewVendorRefusedUnbilled()).fetch })
+        : createChatCompletionsCheckGateCall({ fetch: fetchAnswering(new PreviewVendorRefusedUnbilled()).fetch, ai: DEEPSEEK }))({ packet: packet(), signal: new AbortController().signal }));
+      expect(busy.slotsFull).toBe(false);
+    });
 });

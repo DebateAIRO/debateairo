@@ -45,8 +45,10 @@ export class QuestionCheckFailure extends Error {
   /**
    * `refused`: the transport knows the same call sent again meets the same refusal (publication-check/gate-transport.ts).
    * `noBackup`: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
+   * `slotsFull`: the gate's slots stayed full for its whole slot wait (publication-check/gate-transport.ts gateSlotsFull): with a
+   * backup, the check asks the backup at once instead of this AI a second time.
    */
-  constructor(readonly code: QuestionCheckFailureCode, readonly refused = false, readonly noBackup = false) {
+  constructor(readonly code: QuestionCheckFailureCode, readonly refused = false, readonly noBackup = false, readonly slotsFull = false) {
     super(code);
     this.name = "QuestionCheckFailure";
   }
@@ -139,7 +141,7 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
         const refused = failure === "QUESTION_CHECK_HTTP_STATUS"
           ? !statusMayPassAgain(Number(code.slice("QUESTION_LANGUAGE_FAST_CHECK_HTTP_".length)))
           : watched.refused() || replyRefusedAgain(error);
-        throw new QuestionCheckFailure(failure, refused, watched.moneyStop() || replyDeclined(error));
+        throw new QuestionCheckFailure(failure, refused, watched.moneyStop() || replyDeclined(error), watched.slotsFull());
       }
     }
   };
@@ -167,7 +169,7 @@ export function createPreviewQuestionCheckBackupTransport(options: Readonly<{ fe
           : failure.kind === "TRUNCATED" ? "QUESTION_CHECK_ANSWER_NOT_JSON"
           : failure.kind === "HTTP_STATUS" ? "QUESTION_CHECK_HTTP_STATUS"
           : "QUESTION_CHECK_TRANSPORT_FAILED";
-        throw new QuestionCheckFailure(code, failure.refused, failure.noBackup);
+        throw new QuestionCheckFailure(code, failure.refused, failure.noBackup, failure.slotsFull);
       }
     }
   };

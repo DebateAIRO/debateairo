@@ -560,6 +560,27 @@ describe("synthesis check core", () => {
       expect([f.first.length, f.backups[0]!.length]).toEqual([1, 1]);
     });
 
+    it("the first gate's slots full for its whole slot wait: the first backup is asked at once; with no backup, as before", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const { SynthesisCheckFailure } = await import("../../apps/api/src/synthesis-check/transport.js");
+      const full = () => new SynthesisCheckFailure("TRANSPORT_FAILED", false, false, false, true);
+      const f = withBackups([full()], [["clear"], []]);
+      expect(await runSynthesisCheck(f.deps, f.input)).toMatchObject({ outcome: { verdict: "CLEAR" }, modelProviderRef: "deepinfra", callCount: 2 });
+      expect([f.first.length, f.backups[0]!.length]).toEqual([1, 1]);
+      expect(f.lines).not.toContainEqual(expect.objectContaining({ event: "SYNTHESIS_CHECK_SECOND_TRY_FAILED" }));
+      expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_FIRST_BACKUP_ANSWERED", "TRANSPORT_FAILED"));
+      // Any other curable failure keeps the same AI first.
+      const other = withBackups([new SynthesisCheckFailure("TRANSPORT_FAILED", true), "clear"], [[], []]);
+      expect(await runSynthesisCheck(other.deps, other.input)).toMatchObject({ outcome: { verdict: "CLEAR" }, modelProviderRef: "anthropic", callCount: 2 });
+      // No backup reachable (none, or none this site can price): the same AI once more, then today's UNAVAILABLE.
+      for (const [backups, options] of [[[], {}], [[["clear"]], { unpriced: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }]] as const) {
+        const alone = withBackups([full(), full()], backups, options);
+        expect(await runSynthesisCheck(alone.deps, alone.input)).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" },
+          modelProviderRef: "anthropic", callCount: 2 });
+        expect(alone.backups.map(packets => packets.length)).toEqual(backups.map(() => 0));
+      }
+    });
+
     it.each([
       ["a money stop at the gate, or a vendor that declined to answer", "TRANSPORT_FAILED", true],
       ["a door refusal", "DOOR_REFUSED", false]

@@ -128,9 +128,12 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     const signal = AbortSignal.timeout(Math.floor(time));
     /**
      * One send of the packet to one AI, its spend recorded at that AI's price as every send's is; `again` when a second send to
-     * the same AI may end differently, `backup` when another AI may.
+     * the same AI may end differently, `backup` when another AI may, `slotsFull` when the gate's slots stayed full for its whole
+     * slot wait.
      */
-    const send = async (to: Priced): Promise<{ outcome: SynthesisCheckOutcome; failure: SynthesisCheckFailureCode | null; again: boolean; backup: boolean }> => {
+    const send = async (to: Priced): Promise<{
+      outcome: SynthesisCheckOutcome; failure: SynthesisCheckFailureCode | null; again: boolean; backup: boolean; slotsFull: boolean;
+    }> => {
       named = to.port;
       callCount = (callCount + 1) as SynthesisCheckCallCount;
       let reply: Awaited<ReturnType<SynthesisCheckPort["complete"]>>;
@@ -145,8 +148,9 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
         }
         const refused = error instanceof SynthesisCheckFailure && error.refused;
         const noBackup = error instanceof SynthesisCheckFailure && error.noBackup;
+        const slotsFull = error instanceof SynthesisCheckFailure && error.slotsFull;
         const cures = SYNTHESIS_FAILURES_SENT_AGAIN.has(code);
-        return { outcome: unavailableOutcome(code), failure: code, again: cures && !refused, backup: cures && !noBackup };
+        return { outcome: unavailableOutcome(code), failure: code, again: cures && !refused, backup: cures && !noBackup, slotsFull };
       }
       const parsed = parseSynthesisCheckAnswer(reply.text, expectedCall);
       const inputTokens = reply.usage?.input_tokens ?? estimatedInputTokens;
@@ -155,10 +159,10 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
       await recordCallSpend(to, inputTokens, outputTokens);
       if (!parsed.ok) {
         const cures = SYNTHESIS_FAILURES_SENT_AGAIN.has(parsed.code);
-        return { outcome: unavailableOutcome(parsed.code), failure: parsed.code, again: cures, backup: cures };
+        return { outcome: unavailableOutcome(parsed.code), failure: parsed.code, again: cures, backup: cures, slotsFull: false };
       }
       return { outcome: parsed.verdict === "CLEAR" ? { verdict: "CLEAR", categories: [] } : { verdict: "FLAGGED", categories: parsed.categories },
-        failure: null, again: false, backup: false };
+        failure: null, again: false, backup: false, slotsFull: false };
     };
     /**
      * The day pot, asked again before each later send by the same rule as before the first. A read that fails, or that is still
@@ -181,11 +185,18 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     const mayStillSend = async (): Promise<boolean> => !signal.aborted && !(await dayPotRefuses()) && !signal.aborted;
 
     const firstAi: Priced = { port, price };
+    // The backups in their order, each with its own model's price; null for one this site cannot price, which is never sent to.
+    const backups: readonly (Priced | null)[] = (deps.backups ?? []).map(backup => {
+      const backupPrice = isJudgeIdentifier(backup.providerRef) && isJudgeIdentifier(backup.modelId) ? deps.priceOf(backup.modelId) : null;
+      return backupPrice === null ? null : { port: backup, price: backupPrice };
+    });
     let last = await send(firstAi);
     // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the same
     // AI, with the same packet, inside the same deadline, when the day pot still has room. Otherwise the first send's end stands.
+    // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead, when
+    // there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
     if (last.failure === null) return result(last.outcome);
-    if (last.again && await mayStillSend()) {
+    if (last.again && !(last.slotsFull && backups.some(backup => backup !== null)) && await mayStillSend()) {
       const firstFailure = last.failure;
       last = await send(firstAi);
       log(last.failure === null ? "SYNTHESIS_CHECK_SECOND_TRY_ANSWERED" : "SYNTHESIS_CHECK_SECOND_TRY_FAILED", firstFailure);
@@ -195,12 +206,11 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
     // cannot price is never sent to.
     let backupsAfter: SynthesisCheckFailureCode | null = null;
     let answeredByBackup: number | null = null;
-    for (const [position, backup] of (deps.backups ?? []).entries()) {
+    for (const [position, backup] of backups.entries()) {
+      if (backup === null) continue;
       if (last.failure === null || !last.backup || !(await mayStillSend())) break;
-      const backupPrice = isJudgeIdentifier(backup.providerRef) && isJudgeIdentifier(backup.modelId) ? deps.priceOf(backup.modelId) : null;
-      if (backupPrice === null) continue;
       backupsAfter ??= last.failure;
-      last = await send({ port: backup, price: backupPrice });
+      last = await send(backup);
       if (last.failure === null) answeredByBackup = position;
     }
     if (backupsAfter !== null) {

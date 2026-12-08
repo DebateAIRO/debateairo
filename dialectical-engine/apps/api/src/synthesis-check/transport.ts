@@ -31,7 +31,10 @@ export class SynthesisCheckFailure extends Error {
   // responded: the provider sent an HTTP response, so the call may have been billed (t_79c1879c).
   // refused: the transport knows the same call sent again meets the same refusal (publication-check/gate-transport.ts).
   // noBackup: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
-  constructor(readonly code: SynthesisCheckFailureCode, readonly responded = false, readonly refused = false, readonly noBackup = false) {
+  // slotsFull: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the check
+  // asks the backup at once instead of this AI a second time.
+  constructor(readonly code: SynthesisCheckFailureCode, readonly responded = false, readonly refused = false, readonly noBackup = false,
+    readonly slotsFull = false) {
     super(code);
     this.name = "SynthesisCheckFailure";
   }
@@ -113,7 +116,7 @@ export function createPreviewSynthesisCheckTransport(options: Readonly<{
           : failure.kind === "TRUNCATED" ? "ANSWER_NOT_JSON"
           : failure.kind === "HTTP_STATUS" ? "HTTP_STATUS"
           : "TRANSPORT_FAILED";
-        throw new SynthesisCheckFailure(code, failure.billed, failure.refused, failure.noBackup);
+        throw new SynthesisCheckFailure(code, failure.billed, failure.refused, failure.noBackup, failure.slotsFull);
       }
     }
   };

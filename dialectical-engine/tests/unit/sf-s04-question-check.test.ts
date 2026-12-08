@@ -490,6 +490,26 @@ describe("S04 question check: the backup AIs after the first AI's two sends", ()
     expect(s.reports).toEqual([{ event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
   });
 
+  it("the first gate's slots full for its whole slot wait: the first backup is asked at once, not the same AI again", async () => {
+    const full = () => new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED", false, false, true);
+    const s = site([full()], [["answer"], []]);
+    await expect(s.check.check("line")).resolves.toEqual({ outcome: "PASS" });
+    expect([s.first.length, s.backups[0]!.length]).toEqual([1, 1]);
+    expect(s.reports).toEqual([{ event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
+    // Any other curable failure keeps the same AI first.
+    const other = site([new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED"), "not json"], [["answer"], []]);
+    await expect(other.check.check("line")).resolves.toEqual({ outcome: "PASS" });
+    expect([other.first.length, other.backups[0]!.length]).toEqual([2, 1]);
+    // With no backup, full slots end as before: the same AI once more, then today's UNAVAILABLE.
+    const alone = site([full(), full()], []);
+    await expect(alone.check.check("line")).resolves.toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
+    expect(alone.first).toHaveLength(2);
+    expect(alone.reports).toEqual([
+      { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_TRANSPORT_FAILED" },
+      { event: "api.question_check.unavailable", code: "QUESTION_CHECK_TRANSPORT_FAILED" }
+    ]);
+  });
+
   it.each([
     ["a money stop at the gate, or a vendor that declined to answer", new QuestionCheckFailure("QUESTION_CHECK_TRANSPORT_FAILED", true, true)],
     ["a door refusal", new QuestionCheckFailure("QUESTION_CHECK_DOOR_REFUSED")]

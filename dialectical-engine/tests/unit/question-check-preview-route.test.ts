@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import {
   createPreviewGuardedFetch, PREVIEW_GATE_SLOT_WAIT_MS, PreviewGateUnavailable, PreviewModelCooling, previewModelRow, previewNanoUsdText,
-  previewReservationNanoUsd, type PreviewBudgetExecution, type PreviewBudgetPort, type PreviewProviderName
+  previewReservationNanoUsd, PreviewUnbilledRefusal, PreviewVendorRefusedUnbilled, type PreviewBudgetExecution, type PreviewBudgetPort,
+  type PreviewProviderName
 } from "@debateai/providers";
 import { CHECK_BACKUP_AIS_CHOSEN as CHOSEN, type CheckBackupAi } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { QuestionCheckSpendEntry } from "../../apps/api/src/question-check/check.js";
@@ -331,6 +332,30 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
     expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
     expect(JSON.parse(g.executed.deepinfra![0]!.requestBody)).toMatchObject({ model: DEEPSEEK });
+  });
+
+  // The gate's CONCURRENCY_LIMIT_REACHED, after its slot wait, as its port hands it on: the plain unbilled refusal.
+  const slotsFull = refusing(new PreviewUnbilledRefusal("Private preview gate is at its limit of calls in flight"));
+
+  it("the Anthropic gate's slots full for its whole slot wait: DeepSeek is asked at once and answers in time; Haiku is not sent it again", async () => {
+    const g = gates({ anthropic: slotsFull, deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
+    const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 1, 0]);
+    expect(site.reports).toEqual([{ event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
+    // A vendor that was busy behind the gate is another kind: the same AI is asked again first.
+    const busyVendor = gates({ anthropic: refusing(new PreviewVendorRefusedUnbilled()),
+      deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
+    const other = await siteCheck({ preview: { fetch: busyVendor.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
+    expect(await other.check.check(QUESTION)).toEqual({ outcome: "PASS" });
+    expect([busyVendor.executed.anthropic!.length, busyVendor.executed.deepinfra!.length]).toEqual([2, 1]);
+  });
+
+  it("the Anthropic gate's slots full and no backup reachable: as before, Haiku once more, then Start stays refused", async () => {
+    const g = gates({ anthropic: slotsFull });
+    const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: [] } });
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 0, 0]);
   });
 
   it("a site with no gates has no backup, whatever it is handed", async () => {

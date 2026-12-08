@@ -12,8 +12,10 @@ export class PublicationJudgeFailure extends Error {
   /**
    * `refused`: the transport knows the same call sent again meets the same refusal (gate-transport.ts refusedAgain).
    * `noBackup`: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
+   * `slotsFull`: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the call
+   * goes to the backup at once instead of to this AI a second time.
    */
-  constructor(override readonly cause: JudgeFailureCause, readonly refused = false, readonly noBackup = false) {
+  constructor(override readonly cause: JudgeFailureCause, readonly refused = false, readonly noBackup = false, readonly slotsFull = false) {
     super(cause);
     this.name = "PublicationJudgeFailure";
   }
@@ -182,6 +184,8 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const refused = new Set<number>();
   // The calls whose last send failed in a way after which no other AI is asked (a money stop, a vendor that declined).
   const noBackup = new Set<number>();
+  // The calls whose last send met the gate's slots full for its whole slot wait.
+  const slotsFull = new Set<number>();
   // The AI whose readable answer each call holds.
   const answeredBy: (PublicationJudgePort | undefined)[] = new Array(calls.length);
   let judgeCallCount = 0;
@@ -194,6 +198,7 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
     const call = calls[index]!;
     refused.delete(index);
     noBackup.delete(index);
+    slotsFull.delete(index);
     if (signal.aborted) { results[index] = { ok: false, cause: "JUDGE_DEADLINE" }; return; }
     try {
       if (framed[index] === undefined) {
@@ -216,6 +221,7 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
       results[index] = { ok: false, cause };
       if (error instanceof PublicationJudgeFailure && error.refused) refused.add(index);
       if (error instanceof PublicationJudgeFailure && error.noBackup) noBackup.add(index);
+      if (error instanceof PublicationJudgeFailure && error.slotsFull) slotsFull.add(index);
     }
   }
   /** One wave to one AI: the calls at these indexes, in order, never more than the bound in flight. */
@@ -229,15 +235,20 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   // One AI call that ends badly must not stop the person's task: when only such failures stand between the parts and an answer,
   // the failed calls are sent once more, in one second wave, inside the same deadline. Not when any call already gave a verdict
   // that refuses or doubts (that stands as given and decides), when a failure is one a second send cannot cure, or when time is up.
+  // A call the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead, when there is
+  // one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
   const firstWave = combineJudgeCalls(results);
   const failed = failedCalls();
   if (options.secondSend !== false && firstWave.outcome === "UNAVAILABLE" && !signal.aborted && failed.length > 0 && failed.every(index => {
     const result = results[index]!;
     return !result.ok && JUDGE_FAILURES_SENT_AGAIN.has(result.cause) && !refused.has(index);
   })) {
-    await wave(failed, judge);
-    report(combineJudgeCalls(results).outcome !== "UNAVAILABLE" ? "api.publication_check.second_try_answered"
-      : "api.publication_check.second_try_failed", firstWave.cause!);
+    const again = failed.filter(index => !(backups.length > 0 && slotsFull.has(index)));
+    if (again.length > 0) {
+      await wave(again, judge);
+      report(combineJudgeCalls(results).outcome !== "UNAVAILABLE" ? "api.publication_check.second_try_answered"
+        : "api.publication_check.second_try_failed", firstWave.cause!);
+    }
   }
   // Then the backups, in their order, each once: only the calls still without a verdict, in one wave, inside the same deadline,
   // and only while backupMayAnswer holds. A verdict a backup gives stands as given, as the first AI's does.

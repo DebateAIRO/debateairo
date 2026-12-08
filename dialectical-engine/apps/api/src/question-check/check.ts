@@ -127,16 +127,17 @@ export function createQuestionCheck(deps: {
       /**
        * One send of the packet to one AI, its spend recorded at that AI's price as every send's is. `failure` is the send's
        * failure, or null for a verdict; `again` when a second send of the same packet to the same AI may end differently;
-       * `backup` when another AI may.
+       * `backup` when another AI may; `slotsFull` when the gate's slots stayed full for its whole slot wait.
        */
       const send = async (to: QuestionCheckBackup, packet: PromptPacket, expectedCall: string): Promise<{
-        outcome: QuestionCheckOutcome; failure: QuestionCheckFailureCode | null; again: boolean; backup: boolean;
+        outcome: QuestionCheckOutcome; failure: QuestionCheckFailureCode | null; again: boolean; backup: boolean; slotsFull: boolean;
       }> => {
         let completion: Awaited<ReturnType<QuestionCheckPort["complete"]>> | undefined;
         let outcome: QuestionCheckOutcome;
         let failure: QuestionCheckFailureCode | null = null;
         let refused = false;
         let noBackup = false;
+        let slotsFull = false;
         try {
           completion = await to.port.complete({ packet, signal: abort.signal });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
@@ -152,6 +153,7 @@ export function createQuestionCheck(deps: {
             : "QUESTION_CHECK_TRANSPORT_FAILED";
           refused = error instanceof QuestionCheckFailure && error.refused;
           noBackup = error instanceof QuestionCheckFailure && error.noBackup;
+          slotsFull = error instanceof QuestionCheckFailure && error.slotsFull;
           outcome = deferredUnavailable(failure);
         }
 
@@ -179,7 +181,7 @@ export function createQuestionCheck(deps: {
           deps.report({ event: "api.question_check.spend_unrecorded", code: "QUESTION_CHECK_SPEND_RECORD_DOWN" });
         }
         const cures = failure !== null && QUESTION_CHECK_FAILURES_SENT_AGAIN.has(failure);
-        return { outcome, failure, again: cures && !refused, backup: cures && !noBackup };
+        return { outcome, failure, again: cures && !refused, backup: cures && !noBackup, slotsFull };
       };
       const work = async (): Promise<QuestionCheckOutcome> => {
         if (await dayPotRefuses()) return deferredUnavailable("QUESTION_CHECK_BUDGET_REFUSED");
@@ -193,14 +195,17 @@ export function createQuestionCheck(deps: {
         // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the
         // same AI, with the very same packet (its boundary marker and the value the answer must carry), inside the same deadline,
         // when the spend record is not down and the day pot still has room. Otherwise the first send's end stands, as before.
+        // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead,
+        // when there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
         if (deps.secondSend === false || last.failure === null) return last.outcome;
-        if (last.again && await mayStillSend()) {
+        const backups = deps.backups ?? [];
+        if (last.again && !(last.slotsFull && backups.length > 0) && await mayStillSend()) {
           sentAgainAfter = last.failure;
           last = await send(firstAi, packet, expectedCall);
         }
         // Then the backups, in their order, each once, with the same packet: only while there is no readable verdict and the
         // last failure is one another AI may end differently, and by the same money and time rules as every send.
-        for (const [position, backup] of (deps.backups ?? []).entries()) {
+        for (const [position, backup] of backups.entries()) {
           if (last.failure === null || !last.backup || !(await mayStillSend())) break;
           backupsAfter ??= last.failure;
           last = await send(backup, packet, expectedCall);

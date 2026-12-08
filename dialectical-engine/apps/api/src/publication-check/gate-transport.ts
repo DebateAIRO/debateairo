@@ -1,10 +1,11 @@
 import { TypedDomainError } from "@debateai/kernel";
 import {
   anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
-  PREVIEW_PROVIDER_NAMES, PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewModelCooling, PreviewModelNotServed, previewModelRow, previewModelSeatable,
-  previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE,
-  PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal, readAnthropicMessagesReply, scanPromptTripwires, type PreviewEffort, type PreviewGateSettings,
-  type PreviewProviderName, type PromptFramePresence, type PromptPacket
+  PREVIEW_PROVIDER_NAMES, PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow,
+  previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
+  PreviewVendorRefusedUnbilled, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE, PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal,
+  readAnthropicMessagesReply, scanPromptTripwires, type PreviewEffort, type PreviewGateSettings, type PreviewProviderName,
+  type PromptFramePresence, type PromptPacket
 } from "@debateai/providers";
 import { letGoOnAbort } from "../question-language/transport.js";
 import { isJudgeIdentifier, PublicationJudgeFailure, type JudgeFailureCause, type PublicationJudgePort } from "./check.js";
@@ -101,8 +102,11 @@ export class ContentCheckGateFailure extends Error {
    * send it a second time.
    * `noBackup`: no other AI is asked after this failure: a money stop at the gate (moneyStop below), or a vendor that declined
    * to answer the packet (replyDeclined below).
+   * `slotsFull`: the gate's slots stayed full for its whole slot wait (gateSlotsFull below): a check with a backup asks the
+   * backup at once instead of sending the same call to this gate a second time.
    */
-  constructor(readonly kind: ContentCheckGateFailureKind, readonly billed: boolean, readonly refused = false, readonly noBackup = false) {
+  constructor(readonly kind: ContentCheckGateFailureKind, readonly billed: boolean, readonly refused = false, readonly noBackup = false,
+    readonly slotsFull = false) {
     super(kind);
     this.name = "ContentCheckGateFailure";
   }
@@ -151,19 +155,40 @@ export function replyDeclined(error: unknown): boolean {
 }
 
 /**
- * The guarded fetch, watched for a refusal the same call meets again (refusedAgain) and for a money stop (moneyStop), for a
- * sender that folds whatever the fetch threw into one code of its own (the question check's, through
+ * Whether the guarded fetch's error is the gate's "slots full" refusal: the gate's calls in flight stayed at its GO's limit for
+ * the whole of its slot wait, so it refused the call without reserving or sending it (preview_budget_authority.py raises
+ * CONCURRENCY_LIMIT_REACHED once SLOT_WAIT_SECONDS pass without a slot, for a standard call and for a final writer's own slot
+ * alike). The guarded fetch hands that refusal on as the plain PreviewUnbilledRefusal (preview-test.ts previewAuthorityRefusal),
+ * the only refusal it makes of that class itself; the class's other kinds say something else and are not this: the vendor busy
+ * (PreviewVendorRefusedUnbilled), a model cooling off or not served (its subclasses), and a vendor that erred unbilled or was not
+ * reached (PreviewGateUnsent). The same AI sent again would most likely wait the slot wait out again, so a check with a backup
+ * asks the backup at once.
+ */
+export function gateSlotsFull(error: unknown): boolean {
+  return error instanceof PreviewUnbilledRefusal && !(error instanceof PreviewVendorRefusedUnbilled) && !(error instanceof PreviewGateUnsent);
+}
+
+/**
+ * The guarded fetch, watched for a refusal the same call meets again (refusedAgain), a money stop (moneyStop) and full slots
+ * (gateSlotsFull), for a sender that folds whatever the fetch threw into one code of its own (the question check's, through
  * question-language/transport.ts): the caller can still tell such a refusal from a line that failed. One per call.
  */
-export function watchForRefusal(guarded: typeof fetch): Readonly<{ fetch: typeof fetch; refused(): boolean; moneyStop(): boolean }> {
+export function watchForRefusal(guarded: typeof fetch): Readonly<{ fetch: typeof fetch; refused(): boolean; moneyStop(): boolean; slotsFull(): boolean }> {
   let refused = false;
   let money = false;
+  let full = false;
   return Object.freeze({
     fetch: (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      try { return await guarded(input, init); } catch (error) { refused = refusedAgain(error); money = moneyStop(error); throw error; }
+      try { return await guarded(input, init); } catch (error) {
+        refused = refusedAgain(error);
+        money = moneyStop(error);
+        full = gateSlotsFull(error);
+        throw error;
+      }
     }) as typeof fetch,
     refused: () => refused,
-    moneyStop: () => money
+    moneyStop: () => money,
+    slotsFull: () => full
   });
 }
 
@@ -226,7 +251,7 @@ export function createContentCheckGateCall(options: Readonly<{ fetch: typeof fet
     } catch (error) {
       if (signal.aborted) throw new ContentCheckGateFailure("DEADLINE", true);
       const unbilled = reservedNothing(error);
-      throw new ContentCheckGateFailure(unbilled ? "REFUSED" : "SEND_FAILED", !unbilled, refusedAgain(error), moneyStop(error));
+      throw new ContentCheckGateFailure(unbilled ? "REFUSED" : "SEND_FAILED", !unbilled, refusedAgain(error), moneyStop(error), gateSlotsFull(error));
     }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
@@ -372,7 +397,7 @@ export function createChatCompletionsCheckGateCall(options: Readonly<{
     } catch (error) {
       if (signal.aborted) throw new ContentCheckGateFailure("DEADLINE", true);
       const unbilled = reservedNothing(error);
-      throw new ContentCheckGateFailure(unbilled ? "REFUSED" : "SEND_FAILED", !unbilled, refusedAgain(error), moneyStop(error));
+      throw new ContentCheckGateFailure(unbilled ? "REFUSED" : "SEND_FAILED", !unbilled, refusedAgain(error), moneyStop(error), gateSlotsFull(error));
     }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
@@ -434,8 +459,8 @@ export function createPreviewPublicationJudgeTransport(options: Readonly<{
           : kind === "TRUNCATED" ? "JUDGE_ANSWER_NOT_JSON"
           : kind === "HTTP_STATUS" ? "JUDGE_HTTP_STATUS"
           : "JUDGE_TRANSPORT_FAILED";
-        throw new PublicationJudgeFailure(cause, error instanceof ContentCheckGateFailure && error.refused,
-          error instanceof ContentCheckGateFailure && error.noBackup);
+        const failure = error instanceof ContentCheckGateFailure ? error : null;
+        throw new PublicationJudgeFailure(cause, failure?.refused === true, failure?.noBackup === true, failure?.slotsFull === true);
       }
     }
   };
