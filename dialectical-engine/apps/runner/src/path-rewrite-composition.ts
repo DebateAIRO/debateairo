@@ -13,6 +13,7 @@ import { publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contr
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE, COMPOSED (dig-model revision task W3-7): the one function apps/runner/src/main.ts and the preview
@@ -21,7 +22,8 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
  *  - the sources in PostgreSQL (path-rewrite-sources.ts), the turns of 0134, each rewrite's text sealed under the DIG's
  *    run key (carrier identity.path_rewrite, the rewrite id its key), the dig's recorded calls as its replay book;
  *  - the writer is Claude Haiku 5.5 and the checker GLM (owner Q-D10), each the configured target of that model; the
- *    run's own claim-eligible members serve after settle (the snapshot's resolver), the configured ones in the sweep;
+ *    run's own claim-eligible members serve after settle (the snapshot's resolver), the configured ones in the sweep, where a dig's
+ *    backups are only the configured members its own settings version seats;
  *  - the money: every call names the dig's run on the story lane at a PATH_REWRITE: site, so the target gateways charge
  *    it on the never-walled PATH_REWRITE seam (`buildPathRewriteCostEnvelopeSeam`, W3-2's `pathRewriteSeam`);
  *  - the sweep's list (0135) and the shared in-flight set, so the sweep never runs a second copy beside a live rewrite;
@@ -51,6 +53,11 @@ export function composePathRewrite(input: Readonly<{
    * (main.ts `pieceSettingsVersionOf`); the rewrite, the tree's levels and main-answer versions and a public dig's passed check each note the version of the run its calls were charged to. Absent: none (NULL).
    */
   settingsVersionOf?: (runId: string) => number | undefined;
+  /**
+   * The models each dig's own settings version seats: the backups of the sweep's rewrite, the climb, the main-answer update and the
+   * contribution check are among them (final-step-backups.ts). Absent: any configured member.
+   */
+  seatedModelsOf?: RunSeatedModels;
   log: (event: string, detail: Record<string, unknown>) => void;
   /** 0196: the release this runner runs as; its public tree's sweep opens one more attempt per failed dig under it, once. Absent: none. */
   releaseKey?: string;
@@ -59,15 +66,8 @@ export function composePathRewrite(input: Readonly<{
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
   if (writerRoleRef === undefined || checkerRoleRef === undefined) return undefined;
   const pool = input.pool;
-  const members = Object.freeze([...input.members]);
-  const roles = Object.freeze({
-    resolveProvider: (roleRef: string) => {
-      const member = members.find((candidate) => candidate.providerRef === roleRef);
-      return member === undefined ? null : { provider: member.provider, providerRef: member.providerRef };
-    },
-    backupCandidates: members,
-    backupMakers: Object.freeze(members.map((member) => Object.freeze({ providerRef: member.providerRef, maker: member.maker })))
-  });
+  const roles = configuredStepRoles({ members: input.members, targets: input.targets,
+    ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) });
   const inFlight = createPathRewriteInFlight();
   const delays = delayedDigs();
   const refreshSuggestions = refreshPathSuggestionsOnPool(pool);

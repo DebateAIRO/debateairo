@@ -18,6 +18,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
+import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 
 /**
@@ -384,7 +385,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     free: payer.free, later: read.input.earlier !== null,
     // V4 start step, Task 50c: the root's stated goal; the answer's writer and check are the goal versions, the story as before.
     goalStated: read.goalStated === true,
-    writer, checker, backupCandidates: settings.roles.backupCandidates ?? [], backupMakers: settings.roles.backupMakers,
+    // A backup is one of the AIs the run's own settings seat on its plan side; every configured member's company is still known.
+    writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, root, payer.free), backupMakers: settings.roles.backupMakers,
     material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(seed),
     answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_ANSWER_PROSE),
     storyLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_STORY_PROSE),
