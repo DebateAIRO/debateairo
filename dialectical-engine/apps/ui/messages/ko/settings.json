@@ -245,11 +245,11 @@
   "settings.sessions.remembered": "비밀번호만으로 로그인되는 브라우저: {count}. 모든 세션을 취소하면 이 기기들도 잊힙니다.",
   "settings.sessions.forgetRemembered": "기억된 기기 잊기",
   "settings.sessions.rememberedForgotten": "기억된 기기를 잊었습니다. 이제 로그인할 때마다 다시 두 번째 단계를 요청합니다.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "개선에 도움 주기",
+  "settings.improve.text": "오류를 찾고 답변을 개선하기 위해 저희 팀이 비공개 토론에서 AI들이 어떻게 작동했는지 살펴볼 수 있습니다. 어떤 내용도 저희 팀 밖으로 나가지 않습니다. 언제든지 끌 수 있습니다.",
+  "settings.improve.on": "켜짐.",
+  "settings.improve.offSince": "{date}부터 꺼짐.",
+  "settings.improve.turnOff": "끄기",
+  "settings.improve.turnOn": "켜기",
+  "settings.improve.failed": "변경할 수 없었습니다. 다시 시도해 주세요."
 }

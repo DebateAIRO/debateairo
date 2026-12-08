@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Start mijn abonnement nu. Ik begrijp dat als ik binnen 14 dagen herroep, ik alleen betaal voor het deel van het abonnementstegoed dat ik heb gebruikt.",
   "billing.checkout.withdrawalWhere": "U kunt binnen {days} dagen na het afsluiten van uw abonnement herroepen, zonder opgave van redenen: in Instellingen, onder Abonnement, drukt u op “Hier de overeenkomst herroepen” en daarna op “Herroeping bevestigen”.",
   "billing.checkout.withdrawalLink": "Hoe u herroept, en het modelformulier voor herroeping",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Met een betaald abonnement kan ons team bekijken hoe de AI’s aan uw privédebatten hebben gewerkt, om fouten te vinden en de antwoorden te verbeteren. U kunt dit uitzetten in Instellingen, onder ‘Help ons verbeteren’.",
   "billing.checkout.continueToCard": "Abonneren en betalen",
   "billing.checkout.cardTitle": "Betaling",
   "billing.checkout.cardNote": "U betaalt op de beveiligde pagina van NETOPIA Payments. Uw kaartnummer bereikt nooit onze servers.",

@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "मेरी योजना अभी शुरू करें। मैं समझता/समझती हूँ कि यदि मैं 14 दिनों के भीतर अनुबंध वापस लेता/लेती हूँ, तो मैं केवल योजना के क्रेडिट के उस हिस्से का भुगतान करूँगा/करूँगी जिसका मैंने उपयोग किया है।",
   "billing.checkout.withdrawalWhere": "आप सदस्यता लेने के {days} दिनों के भीतर बिना कोई कारण बताए अनुबंध वापस ले सकते हैं: सेटिंग्स में, सदस्यता के अंतर्गत, “यहाँ अनुबंध से वापस लें” दबाएँ, फिर “वापसी की पुष्टि करें” दबाएँ।",
   "billing.checkout.withdrawalLink": "अनुबंध वापस कैसे लें, और वापसी का आदर्श फ़ॉर्म",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "सशुल्क योजना पर, हमारी टीम देख सकती है कि आपके निजी वाद-विवादों में AI ने कैसे काम किया, ताकि गलतियाँ ढूँढी जा सकें और उत्तर बेहतर बनाए जा सकें। आप इसे सेटिंग्स में “बेहतर बनाने में हमारी मदद करें” के अंतर्गत बंद कर सकते हैं।",
   "billing.checkout.continueToCard": "सदस्यता लें और भुगतान करें",
   "billing.checkout.cardTitle": "भुगतान",
   "billing.checkout.cardNote": "आप NETOPIA Payments के सुरक्षित पेज पर भुगतान करते हैं। आपका कार्ड नंबर कभी हमारे सर्वर तक नहीं पहुँचता।",

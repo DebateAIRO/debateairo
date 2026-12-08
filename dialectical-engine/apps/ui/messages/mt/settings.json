@@ -249,11 +249,11 @@
   "settings.sessions.remembered": "Browsers fejn tidħol bil-password biss: {count}. Ir-revoka tas-sessjonijiet kollha tinsihom ukoll.",
   "settings.sessions.forgetRemembered": "Insa l-apparati mfakkra",
   "settings.sessions.rememberedForgotten": "L-apparati mfakkra ġew minsija. Kull dħul jerġa' jitlob it-tieni pass.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Għinna ntejbu",
+  "settings.improve.text": "It-tim tagħna jista’ jħares lejn kif ħadmu l-mudelli tal-IA fuq id-dibattiti privati tiegħek, biex isib l-iżbalji u jtejjeb it-tweġibiet. Xejn ma joħroġ mit-tim tagħna. Tista’ titfi dan meta trid.",
+  "settings.improve.on": "Mixgħul.",
+  "settings.improve.offSince": "Mitfi minn {date}.",
+  "settings.improve.turnOff": "Itfi",
+  "settings.improve.turnOn": "Ixgħel",
+  "settings.improve.failed": "Dan ma setax jinbidel. Jekk jogħġbok erġa’ pprova."
 }

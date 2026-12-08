@@ -246,11 +246,11 @@
   "settings.sessions.remembered": "Böngészők, ahol csak jelszóval jelentkezik be: {count}. Az összes munkamenet visszavonása ezeket is elfelejti.",
   "settings.sessions.forgetRemembered": "Megjegyzett eszközök elfelejtése",
   "settings.sessions.rememberedForgotten": "A megjegyzett eszközök elfelejtve. Minden bejelentkezés újra kéri a második lépést.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Segítsen nekünk fejlődni",
+  "settings.improve.text": "A csapatunk megnézheti, hogyan dolgoztak az MI-modellek az Ön privát vitáin, hogy hibákat találjon, és jobbá tegye a válaszokat. Semmi sem kerül ki a csapatunktól. Ezt bármikor kikapcsolhatja.",
+  "settings.improve.on": "Bekapcsolva.",
+  "settings.improve.offSince": "Kikapcsolva {date} óta.",
+  "settings.improve.turnOff": "Kikapcsolás",
+  "settings.improve.turnOn": "Bekapcsolás",
+  "settings.improve.failed": "Ezt nem sikerült módosítani. Kérjük, próbálja újra."
 }

@@ -245,11 +245,11 @@
   "settings.sessions.remembered": "パスワードだけでログインできるブラウザ: {count}。すべてのセッションを取り消すと、これらも削除されます。",
   "settings.sessions.forgetRemembered": "記憶したデバイスを削除",
   "settings.sessions.rememberedForgotten": "記憶したデバイスを削除しました。今後のログインでは再び2段階目が求められます。",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "改善にご協力ください",
+  "settings.improve.text": "不具合を見つけて回答をより良くするため、当社チームがあなたの非公開ディベートでAIがどのように動いたかを確認することがあります。情報が当社チームの外に出ることはありません。いつでもオフにできます。",
+  "settings.improve.on": "オン。",
+  "settings.improve.offSince": "{date}からオフ。",
+  "settings.improve.turnOff": "オフにする",
+  "settings.improve.turnOn": "オンにする",
+  "settings.improve.failed": "変更できませんでした。もう一度お試しください。"
 }

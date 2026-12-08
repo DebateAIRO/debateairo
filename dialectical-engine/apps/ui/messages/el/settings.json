@@ -246,11 +246,11 @@
   "settings.sessions.remembered": "Προγράμματα περιήγησης όπου συνδέεστε μόνο με τον κωδικό: {count}. Η ανάκληση όλων των συνεδριών τα ξεχνά επίσης.",
   "settings.sessions.forgetRemembered": "Διαγραφή απομνημονευμένων συσκευών",
   "settings.sessions.rememberedForgotten": "Οι απομνημονευμένες συσκευές διαγράφηκαν. Κάθε σύνδεση θα ζητά ξανά το δεύτερο βήμα.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Βοηθήστε μας να βελτιωθούμε",
+  "settings.improve.text": "Η ομάδα μας μπορεί να δει πώς δούλεψαν τα μοντέλα ΤΝ στις ιδιωτικές σας αντιπαραθέσεις, για να βρει σφάλματα και να κάνει τις απαντήσεις καλύτερες. Τίποτα δεν βγαίνει έξω από την ομάδα μας. Μπορείτε να το απενεργοποιήσετε οποιαδήποτε στιγμή.",
+  "settings.improve.on": "Ενεργό.",
+  "settings.improve.offSince": "Ανενεργό από {date}.",
+  "settings.improve.turnOff": "Απενεργοποίηση",
+  "settings.improve.turnOn": "Ενεργοποίηση",
+  "settings.improve.failed": "Δεν ήταν δυνατή η αλλαγή. Δοκιμάστε ξανά."
 }

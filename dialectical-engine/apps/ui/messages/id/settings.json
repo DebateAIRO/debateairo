@@ -245,11 +245,11 @@
   "settings.sessions.remembered": "Browser tempat Anda masuk hanya dengan kata sandi: {count}. Mencabut semua sesi juga melupakannya.",
   "settings.sessions.forgetRemembered": "Lupakan perangkat yang diingat",
   "settings.sessions.rememberedForgotten": "Perangkat yang diingat telah dilupakan. Setiap proses masuk akan meminta langkah kedua lagi.",
-  "settings.improve.title": "Help us improve",
-  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
-  "settings.improve.on": "On.",
-  "settings.improve.offSince": "Off since {date}.",
-  "settings.improve.turnOff": "Turn off",
-  "settings.improve.turnOn": "Turn on",
-  "settings.improve.failed": "This could not be changed. Please try again."
+  "settings.improve.title": "Bantu kami menjadi lebih baik",
+  "settings.improve.text": "Tim kami dapat melihat cara kerja AI di debat privat Anda, untuk menemukan kesalahan dan membuat jawaban lebih baik. Tidak ada yang keluar dari tim kami. Anda dapat mematikannya kapan saja.",
+  "settings.improve.on": "Aktif.",
+  "settings.improve.offSince": "Nonaktif sejak {date}.",
+  "settings.improve.turnOff": "Matikan",
+  "settings.improve.turnOn": "Aktifkan",
+  "settings.improve.failed": "Ini tidak dapat diubah. Silakan coba lagi."
 }

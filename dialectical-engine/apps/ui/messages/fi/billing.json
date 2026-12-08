@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Aloita tilaukseni nyt. Ymmärrän, että jos peruutan sopimuksen 14 päivän kuluessa, maksan vain siitä osuudesta tilauksen krediitistä, jonka olen käyttänyt.",
   "billing.checkout.withdrawalWhere": "Voit peruuttaa {days} päivän kuluessa tilaamisesta syytä ilmoittamatta: Asetuksissa, kohdassa Tilaus, paina ”Peruuta sopimus tästä” ja sitten ”Vahvista peruuttaminen”.",
   "billing.checkout.withdrawalLink": "Näin peruutat, ja peruuttamislomakkeen malli",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Maksullisessa tilauksessa tiimimme voi katsoa, miten tekoälymallit ovat työskennelleet yksityisissä väittelyissäsi, löytääkseen virheitä ja parantaakseen vastauksia. Voit poistaa tämän käytöstä kohdassa Asetukset, otsikon ”Auta meitä parantamaan” alla.",
   "billing.checkout.continueToCard": "Tilaa ja maksa",
   "billing.checkout.cardTitle": "Maksu",
   "billing.checkout.cardNote": "Maksat NETOPIA Payments -palvelun suojatulla sivulla. Korttinumerosi ei koskaan päädy palvelimillemme.",

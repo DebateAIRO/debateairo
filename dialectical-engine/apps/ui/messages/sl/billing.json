@@ -151,7 +151,7 @@
   "billing.consent.immediateStart": "Zaženite moj paket zdaj. Razumem, da če odstopim v 14 dneh, plačam samo porabljeni delež dobroimetja paketa.",
   "billing.checkout.withdrawalWhere": "Od pogodbe lahko odstopite v {days} dneh od sklenitve naročnine, ne da bi navedli razlog: v Nastavitvah, v razdelku Naročnina, pritisnite »Kliknite tukaj za odstop od pogodbe«, nato »Potrdi odstop od pogodbe«.",
   "billing.checkout.withdrawalLink": "Kako odstopiti od pogodbe in vzorčni obrazec za odstop od pogodbe",
-  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
+  "billing.checkout.improveLine": "Pri plačljivem paketu lahko naša ekipa pogleda, kako so modeli UI delali na vaših zasebnih razpravah, da bi našla napake in izboljšala odgovore. To lahko izklopite v Nastavitvah, pod »Pomagajte nam izboljšati«.",
   "billing.checkout.continueToCard": "Naroči in plačaj",
   "billing.checkout.cardTitle": "Plačilo",
   "billing.checkout.cardNote": "Plačate na varni strani NETOPIA Payments. Številka vaše kartice nikoli ne doseže naših strežnikov.",
