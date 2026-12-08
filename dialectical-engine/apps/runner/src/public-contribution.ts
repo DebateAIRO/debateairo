@@ -17,7 +17,7 @@ import { publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } fr
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
-import { investigationReportAttemptMicros, investigationReportProjectedMicros } from "./investigation-close-sources.js";
+import { investigationReportAttemptMicros, investigationReportProjectedMicros, lateReportPortsOf } from "./investigation-close-sources.js";
 import {
   DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeAdvance, type TreeUpdateSettings
 } from "./path-climb.js";
@@ -27,7 +27,7 @@ import { backupCandidatesOfRun, configuredStepRoles, type RunSeatedModels } from
 import { digPathsForStore } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
-import { replayingGateway } from "./run-replay.js";
+import { readReplayBook, replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
 
 /**
@@ -404,6 +404,10 @@ export function composePublicReport(input: Readonly<{
       attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
+    // Late, not lost (0239): a report whose answer failed on our side is tried again for a day, each try replaying the answered calls
+    // of the ones before, before it is stored FAILED (its asker may then write it again) and the team is emailed.
+    replayBookOf: (carrierRunId: string, subjects: string | readonly string[]) => readReplayBook(pool, carrierRunId, subjects),
+    lateWork: lateReportPortsOf(pool),
     payerOf: async (closing: UnreportedClosing) => {
       const row = rows.get(closing.investigationId.toLowerCase());
       return Object.freeze({ ownerRef: row?.writer_ref ?? null, free: row?.free ?? true });

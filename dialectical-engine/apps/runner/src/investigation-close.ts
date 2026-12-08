@@ -20,6 +20,8 @@ import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
 import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
+import { trySubjectOf } from "./dig-retry.js";
+import { lateWorkRetriable, type LateReportPorts } from "./late-work.js";
 
 /**
  * "WRITE MY REPORT" — THE CLOSING (plan 2026-10-30 task W5-1; design W0-1 with the owner's answers F1-F14, the dig-model
@@ -171,7 +173,14 @@ export type InvestigationCloseSettings = Readonly<{
   admission: InvestigationCloseAdmission;
   /** The reserve per plan, from the plans in force (`closingReservesOf`). No plans row: zero, which refuses every call. */
   reserveMicros: Readonly<{ paid: number; free: number }>;
-  replayBookOf?: (rootRunId: string, subjectItemId: string) => Promise<ReplayBook>;
+  /** The book of the calls already answered under one subject, or under several (a closing's earlier tries). */
+  replayBookOf?: (rootRunId: string, subjectItemId: string | readonly string[]) => Promise<ReplayBook>;
+  /**
+   * Late, not lost (0239): a version whose answer failed on our side is not stored FAILED at once; it is kept as late and tried again
+   * by the sweep, spaced as a dig's steps, for a day, each try under a subject of its own that replays the earlier tries' answered
+   * calls; after the day it is stored FAILED as before (its person may write it again) and the team is emailed. Absent: as before.
+   */
+  lateWork?: LateReportPorts;
   /** R22 decision 2: the tree's climbs still being written; a report waits for them too, within the same bound. Absent: none. */
   climbsOpen?: (rootRunId: string) => Promise<number>;
   /** How long a closing waits for running digs before it goes on with what is settled (default 6 hours). */
@@ -209,7 +218,8 @@ export type InvestigationCloseSettings = Readonly<{
   log?: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
-export type InvestigationCloseOutcome = "WAITING" | "RECORDED" | "ALREADY" | "NO_CLOSING" | "RUNNING_HERE" | "NOT_RECORDED" | "UNMAPPED";
+export type InvestigationCloseOutcome = "WAITING" | "RECORDED" | "ALREADY" | "NO_CLOSING" | "RUNNING_HERE" | "NOT_RECORDED" | "UNMAPPED"
+  | "DELAYED" | "ENDED";
 
 export const INVESTIGATION_CLOSE_DEFAULTS = Object.freeze({ giveUpWaitingMs: 6 * 60 * 60_000, everyMs: 60_000, limit: 20 });
 /** The money refusal the story loop reads as its envelope speaking: the step keeps its last checked draft. */
@@ -289,13 +299,35 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
       log("INVESTIGATION_REPORT_UNMAPPED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, runId: closing.rootRunId, code: codeOf(error) });
       return "UNMAPPED";
     }
-    const composed = await composeRecord(settings, closing, log);
+    // Late, not lost (0239): a version already late is tried only when its next try is due; one whose day is over is stored FAILED.
+    const reportId = reportIdOf(settings, closing);
+    const kind = settings.publicReport === undefined ? "REPORT" as const : "PUBLIC_REPORT" as const;
+    const late = settings.lateWork === undefined ? null : await settings.lateWork.repository.takeTry(kind, reportId);
+    if (late?.outcome === "NOT_DUE") return "DELAYED";
+    if (late?.outcome === "ENDED") {
+      log("INVESTIGATION_REPORT_LATE_ENDED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion });
+      return "ENDED";
+    }
+    const composed: Composed = late?.outcome === "GIVEN_UP"
+      ? { record: failedRecord(closing, reportId, late.lastFailureCode ?? "INVESTIGATION_REPORT_UNEXPECTED_ERROR",
+        Object.freeze({ dossier: null, failureCode: null }), await spentOf(settings, closing.rootRunId, log), null), payer: null }
+      : await composeRecord(settings, closing, log);
     const { record, payer } = composed;
+    if (settings.lateWork !== undefined && late !== null && record.outcome === "FAILED" && record.failureCode !== null
+      && late.outcome !== "GIVEN_UP") {
+      const kept = await keptLate(settings.lateWork, kind, closing, reportId, record.failureCode, late.outcome === "TAKEN");
+      log("INVESTIGATION_REPORT_LATE", { investigationId: closing.investigationId, reportVersion: closing.reportVersion,
+        failureCode: record.failureCode, kept });
+      if (kept === "OPENED" || kept === "ALREADY" || kept === "RETRYING") return "DELAYED";
+    }
     // Task 57p: the report notes the version its calls were charged under (the root's, mapped above).
     const stored = await settings.reports.record({ ...record, settingsVersion: settings.settingsVersionOf?.(closing.rootRunId) ?? null });
     log("INVESTIGATION_REPORT_STORED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion,
       outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode, ladderStep: record.ladderStep,
       spentMicros: record.spentMicros, stored });
+    if ((stored === "RECORDED" || stored === "ALREADY") && late?.outcome === "TAKEN" && record.outcome !== "FAILED") {
+      await settings.lateWork?.repository.end(kind, reportId, "FINISHED");
+    }
     if (stored === "RECORDED" || stored === "ALREADY") {
       try {
         await settings.onReportSettled?.(Object.freeze({ investigationId: closing.investigationId, reportVersion: closing.reportVersion,
@@ -311,6 +343,24 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
   } finally {
     RUNNING.delete(key);
   }
+}
+
+/** The version's report id: a public debate's report is the row's own (the investigation id names it). */
+function reportIdOf(settings: InvestigationCloseSettings, closing: UnreportedClosing): string {
+  return settings.publicReport !== undefined ? closing.investigationId : investigationReportIdOf(closing.investigationId, closing.reportVersion);
+}
+
+/**
+ * A version whose answer failed: kept late (OPENED at its first failure, ALREADY), tried again later (RETRYING), or given up
+ * (GIVEN_UP: the tries' day is over, or no later try can get past the failure). Anything else stores the FAILED version now, as
+ * before: a failure that is not ours (a money stop, a dossier too large) at the first write, or a debate no longer live.
+ */
+async function keptLate(ports: LateReportPorts, kind: "REPORT" | "PUBLIC_REPORT", closing: UnreportedClosing, reportId: string,
+  failureCode: string, retry: boolean): Promise<"OPENED" | "ALREADY" | "RETRYING" | "GIVEN_UP" | "NOT_LIVE" | "NOT_LATE" | "NOT_OURS"> {
+  if (retry) return ports.repository.recordFailure(kind, reportId, failureCode, !lateWorkRetriable(failureCode));
+  if (!lateWorkRetriable(failureCode)) return "NOT_OURS";
+  return ports.repository.open({ kind, itemId: reportId, runId: closing.rootRunId, failureCode, answerVersion: null,
+    investigationId: closing.investigationId, reportVersion: closing.reportVersion, material: null });
 }
 
 function lineageRecord(lineage: MakerLineage): Readonly<Record<string, unknown>> {
@@ -346,7 +396,7 @@ async function spentOf(settings: InvestigationCloseSettings, rootRunId: string, 
 type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null }>;
 
 async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log): Promise<Composed> {
-  const reportId = settings.publicReport !== undefined ? closing.investigationId : investigationReportIdOf(closing.investigationId, closing.reportVersion);
+  const reportId = reportIdOf(settings, closing);
   const root = closing.rootRunId;
   const nothing: Built = Object.freeze({ dossier: null, failureCode: null });
   let read: InvestigationCloseInput | null = null;
@@ -369,8 +419,13 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const writer = settings.roles.resolveProvider?.(settings.writerRoleRef) ?? null;
   const checker = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
   if (writer === null || checker === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_ROLE_UNAVAILABLE", done, 0, null), payer };
-  const subject = investigationReportSubjectOf(reportId);
-  const book = settings.replayBookOf === undefined ? null : await settings.replayBookOf(root, subject).catch(() => null);
+  // Each try of a late version asks under a subject of its own (`<subject>:try-<n>`, so its call allowance is its own) and replays
+  // every call an earlier try was answered. A first closing, or one with no late-work ports, asks under the version's own subject.
+  const base = investigationReportSubjectOf(reportId);
+  const earlier = settings.lateWork === undefined ? [] : await settings.lateWork.trySubjectsOf(root, base).catch(() => []);
+  const subject = trySubjectOf(base, earlier);
+  const book = settings.replayBookOf === undefined ? null
+    : await settings.replayBookOf(root, earlier.length === 0 ? base : earlier).catch(() => null);
   const reserve = settings.reserveMicros[payer.free ? "free" : "paid"];
   const admitted = async (callSiteKey: string, projected: number): Promise<void> => {
     const spent = await spentOf(settings, root, log);

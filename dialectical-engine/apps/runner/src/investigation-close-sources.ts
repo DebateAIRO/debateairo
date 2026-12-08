@@ -4,7 +4,7 @@ import {
 } from "@debateai/contract";
 import {
   INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
-  PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository,
+  PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository,
   PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS,
   WEB_SHOWN_QUOTE_CARRIER, decryptContentForRun, decryptLeasedContentForRun, encryptAttestedContentForRun,
   prepareLeasedContentEncryptionForRun, readMapRootsInForce, withRunContentLease, type CryptoEnvelope, type DigPicksRead, type InvestigationReportsRead,
@@ -25,7 +25,8 @@ import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
-import { readReplayBook } from "./run-replay.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
 
 // The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
@@ -671,7 +672,9 @@ export function composeInvestigationClose(input: Readonly<{
       attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
-    replayBookOf: (rootRunId: string, subject: string) => readReplayBook(pool, rootRunId, subject),
+    replayBookOf: (rootRunId: string, subject: string | readonly string[]) => readReplayBook(pool, rootRunId, subject),
+    // Late, not lost (0239): a version whose answer failed on our side is tried again for a day before it is stored FAILED.
+    lateWork: lateReportPortsOf(pool),
     ...(input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount }),
     ...(input.payerOf === undefined ? {} : { payerOf: input.payerOf }),
     ...(input.onReportSettled === undefined ? {} : { onReportSettled: input.onReportSettled }),
@@ -684,6 +687,14 @@ export function composeInvestigationClose(input: Readonly<{
       return open;
     },
     log: input.log
+  });
+}
+
+/** The late-work ports of a closing (0239) on the runner's pool: the late item's rows and the subjects of its earlier tries. */
+export function lateReportPortsOf(pool: Pool): LateReportPorts {
+  return Object.freeze({
+    repository: new PostgresLateWorkRunnerRepository(pool),
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base)
   });
 }
 

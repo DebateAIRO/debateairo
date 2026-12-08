@@ -10,14 +10,17 @@ import {
 } from "@debateai/crypto";
 import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
-  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
+  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository, withRunContentLease
 } from "@debateai/db";
 import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
 import { targetTokenCounter } from "./token-line.js";
-import { startInvestigationCloseSweep } from "./investigation-close.js";
+import { closingRandomBytes, pokeInvestigationClosing, startInvestigationCloseSweep } from "./investigation-close.js";
+import { startLateStorySweep } from "./late-work.js";
+import { lateStoryPortsOf } from "./late-work-sources.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { startPathRewriteSweep } from "./path-rewrite-sweep.js";
 import { startTreeSweep } from "./path-climb.js";
 import { composePublicReport, startPublicTreeSweep } from "./public-contribution.js";
@@ -430,6 +433,11 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
 /**
+ * Late, not lost (0239): a first debate's story whose writers all failed on our side is kept as late, its material sealed under the
+ * debate's key, instead of being stored FAILED (the runner's story stage asks these ports); the late-story sweep below writes it again.
+ */
+const lateStories = lateStoryPortsOf(pool, storyLog);
+/**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
  * keeps the LAST observation (the runner records it). Off the preview: one probe, exactly as before.
@@ -527,6 +535,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   },
   // Verdict story (spec §3): written after each settled debate; never inside it.
   story: storyWriter,
+  lateStories,
   // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
   ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
   // W5-1: the closing, poked from the story stage when a member of a closing investigation settles.
@@ -691,6 +700,18 @@ const publicTreeSweep = pathRewrite === undefined || retireRequestStanding ? nul
   : startPublicTreeSweep({ ...pathRewrite.publicTree, reports: publicReports, ...mapRunOf, paused: () => retirementSignal.claimsStopped() });
 const investigationCloseSweep = investigationClose === undefined || retireRequestStanding ? null
   : startInvestigationCloseSweep({ ...investigationClose, paused: () => retirementSignal.claimsStopped() });
+// 0239: a late story is written again at boot and every minute once its next try is due, from its sealed material, by the runner's
+// configured members, each try replaying what an earlier one was answered; once written, a closing waiting on it may start. None
+// while this release retires.
+const lateStorySweep = retireRequestStanding ? null : startLateStorySweep({
+  ...lateStories, writer: storyWriter, fenceOf: closingRandomBytes,
+  members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
+  stepLease: (runId: string) => (use) => withRunContentLease(pool, [runId], use),
+  trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+  replayBookOf: (runId: string, subjects: readonly string[]) => readReplayBook(pool, runId, subjects),
+  ...mapRunOf,
+  afterWritten: (runId: string) => pokeInvestigationClosing(investigationClose, runId),
+  paused: () => retirementSignal.claimsStopped() });
 // R22 decision 7: whole page texts and passages go when nothing runs on a debate; other pages 30 days after last activity.
 const passageSweep = retireRequestStanding ? null : startPassageSweep(pool, { paused: () => retirementSignal.claimsStopped() });
 // W4-4: "Add to researched": the pages people added are read every few seconds, and after a stop; its calls are charged on the climb's
@@ -777,6 +798,7 @@ const retirement = startRunnerRetirement({
     treeSweep?.stop();
     publicTreeSweep?.stop();
     investigationCloseSweep?.stop();
+    lateStorySweep?.stop();
     passageSweep?.stop();
     webResearchedSweep?.stop();
     await worker.stop();
@@ -793,6 +815,7 @@ pathRewriteSweep?.stop();
 treeSweep?.stop();
 publicTreeSweep?.stop();
 investigationCloseSweep?.stop();
+lateStorySweep?.stop();
 passageSweep?.stop();
 webResearchedSweep?.stop();
 retirement.stop();

@@ -270,7 +270,8 @@ import {
   type WayOfKnowing
 } from "@debateai/kernel";
 import { MemoryRepository, renderMemorySentence, validateMemorySentence } from "@debateai/memory";
-import type { StoryCheckerBackups, StoryCostFallback, StorySnapshotFailure, StoryWriteInput } from "@debateai/story";
+import type { StoryCheckerBackups, StoryCostFallback, StorySnapshotFailure, StoryWriteInput, StoryWriteOptions } from "@debateai/story";
+import { holdFirstStoryFailure, type LateStoryPorts } from "./late-work.js";
 import {
   backupModelUsedRecords,
   backupSwitchEventValue,
@@ -2854,9 +2855,14 @@ export interface WalkingSkeletonSettings {
    * acceptance root, which stays story-free on register v3).
    */
   readonly story?: {
-    writeAfterSettle(input: StoryWriteInput): Promise<void>;
+    writeAfterSettle(input: StoryWriteInput, options?: StoryWriteOptions): Promise<void>;
     reportSnapshotFailure(failure: StorySnapshotFailure): void;
   };
+  /**
+   * Late, not lost (0239, late-work.ts): a first debate's story whose writers all failed on our side is kept as late, its material
+   * sealed under the debate's key, instead of being stored FAILED; the late-story sweep writes it again later. Absent: as before.
+   */
+  readonly lateStories?: LateStoryPorts;
   /**
    * Dig-model revision task W3-5: the path rewrite (path-rewrite.ts). Set, a settled run that is a dig (an ask with a
    * parent) keeps its points and its answer text and writes NO story: the path it was dug from is rewritten in the
@@ -6033,7 +6039,7 @@ export class WalkingSkeletonRunner {
      */
     const afterSettle: {
       story:
-        | { readonly kind: "SNAPSHOT"; readonly input: StoryWriteInput }
+        | { readonly kind: "SNAPSHOT"; readonly input: StoryWriteInput; readonly fenceSeed?: Buffer }
         | ({ readonly kind: "SNAPSHOT_FAILED" } & StorySnapshotFailure)
         | null;
       /** V4 start step, Task 54: a path debate's roots in force (b<n> → its root), read in the lease for its suggestions; null otherwise. */
@@ -13432,7 +13438,7 @@ export class WalkingSkeletonRunner {
        * own story roles). Its material starts at the ladder step the Haiku target's real count lets through (`pathsFromStep`), and
        * every round reads one fence. Its suggestions are its paths' (the roots in force, read here, in the lease). None on any other run.
        */
-      let pathsStory: Readonly<{ paths: StoryWriteInput["paths"]; fromStep: number; randomBytes: (size: number) => Buffer }> | null = null;
+      let pathsStory: Readonly<{ paths: StoryWriteInput["paths"]; fromStep: number; randomBytes: (size: number) => Buffer; fenceSeed: Buffer }> | null = null;
       if (pathOutcomes !== null && pathsSetStored !== null) {
         try {
           afterSettle.pathRoots = Object.freeze((await settings.pathResults!.readPathRoots(run.runId))
@@ -13452,7 +13458,9 @@ export class WalkingSkeletonRunner {
             questionLine: pathsQuestionLine,
             length: lengthGuidance === null ? null : storyLengthField(lengthGuidance.story, run.argumentLanguageTag, lengthGuidance.charactersPerWord),
             readingLevel, language: shapeLanguage }, pathsTokenCount, pathsLog);
-          pathsStory = Object.freeze({ paths: storyPaths, fromStep: fitted.ladderStep, randomBytes: closingRandomBytes(cryptoRandomBytes(32)) });
+          // The fence's seed is kept with the story's material when the story is late (late-work.ts), so a later try reads the same fence.
+          const fenceSeed = cryptoRandomBytes(32);
+          pathsStory = Object.freeze({ paths: storyPaths, fromStep: fitted.ladderStep, randomBytes: closingRandomBytes(fenceSeed), fenceSeed });
         } catch (error) {
           pathsLog("PATHS_STORY_INPUT_FAILED", { runId: run.runId, code: pointInvestigationFailureCode(error) });
         }
@@ -13469,6 +13477,7 @@ export class WalkingSkeletonRunner {
         try {
           afterSettle.story = {
             kind: "SNAPSHOT",
+            ...(pathsStory === null ? {} : { fenceSeed: pathsStory.fenceSeed }),
             input: buildStoryRunSnapshot({
               runId: run.runId,
               workItemId: claimed.workItemId,
@@ -13647,7 +13656,11 @@ export class WalkingSkeletonRunner {
             firstDebate = true;
             // Side-by-side spec §13 (S3, ruling R36): every write carries this debate's own version's story policy (null
             // included: the version sealed no story rows); undefined only without per-version settings (the writer's own).
-            await storyWriter.writeAfterSettle(settings.storyPolicy === undefined ? settled.input : Object.freeze({ ...settled.input, policy: settings.storyPolicy }));
+            const written = settings.storyPolicy === undefined ? settled.input : Object.freeze({ ...settled.input, policy: settings.storyPolicy });
+            // Late, not lost (0239): a story whose writers all failed on our side is kept as late, its material sealed, instead of
+            // being stored FAILED; the late-story sweep writes it again (late-work.ts). Without the ports, every failure is stored.
+            await storyWriter.writeAfterSettle(written, settings.lateStories === undefined ? {}
+              : { holdFailure: holdFirstStoryFailure(settings.lateStories, written, settled.fenceSeed ?? null) });
           }
           // What the AI offers to dig into on a debate that got its story, now that it is written; a path debate's suggestions are its
           // paths', each read from its root and keyed b<n>. Beside them, when the run got its story and is a dig under the main question

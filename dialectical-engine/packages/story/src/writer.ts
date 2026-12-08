@@ -320,6 +320,29 @@ export interface StoryRunRoleMakers {
   readonly checker: StoryRoleMaker | null;
 }
 
+/**
+ * How one write ended: the record's outcome and code, and what became of its row. HELD: a FAILED record the caller kept for a
+ * later try (`StoryWriteOptions.holdFailure`), so nothing was stored and the story is not final. NOT_RECORDED: nothing could be
+ * stored at all.
+ */
+export type StoryWriteOutcome = Readonly<{
+  outcome: StoryRecordInput["outcome"];
+  failureCode: string | null;
+  stored: "INSERTED" | "ALREADY_PRESENT" | "RUN_ERASED" | "HELD" | "NOT_RECORDED";
+}>;
+
+export type StoryWriteOptions = Readonly<{
+  /**
+   * Asked with a FAILED record before it is stored: true keeps it back for a later try (the caller has recorded the story as
+   * late), false stores it as before. Absent: every FAILED record is stored, as before.
+   */
+  holdFailure?: (record: StoryRecordInput) => Promise<boolean>;
+}>;
+
+function outcomeOf(record: StoryRecordInput, stored: StoryWriteOutcome["stored"]): StoryWriteOutcome {
+  return Object.freeze({ outcome: record.outcome, failureCode: record.failureCode, stored });
+}
+
 /** What the runner reports when it could not even build the snapshot. */
 export interface StorySnapshotFailure {
   readonly answerId: string;
@@ -667,22 +690,53 @@ export class StoryWriter {
     this.#repository = deps.repository ?? new StoryRepository(deps.pool);
   }
 
-  async writeAfterSettle(input: StoryWriteInput): Promise<void> {
+  /**
+   * Writes the story and stores its one row. With `options.holdFailure`, a FAILED record is first offered to the caller: when the
+   * caller keeps it for a later try (true), nothing is stored and the story is not final. Never rejects.
+   */
+  async writeAfterSettle(input: StoryWriteInput, options: StoryWriteOptions = {}): Promise<void> {
+    await this.writeWithOutcome(input, options);
+  }
+
+  /** `writeAfterSettle`, saying how it ended (a later try of a late story reads it); never rejects. */
+  async writeWithOutcome(input: StoryWriteInput, options: StoryWriteOptions = {}): Promise<StoryWriteOutcome> {
+    const lease = input.stepLease ?? BARE_STEP;
     try {
-      await this.#store(await this.#compose(input), input.stepLease ?? BARE_STEP);
-      return;
+      const record = await this.#compose(input);
+      if (await this.#held(record, options)) return outcomeOf(record, "HELD");
+      return outcomeOf(record, await this.#store(record, lease));
     } catch (error) {
       this.#log("STORY_WRITE_FAILED", () => ({
         answerId: input.answerId, answerVersion: input.answerVersion, code: codeOf(error)
       }));
     }
+    const pack = isStoryPack(this.#deps.pack) ? this.#deps.pack : null;
+    const fallback = fallbackRecord(input, pack);
     try {
-      const pack = isStoryPack(this.#deps.pack) ? this.#deps.pack : null;
-      await this.#store(fallbackRecord(input, pack), input.stepLease ?? BARE_STEP);
+      if (await this.#held(fallback, options)) return outcomeOf(fallback, "HELD");
+      return outcomeOf(fallback, await this.#store(fallback, lease));
     } catch (secondError) {
       this.#log("STORY_FAILURE_NOT_RECORDED", () => ({
         answerId: input.answerId, answerVersion: input.answerVersion, code: codeOf(secondError)
       }));
+      return outcomeOf(fallback, "NOT_RECORDED");
+    }
+  }
+
+  /** Whether the caller keeps a FAILED record for a later try; a caller that fails to answer keeps nothing (the row is stored). */
+  async #held(record: StoryRecordInput, options: StoryWriteOptions): Promise<boolean> {
+    if (record.outcome !== "FAILED" || options.holdFailure === undefined) return false;
+    try {
+      const held = await options.holdFailure(record);
+      if (held) {
+        this.#log("STORY_HELD_FOR_RETRY", () => ({
+          answerId: record.answerId, answerVersion: record.answerVersion, failureCode: record.failureCode
+        }));
+      }
+      return held;
+    } catch (error) {
+      this.#log("STORY_HOLD_FAILED", () => ({ answerId: record.answerId, answerVersion: record.answerVersion, code: codeOf(error) }));
+      return false;
     }
   }
 
@@ -722,7 +776,7 @@ export class StoryWriter {
     }));
   }
 
-  async #store(record: StoryRecordInput, stepLease: StoryStepLease): Promise<void> {
+  async #store(record: StoryRecordInput, stepLease: StoryStepLease): Promise<"INSERTED" | "ALREADY_PRESENT" | "RUN_ERASED"> {
     let stored: "INSERTED" | "ALREADY_PRESENT" | "RUN_ERASED";
     try {
       stored = await stepLease(() => this.#repository.insert(record));
@@ -739,6 +793,7 @@ export class StoryWriter {
       failureCode: record.failureCode,
       stored
     }));
+    return stored;
   }
 
   /**
