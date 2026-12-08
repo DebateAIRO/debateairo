@@ -18,7 +18,9 @@ const sections: Record<string, string[]> = {
     // 0196: the later attempts of the person's digs.
     "dig_attempts",
     // 0198: the reports the person asked to get by email.
-    "reports_by_email"],
+    "reports_by_email",
+    // 0241: the "Help us improve" setting, and the Publish presses that waited for their checks.
+    "help_us_improve", "publish_waits"],
   "security.json": ["mfa_factors", "passkeys", "recovery_codes", "sessions", "social_identities", "email_changes", "recovery_email_changes", "recovery_requests", "email_codes", "sign_in_steps", "new_passkeys", "remembered_devices"],
   "consents.json": ["legal_acceptances", "sensitive_data_consents"],
   "debates.json": ["debates", "web_sources"],
@@ -71,7 +73,8 @@ describe("data export archive", () => {
       } else expect(row.records).toBeNull();
     }
     const presentCount = (name: string): number => manifest.entries.find((entry: { name: string }) => entry.name === name).records;
-    expect(presentCount("account.json")).toBe(2);
+    // The region and, since 0241, the "Help us improve" setting: one record each.
+    expect(presentCount("account.json")).toBe(3);
     expect(presentCount("security.json")).toBe(1);
     const nullSnapshot = {
       ...snapshotA,
@@ -81,7 +84,7 @@ describe("data export archive", () => {
     const nullFiles = readZip(buildArchive(nullSnapshot, loadArchiveCatalog("en")).zip);
     const nullManifest = JSON.parse(nullFiles.find((entry) => entry.name === "manifest.json")!.bytes.toString());
     const nullCount = (name: string): number => nullManifest.entries.find((entry: { name: string }) => entry.name === name).records;
-    expect(nullCount("account.json")).toBe(1);
+    expect(nullCount("account.json")).toBe(2);
     expect(nullCount("security.json")).toBe(0);
     expect(JSON.parse(nullFiles.find((entry) => entry.name === "account.json")!.bytes.toString()).registration_region).toBeNull();
     expect(JSON.parse(nullFiles.find((entry) => entry.name === "security.json")!.bytes.toString()).recovery_codes).toBeNull();

@@ -55,13 +55,16 @@ async function answerCalls(runId: string) {
 }
 
 /**
- * How the Owner's AI problems read (migration 0234, `ledger.read_ai_problems`) says each failed send of the run at `site` ended:
- * [AI, ended], oldest first.
+ * How the Owner's AI problems read says each failed send of the run at `site` ended: [AI, ended], oldest first. The Team page reads
+ * 0240's version (`ledger.read_ai_problems_v2`), whose backup rule knows more key forms; a classic debate's backups answer at the
+ * planned key, so 0234's version (`ledger.read_ai_problems`, the release before's) must say the same.
  */
 async function problemEndings(runId: string, site: string) {
-  const read = await database.pool.query<{ result: { latest: readonly { run_id: string | null; site: string; model: string; ended: string }[] } }>(
-    "SELECT ledger.read_ai_problems(1) AS result");
-  return read.rows[0]!.result.latest.filter((send) => send.run_id === runId && send.site === site).map((send) => [send.model, send.ended]).reverse();
+  const endings = async (read: string) => (await database.pool.query<{ result: { latest: readonly { run_id: string | null; site: string; model: string; ended: string }[] } }>(
+    `SELECT ${read}(1) AS result`)).rows[0]!.result.latest.filter((send) => send.run_id === runId && send.site === site).map((send) => [send.model, send.ended]).reverse();
+  const now = await endings("ledger.read_ai_problems_v2");
+  expect(now).toEqual(await endings("ledger.read_ai_problems"));
+  return now;
 }
 
 /** Every DEBATEAI_SERVE_DISCLOSURE line the runner wrote while `run` ran, read off the console. */

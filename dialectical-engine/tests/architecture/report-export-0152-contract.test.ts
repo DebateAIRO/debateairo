@@ -166,8 +166,9 @@ describe("0152: a reporter's own reports in their export, and what the AI checks
     expect(read("packages/db/src/data-export.ts")).toContain(`"${EXPORT_READER}"`);
     // V4 start step, Task 39e: 0162's export reader is the twenty-fifth worker function (after 0157's moderation reader).
     // Public debate upvotes: 0194's export reader is the twenty-sixth; 0196's dig attempts reader the twenty-seventh; 0198's report by email reader
-    // the twenty-eighth; 0200's switch and sign-in steps reader the twenty-ninth; 0201's passkeys born new the thirtieth.
-    expect(read("packages/db/src/data-export.ts")).toContain("worker.worker_count !== 31");
+    // the twenty-eighth; 0200's switch and sign-in steps reader the twenty-ninth; 0201's passkeys born new the thirtieth; 0208's
+    // remembered devices the thirty-first; 0241's "Help us improve" setting and publish waits the thirty-second and thirty-third.
+    expect(read("packages/db/src/data-export.ts")).toContain("worker.worker_count !== 33");
   });
 
   it("discloses its grants, lists its loader, and is documented truthfully as expand", () => {

@@ -1,6 +1,7 @@
 /**
- * EVERY AI CALL OF ONE DEBATE: the database's answer (staff.read_debate_ai_calls_v2, migration 0238: 0236's read with what each
- * call wrote to the vendor's prompt cache) turned into what the "Every AI call" table of the Team page shows.
+ * EVERY AI CALL OF ONE DEBATE: the database's answer (staff.read_debate_ai_calls_v3, migration 0240: 0238's read, which is 0236's
+ * with what each call wrote to the vendor's prompt cache, with a path debate's backup writer and a contribution check's second
+ * maker marked as backups) turned into what the "Every AI call" table of the Team page shows.
  *
  * Plain words: every send of every AI call is one row of the ledger. The database lists one debate's calls (the debate and its
  * digs) in the order they ended, 500 at a time, each with when, which run, its call site, the AI, the thinking level, how it
@@ -50,7 +51,7 @@ export interface AiCallAnswer {
 /** One run of the debate's tree: the root (no parent) or a dig, with when it was asked and whether it was dug on a public page. */
 export type AiCallsRunAnswer = Readonly<{ run_id: string; parent_run_id: string | null; started_at: string | null; public_dig: boolean }>;
 
-/** staff.read_debate_ai_calls_v2's answer (0236's door's but for each call's `cache_write_tokens`), without its `money`. */
+/** staff.read_debate_ai_calls_v3's answer (0236's door's but for each call's `cache_write_tokens`), without its `money`. */
 export interface AiCallsAnswer {
   root_run_id: string;
   runs: readonly AiCallsRunAnswer[];

@@ -225,3 +225,11 @@ tests/integration/publish-waits-0237.test.ts
 # (a broken count, a part above the whole or without it written as null); the CHECKs refuse a negative count, a part above the whole
 # and a part without it written past the ledger; rows written without the columns stay NULL; and the step applied twice.
 tests/integration/cache-write-tokens-0238.test.ts
+# The backups the AI reads missed (0240): a path debate's first writer refused and its backup writer answering, a backup writer
+# refused too, a classic debate's backups at the planned key, the same keys by another AI in a classic debate, the web runner-ups
+# and a contribution check's second maker, by both reads' next versions and the earlier ones; the doors; and the step applied twice.
+tests/integration/backups-in-ai-reads-0240.test.ts
+# The export's improve setting and publish waits (0241): the setting never changed, off and back on, with and without a debate, as
+# Settings reads it; the account's own waits and nobody else's, never a session, digest, try or opening; the lease gate; the worker's
+# alone and each reader the table owner's; the account's deletion; and the step applied twice.
+tests/integration/export-improve-setting-and-publish-waits-0241.test.ts
