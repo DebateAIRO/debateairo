@@ -50,7 +50,8 @@ describe("publication judge transport", () => {
       const { createPublicationJudgeTransport } = await import("../../apps/api/src/publication-check/judge-transport.js");
       const judge = createPublicationJudgeTransport(target, { readAuthorizationHeader: () => "Bearer test", deadlineMs: D,
         fetchImplementation: async () => new Response("private vendor body", { status }) });
-      await expect(judge.complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ cause: "JUDGE_HTTP_STATUS", refused });
+      // A status that refuses the request itself also asks no other AI (gate-transport.ts vendorRefusedRequest).
+      await expect(judge.complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ cause: "JUDGE_HTTP_STATUS", refused, noBackup: refused });
       const offline = createPublicationJudgeTransport(target, { readAuthorizationHeader: () => "Bearer test", deadlineMs: D,
         fetchImplementation: async () => { throw new Error("private transport error"); } });
       await expect(offline.complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ cause: "JUDGE_TRANSPORT_FAILED", refused: false });

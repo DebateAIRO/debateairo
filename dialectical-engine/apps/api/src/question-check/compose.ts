@@ -1,15 +1,17 @@
 import { askQuestionMaxBytes } from "@debateai/contract";
-import { PREVIEW_GATE_SLOT_WAIT_MS } from "@debateai/providers";
+import { PREVIEW_GATE_SLOT_WAIT_MS, previewModelRow, type PreviewProviderName } from "@debateai/providers";
 import type { DeploymentMode, QuestionCheckPolicy } from "@debateai/register";
-import { hostedLanguageCheckPrice } from "../question-language/boot.js";
+import { hostedLanguageCheckPrice, reviewedRowCheckPrice } from "../question-language/boot.js";
+import { reachableCheckBackups, type CheckBackupAi } from "../publication-check/gate-transport.js";
 import { createLocalOffFlagSwitch, localOffFlagPath } from "../publication-check/judge-transport.js";
 import type { SupportModelTarget } from "../support/model.js";
 import type { AskQuestionCheck } from "./ask-gate.js";
-import { createQuestionCheck, type QuestionCheckSpendEntry } from "./check.js";
+import { createQuestionCheck, type QuestionCheckBackup, type QuestionCheckSpendEntry } from "./check.js";
 import { questionCheckContract } from "./instruction.js";
 import type { QuestionSubjects } from "./subjects.js";
 import {
-  createPreviewQuestionCheckTransport, createQuestionCheckTransport, questionCheckTarget, type QuestionCheckPort
+  createPreviewQuestionCheckBackupTransport, createPreviewQuestionCheckTransport, createQuestionCheckTransport, QUESTION_CHECK_BACKUP_AIS,
+  QUESTION_CHECK_MODEL, questionCheckTarget, type QuestionCheckPort
 } from "./transport.js";
 
 export async function composeQuestionCheck(input: Readonly<{
@@ -36,8 +38,18 @@ export async function composeQuestionCheck(input: Readonly<{
    * the gate's too: a Start must not be refused because running debates hold the gate's slots, so the check also waits
    * out the gate's slot queue (PREVIEW_GATE_SLOT_WAIT_MS) on top of the policy's time limit.
    */
-  preview: Readonly<{ fetch: typeof fetch | undefined; anthropicSocket: string | undefined }> | null;
-  /** False only for the operator's trial of the checks: each packet is sent once (check.ts). The site leaves it out. */
+  preview: Readonly<{
+    fetch: typeof fetch | undefined; anthropicSocket: string | undefined;
+    /**
+     * The other gates this site's API has a socket for (publication-check/gate-transport.ts checkBackupGatesOf). On the gate
+     * route the check's backups (transport.ts QUESTION_CHECK_BACKUP_AIS) go through these gates only, over the same guarded
+     * fetch; absent or empty, the check has no backup. The backups' money is their gates', as the first AI's is.
+     */
+    backupGates?: readonly PreviewProviderName[];
+    /** The backups' order: the check's own (transport.ts QUESTION_CHECK_BACKUP_AIS) unless one is named; the site names none. */
+    backupOrder?: readonly CheckBackupAi[];
+  }> | null;
+  /** False only for the operator's trial of the checks: each packet is sent once, to the first AI only (check.ts). The site leaves it out. */
   secondSend?: boolean;
 }>): Promise<AskQuestionCheck> {
   const preview = input.preview;
@@ -57,16 +69,24 @@ export async function composeQuestionCheck(input: Readonly<{
   const writerPresent = onGate || await input.spend.writerPresent().catch(() => false);
   if (!writerPresent) input.report({ event: "api.question_check.no_spend_writer", code: "QUESTION_CHECK_NOT_CONFIGURED" });
 
+  // Bytes are an upper bound on charged input tokens. Include the instruction built from the subjects file as well.
+  const projectedInput = askQuestionMaxBytes() + Buffer.byteLength(questionCheckContract(input.subjects).instruction, "utf8");
   let price: Readonly<{ input: number; output: number }> | null = null;
   if (port !== null) {
     try {
-      // Bytes are an upper bound on charged input tokens. Include the instruction built from the subjects file as well.
-      const projectedInput = askQuestionMaxBytes() + Buffer.byteLength(questionCheckContract(input.subjects).instruction, "utf8");
       price = hostedLanguageCheckPrice({ input: 0, output: 0 }, port.modelId, projectedInput);
     } catch {
       input.report({ event: "api.question_check.unpriced", code: "QUESTION_CHECK_NOT_CONFIGURED" });
     }
   }
+  // The backups exist on the gate route only, and never for the operator's trial. An order the code got wrong refuses the boot
+  // (reachableCheckBackups); a backup whose gate this site has no socket for is left out.
+  const backups: readonly QuestionCheckBackup[] = gateFetch === undefined || input.secondSend === false ? []
+    : reachableCheckBackups(QUESTION_CHECK_MODEL, preview?.backupOrder ?? QUESTION_CHECK_BACKUP_AIS, preview?.backupGates ?? [])
+      .map(ai => Object.freeze({
+        port: createPreviewQuestionCheckBackupTransport({ fetch: gateFetch, ai }),
+        price: reviewedRowCheckPrice({ input: 0, output: 0 }, previewModelRow(ai.model)!, projectedInput)
+      }));
 
   const switcher = createLocalOffFlagSwitch(
     port,
@@ -81,6 +101,7 @@ export async function composeQuestionCheck(input: Readonly<{
     dayPot: onGate ? null : input.dayPot,
     clock: input.clock,
     report: input.report,
+    backups,
     ...(input.secondSend === undefined ? {} : { secondSend: input.secondSend })
   });
   return { check: checker.check };

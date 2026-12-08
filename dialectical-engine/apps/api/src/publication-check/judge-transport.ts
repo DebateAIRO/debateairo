@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { TypedDomainError } from "../../../../packages/kernel/src/index.js";
 import { createSupportModelAdapter, type SupportModelTarget } from "../support/model.js";
 import { PublicationJudgeFailure, type JudgeFailureCause, type PublicationJudgePort } from "./check.js";
-import { statusMayPassAgain } from "./gate-transport.js";
+import { statusMayPassAgain, vendorRefusedRequest } from "./gate-transport.js";
 
 /**
  * FIX-HS2-p1 pt-N4: the adapter's own timeout is a BACKSTOP strictly above the check's deadline D, so the only
@@ -51,7 +51,8 @@ export function createPublicationJudgeTransport(target: SupportModelTarget, opti
           : error instanceof TypedDomainError && error.code === "SUPPORT_MODEL_LENGTH_EXCEEDED" ? "JUDGE_ANSWER_NOT_JSON"
           : httpStatus !== undefined && (httpStatus < 200 || httpStatus > 299) ? "JUDGE_HTTP_STATUS"
           : "JUDGE_TRANSPORT_FAILED";
-        throw new PublicationJudgeFailure(cause, cause === "JUDGE_HTTP_STATUS" && !statusMayPassAgain(httpStatus!));
+        throw new PublicationJudgeFailure(cause, cause === "JUDGE_HTTP_STATUS" && !statusMayPassAgain(httpStatus!),
+          cause === "JUDGE_HTTP_STATUS" && vendorRefusedRequest(httpStatus!));
       }
     }
   };
