@@ -14,14 +14,16 @@ const REPLY = "e2000000-0000-4000-8000-000000000001";
 const call = (overrides: Record<string, unknown> = {}) => ({
   sequence: 11, run_id: ROOT, started_at: "2026-12-07T21:00:00+00:00", finished_at: "2026-12-07T21:00:44+00:00", site: "STORY:CHECKER:1:BACKUP",
   model: "preview:qwen-test", level: "none", outcome: "OK", kind: "BACKUP_ASKED", second_send: false, backup: true, repair: false,
-  input_tokens: 1_100, output_tokens: 220, thinking_tokens: 0, cached_tokens: 880, limit: 8192, reply_ref: REPLY, charge_micros: 44, ...overrides
+  input_tokens: 1_100, output_tokens: 220, thinking_tokens: 0, cached_tokens: 880, cache_write_tokens: 220, limit: 8192, reply_ref: REPLY, charge_micros: 44,
+  ...overrides
 });
 const PAGE = {
   root_run_id: ROOT, runs: [{ run_id: ROOT, parent_run_id: null, started_at: "2026-12-07T20:00:00+00:00", public_dig: false },
     { run_id: DIG, parent_run_id: ROOT, started_at: "2026-12-07T20:30:00+00:00", public_dig: true }],
   calls: 2, problems: 1, only_problems: false,
   rows: [call(), call({ sequence: 22, run_id: DIG, site: "PATH_REWRITE:WRITER:3", outcome: "FAILED", kind: "CUT_OFF", backup: false, second_send: true,
-    reply_ref: null, input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, limit: null, charge_micros: null })],
+    reply_ref: null, input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, cache_write_tokens: null, limit: null,
+    charge_micros: null })],
   next: null
 };
 /** The Owner's answer carries each call's charge (`money` true); a reader's has none at all (`money` false). */
@@ -48,12 +50,24 @@ function world(input: Readonly<{ current?: boolean; absent?: boolean; page?: unk
 describe("every AI call of one debate", () => {
   it("reads the first page of every call by the id it is given, never cached, each step by its short name and its words", async () => {
     const here = world();
-    const page = await here.read() as { root_run_id: string; reading: boolean; money: boolean; rows: Array<{ step: string; name: string | null; words: string | null; charge_micros: number | null }> };
+    const page = await here.read() as { root_run_id: string; reading: boolean; money: boolean; rows: Array<{ step: string; name: string | null; words: string | null;
+      charge_micros: number | null; cached_tokens: number | null; cache_write_tokens: number | null }> };
     expect(here.reads).toEqual([[expect.objectContaining({ designation: "OWNER" }), "t", DIG, null, false, false]]);
     expect(here.headers["Cache-Control"]).toBe("no-store");
     expect(page).toMatchObject({ root_run_id: ROOT, reading: false, money: true, calls: 2, problems: 1, next: null });
     expect(page.rows[0]).toMatchObject({ step: "STORY:CHECKER", name: "Story: check", words: "checking the story", charge_micros: 44 });
     expect(page.rows[1]).toMatchObject({ step: "PATH_REWRITE:WRITER", name: "Dig: path rewrite", kind: "CUT_OFF", second_send: true });
+    // What each call read from the vendor's prompt cache and what it wrote to it; nothing on record for a call with no reply.
+    expect(page.rows.map((row) => [row.cached_tokens, row.cache_write_tokens])).toEqual([[880, 220], [null, null]]);
+  });
+
+  it("a reader's page carries the cache writes too; a database answer without them (0236's door) reads as not reported", async () => {
+    const readers = await world({ designation: "MEMBER", page: READER_PAGE }).read() as { rows: Array<{ cache_write_tokens: number | null }> };
+    expect(readers.rows.map((row) => row.cache_write_tokens)).toEqual([220, null]);
+    const older = { ...OWNER_PAGE, rows: OWNER_PAGE.rows.map(({ cache_write_tokens: _none, ...row }) => row) };
+    const page = await world({ page: older }).read() as { rows: Array<{ cache_write_tokens: number | null }> };
+    expect(page.rows.map((row) => row.cache_write_tokens)).toEqual([null, null]);
+    await expect(world({ page: { ...OWNER_PAGE, rows: [call({ cache_write_tokens: -1 })] } }).read()).rejects.toEqual(new AiProblemsHttpError(503, "STAFF_UNAVAILABLE"));
   });
 
   it("hands the page's start and \"only problems\" to the database, and answers 422 for anything else before anything is read", async () => {

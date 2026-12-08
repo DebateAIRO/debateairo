@@ -31,7 +31,7 @@ export type PreviewLineUp = Readonly<{
 /** Addition D13-D14: the part of the preview configuration that stays in the env (no rosters, no table). */
 export type PreviewGateSettings = Pick<PreviewProviderTestConfig,
   "deployment" | "requested_thinking_level" | "budget_socket" | "scope_id" | "anthropic_budget_socket" | "bedrock_budget_socket"
-  | "nanogpt_budget_socket" | "perplexity_budget_socket">;
+  | "nanogpt_budget_socket" | "perplexity_budget_socket" | "cache_member_gates">;
 /**
  * Addition D14: the env, parsed. `envLineUp` is the line-up the two old forms carry (the fallback for a settings version
  * without the row); null for the sockets-only form.

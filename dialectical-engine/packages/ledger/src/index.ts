@@ -89,6 +89,32 @@ export interface AppendRawArtifactInput {
    * refusal's whole detail stay sealed as before.
    */
   readonly refusalIssues?: readonly RefusalIssue[] | null;
+  /**
+   * Cache writes (migration 0238): the tokens the vendor reported written to its prompt cache by this call, every lifetime together;
+   * null when the vendor reported none (never 0 for "not reported"). Kept in `cache_write_tokens`, beside the cache reads.
+   */
+  readonly cacheWriteTokens?: number | null;
+  /**
+   * Cache writes (migration 0238): of `cacheWriteTokens`, the ones the vendor reported as written to last one hour (Anthropic's
+   * `cache_creation.ephemeral_1h_input_tokens`); null unless the vendor split its write. Never more than `cacheWriteTokens`.
+   */
+  readonly cacheWriteOneHourTokens?: number | null;
+}
+
+/** The largest value an `integer` column holds. */
+const INTEGER_COLUMN_MAX = 2_147_483_647;
+
+/**
+ * The values written to 0238's `cache_write_tokens` and `cache_write_1h_tokens`, made to fit their type and CHECKs, as 0120's and
+ * 0233's columns are: a refused INSERT would lose a reply the vendor already billed. A count that is not a whole number from 0 to
+ * the column's largest is written as null (not reported), and so is a one-hour part above the whole or without it.
+ */
+export function cacheWriteTokensColumns(total: number | null | undefined, oneHour: number | null | undefined): readonly [number | null, number | null] {
+  const count = (value: number | null | undefined): number | null =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= INTEGER_COLUMN_MAX ? value : null;
+  const whole = count(total);
+  const part = count(oneHour);
+  return [whole, whole !== null && part !== null && part <= whole ? part : null];
 }
 
 /**
@@ -326,6 +352,8 @@ export class LedgerRepository {
     const parseErrorCode = input.parseStatus === "PARSE_FAILED"
       ? "CONTENT_PARSE_FAILED"
       : input.parseStatus === "SCHEMA_FAILED" ? "CONTENT_SCHEMA_FAILED" : null;
+    // Made to fit 0238's CHECKs, as reply_repairs is to 0120's: a count that does not fit is written as not reported.
+    const [cacheWriteTokens, cacheWriteOneHourTokens] = cacheWriteTokensColumns(input.cacheWriteTokens, input.cacheWriteOneHourTokens);
     return withWriteTransaction(this.pool, async (client) => {
       const sequence = await allocateSequence(client);
       const result = await client.query<{ raw_artifact_id: string }>(
@@ -335,8 +363,8 @@ export class LedgerRepository {
           parse_status, parse_error, input_hash, contract_hash, content_hash, at_seq,
           input_hash_version,content_hash_version,
           content_ciphertext,content_attestation,thinking_tokens,reply_repairs,reply_failure_class,reply_form,cached_input_tokens,guided_words,actual_words,
-          refusal_issues
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22::text[],$23,$24,$25,$26,$27,$28::text[])
+          refusal_issues,cache_write_tokens,cache_write_1h_tokens
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22::text[],$23,$24,$25,$26,$27,$28::text[],$29,$30)
         RETURNING raw_artifact_id`,
         [
           input.artifactId, input.attemptId, input.runId, input.providerRef, input.provider,
@@ -352,7 +380,8 @@ export class LedgerRepository {
           input.replyFailureClass ?? null, input.replyForm ?? null,
           input.cachedInputTokens ?? null, input.guidedWords ?? null, input.actualWords ?? null,
           // Made to fit the column's CHECK (0233), as reply_repairs is to 0120's: an entry that does not fit is left out.
-          refusalIssuesColumn(input.refusalIssues)
+          refusalIssuesColumn(input.refusalIssues),
+          cacheWriteTokens, cacheWriteOneHourTokens
         ]
       );
       return result.rows[0]!.raw_artifact_id;

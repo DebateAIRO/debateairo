@@ -65,8 +65,8 @@ function callsPage() {
     calls: 1, problems: 0, only_problems: false, next: null, reading: false, money: true,
     rows: [{ sequence: 7, run_id: DEBATE, started_at: "2026-11-30T10:01:00.000Z", finished_at: "2026-11-30T10:01:30.000Z", step: "PATH_WRITE",
       name: "Path: writing", words: "Writing the paths", site: "PATH_WRITE:1", model: "vendor-a:model-one", level: "high", outcome: "OK", kind: null,
-      second_send: false, backup: false, repair: false, input_tokens: 1000, output_tokens: 200, thinking_tokens: 0, cached_tokens: 0, limit: 8192,
-      charge_micros: 412_308, reply_ref: null }]
+      second_send: false, backup: false, repair: false, input_tokens: 1000, output_tokens: 200, thinking_tokens: 0, cached_tokens: 0,
+      cache_write_tokens: 0, limit: 8192, charge_micros: 412_308, reply_ref: null }]
   };
 }
 function server({ refused = false, listed = true, later }: { refused?: boolean; listed?: boolean; later?: number } = {}) {

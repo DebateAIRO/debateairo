@@ -149,7 +149,7 @@ class RequestTests(unittest.TestCase):
                    request(max_completion_tokens=True), request(max_completion_tokens=8192.0),
                    request(model='openai.gpt-6-luna'), request(model='global.openai.gpt-6-luna'),
                    request(store=False), request(stream=True), request(temperature=1), request(service_tier='priority'),
-                   request(response_format={'type': 'json_object'}), request(prompt_cache_options={'mode': 'explicit'}),
+                   request(response_format={'type': 'json_object'}), request(prompt_cache_options={'mode': 'implicit'}),
                    request(tools=[]), request(messages=[]), request(messages=[{'role': 'tool', 'content': 'x'}]),
                    request(messages=[{'role': 'user', 'content': [{'type': 'text', 'text': 'x'}]}])]
         for value in refused:

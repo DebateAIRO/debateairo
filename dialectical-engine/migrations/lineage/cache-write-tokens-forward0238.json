@@ -1,0 +1,18 @@
+{
+  "version": "cache-write-tokens-forward0238-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0237_publish_waits.sql",
+    "manifestSha256": "37210a280953b1f27b837577688766bfd9c2fa3c3ff2056d161635239cad8a48",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0238_cache_write_tokens.sql",
+    "sha256": "b54120763be1088f2bf4fa026d1162b895ce2777e69cc4341605cbbcf566d916"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

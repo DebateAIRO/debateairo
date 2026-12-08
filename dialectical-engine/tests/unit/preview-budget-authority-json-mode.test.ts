@@ -115,6 +115,13 @@ describe('production preview spending guard optional JSON mode', () => {
     expect(result.stderr).toContain('Ran 37 tests');
     expect(summaryLine(result.stderr)).toBe('OK');
   });
+  it('takes the prompt-cache members only in their exact shapes: the parity bodies, every near miss, today\'s bodies and the sent members offline', () => {
+    const result = runPython('tests/unit/preview_budget_authority_prompt_cache_test.py', 30000);
+    const last = result.stderr.split('\n').filter(line => line.trim()).slice(-12).join(' | ');
+    expect(result.status, `status=${result.status} signal=${result.signal} ${String(result.error ?? '')} LAST: ${last}\n${result.stderr.slice(-6000)}`).toBe(0);
+    expect(result.stderr).toContain('Ran 8 tests');
+    expect(summaryLine(result.stderr)).toBe('OK');
+  });
   it('checks the NanoGPT gate systemd files, its address check, its key shape and its README offline', () => {
     const result = runPython('tests/unit/preview_gate_v3_nanogpt_unit_test.py', 10000);
     expect(result.status, result.stderr).toBe(0);

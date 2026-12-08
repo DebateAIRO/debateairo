@@ -1,7 +1,7 @@
 /**
- * "Every AI call" of one debate (migration 0236) on the Team page: under "One debate" on the AI cost tab
- * (/admin/team?tab=cost), and from "This debate's calls" on a row of the AI problems tab (/admin/team?tab=problems). Practice
- * data: every count, amount, time and AI name is made up.
+ * "Every AI call" of one debate (migration 0236, with what each call wrote to the prompt cache from 0238) on the Team page: under
+ * "One debate" on the AI cost tab (/admin/team?tab=cost), and from "This debate's calls" on a row of the AI problems tab
+ * (/admin/team?tab=problems). Practice data: every count, amount, time and AI name is made up.
  *
  * The mock's first seeded debate (11111111-…), asked by its own id, its dig's (a7000000-…-0002) or its public page's
  * (f1000000-…), holds 530 calls: a few that show each way a call can end and be sent, then many plain ones, so "Show the next"
@@ -25,7 +25,7 @@ function call(sequence: number, seconds: number, overrides: Record<string, unkno
     sequence, run_id: DEBATE, started_at: at(seconds), finished_at: at(seconds + 40), step: "JUDGE:defender", name: "Debate: support points",
     words: "points that support a position", site: `JUDGE:defender:root0:r${String(sequence)}:p0`, model: "practice:writer-q", level: "none", outcome: "OK",
     kind: null, second_send: false, backup: false, repair: false, input_tokens: 4_400, output_tokens: 550, thinking_tokens: 0, cached_tokens: 2_200,
-    limit: 8_192, charge_micros: 22, reply_ref: reply(sequence), ...overrides
+    cache_write_tokens: 1_100, limit: 8_192, charge_micros: 22, reply_ref: reply(sequence), ...overrides
   };
 }
 
@@ -33,9 +33,10 @@ function call(sequence: number, seconds: number, overrides: Record<string, unkno
 function debateCalls(): Call[] {
   const shown: Call[] = [
     call(1, 0, { step: "JUDGE:root", name: "Debate: positions", words: "writing the positions", site: "JUDGE:root:0:seat:main", outcome: "TIMED_OUT",
-      kind: "NO_ANSWER", input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, limit: null, charge_micros: null, reply_ref: null }),
+      kind: "NO_ANSWER", input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, cache_write_tokens: null, limit: null,
+      charge_micros: null, reply_ref: null }),
     call(2, 60, { step: "JUDGE:root", name: "Debate: positions", words: "writing the positions", site: "JUDGE:root:0:seat:runnerUp", model: "practice:checker-g",
-      level: "high", backup: true, thinking_tokens: 1_024, charge_micros: 99 }),
+      level: "high", backup: true, thinking_tokens: 1_024, cached_tokens: 0, cache_write_tokens: 3_300, charge_micros: 99 }),
     call(3, 120, { step: "JUDGE:defender", site: "JUDGE:defender:root0:r0:p0", outcome: "FAILED", kind: "FORM_REFUSED" }),
     call(4, 150, { step: "REPAIR:STRUCTURE", name: "Repair: reply form", words: null, site: "REPAIR:STRUCTURE:JUDGE:defender:root0:r0:p0",
       model: "practice:repair-h", level: null, repair: true, charge_micros: 11 }),
@@ -54,8 +55,8 @@ function debateCalls(): Call[] {
 function publicCalls(): Call[] {
   return [
     call(1, 0, { run_id: PUBLIC_RUN, step: "JUDGE:root", name: "Debate: positions", words: "writing the positions", site: "JUDGE:root:0:seat:main",
-      outcome: "TIMED_OUT", kind: "NO_ANSWER", input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null, limit: null,
-      charge_micros: null, reply_ref: null }),
+      outcome: "TIMED_OUT", kind: "NO_ANSWER", input_tokens: null, output_tokens: null, thinking_tokens: null, cached_tokens: null,
+      cache_write_tokens: null, limit: null, charge_micros: null, reply_ref: null }),
     call(2, 60, { run_id: PUBLIC_RUN, step: "JUDGE:root", name: "Debate: positions", words: "writing the positions", site: "JUDGE:root:0:seat:runnerUp",
       backup: true, reply_ref: reply(902) }),
     call(3, 120, { run_id: PUBLIC_RUN, reply_ref: reply(903) })
