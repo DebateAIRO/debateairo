@@ -427,6 +427,35 @@ export const DigRetryResponseSchema = z.object({
 }).strict();
 
 /**
+ * Late, not lost (migration 0239): the stories and reports whose writers all failed on our side, as the AI problems tab lists them
+ * under "Stories and reports that did not finish". Ids, codes, counts and times: never the account, the question or a reply. A story
+ * given up after its day of tries may be pressed "Try again" by the Owner (`may_press`); a report was stored FAILED and its person
+ * may write it again.
+ */
+const LateWorkInstantSchema = z.iso.datetime({ offset: true });
+export const LateWorkKindSchema = z.enum(["STORY", "REPORT", "PUBLIC_REPORT"]);
+export const LateWorkItemSchema = z.object({
+    kind: LateWorkKindSchema, item_id: z.uuid(), run_id: z.uuid(), answer_version: z.number().int().min(1).nullable(),
+    investigation_id: z.uuid().nullable(), report_version: z.number().int().min(1).nullable(), first_failed_at: LateWorkInstantSchema,
+    round: z.number().int().min(1).max(20), tries: z.number().int().min(1).max(1000), last_tried_at: LateWorkInstantSchema,
+    last_failure_code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u), next_try_at: LateWorkInstantSchema,
+    state: z.enum(["RETRYING", "GIVEN_UP", "FINISHED", "ENDED"]), state_at: LateWorkInstantSchema, pressed_at: LateWorkInstantSchema.nullable(),
+    mail_state: z.enum(["QUEUED", "SENT", "FAILED"]).nullable()
+}).strict();
+export type LateWorkItem = z.infer<typeof LateWorkItemSchema>;
+export const LateWorkPageSchema = z.object({ items: z.array(LateWorkItemSchema).max(200), may_press: z.boolean() }).strict();
+export type LateWorkPage = z.infer<typeof LateWorkPageSchema>;
+export const LateWorkQuerySchema = z.object({
+    days: z.coerce.number().int().refine((days) => [1, 7, 30].includes(days)).default(7)
+}).strict();
+export const LateWorkPressParamsSchema = z.object({ kind: LateWorkKindSchema, item: z.uuid() }).strict();
+export const LateWorkPressRequestSchema = z.object({ operation_id: z.uuid() }).strict();
+export const LateWorkPressResponseSchema = z.object({
+    outcome: z.enum(["PRESSED", "ALREADY", "NOT_FOUND", "NOT_LIVE", "NOT_STUCK"]), round: z.number().int().min(1).max(20).nullable()
+}).strict();
+export type LateWorkPressResponse = z.infer<typeof LateWorkPressResponseSchema>;
+
+/**
  * The Owner's "AI cost" on the Team page: what the vendors were paid for AI calls and web searches, as the spend ledger keeps it.
  * Amounts are whole millionths of a US dollar. Ids, codes, counts and amounts only: nothing a person or a model wrote.
  */
@@ -774,7 +803,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
         "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
         "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
-        "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
+        "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
+        "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -798,7 +828,8 @@ export const staffContractInventory = Object.freeze({
         AiProblemsQuerySchema, AiProblemsPageSchema, AiProblemsTabSchema, AiCallsParamsSchema, AiCallsQuerySchema, AiCallsPageSchema, AiCallsTabSchema,
         AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
         AiWorkReadersPageSchema, AiWorkReaderParamsSchema, AiWorkReaderChangeRequestSchema,
-        GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
+        GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema,
+        LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema
     })
 });
 

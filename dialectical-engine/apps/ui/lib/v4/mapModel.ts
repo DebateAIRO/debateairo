@@ -82,6 +82,17 @@ function storyStateOf(story: AnswerStory | null, body: StoryBody | null, gaveUp:
   return "UNAVAILABLE";
 }
 
+/**
+ * Late, not lost (0239): a story still being written whose writers all failed on our side carries the reason its page words it by
+ * (packages/story STORY_LATE_REASONS): the site keeps trying, or after a day the team is looking into it.
+ */
+function storyLateOf(story: AnswerStory | null): Pick<V4Map, "storyLate"> {
+  if (story?.status !== "WRITING") return {};
+  if (story.unavailable_reason === "STORY_LATE") return { storyLate: "RETRYING" };
+  if (story.unavailable_reason === "STORY_LATE_TEAM") return { storyLate: "WITH_THE_TEAM" };
+  return {};
+}
+
 /** Any id shaped like a node's (packages/story's STORY_NODE_ID_TEXT), in any letter case. */
 const NODE_ID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 const POINT_TOKEN = /\bP[1-9][0-9]*\b/gu;
@@ -665,6 +676,7 @@ export function buildV4Map(input: Readonly<{
     wouldChangeAlt: turning.alt,
     objections: answer.residual_objections.map((objection) => objection.trim()).filter((objection) => objection.length > 0),
     storyState: isDig ? "NONE" : storyStateOf(story, body, input.storyGaveUp === true),
+    ...(isDig || body !== null ? {} : storyLateOf(story)),
     fallbackText: body === null ? composedText(answer) : null,
     reservation: body !== null && story?.status === "READY_WITH_RESERVATION",
     webNote: webNoteOf(answer),

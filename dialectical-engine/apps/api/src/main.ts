@@ -37,7 +37,7 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
-import { PostgresPublishWaitRepository } from "@debateai/db";
+import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
@@ -219,6 +219,7 @@ import { createPublicationContentCheck } from "./publication-check/check.js";
 import { composeQuestionCheck } from "./question-check/compose.js";
 import { readQuestionSubjects } from "./question-check/subjects.js";
 import { startTeamLimitNotices } from "./staff/team-limit.js";
+import { startLateWorkMail } from "./late-work-mail.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
@@ -1367,6 +1368,8 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
   // rule), on the API's billing role, as the AI cost reads.
   aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
+  // Late, not lost (0239): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
+  lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
@@ -1602,6 +1605,17 @@ const publicFlagNoticesTimer = startTeamLimitNotices({
     gate: outboundMailGate
   }),
   readEmail: readAccountEmail
+}, releaseWatcher);
+// 0239: a story or a report still not written after a day of tries, once, to the team's support address: ids and codes only.
+const lateWorkMailTimer = startLateWorkMail({
+  repository: new PostgresLateWorkMailRepository(pool),
+  mail: new TemplatedMailSender({
+    executable: environment.MAIL_SENDMAIL_PATH,
+    from: environment.MAIL_FROM,
+    timeoutMs: authPolicy.channel.transportTimeoutMs,
+    gate: outboundMailGate
+  }),
+  publicAppUrl: environment.PUBLIC_APP_URL
 }, releaseWatcher);
 // 0157: every person a review step affects gets a statement of reasons (DSA Art 17). It replaces 0156's content-free notice: this release no longer
 // claims 0156's queue, so nobody gets both from it; twelve months on, the typed facts and the quote go.
@@ -2182,7 +2196,9 @@ const billingRouteOptions: BillingRouteOptions | undefined =
         ...(providerOnlyIntake === undefined ? {} : { netopiaNotices: providerOnlyIntake })
       });
 const DATA_EXPORT_TICK_MS = 15_000;
-const ownerStories = new RepositoryAnswerStoryApplication(storyRepository);
+// 0239: a story kept as late reads as still being written, with the reason its page words it by.
+const lateWorkOwner = new PostgresLateWorkOwnerRepository(pool);
+const ownerStories = new RepositoryAnswerStoryApplication(storyRepository, lateWorkOwner);
 const ownerDisclosures = new RepositoryAnswerDisclosureApplication(new ServeDisclosureRepository(pool));
 let dataExport: DataExportApplication | undefined;
 let dataExportTimer: ReturnType<typeof setInterval> | undefined;
@@ -2315,7 +2331,9 @@ const api = buildApi({
     reports: new PostgresInvestigationReportRepository(pool),
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
-    openRootContent: investigationReportContentOpener(pool)
+    openRootContent: investigationReportContentOpener(pool),
+    // 0239: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
+    readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },
   // The report by email (0198): a ticked press keeps its wish on the request login, inside the person's own request.
   reportMailWishes: new PostgresReportMailWishRepository(pool),
@@ -2570,6 +2588,7 @@ api.addHook("onClose",async () => clearInterval(restoreFenceTimer));
 api.addHook("onClose",async () => clearInterval(teamLimitNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicFlagNoticesTimer));
+api.addHook("onClose",async () => clearInterval(lateWorkMailTimer));
 api.addHook("onClose",async () => clearInterval(moderationNoticesTimer));
 api.addHook("onClose",async () => clearInterval(allowanceNoticesTimer));
 api.addHook("onClose",async () => clearInterval(threatReportErasureTimer));

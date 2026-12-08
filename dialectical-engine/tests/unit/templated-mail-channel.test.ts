@@ -13,7 +13,7 @@ import {
 } from "../../apps/api/src/mail-channel.js";
 
 // Every billing id is a package id; DATA_EXPORT, THREAT_REPORT_WAITING, R22's staff notices (0172's MODERATION_MAIL_FAILED among them), 0156's moderation
-// notices, 0157's statements of reasons, the daily mail limit's three alerts, 0198's report by email, 0200's emailed sign-in code and 0201's
+// notices, 0157's statements of reasons, the daily mail limit's three alerts, 0198's report by email, 0200's emailed sign-in code, 0239's late-work notice and 0201's
 // emailed confirmation code are the package ids outside billing.
 type StatementIds = "MODERATION_STATEMENT_DEBATE_HIDDEN" | "MODERATION_STATEMENT_DEBATE_DECIDED" | "MODERATION_STATEMENT_CONTRIBUTION_REMOVED" | "MODERATION_STATEMENT_REPORT_REMOVED"
   | "MODERATION_STATEMENT_CORRECTED" | "MODERATION_STATEMENT_CONTRIBUTION_AFFECTED" | "MODERATION_STATEMENT_REPORT_AFFECTED" | "MODERATION_STATEMENT_CONTRIBUTION_DECIDED" | "MODERATION_STATEMENT_REPORT_DECIDED"
@@ -21,10 +21,10 @@ type StatementIds = "MODERATION_STATEMENT_DEBATE_HIDDEN" | "MODERATION_STATEMENT
   | "PUBLIC_FLAG_ANSWER_RECEIPT" | "PUBLIC_FLAG_ANSWER_AUTO_HIDDEN" | "PUBLIC_FLAG_ANSWER_AUTO_NOT_FOUND" | "PUBLIC_FLAG_ANSWER_NO_BREACH" | "PUBLIC_FLAG_ANSWER_ACTED";
 type BillingInMail = [BillingMailTemplateId] extends [MailTemplateId] ? true : false;
 type OutsideBilling = Exclude<MailTemplateId, BillingMailTemplateId>;
-type OnlyExport = [OutsideBilling] extends ["DATA_EXPORT" | "TEAM_LIMIT_CHANGED" | "TEAM_LIMIT_PARTNER_CHANGED" | "TEAM_ALLOWANCE_CHANGED" | "TEAM_ALLOWANCE_YOURS" | "PUBLIC_REVIEW_CHANGED" | "PUBLIC_FLAG_HIDDEN" | "PUBLIC_FLAG_WAITING" | "MODERATION_MAIL_FAILED"
+type OnlyExport = [OutsideBilling] extends ["DATA_EXPORT" | "TEAM_LIMIT_CHANGED" | "TEAM_LIMIT_PARTNER_CHANGED" | "TEAM_ALLOWANCE_CHANGED" | "TEAM_ALLOWANCE_YOURS" | "PUBLIC_REVIEW_CHANGED" | "PUBLIC_FLAG_HIDDEN" | "PUBLIC_FLAG_WAITING" | "MODERATION_MAIL_FAILED" | "LATE_WORK_STUCK"
   | "MODERATION_DEBATE_HIDDEN" | "MODERATION_CONTRIBUTION_REMOVED" | "MODERATION_REPORT_REMOVED" | StatementIds
   | "OUTBOUND_MAIL_SHARE" | "OUTBOUND_MAIL_SIGN_UP_STOPPED" | "OUTBOUND_MAIL_ALL_STOPPED" | "REPORT_READY" | "SIGN_IN_CODE" | "CONFIRM_CODE"]
-  ? (["DATA_EXPORT" | "TEAM_LIMIT_CHANGED" | "TEAM_LIMIT_PARTNER_CHANGED" | "TEAM_ALLOWANCE_CHANGED" | "TEAM_ALLOWANCE_YOURS" | "PUBLIC_REVIEW_CHANGED" | "PUBLIC_FLAG_HIDDEN" | "PUBLIC_FLAG_WAITING" | "MODERATION_MAIL_FAILED"
+  ? (["DATA_EXPORT" | "TEAM_LIMIT_CHANGED" | "TEAM_LIMIT_PARTNER_CHANGED" | "TEAM_ALLOWANCE_CHANGED" | "TEAM_ALLOWANCE_YOURS" | "PUBLIC_REVIEW_CHANGED" | "PUBLIC_FLAG_HIDDEN" | "PUBLIC_FLAG_WAITING" | "MODERATION_MAIL_FAILED" | "LATE_WORK_STUCK"
   | "MODERATION_DEBATE_HIDDEN" | "MODERATION_CONTRIBUTION_REMOVED" | "MODERATION_REPORT_REMOVED" | StatementIds
   | "OUTBOUND_MAIL_SHARE" | "OUTBOUND_MAIL_SIGN_UP_STOPPED" | "OUTBOUND_MAIL_ALL_STOPPED" | "REPORT_READY" | "SIGN_IN_CODE" | "CONFIRM_CODE"] extends [OutsideBilling] ? true : false) : false;
 const BILLING_IN_MAIL: BillingInMail = true;
@@ -160,8 +160,9 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     // 24 October 2026: a lost charge-back ended the plan) + DATA_EXPORT (S04's THREAT_REPORT_WAITING went with the threat reports, 2026-11-19), and R22's team-limit, allowance, public review and report notices, and 0156's three moderation notices, and 0157's seven statements of reasons, and the daily mail limit's three alerts.
     // 0157: seven statements of reasons and five answers to people who report. 0172 (M5): the staff alert MODERATION_MAIL_FAILED. 0176: four ends of a re-publish. 0198: the report by email.
     // 0200 adds the emailed sign-in code (SIGN_IN_CODE): 60. 0201 the emailed code that confirms an everyday action (CONFIRM_CODE): 61.
-    expect(MAIL_TEMPLATE_IDS).toHaveLength(61);
-    expect(MAIL_TEMPLATE_IDS.filter((id) => !id.startsWith("MODERATION_STATEMENT_") && !id.startsWith("PUBLIC_FLAG_ANSWER_") && !["DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING", "MODERATION_MAIL_FAILED",
+    // 0239 the team's notice of a story or a report still not written after a day of tries (LATE_WORK_STUCK): 62.
+    expect(MAIL_TEMPLATE_IDS).toHaveLength(62);
+    expect(MAIL_TEMPLATE_IDS.filter((id) => !id.startsWith("MODERATION_STATEMENT_") && !id.startsWith("PUBLIC_FLAG_ANSWER_") && !["DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING", "MODERATION_MAIL_FAILED", "LATE_WORK_STUCK",
       "MODERATION_DEBATE_HIDDEN", "MODERATION_CONTRIBUTION_REMOVED", "MODERATION_REPORT_REMOVED",
       "OUTBOUND_MAIL_SHARE", "OUTBOUND_MAIL_SIGN_UP_STOPPED", "OUTBOUND_MAIL_ALL_STOPPED", "REPORT_READY", "SIGN_IN_CODE", "CONFIRM_CODE"].includes(id))).toHaveLength(25);
     const memory = new MemoryTemplatedMailSender();

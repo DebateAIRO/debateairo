@@ -107,6 +107,8 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
   // map-f16 + r2-11 (review F10, as in V4Panel): "You can dig or write your report now." only where a dig can start now;
   // elsewhere the approved line stops after "You don't need to wait."
   const missingKey = props.canDigNow ? (fallback.length > 0 ? "v4.panel.fallbackMissing" : "v4.panel.storyMissing") : "v4.panel.noShortAnswerNoDig";
+  // Late, not lost (0239), as in V4Panel: each line that would say the short answer is being written or missing says it is late.
+  const lateKey = map.storyLate === undefined ? null : map.storyLate === "RETRYING" ? "v4.story.lateRetrying" : "v4.story.lateWithTheTeam";
   const words = headline.length > 0 || summary.length > 0
     ? (
       <>
@@ -120,17 +122,17 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
     : fallback.length > 0 && writing
       // map-f21 / wait-f9 (the ready-digs track): while the short answer is written, one line says so and the long answer
       // waits under "Read the full answer" (below), so nothing swaps under the reader's eyes.
-      ? <p className="sm mut m4AnswerNote">{t(catalog, "v4.panel.fallbackWriting")}</p>
+      ? <p className="sm mut m4AnswerNote">{t(catalog, lateKey ?? "v4.panel.fallbackWriting")}</p>
       : fallback.length > 0
         ? (
           <>
             <div className="stack g12 m4AnswerFallback" data-ai-generated="true">
               {fallback.map((paragraph, index) => <p key={index} className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{paragraph}</p>)}
             </div>
-            {noStory ? null : <p className="sm mut m4AnswerNote">{t(catalog, missingKey)}</p>}
+            {noStory ? null : <p className="sm mut m4AnswerNote">{t(catalog, lateKey ?? missingKey)}</p>}
           </>
         )
-        : noStory ? null : <p className="t2">{t(catalog, writing ? "v4.panel.storyWriting" : missingKey)}</p>;
+        : noStory ? null : <p className="t2">{t(catalog, lateKey ?? (writing ? "v4.panel.storyWriting" : missingKey))}</p>;
   return (
     <>
       {words}

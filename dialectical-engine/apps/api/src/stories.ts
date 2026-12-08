@@ -1,5 +1,5 @@
 import type { PublicStoryShort } from "@debateai/contract";
-import type { RunOwnershipAccess } from "@debateai/db";
+import type { PostgresLateWorkOwnerRepository, RunOwnershipAccess } from "@debateai/db";
 import { toPublicStoryShort, type StoredStory, type StoryRepository } from "@debateai/story";
 import type { PublicationStoryReader } from "./publications.js";
 
@@ -24,6 +24,15 @@ export interface AnswerStoryApplication {
     answerId: string;
     ownership: RunOwnershipAccess;
   }>): Promise<Readonly<{ answerVersion: number; storedAt: Date }> | null>;
+  /**
+   * Late, not lost (0239): whether the answer's story is kept as late (its writers all failed on our side): RETRYING while the site
+   * tries it again, GIVEN_UP once the team is looking into it; null when it is not late. Absent: never late.
+   */
+  readStoryLate?(input: Readonly<{
+    answerId: string;
+    runId: string;
+    ownership: RunOwnershipAccess;
+  }>): Promise<"RETRYING" | "GIVEN_UP" | null>;
 }
 
 /** The API resolves exactly one of the two keys; the repository takes it as an optional field. */
@@ -35,7 +44,21 @@ export function storyOwnership(ownership: RunOwnershipAccess): { ownerRef?: stri
 }
 
 export class RepositoryAnswerStoryApplication implements AnswerStoryApplication {
-  constructor(private readonly repository: Pick<StoryRepository, "readForAnswer" | "readStoryAnchor">) {}
+  constructor(
+    private readonly repository: Pick<StoryRepository, "readForAnswer" | "readStoryAnchor">,
+    /** 0239's owner read (`PostgresLateWorkOwnerRepository`); absent: no story is ever read as late. */
+    private readonly late?: Pick<PostgresLateWorkOwnerRepository, "readOwn">
+  ) {}
+
+  async readStoryLate(input: Readonly<{
+    answerId: string;
+    runId: string;
+    ownership: RunOwnershipAccess;
+  }>): Promise<"RETRYING" | "GIVEN_UP" | null> {
+    if (this.late === undefined || input.ownership.ownerRef === null) return null;
+    const items = await this.late.readOwn(input.ownership.ownerRef, input.runId);
+    return items.find((item) => item.kind === "STORY" && item.item_id.toLowerCase() === input.answerId.toLowerCase())?.state ?? null;
+  }
 
   readStoryAnchor(input: Readonly<{
     answerId: string;

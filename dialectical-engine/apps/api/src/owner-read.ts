@@ -114,7 +114,12 @@ export async function readOwnerStory(
     const anchor = stored === null
       ? await stories.readStoryAnchor({ answerId: answer.answer_id, ownership })
       : null;
+    // 0239: a story whose writers all failed on our side is late, not lost; a read of that state that fails reads as not late.
+    const late = stored === null && stories.readStoryLate !== undefined
+      ? await stories.readStoryLate({ answerId: answer.answer_id, runId: answer.run_ref, ownership }).catch(() => null)
+      : null;
     const derived = deriveStoryStatus({
+      late,
       stored,
       answerHasVerdict: answerCarriesStoryLabel({
         verdictState: answer.verdict_state,
