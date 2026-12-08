@@ -324,6 +324,7 @@ import {
   webCitedExtractsOf, webPanelInput, webReviewInput, type DebateWebPacks
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
+import { answerBackupSignalOf, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups } from "./answer-backups.js";
 import {
   pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
   shapeSpareThatAnswered, shapeWriterSeat
@@ -3404,7 +3405,9 @@ export function buildComposedRepairPacket(framed: FramedPrompt, rejected: {
  *
  * Final review I-1: a CHEAPER maker's content refusal (its organ code here) is
  * mapped to `SYNTHESIS_NO_ARTIFACT` one level up, by `fallbackContentRefusal`,
- * because only there is it known that the maker was a fallback.
+ * because only there is it known that the maker was a fallback. The PLANNED
+ * maker's content refusal (either code) goes to an AI of another company one
+ * level further up (`callServeRoleWithBackups`).
  */
 // A16c fix round 1 (Minor 6): exported so its mapping of a bare usage cap is pinned by a unit test.
 export async function callSynthesisRole<T>(
@@ -3588,8 +3591,9 @@ export interface ServeRoleCallOutcome<T> {
    * Run resilience (spec 2026-10-12, fix (a)): why a fallback served — "ROLE_UNAVAILABLE" when the call moved
    * because the planned maker sits out the rest of the run, "MONEY" for the money fallback; null when the planned
    * maker served. The disclosure row records the role's reason from it (migration 0114's per-role reasons).
+   * "BACKUP": an AI of another company answered after the planned one's reply was refused (`callServeRoleWithBackups`).
    */
-  readonly movedFor: "MONEY" | "ROLE_UNAVAILABLE" | null;
+  readonly movedFor: "MONEY" | "ROLE_UNAVAILABLE" | "BACKUP" | null;
 }
 
 /**
@@ -3624,7 +3628,8 @@ export interface ServeRoleCallOutcome<T> {
  * FINAL REVIEW, Important 1: a FALLBACK try's own failure passes through
  * `onFallbackFailure` before it ends the search. The answer-writer and the
  * checker hand it `fallbackContentRefusal`; the story hands nothing, so its
- * failures travel as they are. The planned maker's failure is never mapped.
+ * failures travel as they are. The planned maker's failure is never mapped
+ * here; the answer roles' backups read it one level up (`callServeRoleWithBackups`).
  *
  * RUN RESILIENCE (spec docs/superpowers/specs/2026-10-12-preview-run-resilience-design.md, fix (a); ruling R-c: the
  * preview only). With the run's sit-out book (`sitOut`), a call also moves on from a maker that SITS OUT the rest of
@@ -3686,6 +3691,47 @@ export async function callServeRoleWithFallback<T>(input: Readonly<{
 }
 
 /**
+ * A CLASSIC DEBATE'S ANSWER CALL WITH ITS BACKUPS: `callServeRoleWithFallback` first, unchanged (the planned maker, then
+ * the cheaper makers for money or a maker that sits out). When what leaves it is the PLANNED maker's own failure and that
+ * failure is a refused reply, or an allowance an earlier copy of this run spent (`answerBackupSignalOf`), an AI of another
+ * company answers the same request in its place (`askAnswerBackups`, apps/runner/src/answer-backups.ts), each in turn; none
+ * left ends the round SYNTHESIS_NO_ARTIFACT, which the serve chain serves. A cheaper maker's own refusal keeps its ending
+ * (`fallbackContentRefusal`), and every other failure travels as before.
+ */
+export async function callServeRoleWithBackups<T>(input: Parameters<typeof callServeRoleWithFallback<T>>[0] & Readonly<{
+  role: "SYNTHESIZER" | "EVALUATOR";
+  backups: AnswerBackups;
+}>): Promise<ServeRoleCallOutcome<T>> {
+  const planned: { failure: unknown; failed: boolean } = { failure: null, failed: false };
+  try {
+    return await callServeRoleWithFallback({
+      ...input,
+      call: async (maker, request) => {
+        try {
+          return await input.call(maker, request);
+        } catch (error) {
+          if (maker === input.planned) {
+            planned.failure = error;
+            planned.failed = true;
+          }
+          throw error;
+        }
+      }
+    });
+  } catch (error) {
+    // Only the planned maker's failure, travelling as it came out of its own call, is read for a backup.
+    const signal = planned.failed && error === planned.failure ? answerBackupSignalOf(error) : null;
+    if (signal === null) throw error;
+    const backed = await askAnswerBackups({
+      ...input.backups, role: input.role, callSiteKey: input.request.callSiteKey, plannedRef: input.planned.providerRef,
+      refusal: error, signal,
+      call: (backup) => input.call(backup, backupAnswerRequest(input.request, backup.providerRef))
+    });
+    return Object.freeze({ result: backed.result, servedBy: backed.servedBy, fallback: false, movedFor: "BACKUP" as const });
+  }
+}
+
+/**
  * FINAL REVIEW, Important 1 (spec §14.4.2, §14.4.9) — A CHEAPER MAKER THAT
  * LEAVES NOTHING TO SERVE.
  *
@@ -3700,11 +3746,11 @@ export async function callServeRoleWithFallback<T>(input: Readonly<{
  * complete round is never thrown away for it. The owner's row names the stop
  * (`serve_stop` NO_ARTIFACT).
  *
- * The PLANNED maker's own contract failure keeps today's handling: the run
- * fails (pinned in tests/integration/database.test.ts, "writes no floor, and
- * no row, for a run that FAILED on a contract error"). Whether it should also
- * count as NO_ARTIFACT is an owner question. Any other failure — a dead
- * transport, a spend stop, anything untyped — travels as itself.
+ * The PLANNED maker's own contract failure is never mapped here: it leaves
+ * `callServeRoleWithFallback` as it came, and `callServeRoleWithBackups` hands
+ * it to an AI of another company, ending SYNTHESIS_NO_ARTIFACT only when none
+ * is left. Any other failure — a dead transport, a spend stop, anything
+ * untyped — travels as itself.
  */
 export const FALLBACK_CONTENT_REFUSAL_CODES: readonly string[] = Object.freeze([
   "COMPOSITION_CONTRACT_ERROR",
@@ -6910,8 +6956,6 @@ export class WalkingSkeletonRunner {
       readonly latest: { readonly row: SeatKeyRow; readonly at: number } | null;
       readonly latestFailure: { readonly row: SeatKeyRow; readonly at: number } | null;
     }>();
-    /** The base keys of every synthesis site an earlier pass recorded, by contract. */
-    const synthesisSitesByContract = new Map<string, Set<string>>();
     const seatKeyOf = (baseKey: string, member: SeatMember): string =>
       seatCallSiteKey(baseKey, member.pinnedAs === "MAIN" ? "main" : "runnerUp");
     /**
@@ -7123,9 +7167,9 @@ export class WalkingSkeletonRunner {
     /**
      * A16a (controller ruling on resume gap 1; fix round 1): who may answer a
      * synthesis site on this pass, and the slot it prefers — the ledger's record
-     * of earlier passes, against the role's own sealed bound (`ledgerSeatRule`). A site no slot can answer
-     * never gets here: the work item already failed terminally before the
-     * first root.
+     * of earlier passes, against the role's own sealed bound (`ledgerSeatRule`). At a site no slot can answer
+     * every member is eligible: the call is refused for its spent allowance and
+     * the answer's backups take it (`callServeRoleWithBackups`).
      */
     const synthesisSeatOptions = (role: "SYNTHESIZER" | "EVALUATOR", seat: RunSeat, siteKey: string) => {
       const rule = ledgerSeatRule(seat, () => siteKey, () => true, role === "SYNTHESIZER"
@@ -7751,21 +7795,18 @@ export class WalkingSkeletonRunner {
          * after the FIRST sequence ended in a transport exhaustion. The final
          * retry itself may have ended in a schema failure; the switch answers
          * the first sequence's transport exhaustion. That needs a final retry to
-         * exist, hence the guard. Synthesis sites have no cooldown, so their
-         * ledger cannot tell a transport exhaustion from a schema one; A16a
-         * (controller ruling on resume gap 1) hands them over anyway, below,
-         * because a work item re-claimed at all was not ended by a refused
-         * answer — every error a pass throws records the item's terminal
-         * failure — so its spent key comes from a pass that died mid-site.
+         * exist, hence the guard.
          */
         const exhaustedMarker = seatOfCallSiteKey(exhausted.callSiteKey);
-        // A16a (controller ruling on resume gap 1): an assigned run's synthesis
-        // key is ONE of its site's two seat keys. Whether the site is spent — no
-        // slot left that can be called — is decided with both keys in view, after
-        // the ledger read below; a backup that answered it, or an untried one next
-        // to this spent main, answers it again instead of the work item failing.
-        if (!isJudgeSite && exhaustedMarker !== null) continue;
-        if (isJudgeSite && exhaustedMarker !== null && (settings.runDeathPolicy?.finalRetryAttempts ?? 0) >= 1) {
+        // An answer site (the writer's or the checker's) an earlier copy spent never ends the work item here. Its
+        // reply may have been refused and an AI of another company may have answered in its place: the site is
+        // reached as on the copy that spent it, its planned call is refused for its spent allowance, which the
+        // answer's backup rule reads as spent on an earlier copy (`answerBackupSignalOf`), and the same backup
+        // answers it again; none left, the round ends with nothing to serve and the debate is served with what it
+        // has, as on that copy. An assigned run's seat keys are planned at the site as before
+        // (`ledgerSeatRule`): a slot that can still answer is asked first.
+        if (!isJudgeSite) continue;
+        if (exhaustedMarker !== null && (settings.runDeathPolicy?.finalRetryAttempts ?? 0) >= 1) {
           const spentSlot: SeatSlot = exhaustedMarker === "main" ? "MAIN" : "RUNNER_UP";
           const rootSeat = exhaustedSite === "JUDGE"
             ? seatBook.position[0]
@@ -7793,7 +7834,7 @@ export class WalkingSkeletonRunner {
             continue;
           }
         }
-        if (isJudgeSite && !isExemptRoot) {
+        if (!isExemptRoot) {
           preflightHaltedSites.set(exhaustedSite, {
             outcome: exhausted.outcome,
             ledgerEntryRef: exhausted.ledgerEntryRef
@@ -7830,8 +7871,6 @@ export class WalkingSkeletonRunner {
             const slot: SeatSlot = seatOfCallSiteKey(row.callSiteKey) === "main" ? "MAIN" : "RUNNER_UP";
             if (!recordedSlotBySite.has(site)) recordedSlotBySite.set(site, slot);
             if (row.outcome === "OK") answeredSlotBySite.set(site, slot);
-          } else {
-            synthesisSitesByContract.set(contractHash, (synthesisSitesByContract.get(contractHash) ?? new Set()).add(site));
           }
           // A16a: every seat key's history, for `ledgerSeatRule` and `spentSiteRow` (rows arrive in ledger order).
           const seen = seatKeyHistory.get(row.callSiteKey);
@@ -7857,12 +7896,14 @@ export class WalkingSkeletonRunner {
       /**
        * A16a (controller rulings on the resume gaps) — a site this pass could
        * make NO call at ends the way the preflight ends an exhausted key, before
-       * any call is made: roots 0 and 1 and every synthesis site fail the work
-       * item terminally (the other roots and every other judge site halt, through
-       * `seatCallPlan`, when they are reached; so does a path debate's root 1,
-       * whose path then drops). A synthesis site with a slot that
-       * can still be called is planned to it (`ledgerSeatRule`), so a backup that
-       * answered it, or an untried one next to a spent main, answers it again.
+       * any call is made: roots 0 and 1 fail the work item terminally (the other
+       * roots and every other judge site halt, through `seatCallPlan`, when they
+       * are reached; so does a path debate's root 1, whose path then drops). A
+       * synthesis site never ends it here: a slot that can still be called is
+       * planned to it (`ledgerSeatRule`), so a seat backup that answered it, or an
+       * untried one next to a spent main, answers it again; with every slot spent,
+       * the site's call is refused for its spent allowance and an AI of another
+       * company answers in its place (`callServeRoleWithBackups`).
        */
       const spentSites: { readonly row: SeatKeyRow }[] = [];
       // Task 13 fix round 1: a shaped run's root i is the i-th seat in the shape's root order (`shapeSeatOrder`, as
@@ -7877,30 +7918,6 @@ export class WalkingSkeletonRunner {
         // would settle a FAILED work item on an answer's attempt. Only a site whose spent keys hold
         // no failure at all cites its latest row.
         if (spent !== null) spentSites.push({ row: spent.failure ?? spent.latest });
-      }
-      for (const synthesis of [
-        {
-          seat: seatBook.answerWriter,
-          contractHash: settings.composerContractHash,
-          bound: settings.synthesisRolePolicy.synthesizerBound.maxAttempts
-        },
-        {
-          seat: seatBook.answerChecker,
-          contractHash: settings.conformanceContractHash,
-          bound: settings.synthesisRolePolicy.evaluatorBound.maxAttempts
-        }
-      ]) {
-        for (const siteKey of synthesisSitesByContract.get(synthesis.contractHash) ?? []) {
-          // A FALLBACK synthesis seat is the sealed ref's one member, recorded under `:seat:main`.
-          const slots: readonly SeatSlot[] = synthesis.seat === null
-            ? ["MAIN"]
-            : membersOf(synthesis.seat)
-              .filter(ledgerSeatRule(synthesis.seat, () => siteKey, () => true, synthesis.bound).eligible)
-              .map((member) => member.pinnedAs);
-          const spent = spentSiteRow(slots, siteKey, synthesis.bound);
-          // A16c (carry 14c): the same rule for a synthesis site.
-          if (spent !== null) spentSites.push({ row: spent.failure ?? spent.latest });
-        }
       }
       const cited = spentSites.find((entry) => entry.row.attemptId !== null)?.row;
       if (cited !== undefined && cited.attemptId !== null) {
@@ -11982,6 +11999,9 @@ export class WalkingSkeletonRunner {
      */
     const writerUnavailableByRound = new Map<number, string>();
     const checkerUnavailableByRound = new Map<number, string>();
+    /** Per round, the AI of another company that wrote or checked it after the planned one's reply was refused. */
+    const writerBackupByRound = new Map<number, string>();
+    const checkerBackupByRound = new Map<number, string>();
     /** The member the checker's seat will ask first at `round` — the writer's `preferNot` (M3 review polish). */
     const plannedCheckerRef = (round: number): string => {
       if (seatBook.answerChecker === null) return synthesisRoles.evaluatorRoleRef;
@@ -11989,6 +12009,21 @@ export class WalkingSkeletonRunner {
       return (seatCaller.plan(seatBook.answerChecker, siteKey, synthesisSeatOptions("EVALUATOR", seatBook.answerChecker, siteKey))
         ?? seatBook.answerChecker.main).providerRef;
     };
+    /**
+     * Who may write or check a round in place of the planned AI whose reply was refused: this run's claim-eligible members in
+     * its stored panel's order, without those sitting out the rest of the run when the backup is picked, as the story's backups
+     * are; every member's company (the seats' members too) so the rule knows each role's company. Told on the disclosure line.
+     */
+    const answerBackupsOf = (otherRoleRef: string, round: number): AnswerBackups => Object.freeze({
+      candidates: () => storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
+        claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }),
+      makers: storyBackupMakersFrom([...synthesisMakers, ...[seatBook.answerWriter, seatBook.answerChecker]
+        .flatMap((seat) => seat === null ? [] : membersOf(seat))]),
+      ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
+      otherRoleRef, round,
+      log: (event: string, detail: Record<string, unknown>) => (this.settings.serveDisclosure?.log ?? logServeDisclosure)(event,
+        { runId: run.runId, ...detail })
+    });
     let servePhaseFailure: unknown = null;
     /** Task M4: the digest the answer-writer was handed (every round's is the same), for the owner's row. */
     let writerDigest: SynthesisDigest | null = null;
@@ -12586,7 +12621,7 @@ export class WalkingSkeletonRunner {
          * The draft as the engine reads it. Final review I-1: it is read INSIDE
          * the call each maker makes, so a cheaper maker's draft that this
          * reading refuses is that maker's content failure (`fallbackContentRefusal`).
-         * For the planned maker nothing changes: the same codes end the run.
+         * The planned maker's refused draft goes to a writer of another company.
          */
         // All-steps format robustness (2026-10-12): the writer's classifier, remembered, so its accepted draft is read
         // again exactly as the classifier read it (the last tolerant repair depends on how the reply ended).
@@ -12628,8 +12663,8 @@ export class WalkingSkeletonRunner {
             });
           });
           // The sealed chain refuses repeated segment ids with this same code;
-          // read here first, so a fallback's draft that repeats one is its content
-          // failure too. The planned maker's run ends exactly as it did.
+          // read here first, so a draft that repeats one is that maker's content
+          // failure: a fallback's ends its search, the planned maker's goes to a backup writer.
           if (new Set(segments.map((segment) => segment.segmentId)).size !== segments.length) {
             throw new TypedDomainError("COMPOSITION_CONTRACT_ERROR", "Composed segment ids must be stable and unique");
           }
@@ -12644,7 +12679,11 @@ export class WalkingSkeletonRunner {
         // SEAT (main or runner-up, the backup on a cap now or an outage after
         // retries, R4), and the fallback wraps it, so a money refusal — which the
         // seat caller never switches on (A16a) — still reaches the cheaper makers.
-        const served = await whileServing(() => callServeRoleWithFallback({
+        // A planned draft refused after every repair goes to a writer of another
+        // company than the writer's and the round's checker's (`callServeRoleWithBackups`).
+        const served = await whileServing(() => callServeRoleWithBackups({
+          role: "SYNTHESIZER",
+          backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),
           planned,
           claimEligible: synthesisMakers,
           prices: servePrices,
@@ -12711,6 +12750,11 @@ export class WalkingSkeletonRunner {
         }));
         const { response, recordedKey: synthesizerCallSiteKey, servedRef: writerServedRef, composedSegments } = served.result;
         if (served.movedFor === "ROLE_UNAVAILABLE") writerUnavailableByRound.set(request.round, writerServedRef);
+        // A backup writer is this round's planned writer on the owner's row, as a seat's backup switch is.
+        if (served.movedFor === "BACKUP") {
+          writerBackupByRound.set(request.round, writerServedRef);
+          writerPlannedByRound.set(request.round, writerServedRef);
+        }
         const renderedMemory = renderMemorySentence(factBundle.memoryDisclosure);
         validateMemorySentence(factBundle.memoryDisclosure, renderedMemory);
         const partitioned = partitionServedSegments(composedSegments, renderedMemory);
@@ -12791,7 +12835,13 @@ export class WalkingSkeletonRunner {
         // other than the one that wrote the draft it checks — the member that
         // REALLY wrote it — and takes that one only when nothing else fits (the
         // disclosure row records it, R9). The planned call is the SEAT (S1a).
-        const served = await whileServing(() => callServeRoleWithFallback({
+        // A planned verdict refused after every repair goes to a checker of another
+        // company than the draft's real writer's and the checker's (`callServeRoleWithBackups`).
+        const served = await whileServing(() => callServeRoleWithBackups({
+          role: "EVALUATOR",
+          // The round's writer always answered before its checker is asked; the planned writer names it otherwise.
+          backups: answerBackupsOf(draftWriterByRound.get(request.round) ?? writerPlannedByRound.get(request.round) ?? planned.providerRef,
+            request.round),
           planned,
           claimEligible: synthesisMakers,
           prices: servePrices,
@@ -12843,6 +12893,11 @@ export class WalkingSkeletonRunner {
         }));
         const { response, recordedKey: evaluatorCallSiteKey, servedRef: checkerServedRef, verdict } = served.result;
         if (served.movedFor === "ROLE_UNAVAILABLE") checkerUnavailableByRound.set(request.round, checkerServedRef);
+        // A backup checker is this round's planned checker on the owner's row, as a seat's backup switch is.
+        if (served.movedFor === "BACKUP") {
+          checkerBackupByRound.set(request.round, checkerServedRef);
+          checkerPlannedByRound.set(request.round, checkerServedRef);
+        }
         conformanceRawArtifactRefs.push(response.rawArtifactRef);
         servedChecks.set(response.rawArtifactRef, checkerServedRef);
         return Object.freeze({
@@ -13181,7 +13236,9 @@ export class WalkingSkeletonRunner {
       runId: run.runId,
       // Paid plans S1a: a backup switch is disclosed by BACKUP-MODEL-USED and the
       // ledger's switch records; only a money fallback leaves planned ≠ served (0076).
-      planned: seatBook.assigned && answeredRound !== undefined
+      // An AI of another company that wrote or checked the served round after the planned
+      // one's reply was refused is that role's planned AI here (`plannedAfterAnswerBackups`).
+      planned: plannedAfterAnswerBackups(seatBook.assigned && answeredRound !== undefined
         ? {
             writerRef: plannedRoleRef(writerPlannedByRound.get(answeredRound.round), "writer"),
             checkerRef: plannedRoleRef(checkerPlannedByRound.get(answeredRound.round), "checker")
@@ -13190,6 +13247,10 @@ export class WalkingSkeletonRunner {
         : rotationPin === null
           ? { writerRef: synthesisRoles.synthesizerRoleRef, checkerRef: synthesisRoles.evaluatorRoleRef }
           : { writerRef: rotationPin.answerWriter.providerRef, checkerRef: rotationPin.answerChecker.providerRef },
+      {
+        writerRef: answeredRound === undefined ? undefined : writerBackupByRound.get(answeredRound.round),
+        checkerRef: answeredRound === undefined ? undefined : checkerBackupByRound.get(answeredRound.round)
+      }),
       served: answeredRound === undefined ? null : {
         writerRef: servedRoleRef(servedDrafts.get(answeredRound.candidateRef)?.providerRef, "writer"),
         checkerRef: servedRoleRef(servedChecks.get(answeredRound.verdictRef), "checker")
