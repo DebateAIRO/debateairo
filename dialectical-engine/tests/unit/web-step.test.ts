@@ -6,11 +6,12 @@
 // call record. Made-up pages, scripted vendors behind the real gateway, the scripted Perplexity behind the real adapter.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef, type WebSealed } from "@debateai/db";
 import { ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { webReceipt, webReceiptAnySchema, webSitesOf, webSitesOfReceipt } from "@debateai/register";
 import {
-  WEB_PACK_EXTRACTS_MAX, runWebStep, webMakerSlug, webReaderOneCallsReserved, webStepRowId, webTopRecordedPacket
+  WEB_PACK_EXTRACTS_MAX, WEB_TOP_READER_OUTPUT_ROOM, runWebStep, webMakerSlug, webReaderOneCallsReserved, webStepRowId, webTopRecordedPacket
 } from "../../apps/runner/src/web-step.js";
 import {
   CANARY, ORDERS, QUERIES, RUN_ID, digestOf, membersOf, memoryStore, noWeb, openedNonText, openedValue, pageText,
@@ -277,6 +278,39 @@ describe("W3-1 the web step's own rules", () => {
     const pages = JSON.parse(readPromptFrame(sent).fields.find((field) => field.name === "pages")!.content) as { text: string }[];
     expect(pages[0]!.text).toBe(text);
     expect(readPromptFrame(sent).fence).toBe(readPromptFrame(recorded).fence);
+  });
+});
+
+/**
+ * The readers' output room: reader 1's reading calls ask the room web-reader-all.ts gives them (the most, on a pack of few
+ * batches), readers 2 and 3 the output the start estimate holds for each of their calls, the pick and the planner the
+ * run's own bound. A run whose own bound is larger keeps it.
+ */
+describe("the readers' output room", () => {
+  const ceilingsOf = (vendor: ReturnType<typeof team>["haiku"], site: RegExp) =>
+    vendor.requests.filter((request) => site.test(request.callSiteKey)).map((request) => request.bound.tokenCeiling);
+
+  it("reader 1 asks the most, readers 2 and 3 what the estimate holds for each call, the pick and the planner the run's bound", async () => {
+    const ais = team();
+    const input = stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: memoryStore().prepare });
+    expect(input.bound.tokenCeiling).toBe(4_096);
+    expect(statusOf(await runWebStep(input))).toEqual([["a1", "SEARCHED", null], ["a2", "SEARCHED", null]]);
+    expect(ceilingsOf(ais.haiku, /^WEB:read1:/u)).toEqual([32_768, 32_768]);
+    expect(ceilingsOf(ais.haiku, /^WEB:pick:/u)).toEqual([4_096, 4_096]);
+    expect(ceilingsOf(ais.haiku, /^WEB:plan/u)).toEqual([4_096]);
+    expect([...ceilingsOf(ais.deepseek, /^WEB:read-top:/u), ...ceilingsOf(ais.glm, /^WEB:read-top:/u)]).toEqual(new Array(4).fill(16_384));
+    expect(WEB_TOP_READER_OUTPUT_ROOM).toBe(WEB_CALL_ALLOWANCES.topReaderOutputTokens);
+    // The vendor is asked that room as the reply's limit.
+    const readBodies = ais.haiku.bodies.filter((body) => body.includes("web.read-all"));
+    expect(readBodies.map((body) => (JSON.parse(body) as { max_tokens: number }).max_tokens)).toEqual([32_768, 32_768]);
+  });
+
+  it("a run whose own bound is larger than a reader's room keeps its own bound", async () => {
+    const ais = team();
+    const bound = { maxAttempts: 2, tokenCeiling: 40_000, deadlineMs: 60_000 };
+    await runWebStep(stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: memoryStore().prepare, bound }));
+    expect([...ceilingsOf(ais.haiku, /^WEB:(read1|pick):/u), ...ceilingsOf(ais.deepseek, /^WEB:read-top:/u)])
+      .toEqual(new Array(6).fill(40_000));
   });
 });
 
