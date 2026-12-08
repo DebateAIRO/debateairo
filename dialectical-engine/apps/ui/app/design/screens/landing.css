@@ -414,18 +414,20 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 .de .tName{grid-area:name;font-size:1.125rem;font-weight:600;line-height:1.5}
 .de .tDot{grid-area:dot;align-self:center;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--slab-line)}
 .de .tDot svg{width:12px;height:12px;opacity:0;transform:scale(.4);transition:opacity .2s var(--ease), transform var(--roll-d,.4s) var(--roll,var(--ease))}
-/* The figure ("RON 100 + 21", owner, 6 Dec 2026) never leaves its tile: each tile is a container, and the three
+/* The figure ("RON 100 (+21 VAT)", owner, 7 Dec 2026) never leaves its tile: each tile is a container, and the three
    figures share one size, the largest at which the longest of them (--amt-len characters, set on the slab) fits its
    tile; --amt-ch is a Piazzolla 600 tabular character's width in em, with a margin. */
 .de .tile{container-type:inline-size}
 .de .tAmt{--amt-fit:calc(100cqi / (var(--amt-len,10) * var(--amt-ch,.55)));grid-area:amt;margin-top:14px;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:min(3rem,var(--amt-fit));line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.de .tPlus{margin-inline:.14em;color:var(--slab-3);transition:color .2s var(--ease)}
+/* the tax after our price, "(+21 VAT)" (owner, 7 Dec 2026): half the price's size, fainter, on its baseline; isolated so a
+   right-to-left page keeps the brackets around it */
+.de .tVat{font-size:.5em;letter-spacing:0;opacity:.55;unicode-bidi:isolate}
 .de .tAmt .roll,.de .tAmt .rollS > span{height:1.2em}
 .de .tPer{grid-area:per;font-size:.875rem;line-height:1.45;color:var(--slab-3);transition:color .2s var(--ease)}
 /* under the figure: the total with the tax named, or that the place adds none (owner, 6 Dec 2026) */
 .de .tTax{grid-area:tax;margin-top:6px;font-size:.875rem;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--slab-3);transition:color .2s var(--ease)}
 .de .plans[data-plan="plus"] .tile-plus,.de .plans[data-plan="pro"] .tile-pro,.de .plans[data-plan="max"] .tile-max{background:transparent;color:var(--thumb-ink)}
-.de .plans[data-plan="plus"] .tile-plus :is(.tPer,.tTax,.tPlus),.de .plans[data-plan="pro"] .tile-pro :is(.tPer,.tTax,.tPlus),.de .plans[data-plan="max"] .tile-max :is(.tPer,.tTax,.tPlus){color:var(--thumb-2)}
+.de .plans[data-plan="plus"] .tile-plus :is(.tPer,.tTax),.de .plans[data-plan="pro"] .tile-pro :is(.tPer,.tTax),.de .plans[data-plan="max"] .tile-max :is(.tPer,.tTax){color:var(--thumb-2)}
 .de .plans[data-plan="plus"] .tile-plus .tDot,.de .plans[data-plan="pro"] .tile-pro .tDot,.de .plans[data-plan="max"] .tile-max .tDot{background:var(--thumb-ink);box-shadow:none;color:var(--thumb)}
 .de .plans[data-plan="plus"] .tile-plus .tDot svg,.de .plans[data-plan="pro"] .tile-pro .tDot svg,.de .plans[data-plan="max"] .tile-max .tDot svg{opacity:1;transform:none}
 /* Max in gold (owner, 2 Dec 2026). Its tick sits on the thumb, the slab's opposite, so it takes the other set of golds. */
@@ -628,7 +630,7 @@ html[data-theme-reveal]::view-transition-new(root): see the app-side rules below
 }
 @media (prefers-reduced-motion: reduce){
   /* (html: see the app-side rules below) */
-  .de .navBar::before,.de .rollS,.de .v-ro,.de .v-de,.de .btn2,.de .navCta,.de .thumb,.de .tile,.de .tPer,.de .tTax,.de .tPlus,.de .tDot svg,.de .pv,.de .qrX .pv,.de .qrArc,.de .topItem,.de .topItem::before,.de .topItem::after{transition:none}
+  .de .navBar::before,.de .rollS,.de .v-ro,.de .v-de,.de .btn2,.de .navCta,.de .thumb,.de .tile,.de .tPer,.de .tTax,.de .tDot svg,.de .pv,.de .qrX .pv,.de .qrArc,.de .topItem,.de .topItem::before,.de .topItem::after{transition:none}
   .de .topItem:hover,.de .topItem:focus-within{transform:none}
   .de .navCta:hover::after,.de .go:hover::after,.de .tile-max:hover::after{animation:none}
   .de .tile:active{transform:none}

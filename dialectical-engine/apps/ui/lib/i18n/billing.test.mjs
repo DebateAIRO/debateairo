@@ -528,3 +528,12 @@ test("the parts the redesign shows apart are the approved sentences, word for wo
     assert.ok(billing["billing.checkout.taxLabel"].endsWith(billing["billing.checkout.taxRow"]), `${code}: tax row`);
   }
 });
+
+test("a paid size's tax after our price reads \"(+21 VAT)\", in the reader's numbers and with the tax's own name", async () => {
+  const { formatTaxAdded } = await import("../billing/format.ts");
+  assert.equal(formatTaxAdded("en", "21.00", "VAT"), "(+21 VAT)");
+  assert.equal(formatTaxAdded("de", "3.80", "MwSt."), "(+3,80 MwSt.)");
+  assert.equal(formatTaxAdded("en", "210.00", "Sales tax"), "(+210 Sales tax)");
+  assert.equal(formatTaxAdded("en", "21", "VAT"), null);
+  assert.equal(formatTaxAdded("en", "21.00", "  "), null);
+});

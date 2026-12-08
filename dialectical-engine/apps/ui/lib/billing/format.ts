@@ -51,27 +51,15 @@ export function formatPlanMoney(locale: string, decimal: string, currency: Billi
 }
 
 /**
- * A paid size's figure where the place adds tax (owner, 6 Dec 2026: "RON 100 + 21 a month", the total in the line
- * under it): our price and the tax in one amount, the tax written as a bare number right after our price's own number,
- * so the currency stays where the reader's language puts it ("RON 100 + 21", "100 + 21 RON", "€20 + 3.80"). Null when
- * either is not a plain decimal price.
+ * The tax a paid size's figure carries after our price (owner, 7 Dec 2026: "RON 100 (+21 VAT)", the tax at half the
+ * price's size and fainter, the total in the line under it): the tax as a signed number in the reader's language, and the
+ * tax's own name, in brackets ("(+21 VAT)", "(+3,80 MwSt.)"). No currency: the price before it names it. Null when the
+ * tax is not a plain decimal price or the name is empty.
  */
-export function formatNetPlusTax(locale: string, net: string, tax: string, currency: BillingCurrency): string | null {
-  if (!DECIMAL_PRICE.test(net) || !DECIMAL_PRICE.test(tax)) return null;
-  const options: Intl.NumberFormatOptions = { style: "currency", currency, ...wholeDigits(net) };
-  let parts: Intl.NumberFormatPart[];
-  try {
-    parts = new Intl.NumberFormat(locale, options).formatToParts(Number(net));
-  } catch {
-    parts = new Intl.NumberFormat("en", options).formatToParts(Number(net));
-  }
-  const numeric = new Set<string>(["integer", "group", "decimal", "fraction"]);
-  let last = -1;
-  parts.forEach((part, index) => { if (numeric.has(part.type)) last = index; });
-  if (last < 0) return null;
-  const head = parts.slice(0, last + 1).map((part) => part.value).join("");
-  const tail = parts.slice(last + 1).map((part) => part.value).join("");
-  return `${head} + ${formatNumber(locale, Number(tax), wholeDigits(tax))}${tail}`;
+export function formatTaxAdded(locale: string, tax: string, taxName: string): string | null {
+  const name = taxName.trim();
+  if (!DECIMAL_PRICE.test(tax) || name === "") return null;
+  return `(${formatNumber(locale, Number(tax), { ...wholeDigits(tax), signDisplay: "always" })} ${name})`;
 }
 
 /**
