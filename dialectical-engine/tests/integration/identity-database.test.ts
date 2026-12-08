@@ -53,6 +53,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "account_erasure_notification_outbox", "account_erasure_request",
       "account_recovery_binding", "account_recovery_request",
       "account_recovery_state_event", "account_security_hold", "age_check",
+      // 0235 reading the AIs' work: an opening while it is made (ids, a code, a time); it leaves with the account, or when an hour old.
+      "ai_work_opening",
       // 0144 the small AI at step 2: one row naming the person, the cost and the time of each call.
       "ask_clarify_charge",
       // 0171 (the security review, F5): a call's charge reserved for its person before the call is paid, until the charge takes it or, an hour old, a
@@ -85,6 +87,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "email_sign_in_code", "email_sign_in_mail",
       // 0137 public debates: a free ask, a public dig's contribution, the debate's updates, the report's writer and charges.
       "free_public_ask",
+      // 0235 "Help us improve": one row per account that turned it off once; no row is on. It leaves with the account.
+      "improve_setting",
       // 0133 investigations: a debate and its digs, their closings and the one reserve.
       "investigation", "investigation_closing",
       // 0134 the dig model: each dig's level.
@@ -151,8 +155,6 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "recovery_permit", "recovery_permit_notice", "recovery_permit_notice_binding", "registration_region",
       // 0208 remember this device: one row per remembered browser (the device token's keyed hash), and each session one made; they leave with the account.
       "remembered_device", "remembered_device_session",
-      // 0235 reading a problem reply with consent: each opening of a reply by the Owner, and the person's switch; they leave with the account.
-      "reply_read", "reply_read_consent",
       // 0198 the report by email: one row per account per report version, only when the person ticked the box; it leaves with the account.
       "report_mail_wish",
       "restore_fence", "run_execution_binding",

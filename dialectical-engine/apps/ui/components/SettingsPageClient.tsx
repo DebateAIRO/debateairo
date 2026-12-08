@@ -19,7 +19,7 @@ import { UsageBars } from "@/components/billing/UsageBars";
 import { ConsentSettingsPanel } from "@/components/consent/ConsentSettingsPanel";
 import { useConsentCatalog } from "@/components/consent/useConsentCatalog";
 import { SettingsNav, SettingsPage, type SettingsNavLabels } from "@/components/settings/SettingsFrame";
-import { REPLY_READING_SECTION, ReplyReadingCard } from "@/components/settings/ReplyReadingCard";
+import { IMPROVE_SECTION, ImproveSettingCard } from "@/components/settings/ImproveSettingCard";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import { modelDot } from "@/lib/models";
@@ -88,9 +88,12 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
   const onPlan = useCallback((next: Readonly<{ billing: boolean; card: boolean }>) => {
     setPlan((shown) => (shown !== null && shown.billing === next.billing && shown.card === next.card ? shown : next));
   }, []);
-  // "Help us fix problems" is in the page's list only while its card is shown (offered, or a yes still on to take back).
-  const [readingShown, setReadingShown] = useState(false);
-  const onReadingShown = useCallback((shown: boolean) => { setReadingShown(shown); }, []);
+  // "Help us improve" is in the page's list only while its card is shown. The plan's usage reading says whether the plan is a
+  // paid one now, which shows the card too.
+  const [improveShown, setImproveShown] = useState(false);
+  const onImproveShown = useCallback((shown: boolean) => { setImproveShown(shown); }, []);
+  const [paidPlan, setPaidPlan] = useState(false);
+  const onUsagePlan = useCallback((planId: string | null) => { setPaidPlan(planId !== null && planId !== "FREE"); }, []);
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   // Back from the change form (or its request sent) unmounts the focused control: the Email card takes focus.
@@ -138,7 +141,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     ["email", t(catalog, "settings.email.title")],
     ["sessions", t(catalog, "settings.sessions.title")],
     ["privacy", t(consentCatalog, "consent.settings.title")],
-    ...(readingShown ? [[REPLY_READING_SECTION, t(catalog, "settings.replyReading.title")] as const] : []),
+    ...(improveShown ? [[IMPROVE_SECTION, t(catalog, "settings.improve.title")] as const] : []),
     ["export", t(catalog, "settings.export.title")],
     ["delete", t(catalog, "settings.erasure.title")]
   ];
@@ -146,9 +149,9 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     <SettingsPage title={nav.settings} titleRef={title} titleFocusable={focusTitle}
       nav={<SettingsNav page="settings" secs={secs} labels={nav} card={plan?.card ?? false} />}>
       <SubscriptionControls catalog={billingCatalog} locale={locale} renewalConsent={renewalConsent} testMode={testMode}
-        allowances={allowances} onPlan={onPlan} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded />} />
+        allowances={allowances} onPlan={onPlan} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded onPlan={onUsagePlan} />} />
       {/* No billing here (local mode, or billing off): a usage reading, when there is one, stands on its own. */}
-      {plan?.billing === false ? <UsageBars catalog={billingCatalog} locale={locale} /> : null}
+      {plan?.billing === false ? <UsageBars catalog={billingCatalog} locale={locale} onPlan={onUsagePlan} /> : null}
       <EmailSettingsCard
         catalog={catalog}
         notice={emailNotice}
@@ -160,7 +163,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
       />
       <SessionControls catalog={catalog} locale={locale} />
       <ConsentSettingsPanel />
-      <ReplyReadingCard catalog={catalog} locale={locale} onShown={onReadingShown} />
+      <ImproveSettingCard catalog={catalog} locale={locale} paidPlan={paidPlan} onShown={onImproveShown} />
       <DataExportCard catalog={catalog} locale={locale} />
       <AccountErasureControls catalog={catalog} locale={locale} />
     </SettingsPage>

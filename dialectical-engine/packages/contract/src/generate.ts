@@ -78,10 +78,10 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "POST /v1/auth/passkeys/after-sign-in": {...request(reference("PasskeyAfterSignInRequestSchema")),...response(reference("StepUpResponseSchema"))},
   "POST /v1/account/email-codes/off": {...request(reference("EmailCodesOffRequestSchema")),...response(reference("EmailCodesResponseSchema"))},
   "POST /v1/account/email-codes/on": {...request(reference("EmailCodesOnRequestSchema")),...response(reference("EmailCodesResponseSchema"))},
-  // Settings' "Help us fix problems" (0235): off unless the person turns it on; offered only while the server's setting is on.
-  "GET /v1/account/reply-reading": response(reference("ReplyReadingStateSchema")),
-  "POST /v1/account/reply-reading/on": {...request(reference("ReplyReadingOnRequestSchema")),...response(reference("ReplyReadingStateSchema"))},
-  "POST /v1/account/reply-reading/off": {...request(reference("ReplyReadingOffRequestSchema")),...response(reference("ReplyReadingStateSchema"))},
+  // Settings' "Help us improve" (0235): on unless the person turned it off; shown only while the server offers the reading.
+  "GET /v1/account/help-improve": response(reference("ImproveSettingSchema")),
+  "POST /v1/account/help-improve/off": {...request(reference("ImproveSettingRequestSchema")),...response(reference("ImproveSettingSchema"))},
+  "POST /v1/account/help-improve/on": {...request(reference("ImproveSettingRequestSchema")),...response(reference("ImproveSettingSchema"))},
   "GET /v1/account/new-passkeys": response(reference("NewPasskeysResponseSchema")),
   "POST /v1/account/new-passkeys/trust": {...request(reference("NewPasskeyDecisionRequestSchema")),responses:{"204":{description:"The new passkey is trusted from now"}}},
   "POST /v1/account/new-passkeys/remove": {...request(reference("NewPasskeyDecisionRequestSchema")),responses:{"204":{description:"The new passkey is removed and the sessions it let in ended"}}},

@@ -32,9 +32,9 @@ export const ACCOUNT_CREDENTIAL_SETTING = "debateai.session_credential";
  * the question check, the clarify charge and the synthesis check) and X37 (the ask-time discovery's record of each provider probe it
  * makes) and X39 (the Owner's list of the preview's approved buyers: an account found by its address's blind index, and each
  * listed account's address opened to be shown shortened) and X40 (the Owner's list of asks to get back into an account, 0188: each asking
- * account's address opened to be shown shortened, and whether it ever paid) and X41 (the Owner's "Read this reply", 0235: one problem
- * reply's seal opened under its debate's own content lease and key, only after 0235's door wrote the opening down and only with that
- * person's own switch on), in apps/api/src/main.ts, X29 (a report press's seal under the public debate's own run, upload check Task 9) in
+ * account's address opened to be shown shortened, and whether it ever paid) and X41 (the team's "Read this reply", 0235: one AI
+ * reply's seal opened under its debate's own content lease and key, only after 0235's door allowed the opening and wrote it down),
+ * in apps/api/src/main.ts, X29 (a report press's seal under the public debate's own run, upload check Task 9) in
  * apps/api/src/public-tree.ts, and X36 (the sign-in and recovery steps that hand out a stored secret or open a session on the API's
  * word: a passkey's credential and its sign-in, the list of the bound account's own passkeys a sign-in after the first step names to the
  * browser, a recovery's proof and its proof, a saved code's use) inside their repository methods in

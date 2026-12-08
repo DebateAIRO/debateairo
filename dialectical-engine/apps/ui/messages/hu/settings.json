@@ -246,15 +246,11 @@
   "settings.sessions.remembered": "Böngészők, ahol csak jelszóval jelentkezik be: {count}. Az összes munkamenet visszavonása ezeket is elfelejti.",
   "settings.sessions.forgetRemembered": "Megjegyzett eszközök elfelejtése",
   "settings.sessions.rememberedForgotten": "A megjegyzett eszközök elfelejtve. Minden bejelentkezés újra kéri a második lépést.",
-  "settings.replyReading.title": "Help us fix problems",
-  "settings.replyReading.text": "When something goes wrong in one of your debates, let our team read what the AIs replied in that debate, to find the fault. We read nothing while this is off. Every time someone reads a reply, it is written down. You can turn this off at any time.",
-  "settings.replyReading.onSince": "On since {date}.",
-  "settings.replyReading.off": "Off.",
-  "settings.replyReading.turnOn": "Turn on",
-  "settings.replyReading.turnOff": "Turn off",
-  "settings.replyReading.failed": "This could not be changed. Please try again.",
-  "settings.replyReading.readsNone": "Our team has not read any reply from your debates.",
-  "settings.replyReading.reads.one": "Our team has read replies from your debates {count} time. Last time: {date}.",
-  "settings.replyReading.reads.other": "Our team has read replies from your debates {count} times. Last time: {date}.",
-  "settings.replyReading.paused": "Our team is not reading any replies now; your yes from {date} is still on, and turning it off keeps it that way."
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

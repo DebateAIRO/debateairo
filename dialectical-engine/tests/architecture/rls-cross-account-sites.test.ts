@@ -60,7 +60,7 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * and since 0186, X39 the Owner's list of the preview's approved buyers: an account found by its address's blind index, and each
  * listed account's address opened to be shown shortened, one site both use; and since 0188, X40 the Owner's list of asks to get back
  * into an account: each asking account's address opened to be shown shortened, and whether it ever paid, one site both use; and since
- * 0235, X41 the Owner's "Read this reply": one problem reply's seal opened under its debate's own content lease and key.
+ * 0235, X41 the team's "Read this reply": one AI reply's seal opened under its debate's own content lease and key.
  * The file-level map alone cannot see a site added under an id already mapped to that file.
  */
 const EXPECTED_SITE_COUNTS: Readonly<Record<string, number>> = Object.freeze({ X10: 1, X11: 3, X14: 4, X18h: 1, X21: 2, X27: 1, X28: 3, X29: 1, X30: 2,
@@ -268,9 +268,9 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
   });
 
   /**
-   * 0235: "Read this reply" opens one problem reply of another account's debate, so the seal is opened on the request pool's system
-   * target: the debate's own content lease and its key, and nothing else. 0235's two doors (the checks, the person's record, the audit
-   * row, and the confirmation) and the person's own switch stay on the request pools, whose roles hold 0235's grants.
+   * 0235: "Read this reply" opens one AI reply of another account's debate, so the seal is opened on the request pool's system target:
+   * the debate's own content lease and its key, and nothing else. 0235's doors (the checks, the opening's row, the audit row, the
+   * confirmation, who may read) and the person's own "Help us improve" stay on the request pools, whose roles hold 0235's grants.
    */
   it("S4.3 (0235) X41 is \"Read this reply\"'s one opening: the debate's content lease and the reply's decryption, and the doors stay on the request pools", async () => {
     const main = await parse(MAIN);
@@ -280,8 +280,8 @@ describe("row-level security S01 C4: the apps/api cross-account sites and the T1
     expect(declared("openProblemReply")).toEqual([
       '({ runId, artifactId, sealed }: Readonly<{ runId: string; artifactId: string; sealed: CryptoEnvelope }>) => crossAccount("X41", () => '
       + 'withRunContentLease(pool, [runId], async () => openedReplyOf(await decryptContentForRun<unknown>(pool, runId, "ledger.raw_artifact", artifactId, sealed, null))))']);
-    expect(newsOf(main, "PostgresReplyReadRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["pool"]]);
-    expect(newsOf(main, "PostgresReplyReadingRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText())))
+    expect(newsOf(main, "PostgresAiWorkReadRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText()))).toEqual([["pool"]]);
+    expect(newsOf(main, "PostgresImproveSettingRepository").map((call) => (call.arguments ?? []).map((argument) => argument.getText())))
       .toEqual([["authorizationPool", "auditContextHasher"]]);
   });
 

@@ -619,10 +619,11 @@ const apiEnvironmentShape = {
     TURNSTILE_LOGIN_REQUIRED: z.enum(["true", "false"]).default("false"),
     TURNSTILE_RECOVERY_REQUIRED: z.enum(["true", "false"]).default("false"),
     /**
-     * Settings' "Help us fix problems" (migration 0235), OFF by default. While off, nobody is offered the switch, the Settings page
-     * shows nothing new, and the Owner's "Read this reply" is refused for everyone (the API hands this value to the database on
-     * every call, and the database refuses too). Switch it on only once the Privacy Policy says what the switch allows. Turning it
-     * off again stops every reading at once; a person's own "on" is kept and counts again only if it is switched back on.
+     * Reading the AIs' work (migration 0235), OFF by default. While off, the team's "Read this reply" is refused for everyone (the
+     * API hands this value to the database on every call, and the database refuses too) and Settings shows no "Help us improve".
+     * While on, the Owner and the members the Owner allowed may open an AI's reply of a debate asked on Free (unless the publication
+     * check kept it private), of a public debate's report, and of any other debate whose person has not turned "Help us improve" off.
+     * Switch it on only once the Privacy Policy says so. Turning it off again stops every reading at once; a person's "off" is kept.
      */
     IMPROVE_READING_OFFERED: z.enum(["true", "false"]).default("false"),
     /**

@@ -673,10 +673,10 @@ function storyStatusOf(run: MockRun, now = Date.now()): StoryStatus {
 type DigLink = { parent_run_id: string; child_run_id: string; places: string[]; mode: "quick" | "thorough"; created_at: string };
 
 let readingLevel: string | null = null;
-/** Settings' "Help us fix problems" (0235): when it was turned on, or null while off; two made-up readings already counted. */
-let replyReadingOnSince: string | null = null;
-const replyReadingState = () => ({ offered: true as const, state: replyReadingOnSince === null ? "off" as const : "on" as const,
-  on_since: replyReadingOnSince, reads: 2, last_read_at: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+/** Settings' "Help us improve" (0235): when it was turned off, or null while on (it starts on); shown, as for a paid-plan person. */
+let improveOffSince: string | null = null;
+const improveSetting = () => ({ offered: true as const, shown: true, state: improveOffSince === null ? "on" as const : "off" as const,
+  off_since: improveOffSince });
 const lastVisits = new Map<string, { seen_at: string; items: Record<string, string> }>();
 const digLinks: DigLink[] = [];
 
@@ -1425,7 +1425,7 @@ function startupCheck(): number {
   check("409 PASSKEY_NOT_YET_TRUSTED", C.PasskeyNotYetTrustedSchema, passkeyAfterSignIn.notYetTrusted);
   check("GET /v1/account/export", C.DataExportStatusSchema, passkeyAfterSignIn.exportStatus);
   check("GET /v1/account/sensitive-data-consent", C.SensitiveDataConsentStatusSchema, { status: "given" });
-  check("GET /v1/account/reply-reading", C.ReplyReadingStateSchema, replyReadingState());
+  check("GET /v1/account/help-improve", C.ImproveSettingSchema, improveSetting());
   check("GET /v1/account/legal-status", C.LegalStatusResponseSchema, { must_accept: [] });
   check("GET /v1/account/moderation-statements", C.ModerationStatementsSchema, MODERATION_STATEMENTS);
   check("GET /v1/geo/availability", C.GeoAvailabilityResponseSchema, { signup: true, pay: true, service: true });
@@ -2269,15 +2269,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (path === "/v1/account/sensitive-data-consent" && (isGet || method === "POST")) {
     return sendJson(req, res, 200, { status: "given" }, C.SensitiveDataConsentStatusSchema);
   }
-  // Settings' "Help us fix problems" (0235): offered here, off until turned on; the made-up count shows the line under it.
-  if (path === "/v1/account/reply-reading" && isGet) {
+  // Settings' "Help us improve" (0235): offered and shown here, on until turned off. The checkout page's plain line asks it too.
+  if (path === "/v1/account/help-improve" && isGet) {
     if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
-    return sendJson(req, res, 200, replyReadingState(), C.ReplyReadingStateSchema);
+    return sendJson(req, res, 200, improveSetting(), C.ImproveSettingSchema);
   }
-  if ((path === "/v1/account/reply-reading/on" || path === "/v1/account/reply-reading/off") && method === "POST") {
+  if ((path === "/v1/account/help-improve/off" || path === "/v1/account/help-improve/on") && method === "POST") {
     if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
-    replyReadingOnSince = path.endsWith("/on") ? (replyReadingOnSince ?? new Date().toISOString()) : null;
-    return sendJson(req, res, 200, replyReadingState(), C.ReplyReadingStateSchema);
+    improveOffSince = path.endsWith("/off") ? (improveOffSince ?? new Date().toISOString()) : null;
+    return sendJson(req, res, 200, improveSetting(), C.ImproveSettingSchema);
   }
   if (path === "/v1/account/legal-status" && isGet) return sendJson(req, res, 200, { must_accept: [] }, C.LegalStatusResponseSchema);
   if (path === "/v1/account/legal-accept" && method === "POST") return sendEmpty(req, res, 204);

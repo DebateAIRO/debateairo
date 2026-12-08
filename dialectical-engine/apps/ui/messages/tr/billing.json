@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Planımı şimdi başlatın. 14 gün içinde cayma hakkımı kullanırsam, yalnızca plan kredisinin kullandığım kısmı için ödeme yapacağımı anlıyorum.",
   "billing.checkout.withdrawalWhere": "Abone olduğunuz günden itibaren {days} gün içinde gerekçe göstermeden cayabilirsiniz: Ayarlar’da, Abonelik bölümünde “Sözleşmeden burada cayın” düğmesine, ardından “Caymayı onaylayın” düğmesine basın.",
   "billing.checkout.withdrawalLink": "Nasıl cayılır ve örnek cayma formu",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Abone ol ve öde",
   "billing.checkout.cardTitle": "Ödeme",
   "billing.checkout.cardNote": "Ödemeyi NETOPIA Payments’in güvenli sayfasında yaparsınız. Kart numaranız hiçbir zaman sunucularımıza ulaşmaz.",

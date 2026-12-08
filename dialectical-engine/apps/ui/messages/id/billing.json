@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Mulai paket saya sekarang. Saya memahami bahwa jika saya menarik diri dalam 14 hari, saya hanya membayar bagian kredit paket yang sudah saya gunakan.",
   "billing.checkout.withdrawalWhere": "Anda dapat menarik diri dalam {days} hari setelah berlangganan, tanpa memberikan alasan: di Pengaturan, di bagian Langganan, tekan “Tarik diri dari kontrak di sini”, lalu “Konfirmasi penarikan diri”.",
   "billing.checkout.withdrawalLink": "Cara menarik diri, dan formulir contoh penarikan",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Berlangganan dan bayar",
   "billing.checkout.cardTitle": "Pembayaran",
   "billing.checkout.cardNote": "Anda membayar di halaman aman NETOPIA Payments. Nomor kartu Anda tidak pernah sampai ke server kami.",

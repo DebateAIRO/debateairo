@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Iniciar mi plan ahora. Entiendo que, si desisto en un plazo de 14 días, pago solo la parte del crédito del plan que haya utilizado.",
   "billing.checkout.withdrawalWhere": "Puede desistir en un plazo de {days} días desde la suscripción, sin indicar el motivo: en Configuración, en Suscripción, pulse «Desistir del contrato aquí» y, después, «Confirmar desistimiento».",
   "billing.checkout.withdrawalLink": "Cómo desistir y modelo de formulario de desistimiento",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Suscribirse y pagar",
   "billing.checkout.cardTitle": "Pago",
   "billing.checkout.cardNote": "Paga en la página segura de NETOPIA Payments. El número de su tarjeta nunca llega a nuestros servidores.",

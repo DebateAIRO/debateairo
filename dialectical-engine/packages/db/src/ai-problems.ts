@@ -3,10 +3,10 @@ import type { StaffContext } from "@debateai/kernel";
 import { reportQuery } from "./ai-cost.js";
 
 /**
- * The Owner's AI problems page on the Team page (migration 0234): the AI calls of a span of days that were cut off, refused
- * by their step's check or not answered, the backups asked, how each ended, and the tasks that ended failed, read through
- * the database's staff door staff.read_ai_problems, which asks TEAM_GRANT inside the database. Run on the API's billing
- * role, as the AI cost reads are, in its own transaction under the same time limit (`reportQuery`). Ids, codes, counts,
+ * The AI problems page on the Team page (migration 0234): the AI calls of a span of days that were cut off, refused by their
+ * step's check or not answered, the backups asked, how each ended, and the tasks that ended failed, read through the
+ * database's staff door staff.read_ai_problems_v2 (0235), which lets in the Owner or a member who may read AI work. Run on the
+ * API's billing role, as the AI cost reads are, in its own transaction under the same time limit (`reportQuery`). Ids, codes, counts,
  * amounts and times only. The answer comes back as the database wrote it; the API arranges it (`@debateai/budget`'s
  * buildAiProblemsPage) and checks it against the contract.
  */
@@ -15,7 +15,7 @@ export class PostgresAiProblemsRepository {
 
   /** The last `days` UTC days (1 to 30). */
   async readSpan(context: StaffContext, tokenHash: string, days: number): Promise<unknown> {
-    return (await reportQuery<{ problems: unknown }>(this.pool, "SELECT staff.read_ai_problems($1::jsonb,$2,$3) AS problems",
+    return (await reportQuery<{ problems: unknown }>(this.pool, "SELECT staff.read_ai_problems_v2($1::jsonb,$2,$3) AS problems",
       [context, tokenHash, days]))?.problems ?? null;
   }
 }

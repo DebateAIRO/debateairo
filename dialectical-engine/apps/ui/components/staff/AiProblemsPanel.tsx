@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AI_PROBLEM_SPANS, ContractHttpError, type AiProblemKind, type AiProblemRow, type AiProblemsPage } from "@debateai/contract";
+import { AI_PROBLEM_SPANS, ContractHttpError, type AiProblemKind, type AiProblemRow, type AiProblemsTab } from "@debateai/contract";
 import { createAiProblemsClient, type AiProblemsClient } from "../../lib/aiProblemsApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
@@ -28,18 +28,19 @@ function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]
 }
 
 /**
- * The Owner's "AI problems": the AI calls of today, the last 7 or the last 30 days that were cut off at their output limit, refused
- * by their step's own check or never answered by the vendor, and the backups asked. Three groups: where it goes wrong (one line per
- * step, AI and kind, the worst first, with the rate, how they ended, the money, the limit and thinking of a cut-off, the rules of a
+ * The "AI problems": the AI calls of today, the last 7 or the last 30 days that were cut off at their output limit, refused by their
+ * step's own check or never answered by the vendor, and the backups asked. Three groups: where it goes wrong (one line per step, AI
+ * and kind, the worst first, with the rate, how they ended, the money, the limit and thinking of a cut-off, the rules of a
  * refusal), the latest problem calls one by one with filters, and the tasks that ended failed. The server is the only judge of who
- * the Owner is: a refused read renders nothing at all. A later read the server could not finish keeps the last answer and says so.
- * A problem call's stored reply can be read from its row ("Read this reply", 0235), only with that person's own consent; what was
- * read stays in the reading panel and goes when it closes, or when the span or the page changes.
+ * may see it (the Owner, and the members the Owner allowed to read AI work): a refused read renders nothing at all. A later read the
+ * server could not finish keeps the last answer and says so. While the server offers it, a call's stored reply can be read from its
+ * row ("Read this reply", 0235), from the row's first cell so it is in reach without scrolling the table sideways; what was read
+ * stays in the reading panel and goes when it closes, or when the span or the page changes.
  */
 export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiProblemsClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
   const api = useMemo(() => client ?? createAiProblemsClient(), [client]);
   const [days, setDays] = useState<number>(FIRST_SPAN);
-  const [page, setPage] = useState<AiProblemsPage | null>(null);
+  const [page, setPage] = useState<AiProblemsTab | null>(null);
   const [failed, setFailed] = useState(false);
   const [filters, setFilters] = useState<Filters>(ALL);
   const [reading, setReading] = useState<AiProblemRow | null>(null);
@@ -53,7 +54,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
     } catch (failure) {
       if (current !== reads.current) return;
       // A read the server could not finish, or that never reached it, keeps what is already shown and says so. A refusal is the
-      // server saying this is not the Owner: the tab goes, as it does when the first read is refused.
+      // server saying this is not the Owner or a reader: the tab goes, as it does when the first read is refused.
       const serverFault = failure instanceof ContractHttpError && (failure.status === 0 || failure.status >= 500);
       if (!serverFault) { setPage(null); setReading(null); }
       setFailed(serverFault);
@@ -151,17 +152,18 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
                 t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`), t(catalog, `${K}.col.rules`), t(catalog, `${K}.col.tokens`),
                 t(catalog, `${K}.col.charged`), t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.more`)]}
               rows={shown.map((row, at) => [`${row.at} ${String(at)}`, [
-                time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>, stepName(row), row.model, row.level ?? NOTHING,
+                page.reading && readableRow(row)
+                  ? <div key="time" className="stack g4">{time(row.at)}<Btn cls="out sm" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn></div>
+                  : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>, stepName(row), row.model, row.level ?? NOTHING,
                 row.backup ? `${kindWords(row.kind)} (${t(catalog, `${K}.asBackup`)})` : kindWords(row.kind),
                 rowRules(catalog, row), tokensLine(locale, row), row.charge_micros === null ? NOTHING : cost(row.charge_micros),
                 t(catalog, `${K}.endedOne.${row.ended}`),
                 <details key="more" data-ai-problems-ids><summary className="sm">{t(catalog, `${K}.latest.more`)}</summary>
                   {row.site === null ? null : <p className="sm t2 sf-id">{t(catalog, `${K}.latest.site`, { site: row.site })}</p>}
                   <p className="sm t2 sf-id" data-ai-problems-reply>{row.reply_ref === null ? t(catalog, `${K}.latest.noReply`) : t(catalog, `${K}.latest.reply`, { id: row.reply_ref })}</p>
-                  {readableRow(row) ? <Btn cls="out" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn> : null}
                 </details>
               ]] as const)}/>}
-          {reading === null ? null : <ReadReplyPanel key={reading.reply_ref ?? ""} row={reading} client={api} catalog={catalog} onClose={() => setReading(null)}/>}
+          {reading === null ? null : <ReadReplyPanel key={reading.reply_ref ?? ""} row={reading} client={api} catalog={catalog} locale={locale} onClose={() => setReading(null)}/>}
         </div>
       </Tray>}
 

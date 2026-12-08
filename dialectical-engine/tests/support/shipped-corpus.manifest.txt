@@ -207,7 +207,7 @@ apps/api/src/refusal-reasons.ts
 apps/api/src/registration.ts
 apps/api/src/release-loops.ts
 apps/api/src/release-state.ts
-apps/api/src/reply-reading.ts
+apps/api/src/improve-setting.ts
 apps/api/src/report-mail.ts
 apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
@@ -240,7 +240,7 @@ apps/api/src/staff/internal-allowances.ts
 apps/api/src/staff/preview-buyers.ts
 apps/api/src/staff/public-review.ts
 apps/api/src/staff/recovery-permits.ts
-apps/api/src/staff/reply-read.ts
+apps/api/src/staff/ai-work-read.ts
 apps/api/src/staff/routes.ts
 apps/api/src/staff/runtime.ts
 apps/api/src/staff/team-allowances.ts
@@ -785,10 +785,11 @@ apps/ui/components/legal/LegalNav.tsx
 apps/ui/components/legal/LegalPageLayout.tsx
 apps/ui/components/modeTransition.test.mjs
 apps/ui/components/modeTransition.ts
-apps/ui/components/settings/ReplyReadingCard.tsx
+apps/ui/components/settings/ImproveSettingCard.tsx
 apps/ui/components/settings/SettingsFrame.tsx
 apps/ui/components/staff/AiCostPanel.tsx
 apps/ui/components/staff/AiProblemsPanel.tsx
+apps/ui/components/staff/AiWorkReadersPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
@@ -916,6 +917,7 @@ apps/ui/lib/ageConfirmation.ts
 apps/ui/lib/aiCostApi.ts
 apps/ui/lib/aiDisclosure.ts
 apps/ui/lib/aiProblemsApi.ts
+apps/ui/lib/aiWorkReadersApi.ts
 apps/ui/lib/api.ts
 apps/ui/lib/askApi.ts
 apps/ui/lib/authCodeAttempt.ts
@@ -1574,7 +1576,7 @@ packages/db/src/recovery.ts
 packages/db/src/registration-country.ts
 packages/db/src/release-state.ts
 packages/db/src/remembered-device.ts
-packages/db/src/reply-reading.ts
+packages/db/src/ai-work-reading.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/run-cost-substitution.ts

@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Porniți-mi abonamentul acum. Înțeleg că, dacă mă retrag în 14 zile, plătesc doar partea din creditul abonamentului pe care am folosit-o.",
   "billing.checkout.withdrawalWhere": "Vă puteți retrage în {days} zile de la abonare, fără să indicați un motiv: în Setări, la Abonament, apăsați „Retrageți-vă din contract aici”, apoi „Confirmați retragerea”.",
   "billing.checkout.withdrawalLink": "Cum vă retrageți și formularul-tip de retragere",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Abonați-vă și plătiți",
   "billing.checkout.cardTitle": "Plata",
   "billing.checkout.cardNote": "Plătiți pe pagina securizată NETOPIA Payments. Numărul cardului dvs. nu ajunge niciodată pe serverele noastre.",

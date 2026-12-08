@@ -259,9 +259,10 @@ describe("the Team page's own list of tabs", () => {
     expect(S["staff.aiCost.tab"]).toBe("AI cost");
   });
 
-  it("adds the Owner's AI problems as their own tab right after Failed steps, named by its catalogue title", () => {
+  it("adds the AI problems as their own tab right after Failed steps, named by its catalogue title, with the Owner's list of who may read AI work", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/admin/team/page.tsx"), "utf8");
-    expect(source).toContain('<TeamTab id="problems" label={t(catalog, "staff.aiProblems.tab")}><AiProblemsPanel locale={locale} catalog={catalog}/></TeamTab>');
+    expect(source).toContain('<TeamTab id="problems" label={t(catalog, "staff.aiProblems.tab")}><AiProblemsPanel locale={locale} catalog={catalog}/>'
+      + '<AiWorkReadersPanel locale={locale} catalog={catalog}/></TeamTab>');
     expect(S["staff.aiProblems.tab"]).toBe("AI problems");
   });
 

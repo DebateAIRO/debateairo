@@ -1,6 +1,7 @@
 // tests/unit/ai-problems-routes.test.ts
-// The Owner's AI problems over HTTP, on fake ports: only the Owner reads, and nothing is read before that is known; the span is
-// today, the last 7 or the last 30 days (7 when none is named), any other span answers 422; an absent service answers 404, a
+// The AI problems over HTTP, on fake ports: a current staff session first, and the database's door decides whether it is the Owner
+// or a member who may read AI work (0235), so a refusal there reads nothing; the span is today, the last 7 or the last 30 days (7 when
+// none is named), any other span answers 422; `reading` is the server's IMPROVE_READING_OFFERED; an absent service answers 404, a
 // database answer that does not fit the contract 503, and a read the database stopped at its time limit 503. Data is made up.
 import { describe, expect, it } from "vitest";
 import type { AiProblemsSpanAnswer } from "@debateai/budget";
@@ -18,29 +19,28 @@ const SPAN: AiProblemsSpanAnswer = {
   tasks: { reports: { count: 0, newest: [] }, stories: { count: 0, newest: [] }, debates: { count: 0, newest: [] } }
 };
 
-function world(input: Readonly<{ designation?: string; capable?: boolean; absent?: boolean; span?: unknown; fails?: unknown }> = {}) {
+function world(input: Readonly<{ designation?: string; current?: boolean; absent?: boolean; span?: unknown; fails?: unknown; reading?: boolean }> = {}) {
   const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
   const reads: unknown[][] = [];
   const headers: Record<string, string> = {};
   const authentication = { context: { userId: "u", staffId: "s", designation: input.designation ?? "OWNER" }, baseSession: { tokenHash: "t" } };
   registerAiProblemRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
-    () => input.absent === true ? undefined : ({ repository: {
+    () => input.absent === true ? undefined : ({ readingOffered: input.reading ?? false, repository: {
       readSpan: async (...args: unknown[]) => { reads.push(args); if ("fails" in input) throw input.fails; return "span" in input ? input.span : SPAN; }
     } }),
-    () => ({ requireCapability: async (_authentication: unknown, capability: string) => {
-      if (capability !== "TEAM_GRANT" || input.capable === false) throw new AiProblemsHttpError(403, "STAFF_REQUEST_REFUSED");
-    } }) as never,
+    () => ({ assertCurrent: async () => { if (input.current === false) throw new Error("STAFF_AUTHORITY_INVALID"); } }) as never,
     () => authentication as never);
   const reply = { header: (name: string, value: string) => { headers[name] = value; return reply; } };
   const call = (request: object = {}) => handlers.get("GET /v1/admin/ai-problems")!({ params: {}, query: {}, ...request }, reply);
   return { call, reads, headers };
 }
 
-describe("the Owner's AI problems", () => {
-  it("reads the last 7 days by default, for the Owner, never cached, and names each step in plain words", async () => {
+describe("the AI problems", () => {
+  it("reads the last 7 days by default, never cached, and names each step in plain words", async () => {
     const here = world();
-    const page = await here.call() as { days: number; lines: Array<{ step: string; words: string; sends: number }> };
+    const page = await here.call() as { days: number; reading: boolean; lines: Array<{ step: string; words: string; sends: number }> };
     expect(page.days).toBe(7);
+    expect(page.reading).toBe(false);
     expect(page.lines).toEqual([expect.objectContaining({ step: "STORY:CHECKER", words: "checking the story", sends: 7 })]);
     expect(here.reads).toEqual([[expect.objectContaining({ designation: "OWNER" }), "t", 7]]);
     expect(here.headers["Cache-Control"]).toBe("no-store");
@@ -56,13 +56,21 @@ describe("the Owner's AI problems", () => {
     }
   });
 
-  it("only the Owner: refused without TEAM_GRANT and for a staff member who is not the Owner, and nothing is read", async () => {
-    for (const refused of [world({ designation: "MEMBER" }), world({ capable: false })]) {
-      await expect(refused.call()).rejects.toMatchObject({ status: 403, code: "STAFF_REQUEST_REFUSED" });
-      // A bad span does not tell a refused caller anything more.
-      await expect(refused.call({ query: { days: "14" } })).rejects.toMatchObject({ status: 403 });
-      expect(refused.reads).toEqual([]);
-    }
+  it("a staff session that is not current is refused before anything is read; a member is asked of the database, which decides", async () => {
+    const stale = world({ current: false });
+    await expect(stale.call()).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    // A bad span does not tell a refused caller anything more.
+    await expect(stale.call({ query: { days: "14" } })).rejects.toThrow("STAFF_AUTHORITY_INVALID");
+    expect(stale.reads).toEqual([]);
+    const member = world({ designation: "MEMBER" });
+    await member.call();
+    expect(member.reads).toEqual([[expect.objectContaining({ designation: "MEMBER" }), "t", 7]]);
+    const refused = Object.assign(new Error("STAFF_AUTHORITY_INVALID"), { code: "P0001" });
+    await expect(world({ designation: "MEMBER", fails: refused }).call()).rejects.toBe(refused);
+  });
+
+  it("says whether a row's stored reply may be opened here: the server's setting", async () => {
+    expect(await world({ reading: true }).call()).toMatchObject({ reading: true });
   });
 
   it("an absent service answers 404; a database answer that does not fit the contract answers 503, never half a page", async () => {

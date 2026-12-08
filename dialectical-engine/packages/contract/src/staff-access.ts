@@ -196,7 +196,10 @@ export const StaffActionIntentSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("RECOVERY_PERMIT_APPROVE"), ...RecoveryPermitDecisionShape }).strict(),
     z.object({ action: z.literal("RECOVERY_PERMIT_REFUSE"), ...RecoveryPermitDecisionShape }).strict(),
     // Bound under the existing action TEAM_GRANT, which only the Owner holds; the gate and the halt it means are in the proof's body.
-    z.object({ action: z.literal("GATE_REOPEN"), ...GateReopenShape }).strict()
+    z.object({ action: z.literal("GATE_REOPEN"), ...GateReopenShape }).strict(),
+    // 0235: both bound under the existing action TEAM_GRANT, which only the Owner holds; the change and the member are in the proof's body.
+    z.object({ action: z.literal("AI_WORK_READER_GIVE"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict(),
+    z.object({ action: z.literal("AI_WORK_READER_TAKE_BACK"), target_staff_id: z.uuid(), operation_id: z.uuid() }).strict()
 ]);
 export const StaffActionOptionsRequestSchema = z.object({ intent: StaffActionIntentSchema }).strict();
 export const StaffActionVerifyRequestSchema = z.object({ intent: StaffActionIntentSchema,
@@ -567,42 +570,62 @@ export const AiProblemsPageSchema = z.object({
     }).strict()
 }).strict();
 export type AiProblemsPage = z.infer<typeof AiProblemsPageSchema>;
+/**
+ * What GET /v1/admin/ai-problems answers: the page, and `reading`, whether a row's stored reply may be opened here ("Read this reply",
+ * 0235): the server offers the reading (IMPROVE_READING_OFFERED).
+ */
+export const AiProblemsTabSchema = z.object({ ...AiProblemsPageSchema.shape, reading: z.boolean() }).strict();
+export type AiProblemsTab = z.infer<typeof AiProblemsTabSchema>;
 
 /**
- * "Read this reply" on the AI problems tab (migration 0235): the Owner opens one problem send's stored reply (a reply that was
- * refused, cut off or failed), only for a person who turned on "Help us fix problems" themselves, and only while the server offers
- * that switch. `ref` is the row's `reply_ref`. `reason` is one code of a fixed list, chosen on the page and kept with the record of
- * the opening; never free text, so nothing kept can say what the reply held. Every opening is written down before the reply is
- * opened.
+ * "Read this reply" (migration 0235): the Owner, or a team member the Owner gave "may read AI work", opens one stored AI reply, good
+ * or failed, with its technical facts, to find faults and make the answers better. Only while the server offers it
+ * (IMPROVE_READING_OFFERED); a debate asked on Free that the publication check did not keep private, and a public debate's report
+ * call, always; any other debate only while its person's "Help us improve" is on. `ref` is the row's `reply_ref`; the body is empty.
+ * Every opening is written in the staff audit trail (reference `ai-work-read:<ref>`) before the reply is opened.
  */
-export const ReplyReadParamsSchema = z.object({ ref: z.uuid() }).strict();
+export const AiWorkReadParamsSchema = z.object({ ref: z.uuid() }).strict();
+export const AiWorkReadRequestSchema = z.object({}).strict();
+const AiWorkCountSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 /**
- * Why the Owner reads a reply: REFUSAL_UNCLEAR (the broken rule's code does not explain the fault), CUT_OFF (the reply was cut off),
- * WRONG_RESULT_REPORTED (a person reported a wrong result), FIX_CHECK (checking that a fix worked), OTHER. The database's CHECK
- * names the same list.
+ * What the reader sees, on the page only: the reply as the AI wrote it, the step's check's own words on why it refused it (null when
+ * it gave none), what allowed the opening, and the facts the ledger keeps beside the reply: its call (call site, model, how it ended,
+ * thinking level, when it started and finished), how it was read (parse status, failure class, finish reason), its limit, its
+ * thinking tokens and the broken rules' codes. Never logged, cached or stored elsewhere; answered with no-store.
  */
-export const REPLY_READ_REASONS = Object.freeze(["REFUSAL_UNCLEAR", "CUT_OFF", "WRONG_RESULT_REPORTED", "FIX_CHECK", "OTHER"] as const);
-export type ReplyReadReason = typeof REPLY_READ_REASONS[number];
-export const ReplyReadRequestSchema = z.object({ reason: z.enum(REPLY_READ_REASONS) }).strict();
-/**
- * What the Owner sees, on the page only: the reply as the AI wrote it, and the step's check's own words on why it refused it (null
- * when it gave none). Never logged, cached or stored elsewhere; answered with no-store.
- */
-export const ReplyReadResponseSchema = z.object({
+export const AiWorkReadResponseSchema = z.object({
     reply: z.string().max(2_000_000), refusal_detail: z.string().max(200_000).nullable(),
-    parse_status: z.enum(["PARSED", "UNPARSED", "PARSE_FAILED", "SCHEMA_FAILED"])
+    basis: z.enum(["FREE", "PUBLIC_REPORT", "PAID"]),
+    facts: z.object({
+        site: z.string().max(400).nullable(), model: z.string().max(200).nullable(), outcome: z.string().max(40).nullable(), level: z.string().max(40).nullable(),
+        started_at: z.string().max(64).nullable(), finished_at: z.string().max(64).nullable(),
+        parse_status: z.enum(["PARSED", "UNPARSED", "PARSE_FAILED", "SCHEMA_FAILED"]), failure_class: z.string().max(64).nullable(),
+        finish_reason: z.string().max(64).nullable(), limit: AiWorkCountSchema.nullable(), thinking_tokens: AiWorkCountSchema.nullable(),
+        issues: z.array(z.string().max(200)).max(64).nullable()
+    }).strict()
 }).strict();
-export type ReplyReadResponse = z.infer<typeof ReplyReadResponseSchema>;
+export type AiWorkReadResponse = z.infer<typeof AiWorkReadResponseSchema>;
 /**
- * Why a reply was not opened, each answered as `{ error: code }`: REPLY_READ_NOT_ALLOWED (the person has not allowed reading, or
- * turned it off), REPLY_READ_NOT_OFFERED (the server does not offer the switch), REPLY_READ_DEBATE_GONE (the debate was erased or
- * its key is gone), REPLY_READ_NOT_A_PROBLEM (no such reply, or the send was not a problem), REPLY_READ_NOT_THEIRS (the call ran for
- * someone other than the debate's owner: a report on a public debate, run on the author's or another digger's run),
- * REPLY_READ_ACCOUNT_CLOSED (the person's account is closed or closing). Nothing was opened in any of them.
+ * Why a reply was not opened, each answered as `{ error: code }`: AI_WORK_READ_NOT_OFFERED (the server does not offer the reading),
+ * AI_WORK_READ_NOT_FOUND (no such reply, or not an AI's reply), AI_WORK_READ_ACCOUNT_CLOSED (the debate's account is closed or
+ * closing), AI_WORK_READ_CHANGED_HANDS (the debate changed hands), AI_WORK_READ_DEBATE_GONE (the debate was erased or its key is
+ * gone), AI_WORK_READ_TURNED_OFF (a paid-plan debate whose person turned "Help us improve" off, now or while it was being opened),
+ * AI_WORK_READ_EXPIRED (the opening took too long; ask again). Nothing was opened in any of them.
  */
-export const REPLY_READ_REFUSALS = Object.freeze(["REPLY_READ_NOT_ALLOWED", "REPLY_READ_NOT_OFFERED", "REPLY_READ_DEBATE_GONE",
-    "REPLY_READ_NOT_A_PROBLEM", "REPLY_READ_NOT_THEIRS", "REPLY_READ_ACCOUNT_CLOSED"] as const);
-export type ReplyReadRefusalCode = typeof REPLY_READ_REFUSALS[number];
+export const AI_WORK_READ_REFUSALS = Object.freeze(["AI_WORK_READ_NOT_OFFERED", "AI_WORK_READ_NOT_FOUND", "AI_WORK_READ_ACCOUNT_CLOSED",
+    "AI_WORK_READ_CHANGED_HANDS", "AI_WORK_READ_DEBATE_GONE", "AI_WORK_READ_TURNED_OFF", "AI_WORK_READ_EXPIRED"] as const);
+export type AiWorkReadRefusalCode = typeof AI_WORK_READ_REFUSALS[number];
+/**
+ * The Owner's list of who may read AI work (0235), on the AI problems tab: every active member but the Owner, named as the
+ * Allowances tab names them, with since when they may (null: they may not). The Owner gives it and takes it back with the key;
+ * the proof binds the change, the member and the operation.
+ */
+export const AiWorkReadersPageSchema = z.object({
+    members: z.array(z.object({ staff_id: z.uuid(), pseudonym: z.string().regex(/^staff-[0-9a-f]{32}$/u), since: z.iso.datetime({ offset: true }).nullable() }).strict()).max(100)
+}).strict();
+export type AiWorkReadersPage = z.infer<typeof AiWorkReadersPageSchema>;
+export const AiWorkReaderParamsSchema = z.object({ staffId: z.uuid() }).strict();
+export const AiWorkReaderChangeRequestSchema = z.object({ operation_id: z.uuid(), proof_handle: OpaqueHandleSchema }).strict();
 
 /**
  * The Owner's "Gates" tab on the Team page: each spending gate as the gate itself answers (on or stopped, since when, why,
@@ -680,7 +703,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
-        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "POST /v1/admin/ai-problems/replies/{ref}/read",
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "POST /v1/admin/ai-work/{ref}/read",
+        "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
     ]),
     resources: Object.freeze({
@@ -702,7 +726,8 @@ export const staffContractInventory = Object.freeze({
         RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
         FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema,
         AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema,
-        AiProblemsQuerySchema, AiProblemsPageSchema, ReplyReadParamsSchema, ReplyReadRequestSchema, ReplyReadResponseSchema,
+        AiProblemsQuerySchema, AiProblemsPageSchema, AiProblemsTabSchema, AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
+        AiWorkReadersPageSchema, AiWorkReaderParamsSchema, AiWorkReaderChangeRequestSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
     })
 });

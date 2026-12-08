@@ -205,8 +205,8 @@ tests/integration/public-listing-0232.test.ts
 tests/integration/refusal-record-0233.test.ts
 # The Owner's AI problems (0234): on seeded sends (a cut-off, a refused reply with its rules, a failed vendor call, a backup that answered, a private and a public debate) the read's kinds, endings, rates and charges, the newest sends and the failed tasks, who may call the read and the door, and that nothing a person or a model wrote comes back.
 tests/integration/ai-problems-0234.test.ts
-# Reading a problem reply with consent (0235): the person's switch and its guards, the Owner's opening (refused without the grant, for
-# a staff member who is not the Owner, with the person's switch off, with the server's setting off, for a healthy send, for an erased
-# debate and a closed account), the record and the audit row written before the sealed reply is handed back, the confirmation after a
-# switch-off, and the account's deletion taking its rows.
-tests/integration/reply-reading-0235.test.ts
+# Reading the AIs' work (0235): "Help us improve" on with no row, off and on again and its guards; the opening of a paid-plan debate's
+# reply (refused off, refused when turned off and on during the opening), of a Free debate's with no row and with the setting off, of a
+# healthy reply; refused for an erased debate, a closed account, the server's setting off and a member without "may read AI work" (in
+# the database); the Owner's gift and taking back under a key proof; the audit row before the sealed reply; and the step applied twice.
+tests/integration/ai-work-reading-0235.test.ts

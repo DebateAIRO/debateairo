@@ -10,12 +10,12 @@ base verifier).
 
 Every migration after 0110 is a forward step in an ordered chain anchored on 0110; 0111 (NETOPIA, PR-54, PR-58) is the
 first, the auth DB batch (0112, below) the second, Part C's prices (0113, below) the third, role rotation (0114,
-below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth, and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth, and a new passkey waits (0201, below) the ninety-first, and one dig per card under a public debate's main question (0202, below) the ninety-second, and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth, and a refusal says why, and a public report's reservation (0206, below) the ninety-sixth, and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second, and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading a problem reply with consent (0235, below) the one hundred and twenty-fifth. A step is added with new files only; NNNN is its number, the step before's number plus one:
+below) the fourth, the data export (0115, V-41) the fifth, the mail locale (0116, below) the sixth, the debate shape's map (0117, below) the seventh, the language check (0118, below) the eighth, the reclaim resume (0119, below) the ninth, the reply measures (0120, below) the tenth, the engine verdict (0121, below) the eleventh, the engine's map answer step (0122, below) the twelfth, the side-by-side releases (0123, below) the thirteenth, the settings activation (0124, below) the fourteenth, the Italy-specific approval (0125, below) the fifteenth, the synthesis check (0126, below) the sixteenth, the publication review (0127, below) the seventeenth, the threat reports (0128, below) the eighteenth, the support answer scope (0129, below) the nineteenth, row-level security (0130, below) the twentieth, the V4 account memory (0131, below) the twenty-first, the web evidence store (0132, below) the twenty-second, the investigations (0133, below) the twenty-third, the dig model with the month pause (0134, below) the twenty-fourth, the dig picks (0135, below) the twenty-fifth, the investigation reports (0136, below) the twenty-sixth, the public debates (0137, below) the twenty-seventh, the tree updates (0138, below) the twenty-eighth, the passage retention (0139, below) the twenty-ninth, the funded spend kinds (0140, below) the thirtieth, the path suggestions (0141, below) the thirty-first, the team's one limit (0142, below) the thirty-second, the hand-over (0143, below) the thirty-third, the small AI's quota charge (0144, below) the thirty-fourth, the pages waiting after "Add to researched" (0145, below) the thirty-fifth, the Owner's allowances for team members (0146, below) the thirty-sixth, the public tree (0147, below) the thirty-seventh, an erased account keeping its public debates (0148, below) the thirty-eighth, a funded person's public report in the team's month (0149, below) the thirty-ninth, a public debate under review (0150, below) the fortieth, the Report button with the sealed originals' six months (0151, below) the forty-first and a reporter's own reports in their export with what the AI checks on public rows used (0152, below) the forty-second, a finished dig's mark (0153, below) the forty-third, Iceland and Liechtenstein in the Region list (0154, below) the forty-fourth, the owner's two writes on their own answer (0155, below) the forty-fifth, the moderation notice (0156, below) the forty-sixth, the moderation statements (0157, below) the forty-seventh, the small AIs before Start in the person's quota (0158, below) the forty-eighth, the chosen paths sealed per run (0159, below) the forty-ninth, the path results per run (0160, below) the fiftieth, the path progress per run (0161, below) the fifty-first, the saved questions (0162, below) the fifty-second, the carry-on digs without a live sign-in (0163, below) the fifty-third, a dig under the main question updating the main answer (0164, below) the fifty-fourth, a failed question giving back its path-list charge (0165, below) the fifty-fifth, a later main-answer version revising the newest one, whichever table holds it (0166, below) the fifty-sixth, a visitor's report of a public debate carried by a run of their own (0167, below) the fifty-seventh, a debate an update set aside continuing where it stopped (0168, below) the fifty-eighth, the runner reading which settings are switched on (0169, below) the fifty-ninth, the daily outbound mail limit (0170, below) the sixtieth, the security review's fixes in the database (0171, below) the sixty-first, the moderation notice fixes (0172, below) the sixty-second, the check's answer on a report a person already closed (0173, below) the sixty-third, 0150's staff review door without a ground closed to the runtime (0174, below) the sixty-fourth, the statement to a debate's author saying an AI read the report first only for a verdict (0175, below) the sixty-fifth, everyone told "until the review ends" hearing how it ended (0176, below) the sixty-sixth, an erased account's owner reference leaving its debates (0177, below) the sixty-seventh, the security fixes of audit run 3 (0178, below) the sixty-eighth, the three recovery notice due indexes (0179, 0180 and 0181, below) the sixty-ninth to seventy-first, the MFA recovery control user index (0182, below) the seventy-second, a sign-up not finished within 24 hours being deleted (0183, below) the seventy-third, and the staff re-key permit (0184, below) the seventy-fourth, and the reader of the release switches (0185, below) the seventy-fifth, and the preview's approved buyers (0186, below) the seventy-sixth, and the passkeys a sign-in after the first step may use (0187, below) the seventy-seventh, and the recovery permit (0188, below) the seventy-eighth, and a Free debate the publication check kept private (0189, below) the seventy-ninth, and the check deleting a public debate with the Free sweep reading past waiting debates (0190, below) the eightieth, and the Owner adding a buyer with the security key alone (0191, below) the eighty-first, and the sign-up country read for prices (0192, below) the eighty-second, and a Google sign-in connecting to its account by itself (0193, below) the eighty-third, and upvotes on public debates (0194, below) the eighty-fourth, and where each report on a public debate stands (0195, below) the eighty-fifth, and a dig's last step getting another try (0196, below) the eighty-sixth, and a private dig's rewrite getting another try (0197, below) the eighty-seventh, and the report by email (0198, below) the eighty-eighth, and a passkey added right after a sign-in (0199, below) the eighty-ninth, and sign in with an emailed code (0200, below) the ninetieth, and a new passkey waits (0201, below) the ninety-first, and one dig per card under a public debate's main question (0202, below) the ninety-second, and a session survives a change of its browser line (0203, below) the ninety-third, and what the person's own lists need (0204, below) the ninety-fourth, and the publication check's record holds a refusal for personal details (0205, below) the ninety-fifth, and a refusal says why, and a public report's reservation (0206, below) the ninety-sixth, and what a debate really cost in AI money (0207, below) the ninety-seventh, and remember this device (0208, below) the ninety-eighth, and a gate re-opened from the Team page (0209, below) the ninety-ninth, and the indexes by debate (0210 to 0230, below) the hundredth to the one hundred and twentieth, and a session checked without a write (0231, below) the one hundred and twenty-first, and the list of public debates (0232, below) the one hundred and twenty-second, and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth. A step is added with new files only; NNNN is its number, the step before's number plus one:
 
 1. `migrations/NNNN_<name>.sql`: the SQL, forward-only and replayable.
 2. A manifest in `lineage/`, shaped like `billing-netopia-forward111.json`: its version, the recipe's SHA-256,
    `previous` = the name, manifest SHA-256 and EFFECTIVE verifier SHA-256 of the step before (after 0235: 0235,
-   `reply-reading-forward0235.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
+   `ai-work-reading-forward0235.json`, and `verify-effective-capabilities-130.sql`, which supersedes 0111's,
    which 0112 to 0129 keep; 0131 to 0235 keep 0130's),
    and its own migration and verifier. (0111's own `previous` is 0110: `auth-dev-preview-20261006-forward110.json`
    and the sealed `verify-effective-capabilities.sql`.)
@@ -3034,72 +3034,93 @@ Until the step is applied anywhere its SQL may still change; after an SQL edit r
 one-liner of 0184's section, with this step's manifest). When another branch takes 0234 first on `origin/dev`, renumber this
 step as 0193's section says and set `previous` to the step then before it.
 
-## Reading a problem reply, with consent (0235)
+## Reading the AIs' work (0235)
 
-The one hundred and twenty-fifth chain step, after the Owner's AI problems (0234). When an AI's reply in a debate is refused by
-its step's own check, cut off at its output limit or fails, the reply and the refusal's whole detail are sealed under the
-debate's own key (`packages/ledger` `appendRawArtifact`), so nobody reads them, the team included. This step lets the Owner open
-one such reply to find the fault, only for a person who turned on "Help us fix problems" in Settings themselves, only while that
-switch is on, and only while the server offers the switch at all.
+The one hundred and twenty-fifth chain step, after the Owner's AI problems (0234). Every reply an AI sends in a debate is stored
+with its run, its text sealed under the debate's own key (`packages/ledger` `appendRawArtifact`), so nobody reads it, the team
+included. This step lets the team open one reply, good or failed, with its technical facts, to find faults and make the answers
+better: the Owner, and each team member the Owner gave "may read AI work" on the Team page. A debate asked on Free (unless the
+publication check kept it, or the dig, private), and a public debate's report call, may be opened; any other debate (a paid-plan
+one, or a Free one or a dig the check kept private) only while its person's "Help us improve" is on, which it is unless they
+turned it off in Settings.
+Nothing at all while the server's setting `IMPROVE_READING_OFFERED` is off.
 
-- `0235_reply_reading.sql`, `reply-reading-forward0235.json`, `packages/db/src/migration-forward0235.ts` (`loadForward0235`,
-  appended last to `STEPS`, `MIGRATION_FORWARD0235_` refusals): two tables and nine definers.
-  - `identity.reply_read_consent`: one row per account that used the switch; no row means off. When it was last turned on and
-    off. Only the person's own switch writes it.
-  - `identity.reply_read`: one row per opening, keyed by the staff audit row's operation id: whose debate (the account, with
-    `ON DELETE CASCADE`), which run and reply, which staff member, the Owner's reason and when. The reason is `reason_code`, one
-    of a fixed list the CHECK names (`REFUSAL_UNCLEAR`, `CUT_OFF`, `WRONG_RESULT_REPORTED`, `FIX_CHECK`, `OTHER`), never free
-    text, so nothing kept here can say what a reply held. Ids and a code only, never the reply. Append-only
-    (`reply_read_immutable` refuses an UPDATE); no reference to the run, so erasing a debate keeps working as before and keeps
-    the record that it was read.
+- `0235_ai_work_reading.sql`, `ai-work-reading-forward0235.json`, `packages/db/src/migration-forward0235.ts` (`loadForward0235`,
+  appended last to `STEPS`, `MIGRATION_FORWARD0235_` refusals): three tables and fourteen functions.
+  - `identity.improve_setting`: one row per account that turned "Help us improve" off at least once; no row means on. Whether it
+    is on now, when it was last turned off (`off_at`, always set) and last turned back on. Only the person's own two functions
+    write it, each under the person's advisory lock (`improve-setting:<user id>`, exclusive), with the time taken after the lock.
+  - `identity.ai_work_opening`: one row per opening while it is made, keyed by the staff audit row's operation id: the account
+    (`ON DELETE CASCADE`), the run, the reply, the staff member, the basis (`FREE`, `PUBLIC_REPORT` or `PAID`, a CHECK) and when.
+    Ids, a code and a time only, shown to nobody: the confirmation reads it, `ai_work_opening_immutable` refuses an UPDATE, and
+    a row older than an hour is deleted at the next opening.
+  - `staff.ai_work_reader`: the members the Owner gave "may read AI work": who, given by whom, under which operation and when,
+    and when and by whom it was taken back. One open row per member (`ai_work_reader_one_open`); `ai_work_reader_kept` refuses a
+    DELETE or TRUNCATE. Not a capability of `staff.subject` on purpose, as 0142's partner: adding one replaces 0128's
+    `staff.valid_capabilities` and `staff.authorize_action`, a drained step. A gift counts only while its member is active and not
+    held and its giver is the Owner now, so it lapses when the member is disabled and when the Owner changes.
   - The person's three, on `debateai_authorization_runtime`, gated by the session's current token as 0200's switch:
-    `identity.read_reply_reading(jsonb)` (the switch, since when, how many openings and the last one),
-    `identity.switch_on_reply_reading(jsonb,jsonb)` (only while the API hands in `offered: true`, its setting
-    `IMPROVE_READING_OFFERED`; else `REPLY_READING_NOT_OFFERED`) and `identity.switch_off_reply_reading(jsonb,jsonb)` (always).
-    Each change writes the person's own audit event, `identity.reply_reading.ON` or `identity.reply_reading.OFF`. What all three
-    answer is `identity.reply_reading_state_internal(uuid)`'s: the state, since when, the count and the last time, nothing else.
-  - The Owner's two doors, 0196's form, owned by `debateai_staff_security_owner`, EXECUTE for `debateai_billing_runtime` alone,
-    `staff.require_http_authority` for `TEAM_GRANT` before and after:
-    - `staff.open_reply_read(jsonb,text,uuid,text,uuid,jsonb,boolean)`: the alert intent required (`STAFF_ALERT_UNAVAILABLE`),
-      then `identity.reply_read_open_internal`'s checks in this order: the server's setting (`NOT_OFFERED`), a problem send
-      (a `MODEL_CALL` row of the reply's own run that names it and ended `FAILED`, `TIMED_OUT` or `REFUSED`, and no other row
-      naming it; `NOT_A_PROBLEM`), a call made for the run's own owner (`NOT_THEIRS` for a report on a public debate, whose calls
-      run at the `PUBLIC_REPORT:` call sites on a carrier run that is the author's or another digger's; its backup's and its
-      structure repair's keys included; the other steps run on the run of the person they run for: a public dig, and so its
-      contribution check, climb and answer update, joins only a run of the digger's own, 0147's `identity.join_public_tree`, and
-      a private report runs on its owner's root), a live account owning the debate with no closing asked for
-      (`ACCOUNT_CLOSED`), the person's
-      switch on, its row locked `FOR SHARE` so a switch-off waits for this transaction (`NOT_ALLOWED`; also when the run's
-      ownership events name more than one account), and the debate live by 0040's `core.run_private_content_is_live`
-      (`DEBATE_GONE`). A refusal writes nothing and hands back nothing sealed. Then the person's record, then the audit row by
-      `staff.record_mutation` (event `GRANT`, reason `SECURITY_RESPONSE`, reference `reply-read:<reply id>`, the request hash
-      binding the staff member, the reply, the run, the account, the reason code and the operation, with the independent alert,
-      whose sealed metadata carries the same reference),
-      and only then `identity.reply_read_sealed_internal` hands back the sealed reply (or, for a reply stored before sealing,
-      its text). The database holds no key and never opens a seal.
-    - `staff.confirm_reply_read(jsonb,text,uuid,boolean)`: after the API opened the seal, `identity.reply_read_confirm_internal`
-      asks again: the server's setting, the opening's record by this staff member and at most two minutes old, a live account
-      with no closing asked for, the debate live, and the person's switch on since before the opening began (turned off since,
-      even if on again, refuses). The API shows nothing unless it answers `OPEN`.
-- Everything but the doors belongs to the identity owner of 0200's objects (the owner of `identity.read_email_settings`); the
-  step refuses to apply, `REPLY_READING_OWNER_UNABLE`, where that owner could not run or read what the functions run and read.
-  The staff owner may call the three internal functions its doors call. No login reads or writes a table. Its behaviour on real
-  rows: `tests/integration/reply-reading-0235.test.ts`. The census of what the request logins may call names the person's three
-  among those gated by the session's token and the two doors among those that ask staff authority
+    `identity.read_improve_setting(jsonb)`, `identity.turn_off_improve_setting(jsonb,jsonb)` (always, whatever the server's
+    setting) and `identity.turn_on_improve_setting(jsonb,jsonb)` (only while the API hands in `offered: true`; else
+    `IMPROVE_SETTING_NOT_OFFERED`). Each change writes the person's own audit event, `identity.improve_setting.OFF` or
+    `identity.improve_setting.ON`. What all three answer is `identity.improve_setting_state_internal(uuid)`'s: on or off, since
+    when it is off, and `shown` (a row exists, the person owns a run whose `plan_tier` is not `free`, or a Free debate or a dig
+    of theirs has 0137's `identity.free_public_ask` or `identity.public_contribution` outcome `REFUSED`), nothing about openings.
+  - The team's five doors, owned by `debateai_staff_security_owner`, EXECUTE for `debateai_billing_runtime` alone:
+    - `staff.ai_work_access_internal(jsonb,text)` (no login's) answers `OWNER` (`staff.read_current_context`, then 0142's
+      `staff.authorize_action` for `TEAM_GRANT`), `READER` (a gift as above for the context's staff member and account) or null.
+    - `staff.read_ai_problems_v2(jsonb,text,integer)`: 0234's `ledger.read_ai_problems` for the Owner or a reader, asked before and
+      after. 0234's `staff.read_ai_problems` stays as it is, the Owner's alone; the API now calls this one.
+    - `staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)`: the Owner or a reader, the alert intent required
+      (`STAFF_ALERT_UNAVAILABLE`), then `identity.ai_work_open_internal`'s checks in this order: the server's setting
+      (`NOT_OFFERED`), an AI's reply (a `MODEL_CALL` row of the reply's own run names it and no other kind of row does;
+      `NOT_AI_WORK`), a live account owning the run with no closing asked for (`ACCOUNT_CLOSED`), one owner in all the run's
+      ownership events (`CHANGED_HANDS`), the debate live by 0040's `core.run_private_content_is_live` (`DEBATE_GONE`); then the
+      basis: `PUBLIC_REPORT` when a row naming the reply has a call site key starting `PUBLIC_REPORT:` (after an optional
+      `REPAIR:STRUCTURE:`), else `FREE` when the root of the run by 0207's `ledger.ai_cost_roots` has `plan_tier` `free` and no
+      `identity.free_public_ask` row of the root, and no `identity.public_contribution` row of the run itself, with outcome
+      `REFUSED` (the publication check kept it private), else `PAID` (a plan not stored included). For `PAID` the person's advisory lock is taken shared until the transaction ends and an
+      off row refuses (`TURNED_OFF`). A refusal writes nothing and hands back nothing sealed. Then the opening's row, then the
+      audit row by `staff.record_mutation` (event `GRANT`, reason `SECURITY_RESPONSE`, reference `ai-work-read:<reply id>`, the
+      request hash binding the staff member, the reply, the run, the basis and the operation, with the independent alert, whose
+      sealed metadata carries the same reference), and only then `identity.ai_work_sealed_internal` hands back the sealed reply
+      (or, for a reply stored before sealing, its text) and its facts: parse status, failure class, finish reason, limit,
+      thinking tokens, the broken rules' codes, and the newest model call naming it (call site, model, outcome, thinking level,
+      start and finish). The database holds no key and never opens a seal.
+    - `staff.confirm_ai_work(jsonb,text,uuid,boolean)`: after the API opened the seal, the Owner or a reader still, and
+      `identity.ai_work_confirm_internal` asks again: the server's setting, the opening's row by this staff member and at most two
+      minutes old (`EXPIRED`), a live account with no closing asked for, still the run's only owner, the debate live, and for
+      `PAID`, or a `FREE` one whose debate or dig the check has kept private since, the setting on and not turned off since the opening began
+      (`off_at` at or after the opening refuses, even if on again). The API shows nothing unless it answers `OPEN`.
+    - `staff.read_ai_work_readers(jsonb,text)`: the Owner's list (`TEAM_GRANT` before and after, and the owner designation):
+      each active member but the Owner, by `staff-<id>` as 0146's page names them, with since when they may read AI work.
+    - `staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)`: 0186's form under the existing action `TEAM_GRANT`; the command
+      is `{intent: AI_WORK_READER_GIVE | AI_WORK_READER_TAKE_BACK, targetId, operationId}` and the proof's body
+      (`staff.ai_work_reader_body`, IMMUTABLE, no login's) the canonical `{action, intent, target_id, expected_revision: 0,
+      operation_id}` the API digests too. The Owner, the alert required, the proof bound to the change, then the member: a gift
+      needs an active member, not held, not the Owner, without one (`AI_WORK_READER_ALREADY`); a taking back needs one
+      (`AI_WORK_READER_NOT_GIVEN`). The proof is used once; the audit row is event `GRANT`, reason `GRANT_CHANGE`, reference
+      `ai-work-reader:give` or `ai-work-reader:take-back`, the member as its subject.
+- The identity tables and functions belong to the identity owner of 0200's objects (the owner of `identity.read_email_settings`);
+  the step refuses to apply, `AI_WORK_READING_OWNER_UNABLE`, where that owner could not run or read what the functions run and
+  read (0207's `ledger.ai_cost_roots` included). The staff owner may call the three opening functions its doors call and reads
+  neither identity table. No login reads or writes a table. Its behaviour on real rows:
+  `tests/integration/ai-work-reading-0235.test.ts`. The census of what the request logins may call names the person's three among
+  those gated by the session's token and the doors among those that ask staff authority
   (`tests/integration/security-review-hardening-database.test.ts`).
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and nine new functions the release before never
-reads or calls; no earlier table, function, CHECK or grant changes (the audit row uses 0085's existing event and reason); no
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three new tables and fourteen new functions the release before
+never reads or calls; no earlier table, function, CHECK or grant changes (the audit rows use 0085's existing event and reasons); no
 billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. One statement carries a `-- n1: reviewed <reason>` line: the `DO` block that gives the
-new objects their owner. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the
+identity objects their owner. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the
 functions' owner, definer flag, settings, volatility, body and ACL; the tables' owner, ACL, columns, constraints, indexes and
 triggers), which every later `migrate()` compares. It is replay-safe in the repository's form (`CREATE TABLE IF NOT EXISTS`,
-`CREATE INDEX IF NOT EXISTS`, `DROP TRIGGER IF EXISTS` before `CREATE TRIGGER`, `CREATE OR REPLACE FUNCTION`, the idempotent
-truncate guard), and its integration test applies it a second time.
+`CREATE INDEX IF NOT EXISTS`, `DROP TRIGGER IF EXISTS` before `CREATE TRIGGER` on its own tables, `CREATE OR REPLACE FUNCTION`,
+the idempotent truncate guard), and its integration test applies it a second time.
 
-The database step goes first: the release that offers the switch calls functions only this step creates. The release before never
-calls them, so the step can stay applied if the site goes back.
+The database step goes first: the release that offers the reading calls functions only this step creates. The release before
+never calls them, so the step can stay applied if the site goes back.
 
 Its `previous` is 0234, so its `previous.manifestSha256` is the SHA-256 of `ai-problems-forward0234.json`.
 Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the

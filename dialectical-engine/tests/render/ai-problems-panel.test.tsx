@@ -39,7 +39,7 @@ const row = (overrides: Record<string, unknown>) => ({
 function spanPage(days: number, empty = false) {
   return {
     days, from: days === 30 ? "2026-11-08" : days === 1 ? "2026-12-07" : "2026-12-01", to: "2026-12-07", sends: empty ? 12 : 40, problems: empty ? 0 : 4,
-    lines_total: empty ? 0 : 3,
+    lines_total: empty ? 0 : 3, reading: false,
     lines: empty ? [] : [
       { step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer", model: GLM, kind: "FORM_REFUSED", levels: ["high"],
         count: 3, sends: 7, ended: ended({ asked_again: 1, not_answered: 2 }), backup_sends: 0, charge_micros: 99, cut_off: null,

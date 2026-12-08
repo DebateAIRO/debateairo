@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Sāciet manu plānu tūlīt. Es saprotu, ka, ja atsakos no līguma 14 dienu laikā, es maksāju tikai par izmantoto plāna kredīta daļu.",
   "billing.checkout.withdrawalWhere": "Jūs varat atteikties no līguma {days} dienu laikā pēc abonēšanas, nenorādot iemeslu: iestatījumos sadaļā „Abonements” nospiediet „Atteikties no līguma”, pēc tam „Apstiprināt atteikumu”.",
   "billing.checkout.withdrawalLink": "Kā atteikties no līguma, un atteikuma veidlapas paraugs",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Abonēt un maksāt",
   "billing.checkout.cardTitle": "Maksājums",
   "billing.checkout.cardNote": "Jūs maksājat NETOPIA Payments drošajā lapā. Jūsu kartes numurs nekad nenonāk mūsu serveros.",

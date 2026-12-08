@@ -150,6 +150,7 @@
   "billing.consent.immediateStart": "Tosaigh mo phlean anois. Tuigim, má tharraingím siar laistigh de 14 lá, nach n-íocaim ach as an gcuid de chreidmheas an phlean atá úsáidte agam.",
   "billing.checkout.withdrawalWhere": "Is féidir leat tarraingt siar laistigh de {days} lá ó liostáil, gan cúis a thabhairt: sna Socruithe, sa chuid Síntiús, brúigh “Tarraing siar ón gconradh anseo”, agus ansin “Dearbhaigh an tarraingt siar”.",
   "billing.checkout.withdrawalLink": "Conas tarraingt siar, agus an fhoirm tarraingthe siar shamplach",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Liostáil agus íoc",
   "billing.checkout.cardTitle": "Íocaíocht",
   "billing.checkout.cardNote": "Íocann tú ar leathanach slán NETOPIA Payments. Ní shroicheann uimhir do chárta ár bhfreastalaithe riamh.",
