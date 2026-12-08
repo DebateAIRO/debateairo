@@ -3263,8 +3263,8 @@ The database step goes first: a release's start refuses while one of its steps i
 columns and its API calls the new door, so it never runs on a database without them. The release before never names the columns
 and calls 0236's door, so the step can stay applied if the site goes back.
 
-Its `previous` is 0236, so its `previous.manifestSha256` is the SHA-256 of `debate-ai-calls-forward0236.json`: 0237 is taken by
-another branch that is not on `origin/dev` yet. Until the step is applied anywhere its SQL may still change; after an SQL edit
-recompute `migration.sha256` in its manifest (the one-liner of 0184's section, with this step's manifest). When that branch's 0237
-reaches `origin/dev` first, set this step's `previous` to it; when another branch takes 0238 first, renumber this step as 0193's
-section says and set `previous` to the step then before it.
+Its `previous` is 0236, so its `previous.manifestSha256` is the SHA-256 of `debate-ai-calls-forward0236.json`.
+Until the step is applied anywhere its SQL may still change; after an SQL edit recompute `migration.sha256` in its manifest (the
+one-liner of 0184's section, with this step's manifest). When another step reaches `origin/dev` before it, set this step's
+`previous` to that step; when another branch takes 0238 first, renumber this step as 0193's section says and set `previous` to the
+step then before it.

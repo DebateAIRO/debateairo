@@ -20,7 +20,7 @@ import {
   previewTierOutputBound, type PreviewCallTier, type PreviewEffort, type PreviewModelRow, type PreviewOutputTokensMember,
   type PreviewPromptCacheForm, type PreviewProviderName
 } from "./preview-models.js";
-import { PROMPT_CACHE_KEY_HEX_CHARS } from "./prompt-cache.js";
+import { PROMPT_CACHE_KEY_HEX_CHARS, promptCacheMembersRemoved } from "./prompt-cache.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
   parsePreviewThinkingLevels, previewSlipFixLevel, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,
@@ -1274,7 +1274,8 @@ function carriesKeyHeader(headers: RequestInit["headers"]): boolean {
  * port only, with a body that gate accepts (perplexitySearchBodyAccepted: exactly its reviewed members and bounds, at
  * most 16 KiB), never a key header, and a hold of exactly one search ($0.001, the gate's request_usd).
  */
-export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudgetPorts): typeof fetch {
+export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudgetPorts,
+  cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK): typeof fetch {
   const byProvider: PreviewBudgetPorts = typeof (ports as PreviewBudgetPort).execute === "function"
     ? Object.freeze({ deepinfra: ports as PreviewBudgetPort }) : ports as PreviewBudgetPorts;
   return async (input, init) => {
@@ -1292,30 +1293,67 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
     let decoded: unknown; try { decoded = JSON.parse(init!.body as string); } catch { return refused(); }
     if (!isPlainObject(decoded)) return refused();
     const reviewed: PreviewModelRow = previewModelRow(decoded.model) ?? refused();
-    // LG-B deviation 2: a body over a standard call's caps is a final writer's (only the call policy can make one).
-    const bodyBytes = Buffer.byteLength(init!.body as string, "utf8");
-    const tier = previewCallTierOfBody(reviewed, bodyBytes, decoded[previewProviderOutputTokensMember(provider)]);
-    const outputBound = previewTierOutputBound(reviewed, tier);
-    if (!(provider === "deepinfra" ? deepInfraBodyAccepted(decoded, reviewed, outputBound)
-      : provider === "bedrock" ? bedrockBodyAccepted(decoded, reviewed, outputBound)
-      : provider === "nanogpt" ? nanoGptBodyAccepted(decoded, reviewed, outputBound)
-      : anthropicBodyAccepted(decoded, reviewed, outputBound))) refused();
     const port = byProvider[provider];
-    if (port === undefined) {
-      // A configured provider without its gate: nothing is reserved or sent.
-      throw new TypedDomainError("PROVIDER_CALL_FAILED", "Private preview gate for this provider is not configured");
+    /**
+     * One send of one body: checked as the gate checks it, then reserved and sent. LG-B deviation 2: a body over a standard
+     * call's caps is a final writer's (only the call policy can make one). The reservation is UTF-8 bytes + template
+     * allowance and the tier's full output bound, including hidden reasoning; a body carrying the Anthropic cache mark
+     * reserves its whole input at the step's 5-minute cache-write price, as the gate does.
+     */
+    const send = async (body: string, value: Record<string, unknown>): Promise<Response> => {
+      const bodyBytes = Buffer.byteLength(body, "utf8");
+      const tier = previewCallTierOfBody(reviewed, bodyBytes, value[previewProviderOutputTokensMember(provider)]);
+      const outputBound = previewTierOutputBound(reviewed, tier);
+      if (!(provider === "deepinfra" ? deepInfraBodyAccepted(value, reviewed, outputBound)
+        : provider === "bedrock" ? bedrockBodyAccepted(value, reviewed, outputBound)
+        : provider === "nanogpt" ? nanoGptBodyAccepted(value, reviewed, outputBound)
+        : anthropicBodyAccepted(value, reviewed, outputBound))) refused();
+      if (port === undefined) {
+        // A configured provider without its gate: nothing is reserved or sent.
+        throw new TypedDomainError("PROVIDER_CALL_FAILED", "Private preview gate for this provider is not configured");
+      }
+      const reserved = previewReservationNanoUsd(reviewed, bodyBytes,
+        { cacheWrite: provider === "anthropic" && anthropicBodyAsksCacheWrite(value), tier });
+      const result = await port.execute({ operationId: randomUUID(), requestBody: body,
+        requestSha256: createHash("sha256").update(body).digest("hex"), reservedUsd: previewNanoUsdText(reserved),
+        ...(tier === "FINAL_WRITER" ? { callTier: "FINAL_WRITER" as const } : {}) }, init!.signal ?? undefined);
+      return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } });
+    };
+    // A gate this process found taking no prompt-cache member gets every body without one, so a call's later sends still
+    // start with its first send's bytes.
+    const plain = provider === "anthropic" ? null : promptCacheMembersRemoved(decoded);
+    if (plain !== null && cacheMembers.refusedBy.has(provider)) return send(JSON.stringify(plain), { ...plain });
+    try {
+      return await send(init!.body as string, decoded);
+    } catch (error) {
+      // A gate installed before the prompt-cache members refuses a body with one (REQUEST_PARAMETERS_INVALID, which it
+      // reports as STOPPED) before it reserves anything, and stays active. The same send goes once more without the
+      // member, inside this one attempt: accepted, the gate is known not to take them until this process restarts, and one
+      // operator line says so; refused too, that refusal goes on exactly as any refusal does.
+      if (plain === null || !(error instanceof PreviewAuthorityStoppedWhileActive)) throw error;
+      const answered = await send(JSON.stringify(plain), { ...plain });
+      if (!cacheMembers.refusedBy.has(provider)) {
+        cacheMembers.refusedBy.add(provider);
+        cacheMembers.notice(provider);
+      }
+      return answered;
     }
-    const body = init!.body as string;
-    // UTF-8 bytes + template allowance; the tier's full output bound, including hidden reasoning. A body carrying the
-    // cache mark reserves its whole input at the step's cache-write price, as the gate does.
-    const reserved = previewReservationNanoUsd(reviewed, bodyBytes,
-      { cacheWrite: provider === "anthropic" && anthropicBodyAsksCacheWrite(decoded), tier });
-    const result = await port.execute({ operationId: randomUUID(), requestBody: body,
-      requestSha256: createHash("sha256").update(body).digest("hex"), reservedUsd: previewNanoUsdText(reserved),
-      ...(tier === "FINAL_WRITER" ? { callTier: "FINAL_WRITER" as const } : {}) }, init!.signal ?? undefined);
-    return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } });
   };
 }
+/**
+ * What the guarded fetch remembers of the gates that refused a prompt-cache member, and how it tells the operator: the
+ * gates found so (each told once), and the one line. The default is this process's own, so every guarded fetch of the
+ * process shares it; a test hands in its own.
+ */
+export type PreviewCacheMemberFallback = Readonly<{ refusedBy: Set<PreviewProviderName>; notice: (gate: PreviewProviderName) => void }>;
+/** The operator line: a fixed code and the gate's name, nothing else. */
+export function previewCacheMembersRefusedLine(gate: PreviewProviderName): string {
+  return JSON.stringify({ kind: "DEBATEAI_PREVIEW_GATE", event: "PREVIEW_GATE_TAKES_NO_CACHE_MEMBERS", gate });
+}
+const PREVIEW_CACHE_MEMBER_FALLBACK: PreviewCacheMemberFallback = Object.freeze({
+  refusedBy: new Set<PreviewProviderName>(),
+  notice: (gate: PreviewProviderName) => { console.warn(previewCacheMembersRefusedLine(gate)); }
+});
 /**
  * R22 decision 28: one free token count through the Anthropic gate, which holds the key (its /count: nothing reserved or charged).
  * The body is what a call would send, without `max_tokens` and the effort.
@@ -1449,6 +1487,14 @@ export class PreviewChargeBookedMax extends ProviderSentBilledFailure {
 export class PreviewGateUnavailable extends TypedDomainError {
   constructor() { super(PROVIDER_GATE_UNAVAILABLE, "Private preview gate is halted or its window is shut"); }
 }
+/**
+ * The gate answered STOPPED and then said it is active, with its window open: today's reading, a money stop, under its
+ * own class so the guarded fetch can tell this refusal apart (a body the gate does not take, refused before any hold, is
+ * one of its causes). Every other reader sees the same code and message as before.
+ */
+export class PreviewAuthorityStoppedWhileActive extends TypedDomainError {
+  constructor() { super("RUN_COST_ENVELOPE_MONEY_REACHED", "Private preview authority stopped or refused the request"); }
+}
 /** The refusal itself, or the gateway's PROVIDER_CALL_FAILED with it as its cause. */
 export function providerCallGateUnavailable(error: unknown): boolean {
   const unavailable = (value: unknown): boolean => value instanceof TypedDomainError && value.code === PROVIDER_GATE_UNAVAILABLE;
@@ -1539,7 +1585,8 @@ export function createPreviewBudgetRpcPort(
             if (!previewAuthorityStopped(response.statusCode, row)) { reject(refusal); return; }
             // Fix (c): STOPPED asks whether the gate itself is halted; a failed read keeps today's mapping.
             remaining.remaining(signal).then(
-              (gate) => reject(gate.state !== "active" || !gate.windowOpen ? new PreviewGateUnavailable() : refusal),
+              (gate) => reject(gate.state !== "active" || !gate.windowOpen ? new PreviewGateUnavailable()
+                : refusal.code === "RUN_COST_ENVELOPE_MONEY_REACHED" ? new PreviewAuthorityStoppedWhileActive() : refusal),
               () => reject(refusal)
             );
             return;

@@ -2743,7 +2743,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## Cache writes (0238)"));
     expect(section.startsWith("## Cache writes (0238)")).toBe(true);
-    for (const needle of ["0236", "0237", "0238_cache_write_tokens.sql", "cache-write-tokens-forward0238.json", "packages/db/src/migration-forward0238.ts",
+    for (const needle of ["0236", "0238_cache_write_tokens.sql", "cache-write-tokens-forward0238.json", "packages/db/src/migration-forward0238.ts",
       "MIGRATION_FORWARD0238_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "ledger.raw_artifact", "cache_write_tokens", "cache_write_1h_tokens",
       "raw_artifact_cache_write_tokens_non_negative", "raw_artifact_cache_write_1h_tokens_within_total", "NOT VALID", "cacheWriteTokensColumns",

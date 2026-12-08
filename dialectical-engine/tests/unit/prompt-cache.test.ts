@@ -6,14 +6,20 @@
  * member never changes the prompt's record, the request's fingerprint, the model's words or the call's charge.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { chargeableUsage, settledChargeForUsage } from "@debateai/budget";
 import {
   ANTHROPIC_DOSSIER_FIRST_SYSTEM, AnthropicMessagesProviderGateway, OpenAICompatibleProviderGateway, PREVIEW_MODEL_ROWS, PREVIEW_PROMPT_CACHE_FORMS, PROMPT_CACHE_KEY_HEX_CHARS,
-  buildFramedPrompt, buildFramedRepairPrompt, createPreviewGuardedFetch, parsePreviewEnvironmentConfig, parsePreviewProviderTestConfig,
+  PreviewAuthorityStoppedWhileActive, buildFramedPrompt, buildFramedRepairPrompt, createPreviewBudgetRpcPort, createPreviewGuardedFetch,
+  parsePreviewEnvironmentConfig, parsePreviewProviderTestConfig, previewCacheMembersRefusedLine,
   previewModelRow, previewNanoUsdText, previewPromptCacheFormFits, previewReservationNanoUsd, previewTargetGatewayControls,
-  promptCacheKeyOf, promptCacheMarkedMessages, promptCacheVariants, reportedCacheWriteTokens, schemaFailureLocator, sharedFirstChatMessages,
-  type CallPromptRecordInput, type PreviewBudgetExecution, type PreviewPromptCacheForm, type PromptPacket, type ProviderCallRequest
+  promptCacheKeyOf, promptCacheMarkedMessages, promptCacheMembersRemoved, promptCacheVariants, reportedCacheWriteTokens, schemaFailureLocator,
+  sharedFirstChatMessages, type CallPromptRecordInput, type PreviewBudgetExecution, type PreviewGateRemaining, type PreviewPromptCacheForm,
+  type PreviewProviderName, type PromptPacket, type ProviderCallRequest
 } from "@debateai/providers";
 
 const GLM = "zai-org/GLM-5.3-Flash";
@@ -367,5 +373,135 @@ describe("the packets the steps build", () => {
     expect(promptCacheKeyOf(repair.messages)).toBe(promptCacheKeyOf(prompt.packet.messages));
     const marked = promptCacheMarkedMessages(repair.messages as PromptPacket["messages"])!;
     expect((marked[0]!.content as readonly { text: string }[]).map(part => part.text).join("")).toBe(repair.messages[0]!.content);
+  });
+});
+
+describe("a gate named in the setting before its new program is installed", () => {
+  const servers: Server[] = [];
+  const directories: string[] = [];
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map((server) => new Promise<void>((done) => server.close(() => done()))));
+    await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+  });
+  /** The gate's rule before the cache members: no member, and every message's content a text (preview_budget_helper.py, the body_valid before). */
+  const oldGateTakes = (body: Record<string, unknown>) => !Object.hasOwn(body, "prompt_cache_key") && !Object.hasOwn(body, "prompt_cache_options")
+    && Array.isArray(body.messages) && (body.messages as { content: unknown }[]).every((message) => typeof message.content === "string");
+  /**
+   * A gate on a local socket that refuses as the gate does what it does not take (409, STOPPED: the refusal it gives a
+   * REQUEST_PARAMETERS_INVALID before anything is reserved) and answers the rest; its `/remaining` says it is active.
+   */
+  async function oldGate(takes: (body: Record<string, unknown>) => boolean) {
+    const directory = await mkdtemp(join(tmpdir(), "pcg-"));
+    directories.push(directory);
+    const socket = join(directory, "gate.sock");
+    const bodies: Record<string, unknown>[] = [];
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const sent = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { requestBody: string };
+        const body = JSON.parse(sent.requestBody) as Record<string, unknown>;
+        bodies.push(body);
+        response.writeHead(takes(body) ? 200 : 409, { "content-type": "application/json" });
+        response.end(takes(body)
+          ? JSON.stringify({ status: 200, body: JSON.stringify({ id: "synthetic", model: GLM, choices: [{ message: { content: STATEMENT }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 10, completion_tokens: 20 } }) })
+          : JSON.stringify({ error: "PREVIEW_TEST_AUTHORITY_STOPPED" }));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(socket, done));
+    const active = { state: "active", windowOpen: true } as unknown as PreviewGateRemaining;
+    // A local socket is not the server's socket folder, so the setting is written out rather than parsed.
+    const config = { ...parse({ ...SOCKETS, ...ROSTERS }), budget_socket: socket };
+    const port = createPreviewBudgetRpcPort(config, socket, { remaining: async () => active });
+    return { port, bodies };
+  }
+  function glmGateway(port: ReturnType<typeof createPreviewBudgetRpcPort>, refusedBy: Set<PreviewProviderName>, notices: string[]) {
+    const prompts: CallPromptRecordInput[] = [];
+    const artifacts: { inputHash: string }[] = [];
+    const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port },
+      { refusedBy, notice: (gate) => { notices.push(previewCacheMembersRefusedLine(gate)); } });
+    const row = previewModelRow(GLM)!;
+    const instance = new OpenAICompatibleProviderGateway({ endpoint: row.baseUrl, model: GLM, maker: row.maker,
+      ...previewTargetGatewayControls(parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["deepinfra"] }), { model: GLM }), fetchImplementation,
+      persistRawArtifact: async (artifact) => { artifacts.push(artifact); return artifact.artifactId; },
+      persistCallPrompt: async (prompt) => { prompts.push(prompt); },
+      appendLedgerEntry: async (entry) => entry.attemptId, assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
+    return { instance, prompts, artifacts, call: (change: Partial<ProviderCallRequest> = {}) => instance.call(request({ thinkingLevel: "high", ...change })) };
+  }
+
+  it("the gate's STOPPED while it is active reads as before, under its own class", async () => {
+    const { port } = await oldGate(() => false);
+    const refusal = await port.execute({ operationId: "op-1", requestBody: "{}", requestSha256: "0".repeat(64), reservedUsd: "0.000000001" }).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(PreviewAuthorityStoppedWhileActive);
+    expect(refusal).toMatchObject({ code: "RUN_COST_ENVELOPE_MONEY_REACHED", message: "Private preview authority stopped or refused the request" });
+  });
+
+  it("the call is answered without the member, one operator line is written, and the process sends that gate no member again", async () => {
+    const { port, bodies } = await oldGate(oldGateTakes);
+    const refusedBy = new Set<PreviewProviderName>();
+    const notices: string[] = [];
+    const glm = glmGateway(port, refusedBy, notices);
+    const packet = framed().packet;
+    const result = await glm.call({ packet });
+    expect(result.content).toBe(STATEMENT);
+    // The refused send carried the key; the same send went once more without it, inside the one attempt.
+    expect(bodies.map((body) => Object.hasOwn(body, "prompt_cache_key"))).toEqual([true, false]);
+    expect(bodies[1]).toEqual(promptCacheMembersRemoved(bodies[0]!));
+    expect(glm.artifacts).toHaveLength(1);
+    expect(notices).toEqual(['{"kind":"DEBATEAI_PREVIEW_GATE","event":"PREVIEW_GATE_TAKES_NO_CACHE_MEMBERS","gate":"deepinfra"}']);
+    expect([...refusedBy]).toEqual(["deepinfra"]);
+    // A later call, its follow-up included, goes without the member from the start; no second line.
+    await glm.call({ packet: framed().packet, maxAttemptsThisCall: 2, classifyContent: (() => {
+      let seen = 0;
+      return (content: string) => (seen++ === 0 ? { parseStatus: "PARSE_FAILED" as const, parseError: "synthetic" }
+        : content === STATEMENT ? { parseStatus: "PARSED" as const, parseError: null } : { parseStatus: "PARSE_FAILED" as const, parseError: "synthetic" });
+    })() }).catch(() => undefined);
+    expect(bodies.slice(2).every((body) => !Object.hasOwn(body, "prompt_cache_key"))).toBe(true);
+    expect(bodies.length).toBeGreaterThanOrEqual(4);
+    expect(notices).toHaveLength(1);
+  });
+
+  it("the prompt's record and the request's fingerprint are the ones a call without the member has", async () => {
+    const fallback = await oldGate(oldGateTakes);
+    const today = await oldGate(oldGateTakes);
+    const packet = framed().packet;
+    const withMember = glmGateway(fallback.port, new Set(), []);
+    await withMember.call({ packet });
+    const rowToday = previewModelRow(GLM)!;
+    const prompts: CallPromptRecordInput[] = [];
+    const artifacts: { inputHash: string }[] = [];
+    const plain = new OpenAICompatibleProviderGateway({ endpoint: rowToday.baseUrl, model: GLM, maker: rowToday.maker,
+      ...previewTargetGatewayControls(parse({ ...SOCKETS, ...ROSTERS }), { model: GLM }),
+      fetchImplementation: createPreviewGuardedFetch({ deepinfra: today.port }, { refusedBy: new Set(), notice: () => undefined }),
+      persistRawArtifact: async (artifact) => { artifacts.push(artifact); return artifact.artifactId; },
+      persistCallPrompt: async (prompt) => { prompts.push(prompt); },
+      appendLedgerEntry: async (entry) => entry.attemptId, assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined });
+    await plain.call(request({ packet, thinkingLevel: "high" }));
+    expect(withMember.prompts.map((prompt) => prompt.promptText)).toEqual(prompts.map((prompt) => prompt.promptText));
+    expect(withMember.artifacts.map((artifact) => artifact.inputHash)).toEqual(artifacts.map((artifact) => artifact.inputHash));
+    // What the old gate answered is today's body, byte for byte.
+    expect(fallback.bodies[1]).toEqual(today.bodies[0]);
+  });
+
+  it("a true money stop stays a money stop after the one extra try, and nothing is remembered", async () => {
+    const { port, bodies } = await oldGate(() => false);
+    const refusedBy = new Set<PreviewProviderName>();
+    const notices: string[] = [];
+    const glm = glmGateway(port, refusedBy, notices);
+    await expect(glm.call()).rejects.toMatchObject({ code: "RUN_COST_ENVELOPE_MONEY_REACHED" });
+    expect(bodies.map((body) => Object.hasOwn(body, "prompt_cache_key"))).toEqual([true, false]);
+    expect([refusedBy.size, notices.length]).toEqual([0, 0]);
+  });
+
+  it("a body without a member, and every other refusal, take no extra try", async () => {
+    const { port, bodies } = await oldGate(() => false);
+    const notices: string[] = [];
+    const fetcher = createPreviewGuardedFetch({ deepinfra: port }, { refusedBy: new Set(), notice: (gate) => { notices.push(gate); } });
+    const plainBody = JSON.stringify({ model: GLM, max_tokens: 8192, reasoning_effort: "high", messages: [{ role: "user", content: "x" }] });
+    await expect(fetcher(URLS.deepinfra!, { method: "POST", body: plainBody })).rejects.toMatchObject({ code: "RUN_COST_ENVELOPE_MONEY_REACHED" });
+    expect(bodies).toHaveLength(1);
+    expect(notices).toEqual([]);
   });
 });

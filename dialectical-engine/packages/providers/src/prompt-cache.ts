@@ -71,6 +71,27 @@ export function promptCacheMarkedMessages(messages: readonly PromptCacheWireMess
 }
 
 /**
+ * A request body as it would be without its prompt-cache members: `prompt_cache_key` and `prompt_cache_options` left out,
+ * and a split system message joined back into its one text. The other members keep their order, so the text
+ * (JSON.stringify) is the body the gateway builds without a member, byte for byte. Null when the body carries none.
+ */
+export function promptCacheMembersRemoved(body: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> | null {
+  const messages = Array.isArray(body.messages) ? body.messages as readonly unknown[] : null;
+  const first = messages?.[0];
+  const parts = typeof first === "object" && first !== null && Array.isArray((first as { content?: unknown }).content)
+    ? (first as { content: readonly unknown[] }).content : null;
+  if (!Object.hasOwn(body, "prompt_cache_key") && !Object.hasOwn(body, "prompt_cache_options") && parts === null) return null;
+  const plain: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(body)) {
+    if (name === "prompt_cache_key" || name === "prompt_cache_options") continue;
+    plain[name] = name === "messages" && parts !== null && messages !== null
+      ? [{ ...(first as Record<string, unknown>), content: parts.map((part) => (part as { text?: unknown }).text).join("") }, ...messages.slice(1)]
+      : value;
+  }
+  return Object.freeze(plain);
+}
+
+/**
  * The ways to send one call with this form, most wanted first; today's body (no member) is always the caller's last
  * resort. "key" needs a key (`keySource`, the call's own packet); "explicit-after-frame" falls back to "explicit" for a call
  * whose system message cannot be split.
