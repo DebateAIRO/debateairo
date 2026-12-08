@@ -8062,7 +8062,9 @@ export class WalkingSkeletonRunner {
     /**
      * Fix (d): the roots dropped because their member sat out (`satOutDuringRun`), instead of
      * MAKER_POSITION_UNAVAILABLE: their subtrees and cross-exchanges are never planned, and the answer discloses the
-     * members through RUN_PANEL_REVISED. A root HALTED by a billed failure keeps today's refusal.
+     * members through RUN_PANEL_REVISED. A root HALTED by a billed failure keeps today's refusal, except on a path debate: there a
+     * root other than root 0 that no company could write (every reply refused, or its AI unreachable after every retry) drops
+     * too, and its path ends without a root.
      */
     const satOutDuringRun = new Set<number>();
     /**
@@ -9947,6 +9949,15 @@ export class WalkingSkeletonRunner {
         // Fix (d): halted because its member now sits out (busy, or its gate unavailable): dropped, not fatal. A call
         // was made under this seat, so a shaped root is never handed over here (pre-flight PF-B41).
         if (dropSatOutRoot(rootIndex, false)) return;
+        // A path's root whose AI could not be reached after the runner-up, the hold and the final retry (this chain is never root
+        // 0's): its path ends without a root, as a root every company refused does, and the debate goes on with the paths that
+        // have one. Root 0's path always stays (root 0 has its own chain, and its failure still ends the debate), so a path debate
+        // never has fewer than its one path. The halt is recorded as it always was (`ledger.could_not_do` MAKER_POSITION_HALTED).
+        // Every other run keeps today's failure.
+        if (pathsRunPaths !== null) {
+          satOutDuringRun.add(rootIndex);
+          return;
+        }
         throw new TypedDomainError(
           "MAKER_POSITION_UNAVAILABLE",
           rootIndex === 1

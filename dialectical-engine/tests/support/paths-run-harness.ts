@@ -154,6 +154,8 @@ export const FINAL_WRITER_ROOM: PreviewGateRemaining = Object.freeze({
 export type PathsDebateRun = Readonly<{
   debate: AdmittedRun; gates: PreviewGates; shape: DebateShapeV2Input; result: Readonly<{ kind: "COMPLETED"; answerId: string }>;
   calls: Awaited<ReturnType<PathsHarness["modelCalls"]>>; prompts: readonly ShapePrompt[]; queries: readonly string[];
+  /** Every hold and halt record the run made, in the order made (the composed runner's). */
+  holdRecords: Awaited<ReturnType<PathsHarness["previewRunner"]>>["holdRecords"];
 }>;
 
 /** The sizes the admission freezes for a path debate at the start values. */
@@ -243,5 +245,5 @@ export async function runPathsDebate(harness: PathsHarness, pool: Pool, options:
   const { gates, composed, web } = await composedPathsRunner(harness, debate, options);
   const result = await harness.completedRun(composed, debate, gates);
   return { debate, gates, shape, result, calls: await harness.modelCalls(debate.runId), prompts: framedPromptsOf(gates.requests),
-    queries: web?.queries ?? [] };
+    queries: web?.queries ?? [], holdRecords: composed.holdRecords };
 }

@@ -364,6 +364,30 @@ describe("a path debate when companies are busy or refuse, at depth 2, and its r
     expect((await steps(every.debate.runId)).filter((row) => row.path_id === "b2").map((row) => row.step)).not.toContain("CHECKING");
   }, 900_000);
 
+  // A path root whose AI could not be reached used to fail the whole debate (MAKER_POSITION_UNAVAILABLE), where a root every company
+  // refused already dropped its path. It now ends the same way: the path without a root, the debate answering from the others.
+  it("a path root no company's AI can be reached for, after the runner-up, the hold and the final retry: the path ends without a root and the debate answers", async () => {
+    // Every answer to b2's root is a billed vendor error, from every company, every time. Three companies on one gate: no spare.
+    const down = await runPathsDebate(harness, database.pool, { label: "paths-root-unreachable", owner: own(), makers: 3, before: (request) =>
+      isPathRoot(request) && pathTitleIn(request) === "T2" ? { vendorStatus: 500 } : null });
+    expect(down.result.kind).toBe("COMPLETED");
+    expect((await rootMakersOf(down.debate.runId)).map(([pathId]) => pathId)).toEqual(["b1", "b3"]);
+    expect((await steps(down.debate.runId)).filter((row) => row.path_id === "b2").map((row) => row.step)).not.toContain("CHECKING");
+    // b2's root was asked more than once (its tries, the final retry after the hold), and every send failed.
+    const rootSends = down.calls.filter((call) => call.call_site_key.startsWith("JUDGE:root:secondary"));
+    expect(rootSends.length).toBeGreaterThan(1);
+    expect(rootSends.every((call) => call.outcome === "FAILED")).toBe(true);
+    // The fail is logged as it always was: the halt of b2's root at the root's own site, last of that site's records.
+    const rootRecords = down.holdRecords.filter((record) => record.callSiteKey === "JUDGE:root:secondary");
+    expect(rootRecords.at(-1)).toMatchObject({ kind: "ledger.could_not_do", state: "MAKER_POSITION_HALTED", transportOutcome: "FAILED",
+      parentNodeId: null, plannedLegCount: 1 });
+    expect(rootRecords.at(-1)!.attemptsSpent).toBe(rootSends.length);
+    expect(down.holdRecords.filter((record) => record.state === "MAKER_POSITION_HALTED")).toHaveLength(1);
+    // The answer is served, and the work item is done.
+    const workItem = await q(database.pool, `SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1`, down.debate.workItemId);
+    expect(workItem).toEqual([{ state: "DONE", terminal_reason: null }]);
+  }, 900_000);
+
   it("depth 2: every path keeps a reply, and each path's CHECKING comes after its own last leg", async () => {
     const run = await runPathsDebate(harness, database.pool, { label: "paths-depth-two", owner: own(), depth: 2 });
     const ok = run.calls.filter((call) => call.outcome === "OK").map((call) => call.call_site_key);
