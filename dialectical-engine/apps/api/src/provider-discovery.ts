@@ -51,9 +51,12 @@ export function parseDeclaredProviderTargets(input: Readonly<{
  * What one discovery round found: the healthy members, and (preview only, spec 2026-10-11 busy model
  * §3/§3a) the models whose probe this round was a gate-proven unbilled refusal; no busy model is in the
  * panel. The busy list is a non-enumerable property, so the panel itself reads, compares and serializes
- * exactly as before.
+ * exactly as before. So is `absentFailureCodes` (preview only): for each model the round asked for that is not in the
+ * panel, the failure code its health check recorded this round, by model id (a model with no record this round has
+ * none). Admission names them in its line when such a model sits out a debate.
  */
-export type DiscoveredProviderPanel = readonly DiscoveredPanelMember[] & Readonly<{ busyModelIds?: readonly string[] }>;
+export type DiscoveredProviderPanel = readonly DiscoveredPanelMember[]
+  & Readonly<{ busyModelIds?: readonly string[]; absentFailureCodes?: Readonly<Record<string, string>> }>;
 
 /**
  * One ask's discovery round. `probeModelIds` are the models the ask may seat: on the preview, only the declared targets
@@ -234,8 +237,19 @@ export function createProviderDiscoveryResolver(input: Readonly<{
       // per ref) was not probed this round, but the model's probe this round was refused: it sits out too,
       // so the busy list and the panel always agree.
       const panel = panelOf(records).filter((member) => !round.busyModelIds.includes(member.model_id));
+      // Why each asked-for model is not in the panel: the first failure code one of its refs recorded this round (a busy
+      // model's is the unbilled refusal's). A ref with a fresh HEALTHY record was not probed, so it records none.
+      const absentFailureCodes = new Map<string, string>();
+      for (const target of usable) {
+        if (absentFailureCodes.has(target.model) || panel.some((member) => member.model_id === target.model)) continue;
+        const code = round.byRef.get(target.providerRef)?.failureCode ?? null;
+        if (code !== null) absentFailureCodes.set(target.model, code);
+      }
       // §3: non-enumerable, so the panel compares and serializes as a plain array.
       Object.defineProperty(panel, "busyModelIds", { value: round.busyModelIds, enumerable: false });
+      Object.defineProperty(panel, "absentFailureCodes", {
+        value: Object.freeze(Object.fromEntries(absentFailureCodes)), enumerable: false
+      });
       return Object.freeze(panel);
     }
     const observations = await Promise.all(input.targets.map(async (target) => {

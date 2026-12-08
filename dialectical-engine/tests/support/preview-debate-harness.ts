@@ -13,6 +13,7 @@
 // `/remaining` at boot (applyPreviewGateCapacities). Only the 60-second waits and the cooldown holds are injected.
 import { randomUUID } from "node:crypto";
 import { createInitialBatteryRows, WorkItemRepository } from "@debateai/battery";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, insertRunRoleRotation,
   type DiscoveredPanelMember, type PathProgressStore, type Pool
@@ -86,6 +87,7 @@ import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_RUN_DEATH_POLICY } from "../
 import { createRunnerProviderTopology } from "../../apps/runner/src/provider-topology.js";
 import { createCallScheduler, type CallPriority, type CallScheduler, type DebateCallLane } from "../../apps/runner/src/call-scheduler.js";
 import { applyPreviewGateCapacities, previewCallSubjects, structureRepairThroughLane } from "../../apps/runner/src/call-lane-gateway.js";
+import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import type { DebateShapeRunnerSettings } from "../../apps/runner/src/debate-shape-boot.js";
 import type { EngineRunnerSettings } from "../../apps/runner/src/engine-boot.js";
@@ -535,8 +537,10 @@ export function previewDebateHarness(input: Readonly<{
     // LG-A (final review I-1): main.ts's order when the route is asked for; otherwise each target's gateway as before.
     const targetGateways = options.structureRepair === true
       ? new Map(TARGETS.map((target) => [target.providerRef, targetGateway(target)] as const)) : null;
-    const structureRepairRoute = targetGateways === null ? null : structureRepairThroughLane(
-      previewStructureRepairRoute(TARGETS, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(PREVIEW));
+    // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
+    const structureRepairRoute = targetGateways === null ? null : runStructureRepairChoice(structureRepairThroughLane(
+      previewStructureRepairRoute(TARGETS, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(PREVIEW)),
+      runReceiptRefusesStructureRepair(own));
     const topology = createRunnerProviderTopology(TARGETS, (target) => targetGateways === null ? targetGateway(target)
       : withStructureRepair(targetGateways.get(target.providerRef)!, structureRepairRoute));
     const story = new StoryWriter({
@@ -679,6 +683,8 @@ export function previewDebateHarness(input: Readonly<{
     releaseKey?: string;
     /** Side-by-side spec §13 (Task S19): the settings version the run is stamped with (`core.run.register_version`); absent, 1. */
     registerVersion?: number;
+    /** The receipt member of a run admitted with no structure repair (`NO_STRUCTURE_REPAIR_RECEIPT_MEMBER`); absent, today's receipt. */
+    noStructureRepair?: true;
   }> = { panelRefs: PANEL_REFS }): Promise<{ runId: string; workItemId: string; askerId: string; rotated: RotatedRoles; question: string }> {
     const asOf = "2026-10-11T19:30:00.000Z";
     const depth = admission.depth ?? 2;
@@ -705,11 +711,12 @@ export function previewDebateHarness(input: Readonly<{
         callerScope: "ASKER", asOf: new Date(asOf), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
         tierProvenanceRef: `asker-declaration:${askerId}`, compositionBudgetTier: "high",
         depthParams: { depth, ...(admission.settings ?? {}) }, discoveredPanel: panel, strangerSampleRate: 1,
-        envelopeBasis: computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: panel.length, depth,
+        envelopeBasis: { ...computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: panel.length, depth,
           ...(admission.shape === undefined ? {} : { shape: admission.shape }),
           ...(admission.shapeV2 === undefined ? {} : { shapeV2: admission.shapeV2 }),
           ...(admission.length === undefined ? {} : { length: admission.length }),
           ...(admission.engine === undefined ? {} : { engine: admission.engine }) }),
+          ...(admission.noStructureRepair === undefined ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) },
         ...(admission.shape === undefined && admission.shapeV2 === undefined ? {} : {
           argumentLanguageTag: (admission.language ?? { tag: "en" }).tag,
           argumentLanguageName: (admission.language ?? { name: "English" }).name

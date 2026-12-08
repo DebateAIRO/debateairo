@@ -348,6 +348,22 @@ export const BATTERY_BUDGET_CONTRACTS = Object.freeze(
  * a DR-184-v2 basis, which counted no panel leg, is REFUSED loudly here rather
  * than enforced as an undercount against a live panel.
  */
+/**
+ * The receipt member a run is admitted with when the structure-repair model's gate was shut (halted, its window closed,
+ * or not wired) and none of the run's seats was on that gate. Such a run never asks the repair model to copy a broken
+ * reply, for its whole life, and its estimate counts no copy call. The same AI is still asked again first, as for every
+ * run; where the copy would follow, the call ends as when the copy is unavailable: an unusable reply, so the caller's own
+ * backups take over. The API writes it at admission; the runner reads it by run id before every copy; neither ever
+ * changes it.
+ */
+export const NO_STRUCTURE_REPAIR_RECEIPT_MEMBER = "no_structure_repair" as const;
+
+/** Whether a stored or freshly minted receipt says its run sends no structure-repair call. */
+export function receiptRefusesStructureRepair(basis: unknown): boolean {
+  return typeof basis === "object" && basis !== null && !Array.isArray(basis)
+    && (basis as Readonly<Record<string, unknown>>)[NO_STRUCTURE_REPAIR_RECEIPT_MEMBER] === true;
+}
+
 const costEnvelopeBasisSchema = z.object({
   kind: z.literal("COMPUTED_STRUCTURAL_CEILING"),
   max_model_attempts: z.number().int().positive(),
@@ -411,7 +427,12 @@ const costEnvelopeBasisSchema = z.object({
    * Web search (plan 2026-10-30, W2-2): the run's web part (searches, reader calls, pick calls, readers 2-3 calls);
    * present exactly when the run was admitted with web search on. Absent: no web part, today's receipt.
    */
-  web: webReceiptAnySchema.optional()
+  web: webReceiptAnySchema.optional(),
+  /**
+   * Present (and true) exactly when the run was admitted while the structure-repair model's gate was shut and none of
+   * its seats was on that gate (`receiptRefusesStructureRepair`). Absent: today's receipt.
+   */
+  [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: z.literal(true).optional()
 }).strict().superRefine((basis, ctx) => {
   /**
    * S09B: the serve leg is disclosed TWICE — once as the billed site count
