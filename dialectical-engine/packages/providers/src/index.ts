@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { z } from "zod";
-import { THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, type DebateRole, type ProviderCallAdmission } from "@debateai/kernel";
+import {
+  THINKING_LEVEL_DEFAULT_ONLY, TypedDomainError, isDebateRole, lengthCallStepOf, type DebateRole, type ProviderCallAdmission, type RefusalIssue
+} from "@debateai/kernel";
 import { assertFramedPrompt, buildFramedPatchPrompt, sharedFirstChatMessages } from "./prompt-frame.js";
 import { PATCH_KEY_NOT_REQUESTED, mergePatchReply, planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
 import { scanPromptTripwires } from "./prompt-tripwire.js";
@@ -27,6 +29,7 @@ import { contentRepairsOf, type ModelJsonRepair, type ModelReplyFacts } from "./
 import { replyWordCount } from "./reply-words.js";
 import { replyFailureClassOf, type ReplyFailureClass } from "./reply-fixer.js";
 import { contentFollowUpSentence } from "./content-follow-up.js";
+import { refusalIssuesOfRefusal, refusalNamesOf } from "./refusal-record.js";
 
 // T9 (goal 232-235): SYNTHESIZER and EVALUATOR are NAMED PROVIDER ROLES,
 // not organ aliases. A debater's model may hold either role; the CALL is
@@ -1360,6 +1363,11 @@ export interface RawArtifactInput {
   readonly guidedWords?: number | null;
   /** LG-B writes it (the words the AI wrote). */
   readonly actualWords?: number | null;
+  /**
+   * What a reply its check refused broke (./refusal-record.ts, migration 0233): codes and the answer form's own names, never a
+   * word of the reply; null for a reply its check did not refuse.
+   */
+  readonly refusalIssues?: readonly RefusalIssue[] | null;
 }
 
 export interface ProviderLedgerInput {
@@ -2187,6 +2195,9 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
      * byte leaves the process and it is re-run on every repair packet below.
      */
     const frame = assertFramedPrompt(request.packet);
+    // The refusal record's names (./refusal-record.ts): the names this step's answer form states, read once, at the first refusal.
+    let refusalNames: ReadonlySet<string> | undefined;
+    const namesForRefusals = (): ReadonlySet<string> => refusalNames ??= refusalNamesOf(request.packet, request.callSiteKey);
     /**
      * Model scorecard §2.2 (rulings R1, R7) — decided ONCE, before the first
      * byte leaves. The level is the candidate's, the capability is the
@@ -2712,6 +2723,15 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             attemptWords = replyWordsOf(request, salvaged.content, replyFacts);
           }
         }
+        // The refusal record (migration 0233): what a refused reply broke, in codes and the answer form's own names, read from the
+        // refusal before it is sealed with the reply. Information only: a record that cannot be made is none, never a lost artifact.
+        let refusalIssues: readonly RefusalIssue[] | null = null;
+        try {
+          refusalIssues = refusalIssuesOfRefusal({ parseStatus: classifiedContent.parseStatus, parseError: classifiedContent.parseError,
+            names: namesForRefusals() });
+        } catch {
+          refusalIssues = null;
+        }
         // R22: a reply that copies passages goes to its own store first, and the record keeps only its name (`replyRecord`).
         const attemptArtifactId = randomUUID();
         const recordedReply = request.replyRecord === undefined ? rawText : await request.replyRecord.store(attemptArtifactId, rawText);
@@ -2756,7 +2776,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           guidedWords: request.guidedWords ?? null,
           replyForm: attemptReplyForm,
           replyRepairs: attemptRepairs.length === 0 ? null : attemptRepairs,
-          replyFailureClass: attemptFailureClass
+          replyFailureClass: attemptFailureClass,
+          ...(refusalIssues === null ? {} : { refusalIssues })
         });
         /**
          * V-28 / I4 — THE CHARGE, at the one point every attempt with a body
@@ -3288,6 +3309,7 @@ export {
   isPatchPath,
   promptContractFingerprintText,
   promptTextHasReservedToken,
+  answerFormNames,
   framedAnswerForm,
   readPromptFrame,
   schemaFailureLimits,
@@ -3313,6 +3335,9 @@ export {
   schemaFailurePaths,
   type PatchFollowUpPlan
 } from "./patch-follow-up.js";
+
+// The refusal record: what a refused reply broke, in codes and the answer form's own names, kept in the clear.
+export { refusalIssuesOfRefusal, refusalNamesOf } from "./refusal-record.js";
 
 // V-11 addendum layer 5: tripwires — typed signals on the run, never gates.
 export {

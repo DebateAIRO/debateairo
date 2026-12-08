@@ -201,3 +201,5 @@ tests/integration/debate-indexes-0210.test.ts
 tests/integration/session-check-0231.test.ts
 # The list of public debates (0232): after each publish, unpublish, HIDE, REPUBLISH, takedown and erasure the table and its count equal what the old statement chose, the read returns the old statement's pages and total, the fill is right for debates made before the step, the tables hold no text, and no login reads them directly.
 tests/integration/public-listing-0232.test.ts
+# The refusal record (0233): the ledger writes what a refused reply broke as codes and paths and leaves out what does not fit, the CHECK refuses every other shape (a word, a space, a ninth entry, a long code or path), and rows written without the column stay NULL.
+tests/integration/refusal-record-0233.test.ts

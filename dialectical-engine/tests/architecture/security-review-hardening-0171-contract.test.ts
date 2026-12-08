@@ -626,7 +626,9 @@ const NO_FUNCTION_PINS = ["0113_billing_price_currencies.sql", "0114_role_rotati
   // The four index steps after the security fixes of audit run 3: each digests its one index row alone.
   "0179_password_reset_notice_due.sql", "0180_backup_email_notice_due.sql", "0181_mfa_recovery_notice_due.sql", "0182_mfa_recovery_control_user_started.sql",
   // The publication check's record widened for personal details: it digests the three CHECKs it replaces, no function.
-  "0205_publication_check_personal_data.sql"] as const;
+  "0205_publication_check_personal_data.sql",
+  // The refusal record: it digests its one column and that column's CHECK, no function.
+  "0233_refusal_record.sql"] as const;
 /**
  * The steps applied before the chain, each by its own module. The chain records no amendment of either (it refuses one, AMENDMENT_ORDER), so this step
  * may change none of the functions their digests pin; 0110's module says a change to one of its shared functions re-plans 110.
