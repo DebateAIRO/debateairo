@@ -605,8 +605,9 @@ export type AiCallOutcome = z.infer<typeof AiCallOutcomeSchema>;
 /**
  * One call. `sequence` is its place in the ledger, taken when the call ended (the order of the pages and their cursor). `run_id`
  * names the debate's own run or one of its digs. `kind` the AI problems tab's kind of problem, null for a call with none.
- * `second_send`: the same AI asked again at the same call site, a numbered retry, or a follow-up its reply records. `backup`: a
- * backup checker, a seat's runner-up, another AI at the same call site, or a backup writer. `repair`: the repair AI's call. Tokens
+ * `second_send`: the same AI asked again at the same call site, a numbered retry (not a backup writer's first round), or a
+ * follow-up its reply records. `backup`: a backup checker, a seat's runner-up, another AI at the same call site, a backup writer
+ * (a path debate's main answer's too), or a contribution check's later maker. `repair`: the repair AI's call. Tokens
  * in and out and the charge from the call's charges, on the newest ledger row of its attempt only; thinking tokens, the tokens read
  * from the vendor's prompt cache (`cached_tokens`), the tokens written to it (`cache_write_tokens`) and the limit from its reply;
  * null where none is on record. `reply_ref` the stored reply's id, never the reply.

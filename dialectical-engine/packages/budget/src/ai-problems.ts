@@ -1,6 +1,6 @@
 /**
- * THE OWNER'S AI PROBLEMS PAGE: the database's answer (staff.read_ai_problems, migration 0234) turned into what the Team page's
- * "AI problems" tab shows.
+ * THE OWNER'S AI PROBLEMS PAGE: the database's answer (migration 0234's read, through migration 0240's next version and its door
+ * staff.read_ai_problems_v3, which also know three more backups) turned into what the Team page's "AI problems" tab shows.
  *
  * Plain words: every send of every AI call is one row of the ledger. The database counts the sends of a span of days by call site
  * and AI, adds up the problem sends (cut off at the output limit, refused by the step's own check, not answered by the vendor, a
@@ -75,7 +75,7 @@ export type AiProblemsReportAnswer = Readonly<{ report_id: string; root_run_id: 
 export type AiProblemsStoryAnswer = Readonly<{ story_id: string; run_id: string; failure_code: string | null; at: string }>;
 export type AiProblemsDebateAnswer = Readonly<{ work_item_id: string; run_id: string; reason: string | null; started_at: string | null }>;
 
-/** staff.read_ai_problems's answer. */
+/** staff.read_ai_problems_v3's answer: 0234's read's, through 0240's next version. */
 export interface AiProblemsSpanAnswer {
   from: string;
   to: string;

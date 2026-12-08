@@ -2106,6 +2106,19 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0238_cache_write_tokens.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_debate_ai_calls_v2(jsonb,text,uuid,bigint,boolean,boolean)"]
+},
+// 0240: the backups the two AI reads missed. 0234's read and 0238's read under new names, each with the backups they missed, and
+// 0235's and 0238's doors to them: each read for the staff owner, who owns the doors; each door on the API's billing role.
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0240_backups_in_ai_reads.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_ai_problems_v2(integer)", "EXECUTE ON FUNCTION ledger.read_debate_ai_calls_v3(uuid,bigint,boolean,boolean)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0240_backups_in_ai_reads.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean)",
+    "EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3418,6 +3431,31 @@ it("discloses exactly 0238's grants: 0236's read and door under new names, the r
     "GRANT EXECUTE ON FUNCTION staff.read_debate_ai_calls_v2(jsonb,text,uuid,bigint,boolean,boolean) TO debateai_billing_runtime;"
   ]);
   expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(2);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0240's grants: the next AI problems read and read of one debate's calls to the staff owner, their doors to the API's billing role", async () => {
+  const SOURCE = "migrations/0240_backups_in_ai_reads.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0236: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Four functions and no table grant, as the earlier versions' grants were.
+  expect(declared).toEqual([
+    "GRANT EXECUTE ON FUNCTION ledger.read_ai_problems_v2(integer) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION ledger.read_debate_ai_calls_v3(uuid,bigint,boolean,boolean) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean) TO debateai_billing_runtime;"
+  ]);
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(4);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

@@ -2865,6 +2865,147 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0238: 0238, `cache-write-tokens-forward0238.json`, and", "0131 to 0238 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains the backups the AI reads missed 0240 after 0238 as an expand step that adds four functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The next versions of the AI problems read and the read of one debate's calls, and their doors. Found by name, so a later step
+    // leaves this test as it is; while it is the chain head it also pins the list's end and the step-before pointer, below.
+    const at = names.indexOf("0240_backups_in_ai_reads.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0238_cache_write_tokens.sql", "0240_backups_in_ai_reads.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/backups-in-ai-reads-forward0240.json")).toString("utf8"))).toEqual({
+      version: "backups-in-ai-reads-forward0240-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0238_cache_write_tokens.sql", manifestSha256: sha256(await bytesOf("lineage/cache-write-tokens-forward0238.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0240_backups_in_ai_reads.sql", sha256: sha256(await bytesOf("0240_backups_in_ai_reads.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/backups-in-ai-reads-forward0240.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: four functions and grants on what it creates; no table, column, index or trigger, nothing of billing.
+    const FUNCTIONS = ["ledger.read_ai_problems_v2(integer)", "staff.read_ai_problems_v3(jsonb,text,integer,boolean)",
+      "ledger.read_debate_ai_calls_v3(uuid,bigint,boolean,boolean)", "staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION ledger.read_ai_problems_v2(integer) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_debate_ai_calls_v3(uuid,bigint,boolean,boolean) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean) TO debateai_billing_runtime;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY)\b|\bALTER TABLE\b|\bDROP\b|\b(?:INSERT|UPDATE|DELETE)\s/u);
+    // What a person or a model wrote is never read: not the reply, not its refusal's code column, not a sealed column.
+    expect(statements).not.toMatch(/\braw_text\b|\bparse_error\b|\bcontent_ciphertext\b|\bquestion_line\b/u);
+    // The same owners, definer, search_path and grants as the versions before: each door owned by the staff owner, each read kept by
+    // the migration's owner, both revoked from every login first.
+    expect(statements.match(/^ALTER FUNCTION [^\n]+$/gmu)).toEqual([
+      "ALTER FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean) OWNER TO debateai_staff_security_owner;",
+      "ALTER FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean) OWNER TO debateai_staff_security_owner;"
+    ]);
+    expect(statements).toContain("  FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts;");
+    // Each read and door is the version before, word for word, but for its name, the read it calls and the backups it now knows.
+    const body = (sql: string, start: string, end: string): string => {
+      const from = sql.indexOf(start);
+      expect(from, start).toBeGreaterThanOrEqual(0);
+      return sql.slice(from, sql.indexOf(end, from) + end.length);
+    };
+    // Each swap's text is taken as it is: the SQL holds `$'`, which a replacement string would read as a pattern.
+    const swapped = (text: string, swaps: ReadonlyArray<readonly [string, string]>): string => swaps.reduce((result, [from, to]) => {
+      expect(result.split(from).length - 1, from).toBe(1);
+      return result.split(from).join(to);
+    }, text);
+    const problems =(await bytesOf("0234_ai_problems.sql")).toString("utf8");
+    const reading = (await bytesOf("0235_ai_work_reading.sql")).toString("utf8");
+    const cache = (await bytesOf("0238_cache_write_tokens.sql")).toString("utf8");
+    const pathWriter = (row: string) => `          WHEN ${row}.subject_item_id = 'paths-main-answer' AND ${row}.call_site_key ~ '^COMPOSER:SYNTHESIZER:(INITIAL|RETRY):[0-9]+$'\n`
+      + "            THEN 'COMPOSER:SYNTHESIZER'\n";
+    expect(body(step.sql, "CREATE OR REPLACE FUNCTION ledger.read_ai_problems_v2(", "\n$$;\n")).toBe(swapped(
+      body(problems, "CREATE OR REPLACE FUNCTION ledger.read_ai_problems(", "\n$$;\n"), [
+        ["ledger.read_ai_problems(", "ledger.read_ai_problems_v2("],
+        ["        -- The seat's other key: a seat's main and its runner-up answer the same call under these two suffixes.\n",
+          "        -- The seat's other key: a seat's main and its runner-up answer the same call under these two suffixes. A key with no seat\n"
+          + "        -- suffix has its runner-up at the same key with `:seat:runnerUp` after it (the web planner's and readers 2 and 3's backups).\n"],
+        ["':seat:runnerUp$', ':seat:main')\n        END AS seat_twin,",
+          "':seat:runnerUp$', ':seat:main')\n          ELSE sends.call_site_key || ':seat:runnerUp'\n        END AS seat_twin,"],
+        ["        -- A write-and-check loop's writer, without its round: a backup writer writes the same step at later rounds.\n",
+          "        -- A write-and-check loop's writer, without its round: a backup writer writes the same step at later rounds. A path\n"
+          + "        -- debate's main answer is one writer at `COMPOSER:SYNTHESIZER:INITIAL:1`, then `RETRY:<r>` (apps/runner paths-main-answer.ts),\n"
+          + "        -- named by its own subject: a classic debate's answer uses the same keys, and its backups answer at the planned key.\n"],
+        ["':ANSWER_ASKED$', ':ANSWER')\n        END AS writer,", `':ANSWER_ASKED$', ':ANSWER')\n${pathWriter("sends")}        END AS writer,`],
+        [" = problems.writer)),\n            false) AS backup", " = problems.writer)\n"
+          + "            -- A path debate's main answer: another AI wrote a round of the same writer (a backup writer's loop numbers its rounds\n"
+          + "            -- after the first writer's, `RETRY:<r>`).\n"
+          + "            OR (problems.writer = 'COMPOSER:SYNTHESIZER' AND answer.actor_ref <> problems.actor_ref\n"
+          + "              AND answer.call_site_key ~ '^COMPOSER:SYNTHESIZER:(INITIAL|RETRY):[0-9]+$')\n"
+          + "            -- The check of a contribution to a public debate: the first maker at `:1`, every other maker in turn at `:2`\n"
+          + "            -- (apps/runner public-contribution.ts).\n"
+          + "            OR (problems.call_site_key = 'CONTRIBUTION_CHECK:CHECKER:1' AND answer.call_site_key = 'CONTRIBUTION_CHECK:CHECKER:2'\n"
+          + "              AND answer.actor_ref <> problems.actor_ref)),\n            false) AS backup"]
+      ]));
+    expect(body(step.sql, "CREATE OR REPLACE FUNCTION staff.read_ai_problems_v3(", "\nEND $$;\n")).toBe(swapped(
+      body(reading, "CREATE OR REPLACE FUNCTION staff.read_ai_problems_v2(", "\nEND $$;\n"), [
+        ["staff.read_ai_problems_v2(", "staff.read_ai_problems_v3("],
+        ["v_result:=ledger.read_ai_problems(p_days);", "v_result:=ledger.read_ai_problems_v2(p_days);"]
+      ]));
+    expect(body(step.sql, "CREATE OR REPLACE FUNCTION ledger.read_debate_ai_calls_v3(", "\n$$;\n")).toBe(swapped(
+      body(cache, "CREATE OR REPLACE FUNCTION ledger.read_debate_ai_calls_v2(", "\n$$;\n"), [
+        ["ledger.read_debate_ai_calls_v2(", "ledger.read_debate_ai_calls_v3("],
+        ["at later rounds (0234's rule).\n", "at later rounds (0240's rule,\n"
+          + "        -- with a path debate's main answer one writer at `COMPOSER:SYNTHESIZER:INITIAL:1`, then `RETRY:<r>`, by its own subject).\n"],
+        ["':ANSWER_ASKED$', ':ANSWER')\n        END AS writer", `':ANSWER_ASKED$', ':ANSWER')\n${pathWriter("entry")}        END AS writer`],
+        ["          'second_send', shown.at_key_by_ai > 1 OR shown.call_site_key ~ ':RETRY:[0-9]+$' OR COALESCE(",
+          "          -- A numbered retry (`:RETRY:<n>`) is the same AI asked again, but for a path debate's backup writer's first round: no\n"
+          + "          -- earlier round of that writer is its own.\n"
+          + "          'second_send', shown.at_key_by_ai > 1\n"
+          + "            OR (shown.call_site_key ~ ':RETRY:[0-9]+$' AND (shown.writer IS DISTINCT FROM 'COMPOSER:SYNTHESIZER' OR shown.at_writer_by_ai > 1))\n"
+          + "            OR COALESCE("],
+        ["          'backup', shown.backup_key OR shown.call_site_key ~ ':seat:runnerUp$' OR shown.at_key > shown.at_key_by_ai\n",
+          "          -- A contribution check's `:2` is always another maker after the first (apps/runner public-contribution.ts).\n"
+          + "          'backup', shown.backup_key OR shown.call_site_key ~ ':seat:runnerUp$' OR shown.call_site_key = 'CONTRIBUTION_CHECK:CHECKER:2'\n"
+          + "            OR shown.at_key > shown.at_key_by_ai\n"]
+      ]));
+    expect(body(step.sql, "CREATE OR REPLACE FUNCTION staff.read_debate_ai_calls_v3(", "\nEND $$;\n")).toBe(swapped(
+      body(cache, "CREATE OR REPLACE FUNCTION staff.read_debate_ai_calls_v2(", "\nEND $$;\n"), [
+        ["staff.read_debate_ai_calls_v2(", "staff.read_debate_ai_calls_v3("],
+        ["ledger.read_debate_ai_calls_v2(p_ref,", "ledger.read_debate_ai_calls_v3(p_ref,"]
+      ]));
+    // No earlier step names the new functions; the earlier versions are left as they are.
+    const earlier = (await readdir(MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/u.test(name) && name < step.name);
+    for (const name of earlier) {
+      expect((await bytesOf(name)).toString("utf8"), name).not.toMatch(/read_ai_problems_v2\(integer|ledger\.read_ai_problems_v2|read_ai_problems_v3|read_debate_ai_calls_v3/u);
+    }
+    expect(step.sql).not.toMatch(/FUNCTION (?:ledger\.read_ai_problems|staff\.read_ai_problems_v2|(?:ledger|staff)\.read_debate_ai_calls(?:_v2)?)\(/u);
+    const loader = await readFile(new URL("migration-forward0240.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0238_cache_write_tokens.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Backups in the AI reads (0240)"));
+    expect(section.startsWith("## Backups in the AI reads (0240)")).toBe(true);
+    for (const needle of ["0238", "0239", "0240_backups_in_ai_reads.sql", "backups-in-ai-reads-forward0240.json", "packages/db/src/migration-forward0240.ts",
+      "MIGRATION_FORWARD0240_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "paths-main-answer", "COMPOSER:SYNTHESIZER:RETRY:<r>",
+      ":seat:runnerUp", "CONTRIBUTION_CHECK:CHECKER:2", "second_send", "debateai_billing_runtime", "debateai_staff_security_owner",
+      "IMPROVE_READING_OFFERED", "AI_PROBLEMS_INPUT_INVALID", "DEBATE_AI_CALLS_INPUT_INVALID", "packages/db/src/ai-problems.ts",
+      "tests/integration/backups-in-ai-reads-0240.test.ts",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the backups the AI reads missed \(0240, below\) the one hundred and twenty-ninth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0240_backups_in_ai_reads.sql") {
+      expect(flat).toContain("(0240, below) the one hundred and twenty-ninth. A step is added");
+      for (const needle of ["(after 0240: 0240, `backups-in-ai-reads-forward0240.json`, and", "0131 to 0240 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

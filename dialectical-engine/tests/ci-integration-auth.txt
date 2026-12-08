@@ -225,3 +225,7 @@ tests/integration/publish-waits-0237.test.ts
 # (a broken count, a part above the whole or without it written as null); the CHECKs refuse a negative count, a part above the whole
 # and a part without it written past the ledger; rows written without the columns stay NULL; and the step applied twice.
 tests/integration/cache-write-tokens-0238.test.ts
+# The backups the AI reads missed (0240): a path debate's first writer refused and its backup writer answering, a backup writer
+# refused too, a classic debate's backups at the planned key, the same keys by another AI in a classic debate, the web runner-ups
+# and a contribution check's second maker, by both reads' next versions and the earlier ones; the doors; and the step applied twice.
+tests/integration/backups-in-ai-reads-0240.test.ts
