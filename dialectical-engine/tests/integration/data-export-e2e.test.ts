@@ -1064,8 +1064,9 @@ describe("data export over a real database and encrypted file store", () => {
       const archive = entries(await store.read(row.export_id, me.userId));
       const accountJson = JSON.parse(archive["account.json"]!) as Record<string, unknown>;
       expect(accountJson.debates_you_upvoted).toEqual([{ debate_reference: ref, upvoted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/u) }]);
-      // The later attempts of the person's digs (0196) and the reports asked for by email (0198) follow it, empty for this account.
-      expect(Object.keys(accountJson).slice(-3)).toEqual(["debates_you_upvoted", "dig_attempts", "reports_by_email"]);
+      // The later attempts of the person's digs (0196), the reports asked for by email (0198) and 0241's "Help us improve" setting
+      // and publish waits follow it; the lists empty for this account.
+      expect(Object.keys(accountJson).slice(-5)).toEqual(["debates_you_upvoted", "dig_attempts", "reports_by_email", "help_us_improve", "publish_waits"]);
       expect(accountJson.reports_by_email).toEqual([]);
       const all = JSON.stringify(archive);
       for (const absent of [other.ownerRef, other.email, other.userId]) expect(all, absent).not.toContain(absent);
@@ -1118,7 +1119,7 @@ describe("data export over a real database and encrypted file store", () => {
         { dig_reference: running, step: "CONTRIBUTION", attempt: 2, opened_by: "SITE", opened_at: time, ended_at: null, outcome: "FAILED" },
         { dig_reference: running, step: "CONTRIBUTION", attempt: 3, opened_by: "SITE", opened_at: time, ended_at: null, outcome: null }
       ].sort((a, b) => `${a.dig_reference}${a.attempt}`.localeCompare(`${b.dig_reference}${b.attempt}`)));
-      expect(Object.keys(accountJson).at(-2)).toBe("dig_attempts");
+      expect(Object.keys(accountJson).at(-4)).toBe("dig_attempts");
       const all = JSON.stringify(archive);
       for (const absent of [theirs, staffSecret, operation, "e17-release", "e17-writer-model", "e17-checker-model", other.ownerRef]) expect(all, absent).not.toContain(absent);
       // The account's erasure deletes its user row: every attempt of its digs goes with it (owner_ref ON DELETE CASCADE), and each
@@ -1128,5 +1129,44 @@ describe("data export over a real database and encrypted file store", () => {
       expect(left).toEqual([{ dig_run_id: theirs }]);
       expect((await db.pool.query("SELECT 1 FROM identity.dig_attempt_end WHERE dig_run_id=$1", [allowed])).rowCount).toBe(0);
     } finally { await seedPool.end(); }
+  });
+  it("E18 (0241) the person's \"Help us improve\" choice, whether it applies to a debate now, and their publish waits are in their account.json; never a session, digest, try or opening", async () => {
+    const quiet = await account("quiet-presser@example.test"), me = await account("presser@example.test"), other = await account("other-presser@example.test");
+    // An account that never changed the setting and owns no debate: the choice is on, it applies to no debate, and it pressed nothing.
+    const quietDone = await completed(quiet);
+    const quietArchive = entries(await quietDone.store.read(quietDone.row.export_id, quiet.userId));
+    const quietJson = JSON.parse(quietArchive["account.json"]!) as Record<string, unknown>;
+    expect(quietJson.help_us_improve).toEqual({ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null });
+    expect(quietJson.publish_waits).toEqual([]);
+    expect(Object.keys(quietJson).slice(-2)).toEqual(["help_us_improve", "publish_waits"]);
+    // Mine: turned off, as 0235's switch writes it; two presses that waited, one refused with its statement of codes and one still
+    // waiting; an opening of one of my replies in the team's record; and the other account's press.
+    await db.pool.query("INSERT INTO identity.improve_setting(user_id,enabled,off_at,changed_at) VALUES($1,false,'2026-12-01T09:00:00Z','2026-12-01T09:00:00Z')", [me.userId]);
+    const [refused, waiting, theirs, session, digest, opening] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), "e18a".repeat(16), randomUUID()];
+    const statement = { outcome: "BLOCK", parts: ["ANSWER"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
+    await db.pool.query(`INSERT INTO identity.publish_wait(run_id,owner_ref,session_id,answer_id,answer_version,public_copy_digest,asked_at,tries,next_try_at,outcome,ended_at,refusal)
+      VALUES($1,$2,$3,'e18-answer',2,$4,'2026-12-02T10:00:00Z',3,'2026-12-02T11:00:00Z','REFUSED','2026-12-02T10:05:00Z',$5::jsonb)`,
+    [refused, me.ownerRef, session, digest, JSON.stringify(statement)]);
+    await db.pool.query(`INSERT INTO identity.publish_wait(run_id,owner_ref,session_id,answer_id,answer_version,public_copy_digest,asked_at,tries,next_try_at)
+      VALUES($1,$2,$3,'e18-answer',1,$4,'2026-12-03T10:00:00Z',1,'2026-12-03T10:02:00Z'),($5,$6,$7,'e18-other',1,$4,'2026-12-03T11:00:00Z',0,'2026-12-03T11:01:00Z')`,
+    [waiting, me.ownerRef, session, digest, theirs, other.ownerRef, randomUUID()]);
+    await db.pool.query("INSERT INTO identity.ai_work_opening(operation_id,user_id,run_id,raw_artifact_id,staff_id,basis) VALUES($1,$2,$3,$4,$5,'PAID')",
+      [opening, me.userId, waiting, randomUUID(), randomUUID()]);
+    const { store, row } = await completed(me);
+    const archive = entries(await store.read(row.export_id, me.userId));
+    const accountJson = JSON.parse(archive["account.json"]!) as Record<string, unknown>;
+    const time = (at: string) => expect.stringMatching(new RegExp(`^${at}\\.0{3,6}Z$`, "u"));
+    // Off since the first of December; this account owns no debate, so the choice applies to none now.
+    expect(accountJson.help_us_improve).toEqual({ applies_to_a_debate_now: false, state: "off", turned_off_at: time("2026-12-01T09:00:00"), changed_at: time("2026-12-01T09:00:00") });
+    expect(accountJson.publish_waits).toEqual([
+      { debate_reference: refused, pressed_at: time("2026-12-02T10:00:00"), state: "REFUSED", ended_at: time("2026-12-02T10:05:00"), refusal: statement },
+      { debate_reference: waiting, pressed_at: time("2026-12-03T10:00:00"), state: "WAITING", ended_at: null, refusal: null }]);
+    const manifest = JSON.parse(archive["manifest.json"]!) as { entries: { name: string; records: number | null }[] };
+    const quietManifest = JSON.parse(quietArchive["manifest.json"]!) as typeof manifest;
+    const records = (of: typeof manifest) => of.entries.find((entry) => entry.name === "account.json")!.records!;
+    expect(records(manifest) - records(quietManifest)).toBe(2);
+    const all = JSON.stringify(archive);
+    for (const absent of [theirs, session, digest, opening, "e18-answer", "e18-other", other.ownerRef]) expect(all, absent).not.toContain(absent);
+    for (const absent of ["session_id", "public_copy_digest", "next_try_at", "tries", "ended_seen_at", "ai_work_opening"]) expect(archive["account.json"], absent).not.toContain(absent);
   });
 });

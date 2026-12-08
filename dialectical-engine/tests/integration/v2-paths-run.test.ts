@@ -1030,6 +1030,14 @@ describe("each path's answer so far as soon as its own checks end, then the main
     // What the team reads: the story's backup line, codes and refs only.
     expect(logged).toEqual([expect.objectContaining({ kind: "DEBATEAI_PATH_OUTCOME", event: "STORY_BACKUP_USED", runId: run.debate.runId,
       step: "INVESTIGATION_REPORT_ANSWER", signal: "UNUSABLE", backupModel: backupRef })]);
+    // And on the Team page (0240): the AI problems read says a backup answered each of Haiku's refused sends, and the read of the
+    // debate's calls marks the backup writer as a backup, not as the same AI again.
+    const problems = (await database.pool.query<{ read: { latest: { run_id: string; site: string; ended: string }[] } }>(
+      "SELECT ledger.read_ai_problems_v2(1) AS read")).rows[0]!.read.latest.filter((send) => send.run_id === run.debate.runId && send.site.startsWith("COMPOSER:"));
+    expect(problems.map((send) => [send.site, send.ended])).toEqual([["COMPOSER:SYNTHESIZER:INITIAL:1", "BACKUP"], ["COMPOSER:SYNTHESIZER:INITIAL:1", "BACKUP"]]);
+    const calls = (await database.pool.query<{ read: { rows: { site: string; model: string; second_send: boolean; backup: boolean }[] } }>(
+      "SELECT ledger.read_debate_ai_calls_v3($1::uuid,NULL,false,true) AS read", [run.debate.runId])).rows[0]!.read.rows;
+    expect(calls.filter((call) => call.site === "COMPOSER:SYNTHESIZER:RETRY:3")).toMatchObject([{ model: backupRef, second_send: false, backup: true }]);
   }, 900_000);
 
   /*

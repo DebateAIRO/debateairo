@@ -2341,6 +2341,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_debate_ai_calls(jsonb,text,uuid,bigint,boolean,boolean)",
     // 0238: the same door under its new name, each call with what it wrote to the prompt cache.
     "staff.read_debate_ai_calls_v2(jsonb,text,uuid,bigint,boolean,boolean)",
+    // 0240: 0235's and 0238's doors under new names, to the reads that know the backups the earlier versions missed; gated as they are.
+    "staff.read_ai_problems_v3(jsonb,text,integer,boolean)", "staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)",
     // 0239: the stories and reports that did not finish, for the Owner or a member the Owner allowed, gated as 0235's read of the AI
     // problems beside it.
     "staff.read_late_work(jsonb,text,integer,boolean)",

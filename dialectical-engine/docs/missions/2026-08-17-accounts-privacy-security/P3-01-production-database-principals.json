@@ -4061,6 +4061,30 @@
       ]
     },
     {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0240_backups_in_ai_reads.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_ai_problems_v2(integer)",
+        "EXECUTE ON FUNCTION ledger.read_debate_ai_calls_v3(uuid,bigint,boolean,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0240_backups_in_ai_reads.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_ai_problems_v3(jsonb,text,integer,boolean)",
+        "EXECUTE ON FUNCTION staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0241_export_improve_setting_and_publish_waits.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_improve_setting(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_data_export_publish_waits(uuid,uuid)"
+      ]
+    },
+    {
       "roleName": "debateai_rls_all_accounts",
       "source": "migrations/0239_late_work.sql",
       "grants": [

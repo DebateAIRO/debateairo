@@ -64,8 +64,8 @@ describe("the public debates the person upvoted in account.json", () => {
   it("holds each upvote as the debate's public reference and the time in UTC, oldest first, and nothing else", async () => {
     const snapshot = await collect(rawRows(TWO));
     expect(snapshot.account.debates_you_upvoted).toEqual(TWO_OUT);
-    // The later attempts of the person's digs (0196) and the reports asked for by email (0198) follow it.
-    expect(Object.keys(snapshot.account).slice(-4, -2)).toEqual(["questions_not_started", "debates_you_upvoted"]);
+    // The later attempts of the person's digs (0196), the reports asked for by email (0198), and 0241's two sections follow it.
+    expect(Object.keys(snapshot.account).slice(-6, -4)).toEqual(["questions_not_started", "debates_you_upvoted"]);
   });
 
   it("an account with no upvotes has debates_you_upvoted: []", async () => {
@@ -86,7 +86,7 @@ describe("the public debates the person upvoted in account.json", () => {
     const { text, account, records } = await accountJson(TWO);
     expect(account.debates_you_upvoted).toEqual(TWO_OUT);
     expect(Object.keys(account.debates_you_upvoted[0])).toEqual(["debate_reference", "upvoted_at"]);
-    expect(Object.keys(account).at(-3)).toBe("debates_you_upvoted");
+    expect(Object.keys(account).at(-5)).toBe("debates_you_upvoted");
     expect(account).not.toHaveProperty("public_debate_upvotes");
     for (const absent of ["secret-owner", "owner_ref", "publication_ref"]) expect(text, absent).not.toContain(absent);
     expect(records - (await accountJson([])).records).toBe(2);
@@ -108,12 +108,12 @@ describe("the worker reads 0194's reader", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 31) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 33) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(31);
+    expect(listed).toHaveLength(33);
     expect(listed.indexOf(READER)).toBe(listed.indexOf(SAVED_READER) + 1);
     expect(seen[1]?.[0]).not.toContain(READER);
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 30) as never))
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 32) as never))
       .rejects.toThrow("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
   });
 
@@ -127,8 +127,8 @@ describe("the worker reads 0194's reader", () => {
     expect(sql).toHaveLength(1);
     expect(sql[0]).toContain("identity.read_data_export_public_debate_upvotes($1,$2) public_debate_upvotes");
     expect(raw.public_debate_upvotes).toEqual(TWO);
-    // 0196's and 0198's sections, then 0200's two, 0201's one and 0208's one, follow it.
-    expect(RAW_SECTIONS.at(-7)).toBe("public_debate_upvotes");
+    // 0196's and 0198's sections, then 0200's two, 0201's one, 0208's one and 0241's two, follow it.
+    expect(RAW_SECTIONS.at(-9)).toBe("public_debate_upvotes");
     expect(KEEP_COLUMNS.public_debate_upvotes).toEqual(["publication_ref", "created_at"]);
   });
 });

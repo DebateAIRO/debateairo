@@ -1560,6 +1560,8 @@ packages/db/src/migration-forward0235.ts
 packages/db/src/migration-forward0236.ts
 packages/db/src/migration-forward0237.ts
 packages/db/src/migration-forward0238.ts
+packages/db/src/migration-forward0240.ts
+packages/db/src/migration-forward0241.ts
 packages/db/src/migration-forward0239.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
