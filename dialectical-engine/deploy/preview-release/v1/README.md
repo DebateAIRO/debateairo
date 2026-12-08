@@ -2242,14 +2242,19 @@ IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debatea
 [ "$CID" = "$CID0" ] && [ "$IP" = "$IP0" ] || { echo "B2_NOT_DONE: the Hatchet container or address changed; the gateway is NOT started: stop and ask"; exit 1; }
 ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
 echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { echo "B2_NOT_DONE: Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started"; exit 1; }
-W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) || { echo "$W" | cut -c1-400; echo "B2_NOT_DONE: the gateway witness check refused; the gateway is NOT started"; exit 1; }
-echo "$W" | grep -q PASS || { echo "B2_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started"; exit 1; }
+W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) || { echo "B2_NOT_DONE: the gateway witness check refused (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
+grep -q PASS <<<"$W" || { echo "B2_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
 systemctl start debateai-preview-hatchet-gateway.service || { echo "B2_NOT_DONE: the gateway did not start"; exit 1; }
 for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active debateai-preview-$U || true)" = active ] || { echo "B2_NOT_DONE: $U is not active"; exit 1; }; done
 echo B2_DONE
 ```
 
 The witness runs `check` only, never `write`. R19's copy was 18 MB and took 8 seconds.
+
+The witness's output is never printed, here or in any later step that runs it, because it may name an address: a step
+prints only that it did not say `PASS`. Root reads the output by running the witness by hand:
+`/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node
+/opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check`.
 
 ### B3. The migrations
 
@@ -2568,7 +2573,7 @@ IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debatea
 [ -n "$CID" ] && { [ -z "$CID0" ] || [ "$CID" = "$CID0" ]; } || { echo "RBB_NOT_DONE: the Hatchet container is missing or changed; the gateway is NOT started: stop and ask"; exit 1; }
 ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
 echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { echo "RBB_NOT_DONE: Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started"; exit 1; }
-W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; echo "RBB_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started"; exit 1; }
+W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && grep -q PASS <<<"$W" || { echo "RBB_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
 systemctl start debateai-preview-hatchet-gateway.service || { echo "RBB_NOT_DONE: the gateway did not start"; exit 1; }
 put "$S/native-plan.before.json" || { echo "RBB_NOT_DONE: the old verify plan could not be put back"; exit 1; }
 for F in api.env runner.env ui.env; do M0=$(stat -c '%a %U:%G' "$E/$F"); cat "$S/$F.before" > "$E/$F"; cmp -s "$S/$F.before" "$E/$F" && [ "$(stat -c '%a %U:%G' "$E/$F")" = "$M0" ] || { echo "RBB_NOT_DONE: $F was not restored with its mode"; exit 1; }; done
@@ -5128,8 +5133,8 @@ IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debatea
 [ "$CID" = "$CID0" ] && [ "$IP" = "$IP0" ] || { echo "TB2_NOT_DONE: the Hatchet container or address changed; the gateway is NOT started: stop and ask"; exit 1; }
 ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
 echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { echo "TB2_NOT_DONE: Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started"; exit 1; }
-W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) || { echo "$W" | cut -c1-400; echo "TB2_NOT_DONE: the gateway witness check refused; the gateway is NOT started"; exit 1; }
-echo "$W" | grep -q PASS || { echo "TB2_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started"; exit 1; }
+W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) || { echo "TB2_NOT_DONE: the gateway witness check refused (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
+grep -q PASS <<<"$W" || { echo "TB2_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
 systemctl start debateai-preview-hatchet-gateway.service || { echo "TB2_NOT_DONE: the gateway did not start"; exit 1; }
 for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active debateai-preview-$U || true)" = active ] || { echo "TB2_NOT_DONE: $U is not active"; exit 1; }; done
 echo "max_connections $(psqlq "SHOW max_connections")"
@@ -5620,7 +5625,7 @@ IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debatea
 [ -n "$CID" ] && { [ -z "$CID0" ] || [ "$CID" = "$CID0" ]; } || { echo "RBB_T_NOT_DONE: the Hatchet container is missing or changed; the gateway is NOT started: stop and ask"; exit 1; }
 ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
 echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { echo "RBB_T_NOT_DONE: Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started"; exit 1; }
-W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; echo "RBB_T_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started"; exit 1; }
+W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && grep -q PASS <<<"$W" || { echo "RBB_T_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
 systemctl start debateai-preview-hatchet-gateway.service || { echo "RBB_T_NOT_DONE: the gateway did not start"; exit 1; }
 T0=$(date +%s)
 systemctl start debateai-preview-api || echo "systemctl start api returned non-zero"
@@ -8103,7 +8108,7 @@ IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debatea
 [ "$CID" = "$CID0" ] && [ "$IP" = "$IP0" ] || { echo "DR3_NOT_DONE: the Hatchet container or address changed; the gateway is NOT started; the database side is STOPPED or partly up: DBBACK"; exit 1; }
 ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
 echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { echo "DR3_NOT_DONE: Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started; the database side is STOPPED or partly up: DBBACK"; exit 1; }
-W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; echo "DR3_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started; the database side is STOPPED or partly up: DBBACK"; exit 1; }
+W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && grep -q PASS <<<"$W" || { echo "DR3_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started; the database side is STOPPED or partly up: DBBACK"; exit 1; }
 systemctl start debateai-preview-hatchet-gateway.service || { echo "DR3_NOT_DONE: the gateway did not start; the database side is STOPPED or partly up: DBBACK"; exit 1; }
 for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active debateai-preview-$U || true)" = active ] || { echo "DR3_NOT_DONE: $U is not active; the database side is STOPPED or partly up: DBBACK"; exit 1; }; done
 echo DR3_DONE
@@ -8150,7 +8155,7 @@ IP=$(docker inspect "$CID" --format '{{(index .NetworkSettings.Networks "debatea
 ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
 echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { echo "DBBACK_NOT_DONE: Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started: ask"; exit 1; }
 if [ "$(systemctl is-active debateai-preview-hatchet-gateway || true)" != active ]; then
-  W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; echo "DBBACK_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started: ask"; exit 1; }
+  W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && grep -q PASS <<<"$W" || { echo "DBBACK_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started: ask"; exit 1; }
   systemctl start debateai-preview-hatchet-gateway.service || { echo "DBBACK_NOT_DONE: the gateway did not start: ask"; exit 1; }
 fi
 for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active debateai-preview-$U || true)" = active ] || { echo "DBBACK_NOT_DONE: $U is not active: ask"; exit 1; }; done
@@ -8745,7 +8750,7 @@ if [ -d "${FENCE%/*}" ]; then case "$FH" in t) install -m 0600 -o "$(stat -c %U 
 systemctl start debateai-preview-hatchet || { echo "RBD_B_NOT_DONE: Hatchet did not start"; exit 1; }
 CID=; for i in $(seq 1 30); do CID=$(docker ps -q --no-trunc --filter label=com.docker.compose.project=debateai-v3-preview --filter label=com.docker.compose.service=hatchet-lite || true); [ -n "$CID" ] && break; sleep 2; done
 [ -n "$CID" ] && { [ -z "$CID0" ] || [ "$CID" = "$CID0" ]; } || { echo "RBD_B_NOT_DONE: the Hatchet container is missing or changed; the gateway is NOT started: stop and ask"; exit 1; }
-W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; echo "RBD_B_NOT_DONE: the gateway witness did not say PASS; the gateway is NOT started"; exit 1; }
+W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && grep -q PASS <<<"$W" || { echo "RBD_B_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started"; exit 1; }
 systemctl start debateai-preview-hatchet-gateway.service || { echo "RBD_B_NOT_DONE: the gateway did not start"; exit 1; }
 T0=$(date +%s)
 systemctl start "debateai-preview-api@$OLABEL" || echo "systemctl start of the old API returned non-zero"
