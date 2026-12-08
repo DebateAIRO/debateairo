@@ -889,7 +889,38 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
       checkerLineage: { provider_ref: CHECKER }, backup: { code: STORY_BACKUP_USED, signal: "UNREACHABLE", firstModel: FIRST } });
     expect(inserted[0]!.body!.short.paths.map((path) => path.position_ref)).toEqual(["b1", "b2", "b3"]);
     expect(events.find(([event]) => event === STORY_BACKUP_USED)).toEqual([STORY_BACKUP_USED, {
-      answerId: PATH_RUN.answerId, answerVersion: 1, signal: "UNREACHABLE", firstModel: FIRST, backupModel: BACKUP }]);
+      answerId: PATH_RUN.answerId, answerVersion: 1, signal: "UNREACHABLE", firstModel: FIRST, backupModel: BACKUP, step: "STORY" }]);
+  });
+
+  it("a backup storyteller cut off too: the next company writes the path story on the same rounds, and the record names the first", async () => {
+    const world = backupWorld(() => new ProviderCallFailedError(new Error("socket hang up"), 2, "FAILED", "ledger:dead"));
+    const cutCalls: ProviderCallRequest[] = [];
+    const cutOff: ProviderGateway = { async call(request) {
+      cutCalls.push(request);
+      throw new ProviderContentUnacceptedError(2, "LENGTH_EXCEEDED", "cut off", "artifact:cut", "ledger:cut", { cutOffs: 2, lastAtLowestLevel: false });
+    } };
+    const fourth = scripted(answering([]));
+    // The cut-off company stands where the backup stood; the backup's company comes after it, in the run's order.
+    const candidates: readonly StoryBackupCandidate[] = Object.freeze([...world.candidates.slice(0, 3),
+      { provider: cutOff, providerRef: "provider:cut", maker: "maker-d" }, world.candidates[3]!, { provider: fourth.provider, providerRef: "provider:fourth", maker: "maker-c" }]);
+    const { writer, inserted, events } = writerFor({ resolveProvider: world.resolveProvider });
+    await writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED), backupCandidates: candidates });
+    expect(world.firstCalls.map((call) => call.callSiteKey)).toEqual(["STORY:STORYTELLER:1"]);
+    expect(cutCalls.map((call) => call.callSiteKey)).toEqual(["STORY:STORYTELLER:3"]);
+    expect(world.backup.calls.map((call) => [call.callSiteKey, call.providerRef])).toEqual([["STORY:STORYTELLER:3", BACKUP]]);
+    // One company once: the backup's twin of maker-c is never asked.
+    expect(fourth.calls).toEqual([]);
+    expect(world.checker.calls.map((call) => call.callSiteKey)).toEqual(["STORY:CHECKER:3"]);
+    // The same material, under the story's one fence, for every storyteller.
+    expect(readPromptFrame(world.backup.calls[0]!.packet).fence).toBe(readPromptFrame(world.firstCalls[0]!.packet).fence);
+    expect(readPromptFrame(cutCalls[0]!.packet).fields).toEqual(readPromptFrame(world.firstCalls[0]!.packet).fields);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ outcome: "READY", rounds: 1, storytellerLineage: { provider_ref: BACKUP },
+      backup: { code: STORY_BACKUP_USED, signal: "UNREACHABLE", firstModel: FIRST } });
+    expect(events.filter(([event]) => event === STORY_BACKUP_USED).map(([, detail]) => detail)).toEqual([
+      { answerId: PATH_RUN.answerId, answerVersion: 1, signal: "UNREACHABLE", firstModel: FIRST, backupModel: "provider:cut", step: "STORY" },
+      { answerId: PATH_RUN.answerId, answerVersion: 1, signal: "OUT_OF_ROOM", firstModel: FIRST, backupModel: BACKUP, step: "STORY",
+        failedModels: ["provider:cut"] }]);
   });
 
   it("no candidate of another maker: no backup, logged by code; a story refused for anything but the four signals asks none", async () => {
@@ -900,7 +931,7 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     expect(inserted[0]).toMatchObject({ outcome: "FAILED", rounds: 0 });
     expect(inserted[0]).not.toHaveProperty("backup");
     expect(events.find(([event]) => event === STORY_BACKUP_UNAVAILABLE)).toEqual([STORY_BACKUP_UNAVAILABLE, {
-      answerId: PATH_RUN.answerId, answerVersion: 1, signal: "TOO_SLOW", reason: "NO_CANDIDATE" }]);
+      answerId: PATH_RUN.answerId, answerVersion: 1, signal: "TOO_SLOW", reason: "NO_CANDIDATE", step: "STORY" }]);
     // A story refused for its money is no signal: another AI would meet the same wall.
     const money = backupWorld(() => new TypedDomainError("STORY_COST_ENVELOPE_REACHED", "money"));
     const moneyRun = writerFor({ resolveProvider: money.resolveProvider });
