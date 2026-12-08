@@ -13,6 +13,7 @@
  * Made-up figures only: the row prices are the preview's reviewed list prices.
  */
 import { describe, expect, it, vi } from "vitest";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
 import { PREVIEW_V2_FINAL_SEATS, previewModelRow, type PreviewGateRemaining, type PreviewModelRow } from "@debateai/providers";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues,
@@ -290,14 +291,52 @@ describe("admission prices a path debate, new or unfinished, on its own terms", 
     expect(beside.needs).toBe(deepinfraAt(r22Basis(), null));
   });
 
-  it("both seats are on the gates' model lists, even when no panel member sits on the Anthropic gate", () => {
+  it("both seats are on the gates' model lists, even when no panel member sits on the Anthropic gate, on a debate with no rotation", () => {
     const panel = PANEL.slice(0, 2);
     const needs = estimatePreviewGateNeeds({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT,
-      maxCooldownHoldsPerRun: 2, basis: pathBasis("plus", 3, "MENU", { panel }), panel, rotated: true });
+      maxCooldownHoldsPerRun: 2, basis: pathBasis("plus", 3, "MENU", { panel }), panel });
     expect(needs.map((need) => need.gate)).toEqual(["deepinfra", "anthropic"]);
     expect(needs.find((need) => need.gate === "deepinfra")!.modelIds).toContain(GLM);
     expect(needs.find((need) => need.gate === "anthropic")!.modelIds).toEqual([HAIKU]);
     expect(needs.find((need) => need.gate === "anthropic")!.callsNanoUsd).toBeGreaterThan(0n);
+  });
+
+  // Changed on purpose: this case used to price Haiku's seat on the Anthropic gate and leave the DeepInfra gate without the
+  // final calls. On a rotated debate the runner seats Haiku only when the panel holds it (`pathsFinalSeatsOf`); otherwise the
+  // rotation's writer and checker, both on the DeepInfra gate here, make every final call, so that gate must carry them.
+  it("a rotated debate whose panel lacks a final seat (it sat out at Start) prices the final calls on the panel's own gates", () => {
+    const panel = PANEL.slice(0, 2);
+    const basis = pathBasis("plus", 3, "MENU", { panel });
+    const settings = Object.freeze({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, maxCooldownHoldsPerRun: 2 });
+    const needs = estimatePreviewGateNeeds({ ...settings, callOutputTokens: OUTPUT, basis, panel, rotated: true });
+    // Haiku is asked nothing, so it is on no gate's list (its gate's model switch cannot refuse the debate).
+    expect(needs.map((need) => need.gate)).toEqual(["deepinfra"]);
+    expect(needs[0]!.modelIds).toEqual([GLM, MIMO]);
+    const { denominator, shares } = previewCallShares({ ...settings, basis, panel, dearestFor, rotated: true });
+    const sites = expectedCallsByRoleFromBasis(basis);
+    const outcomes = BigInt(admittedShapeV2Of(basis)!.counts.pathOutcomeSites / 2);
+    // Every final call on the DeepInfra gate's dearest member, in full: the main answer, every path's answer so far, the story.
+    expect(ofType(shares, "ANSWER_WRITER")).toEqual([{ model: MIMO, type: "ANSWER_WRITER", numerator: BigInt(sites.ANSWER_WRITER) * denominator }]);
+    expect(ofType(shares, "ANSWER_CHECKER")).toEqual([{ model: MIMO, type: "ANSWER_CHECKER", numerator: BigInt(sites.ANSWER_CHECKER) * denominator }]);
+    expect(ofType(shares, "PATH_OUTCOME_WRITER")).toEqual([{ model: MIMO, type: "PATH_OUTCOME_WRITER", numerator: outcomes * denominator }]);
+    expect(ofType(shares, "PATH_OUTCOME_CHECKER")).toEqual([{ model: MIMO, type: "PATH_OUTCOME_CHECKER", numerator: outcomes * denominator }]);
+    const rounds = BigInt(STORY_ROUNDS) * denominator;
+    // The first loop (the rotation's pair) and engine 2's second loop, each on the gate's dearest member.
+    expect(ofType(shares, "STORYTELLER")).toEqual([{ model: MIMO, type: "STORYTELLER", numerator: rounds },
+      { model: MIMO, type: "STORYTELLER", numerator: rounds }]);
+    expect(ofType(shares, "STORY_CHECKER")).toEqual([{ model: MIMO, type: "STORY_CHECKER", numerator: rounds },
+      { model: MIMO, type: "STORY_CHECKER", numerator: rounds }]);
+    expect(shares.some((share) => share.model === HAIKU)).toBe(false);
+    // An unfinished debate with that panel is held the same way.
+    expect(estimateUnfinishedRunHolds({ basis, panel, phase: "DEBATE", registerVersion: 31, rotated: true },
+      { ...settings, callOutputTokens: OUTPUT })).toEqual(needs);
+  });
+
+  it("a rotated debate whose panel holds both final seats keeps them, as before", () => {
+    const needs = estimatePreviewGateNeeds({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT,
+      maxCooldownHoldsPerRun: 2, basis: pathBasis("plus", 3, "MENU"), panel: PANEL, rotated: true });
+    expect(needs.find((need) => need.gate === "anthropic")!.modelIds).toEqual([HAIKU]);
+    expect(needs.find((need) => need.gate === "deepinfra")!.modelIds).toContain(GLM);
   });
 
   it("an unfinished path debate with no panel member on the Anthropic gate is still held there, for its seats", () => {
@@ -328,5 +367,119 @@ describe("admission prices a path debate, new or unfinished, on its own terms", 
     for (const rotated of [false, true]) {
       expect(anthropicOf(v2Plus3, r22Roles, rotated), `rotated ${String(rotated)}`).toBeLessThan(anthropicOf(r22Plus3, r22Roles, rotated));
     }
+  });
+});
+
+/**
+ * Every gate a priced call of the debate lands on is in its needs, whether or not a panel member sits on it. The structure-repair
+ * model (Claude Haiku on the preview) is asked whatever the panel, so a rotated debate whose panel has no Haiku still needs the
+ * Anthropic gate for those repairs and their unbilled retries; that gate lists no model, since none of the debate's seats is on it.
+ * Health checks alone add no gate. Each case here sets the repair model, as the preview's settings do.
+ */
+describe("every gate a priced call lands on is in the needs, a panel member on it or not", () => {
+  const WITHOUT_HAIKU = PANEL.slice(0, 2);
+  const REPAIR = Object.freeze({ roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT,
+    maxCooldownHoldsPerRun: 2, structureRepairModel: HAIKU });
+  const plainBasis = (panel: readonly PreviewPanelMember[]) => computeStructuralCeilingBasis({ ...TERMS, panelSize: panel.length, depth: 1 });
+  const sharesWith = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[],
+    extra: Readonly<{ askProbeModelIds?: readonly string[]; storyOnly?: boolean }> = {}) =>
+    previewCallShares({ ...REPAIR, basis, panel, dearestFor, rotated: true, ...extra });
+  /** Each gate's calls as the shares put them, rounded up as the needs round them: nothing priced may be missing from the needs. */
+  const callsByGate = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[],
+    extra: Readonly<{ askProbeModelIds?: readonly string[]; storyOnly?: boolean }> = {}): ReadonlyMap<string, number> => {
+    const { denominator, shares } = sharesWith(basis, panel, extra);
+    const sums = new Map<string, bigint>();
+    for (const share of shares) {
+      const gate = previewGateKeyOf(share.model)!;
+      sums.set(gate, (sums.get(gate) ?? 0n) + share.numerator);
+    }
+    return new Map([...sums].map(([gate, sum]) => [gate, Number(ceilDiv(sum, denominator))]));
+  };
+  /** Haiku's calls of one kind, whole. */
+  const haikuCalls = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[], type: PreviewCallShare["type"],
+    extra: Readonly<{ askProbeModelIds?: readonly string[] }> = {}): bigint => {
+    const { denominator, shares } = sharesWith(basis, panel, extra);
+    return ofType(shares, type).filter((share) => share.model === HAIKU).reduce((sum, share) => sum + share.numerator, 0n) / denominator;
+  };
+
+  it("the reviewer's case: [GLM, MiMo], Plus, 3 paths, MENU, rotated: the Anthropic gate carries the check, the repairs and their retries", () => {
+    const basis = pathBasis("plus", 3, "MENU", { panel: WITHOUT_HAIKU });
+    const asked = { askProbeModelIds: [GLM, MIMO, HAIKU] };
+    expect(haikuCalls(basis, WITHOUT_HAIKU, "PROBE", asked)).toBe(1n);
+    expect(haikuCalls(basis, WITHOUT_HAIKU, "STRUCTURE_REPAIR", asked)).toBe(8n);
+    expect(haikuCalls(basis, WITHOUT_HAIKU, "UNBILLED_RETRY", asked)).toBe(8n);
+    const needs = estimatePreviewGateNeeds({ ...REPAIR, ...asked, basis, panel: WITHOUT_HAIKU, rotated: true });
+    expect(needs.map((need) => need.gate)).toEqual(["deepinfra", "anthropic"]);
+    const anthropic = needs.find((need) => need.gate === "anthropic")!;
+    expect(anthropic.modelIds).toEqual([]);
+    expect(anthropic.expectedCalls).toBe(17);
+    expect(anthropic.callsNanoUsd).toBeGreaterThan(0n);
+    const byGate = callsByGate(basis, WITHOUT_HAIKU, asked);
+    for (const need of needs) expect(need.expectedCalls, need.gate).toBe(byGate.get(need.gate));
+  });
+
+  it("a rotated debate that is not a path debate, without Haiku: the Anthropic gate carries the story's repairs", () => {
+    const basis = plainBasis(WITHOUT_HAIKU);
+    const needs = estimatePreviewGateNeeds({ ...REPAIR, basis, panel: WITHOUT_HAIKU, rotated: true });
+    expect(needs.map((need) => need.gate)).toEqual(["deepinfra", "anthropic"]);
+    const anthropic = needs.find((need) => need.gate === "anthropic")!;
+    expect(anthropic.modelIds).toEqual([]);
+    expect(haikuCalls(basis, WITHOUT_HAIKU, "STRUCTURE_REPAIR")).toBeGreaterThan(0n);
+    expect(anthropic.expectedCalls).toBe(Number(haikuCalls(basis, WITHOUT_HAIKU, "STRUCTURE_REPAIR") * 2n));
+    const byGate = callsByGate(basis, WITHOUT_HAIKU);
+    for (const need of needs) expect(need.expectedCalls, need.gate).toBe(byGate.get(need.gate));
+  });
+
+  it("an unfinished debate without Haiku is held on the Anthropic gate for its repairs, debating or only telling its story", () => {
+    for (const basis of [pathBasis("plus", 3, "MENU", { panel: WITHOUT_HAIKU }), plainBasis(WITHOUT_HAIKU)]) {
+      for (const phase of ["DEBATE", "STORY"] as const) {
+        const holds = estimateUnfinishedRunHolds({ basis, panel: WITHOUT_HAIKU, phase, registerVersion: 31, rotated: true }, REPAIR);
+        const anthropic = holds.find((hold) => hold.gate === "anthropic");
+        expect(anthropic, phase).toBeDefined();
+        expect(anthropic!.modelIds).toEqual([]);
+        expect(anthropic!.expectedCalls, phase)
+          .toBe(callsByGate(basis, WITHOUT_HAIKU, { askProbeModelIds: [], storyOnly: phase === "STORY" }).get("anthropic"));
+      }
+    }
+    // Still debating: held at exactly what it needed when it was new (no ask-time checks in either).
+    const basis = pathBasis("plus", 3, "MENU", { panel: WITHOUT_HAIKU });
+    expect(estimateUnfinishedRunHolds({ basis, panel: WITHOUT_HAIKU, phase: "DEBATE", registerVersion: 31, rotated: true }, REPAIR))
+      .toEqual(estimatePreviewGateNeeds({ ...REPAIR, basis, panel: WITHOUT_HAIKU, rotated: true }));
+  });
+
+  it("a panel with Haiku: no gate is added and every gate's calls are the shares' own, as before", () => {
+    for (const basis of [pathBasis("plus", 3, "MENU"), plainBasis(PANEL)]) {
+      const asked = { askProbeModelIds: [GLM, MIMO, DEEPSEEK, HAIKU] };
+      const needs = estimatePreviewGateNeeds({ ...REPAIR, ...asked, basis, panel: PANEL, rotated: true });
+      expect(needs.map((need) => need.gate)).toEqual(["deepinfra", "anthropic"]);
+      expect(needs.find((need) => need.gate === "anthropic")!.modelIds).toEqual([HAIKU]);
+      const byGate = callsByGate(basis, PANEL, asked);
+      for (const need of needs) expect(need.expectedCalls, need.gate).toBe(byGate.get(need.gate));
+    }
+  });
+
+  it("a receipt admitted with no structure repair counts no repair call, so the repair model's gate is neither needed nor held", () => {
+    for (const basis of [pathBasis("plus", 3, "MENU", { panel: WITHOUT_HAIKU }), plainBasis(WITHOUT_HAIKU)]) {
+      const off = Object.freeze({ ...basis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+      expect(parseCostEnvelopeBasis(off).wire).toMatchObject({ [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+      expect(haikuCalls(off, WITHOUT_HAIKU, "STRUCTURE_REPAIR")).toBe(0n);
+      expect(estimatePreviewGateNeeds({ ...REPAIR, basis: off, panel: WITHOUT_HAIKU, rotated: true }).map((need) => need.gate))
+        .toEqual(["deepinfra"]);
+      for (const phase of ["DEBATE", "STORY"] as const) {
+        expect(estimateUnfinishedRunHolds({ basis: off, panel: WITHOUT_HAIKU, phase, registerVersion: 31, rotated: true }, REPAIR)
+          .map((hold) => hold.gate), phase).toEqual(["deepinfra"]);
+      }
+      // Every other share is the receipt's without the member, to the byte.
+      const { shares } = sharesWith(basis, WITHOUT_HAIKU);
+      expect(sharesWith(off, WITHOUT_HAIKU).shares).toEqual(shares.filter((share) => share.model !== HAIKU));
+    }
+    // Only `true` is the member; anything else is a malformed receipt.
+    expect(() => parseCostEnvelopeBasis({ ...plainBasis(WITHOUT_HAIKU), [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: false })).toThrow();
+  });
+
+  it("a health check alone adds no gate: a declared model no line-up seats cannot make a gate the debate never calls refuse it", () => {
+    const needs = estimatePreviewGateNeeds({ ...REPAIR, structureRepairModel: null, askProbeModelIds: [GLM, MIMO, HAIKU, "openai/gpt-6-luna"],
+      basis: plainBasis(WITHOUT_HAIKU), panel: WITHOUT_HAIKU, rotated: true });
+    expect(needs.map((need) => need.gate)).toEqual(["deepinfra"]);
   });
 });

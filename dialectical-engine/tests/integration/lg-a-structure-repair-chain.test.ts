@@ -26,6 +26,7 @@ import { migrate, RunRepository, type Pool } from "@debateai/db";
 import { LedgerRepository } from "@debateai/ledger";
 import { STRUCTURE_REPAIR_CONTRACT_HASH, STRUCTURE_REPAIR_CONTRACT_ID, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import {
   STUB_EVALUATOR_SATISFIED,
   stubComposition,
@@ -214,7 +215,7 @@ const validReplyFor = (kind: GateRequestKind, chat: string): string => kind === 
  * call's follow-up to it (the same AI asked again: the call's own fence); Haiku's structure-repair request is answered with
  * that reply's valid form, copied word for word. Every other request gets the contract's valid reply.
  */
-function breakFirst(kind: GateRequestKind, deepInfraOnly = false, followUp: "broken" | "vendorError" = "broken") {
+function breakFirst(kind: GateRequestKind, deepInfraOnly = false, followUp: "broken" | "vendorError" | "valid" = "broken") {
   const seen: { broken: string | null; valid: string | null; fence: string | null; followUps: number; repairs: number; copied: string | null } =
     { broken: null, valid: null, fence: null, followUps: 0, repairs: 0, copied: null };
   const override = (request: GateRequest, chat: string): GateOverride | null => {
@@ -232,6 +233,8 @@ function breakFirst(kind: GateRequestKind, deepInfraOnly = false, followUp: "bro
     }
     if (seen.broken !== null && fence !== null && fence === seen.fence) {
       seen.followUps += 1;
+      // "valid": the same AI's follow-up answers in form (the contract's valid reply).
+      if (followUp === "valid") return null;
       return followUp === "broken" ? { content: seen.broken } : { vendorStatus: 502 };
     }
     if (seen.broken !== null || request.kind !== kind || (deepInfraOnly && request.provider !== "deepinfra")) return null;
@@ -364,6 +367,66 @@ describe("I-1: a structure-repaired step on the preview, end to end (fixer -> Ha
     }
     expect((await database.pool.query(`SELECT 1 FROM core.node WHERE run_id=$1 AND provenance_ref=$2::uuid`,
       [debate.runId, repair.raw_artifact_ref])).rows).toEqual([]);
+    expect((await harness.servedAnswer(debate, result.answerId)).answer).not.toBeNull();
+  }, 600_000);
+
+  // A run admitted while Haiku's gate was shut and none of its seats on it carries no_structure_repair on its receipt. Here the
+  // Anthropic gate answers (it was opened again after Start): the run still never asks Haiku for a copy, because the route
+  // reads the run's stored receipt, not the gate. The same AI is asked again first, as for every run. (a) above is the
+  // control: the same route copies for a run without it, so the runner's login reads the receipt.
+  it("(d) a run admitted with no structure repair: the same AI is asked again and mends the writer's reply; Haiku is never asked", async () => {
+    const withoutHaiku = PANEL_REFS.filter((ref) => ref !== "preview:claude-haiku-5-5");
+    const debate = await harness.admittedRun("lg-a-no-repair", { panelRefs: withoutHaiku, depth: 1, noStructureRepair: true });
+    const { seen, override } = breakFirst("COMPOSE", false, "valid");
+    const gates = await harness.startGates({}, undefined, override);
+    const composed = await harness.previewRunner(gates, "resend", { structureRepair: true });
+    const result = await harness.completedRun(composed, debate, gates);
+    expect(seen.broken).not.toBeNull();
+    expect([seen.followUps, seen.repairs]).toEqual([1, 0]);
+    expect(gates.requests.filter((request) => request.model === "claude-haiku-5-5")).toEqual([]);
+
+    // The writer's broken try, then the same AI's full re-ask, answered; no repair row at all.
+    const rows = (await database.pool.query<{ call_site_key: string; outcome: string; actor_ref: string }>(
+      `SELECT call_site_key, outcome, actor_ref FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' ORDER BY sequence`,
+      [debate.runId])).rows;
+    expect(rows.filter((row) => row.call_site_key.startsWith("REPAIR:STRUCTURE:"))).toEqual([]);
+    const writer = rows.filter((row) => /^COMPOSER:SYNTHESIZER:INITIAL:1$/u.test(row.call_site_key));
+    expect(writer.map((row) => row.outcome)).toEqual(["FAILED", "OK"]);
+    expect(new Set(writer.map((row) => row.actor_ref)).size).toBe(1);
+    expect((await harness.servedAnswer(debate, result.answerId)).answer).not.toBeNull();
+
+    // A later pass reads the same stored record: the receipt still says so, and a fresh reader (a new process) answers it.
+    expect((await database.pool.query<{ refuses: boolean }>(
+      `SELECT (envelope_basis -> 'no_structure_repair') = 'true'::jsonb AS refuses FROM core.run WHERE run_id=$1`, [debate.runId])).rows)
+      .toEqual([{ refuses: true }]);
+    expect(await runReceiptRefusesStructureRepair(database.pool)(debate.runId)).toBe(true);
+  }, 600_000);
+
+  // The same run, but the same AI's follow-up is broken in form too: where the copy would be asked it is not sent, and the call
+  // ends as an unusable reply, as when the copy is unavailable; the caller's own backups take over and the debate goes on.
+  it("(e) a run admitted with no structure repair, a panel reply and its follow-up both broken: no copy row, the call ends unusable", async () => {
+    const withoutHaiku = PANEL_REFS.filter((ref) => ref !== "preview:claude-haiku-5-5");
+    const debate = await harness.admittedRun("lg-a-no-repair-unusable", { panelRefs: withoutHaiku, depth: 1, noStructureRepair: true });
+    const { seen, override } = breakFirst("PANEL", true);
+    const gates = await harness.startGates({}, undefined, override);
+    const composed = await harness.previewRunner(gates, "resend", { structureRepair: true });
+    const result = await harness.completedRun(composed, debate, gates);
+    expect(seen.broken).not.toBeNull();
+    expect(seen.followUps).toBeGreaterThanOrEqual(1);
+    expect(seen.repairs).toBe(0);
+    expect(gates.requests.filter((request) => request.model === "claude-haiku-5-5")).toEqual([]);
+
+    const rows = (await database.pool.query<{ call_site_key: string; outcome: string; actor_ref: string }>(
+      `SELECT call_site_key, outcome, actor_ref FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' ORDER BY sequence`,
+      [debate.runId])).rows;
+    expect(rows.filter((row) => row.call_site_key.startsWith("REPAIR:STRUCTURE:"))).toEqual([]);
+    // The broken call's own sends (its first try and the same AI's follow-ups), every one FAILED: it ended unusable.
+    const brokenKey = rows.find((row) => row.call_site_key.startsWith("PANEL:") && row.outcome === "FAILED")!.call_site_key;
+    const brokenCall = rows.filter((row) => row.call_site_key === brokenKey);
+    expect(brokenCall.length).toBe(1 + seen.followUps);
+    expect(brokenCall.every((row) => row.outcome === "FAILED")).toBe(true);
+    expect(new Set(brokenCall.map((row) => row.actor_ref)).size).toBe(1);
+    // The debate went on without that grade, and its answer is served.
     expect((await harness.servedAnswer(debate, result.answerId)).answer).not.toBeNull();
   }, 600_000);
 });

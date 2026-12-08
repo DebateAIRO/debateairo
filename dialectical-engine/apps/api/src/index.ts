@@ -199,10 +199,10 @@ import {
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
-import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
-import { linkPreStartTry, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
+import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
 import {
   MAX_OWNER_PRIVATE_HISTORY_SCAN,
   RELEASE_LIFECYCLE_STATES,
@@ -6972,10 +6972,13 @@ export interface RunCreationSettings {
    * `busyModelIds` (preview only, spec 2026-10-11 busy model §3/§3a): the models whose probe this round
    * was a gate-proven unbilled refusal, none of them in the panel (`createProviderDiscoveryResolver`'s
    * preview round, which never resends at ask time).
+   * `absentFailureCodes` (preview only): for each model the round asked for that is not in the panel, the failure code
+   * its health check recorded this round, by model id; read only for the operator's line when such a model sits out.
    * `probeModelIds`: the models this ask may seat. The preview round probes only their targets; absent means every
    * declared target (`DiscoverProviderPanel`).
    */
-  readonly resolveDiscoveredPanel: (probeModelIds?: readonly string[]) => Promise<readonly DiscoveredPanelMember[] & Readonly<{ busyModelIds?: readonly string[] }>>;
+  readonly resolveDiscoveredPanel: (probeModelIds?: readonly string[]) => Promise<readonly DiscoveredPanelMember[]
+    & Readonly<{ busyModelIds?: readonly string[]; absentFailureCodes?: Readonly<Record<string, string>> }>>;
   readonly resolveEnvelopeBasis: (input: {
     readonly depthParams: Readonly<Record<string, unknown>>;
     readonly riskTier: RiskTier;
@@ -7497,29 +7500,29 @@ async function admitWithScorecard(input: Readonly<{
 }
 
 /**
- * Spec 2026-10-11 busy model §3: on the preview, a roster model missing from the panel sits out instead
- * of refusing the ask when ALL of these hold; otherwise the ask refuses exactly as before.
- *  · every missing model was busy: its probe this round was a gate-proven unbilled refusal (§3a: one
- *    probe per model, no resend at ask time; a billed failure, a wrong model, or a target the gate
- *    does not serve still refuses);
- *  · the remaining panel passes the existing maker admission AND keeps at least two makers, which
- *    rotation needs;
- *  · a role rotation pin will be written (the register row is ON). The pin is picked from the admitted
- *    panel, so no role is ever pinned to the sat-out model and the runner never calls or probes it in
- *    that debate. Without a pin the sealed answer roles stay in force, and a sealed role naming the
- *    busy model would refuse at claim (J24), so the ask keeps today's refusal.
- * The run's frozen panel is then the members that answered; the estimate prices exactly that panel.
+ * On the preview, a plan model that did not pass its health check this round sits out the debate instead of refusing
+ * the ask when ALL of these hold; otherwise the ask refuses exactly as before.
+ *  · the panel came from the preview's own probe round (it reports its busy models), so every plan model was checked
+ *    just now, once, with no resend;
+ *  · the models that did answer are of at least two different makers (the company that made the model, not the one
+ *    that serves it) and pass the existing maker admission. Two makers is what keeps a checker of another maker than
+ *    its writer, and a path debate's two makers;
+ *  · a role rotation pin will be written (the register row is ON). The pin is picked from the models that answered,
+ *    so no role is ever pinned to a model that sits out, and the runner never calls or probes it in that debate. Without
+ *    a pin the sealed answer roles stay in force, and a sealed role naming the missing model would refuse the run when
+ *    it is picked up, so the ask keeps its refusal.
+ * Why a model is missing does not change this: busy, a failed or wrong answer, or a model its gate no longer serves all
+ * sit out the same way. The run's frozen panel is the models that answered, so every seat is filled from them and the
+ * gate estimate prices exactly them.
  */
-function busyModelsSitOut(
+function missingModelsSitOut(
   settings: RunCreationSettings,
   previewConfig: PreviewProviderTestConfig | undefined,
-  missing: readonly string[],
   busyModelIds: readonly string[] | undefined,
   remaining: readonly DiscoveredPanelMember[],
   riskTier: RiskTier
 ): boolean {
   if (previewConfig === undefined || settings.roleRotation === undefined || busyModelIds === undefined) return false;
-  if (!missing.every((modelId) => busyModelIds.includes(modelId))) return false;
   if (new Set(remaining.map((member) => member.maker)).size < 2) return false;
   try {
     assertMakerAdmission(riskTier, makerAvailabilityFor(remaining));
@@ -7605,13 +7608,14 @@ export async function evaluateAskAdmission(
   const missing = roster.filter((modelId) =>
     !filteredPanel.some((member) => member.model_id === modelId)
   );
-  if (missing.length > 0 && !busyModelsSitOut(settings, previewConfig, missing, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
-    markAskRefusal(new TypedDomainError(
-      "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
-      `The ${ask.plan_tier} plan needs ${missing.join(", ")}, and ${
-        missing.length === 1 ? "it is" : "they are"
-      } not available right now`
-    ));
+  const planModelsUnavailable = (): never => markAskRefusal(new TypedDomainError(
+    "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
+    `The ${ask.plan_tier} plan needs ${missing.join(", ")}, and ${
+      missing.length === 1 ? "it is" : "they are"
+    } not available right now`
+  ));
+  if (missing.length > 0 && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
+    planModelsUnavailable();
   }
   const makerAvailability = makerAvailabilityFor(filteredPanel);
   try {
@@ -7641,6 +7645,8 @@ export async function evaluateAskAdmission(
     }
     roleRotation = pickRotatedRoles({ panel: filteredPanel, counts, seed: roleRotationSeed(ask) });
   }
+  // A model sits out only on a debate whose roles are pinned from the models that answered (`missingModelsSitOut`).
+  if (missing.length > 0 && roleRotation === null) planModelsUnavailable();
   let envelopeBasis: Readonly<Record<string, unknown>>;
   try {
     const makers = new Set(filteredPanel.map((entry) => entry.maker)).size;
@@ -7666,6 +7672,13 @@ export async function evaluateAskAdmission(
   } catch (error) {
     markAskRefusal(error);
   }
+  // On the preview, a debate none of whose seats is on the structure-repair model's gate, while that gate is shut, is
+  // admitted with no structure repair for its whole life: its receipt says so, so the estimate below and every holding of
+  // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
+  if (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null })) {
+    envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
+  }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
   // money must fit what the gate has left today, BEFORE any run exists. The panel is known and the
   // basis resolved; the only model calls so far are discovery's. A refusal is the daily code (429).
@@ -7682,6 +7695,7 @@ export async function evaluateAskAdmission(
       markAskRefusal(error);
     }
   }
+  if (missing.length > 0) logPlanModelsSatOut(ask.plan_tier, settings.registerVersion, missing, discoveredPanel, filteredPanel);
   return {
     risk,
     envelopeBasis,
@@ -7689,6 +7703,34 @@ export async function evaluateAskAdmission(
     criticUnavailableCap: applyCriticUnavailableCap(makerAvailability),
     ...(roleRotation === null ? {} : { roleRotation })
   };
+}
+
+/**
+ * The operator's line for an ask admitted while plan models sat out (`missingModelsSitOut`), written once the admission
+ * has passed every check, so the team can count such debates and why each model was missing. Each model comes with the
+ * failure code its health check recorded this round (the code its probe row keeps; null when the round recorded none),
+ * and the line says how many models and makers were left. Ids and codes only: never the question or the person.
+ */
+function logPlanModelsSatOut(
+  planTier: string,
+  registerVersion: number,
+  missing: readonly string[],
+  discovered: Readonly<{ absentFailureCodes?: Readonly<Record<string, string>> }>,
+  remaining: readonly DiscoveredPanelMember[]
+): void {
+  const codes = discovered.absentFailureCodes;
+  console.error(JSON.stringify(Object.freeze({
+    event: "api.ask.plan_model_sat_out",
+    code: "PLAN_MODEL_SAT_OUT",
+    planTier,
+    registerVersion,
+    satOut: missing.map((modelId) => Object.freeze({
+      modelId,
+      failureCode: codes !== undefined && Object.hasOwn(codes, modelId) ? codes[modelId] : null
+    })),
+    modelsLeft: remaining.length,
+    makersLeft: new Set(remaining.map((member) => member.maker)).size
+  })));
 }
 
 /**
