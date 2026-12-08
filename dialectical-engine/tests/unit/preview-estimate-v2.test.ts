@@ -168,13 +168,16 @@ describe("the main answer, the story and every path's answer so far sit on the f
       const sites = expectedCallsByRoleFromBasis(pathBasis("plus", 5, "MENU"));
       // Then the answer's backup writers, at most two, of neither seat's company (MiMo and DeepSeek here), at each gate's dearest
       // eligible member: the DeepInfra gate can hold both (the first one's refused write, then the second's whole loop); Haiku
-      // holds the writer seat and is never one. The loop a backup writes is checked on the checker seat.
+      // holds the writer seat and is never one. The loop a backup writes is checked on the checker seat. The backup checkers, at
+      // most two per check of either loop, of the same companies, on the DeepInfra gate.
       const rounds = BigInt(sites.ANSWER_WRITER);
+      const checks = BigInt(sites.ANSWER_CHECKER);
       expect(ofType(shares, "ANSWER_WRITER"), `rotated ${String(rotated)}`).toEqual([
         { model: PREVIEW_V2_FINAL_SEATS.writer, type: "ANSWER_WRITER", numerator: rounds * denominator },
         { model: MIMO, type: "ANSWER_WRITER", numerator: (1n + rounds) * denominator }]);
       expect(ofType(shares, "ANSWER_CHECKER"), `rotated ${String(rotated)}`).toEqual([
-        { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: BigInt(sites.ANSWER_CHECKER) * denominator },
+        { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: checks * denominator },
+        { model: MIMO, type: "ANSWER_CHECKER", numerator: 2n * (checks + rounds) * denominator },
         { model: PREVIEW_V2_FINAL_SEATS.checker, type: "ANSWER_CHECKER", numerator: rounds * denominator }]);
     }
     expect(PREVIEW_V2_FINAL_SEATS).toEqual({ writer: HAIKU, checker: GLM });
@@ -541,7 +544,8 @@ describe("the answer's backups: of neither the writer's company nor the checker'
     const rounds = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_WRITER);
     const checks = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_CHECKER);
     expect(callsOf(basis, three, "ANSWER_WRITER")).toEqual(new Map([[GLM, 2n * rounds], [LUNA, 2n * rounds]]));
-    expect(callsOf(basis, three, "ANSWER_CHECKER")).toEqual(new Map([[GLM, checks + rounds], [LUNA, checks + rounds]]));
+    // On each gate: the rotation's checker's checks, the backup loop's, and one backup checker per check of both loops.
+    expect(callsOf(basis, three, "ANSWER_CHECKER")).toEqual(new Map([[GLM, 2n * (checks + rounds)], [LUNA, 2n * (checks + rounds)]]));
     expect(callsOf(basis, three, "ANSWER_WRITER").has(HAIKU)).toBe(false);
     // [GLM, DeepSeek]: the rotation's writer and checker are its two companies: no backup writer.
     const two = panelOf([GLM, DEEPSEEK]);
@@ -555,7 +559,10 @@ describe("the answer's backups: of neither the writer's company nor the checker'
     const rounds = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_WRITER);
     // DeepSeek (not GLM, the checker seat's) on the DeepInfra gate and Luna on NanoGPT's, a whole loop each; Haiku writes its seat only.
     expect(callsOf(basis, panel, "ANSWER_WRITER")).toEqual(new Map([[HAIKU, rounds], [DEEPSEEK, rounds], [LUNA, rounds]]));
-    expect(callsOf(basis, panel, "ANSWER_CHECKER").get(GLM)).toBe(BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_CHECKER) + rounds);
+    const checks = BigInt(expectedCallsByRoleFromBasis(basis).ANSWER_CHECKER);
+    // GLM's checks and the backup loop's; a backup checker per check of both loops on DeepSeek and on Luna, never Haiku.
+    expect(callsOf(basis, panel, "ANSWER_CHECKER")).toEqual(new Map([[GLM, checks + rounds], [DEEPSEEK, checks + rounds],
+      [LUNA, checks + rounds]]));
   });
 
   it("no structure-repair copy for a backup: the copies counted are the story's tries only, and none on a run admitted without repair", () => {

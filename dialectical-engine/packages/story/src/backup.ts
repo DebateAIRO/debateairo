@@ -179,6 +179,11 @@ export function storyBackupCheckerOf<B>(input: Readonly<{
   makers?: readonly StoryBackupMaker[] | undefined;
   checkerRef: string;
   avoidRefs?: readonly string[];
+  /**
+   * The most backup checkers one check (one round's call site) asks; absent, every remaining company in turn. A first debate's main
+   * answer passes two, the answer's own rule for its backups, so the price shown before Start can count them.
+   */
+  limit?: number;
   /** Which step logs it (the story, a rewrite, a report step...). */
   step: string;
   checkWith: (backup: StoryRoleMaker) => StoryLoopDependencies<B>["checkStory"];
@@ -190,8 +195,9 @@ export function storyBackupCheckerOf<B>(input: Readonly<{
     const chosen = pickBackupChecker({ candidates: input.candidates, writerRef, checkerRef: input.checkerRef,
       ...(avoidRefs.length === 0 ? {} : { avoidRefs }), makers: input.makers });
     const tried = failed.length === 0 ? {} : { failedModels: [...failed] };
-    if (chosen === null) {
-      input.log(STORY_CHECKER_BACKUP_UNAVAILABLE, { step: input.step, round, signal, firstModel: input.checkerRef, ...tried, reason: "NO_CANDIDATE" });
+    if (chosen === null || (input.limit !== undefined && failed.length >= input.limit)) {
+      input.log(STORY_CHECKER_BACKUP_UNAVAILABLE, { step: input.step, round, signal, firstModel: input.checkerRef, ...tried,
+        reason: chosen === null ? "NO_CANDIDATE" : "LIMIT_REACHED" });
       return null;
     }
     input.log(STORY_CHECKER_BACKUP_USED, { step: input.step, round, signal, firstModel: input.checkerRef, ...tried, backupModel: chosen.providerRef });

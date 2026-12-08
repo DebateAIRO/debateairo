@@ -21,7 +21,8 @@ import { fitDossierToTokenLine } from "./token-line.js";
  * 54). It is the owner's approved "Overall view, every point" writer (31 Oct), which weighs every path and leaves none out: the
  * report's own answer step, `writeOverallAnswer`, on report.answer.v4 and report.answer-check.v3 byte for byte. Haiku writes and GLM
  * checks (the seats the paths' answers so far sit in), 2 rounds on a paid plan and 1 on Free; a backup checker of a third company
- * when GLM's check cannot be completed (`checkerBackups`: in every round, each remaining company in turn, the story's rule); and
+ * when GLM's check cannot be completed (`checkerBackups`: in every round, each remaining company in turn, the story's rule, at most
+ * ANSWER_BACKUPS_PER_SITE per check, in the first writer's loop and the backup writers' alike); and
  * when Haiku's first draft cannot be had (its reply refused after every repair, cut off with no room left, or Haiku not reached),
  * a writer of a third company writes it, at most two of them in turn (`boundedBackupWriters`), by the rule every report and dig
  * step has (`writerBackups`, `runWithBackupWriters`), on the rounds after the first writer's.
@@ -79,7 +80,8 @@ export type PathsMainAnswerInput = Readonly<{
   tokenCount: TokenCounter | undefined;
   /**
    * The run's members a backup checker may be, each called through `gateway`, and every member's company: when GLM's check cannot
-   * be completed, one model of a third company runs it, at POST_COMPOSE_R9:EVALUATOR:<r>:BACKUP. Absent: no backup checker.
+   * be completed, one model of a third company runs it, at POST_COMPOSE_R9:EVALUATOR:<r>:BACKUP, at most ANSWER_BACKUPS_PER_SITE
+   * per check. Absent: no backup checker.
    */
   checkerBackups?: StoryCheckerBackups;
   /**
@@ -238,7 +240,9 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
     later: false, goalStated: input.goalStated === true, writer, checker,
     backupCandidates: writerBackups?.candidates ?? [], backupMakers: writerBackups?.makers,
-    ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups }),
+    // At most ANSWER_BACKUPS_PER_SITE backup checkers per check, in the first writer's loop and the backup writers', as the
+    // answer's other backups: the price shown before Start counts them.
+    ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups, checkerBackupLimit: ANSWER_BACKUPS_PER_SITE }),
     material: built.material,
     // The first debate's answer calls are the writer and the checker on the served lane: the answer's own money, never walled.
     send: (maker, request) => maker.provider.call(Object.freeze({ ...request, lane: "served" as const })),

@@ -1107,6 +1107,8 @@ export type ReportRunCall = Readonly<{
    * writer's and the checker's runs the same check, at the checker's call site with ":BACKUP".
    */
   checkerBackups?: StoryCheckerBackups;
+  /** The most backup checkers one check asks (`storyBackupCheckerOf`'s `limit`); absent, every remaining company in turn. */
+  checkerBackupLimit?: number;
   material: ReportCallMaterial;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   /** The 100K guard on every packet sent; throws to refuse before sending. */
@@ -1314,6 +1316,7 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   /** The loop's backup checker; `avoidRefs` names the first writer in the backup writer's loop (it has just failed). */
   const backupChecker = (avoidRefs: readonly string[]) => storyBackupCheckerOf<D>({
     candidates: backups.candidates, makers: backups.makers, checkerRef: call.checker.providerRef, avoidRefs,
+    ...(call.checkerBackupLimit === undefined ? {} : { limit: call.checkerBackupLimit }),
     step: `INVESTIGATION_REPORT_${step.checkerSite}`, checkWith: (maker) => checkWith(maker, true), log: call.log
   });
   const first = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true },

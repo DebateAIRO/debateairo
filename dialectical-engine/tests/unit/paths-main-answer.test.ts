@@ -712,6 +712,26 @@ describe("a path run's main answer whose checker cannot be reached", () => {
       step: "INVESTIGATION_REPORT_ANSWER_CHECK", signal: "UNREACHABLE", firstModel: GLM.providerRef, backupModel: DEEPSEEK.providerRef });
   });
 
+  it("at most two backup checkers per check: when both fail too, a third company is never asked and the check ends unchecked", async () => {
+    const MIMO = Object.freeze({ providerRef: "ref-mimo", model: "XiaomiMiMo/MiMo-V2.6-Pro", maker: "Xiaomi" });
+    const QWEN = Object.freeze({ providerRef: "ref-qwen", model: "Qwen/Qwen3.8-Flash", maker: "Alibaba" });
+    const dead = new Set<string>([GLM.providerRef, DEEPSEEK.providerRef, MIMO.providerRef]);
+    const failing: Answer = (request) => {
+      if (dead.has(request.providerRef)) throw new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead");
+      return SATISFIED;
+    };
+    const { gateway, requests } = team(() => JSON.stringify(ANSWER), failing);
+    const wide = Object.freeze({ candidates: [HAIKU, GLM, DEEPSEEK, MIMO, QWEN]
+      .map((member) => Object.freeze({ provider: gateway, providerRef: member.providerRef, maker: member.maker })) });
+    const logged: Array<Readonly<{ event: string; detail: Record<string, unknown> }>> = [];
+    await runPathsMainAnswer(inputOf({ gateway, free: true, checkerBackups: wide,
+      log: (event, detail) => { logged.push({ event, detail }); } }));
+    expect(requests.filter((request) => request.callSiteKey === "POST_COMPOSE_R9:EVALUATOR:1:BACKUP").map((request) => request.providerRef))
+      .toEqual([DEEPSEEK.providerRef, MIMO.providerRef]);
+    expect(requests.some((request) => request.providerRef === QWEN.providerRef)).toBe(false);
+    expect(logged.filter((entry) => entry.event === "STORY_CHECKER_BACKUP_UNAVAILABLE").map((entry) => entry.detail.reason)).toEqual(["LIMIT_REACHED"]);
+  });
+
   // Before the main answer had backup writers this read "still no backup writer … whatever lists are handed over": the checkers'
   // list alone still asks no writer; the writers' own list does (below).
   it("with the checkers' list alone, no backup writer: a writer that cannot answer is FAILED", async () => {

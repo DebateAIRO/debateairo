@@ -788,11 +788,14 @@ export const PREVIEW_ANSWER_BACKUPS_PER_SITE: number = ANSWER_BACKUP_POLICY.perS
  * - a path debate: the main answer's backup writers write on the rounds after the first writer's, so a gate that can hold two
  *   carries one failed first write and a whole loop of `rounds` writes, a gate that can hold one carries `rounds`; the loop they
  *   write is checked by the debate's checker, `rounds` more checks: on the fixed checker seat when the seats are held, else on
- *   every gate at its dearest member, as the rotation's checker is priced. Its backup checkers keep the story's own rule (in every
- *   round, each remaining company in turn) and are not counted here.
+ *   every gate at its dearest member, as the rotation's checker is priced. Its backup checkers (each remaining company in turn, at
+ *   most PREVIEW_ANSWER_BACKUPS_PER_SITE per check, of neither the round's writer's company nor the checker's) on every check of the
+ *   first writer's loop and of the backup writers' loop: each gate carries as many per check as its eligible companies could make.
  * Each backup call is counted with its unbilled retry, as every debate call is, and with no structure-repair copy: a backup's call
  * is the planned request sent to another AI, and the estimate counts a repair copy for the story's tries only. A caller without a
- * seat chooser (`dearestFor`) puts them on each gate's dearest member by a debate call's price.
+ * seat chooser (`dearestFor`) puts them on each gate's dearest member by a debate call's price. A seated run (a pinned scorecard
+ * assignment) is refused on the preview, so no seated run is ever priced here: its seats' runner-ups, which can move the company a
+ * backup may not be of, are not read.
  */
 function addAnswerBackups(input: Readonly<{
   sites: Readonly<{ answerWriter: number; answerChecker: number }>;
@@ -819,7 +822,10 @@ function addAnswerBackups(input: Readonly<{
     if (onGate === 0) continue;
     const writes = input.pathDebate ? (onGate >= 2 ? 1 + rounds : rounds) : onGate * input.sites.answerWriter;
     input.addDebate(input.dearestOf(eligible, "ANSWER_WRITER"), BigInt(writes) * input.perCall, "ANSWER_WRITER");
-    if (!input.pathDebate) input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate * input.sites.answerChecker) * input.perCall, "ANSWER_CHECKER");
+    // The checker's backups: a classic debate's per checker site; a path debate's per check of both loops (`answerChecker`, then
+    // the backup writers' `rounds`).
+    const checks = input.pathDebate ? input.sites.answerChecker + rounds : input.sites.answerChecker;
+    input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate * checks) * input.perCall, "ANSWER_CHECKER");
   }
   if (!input.pathDebate) return;
   if (input.checkerSeat !== null) input.addDebate(input.checkerSeat, BigInt(rounds) * input.perCall, "ANSWER_CHECKER");
