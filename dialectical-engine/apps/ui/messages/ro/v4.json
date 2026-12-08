@@ -986,7 +986,7 @@
   "v4.makePublic.waitEnded.APPROVAL_REQUIRED": "Nepublicată: mai întâi trebuie să o aprobe un membru al echipei noastre. Rămâne privată.",
   "v4.makePublic.waitEnded.NOT_CHECKED": "Nepublicată: verificările tot nu au putut rula, așa că rămâne privată. Puteți apăsa din nou „Faceți-o publică”.",
   "v4.makePublic.waitEnded.CHANGED": "Nepublicată: dezbaterea s-a schimbat după ce ați apăsat „Faceți-o publică”, așa că versiunea pentru care ați apăsat nu este cea care ar deveni publică. Rămâne privată. Puteți apăsa din nou „Faceți-o publică”.",
-  "v4.listPublish.WAITING": "Așteaptă verificările",
+  "v4.listPublish.WAITING": "În așteptarea verificărilor",
   "v4.listPublish.NOT_PUBLISHED": "Nepublicată",
   "v4.makePublic.waitEnded.ENDED": "Nepublicată: nu mai poate fi publicată așa cum ați cerut (de exemplu, sesiunea în care ați apăsat a fost deconectată sau a fost eliminată o cheie de acces). Rămâne privată. Puteți apăsa din nou „Faceți-o publică”.",
   "v4.makePublic.why": "De ce nu a fost publicată",

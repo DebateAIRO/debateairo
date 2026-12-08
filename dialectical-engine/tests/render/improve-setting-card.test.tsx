@@ -119,7 +119,7 @@ describe("Help us improve", () => {
     expect(button().textContent).toBe("Turn off");
   });
 
-  it("every language file holds the new words, in English until the release translation, and none of the old ones", async () => {
+  it("every language file holds the new words, with the date's place kept, and none of the old ones", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const base = resolve(import.meta.dirname, "../../apps/ui/messages");
@@ -128,7 +128,10 @@ describe("Help us improve", () => {
     expect(readdirSync(base)).toHaveLength(35);
     for (const locale of readdirSync(base)) {
       const catalog = JSON.parse(readFileSync(resolve(base, locale, "settings.json"), "utf8")) as Record<string, string>;
-      for (const key of keys) expect(catalog[key], `${locale} ${key}`).toBe(S[key]);
+      for (const key of keys) {
+        expect((catalog[key] ?? "").trim(), `${locale} ${key}`).not.toBe("");
+        expect(catalog[key]!.includes("{date}"), `${locale} ${key}`).toBe(S[key]!.includes("{date}"));
+      }
       expect(Object.keys(catalog).filter((key) => key.startsWith("settings.replyReading.")), locale).toEqual([]);
     }
   });
