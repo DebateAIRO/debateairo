@@ -584,4 +584,29 @@ describe("the rewrite's checker cannot be reached", () => {
     expect(written.backup).toEqual({ code: "STORY_BACKUP_USED", signal: "UNREACHABLE", firstModel: "ref-haiku" });
     expect(logged.filter((entry) => entry.event === "STORY_BACKUP_USED").map((entry) => entry.detail.backupModel)).toEqual(["ref-deepseek", "ref-qwen"]);
   });
+
+  // A writer's call that ended cut off (the gateway had no send left for it) used to be no signal unless it was cut off twice, the
+  // second at its lowest thinking level, so the level failed with other companies unasked and waited a day for the same writer.
+  it("a writer whose call ended cut off, in its one send or twice above its lowest level: the next company writes, and the record says OUT_OF_ROOM", async () => {
+    for (const facts of [{ cutOffs: 1, lastAtLowestLevel: false }, { cutOffs: 2, lastAtLowestLevel: false }]) {
+      const cut = (): unknown => new ProviderContentUnacceptedError(facts.cutOffs, "LENGTH_EXCEEDED", "cut off at the token ceiling",
+        "artifact:cut", "ledger:cut", facts);
+      const { written, sent, logged } = await climbLevel(new Map([["ref-haiku", cut]]));
+      expect(written.outcome).toMatchObject({ outcome: "READY" });
+      expect(sent).toEqual([["PATH_CLIMB:WRITER:1", "ref-haiku"], ["PATH_CLIMB:WRITER:3", "ref-deepseek"], ["PATH_CLIMB:CHECKER:3", "ref-glm"]]);
+      expect(written.backup).toEqual({ code: "STORY_BACKUP_USED", signal: "OUT_OF_ROOM", firstModel: "ref-haiku" });
+      expect(logged.find((entry) => entry.event === "STORY_BACKUP_USED")?.detail).toMatchObject({ signal: "OUT_OF_ROOM", backupModel: "ref-deepseek" });
+    }
+  });
+
+  it("every writer's call ended cut off: the level fails once no company is left, and the log names every writer that failed", async () => {
+    const cut = (): unknown => new ProviderContentUnacceptedError(1, "LENGTH_EXCEEDED", "cut off at the token ceiling", "artifact:cut", "ledger:cut",
+      { cutOffs: 1, lastAtLowestLevel: true });
+    const { written, sent, logged } = await climbLevel(new Map([["ref-haiku", cut], ["ref-deepseek", cut], ["ref-qwen", cut]]));
+    expect(written.outcome).toMatchObject({ outcome: "FAILED", failureCode: "STORY_WRITE_REJECTED" });
+    // Each company once, never the checker's: two other companies at most beside the first writer's and the checker's.
+    expect(sent).toEqual([["PATH_CLIMB:WRITER:1", "ref-haiku"], ["PATH_CLIMB:WRITER:3", "ref-deepseek"], ["PATH_CLIMB:WRITER:3", "ref-qwen"]]);
+    expect(logged.filter((entry) => entry.event === "STORY_BACKUP_UNAVAILABLE").map((entry) => entry.detail)).toEqual([{
+      signal: "OUT_OF_ROOM", reason: "NO_CANDIDATE", step: "PATH_REWRITE", failedModels: ["ref-deepseek", "ref-qwen"] }]);
+  });
 });

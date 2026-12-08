@@ -398,8 +398,8 @@ describe("story v4: the preview's story repair check accepts contracts v4", () =
  * A report's check on a shared gate. Its key is the report's own, not a story site's, and it runs on the story lane; it gets the
  * report family's repair try (tests/unit/report-checks-second-send.test.ts): a second send only after its own check refused the
  * reply or the reply was cut off, sent again at the room it has left (here none: 32,768 is the gates' cap). A reply cut off twice
- * ends the call after those two sends. The writer's rule reads that ending as no signal unless the second ran at the lowest level;
- * the checker's rule reads any cut-off as out of room, so the write-and-check loop asks a model of another company.
+ * ends the call after those two sends. Both the writer's rule and the checker's read that ending as out of room, so the
+ * write-and-check loop asks a model of another company.
  */
 describe("a report's check on the shared gate, cut off at its output limit", () => {
   /** A report's bound for a check; the rewrite's check is sent with it here too. */
@@ -432,7 +432,7 @@ describe("a report's check on the shared gate, cut off at its output limit", () 
       lowerThinkingLevel: callSiteKey.startsWith("PATH_REWRITE:") ? null : "low" });
   });
 
-  it("cut off twice: the call ends after its two sends, and only the checker's rule reads the ending as a reason to ask another company", async () => {
+  it("cut off twice: the call ends after its two sends, and both rules read the ending as a reason to ask another company", async () => {
     const harness = nativeHarness(["{\"satisfied\": fal"], ["length", "length"]);
     const error: unknown = await harness.gateway.call(reportCheck("INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP")).then(() => null, (thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(ProviderContentUnacceptedError);
@@ -444,7 +444,8 @@ describe("a report's check on the shared gate, cut off at its output limit", () 
     // The retry asked the same room: 32,768 is already the gates' cap for an ordinary call.
     expect(harness.executions.map((execution) => (JSON.parse(execution.requestBody) as { max_tokens: number }).max_tokens))
       .toEqual([CHECKER_BOUND.tokenCeiling, CHECKER_BOUND.tokenCeiling]);
-    expect(storyBackupSignalOf(refused)).toBeNull();
+    // The writer's rule used to wait for a second cut-off at the lowest level; a call that ended cut off is out of room now.
+    expect(storyBackupSignalOf(refused)).toBe("OUT_OF_ROOM");
     expect(storyCheckerBackupSignalOf(refused)).toBe("OUT_OF_ROOM");
   });
 });

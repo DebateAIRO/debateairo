@@ -1511,16 +1511,34 @@ describe("StoryWriter — story v4 under engine 2 (engine redesign R1d)", () => 
     expect(events.filter((event) => event.startsWith("STORY_BACKUP"))).toEqual([]);
   });
 
-  it("a single cut-off is no signal: no backup, today's FAILED record (pre-flight PF-D6.5)", async () => {
-    const world = backupWorld({ first: () => new ProviderContentUnacceptedError(1, "LENGTH_EXCEEDED", "cut off at the token ceiling",
-      "artifact:cut", "ledger:cut", { cutOffs: 1, lastAtLowestLevel: false }) });
-    const { writer, inserted, events } = harness({ resolveProvider: world.resolveProvider });
+  // A storyteller whose call ended cut off, once or twice above its lowest thinking level, used to be no signal: the story was
+  // FAILED while other companies stood unasked. The gateway sends a cut-off again inside the call while it has a send left, so
+  // the refusal the writer reads is a call that is over.
+  it.each([
+    ["cut off in its one send", { cutOffs: 1, lastAtLowestLevel: false }, 1],
+    ["cut off twice, the second above its lowest thinking level", { cutOffs: 2, lastAtLowestLevel: false }, 2]
+  ] as const)("a storyteller whose call ended %s: the backup storyteller writes, and the record says OUT_OF_ROOM", async (_name, facts, attempts) => {
+    const world = backupWorld({ first: () => new ProviderContentUnacceptedError(attempts, "LENGTH_EXCEEDED", "cut off at the token ceiling",
+      "artifact:cut", "ledger:cut", facts) });
+    const { writer, inserted, details } = harness({ resolveProvider: world.resolveProvider });
     await writer.writeAfterSettle({ ...V4, backupCandidates: world.candidates });
     expect(world.first.calls.map((call) => call.callSiteKey)).toEqual(["STORY:STORYTELLER:1"]);
-    expect(inserted[0]).toMatchObject({ outcome: "FAILED", failureCode: "STORY_WRITE_REJECTED", rounds: 0 });
-    expect(Object.hasOwn(inserted[0]!, "backup")).toBe(false);
-    expect(world.backup.calls).toEqual([]);
-    expect(events.filter((event) => event.startsWith("STORY_BACKUP"))).toEqual([]);
+    expect(world.backup.calls.map((call) => [call.callSiteKey, call.providerRef])).toEqual([["STORY:STORYTELLER:3", BACKUP]]);
+    expect(inserted[0]).toMatchObject({ outcome: "READY", failureCode: null, rounds: 1, storytellerLineage: { provider_ref: BACKUP },
+      backup: { code: STORY_BACKUP_USED, signal: "OUT_OF_ROOM", firstModel: FIRST } });
+    expect(details.find((detail) => detail.event === STORY_BACKUP_USED)).toMatchObject({ signal: "OUT_OF_ROOM", firstModel: FIRST, backupModel: BACKUP });
+  });
+
+  it("a storyteller refused for its money or its call site's spent allowance is still no signal: no backup, today's FAILED record", async () => {
+    for (const failure of [() => MONEY(), () => new TypedDomainError("CALL_BUDGET_EXHAUSTED", "subject")]) {
+      const world = backupWorld({ first: failure });
+      const { writer, inserted, events } = harness({ resolveProvider: world.resolveProvider });
+      await writer.writeAfterSettle({ ...V4, backupCandidates: world.candidates });
+      expect(inserted[0]).toMatchObject({ outcome: "FAILED", failureCode: "STORY_ENVELOPE_EXHAUSTED", rounds: 0 });
+      expect(Object.hasOwn(inserted[0]!, "backup")).toBe(false);
+      expect(world.backup.calls).toEqual([]);
+      expect(events.filter((event) => event.startsWith("STORY_BACKUP"))).toEqual([]);
+    }
   });
 
   /**
