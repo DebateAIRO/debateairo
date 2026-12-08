@@ -89,7 +89,8 @@ function world(): string {
   script('docker', ['case "$1" in ps) [ "$(cat "$WORLD/units/debateai-preview-hatchet")" = active ] && cat "$WORLD/flags/container" 2>/dev/null || { [ "$(cat "$WORLD/units/debateai-preview-hatchet")" = active ] && echo cid-one; };; inspect) echo 10.9.8.7;; esac; exit 0']);
   script('journalctl', ['case "$*" in *backup*) echo \'{"event":"PREVIEW_BACKUP_OK","file":"dump-1.sql"}\';; *) echo \'{"event":"PREVIEW_RUNNER_STARTED"}\';; esac']);
   script('pg_isready', ['[ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]']);
-  script('witness', ['echo "gateway route witness: PASS"']);
+  // A witness that fails names an address in its output, as the real one may.
+  script('witness', ['if [ -e "$WORLD/flags/witness-fails" ]; then echo "route to 10.9.8.7 refused"; exit 1; fi; echo "gateway route witness: PASS"']);
   script('pgrep', ['exit 1']);
   script('df', ['echo Avail; echo " 58G"']);
   script('sleep', ['exit 0']);
@@ -148,6 +149,8 @@ describe('the guide\'s two steps, as text', () => {
     for (const line of GO.filter(line => /\bexit 1\b/.test(line))) expect(line, line).toMatch(/DBLIMIT_NOT_DONE|nogo\(\)|down\(\)/);
     // Hatchet's address goes into its own file and into quiet comparisons, never to the screen.
     for (const line of GO.filter(line => /\$IP0?\b/.test(line))) expect(line, line).not.toMatch(/echo "[^"]*\$IP0?[^"]*"\s*(;|$)/);
+    // The gateway witness's output may name an address: it is never printed, only whether it said PASS.
+    expect(text).not.toMatch(/echo "\$W"|cut -c1-400/);
     // The figures are the budget's: the limit the connection budget names, and the one before it.
     expect(text).toContain('OLD=320; NEW=500');
     expect(readFileSync(resolve(ROOT, 'deploy/postgres/postgresql.hardening.conf'), 'utf8')).toMatch(/^max_connections = 500$/m);
@@ -156,7 +159,8 @@ describe('the guide\'s two steps, as text', () => {
   it('the section says how to run both steps and what a stop means', () => {
     const text = section().replace(/\s+/g, ' ');
     for (const sentence of ['DBLIMIT_LOOK the ordinary way, DBLIMIT as a detached run only', 'If PostgreSQL does not come back with 500, the copy of the file goes back and PostgreSQL starts on 320',
-      'Run DBLIMIT again as a detached run: it finds its own unfinished run and does one thing only', 'It changes no limit on that second run']) expect(text).toContain(sentence);
+      'Run DBLIMIT again as a detached run: it finds its own unfinished run and does one thing only', 'It changes no limit on that second run',
+      'Its output is never printed, because it may name an address. Root reads it by running the witness by hand']) expect(text).toContain(sentence);
   });
 });
 
@@ -174,6 +178,7 @@ describe.skipIf(!hasJq)('DBLIMIT, run whole against stand-ins', () => {
       'stop debateai-preview-hatchet-gateway debateai-preview-hatchet debateai-preview-postgresql', 'start debateai-preview-postgresql',
       'start debateai-preview-hatchet', 'start debateai-preview-hatchet-gateway.service', 'apistart', 'webup', 'start runner']);
     expect(result.printed).toContain('PostgreSQL runs with max_connections 500');
+    expect(result.printed).toContain('the gateway witness: PASS');
     expect(result.printed.filter(line => /^DOWNTIME (START|END) /.test(line))).toHaveLength(2);
     // The record keeps the file as it was.
     const record = join(w, 'main-site', 'dblimit', readdirSync(join(w, 'main-site', 'dblimit')).find(name => /^\d{8}T\d{6}Z$/.test(name))!);
@@ -257,6 +262,18 @@ describe.skipIf(!hasJq)('DBLIMIT, run whole against stand-ins', () => {
     expect(changed.last).toMatch(/^DBLIMIT_NOT_DONE: the Hatchet container or its address is not the one before the stop; the gateway is NOT started; the site is DOWN or partly up: /);
     expect(unit(fresh, 'debateai-preview-hatchet-gateway')).toBe('inactive');
     expect(changed.log).not.toContain('apistart');
+  });
+
+  it('a witness that does not say PASS keeps the gateway stopped, and its output (which may name an address) stays unprinted', () => {
+    const w = world();
+    flag(w, 'witness-fails');
+    const result = run(w);
+    expect(result.status).toBe(1);
+    expect(result.last).toBe('DBLIMIT_NOT_DONE: the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started; the site is DOWN or partly up: run DBLIMIT again as a detached run (it only brings everything back up), then ask');
+    expect(unit(w, 'debateai-preview-hatchet-gateway')).toBe('inactive');
+    expect(result.log).not.toContain('apistart');
+    expect(result.printed.join('\n') + result.err).not.toContain('10.9.8.7');
+    expect(marked(w)).toBe(true);
   });
 
   it('a debate admitted during the stop brings the site back at once, with the limit unchanged', () => {

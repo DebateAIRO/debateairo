@@ -723,6 +723,7 @@ apps/ui/components/auth/SocialCompleteFlow.tsx
 apps/ui/components/auth/SocialProviderButtons.tsx
 apps/ui/components/auth/TurnstileChallenge.tsx
 apps/ui/components/auth/VerificationResend.tsx
+apps/ui/components/auth/continueFeedback.ts
 apps/ui/components/auth/timedStep.tsx
 apps/ui/components/authRoutes.source-test.mjs
 apps/ui/components/billing/BillingDetailsFields.tsx

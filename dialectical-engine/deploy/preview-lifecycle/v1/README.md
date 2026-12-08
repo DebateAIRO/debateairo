@@ -1240,6 +1240,11 @@ container and address as before, the address in the gateway's allow list, the ga
 the website and the runner with RESTART_BACK's lines. At the end it names any unit that ran before and does not run
 now.
 
+The witness runs as RESTART_UP and DBUPDATE run it: the step prints only `the gateway witness: PASS`, or that it did
+not say `PASS`. Its output is never printed, because it may name an address. Root reads it by running the witness by
+hand: `/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node
+/opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check`.
+
 If it stops after the site went down, its last line says so. Run DBLIMIT again as a detached run: it finds its own
 unfinished run and does one thing only, bringing everything back up in the same order, each part only when it does not
 run. It changes no limit on that second run.
@@ -1262,7 +1267,7 @@ nextin() { local n s=''; [ "$(systemctl is-active "$1" 2>/dev/null || true)" = a
 pgwait() { local i; for i in $(seq 1 30); do "$READY" -q -h "$SOCK" -p 5434 && return 0; sleep 2; done; "$READY" -h "$SOCK" -p 5434; }
 # The units that ran before the stop and do not run now, on one line (empty: all of them run).
 notback() { local U; while IFS= read -r U; do [ -z "$U" ] || [ "$(systemctl is-active "$U" || true)" = active ] || printf '%s ' "$U"; done < "$RD/units-active"; }
-# Everything back up, each part only when it does not run: PostgreSQL (the kept copy of the config file goes back when it does not start), Hatchet and its gateway (DR3's lines), the API, the website, the runner (RESTART_BACK's lines). It sets WHY and returns 1 at the first part that does not come up. Its names are not local: the names file's functions run inside it, as they run in RESTART_BACK.
+# Everything back up, each part only when it does not run: PostgreSQL (the kept copy of the config file goes back when it does not start), Hatchet and its gateway (DR3's lines, with RESTART_UP's witness line: its output is never printed), the API, the website, the runner (RESTART_BACK's lines). It sets WHY and returns 1 at the first part that does not come up. Its names are not local: the names file's functions run inside it, as they run in RESTART_BACK.
 bringup() {
   CF0=$(cat "$RD/config-file")
   if [ "$(systemctl is-active debateai-preview-postgresql || true)" != active ]; then systemctl start debateai-preview-postgresql || true; fi
@@ -1280,7 +1285,8 @@ bringup() {
   if [ "$(systemctl is-active debateai-preview-hatchet-gateway || true)" != active ]; then
     ALLOW=$(systemctl show -p IPAddressAllow --value debateai-preview-hatchet-gateway.service)
     echo " $ALLOW " | grep -qF -e " $IP/32 " -e " $IP " || { WHY="Hatchet's address is not in the gateway's IPAddressAllow; the gateway is NOT started"; return 1; }
-    W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) && echo "$W" | grep -q PASS || { echo "$W" | cut -c1-400; WHY="the gateway witness did not say PASS; the gateway is NOT started"; return 1; }
+    W=''; WX=0; W=$(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/debateai-v3-preview/operator/gateway/gateway-route-witness.mjs check 2>&1) || WX=$?
+    if [ "$WX" = 0 ] && grep -q PASS <<<"$W"; then echo "the gateway witness: PASS"; else WHY="the gateway witness did not say PASS (its output stays unprinted: it may name an address); the gateway is NOT started"; return 1; fi
     systemctl start debateai-preview-hatchet-gateway.service || { WHY="the gateway did not start"; return 1; }
   fi
   for U in postgresql hatchet hatchet-gateway; do [ "$(systemctl is-active "debateai-preview-$U" || true)" = active ] || { WHY="debateai-preview-$U is not active"; return 1; }; done

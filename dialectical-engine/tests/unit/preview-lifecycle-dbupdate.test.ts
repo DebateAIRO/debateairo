@@ -131,17 +131,21 @@ describe('DBUPDATE\'s lines are their sources\' lines', () => {
     for (const name of ['gline', 'nextin', 'pgwait', 'notback']) expect(same(fn(GO, name)), name).toEqual(same(fn(DBLIMIT, name)));
   });
 
-  it('the bring-up is DBLIMIT\'s from the ledger on, with RESTART_UP\'s witness line, a quiet allow-list check, and the gateway\'s failed state reset', () => {
+  it('the bring-up is DBLIMIT\'s from the ledger on, witness lines included, with a quiet allow-list check and the gateway\'s failed state reset', () => {
     const from = (lines: readonly string[]) => same(fn(lines, 'bringup')).slice(same(fn(lines, 'bringup')).findIndex(line => line.startsWith('[ "$(psqlq "SELECT count(*)||\'|\'||max(name) FROM public.debateai_schema_migration")"')));
     const ours = from(GO), theirs = from(DBLIMIT);
-    const OURS_ONLY = [/^grep -qF -e " \$IP\/32 " -e " \$IP " <<<" \$ALLOW " \|\|/, /^W=''; WX=0; W=\$\(/, /^if \[ "\$WX" = 0 \] && grep -q PASS <<<"\$W"; then echo "the gateway witness: PASS"; else WHY=/, /^systemctl reset-failed debateai-preview-hatchet-gateway\.service/];
-    const THEIRS_ONLY = [/^echo " \$ALLOW " \| grep -qF/, /^W=\$\(.*\) && echo "\$W" \| grep -q PASS/];
+    const OURS_ONLY = [/^grep -qF -e " \$IP\/32 " -e " \$IP " <<<" \$ALLOW " \|\|/, /^systemctl reset-failed debateai-preview-hatchet-gateway\.service/];
+    const THEIRS_ONLY = [/^echo " \$ALLOW " \| grep -qF/];
     expect(ours.filter(line => !OURS_ONLY.some(rule => rule.test(line)))).toEqual(theirs.filter(line => !THEIRS_ONLY.some(rule => rule.test(line))));
-    expect(ours.filter(line => OURS_ONLY.some(rule => rule.test(line)))).toHaveLength(4);
-    // The witness runs as RESTART_UP runs it, and its output is never printed (it may name an address).
-    expect(lineOf(GO, "W=''; WX=0; W=$(")).toBe(lineOf(RESTART_UP, "W=''; WX=0; W=$("));
-    expect(GO.join('\n')).not.toMatch(/echo "\$W"/);
-    expect(lineOf(GO, 'if [ "$WX" = 0 ]')).toContain('(its output stays unprinted: it may name an address)');
+    expect(ours.filter(line => OURS_ONLY.some(rule => rule.test(line)))).toHaveLength(2);
+    expect(theirs.filter(line => THEIRS_ONLY.some(rule => rule.test(line)))).toHaveLength(1);
+    // Both run the witness as RESTART_UP runs it, with the same two lines, and never print its output (it may name an address).
+    for (const [name, lines] of [['DBUPDATE', GO], ['DBLIMIT', DBLIMIT]] as const) {
+      expect(lineOf(lines, "W=''; WX=0; W=$("), name).toBe(lineOf(RESTART_UP, "W=''; WX=0; W=$("));
+      expect(lines.join('\n'), name).not.toMatch(/echo "\$W"|cut -c1-400/);
+      expect(lineOf(lines, 'if [ "$WX" = 0 ]'), name).toContain('(its output stays unprinted: it may name an address)');
+    }
+    expect(lineOf(DBLIMIT, 'if [ "$WX" = 0 ]')).toBe(lineOf(GO, 'if [ "$WX" = 0 ]'));
     expect(RESTART_UP.join('\n')).toContain('grep -qF -e " $IP/32 " -e " $IP " <<<" $ALLOW "');
   });
 
