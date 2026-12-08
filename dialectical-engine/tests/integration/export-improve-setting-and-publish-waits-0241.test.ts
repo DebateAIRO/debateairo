@@ -1,8 +1,9 @@
 // tests/integration/export-improve-setting-and-publish-waits-0241.test.ts
-// Migration 0241 on real PostgreSQL: the person's data export reads their "Help us improve" setting as Settings shows it and their
-// publish waits as the debate's page shows them, each through its own reader on the export worker's login, behind 0128's lease gate.
-// The setting never changed, turned off, back on, for an account with and without a debate of its own, compared with what Settings
-// reads; the waits of the account's own (refused with its statement of codes, waiting, stopped), another account's left out, and
+// Migration 0241 on real PostgreSQL: the person's data export reads their "Help us improve" choice and whether it applies to a
+// debate of theirs now, and the presses of Publish their account made that waited for their checks, each through its own reader on
+// the export worker's login, behind 0128's lease gate. The choice never changed, turned off, back on, for an account with and without
+// a debate of its own, compared with what Settings reads; whether it applies to a debate now, which is not whether Settings draws the
+// switch; the waits of the account's own (refused with its statement of codes, waiting, stopped), another account's left out, and
 // never a session, an answer id, a digest, a try or the team's record of openings; who may call each reader and who owns it; the
 // account's deletion taking both tables' rows; and the step applied a second time. Exports and rows are fixture rows written by the
 // superuser as the product writes them. Data is made up.
@@ -32,7 +33,7 @@ let ben: RlsTestAccount;
 let cal: Readonly<{ userId: string; ownerRef: string }>;
 
 const query = (sql: string, values: unknown[] = []) => database.pool.query(sql, values);
-type Setting = Readonly<{ shown_in_settings: boolean; state: string; turned_off_at: string | null; changed_at: string | null }>;
+type Setting = Readonly<{ applies_to_a_debate_now: boolean; state: string; turned_off_at: string | null; changed_at: string | null }>;
 /** The two readers, on `pool`, for an export and the lease the caller holds. */
 const setting = async (pool: Pool, exportId: string, lease: string): Promise<Setting[]> =>
   (await pool.query<{ answer: Setting[] }>(`SELECT identity.read_data_export_improve_setting($1,$2) AS answer`, [exportId, lease])).rows[0]!.answer;
@@ -91,13 +92,13 @@ afterAll(async () => {
   await database?.stop();
 });
 
-describe("0241: the \"Help us improve\" setting, as Settings shows it", () => {
-  it("never changed: on, no times; shown for an account with a debate of its own, not for one with none; the same as Settings reads", async () => {
+describe("0241: the \"Help us improve\" choice, and whether it applies to a debate now", () => {
+  it("never changed: on, no times, the same as Settings reads; it applies to an account with a debate of its own, not to one with none", async () => {
     const mine = await leasedExport(ana.userId);
-    expect(await setting(worker, mine.exportId, mine.lease)).toEqual([{ shown_in_settings: true, state: "on", turned_off_at: null, changed_at: null }]);
+    expect(await setting(worker, mine.exportId, mine.lease)).toEqual([{ applies_to_a_debate_now: true, state: "on", turned_off_at: null, changed_at: null }]);
     expect(await settingsState(ana.userId)).toEqual({ shown: true, state: "on", offSince: null });
     const bare = await leasedExport(cal.userId);
-    expect(await setting(worker, bare.exportId, bare.lease)).toEqual([{ shown_in_settings: false, state: "on", turned_off_at: null, changed_at: null }]);
+    expect(await setting(worker, bare.exportId, bare.lease)).toEqual([{ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null }]);
     expect(await settingsState(cal.userId)).toEqual({ shown: false, state: "on", offSince: null });
     // Settings' own function, on the person's own session, says the same.
     const settings = (await query("SELECT identity.read_improve_setting($1) AS state",
@@ -105,20 +106,20 @@ describe("0241: the \"Help us improve\" setting, as Settings shows it", () => {
     expect(settings).toEqual({ shown: true, state: "on", offSince: null });
   });
 
-  it("turned off, then back on: the export follows what Settings shows, with when the person last changed it", async () => {
+  it("turned off, then back on: the export's choice follows what Settings reads, with when the person last changed it; turning it off makes no debate", async () => {
     const off = "2026-12-01T09:00:00.000Z", on = "2026-12-04T18:30:00.000Z";
     await query("INSERT INTO identity.improve_setting(user_id,enabled,off_at,changed_at) VALUES($1,false,$2,$2)", [cal.userId, off]);
     const first = await leasedExport(cal.userId);
     const [turnedOff] = await setting(worker, first.exportId, first.lease);
-    // Shown now that the person turned it off once, though they own no debate.
+    // Settings now draws the switch for this account (it turned it off once), but it still applies to no debate of its own.
     expect({ ...turnedOff, turned_off_at: instant(turnedOff!.turned_off_at), changed_at: instant(turnedOff!.changed_at) })
-      .toEqual({ shown_in_settings: true, state: "off", turned_off_at: off, changed_at: off });
+      .toEqual({ applies_to_a_debate_now: false, state: "off", turned_off_at: off, changed_at: off });
     const state = await settingsState(cal.userId);
     expect({ shown: state.shown, state: state.state, offSince: instant(state.offSince) }).toEqual({ shown: true, state: "off", offSince: off });
     await query("UPDATE identity.improve_setting SET enabled=true,on_at=$2,changed_at=$2 WHERE user_id=$1", [cal.userId, on]);
     const second = await leasedExport(cal.userId);
     const [backOn] = await setting(worker, second.exportId, second.lease);
-    expect({ ...backOn, changed_at: instant(backOn!.changed_at) }).toEqual({ shown_in_settings: true, state: "on", turned_off_at: null, changed_at: on });
+    expect({ ...backOn, changed_at: instant(backOn!.changed_at) }).toEqual({ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: on });
     expect(await settingsState(cal.userId)).toEqual({ shown: true, state: "on", offSince: null });
   });
 
@@ -132,7 +133,7 @@ describe("0241: the \"Help us improve\" setting, as Settings shows it", () => {
   });
 });
 
-describe("0241: the publish waits, as the debate's page shows them", () => {
+describe("0241: the publish waits, by the account that pressed", () => {
   it("the account's own waits, oldest press first: the debate, when pressed, how it stands or ended, when, and a refusal's codes; nobody else's", async () => {
     const refused = await wait(ben.ownerRef, { askedAt: "2026-12-02T10:00:00Z", outcome: "REFUSED", endedAt: "2026-12-02T10:05:00Z", refusal: STATEMENT });
     const waiting = await wait(ben.ownerRef, { askedAt: "2026-12-03T10:00:00Z" });

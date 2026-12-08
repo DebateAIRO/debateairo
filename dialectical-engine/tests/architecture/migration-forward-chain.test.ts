@@ -3063,6 +3063,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
       "identity.improve_setting_state_internal", "identity.ai_work_opening", "identity.publish_wait", "identity.data_export_lease_user",
       "DATA_EXPORT_LEASE_INVALID", "EXPORT_IMPROVE_WAITS_OWNER_UNABLE", "debateai_data_export_worker", "ON DELETE CASCADE", "help_us_improve",
+      "applies_to_a_debate_now", "identity.ai_work_public_run_internal",
       "publish_waits", "public_copy_digest", "packages/db/src/data-export.ts", "tests/integration/export-improve-setting-and-publish-waits-0241.test.ts",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);

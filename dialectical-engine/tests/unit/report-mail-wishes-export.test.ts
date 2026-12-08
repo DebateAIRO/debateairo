@@ -78,7 +78,7 @@ describe("the reports a person asked to get by email, in account.json", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith("account.json — ")).toBe(true);
     // 0241's sentence follows it on the same line.
-    expect(lines[0]!).toContain("It also holds each report you asked to get by email, with how that ended. It also holds your \"Help us improve\" setting");
+    expect(lines[0]!).toContain("It also holds each report you asked to get by email, with how that ended. It also holds your \"Help us improve\" choice");
   });
 });
 

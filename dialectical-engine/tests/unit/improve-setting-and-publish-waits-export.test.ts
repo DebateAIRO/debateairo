@@ -1,8 +1,8 @@
 /**
  * The "Help us improve" setting and the publish waits (migration 0241) IN THE DATA EXPORT. account.json gains its last two
- * sections: `help_us_improve`, the setting as Settings shows it (whether Settings shows the switch for the person's debates, on or
- * off, since when it is off, when they last changed it), and `publish_waits`, each time the person pressed Publish and the site
- * waited for the checks (the debate, when they pressed, how it stands or ended, when, and a refusal's statement of codes). Never
+ * sections: `help_us_improve`, the person's choice (on or off, since when it is off), when they last changed it, and whether it
+ * applies to a debate of theirs now; and `publish_waits`, each time the account pressed Publish and it waited for its checks (the
+ * debate, when they pressed, how it stands or ended, when, and a refusal's statement of codes). Never
  * the session that pressed, the digest of the copy pressed on, the tries or the team's record of openings. A reader that answers
  * nothing fails the export. The worker reaches both readers: its function count is two more (thirty-three). Every reference here
  * is made up.
@@ -22,9 +22,9 @@ const IMPROVE_READER = "identity.read_data_export_improve_setting(uuid,uuid)";
 const WAITS_READER = "identity.read_data_export_publish_waits(uuid,uuid)";
 const REFUSAL = { outcome: "BLOCK", parts: ["ANSWER"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
 // As 0241's readers answer (the times in UTC). The stray keys stand for anything the readers must never pass on.
-const SETTING = [{ shown_in_settings: true, state: "off", turned_off_at: "2026-12-01T09:00:00+00:00", changed_at: "2026-12-01T09:00:00+00:00",
+const SETTING = [{ applies_to_a_debate_now: true, state: "off", turned_off_at: "2026-12-01T09:00:00+00:00", changed_at: "2026-12-01T09:00:00+00:00",
   opened_by_staff: "secret-opening" }];
-const SETTING_OUT = { shown_in_settings: true, state: "off", turned_off_at: "2026-12-01T09:00:00.000Z", changed_at: "2026-12-01T09:00:00.000Z" };
+const SETTING_OUT = { applies_to_a_debate_now: true, state: "off", turned_off_at: "2026-12-01T09:00:00.000Z", changed_at: "2026-12-01T09:00:00.000Z" };
 const WAITS = [
   { run_id: DEBATE, asked_at: "2026-12-02T10:00:00+00:00", state: "REFUSED", ended_at: "2026-12-02T10:05:00+00:00", refusal: REFUSAL,
     session_id: "secret-session", public_copy_digest: "secret-digest", tries: 3 },
@@ -60,7 +60,7 @@ function collect(raw: Record<string, unknown>): Promise<ExportSnapshot> {
 }
 
 describe("the \"Help us improve\" setting and the publish waits, in account.json", () => {
-  it("holds the setting as Settings shows it and each wait as the debate's page shows it, and nothing else; last in account.json", async () => {
+  it("holds the choice, its last change and whether it applies to a debate now, and each wait the account pressed, and nothing else; last in account.json", async () => {
     const snapshot = await collect(rawRows(SETTING, WAITS));
     expect(snapshot.account.help_us_improve).toEqual(SETTING_OUT);
     expect(snapshot.account.publish_waits).toEqual(WAITS_OUT);
@@ -83,8 +83,8 @@ describe("the \"Help us improve\" setting and the publish waits, in account.json
   });
 
   it("a setting never changed reads on, with no times; an account with no wait has publish_waits: []", async () => {
-    const snapshot = await collect(rawRows([{ shown_in_settings: false, state: "on", turned_off_at: null, changed_at: null }], []));
-    expect(snapshot.account.help_us_improve).toEqual({ shown_in_settings: false, state: "on", turned_off_at: null, changed_at: null });
+    const snapshot = await collect(rawRows([{ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null }], []));
+    expect(snapshot.account.help_us_improve).toEqual({ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null });
     expect(snapshot.account.publish_waits).toEqual([]);
   });
 
@@ -106,8 +106,10 @@ describe("the \"Help us improve\" setting and the publish waits, in account.json
     const lines = renderReadme().split("\n").filter((line) => line.includes("Help us improve"));
     expect(lines).toHaveLength(1);
     expect(lines[0]!.startsWith("account.json — ")).toBe(true);
-    expect(lines[0]!.endsWith("It also holds your \"Help us improve\" setting as Settings shows it, with when you last changed it, and each time you "
-      + "pressed Publish and we waited for the checks, with how that ended.")).toBe(true);
+    expect(lines[0]!.endsWith("It also holds your \"Help us improve\" choice (on or off, and since when it is off), when you last changed it, and "
+      + "whether you have a debate it applies to now. It also holds the times you pressed Publish and it waited for its checks, with how each ended.")).toBe(true);
+    // It names what the database knows, never what Settings draws.
+    expect(lines[0]!).not.toContain("as Settings shows it");
   });
 });
 
@@ -142,7 +144,7 @@ describe("the worker reads 0241's two readers", () => {
     expect(raw.improve_setting).toEqual(SETTING);
     expect(raw.publish_waits).toEqual(WAITS);
     expect(RAW_SECTIONS.slice(-2)).toEqual(["improve_setting", "publish_waits"]);
-    expect(KEEP_COLUMNS.improve_setting).toEqual(["shown_in_settings", "state", "turned_off_at", "changed_at"]);
+    expect(KEEP_COLUMNS.improve_setting).toEqual(["applies_to_a_debate_now", "state", "turned_off_at", "changed_at"]);
     expect(KEEP_COLUMNS.publish_waits).toEqual(["run_id", "asked_at", "state", "ended_at", "refusal"]);
   });
 });

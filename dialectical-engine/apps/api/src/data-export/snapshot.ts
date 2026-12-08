@@ -46,11 +46,12 @@ export const RAW_SECTIONS = [
   // Remember this device (0208, identity.read_data_export_remembered_devices): each browser remembered, the second step it
   // was remembered with, when, its end, its last use and the sessions it made. Never the device token or its hash.
   "remembered_devices",
-  // "Help us improve" (0241, identity.read_data_export_improve_setting): a list of one row, the setting as Settings shows it,
-  // read through 0235's own state. Never the team's record of openings.
+  // "Help us improve" (0241, identity.read_data_export_improve_setting): a list of one row, the person's choice and when they
+  // last changed it, read through 0235's own state, and whether it applies to a debate of theirs now. Never the team's record of
+  // openings.
   "improve_setting",
-  // Publishing waits for its checks (0241, identity.read_data_export_publish_waits): each wait as the debate's page shows it.
-  // Never the session that pressed, the digest of the copy pressed on, or the tries.
+  // Publishing waits for its checks (0241, identity.read_data_export_publish_waits): each time the account pressed Publish and it
+  // waited for its checks. Never the session that pressed, the digest of the copy pressed on, or the tries.
   "publish_waits",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
@@ -192,7 +193,7 @@ export const KEEP_COLUMNS = {
   // 0208's reader, per remembered browser.
   remembered_devices: ["device_id", "second_step", "created_at", "expires_at", "last_used_at", "sessions"],
   // 0241's two readers: the "Help us improve" setting (one row), and per wait of a Publish.
-  improve_setting: ["shown_in_settings", "state", "turned_off_at", "changed_at"],
+  improve_setting: ["applies_to_a_debate_now", "state", "turned_off_at", "changed_at"],
   publish_waits: ["run_id", "asked_at", "state", "ended_at", "refusal"],
 } as const;
 
@@ -668,11 +669,12 @@ export async function collectSnapshot(input: {
         // 0198: each report the person asked to get by email, oldest first: the debate, the version, when, and how it ended (null: waiting).
         reports_by_email: simple("report_mail_wishes").map(({ run_id, public: onPage, report_version, requested_at, outcome, settled_at }) => ({
           debate_reference: string(run_id), public_report: onPage === true, report_version, asked_at: requested_at, outcome, settled_at })),
-        // 0241: the "Help us improve" setting as Settings shows it: whether Settings shows the switch for the person's debates, on or
-        // off, since when it is off, and when the person last changed it (null: never, so on).
+        // 0241: the "Help us improve" choice: on or off, since when it is off, when the person last changed it (null: never, so on),
+        // and whether it applies to a debate of theirs now (one whose AI work is not public). Not whether Settings draws the switch,
+        // which also hangs on the plan and the server's setting.
         help_us_improve: simple("improve_setting")[0] ?? null,
-        // 0241: each time the person pressed Publish and the site waited for the checks, oldest first: the debate, when they pressed,
-        // WAITING or how it ended, when, and a refusal's statement of reasons (codes only).
+        // 0241: each time the person pressed Publish and it waited for its checks, by the account that pressed, oldest first: the
+        // debate, when they pressed, WAITING or how it ended, when, and a refusal's statement of reasons (codes only).
         publish_waits: simple("publish_waits").map(({ run_id, asked_at, state, ended_at, refusal }) => ({
           debate_reference: string(run_id), pressed_at: asked_at, state, ended_at, refusal })),
       },

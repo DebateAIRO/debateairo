@@ -456,7 +456,7 @@
   "remembered_devices": [],
   "improve_setting": [
     {
-      "shown_in_settings": true,
+      "applies_to_a_debate_now": true,
       "state": "off",
       "turned_off_at": "2026-10-02T00:00:00.000Z",
       "changed_at": "2026-10-02T00:00:00.000Z"

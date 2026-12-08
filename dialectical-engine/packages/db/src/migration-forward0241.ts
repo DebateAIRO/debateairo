@@ -6,10 +6,10 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0241, the export's improve setting and publish waits (expand; migrations/lineage/README.md "The export's improve setting and
  * publish waits (0241)"): two readers for the person's data export, granted to the export worker alone behind 0128's lease gate:
- * the "Help us improve" setting as Settings shows it (through 0235's identity.improve_setting_state_internal), and the person's
- * publish waits as the debate's page shows them (0237's table, without the session, the digest or the tries). Its postcondition
- * pins both functions (owner, definer, settings, volatility, body and ACL). No table, column, index or earlier object changes.
- * It keeps 0130's verifier and amends no earlier step.
+ * the "Help us improve" choice (through 0235's identity.improve_setting_state_internal) and whether it applies to a debate of the
+ * person's now, and the account's presses of Publish that waited (0237's table, without the session, the digest or the tries). Its
+ * postcondition pins both functions (owner, definer, settings, volatility, body and ACL). No table, column, index or earlier object
+ * changes. It keeps 0130's verifier and amends no earlier step.
  */
 const NAME = "0241_export_improve_setting_and_publish_waits.sql";
 const VERSION = "export-improve-setting-and-publish-waits-forward0241-v1";

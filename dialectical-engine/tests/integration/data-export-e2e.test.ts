@@ -1130,13 +1130,13 @@ describe("data export over a real database and encrypted file store", () => {
       expect((await db.pool.query("SELECT 1 FROM identity.dig_attempt_end WHERE dig_run_id=$1", [allowed])).rowCount).toBe(0);
     } finally { await seedPool.end(); }
   });
-  it("E18 (0241) the person's \"Help us improve\" setting as Settings shows it and their publish waits are in their account.json; never a session, digest, try or opening", async () => {
+  it("E18 (0241) the person's \"Help us improve\" choice, whether it applies to a debate now, and their publish waits are in their account.json; never a session, digest, try or opening", async () => {
     const quiet = await account("quiet-presser@example.test"), me = await account("presser@example.test"), other = await account("other-presser@example.test");
-    // An account that never changed the setting and owns no debate: the switch is on, not shown for its debates, and it pressed nothing.
+    // An account that never changed the setting and owns no debate: the choice is on, it applies to no debate, and it pressed nothing.
     const quietDone = await completed(quiet);
     const quietArchive = entries(await quietDone.store.read(quietDone.row.export_id, quiet.userId));
     const quietJson = JSON.parse(quietArchive["account.json"]!) as Record<string, unknown>;
-    expect(quietJson.help_us_improve).toEqual({ shown_in_settings: false, state: "on", turned_off_at: null, changed_at: null });
+    expect(quietJson.help_us_improve).toEqual({ applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null });
     expect(quietJson.publish_waits).toEqual([]);
     expect(Object.keys(quietJson).slice(-2)).toEqual(["help_us_improve", "publish_waits"]);
     // Mine: turned off, as 0235's switch writes it; two presses that waited, one refused with its statement of codes and one still
@@ -1156,8 +1156,8 @@ describe("data export over a real database and encrypted file store", () => {
     const archive = entries(await store.read(row.export_id, me.userId));
     const accountJson = JSON.parse(archive["account.json"]!) as Record<string, unknown>;
     const time = (at: string) => expect.stringMatching(new RegExp(`^${at}\\.0{3,6}Z$`, "u"));
-    // As Settings shows it: off since the first of December; shown, since the person turned it off once.
-    expect(accountJson.help_us_improve).toEqual({ shown_in_settings: true, state: "off", turned_off_at: time("2026-12-01T09:00:00"), changed_at: time("2026-12-01T09:00:00") });
+    // Off since the first of December; this account owns no debate, so the choice applies to none now.
+    expect(accountJson.help_us_improve).toEqual({ applies_to_a_debate_now: false, state: "off", turned_off_at: time("2026-12-01T09:00:00"), changed_at: time("2026-12-01T09:00:00") });
     expect(accountJson.publish_waits).toEqual([
       { debate_reference: refused, pressed_at: time("2026-12-02T10:00:00"), state: "REFUSED", ended_at: time("2026-12-02T10:05:00"), refusal: statement },
       { debate_reference: waiting, pressed_at: time("2026-12-03T10:00:00"), state: "WAITING", ended_at: null, refusal: null }]);

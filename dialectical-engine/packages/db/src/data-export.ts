@@ -168,10 +168,11 @@ const WORKER_FUNCTIONS = [
   "identity.read_data_export_new_passkeys(uuid,uuid)",
   // Remember this device (0208): wired, into security.json, each remembered browser, its end and its last use; never the token's hash.
   "identity.read_data_export_remembered_devices(uuid,uuid)",
-  // "Help us improve" (0241): wired, into account.json, the setting as Settings shows it, through 0235's own state; never an opening.
+  // "Help us improve" (0241): wired, into account.json, the choice through 0235's own state and whether it applies to a debate now;
+  // never an opening.
   "identity.read_data_export_improve_setting(uuid,uuid)",
-  // Publishing waits for its checks (0241): wired, into account.json, each wait as the debate's page shows it; never the session,
-  // the digest or the tries.
+  // Publishing waits for its checks (0241): wired, into account.json, each time the account pressed Publish and it waited; never
+  // the session, the digest or the tries.
   "identity.read_data_export_publish_waits(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",

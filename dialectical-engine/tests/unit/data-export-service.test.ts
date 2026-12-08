@@ -37,7 +37,7 @@ function snapshotA(claim: ExportClaim, now: Date): ExportSnapshot {
       // 0198: the reports the person asked to get by email.
       reports_by_email: [],
       // 0241: the "Help us improve" setting as Settings shows it (never changed: on), and no Publish that waited.
-      help_us_improve: { shown_in_settings: false, state: "on", turned_off_at: null, changed_at: null },
+      help_us_improve: { applies_to_a_debate_now: false, state: "on", turned_off_at: null, changed_at: null },
       publish_waits: [] },
     security: { mfa_factors: [], passkeys: [], recovery_codes: null, sessions: [], social_identities: [], email_changes: [], recovery_email_changes: [], recovery_requests: [], email_codes: null, sign_in_steps: [], new_passkeys: [], remembered_devices: [] },
     consents: { legal_acceptances: [], sensitive_data_consents: [] },

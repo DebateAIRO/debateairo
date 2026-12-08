@@ -3260,7 +3260,7 @@ person's list marks a wait, and an ending until they open the debate's page. The
   refuses to apply, `PUBLISH_WAIT_OWNER_UNABLE`, where that owner could not read or call what they read and call. The three core
   functions keep the migrator, who owns the publication tables they write, and may call the press's own row, the subject, the claim
   and the mark. No login reads or writes the table. This step left the waits out of the person's export as a pending state whose
-  outcome the debate's page shows; 0241 adds them, as that page shows them. Its behaviour on real rows:
+  outcome the debate's page shows; 0241 adds them, by the account that pressed. Its behaviour on real rows:
   `tests/integration/publish-waits-0237.test.ts`.
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and sixteen new functions the release before never
@@ -3428,21 +3428,23 @@ run (0237's `identity.publish_wait`, which 0237 left out of the export as a pend
   `packages/db/src/migration-forward0241.ts` (`loadForward0241`, appended last to `STEPS`, `MIGRATION_FORWARD0241_` refusals):
   two new functions.
   - `identity.read_data_export_improve_setting(uuid,uuid)`: a list of one row, as 0200's switch is read for the export:
-    `shown_in_settings`, `state` (`on` or `off`) and `turned_off_at` (since when it is off; null while on), read through 0235's
-    own `identity.improve_setting_state_internal`, the function Settings reads, so the export and Settings never disagree; and
-    `changed_at`, when the account last changed it, null when it never did (no row: on). Nothing of `identity.ai_work_opening`,
-    the team's private record of openings: the person is shown no count and no record. Settings also shows the switch to a
-    person whose plan is a paid one now, which the page knows and the database does not; `shown_in_settings` is the database's
-    part of that rule (the person turned it off once, or owns a debate whose AI work is not public now).
-  - `identity.read_data_export_publish_waits(uuid,uuid)`: every wait of the account's own (the latest per debate, as 0237 keeps
-    them), oldest press first, as the debate's page shows them: `run_id`, `asked_at` (when the person pressed), `state`
+    `state` (`on` or `off`) and `turned_off_at` (since when it is off; null while on), read through 0235's own
+    `identity.improve_setting_state_internal`, the function Settings reads, so the export and Settings never disagree on the
+    choice; `changed_at`, when the account last changed it, null when it never did (no row: on); and `applies_to_a_debate_now`,
+    whether the account owns a debate whose AI work is not public now (0235's `identity.ai_work_public_run_internal`, asked as that
+    state asks it). Not whether Settings draws the switch: that also hangs on the plan and the server's setting, which the export
+    does not compute. Nothing of `identity.ai_work_opening`, the team's private record of openings: the person is shown no count
+    and no record.
+  - `identity.read_data_export_publish_waits(uuid,uuid)`: every wait the account pressed (the latest per debate, as 0237 keeps
+    them), by the account that pressed whether or not the debate is still its, oldest press first: `run_id`, `asked_at` (when the
+    person pressed), `state`
     (`WAITING`, or how it ended), `ended_at`, and `refusal` (the publication check's statement of reasons, codes and part names
     only, for `REFUSED`; null otherwise). Never `session_id`, `answer_id`, `public_copy_digest`, `tries`, `next_try_at`,
     `ended_seen_at` or `publication_ref`.
   - Both behind 0128's lease gate (`identity.data_export_lease_user`: `DATA_EXPORT_LEASE_INVALID` for a worker without the
     export's live lease). Each is owned by the owner of the table it reads (0235's identity owner, 0115's export owner); the step
-    refuses to apply, `EXPORT_IMPROVE_WAITS_OWNER_UNABLE`, where that owner could not call the lease gate or read what its reader
-    reads. EXECUTE is `debateai_data_export_worker`'s alone; the worker still reads neither table itself.
+    refuses to apply, `EXPORT_IMPROVE_WAITS_OWNER_UNABLE`, where that owner could not call the lease gate or what its reader calls,
+    or read what its reader reads. EXECUTE is `debateai_data_export_worker`'s alone; the worker still reads neither table itself.
 - The export (`apps/api/src/data-export`): `RAW_SECTIONS` gains `improve_setting` and `publish_waits`, `KEEP_COLUMNS` their
   columns, and `account.json` its last two sections, `help_us_improve` (the one row, or null) and `publish_waits` (each wait with
   its debate reference, `pressed_at`, `state`, `ended_at` and `refusal`; `[]` for an account with none); the README names them on
@@ -3450,8 +3452,8 @@ run (0237's `identity.publish_wait`, which 0237 left out of the export as a pend
 - Erasure: both tables' rows already leave with the account (`ON DELETE CASCADE` from `identity."user"`), and an erased debate's
   wait in the erasure's own transaction (0237's `identity.forget_erased_debate_publish_wait`); the step adds nothing there, and its
   contract checks both cascades.
-- Its behaviour on real rows: `tests/integration/export-improve-setting-and-publish-waits-0241.test.ts` (the setting on, off and
-  back on, shown or not, read as Settings reads it; the waits, another account's left out, no session, key, digest or try; the
+- Its behaviour on real rows: `tests/integration/export-improve-setting-and-publish-waits-0241.test.ts` (the choice on, off and
+  back on, as Settings reads it, and whether it applies to a debate now; the waits, another account's left out, no session, key, digest or try; the
   lease gate; who may call what; the account's deletion; the step applied a second time) and `tests/integration/data-export-e2e.test.ts`
   (the two sections in a real archive).
 

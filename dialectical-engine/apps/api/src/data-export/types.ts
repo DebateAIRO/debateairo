@@ -105,7 +105,7 @@ export type ExportSnapshot = Readonly<{
     dig_attempts: Row[];
     /** 0198: each report the person asked to get by email: the debate, the version, when, and how it ended. */
     reports_by_email: Row[];
-    /** 0241: the "Help us improve" setting as Settings shows it (null only where the reader gave no row). */
+    /** 0241: the "Help us improve" choice, when it last changed, and whether it applies to a debate now (null only where the reader gave no row). */
     help_us_improve: Row | null;
     /** 0241: each Publish that waited for its checks: the debate, when it was pressed, how it stands or ended, and a refusal's codes. */
     publish_waits: Row[] }>;
