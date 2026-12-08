@@ -10,6 +10,7 @@ import {
   abstentionKindLabel,
   conditionMarkLabel,
   conditionRecordLabel,
+  conditionRecordReasonLines,
   liftPathIsOperatorOnly,
   markLabelFromRecords,
   panelSpendStopKind,
@@ -440,8 +441,9 @@ export function AnswerHonestyDrawer({
                   {answer.condition_mark_records.length > 0 ? (
                     <ul className="rows sm cl-recs" aria-label={t(catalog, "misc.answerHonesty.namedConditionMarks")}>
                       {shapeMarksOnce(answer.condition_mark_records).map((record) => {
-                        // S1b: the runner's two BACKUP-MODEL-USED records in the page's language; every
-                        // other record exactly as the engine wrote it.
+                        // S1b: the runner's two BACKUP-MODEL-USED records in the page's language. Every other
+                        // record's reason is never printed as the engine wrote it (it can name a model or its
+                        // maker): its codes are worded by fixed sentences (conditionRecordReasonLines).
                         if (SHAPE_MARKS.has(record.mark)) {
                           // Debate shape P2c (ruling C-DRAWER): the label only. No scope, run or node id, reason code or lift path.
                           return (
@@ -458,7 +460,11 @@ export function AnswerHonestyDrawer({
                               <span className="mut">{record.scope}</span>
                               <span className="mut">{backupKeys === null ? record.subject_ref : t(catalog, backupKeys.subject)}</span>
                             </p>
-                            <p className="t2">{backupKeys === null ? record.reason : t(catalog, backupKeys.reason)}</p>
+                            {backupKeys === null
+                              ? conditionRecordReasonLines(record, debateChromeCatalog).map((line) => (
+                                  <p key={line} className="t2" data-record-reason>{line}</p>
+                                ))
+                              : <p className="t2">{t(catalog, backupKeys.reason)}</p>}
                             {panelSpendStopKind(record) !== null ? (
                               // A panel a spend stop cut short: the runner's remedy blames failed members (M2 carry).
                               <p className="t2">{panelStoppedWords(panelSpendStopKind(record)!, catalog)}</p>
