@@ -222,8 +222,29 @@ describe('the database-ahead file (preview-database-ahead-v1, side-by-side spec 
    {newerChain:[]},{newerChain:[declaration(NEXT,S1)]},{newerChain:[...OWN_CHAIN,declaration(NEXT,S2),declaration(MORE,S2)]},{newerChain:[...OWN_CHAIN,declaration(NEXT,S1,{n1Expand:false}),declaration(MORE,S2)]},
    {newerChain:[...OWN_CHAIN,declaration(NEXT,S1),declaration(MORE,S2,{keepsVerifier:false})]},{newerChain:[...OWN_CHAIN,declaration(NEXT,S1),declaration(MORE,S2),declaration(stepNameAfter(1,'after'),S2)]},
    {newerChain:[...OWN_CHAIN,declaration(NEXT,S1,{outsideTransaction:'no'}),declaration(MORE,S2)]},{newerChain:[...OWN_CHAIN,{...declaration(NEXT,S1),extra:1},declaration(MORE,S2)]},
-   {newerChain:[declaration(MORE,S2),...OWN_CHAIN,declaration(NEXT,S1),declaration(MORE,S2)]},{newerChain:Array.from({length:129},(_,index)=>declaration(`${String(1000+index)}_x.sql`,S1))},{unknown:true}])
+   {newerChain:[declaration(MORE,S2),...OWN_CHAIN,declaration(NEXT,S1),declaration(MORE,S2)]},{newerChain:Array.from({length:ahead.DATABASE_AHEAD_MAX_CHAIN+1},(_,index)=>declaration(`${String(1000+index)}_x.sql`,S1))},{unknown:true}])
    expect(()=>ahead.validateDatabaseAheadFile(file(patch)),JSON.stringify(Object.keys(patch))).toThrow('PREVIEW_DATABASE_AHEAD_REFUSED');
+ });
+ it('takes a chain that keeps growing for years: this source\'s chain plus two steps, and the longest chain at its bound; one more entry is refused',()=>{
+  // This source's chain with the next two steps after it (the steps other branches are adding now) is a valid file.
+  expect(OWN_CHAIN.length+2).toBeLessThan(ahead.DATABASE_AHEAD_MAX_CHAIN);
+  expect(ahead.validateDatabaseAheadFile(file())).toEqual(file());
+  expect(ahead.DATABASE_AHEAD_MAX_CHAIN).toBe(4096);
+  expect(ahead.DATABASE_AHEAD_MAX_STEPS).toBe(64);
+  // The longest chain, its names as long as an entry's byte budget allows (512 bytes: a 184-character name), ends in 64 steps.
+  const longName=(number:number)=>`${String(number)}_${'x'.repeat(175)}.sql`;
+  expect(longName(1000)).toHaveLength(184);
+  const chainAt=(length:number)=>Array.from({length},(_,index)=>declaration(longName(1000+index),index<length-64?S1:S2));
+  const steps=(chain:readonly {name:string;sourceSha256:string}[])=>chain.slice(-64).map(entry=>({name:entry.name,sha256:entry.sourceSha256}));
+  const longest=chainAt(ahead.DATABASE_AHEAD_MAX_CHAIN);
+  const atBound=file({steps:steps(longest),newerChain:longest});
+  expect(ahead.validateDatabaseAheadFile(atBound)).toEqual(atBound);
+  // The whole file fits the byte bound its writer and both readers apply, and its chain fits the chain child's output bound.
+  expect(Buffer.byteLength(JSON.stringify(atBound))).toBeLessThanOrEqual(ahead.DATABASE_AHEAD_MAX_BYTES);
+  expect(Buffer.byteLength(JSON.stringify(longest))).toBeLessThanOrEqual(ahead.DATABASE_AHEAD_MAX_CHAIN_BYTES);
+  expect([ahead.DATABASE_AHEAD_ENTRY_BYTES,ahead.DATABASE_AHEAD_MAX_CHAIN_BYTES,ahead.DATABASE_AHEAD_MAX_BYTES]).toEqual([512,4096*512,4096*512+65536]);
+  const over=chainAt(ahead.DATABASE_AHEAD_MAX_CHAIN+1);
+  expect(()=>ahead.validateDatabaseAheadFile(file({steps:steps(over),newerChain:over}))).toThrow('PREVIEW_DATABASE_AHEAD_REFUSED');
  });
  it('reads its own release\'s file and checks every step against the newer release\'s source manifest',async()=>{
   const io=read(file());

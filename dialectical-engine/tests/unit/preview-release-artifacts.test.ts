@@ -1512,7 +1512,8 @@ describe('database-ahead', () => {
     expect(t.children[0]!.argv).toEqual(['/usr/sbin/runuser', '-u', 'nobody', '--', '/usr/bin/env', '-i',
       'PATH=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin:/usr/bin:/bin', 'TSX_DISABLE_CACHE=1', `TSX_TSCONFIG_PATH=${engine}/tsconfig.json`,
       node, '--import', `${engine}/node_modules/tsx/dist/loader.mjs`, '--input-type=module', '-e', tool.DESCRIBE_CHAIN_SCRIPT, `${engine}/packages/db/src/migration-ahead.ts`]);
-    expect(t.children[0]!.options).toEqual({ cwd: engine, env: {}, timeoutMs: 60_000, maxOutputBytes: 262_144 });
+    // The child may print the longest chain the file may carry (database-ahead.mjs: 4,096 entries x 512 bytes).
+    expect(t.children[0]!.options).toEqual({ cwd: engine, env: {}, timeoutMs: 60_000, maxOutputBytes: 4096 * 512 });
     expect(tool.describeChainArgv({ sourceRoot: NEW_ROOT.api, execPath: node })).toEqual(t.children[0]!.argv);
   });
 

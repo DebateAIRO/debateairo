@@ -5665,8 +5665,8 @@ ports. The traps of the transition hold, and so do the three house rules of "A n
 
 **The database-ahead pieces (D5).** When the new release adds migrations, the old release must still be able to
 (re)start beside the newer database: `release-artifacts.mjs database-ahead` writes the list of the new steps and the new
-release's whole forward chain (schema `preview-database-ahead-v1`, `steps` 1 to 64, `newerChain` 1 to 128, at most
-65,536 bytes) as `$ART/database-ahead-$OLABEL.json`; root installs it as
+release's whole forward chain (schema `preview-database-ahead-v1`, `steps` 1 to 64, `newerChain` 1 to 4,096, at most
+2,162,688 bytes) as `$ART/database-ahead-$OLABEL.json`; root installs it as
 `/etc/debateai-v3-preview/auth-dev-v1/database-ahead-$OLABEL.json` and pins it on the old release with
 `prestart.mjs accept-ahead`, before the migrations. The new release is pinned only later (SB10), so accept-ahead holds
 the file to the new release's own source manifest it names (root-owned, the sha256 the file names, an API manifest of
