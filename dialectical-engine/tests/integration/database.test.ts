@@ -12032,9 +12032,10 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
       ["POST_COMPOSE_R9:EVALUATOR:1:seat:main", "FAILED", SEAT_ROUTES.third.providerRef],
       ["POST_COMPOSE_R9:EVALUATOR:1:seat:main", "OK", SEAT_ROUTES.secondary.providerRef]
     ]);
-    // The primary wrote the draft and was never asked to check it.
+    // The primary wrote the draft and was never asked to check it: another company could, so no lower-diversity mark.
     expect(scenario.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:") && call.actor_ref === SEAT_ROUTES.primary.providerRef))
       .toEqual([]);
+    expect(scenario.answer?.condition_marks ?? []).not.toContain("DEGRADED-DIVERSITY");
     expect(await disclosureRowOf(answerIdOf(scenario))).toMatchObject({
       writerPlannedRef: SEAT_ROUTES.primary.providerRef, writerServedRef: SEAT_ROUTES.primary.providerRef,
       checkerPlannedRef: SEAT_ROUTES.secondary.providerRef, checkerServedRef: SEAT_ROUTES.secondary.providerRef,

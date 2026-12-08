@@ -12049,10 +12049,11 @@ export class WalkingSkeletonRunner {
       .flatMap((seat) => seat === null ? [] : membersOf(seat))]);
     const answerMakerOf = (ref: string): string | null => answerMakers.find((member) => member.providerRef === ref)?.maker ?? null;
     /**
-     * Who may check a draft `writerRef` really wrote: never an AI of its company, by whatever route the checker is reached (the
-     * planned seat member, its runner-up, a cheaper maker for money, a backup). The one exception is the register's own sealed
-     * choice of one identity for both roles on a run without seats (lawful by the sealed rule, disclosed as DEGRADED-DIVERSITY),
-     * checking that identity's own draft.
+     * Who may check a draft `writerRef` really wrote when an AI of another company can: never an AI of its company, by whatever
+     * route the checker is reached (the planned seat member, its runner-up, a cheaper maker for money, a backup). The register's
+     * own sealed choice of one identity for both roles on a run without seats (lawful by the sealed rule, disclosed as
+     * DEGRADED-DIVERSITY) still checks that identity's own draft. When no AI of another company may check at all, the checker
+     * site falls back to the draft's own company as its last resort (see the checker's adapter).
      */
     const mayCheckDraftOf = (writerRef: string) => (candidate: Readonly<{ providerRef: string }>): boolean => {
       if (!seatBook.assigned && synthesisRoles.synthesizerRoleRef === synthesisRoles.evaluatorRoleRef
@@ -12863,8 +12864,23 @@ export class WalkingSkeletonRunner {
           ?? legacySynthesisSeat("ANSWER_CHECKER", resolveSynthesisRoleMaker(request.roleRef, "EVALUATOR"));
         // The round's writer always answered before its checker is asked; the planned writer names it otherwise.
         const draftWriterRef = draftWriterByRound.get(request.round) ?? writerPlannedByRound.get(request.round) ?? null;
-        const mayCheck = draftWriterRef === null ? () => true : mayCheckDraftOf(draftWriterRef);
-        // The seat's own rules, and never a member of the draft writer's company: not first, not as the runner-up after a failure.
+        const anotherCompanyChecks = draftWriterRef === null ? () => true : mayCheckDraftOf(draftWriterRef);
+        /**
+         * THE DRAFT'S OWN COMPANY ONLY AS THE LAST RESORT. A checker of another company than the draft's real writer is always
+         * preferred, on every route below. Only when, as this site starts asking, no AI of another company may check at all
+         * (each one of the checker's seat and of the run's line-up sits out, is behind a halted gate, or is not on the panel), the
+         * check goes as it went before that rule: to the member the site's own routes reach, the draft's own company included,
+         * one call, and the owner's row says the checker was of the writer's company (DEGRADED-DIVERSITY where the run marks it).
+         * A draft checked by its own company and marked is better than one nobody checked; but never when another company could
+         * check: then the other companies are asked (the backups at most two), and with none of them answering the round ends
+         * with no checker. A money stop, the attempt ceiling, the month wall or a stopped run never makes a company ineligible.
+         */
+        const anotherCompanyEligible = draftWriterRef === null || answerMakerOf(draftWriterRef) === null
+          || [...membersOf(checkerSeat), ...answerBackupsOf(draftWriterRef, request.round).candidates()]
+            .some((member) => sitOut?.sitsOut(member.providerRef) !== true && anotherCompanyChecks(member));
+        const mayCheck = anotherCompanyEligible ? anotherCompanyChecks : () => true;
+        // The seat's own rules, and never a member of the draft writer's company while another may check: not first, not as the
+        // runner-up after a failure.
         const seatOptions = synthesisSeatOptions("EVALUATOR", checkerSeat, checkerSiteKey);
         const checkerOptions = { ...seatOptions, eligible: (member: SeatMember) => seatOptions.eligible(member) && mayCheck(member),
           fair: (candidate: SeatIdentity) => mayCheck(candidate) };

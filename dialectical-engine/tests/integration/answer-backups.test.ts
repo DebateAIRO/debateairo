@@ -13,7 +13,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { ServeDisclosureRepository, migrate } from "@debateai/db";
 import { STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHECKER_BACKUP_UNAVAILABLE, STORY_CHECKER_BACKUP_USED } from "@debateai/story";
 import { PREVIEW_PROVIDER_REF_MODELS } from "@debateai/providers";
-import { PANEL_REFS, configured, previewDebateHarness, type AdmittedRun } from "../support/preview-debate-harness.js";
+import {
+  DEEPSEEK, HAIKU, INCIDENT_PIN, PANEL_REFS, RUN_RESILIENCE, configured, previewDebateHarness, rotationPick, type AdmittedRun
+} from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -174,6 +176,35 @@ describe("a classic debate's answer checker whose verdict stays refused", () => 
     expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
     expect(await disclosureOf(result.answerId)).toMatchObject({ serveStop: "NO_ARTIFACT", floorReason: "NO_ARTIFACT" });
     expect(lines.at(-1)).toMatchObject({ event: STORY_CHECKER_BACKUP_UNAVAILABLE, reason: "NO_CANDIDATE" });
+  }, 600_000);
+});
+
+describe("a draft whose only possible checker is of its own company", () => {
+  // Two makers, DeepSeek and Haiku: DeepSeek writes and Haiku checks. DeepSeek's answer call is refused by its gate as a model it
+  // no longer serves, so DeepSeek sits out the rest of the run and Haiku writes the draft in its place. No AI of another company
+  // than Haiku's may check it now, so Haiku, the planned checker, checks it: one call, and the owner's row says the checker was of
+  // the writer's company. A checked answer so marked is better than none; it is never used while another company could check.
+  it("a two-maker panel whose other maker sat out after Start: the planned checker of the writer's company checks, once, and the owner's row says so", async () => {
+    const DEEPSEEK_REF = "preview:deepseek-v4-1-flash-1017";
+    const HAIKU_REF = "preview:claude-haiku-5-5";
+    const pin = Object.freeze({ ...INCIDENT_PIN, answerWriter: rotationPick(DEEPSEEK_REF), answerChecker: rotationPick(HAIKU_REF),
+      storyteller: rotationPick(DEEPSEEK_REF), storyChecker: rotationPick(HAIKU_REF), opener: rotationPick(DEEPSEEK_REF),
+      eligibleModelIds: Object.freeze([DEEPSEEK, HAIKU]) });
+    const debate = await harness.admittedRun("answer-last-resort-checker", { panelRefs: [DEEPSEEK_REF, HAIKU_REF], pin, depth: 1 });
+    const gates = await harness.startGates({}, undefined, (request: GateRequest): GateOverride | null =>
+      request.kind === "COMPOSE" && request.model === DEEPSEEK ? { gateRefuses: "MODEL_NOT_ALLOWED" } : null);
+    const { result, lines } = await disclosureLines(async () =>
+      harness.completedRun(await harness.previewRunner(gates, "resend", { resilience: RUN_RESILIENCE }), debate, gates));
+    const calls = await answerCalls(debate.runId);
+    expect(calls.filter(([key, , outcome]) => key === WRITER_SITE && outcome === "OK")).toEqual([[WRITER_SITE, HAIKU_REF, "OK"]]);
+    // One check, by the planned checker: no AI of another company was eligible, so none was asked.
+    expect(calls.filter(([key]) => key === CHECKER_SITE)).toEqual([[CHECKER_SITE, HAIKU_REF, "OK"]]);
+    const { answer, workItem } = await harness.servedAnswer(debate, result.answerId);
+    expect(answer!.serve_state).toBe("COMPOSED");
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
+    expect(await disclosureOf(result.answerId)).toMatchObject({ writerServedRef: HAIKU_REF, checkerServedRef: HAIKU_REF,
+      checkerSameAsWriter: true, serveStop: null });
+    expect(lines.filter((line) => line.event === STORY_CHECKER_BACKUP_USED || line.event === STORY_CHECKER_BACKUP_UNAVAILABLE)).toEqual([]);
   }, 600_000);
 });
 

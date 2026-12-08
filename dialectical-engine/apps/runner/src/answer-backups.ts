@@ -19,6 +19,12 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * or the planned call's own dead transport), which the serve chain already answers: round 1 is served as the debate's components,
  * a later round keeps the last complete round. The debate is served, never failed, for a refused or unreachable answer.
  *
+ * THE CHECKER'S COMPANY. A draft is checked by an AI of another company than its real writer's whenever one may check: every
+ * route prefers one (the planned checker, its seat's runner-up, a cheaper maker for money, the backups). Only when none may check
+ * at all, as the checker site starts asking (each sits out, is behind a halted gate or is not on the panel), does the check go to
+ * the draft's own company, one call, and the owner's row says so: a draft checked by its own company and marked is better than
+ * one nobody checked. When other companies could check and every one asked failed, the round ends with no checker.
+ *
  * A RESUMED COPY of the run asks again whatever the lost copy did not get answered: a classic answer's prompt names the copy's own
  * points, so a recorded answer is never replayed into a new copy. Each AI's allowance at a call site is counted across all copies
  * (the call site's rows in the ledger, per AI), so the planned AI is sent only what is left of its allowance there, and a call
