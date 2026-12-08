@@ -204,6 +204,8 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
   const written = await writeOverallAnswer({
     runId: input.runId, subjectItemId: PATHS_MAIN_ANSWER_SUBJECT, contractHash: engineContractHash(), callSiteOf: pathsMainAnswerCallSiteOf,
     maxRounds: input.free ? INVESTIGATION_REPORT_POLICY.freeMaxRounds : INVESTIGATION_REPORT_POLICY.maxRounds,
+    // The first debate's check keeps the bound the price shown before Start counts, not the report's larger one.
+    checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
     later: false, goalStated: input.goalStated === true, writer, checker, backupCandidates: [],
     ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups }),
     material: built.material,

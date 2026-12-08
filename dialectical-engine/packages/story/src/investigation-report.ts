@@ -1092,6 +1092,11 @@ export type ReportRunCall = Readonly<{
   goalStated?: boolean;
   /** The call site of each round; absent: the report's own `INVESTIGATION_REPORT:` sites. */
   callSiteOf?: (site: ReportSite, round: number) => string;
+  /**
+   * The checks' bound; absent: the report's (`INVESTIGATION_REPORT_POLICY.checkerBound`). The first debate's main answer passes its
+   * own (`firstDebateCheckerBound`), which the price shown before Start counts.
+   */
+  checkerBound?: Readonly<{ maxAttempts: number; tokenCeiling: number; deadlineMs: number }>;
   writer: StoryRoleMaker;
   checker: StoryRoleMaker;
   backupCandidates: readonly StoryBackupCandidate[];
@@ -1289,7 +1294,7 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     const reading = rememberingAcceptedReply((content, reply) =>
       decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification);
     const request = reportRequest(call, { site: step.checkerSite, round, providerRef: maker.providerRef, contract: step.checkerContract,
-      material: step.checkerMaterialOf(candidate), bound: INVESTIGATION_REPORT_POLICY.checkerBound,
+      material: step.checkerMaterialOf(candidate), bound: call.checkerBound ?? INVESTIGATION_REPORT_POLICY.checkerBound,
       classifyContent: reading.classifyContent, revision: null, backup });
     const result = await call.send(maker, request);
     const accepted = reading.acceptedAs(result.content);

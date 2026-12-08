@@ -313,7 +313,12 @@ export async function readStoryPolicyFromRegister(
  *    step names are the names the preview's thinking table reads for the two call sites (`PATH_REWRITE:WRITER:{round}`,
  *    `PATH_REWRITE:CHECKER:{round}`, packages/story/src/path-rewrite.ts).
  *  - rounds: at most 2 on a paid plan, 1 on Free (Q-D14), and the backup writer's loop the same again after them.
- *  - the writer's output cap is 8,192 tokens; the checker answers in one short object.
+ *  - the writer's output cap is 8,192 tokens. The checker answers in one short object, but its thinking counts inside the same
+ *    limit, so a dig's rewrite and climb check (and the contribution check, which reads this bound) may use 32,768, the most an
+ *    ordinary call may ask on the preview's gates: a normal verdict is never cut off for want of room.
+ *  - the first debate's answer so far on each path (packages/story path-outcome.ts) is written and checked by the same two
+ *    steps; its check keeps 2,048 (`outcomeCheckerBound`, lifted to the gates' floor), because the price shown before Start counts
+ *    it (apps/api preview-budget-estimate.ts) and a bigger check there would raise that price.
  */
 export const PATH_REWRITE_THINKING = Object.freeze({
   writer: Object.freeze({ step: "path_rewrite_writer", level: "low" } as const),
@@ -324,7 +329,8 @@ export const PATH_REWRITE_POLICY = Object.freeze({
   maxRounds: 2,
   freeMaxRounds: 1,
   writerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 8192, deadlineMs: 240_000 }),
-  checkerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 2048, deadlineMs: 180_000 })
+  checkerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 32_768, deadlineMs: 180_000 }),
+  outcomeCheckerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 2048, deadlineMs: 180_000 })
 } as const);
 
 /**
@@ -338,6 +344,11 @@ export const PATH_REWRITE_POLICY = Object.freeze({
  *    read through `closingReservesOf`, never a constant here. It is the closing's ceiling and is never walled; the largest
  *    is the gateway's safety net, and the closing admits each call against its own plan's reserve before it is sent.
  *  - thinking: the four steps are the owner's answer_writer, answer_checker, story_writer and story_checker rows.
+ *  - checks: a check owes a short verdict, but the AI's thinking counts inside the same limit, so the report's two checks and the
+ *    main-answer update's check may use 32,768, the most an ordinary call may ask on the preview's gates (a long report made a
+ *    checker think through all of 8,192 and write nothing). The first debate's main answer is written and checked by the same
+ *    answer step (apps/runner paths-main-answer.ts); its check keeps 8,192 (`firstDebateCheckerBound`), the final-writer rule's
+ *    checker cap (packages/providers preview-final-writer.ts), because the price shown before Start counts it at that cap.
  */
 export const INVESTIGATION_REPORT_POLICY = Object.freeze({
   maxRounds: 2,
@@ -345,5 +356,6 @@ export const INVESTIGATION_REPORT_POLICY = Object.freeze({
   answerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 16_384, deadlineMs: 300_000 }),
   storyBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 81_920, deadlineMs: 600_000 }),
   freeStoryBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 16_384, deadlineMs: 300_000 }),
-  checkerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 8_192, deadlineMs: 300_000 })
+  checkerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 32_768, deadlineMs: 300_000 }),
+  firstDebateCheckerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 8_192, deadlineMs: 300_000 })
 } as const);

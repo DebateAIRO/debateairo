@@ -179,6 +179,20 @@ describe("W5-1 Write my report: the closing", () => {
     expect(closingReservesOf(billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, "test"))).toEqual({ ...CLOSING_RESERVES, ceilingMicros: PAID_RESERVE });
   });
 
+  it("Free's slim report on its normal path: each of its four calls is admitted, the checks at 32,768, inside its reserve", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team();
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged, free: true }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", answerRounds: 1, storyRounds: 1 });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")).toEqual([]);
+    expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.bound.tokenCeiling])).toEqual([
+      ["INVESTIGATION_REPORT:ANSWER_CHECK:1", 32_768], ["INVESTIGATION_REPORT:STORY_CHECK:1", 32_768]]);
+    const calls = [...vendors.haiku.requests, ...vendors.glm.requests].map(projectedMicrosOf);
+    expect(calls.reduce((sum, micros) => sum + micros, 0)).toBe(store.charged);
+    expect(store.charged).toBeLessThanOrEqual(FREE_RESERVE);
+  });
+
   it("Free's slim report: one round of each, the slim story cap, and never more than its reserve", async () => {
     const store = memoryReports();
     const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v3" ? STORY_OBJECTION : OBJECTION) });

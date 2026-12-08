@@ -379,7 +379,8 @@ function outcomeRequest(call: PathOutcomeRunCall, input: Readonly<{
   const packet = input.revision === null ? framed.packet
     : buildFramedRevisionPrompt(framed.packet, input.revision.ownDraft, input.revision.problems);
   const revision = input.revision;
-  const bound = input.site === "WRITER" ? PATH_REWRITE_POLICY.writerBound : PATH_REWRITE_POLICY.checkerBound;
+  // The first debate's check keeps its own bound: the price shown before Start counts it (PATH_REWRITE_POLICY's comment).
+  const bound = input.site === "WRITER" ? PATH_REWRITE_POLICY.writerBound : PATH_REWRITE_POLICY.outcomeCheckerBound;
   return Object.freeze({
     runId: call.runId,
     subjectItemId: call.subjectItemId,

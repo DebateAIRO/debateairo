@@ -200,7 +200,7 @@ export function previewFinalWriterPricingOf(basis: Readonly<Record<string, unkno
  */
 const PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS = Object.freeze({
   writer: Math.max(PATH_REWRITE_POLICY.writerBound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR),
-  checker: Math.max(PATH_REWRITE_POLICY.checkerBound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR)
+  checker: Math.max(PATH_REWRITE_POLICY.outcomeCheckerBound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR)
 });
 /** The final writers' call types, each with its role and its attempt (a `*_RETRY` type is attempt 2). */
 type PreviewFinalWriterCallType = "ANSWER_WRITER" | "ANSWER_CHECKER" | "STORYTELLER" | "STORYTELLER_RETRY" | "STORY_CHECKER" | "STORY_CHECKER_RETRY";
