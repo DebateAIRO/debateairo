@@ -37,11 +37,15 @@ function expected(role: PreviewFinalWriterRole, plan: PreviewFinalWriterPlan, sl
 }
 
 describe("the shared final-writer rule", () => {
-  it("keeps the F3 caps equal to the report policy's ceilings", () => {
+  it("keeps the F3 caps equal to the report policy's ceilings, the checker's to the first debate's check, not the report's", () => {
     expect(PREVIEW_FINAL_WRITER_F3_CAPS).toEqual({
-      answer: INVESTIGATION_REPORT_POLICY.answerBound.tokenCeiling, checker: INVESTIGATION_REPORT_POLICY.checkerBound.tokenCeiling,
+      answer: INVESTIGATION_REPORT_POLICY.answerBound.tokenCeiling, checker: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound.tokenCeiling,
       story: INVESTIGATION_REPORT_POLICY.storyBound.tokenCeiling, freeStory: INVESTIGATION_REPORT_POLICY.freeStoryBound.tokenCeiling
     });
+    // Un-pinned on purpose: the report's checks have room for thinking, while the first debate's two checkers stay at the cap the
+    // price shown before Start counts.
+    expect(PREVIEW_FINAL_WRITER_F3_CAPS.checker).toBe(8_192);
+    expect(INVESTIGATION_REPORT_POLICY.checkerBound.tokenCeiling).toBe(32_768);
   });
 
   it("keeps end-of-debate bodies on the path rewrite's line, under 100,000 tokens", () => {

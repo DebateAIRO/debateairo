@@ -181,6 +181,20 @@ describe("W5-1 Write my report: the closing", () => {
     expect(closingReservesOf(billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, "test"))).toEqual({ ...CLOSING_RESERVES, ceilingMicros: PAID_RESERVE });
   });
 
+  it("Free's slim report on its normal path: each of its four calls is admitted, the checks at 32,768, inside its reserve", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const vendors = team();
+    expect(await closeInvestigation(settingsOver({ store, vendors, logged, free: true }), closingOf())).toBe("RECORDED");
+    expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY", answerRounds: 1, storyRounds: 1 });
+    expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")).toEqual([]);
+    expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.bound.tokenCeiling])).toEqual([
+      ["INVESTIGATION_REPORT:ANSWER_CHECK:1", 32_768], ["INVESTIGATION_REPORT:STORY_CHECK:1", 32_768]]);
+    const calls = [...vendors.haiku.requests, ...vendors.glm.requests].map(projectedMicrosOf);
+    expect(calls.reduce((sum, micros) => sum + micros, 0)).toBe(store.charged);
+    expect(store.charged).toBeLessThanOrEqual(FREE_RESERVE);
+  });
+
   it("Free's slim report: one round of each, the slim story cap, and never more than its reserve", async () => {
     const store = memoryReports();
     const vendors = team({ glm: (packet) => (contractOf(packet) === "report.story-check.v3" ? STORY_OBJECTION : OBJECTION) });
@@ -526,7 +540,7 @@ describe("the report's checker cannot be reached", () => {
   });
 
   it("GLM's reply unusable and DeepSeek's one send cut off: the next company checks, and the version is written, not failed", async () => {
-    // A report's check may send once, so a reply that stays unreadable ends the call, and so does a reply cut off at the output limit.
+    // A reply still unreadable after the call's own repair try ends the call, and so does a reply still cut off at the output limit.
     const unusable = (): never => { throw new ProviderContentUnacceptedError(1, "PARSE_FAILED", "not json", "artifact:bad", "ledger:bad"); };
     const cutOff = (): never => {
       throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",

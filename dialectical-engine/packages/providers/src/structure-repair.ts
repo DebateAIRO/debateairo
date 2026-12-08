@@ -42,7 +42,8 @@ import {
   type ModelReplyFacts, type StructureSalvageRepair
 } from "./model-json.js";
 import {
-  appendFramedRejection, buildFramedPrompt, framedAnswerForm, promptContractFingerprintText, schemaFailureLocator, type PromptContract
+  answerFormNames, appendFramedRejection, buildFramedPrompt, framedAnswerForm, promptContractFingerprintText, schemaFailureLocator,
+  type PromptContract
 } from "./prompt-frame.js";
 import { CONTENT_FOLLOW_UP_SENTENCES, contentFollowUpSentence } from "./content-follow-up.js";
 import { planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
@@ -127,9 +128,6 @@ const TEXT_MAY_OPEN = "{[,:";
 const TYPOGRAPHIC_CLOSERS = "\"\u201C\u201D";
 /** A broken reply on the structure route finished normally (a cut reply takes the length retry instead). */
 const FINISHED = Object.freeze({ finishReason: "stop" });
-/** The names an answer form states: its quoted keys (`"summary":`, enum labels with them) and its `{a,b,c}` lists. */
-const FORM_QUOTED_NAME = /"([A-Za-z_][A-Za-z0-9_]*)"/gu;
-const FORM_BRACE_LIST = /\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)+)\s*\}/gu;
 /** Fixer repairs that drop, cut or rename a value the repair reply gave: the step would then accept other words (L32). */
 const VALUE_CHANGING_REPAIRS: ReadonlySet<string> = new Set(["UNASKED_KEYS", "INNER_UNASKED_KEYS", "MAP_TEXT_TRIMMED",
   "MAP_IDS_DROPPED", "MAP_IDS_NORMALISED"]);
@@ -149,11 +147,8 @@ function unescapeJsonText(text: string): string {
     escape.startsWith("u") ? String.fromCharCode(Number.parseInt(escape.slice(1), 16)) : JSON_ESCAPES[escape]!);
 }
 
-/** The names `answerForm` states (`FORM_QUOTED_NAME`, `FORM_BRACE_LIST`). */
-function formNames(answerForm: string): readonly string[] {
-  return [...[...answerForm.matchAll(FORM_QUOTED_NAME)].map((match) => match[1]!),
-    ...[...answerForm.matchAll(FORM_BRACE_LIST)].flatMap((match) => match[1]!.split(",").map((name) => name.trim()))];
-}
+/** The names `answerForm` states (prompt-frame.ts `answerFormNames`). */
+const formNames = answerFormNames;
 
 /** A quoted form key: a name, then a colon after it. */
 const FORM_KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
@@ -1269,6 +1264,8 @@ async function repairStructure(gateway: ProviderGateway, request: ProviderCallRe
       providerRef: route.providerRef,
       packet,
       ...(request.keepRoomMicros === undefined ? {} : { keepRoomMicros: request.keepRoomMicros }),
+      // The caller's own check of each send (a closing's reserve) covers the repair model's send too.
+      ...(request.admitAttempt === undefined ? {} : { admitAttempt: request.admitAttempt }),
       ...(brokenText === null ? {} : { replyRecord: record!, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, brokenText) }),
       classifyContent: (content, reply): ContentClassification => {
         const classified = classify(content, reply);

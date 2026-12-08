@@ -9,15 +9,15 @@ import {
 import { DigResultFields, isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type ContentClassification, type ModelReplyFacts, type ProviderCallRequest, type ProviderCallResult,
-  type ProviderGateway, type RejectedProviderContent, type TokenCounter
+  buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
+  type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
-import { investigationReportProjectedMicros } from "./investigation-close-sources.js";
+import { investigationReportAttemptMicros, investigationReportProjectedMicros } from "./investigation-close-sources.js";
 import {
   DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeAdvance, type TreeUpdateSettings
 } from "./path-climb.js";
@@ -400,7 +400,8 @@ export function composePublicReport(input: Readonly<{
     checkerRoleRef,
     admission: Object.freeze({
       spentMicros: spent,
-      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef))
+      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef)),
+      attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
     payerOf: async (closing: UnreportedClosing) => {

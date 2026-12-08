@@ -108,10 +108,11 @@ export function pickBackupStoryteller(input: Readonly<{
  *
  * OUT_OF_ROOM is read more widely for a checker than for a writer: any checker call that ended cut off at its output limit gives
  * it, however many of its sends were cut and at whatever thinking level. The writer's rule waits for two cut-offs because a
- * writer's call sends again with more room by itself. A checker's call may be a single send (on the shared gates the report's and
- * the path rewrite's checks send once), so a second cut-off can never come there, and without this reading one cut-off ended the
- * step with no check while other companies' models stood unasked. A checker's verdict is short; what fills the limit is
- * the model's own thinking, which a model of another company need not repeat.
+ * writer's call sends again with more room by itself. A checker's call may end after one cut-off (a resumed run's call at a site
+ * whose allowance an earlier copy spent has one send left), and its retry may have no more room to give (a check already at the
+ * gates' cap asks the same room again), so without this reading a cut-off could end the step with no check while other companies'
+ * models stood unasked. A checker's verdict is short; what fills the limit is the model's own thinking, which a model of another
+ * company need not repeat.
  */
 export const STORY_CHECKER_BACKUP_SIGNALS = Object.freeze([...STORY_BACKUP_SIGNALS, "SPENT_EARLIER"] as const);
 export type StoryCheckerBackupSignal = typeof STORY_CHECKER_BACKUP_SIGNALS[number];

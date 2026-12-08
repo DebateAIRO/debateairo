@@ -13,7 +13,9 @@ import {
   STRUCTURE_REPAIR_CALL_SITE_PREFIX,
   TypedDomainError,
   classifyLedgerActionKind,
+  refusalIssuesColumn,
   type DebateRole,
+  type RefusalIssue,
   type LedgerOutcome,
   type OperatorSupplyingLevel,
   type ScoringOperator,
@@ -81,7 +83,20 @@ export interface AppendRawArtifactInput {
   readonly cachedInputTokens?: number | null;
   readonly guidedWords?: number | null;
   readonly actualWords?: number | null;
+  /**
+   * The refusal record (migration 0233, @debateai/kernel refusal-record.ts): what a refused reply broke, in codes and the answer
+   * form's own names, kept in the clear in `refusal_issues`; null for a reply its check did not refuse. The reply and the
+   * refusal's whole detail stay sealed as before.
+   */
+  readonly refusalIssues?: readonly RefusalIssue[] | null;
 }
+
+/**
+ * The refusal record's column on `ledger.raw_artifact` (migration 0233) and its reader: each entry `code` or `code@path`, read back
+ * as `{ code, path }` (null path: no place named), or null when the column is empty or holds anything else.
+ */
+export const RAW_ARTIFACT_REFUSAL_ISSUES_COLUMN = "refusal_issues" as const;
+export { refusalIssuesOf, type RefusalIssue } from "@debateai/kernel";
 
 /**
  * The value written to 0120's `reply_repairs`, whose CHECK holds one to sixteen codes. A refused INSERT would lose a reply
@@ -307,8 +322,9 @@ export class LedgerRepository {
           model_id, maker, model_version, raw_text, metadata_json,
           parse_status, parse_error, input_hash, contract_hash, content_hash, at_seq,
           input_hash_version,content_hash_version,
-          content_ciphertext,content_attestation,thinking_tokens,reply_repairs,reply_failure_class,reply_form,cached_input_tokens,guided_words,actual_words
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22::text[],$23,$24,$25,$26,$27)
+          content_ciphertext,content_attestation,thinking_tokens,reply_repairs,reply_failure_class,reply_form,cached_input_tokens,guided_words,actual_words,
+          refusal_issues
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22::text[],$23,$24,$25,$26,$27,$28::text[])
         RETURNING raw_artifact_id`,
         [
           input.artifactId, input.attemptId, input.runId, input.providerRef, input.provider,
@@ -322,7 +338,9 @@ export class LedgerRepository {
           input.thinkingTokens ?? null,
           replyRepairsColumn(input.replyRepairs),
           input.replyFailureClass ?? null, input.replyForm ?? null,
-          input.cachedInputTokens ?? null, input.guidedWords ?? null, input.actualWords ?? null
+          input.cachedInputTokens ?? null, input.guidedWords ?? null, input.actualWords ?? null,
+          // Made to fit the column's CHECK (0233), as reply_repairs is to 0120's: an entry that does not fit is left out.
+          refusalIssuesColumn(input.refusalIssues)
         ]
       );
       return result.rows[0]!.raw_artifact_id;
