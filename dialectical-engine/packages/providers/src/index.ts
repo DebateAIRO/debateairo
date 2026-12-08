@@ -244,6 +244,16 @@ export interface ProviderCallRequest {
    */
   readonly assertAttemptAllowed?: () => void | Promise<void>;
   /**
+   * The caller's own money check for EVERY attempt of this call, with what the attempt will send: its key and maker, the bytes
+   * of the body about to go and its max_tokens. Asked right before the money seam's own decision (`costEnvelope.assertCallAllowed`)
+   * on the same facts. A closing admits each call against its plan's reserve before it hands it here; this lets it admit each
+   * send inside the call too (a repair, a length retry), so a second send is covered by the reserve or refused before it
+   * leaves. It throws to refuse; the refusal leaves the call untouched and no ledger row is written for the attempt it refused,
+   * exactly as `assertAttemptAllowed`. The structure-repair call carries it to the repair model's send. Absent: no such check.
+   * Never sent.
+   */
+  readonly admitAttempt?: (attempt: AttemptProjection) => void | Promise<void>;
+  /**
    * Preview retry fix, option B (spec 2026-10-11 §1.1): how many POSTs THIS gateway call may send, at
    * most `bound.maxAttempts`. `bound.maxAttempts` stays the step's lifetime allowance, which the
    * counting gateway turns into what is left (`remaining`), so the two limits never meet in one
@@ -1427,6 +1437,18 @@ export interface CallPromptRecordInput {
  * so the attempt is in the ledger with its artifact first. Neither is retried:
  * see `PROVIDER_COST_ENVELOPE_REFUSAL_CODES`.
  */
+/** One attempt as a caller's own money check sees it before it is sent (`ProviderCallRequest.admitAttempt`). */
+export type AttemptProjection = Readonly<{
+  /** The attempt's place in its call: 1 is the call's first send. */
+  attempt: number;
+  callSiteKey: string;
+  providerRef: string;
+  /** Bytes of the request body about to be sent, measured exactly, as the money seam measures them. */
+  requestBytes: number;
+  /** This attempt's max_tokens. */
+  completionTokenCeiling: number;
+}>;
+
 export interface ProviderCostEnvelopeSeam {
   readonly assertCallAllowed: (projection: Readonly<{
     /** Bytes of the request body that is about to be sent, measured exactly. */
@@ -2477,6 +2499,9 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
        * no ledger row and burns nothing of the attempt ceiling, exactly as
        * `assertAttemptAllowed` above does.
        */
+      // The caller's own check of this send, on the same facts, before the seam's (`admitAttempt`): refused, nothing is sent.
+      await request.admitAttempt?.(Object.freeze({ attempt, callSiteKey: request.callSiteKey, providerRef: request.providerRef,
+        requestBytes: Buffer.byteLength(body, "utf8"), completionTokenCeiling: attemptTokenCeiling }));
       const costAdmission = await request.costEnvelope?.assertCallAllowed({
         requestBytes: Buffer.byteLength(body, "utf8"),
         completionTokenCeiling: attemptTokenCeiling,

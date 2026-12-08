@@ -538,7 +538,7 @@ describe("the report's checker cannot be reached", () => {
   });
 
   it("GLM's reply unusable and DeepSeek's one send cut off: the next company checks, and the version is written, not failed", async () => {
-    // A report's check may send once, so a reply that stays unreadable ends the call, and so does a reply cut off at the output limit.
+    // A reply still unreadable after the call's own repair try ends the call, and so does a reply still cut off at the output limit.
     const unusable = (): never => { throw new ProviderContentUnacceptedError(1, "PARSE_FAILED", "not json", "artifact:bad", "ledger:bad"); };
     const cutOff = (): never => {
       throw new ProviderContentUnacceptedError(1, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut",

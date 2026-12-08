@@ -11,7 +11,7 @@ import {
   type PathLineEntry, type PathRewriteEntry, type PathRootInForce, type Pool, type StoredStartPathSet, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import type { ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
+import type { AttemptProjection, ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
 import {
   storedReportAnswerOf, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
@@ -671,7 +671,8 @@ export function composeInvestigationClose(input: Readonly<{
     checkerRoleRef,
     admission: Object.freeze({
       spentMicros: (rootRunId: string) => closingSpentMicros(pool, rootRunId),
-      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef))
+      projectedMicros: (request: ProviderCallRequest) => investigationReportProjectedMicros(request, input.priceOf(request.providerRef)),
+      attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
     replayBookOf: (rootRunId: string, subject: string) => readReplayBook(pool, rootRunId, subject),
@@ -694,4 +695,11 @@ export function composeInvestigationClose(input: Readonly<{
 export function investigationReportProjectedMicros(request: Pick<ProviderCallRequest, "packet" | "bound">, price: ProviderTargetPrice | null): number {
   if (price === null) return 0;
   return projectedCallCeilingMicros(price, { requestBytes: pathRewriteBodyBytes(request.packet), completionTokenCeiling: request.bound.tokenCeiling });
+}
+
+/** One send's projected maximum by the same counting, on the body and max_tokens the gateway is about to send; 0 unpriced. */
+export function investigationReportAttemptMicros(attempt: Pick<AttemptProjection, "requestBytes" | "completionTokenCeiling">,
+  price: ProviderTargetPrice | null): number {
+  if (price === null) return 0;
+  return projectedCallCeilingMicros(price, { requestBytes: attempt.requestBytes, completionTokenCeiling: attempt.completionTokenCeiling });
 }

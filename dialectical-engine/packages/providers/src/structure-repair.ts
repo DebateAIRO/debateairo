@@ -1264,6 +1264,8 @@ async function repairStructure(gateway: ProviderGateway, request: ProviderCallRe
       providerRef: route.providerRef,
       packet,
       ...(request.keepRoomMicros === undefined ? {} : { keepRoomMicros: request.keepRoomMicros }),
+      // The caller's own check of each send (a closing's reserve) covers the repair model's send too.
+      ...(request.admitAttempt === undefined ? {} : { admitAttempt: request.admitAttempt }),
       ...(brokenText === null ? {} : { replyRecord: record!, vendorPacketOf: (recorded: PromptPacket) => packetWithPageTexts(recorded, brokenText) }),
       classifyContent: (content, reply): ContentClassification => {
         const classified = classify(content, reply);
