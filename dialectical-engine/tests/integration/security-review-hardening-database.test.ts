@@ -2233,6 +2233,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_dig_attempts(uuid)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
+    // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
+    "staff.read_ai_problems(jsonb,text,integer)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",

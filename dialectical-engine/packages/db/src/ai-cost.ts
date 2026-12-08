@@ -13,11 +13,12 @@ export const AI_COST_READ_TIMEOUT_MS = 10_000 as const;
 
 /**
  * One read in its own transaction, stopped by the database after `AI_COST_READ_TIMEOUT_MS`. The staff checks' own
- * deadline is well under a second, because each answers one narrow question; these two add up a span of the whole
- * ledger, which takes seconds once the ledger is large, so they carry their own limit and leave that one as it is.
- * The limit is set for this transaction only, so the connection goes back to the pool unchanged.
+ * deadline is well under a second, because each answers one narrow question; the Owner's reports (these two, and the
+ * AI problems' read) add up a span of the whole ledger, which takes seconds once the ledger is large, so they carry
+ * their own limit and leave that one as it is. The limit is set for this transaction only, so the connection goes back
+ * to the pool unchanged.
  */
-async function reportQuery<T extends QueryResultRow>(pool: Pool, sql: string, values: readonly unknown[]): Promise<T | undefined> {
+export async function reportQuery<T extends QueryResultRow>(pool: Pool, sql: string, values: readonly unknown[]): Promise<T | undefined> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
