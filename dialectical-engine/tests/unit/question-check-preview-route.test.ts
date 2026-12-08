@@ -325,11 +325,12 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     ]);
   });
 
-  it("with the check's own order, empty while the Privacy Policy names Anthropic alone for it, no backup is asked on any gate", async () => {
+  it("as main.ts composes it (the check's own order, no order named), the DeepInfra backup answers after the first AI's two sends", async () => {
     const g = gates({ anthropic: busy, deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
-    expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 0, 0]);
+    expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
+    expect(JSON.parse(g.executed.deepinfra![0]!.requestBody)).toMatchObject({ model: DEEPSEEK });
   });
 
   it("a site with no gates has no backup, whatever it is handed", async () => {

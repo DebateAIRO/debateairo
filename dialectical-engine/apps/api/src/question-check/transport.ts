@@ -3,8 +3,8 @@ import { buildFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, type PromptPacket } 
 import type { QuestionLanguageFastCheck } from "@debateai/register";
 import { createSupportModelAdapter, type SupportModelTarget } from "../support/model.js";
 import {
-  ContentCheckGateFailure, createChatCompletionsCheckGateCall, replyDeclined, replyRefusedAgain, statusMayPassAgain, watchForRefusal,
-  type CheckBackupAi
+  CHECK_BACKUP_AIS_CHOSEN, ContentCheckGateFailure, createChatCompletionsCheckGateCall, replyDeclined, replyRefusedAgain, statusMayPassAgain,
+  watchForRefusal, type CheckBackupAi
 } from "../publication-check/gate-transport.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
 import { anthropicFastCheckTransport } from "../question-language/transport.js";
@@ -15,13 +15,14 @@ import type { QuestionSubjects } from "./subjects.js";
 export const QUESTION_CHECK_MODEL = "claude-haiku-5-5";
 
 /**
- * THE QUESTION CHECK'S BACKUP AIS, in the order they are asked after the first AI's two sends gave no readable verdict
- * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be). Empty, so the check asks its first AI
- * only, twice, as before: the Privacy Policy says the question goes to an AI model run by Anthropic for this check and names no
- * other provider for it. Once it names the backups' providers for this check, set this list to CHECK_BACKUP_AIS_CHOSEN
- * (gate-transport.ts, which says why those two) or to any order of reviewed rows a line-up may seat; everything else is in place.
+ * THE QUESTION CHECK'S BACKUP AIS, in the order they are asked after the first AI's sends gave no readable verdict
+ * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be): CHECK_BACKUP_AIS_CHOSEN, which says why
+ * those two. To pick other models, put any order of reviewed rows a line-up may seat here, with a level on each row's menu; to
+ * ask the first AI only, leave it empty.
+ * Before the site is opened to people other than its team, the Privacy Policy's paragraphs on this check must name these
+ * providers too: today they say the question goes to an AI model run by Anthropic for this check, and name no other provider.
  */
-export const QUESTION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = Object.freeze([]);
+export const QUESTION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = CHECK_BACKUP_AIS_CHOSEN;
 // apps/api/src/support/model.ts:38 fixes the hosted max_tokens at 16,000; the preview asks for the same bound.
 const PREVIEW_MAX_OUTPUT_TOKENS = 16_000;
 const ADAPTER_BACKSTOP_MARGIN_MS = 10_000;

@@ -11,9 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicDebate } from "@debateai/contract";
 import { createPreviewGuardedFetch, previewModelRow, type PreviewBudgetPort } from "@debateai/providers";
 import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
-import {
-  CHECK_BACKUP_AIS_CHOSEN, contentCheckRouteFor, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges, type CheckBackupAi
-} from "../../apps/api/src/publication-check/gate-transport.js";
+import { contentCheckRouteFor, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges } from "../../apps/api/src/publication-check/gate-transport.js";
 import { createLocalOffFlagSwitch, createPublicationJudgeSwitch, createPublicationJudgeTransport } from "../../apps/api/src/publication-check/judge-transport.js";
 import { runSynthesisCheck } from "../../apps/api/src/synthesis-check/check.js";
 import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, type SynthesisCheckPort } from "../../apps/api/src/synthesis-check/transport.js";
@@ -148,22 +146,19 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
 
   it("the checks' backups exist on the gate route only, through the other gates the API has a socket for, and every publication check gets them", () => {
     const { fetch } = gate();
-    /** main.ts's expression, with the check's own order (`order` undefined) or with the chosen one named. */
-    const backupsOn = (route: ReturnType<typeof contentCheckRouteFor>, gates: readonly string[], order?: readonly CheckBackupAi[]) =>
+    /** main.ts's expression, with the check's own order. */
+    const backupsOn = (route: ReturnType<typeof contentCheckRouteFor>, gates: readonly string[]) =>
       evaluate<readonly { providerRef: string; modelId: string }[]>(expression("publicationBackupJudges", "\n  : []);"), {
         boot: { runSync: <T,>(_stage: string, decide: () => T): T => decide() }, contentCheckRoute: route, checkBackupGates: gates,
-        reportSupportDiagnostic: () => undefined,
-        previewPublicationBackupJudges: (options: Parameters<typeof previewPublicationBackupJudges>[0]) =>
-          previewPublicationBackupJudges({ ...options, ...(order === undefined ? {} : { order }) })
+        reportSupportDiagnostic: () => undefined, previewPublicationBackupJudges
       }).map(judge => [judge.providerRef, judge.modelId]);
     const onGate = contentCheckRouteFor({ fetch, anthropicSocket: SOCKET });
-    // The check's own order is empty while the Privacy Policy names Anthropic alone for it: no backup on any route.
-    expect(backupsOn(onGate, ["deepinfra", "nanogpt"])).toEqual([]);
-    expect(backupsOn(onGate, ["deepinfra", "nanogpt"], CHECK_BACKUP_AIS_CHOSEN))
+    expect(backupsOn(onGate, ["deepinfra", "nanogpt"]))
       .toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"], ["nanogpt", "openai/gpt-6-luna"]]);
-    expect(backupsOn(onGate, ["deepinfra"], CHECK_BACKUP_AIS_CHOSEN)).toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]]);
-    expect(backupsOn(contentCheckRouteFor({ fetch, anthropicSocket: undefined }), ["deepinfra", "nanogpt"], CHECK_BACKUP_AIS_CHOSEN)).toEqual([]);
-    expect(backupsOn(contentCheckRouteFor(null), ["deepinfra", "nanogpt"], CHECK_BACKUP_AIS_CHOSEN)).toEqual([]);
+    expect(backupsOn(onGate, ["deepinfra"])).toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]]);
+    expect(backupsOn(onGate, [])).toEqual([]);
+    expect(backupsOn(contentCheckRouteFor({ fetch, anthropicSocket: undefined }), ["deepinfra", "nanogpt"])).toEqual([]);
+    expect(backupsOn(contentCheckRouteFor(null), ["deepinfra", "nanogpt"])).toEqual([]);
     expect(main).toContain("const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(previewGate);");
     const check = (name: string) => expression(name, "\n});");
     for (const name of ["publicationContentCheck", "sweepPublicationContentCheck", "publicReportContentCheck"]) {

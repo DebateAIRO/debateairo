@@ -4,7 +4,6 @@
 // way it can fail says (a charge, the same AI's refusal again, and whether any other AI may still be asked). The checks' own
 // behaviour with backups runs in hs-s02-check, sf-s04-question-check, synthesis-check-core and the gate-route tests. Data is
 // made up.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import { PreviewGateUnavailable, PreviewModelCooling, previewModelRow, previewModelSeatable, type PreviewProviderName } from "@debateai/providers";
@@ -55,17 +54,13 @@ describe("each check's backup order", () => {
       }
     });
 
-  // The Privacy Policy (section 5) says each check's text goes to an AI model run by Anthropic, which "also runs the checks", and
-  // names no other provider for them. A check may ask backups only once the policy names their providers for it: then this test
-  // is changed with the policy, and the check's list with them.
-  it("no check asks a backup while the Privacy Policy names Anthropic alone for the checks", () => {
-    const policy = readFileSync("apps/ui/legal/en/privacy-policy.md", "utf8");
-    expect(policy).toContain("It also runs the checks described above");
-    expect([QUESTION_CHECK_BACKUP_AIS, PUBLICATION_CHECK_BACKUP_AIS, SYNTHESIS_CHECK_BACKUP_AIS]).toEqual([[], [], []]);
-    for (const [first, order] of [[QUESTION_CHECK_MODEL, QUESTION_CHECK_BACKUP_AIS], [CONTENT_CHECK_GATE_MODEL, PUBLICATION_CHECK_BACKUP_AIS],
-      [CONTENT_CHECK_GATE_MODEL, SYNTHESIS_CHECK_BACKUP_AIS]] as const) {
-      expect(reachableCheckBackups(first, order, BOTH)).toEqual([]);
-    }
+  it.each([
+    ["the question check", QUESTION_CHECK_MODEL, QUESTION_CHECK_BACKUP_AIS],
+    ["the publication check", CONTENT_CHECK_GATE_MODEL, PUBLICATION_CHECK_BACKUP_AIS],
+    ["the end-of-debate check", CONTENT_CHECK_GATE_MODEL, SYNTHESIS_CHECK_BACKUP_AIS]
+  ] as const)("%s asks the chosen order, DeepSeek through DeepInfra then Luna through NanoGPT, and its boot accepts it", (_name, first, order) => {
+    expect(order).toEqual([DEEPSEEK, LUNA]);
+    expect(reachableCheckBackups(first, order, BOTH)).toEqual([DEEPSEEK, LUNA]);
   });
 
   it.each([

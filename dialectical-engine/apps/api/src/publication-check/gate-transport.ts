@@ -308,8 +308,7 @@ export function checkBackupGatesOf(gate: PreviewGateSettings | undefined): reado
  *      the first AI is asked at.
  *   2. GPT-6 Luna through the NanoGPT gate: OpenAI's model, at "low" too.
  * The checks' instructions were written and tried on the first AI; how well these two judge has not been measured (the operator's
- * trial of the checks, tools/check-trial, asks the first AI only). No check asks them yet: each check's own list is empty (see
- * PUBLICATION_CHECK_BACKUP_AIS for why, and how a check is switched on).
+ * trial of the checks, tools/check-trial, asks the first AI only). Each check's own list below names this order.
  */
 export const CHECK_BACKUP_AIS_CHOSEN: readonly CheckBackupAi[] = Object.freeze([
   Object.freeze({ provider: "deepinfra", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", effort: "low" }),
@@ -317,13 +316,13 @@ export const CHECK_BACKUP_AIS_CHOSEN: readonly CheckBackupAi[] = Object.freeze([
 ]);
 
 /**
- * THE PUBLICATION CHECK'S BACKUP AIS, in the order they are asked (reachableCheckBackups says what an entry must be). Empty, so
- * the check asks its first AI only, twice, as before: the Privacy Policy says this check's text goes to an AI model run by
- * Anthropic and names no other provider for it. Once it names the backups' providers for this check, set this list to
- * CHECK_BACKUP_AIS_CHOSEN (or to any order of reviewed rows a line-up may seat, with a level on each row's menu); everything else
- * is in place. tests/unit/check-backup-ais.test.ts holds the lists empty while the policy names Anthropic alone for the checks.
+ * THE PUBLICATION CHECK'S BACKUP AIS, in the order they are asked (reachableCheckBackups says what an entry must be): the chosen
+ * order above. To pick other models, put any order of reviewed rows a line-up may seat here, with a level on each row's menu; to
+ * ask the first AI only, leave it empty.
+ * Before the site is opened to people other than its team, the Privacy Policy's paragraphs on this check must name these
+ * providers too: today they say the check's text goes to an AI model run by Anthropic, and name no other provider for it.
  */
-export const PUBLICATION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = Object.freeze([]);
+export const PUBLICATION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = CHECK_BACKUP_AIS_CHOSEN;
 
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;

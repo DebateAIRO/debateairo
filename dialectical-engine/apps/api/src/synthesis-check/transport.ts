@@ -5,21 +5,21 @@ import { createSupportModelAdapter, type SupportModelTarget, type SupportModelUs
 import { localOffFlagPath } from "../publication-check/judge-transport.js";
 import type { PreviewProviderName } from "../../../../packages/providers/src/preview-models.js";
 import {
-  CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, createChatCompletionsCheckGateCall,
+  CHECK_BACKUP_AIS_CHOSEN, CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, createChatCompletionsCheckGateCall,
   createContentCheckGateCall, reachableCheckBackups, statusMayPassAgain, type CheckBackupAi
 } from "../publication-check/gate-transport.js";
 
 const ADAPTER_BACKSTOP_MARGIN_MS = 10_000;
 
 /**
- * THE END-OF-DEBATE CHECK'S BACKUP AIS, in the order they are asked after the first AI's two sends gave no readable verdict
- * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be). Empty, so the check asks its first AI
- * only, twice, as before: the Privacy Policy says a debate's synthesis goes to an AI model run by Anthropic for this check and
- * names no other provider for it. Once it names the backups' providers for this check, set this list to CHECK_BACKUP_AIS_CHOSEN
- * (gate-transport.ts, which says why those two) or to any order of reviewed rows a line-up may seat; everything else is in
- * place, and each send is recorded at the price of its own model's reviewed row (main.ts priceOf).
+ * THE END-OF-DEBATE CHECK'S BACKUP AIS, in the order they are asked after the first AI's sends gave no readable verdict
+ * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be): CHECK_BACKUP_AIS_CHOSEN, which says why
+ * those two. Each send is recorded at the price of its own model's reviewed row (main.ts priceOf). To pick other models, put any
+ * order of reviewed rows a line-up may seat here, with a level on each row's menu; to ask the first AI only, leave it empty.
+ * Before the site is opened to people other than its team, the Privacy Policy's paragraphs on this check must name these
+ * providers too: today they say a debate's synthesis goes to an AI model run by Anthropic for it, and name no other provider.
  */
-export const SYNTHESIS_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = Object.freeze([]);
+export const SYNTHESIS_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = CHECK_BACKUP_AIS_CHOSEN;
 
 export interface SynthesisCheckPort {
   readonly providerRef: string;

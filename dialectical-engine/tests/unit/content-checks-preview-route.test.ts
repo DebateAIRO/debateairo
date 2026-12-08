@@ -18,7 +18,7 @@ import {
 import { createPublicationContentCheck, type PublicationCheckRecord, type PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import {
   CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
-  CHECK_BACKUP_AIS_CHOSEN, createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
 import { runSynthesisCheck, type SynthesisCheckDeps } from "../../apps/api/src/synthesis-check/check.js";
@@ -638,16 +638,12 @@ describe("the backup AIs through their own gates (DeepInfra, then NanoGPT)", () 
     return { anthropic, deepinfra, nanogpt, fetch,
       settled: async () => { await Promise.all([anthropic.settled(), deepinfra.settled(), nanogpt.settled()]); } };
   }
-  /**
-   * The shipped publication check with the chosen backups (both other gates present), its record kept in memory. The check's own
-   * order is empty while the Privacy Policy names Anthropic alone for it (tests/unit/check-backup-ais.test.ts), so the chosen one
-   * is named here.
-   */
+  /** The shipped publication check with its own backups (both other gates present), its record kept in memory. */
   function publicationWithBackups(fetch: typeof globalThis.fetch, deadlineMs = 5_000) {
     const records: PublicationCheckRecord[] = [];
     const reports: { event: string; code: string }[] = [];
     const judge = createPreviewPublicationJudgeTransport({ fetch });
-    const backups = previewPublicationBackupJudges({ fetch, gates: ["deepinfra", "nanogpt"], order: CHECK_BACKUP_AIS_CHOSEN });
+    const backups = previewPublicationBackupJudges({ fetch, gates: ["deepinfra", "nanogpt"] });
     const check = createPublicationContentCheck({ judge: () => judge, backups,
       recorder: { record: async (row) => { records.push(row); } }, report: (line) => { reports.push({ ...line }); }, clock: () => new Date(), deadlineMs });
     return { check, records, reports };
@@ -737,7 +733,7 @@ describe("the backup AIs through their own gates (DeepInfra, then NanoGPT)", () 
     const lines: Readonly<{ event: string; code: string }>[] = [];
     const result = await runSynthesisCheck({
       port: () => createPreviewSynthesisCheckTransport({ fetch: gates.fetch }),
-      backups: previewSynthesisCheckBackups({ fetch: gates.fetch, gates: ["deepinfra", "nanogpt"], order: CHECK_BACKUP_AIS_CHOSEN }),
+      backups: previewSynthesisCheckBackups({ fetch: gates.fetch, gates: ["deepinfra", "nanogpt"] }),
       deadlineMs: 5_000, dayPot: { ceilingMicros: 1_000_000, spentMicros: async () => 0 },
       recordSpend: async (entry) => { records.push(entry); },
       priceOf: (model) => previewModelRow(model) ?? null, clock: () => new Date(), log: (line) => { lines.push(line); }
