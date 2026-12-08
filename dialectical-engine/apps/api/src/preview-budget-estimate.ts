@@ -1016,13 +1016,21 @@ export type PreviewGateNeed = Readonly<{
 
 /**
  * Groups `shares` by gate and prices them. `rowOf` resolves a model to its reviewed row (a new debate
- * throws for an unreviewed one; an older unfinished debate falls back to the dearest row). Only the
- * gates in `gateModels` are returned; shares on any other gate (an ask-time health check of a target
- * the debate does not use) are left out.
+ * throws for an unreviewed one; an older unfinished debate falls back to the dearest row). The gates in
+ * `gateModels` come first, in their order; then every other gate a call the debate will still make lands
+ * on, such as the structure-repair model's, which is asked whatever the panel. Such a gate lists no model,
+ * since none of the debate's seats is on it. Health checks alone add no gate: the ask's own were sent
+ * before this estimate, or never (a declared model no line-up seats), and every pickup check is a seated
+ * model's, so a gate the debate will not call never refuses it.
  */
 function gateNeeds(gateModels: ReadonlyMap<PreviewGateKey, readonly string[]>, calls: PreviewCallShares,
   rowOf: (model: string) => PreviewModelRow, pricer: PreviewCallPricer): readonly PreviewGateNeed[] {
-  return Object.freeze([...gateModels].map(([gate, modelIds]) => {
+  const gates = new Map<PreviewGateKey, readonly string[]>(gateModels);
+  for (const share of calls.shares) {
+    const gate = previewGateKeyOf(rowOf(share.model).model) ?? "deepinfra";
+    if (share.type !== "PROBE" && !gates.has(gate)) gates.set(gate, []);
+  }
+  return Object.freeze([...gates].map(([gate, modelIds]) => {
     let callNumerator = 0n;
     let moneyNumerator = 0n;
     for (const share of calls.shares) {
