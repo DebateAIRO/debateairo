@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Kanċellazzjoni.", text: "Kanċellazzjoni. Ikkanċella fi kwalunkwe ħin minn Issettjar → Abbonament bi klikk waħda ta’ konferma, jew permezz tal-paġna tal-kanċellazzjoni fuq dezbatere.ro/cancel, li ma titlobx li tidħol fil-kont. Il-kanċellazzjoni tidħol fis-seħħ fi tmiem il-perjodu ta’ fatturazzjoni attwali, u tibqa’ jkollok aċċess sa dak iż-żmien. Mhux se nagħmlu l-kanċellazzjoni aktar diffiċli milli kien l-abbonar." },
       { kind: "p", lead: "Bidliet fil-prezz", text: "Bidliet fil-prezz jidħlu fis-seħħ biss mat-tiġdid. Nagħtu avviż ta’ mill-inqas 30 jum bil-posta elettronika, li jinkludi l-prezz il-ġdid u ħolqa għall-kanċellazzjoni. Fejn il-liġi ta’ pajjiżek titlob il-kunsens espliċitu tiegħek għal bidla fil-prezz, nitolbuh; inkella, jekk ma tagħmel xejn, il-prezz il-ġdid japplika mit-tiġdid li jmiss. L-Anness A jinnota r-regoli reġjonali." },
       { kind: "p", lead: "Ħlasijiet li jfallu.", text: "Ħlasijiet li jfallu. Jekk ħlas ifalli nerġgħu nippruvaw għal 7 ijiem u nwissuk bil-posta elettronika qabel inniżżlu l-kont tiegħek għall-pjan B’xejn. Ma nħassrux id-dibattiti tiegħek għax ħlas ikun falla." },
-      { kind: "p", lead: "Taxxi, u lil min tħallas.", text: "Taxxi, u lil min tħallas. Il-prezzijiet jinkludu l-VAT, il-GST jew it-taxxa fuq il-bejgħ, li tiddependi minn fejn tgħix u tintwera qabel ma tħallas. Il-bejjiegħ huwa DMS Merchandise Shop S.R.L., li joħroġlok il-fattura u jibqa’ responsabbli għas-servizz innifsu u għal dawn it-Termini." },
+      { kind: "p", lead: "Taxxi, u lil min tħallas.", text: "Taxxi, u lil min tħallas. Il-prezzijiet jinkludu l-VAT jew il-GST, li tiddependi minn fejn tgħix. Fl-Istati Uniti u fil-Kanada, il-prezzijiet jintwerew mingħajr taxxa, u t-taxxa fuq il-bejgħ (jew il-GST, l-HST jew it-taxxa provinċjali) għall-indirizz tal-kontijiet tiegħek tiżdied meta tħallas. Fi kwalunkwe każ, it-total jintwera qabel ma tħallas. Il-bejjiegħ huwa DMS Merchandise Shop S.R.L., li joħroġlok il-fattura u jibqa’ responsabbli għas-servizz innifsu u għal dawn it-Termini." },
       { kind: "p", lead: "Metodi ta’ ħlas.", text: "Metodi ta’ ħlas. Tħallas bil-karta. Naċċettaw Visa u Mastercard; ma naċċettawx American Express. Il-ħlasijiet bil-karta jiġu pproċessati minn NETOPIA Payments (netopia-payments.com), u n-numru sħiħ tal-karta tiegħek qatt ma jasal għandna." },
       { kind: "p", lead: "Kunsinna.", text: "Kunsinna. Dialectical Engine huwa servizz online, għalhekk xejn ma jintbagħatlek. Il-funzjonalitajiet tal-pjan bi ħlas tiegħek ikunu disponibbli fil-kont tiegħek hekk kif il-ħlas tiegħek jiġi kkonfermat." },
       { kind: "p", lead: "Treġġigħ lura ta’ ħlasijiet.", text: "Treġġigħ lura ta’ ħlasijiet. Jekk tikkontesta ħlas mal-emittent tal-karta tiegħek, nistgħu nissospendu l-funzjonalitajiet bi ħlas sakemm tissolva t-tilwima. Ma nitolbux tariffi għal dan." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "4b98f7de536783a4b8a7a584e68f6df1a74dfd91aa715870d9d47f54d4e46f0d",
+  sha256: "0f8d178ac1dc1bb3a62589a047b20ebc5f0e01bb6dc35a574d43a22bcac8f128",
   eyebrow: "TERMINI TAS-SERVIZZ · v1.0 · EFFETTIVI 7 TA’ DIĊEMBRU 2026",
   title: "Dak li taqbel miegħu",
   lede: "Il-kuntratt bejnek u DMS Merchandise Shop S.R.L., b’lingwaġġ ċar. Dsatax-il taqsima u l-Anness A — niżżel sal-aħħar.",

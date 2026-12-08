@@ -679,10 +679,6 @@ html:has(.de){scroll-behavior:smooth}
 .de.plansPanel .pl-place{padding-bottom:18px}
 @media (max-width:759px){.de.plansPanel .pl-place{padding-bottom:14px}}
 
-/* the place form's postal code (the US and Canada) and its error, in the look of the country select beside it */
-.de .place .placeCode{height:44px;width:9em;padding:0 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);font-weight:500}
-.de .place .placeCode[aria-invalid="true"]{border-color:var(--bad)}
-.de .placeErr{flex-basis:100%;margin:0;font-size:.875rem;line-height:1.45;color:var(--bad)}
 
 /* Owner, 28 Nov 2026: on a phone the top bar keeps the language and the theme as their marks alone (the footers no
    longer hold them), and its button says "Ask", so the bar holds on one line down to 320px. */

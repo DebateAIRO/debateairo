@@ -58,7 +58,7 @@ const CONSENTS = Object.freeze({ renewal: CONSENT, immediateStart: { version: "c
 /** GET /v1/billing/plans for a visitor whose place is not priced yet, naming the payment system as asked. */
 function plans(environment?: "sandbox" | "live") {
   return Object.freeze({
-    currency: "USD", place: { country: null, postal_code: null, status: "COUNTRY_NEEDED" }, tax: null,
+    currency: "USD", place: { country: null, status: "COUNTRY_NEEDED" }, tax: null,
     plans: [
       { plan_id: "FREE", net_prices: { USD: "0.00", EUR: "0.00", RON: "0.00" }, total_price: null, allowance_vs_plus: "0.05" },
       { plan_id: "PLUS", net_prices: { USD: "20.00", EUR: "20.00", RON: "100.00" }, total_price: null, allowance_vs_plus: "1" }

@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Hủy.", text: "Hủy. Bạn có thể hủy bất kỳ lúc nào từ Cài đặt → Gói đăng ký bằng một lần nhấp xác nhận, hoặc qua trang hủy tại dezbatere.ro/cancel, không yêu cầu đăng nhập. Việc hủy có hiệu lực vào cuối kỳ thanh toán hiện tại và bạn tiếp tục được truy cập cho đến thời điểm đó. Chúng tôi sẽ không khiến việc hủy khó hơn việc đăng ký." },
       { kind: "p", lead: "Thay đổi giá", text: "Thay đổi giá chỉ có hiệu lực vào lần gia hạn. Chúng tôi thông báo trước ít nhất 30 ngày qua email cùng giá mới và liên kết hủy. Khi pháp luật quốc gia của bạn yêu cầu sự đồng ý rõ ràng đối với thay đổi giá, chúng tôi sẽ yêu cầu sự đồng ý đó; trong trường hợp khác, nếu bạn không thực hiện hành động nào, giá mới áp dụng từ lần gia hạn tiếp theo. Phụ lục A nêu các quy tắc theo khu vực." },
       { kind: "p", lead: "Thanh toán không thành công.", text: "Thanh toán không thành công. Nếu một khoản thanh toán không thành công, chúng tôi thử lại trong 7 ngày và cảnh báo bạn qua email trước khi hạ tài khoản xuống gói miễn phí. Chúng tôi không xóa các cuộc tranh luận của bạn vì một khoản thanh toán không thành công." },
-      { kind: "p", lead: "Thuế và bên bạn thanh toán.", text: "Thuế và bên bạn thanh toán. Giá đã bao gồm VAT, GST hoặc thuế bán hàng, tùy thuộc nơi bạn sống và được hiển thị trước khi thanh toán. Bên bán là DMS Merchandise Shop S.R.L., đơn vị phát hành hóa đơn cho bạn và tiếp tục chịu trách nhiệm về bản thân dịch vụ cũng như các Điều khoản này." },
+      { kind: "p", lead: "Thuế và bên bạn thanh toán.", text: "Thuế và bên bạn thanh toán. Giá đã bao gồm VAT hoặc GST, tùy thuộc nơi bạn sống. Tại Hoa Kỳ và Canada, giá được hiển thị trước thuế, và thuế bán hàng (hoặc GST, HST hay thuế tỉnh bang) theo địa chỉ thanh toán của bạn được cộng thêm khi thanh toán. Dù trường hợp nào, tổng số tiền cũng được hiển thị trước khi bạn thanh toán. Bên bán là DMS Merchandise Shop S.R.L., đơn vị phát hành hóa đơn cho bạn và tiếp tục chịu trách nhiệm về bản thân dịch vụ cũng như các Điều khoản này." },
       { kind: "p", lead: "Phương thức thanh toán.", text: "Phương thức thanh toán. Bạn thanh toán bằng thẻ. Chúng tôi chấp nhận Visa và Mastercard; chúng tôi không chấp nhận American Express. Thanh toán bằng thẻ được xử lý bởi NETOPIA Payments (netopia-payments.com), và số thẻ đầy đủ của bạn không bao giờ đến được với chúng tôi." },
       { kind: "p", lead: "Giao hàng.", text: "Giao hàng. Dialectical Engine là một dịch vụ trực tuyến, vì vậy không có gì được gửi đến bạn. Các tính năng của gói trả phí sẽ có trong tài khoản của bạn ngay khi khoản thanh toán được xác nhận." },
       { kind: "p", lead: "Yêu cầu hoàn tiền qua tổ chức phát hành thẻ.", text: "Yêu cầu hoàn tiền qua tổ chức phát hành thẻ. Nếu bạn tranh chấp một khoản phí với tổ chức phát hành thẻ, chúng tôi có thể đình chỉ các tính năng trả phí trong khi tranh chấp được giải quyết. Chúng tôi không thu phí cho việc này." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "d70925ffa0043d1e1e0f78b6cdd3adb537cdd3cf7303cf00396918508440e418",
+  sha256: "5fafa730b878d06382b0b344b74ea934a23fc9a6241eb856bc73e0f44557456f",
   eyebrow: "ĐIỀU KHOẢN DỊCH VỤ · v1.0 · CÓ HIỆU LỰC 7 THÁNG 12 NĂM 2026",
   title: "Những điều bạn đồng ý",
   lede: "Hợp đồng giữa bạn và DMS Merchandise Shop S.R.L., được trình bày bằng ngôn ngữ dễ hiểu. Mười chín mục và Phụ lục A — cuộn đến cuối.",

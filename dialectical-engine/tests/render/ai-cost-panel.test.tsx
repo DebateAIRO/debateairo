@@ -58,6 +58,17 @@ function debate(listed: boolean) {
     unanswered: { charge_micros: listed ? 1_500 : 0, charges: listed ? 1 : 0 }
   };
 }
+/** The debate's one AI call, as GET /v1/admin/ai-calls/{ref} answers the Owner. */
+function callsPage() {
+  return {
+    root_run_id: DEBATE, runs: [{ run_id: DEBATE, parent_run_id: null, started_at: "2026-11-30T10:00:00.000Z", public_dig: false }],
+    calls: 1, problems: 0, only_problems: false, next: null, reading: false, money: true,
+    rows: [{ sequence: 7, run_id: DEBATE, started_at: "2026-11-30T10:01:00.000Z", finished_at: "2026-11-30T10:01:30.000Z", step: "PATH_WRITE",
+      name: "Path: writing", words: "Writing the paths", site: "PATH_WRITE:1", model: "vendor-a:model-one", level: "high", outcome: "OK", kind: null,
+      second_send: false, backup: false, repair: false, input_tokens: 1000, output_tokens: 200, thinking_tokens: 0, cached_tokens: 0, limit: 8192,
+      charge_micros: 412_308, reply_ref: null }]
+  };
+}
 function server({ refused = false, listed = true, later }: { refused?: boolean; listed?: boolean; later?: number } = {}) {
   const asked: string[] = [];
   const fetchImplementation = (async (input: RequestInfo | URL) => {
@@ -71,6 +82,8 @@ function server({ refused = false, listed = true, later }: { refused?: boolean; 
     if (url.pathname === "/v1/admin/ai-cost") return Response.json(spanPage(Number(url.searchParams.get("days"))));
     if (url.pathname === `/v1/admin/ai-cost/debate/${DEBATE}` || url.pathname === `/v1/admin/ai-cost/debate/${PUBLIC}`) return Response.json(debate(listed));
     if (url.pathname.startsWith("/v1/admin/ai-cost/debate/")) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
+    // Every AI call of the debate shown, under its sums (0236; its own render test is tests/render/ai-calls-table.test.tsx).
+    if (url.pathname === `/v1/admin/ai-calls/${DEBATE}`) return Response.json(callsPage());
     return Response.json({ error: "UNEXPECTED" }, { status: 500 });
   }) as typeof fetch;
   return { client: createAiCostClient({ fetchImplementation }), asked };
@@ -148,6 +161,10 @@ describe("the Owner's AI cost", () => {
     expect(text("[data-ai-cost-models] tbody")).toContain("vendor-a:model-one");
     expect(text("[data-ai-cost-cache]")).toBe("The vendors had already seen 20% of the input tokens. 20 of the 30 AI calls and web searches report this; the others count as not seen.");
     expect(text("[data-ai-cost-unanswered]")).toBe("AI calls sent and never answered: 1, costing $0.0015. They are in every sum above.");
+    // Under the sums, every AI call of the debate, asked by its root's id.
+    expect(api.asked).toContain(`/v1/admin/ai-calls/${DEBATE}`);
+    expect(shown.textContent).toContain("Every AI call");
+    expect(text(`[data-ai-calls="${DEBATE}"] [data-ai-calls-count]`)).toBe("Showing 1 of 1 AI calls, in the order they ended.");
   });
 
   it("leaves the list-price line, the cache and the unanswered line out when there is nothing to say", async () => {

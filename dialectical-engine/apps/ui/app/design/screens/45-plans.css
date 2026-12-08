@@ -147,9 +147,6 @@
 .pl-placeNone .regionTrigger.select{border-radius:calc(28px - 8px - 1px - 10px)}
 .pl-placeNone .regionTrigger,.pl-placeNone .regionTrigger .t2{color:var(--muted)}
 .pl-place .regionPopover{top:calc(100% + 8px);left:0;right:auto;width:min(440px,calc(100vw - 32px))}
-/* the postal code, asked only in the US and Canada, and its error under the row */
-.pl-place .pl-postal{width:9.5rem;min-width:0}
-.pl-place .pl-placeErr{flex-basis:100%}
 /* the sandbox note under the lede */
 .pl-test{max-width:68ch;margin-top:6px}
 @media (max-width:759px){
@@ -157,7 +154,6 @@
   .pl-placeNone{padding:8px 8px 10px}
   .pl-placeNone .regionTrigger.select{border-radius:calc(24px - 6px - 1px - 8px)}
   .pl-place .regionPopover{right:0;width:auto}
-  .pl-place .pl-postal{flex:1 1 140px}
 }
 /* ---- /cancel ---- */
 /* a press on "Cancel my plan" that spent nothing says why under the card, and the button stays */

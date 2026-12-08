@@ -83,6 +83,7 @@
   "home.closingLede": "Đặt một câu hỏi. Bạn nhận được một câu trả lời rõ ràng, các luận điểm nó dựa vào, và những điều vẫn còn mở.",
   "home.pricingCopyTaxIncluded": "Bắt đầu miễn phí. Gói trả phí chỉ từ {price} mỗi tháng, đã gồm thuế. Hủy bất cứ lúc nào.",
   "home.pricingCopyNoTax": "Bắt đầu miễn phí. Gói trả phí chỉ từ {price} mỗi tháng, không cộng thêm thuế. Hủy bất cứ lúc nào.",
+  "home.pricingCopyTaxAtPayment": "Bắt đầu miễn phí. Gói trả phí chỉ từ {price} mỗi tháng, chưa gồm thuế, thuế được cộng khi thanh toán. Hủy bất cứ lúc nào.",
   "home.pricingCopyChoose": "Bắt đầu miễn phí. Giá các gói trả phí đã bao gồm thuế của quốc gia bạn. Hủy bất cứ lúc nào.",
   "home.pricingCopyFree": "Bắt đầu miễn phí. Không cần thẻ.",
   "home.pricingLink": "Xem các gói",

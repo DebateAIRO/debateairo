@@ -233,7 +233,7 @@ Dialectical Engine bietet einen kostenlosen Tarif an. Drei kostenpflichtige Tari
 
 **Fehlgeschlagene Zahlungen.** Wenn eine Zahlung fehlschlägt, versuchen wir sie 7 Tage lang erneut und warnen Sie per E-Mail, bevor wir Ihr Konto auf den kostenlosen Tarif herabstufen. Wir löschen Ihre Debatten nicht wegen einer fehlgeschlagenen Zahlung.
 
-**Steuern und Zahlungsempfänger.** Die Preise enthalten Mehrwertsteuer, GST oder Umsatzsteuer; dies hängt von Ihrem Wohnort ab und wird vor der Zahlung angezeigt. Verkäuferin ist die DMS Merchandise Shop S.R.L., die Ihre Rechnung ausstellt und weiterhin für den Dienst selbst und für diese Nutzungsbedingungen verantwortlich bleibt.
+**Steuern und Zahlungsempfänger.** Die Preise enthalten Mehrwertsteuer oder GST; dies hängt von Ihrem Wohnort ab. In den Vereinigten Staaten und Kanada werden die Preise ohne Steuer angezeigt, und die Umsatzsteuer (oder GST, HST oder Provinzsteuer) für Ihre Rechnungsadresse wird beim Bezahlvorgang hinzugerechnet. In jedem Fall wird der Gesamtbetrag vor der Zahlung angezeigt. Verkäuferin ist die DMS Merchandise Shop S.R.L., die Ihre Rechnung ausstellt und weiterhin für den Dienst selbst und für diese Nutzungsbedingungen verantwortlich bleibt.
 
 **Zahlungsarten.** Sie bezahlen per Karte. Wir akzeptieren Visa und Mastercard; American Express akzeptieren wir nicht. Kartenzahlungen werden von NETOPIA Payments (netopia-payments.com) abgewickelt, und Ihre vollständige Kartennummer erreicht uns nie.
 

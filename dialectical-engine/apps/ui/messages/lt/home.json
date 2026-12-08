@@ -86,6 +86,7 @@
   "home.closingLede": "Užduokite vieną klausimą. Gausite aiškų atsakymą, punktus, kuriais jis remiasi, ir tai, kas dar lieka atvira.",
   "home.pricingCopyTaxIncluded": "Pradėkite nemokamai. Mokami planai prasideda nuo {price} per mėnesį su mokesčiu. Atšaukti galite bet kada.",
   "home.pricingCopyNoTax": "Pradėkite nemokamai. Mokami planai prasideda nuo {price} per mėnesį, mokestis nepridedamas. Atšaukti galite bet kada.",
+  "home.pricingCopyTaxAtPayment": "Pradėkite nemokamai. Mokami planai prasideda nuo {price} per mėnesį, plius mokestis apmokėjimo metu. Atšaukti galite bet kada.",
   "home.pricingCopyChoose": "Pradėkite nemokamai. Mokamų planų kainos apima jūsų šalies mokestį. Atšaukti galite bet kada.",
   "home.pricingCopyFree": "Pradėkite nemokamai. Kortelės nereikia.",
   "home.pricingLink": "Žiūrėti planus",

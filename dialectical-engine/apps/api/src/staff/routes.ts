@@ -84,6 +84,8 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/ai-cost/debate/{ref}', auth: 'staff', resource: 'staff-team', action: 'ai-cost-debate-read' },
     // The AI problems (0234): a span of days. The Owner or a member who may read AI work (0235), asked inside the database before anything is read.
     { route: 'GET /v1/admin/ai-problems', auth: 'staff', resource: 'staff-team', action: 'ai-problems-read' },
+    // Every AI call of one debate (0236): a page of its calls. The Owner or a member who may read AI work (0235), asked inside the database before anything is read.
+    { route: 'GET /v1/admin/ai-calls/{ref}', auth: 'staff', resource: 'staff-team', action: 'ai-calls-read' },
     // "Read this reply" (0235): one stored AI reply. The Owner or a member who may read AI work, asked inside the database, which also decides which replies may be opened.
     { route: 'POST /v1/admin/ai-work/{ref}/read', auth: 'staff', resource: 'staff-team', action: 'ai-work-read' },
     // Who may read AI work (0235): the Owner's list, a gift and a taking back with the key. The Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
@@ -115,7 +117,7 @@ export interface StaffHttpApplication {
     failedSteps?: FailedStepsStaffService;
     /** The Owner's AI cost reads; absent, the routes answer 404. */
     aiCost?: AiCostStaffService;
-    /** The Owner's AI problems read (0234); absent, the route answers 404. */
+    /** The AI problems read (0234) and every AI call of one debate (0236), for the Owner or a reader; absent, the routes answer 404. */
     aiProblems?: AiProblemsStaffService;
     /** Reading the AIs' work (0235): "Read this reply" and the Owner's list of who may read; absent, the routes answer 404. */
     aiWork?: AiWorkReadStaffService;

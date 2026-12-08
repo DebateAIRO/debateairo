@@ -587,6 +587,65 @@ export const AiProblemsTabSchema = z.discriminatedUnion("money", [
 export type AiProblemsTab = z.infer<typeof AiProblemsTabSchema>;
 
 /**
+ * "Every AI call" of one debate (migration 0236): every call of the debate's tree (the debate, its digs and the digs made on its
+ * public page), good or failed, in the order they ended, 500 at a time. Asked by the id of the debate, of one of its digs or of
+ * its public page, as the AI cost tab's "One debate" is. The Owner sees it under "One debate"; the Owner and a member the Owner
+ * allowed to read AI work (0235) reach it from a row of the AI problems tab. Ids, codes, counts, amounts and times only: nothing a
+ * person or a model wrote. `after` is the `next` of the page before; `only=problems` lists the calls with a problem alone.
+ */
+export const AI_CALLS_PAGE_ROWS = 500 as const;
+export const AiCallsParamsSchema = z.object({ ref: z.uuid() }).strict();
+export const AiCallsQuerySchema = z.object({
+    after: z.string().regex(/^[1-9][0-9]{0,15}$/u).transform(Number).pipe(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)).optional(),
+    only: z.literal("problems").optional()
+}).strict();
+/** How the call's ledger row ended: answered (OK), failed, timed out, refused by the vendor, blocked, or skipped for the budget. */
+export const AiCallOutcomeSchema = z.enum(["OK", "FAILED", "TIMED_OUT", "REFUSED", "BLOCKED", "SKIPPED_BY_BUDGET"]);
+export type AiCallOutcome = z.infer<typeof AiCallOutcomeSchema>;
+/**
+ * One call. `sequence` is its place in the ledger, taken when the call ended (the order of the pages and their cursor). `run_id`
+ * names the debate's own run or one of its digs. `kind` the AI problems tab's kind of problem, null for a call with none.
+ * `second_send`: the same AI asked again at the same call site, a numbered retry, or a follow-up its reply records. `backup`: a
+ * backup checker, a seat's runner-up, another AI at the same call site, or a backup writer. `repair`: the repair AI's call. Tokens
+ * in and out and the charge from the call's charges, on the newest ledger row of its attempt only; thinking and cached tokens and
+ * the limit from its reply; null where none is on record. `reply_ref` the stored reply's id, never the reply.
+ */
+export const AiCallRowSchema = z.object({
+    sequence: AiProblemCountSchema.min(1), run_id: z.uuid(), started_at: AiProblemInstantSchema, finished_at: AiProblemInstantSchema,
+    step: AiProblemStepSchema, name: AiCostStepNameSchema, words: z.string().max(200).nullable(), site: z.string().min(1).max(400).nullable(),
+    model: AiProblemModelSchema, level: z.string().min(1).max(40).nullable(), outcome: AiCallOutcomeSchema, kind: AiProblemKindSchema.nullable(),
+    second_send: z.boolean(), backup: z.boolean(), repair: z.boolean(),
+    input_tokens: AiProblemCountSchema.nullable(), output_tokens: AiProblemCountSchema.nullable(), thinking_tokens: AiProblemCountSchema.nullable(),
+    cached_tokens: AiProblemCountSchema.nullable(), limit: AiProblemCountSchema.nullable(), charge_micros: AiProblemCountSchema.nullable(),
+    reply_ref: z.uuid().nullable()
+}).strict();
+export type AiCallRow = z.infer<typeof AiCallRowSchema>;
+/**
+ * One page. `runs`: the debate's own run first, then each dig by when it was asked, with the run it was dug from. `calls` and
+ * `problems` count the whole tree; `only_problems` says which of the two the pages walk. `next`: the `after` of the next page,
+ * null on the last.
+ */
+export const AiCallsPageSchema = z.object({
+    root_run_id: z.uuid(),
+    runs: z.array(z.object({ run_id: z.uuid(), parent_run_id: z.uuid().nullable(), started_at: AiProblemInstantSchema.nullable(),
+        public_dig: z.boolean() }).strict()).max(500),
+    calls: AiProblemCountSchema, problems: AiProblemCountSchema, only_problems: z.boolean(),
+    rows: z.array(AiCallRowSchema).max(AI_CALLS_PAGE_ROWS), next: AiProblemCountSchema.min(1).nullable()
+}).strict();
+export type AiCallsPage = z.infer<typeof AiCallsPageSchema>;
+/**
+ * What GET /v1/admin/ai-calls/{ref} answers: the page, `reading` (a row's stored reply may be opened here, as on the AI problems
+ * tab), and `money`. The Owner's page has `money` true and every charge; a member's has `money` false and every `charge_micros`
+ * null: the database leaves them out of a member's answer.
+ */
+export const AiCallsTabSchema = z.discriminatedUnion("money", [
+    z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(true) }).strict(),
+    z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(false),
+        rows: z.array(AiCallRowSchema.extend({ charge_micros: z.null() }).strict()).max(AI_CALLS_PAGE_ROWS) }).strict()
+]);
+export type AiCallsTab = z.infer<typeof AiCallsTabSchema>;
+
+/**
  * "Read this reply" (migration 0235): the Owner, or a team member the Owner gave "may read AI work", opens one stored AI reply, good
  * or failed, with its technical facts, to find faults and make the answers better. Only while the server offers it
  * (IMPROVE_READING_OFFERED); a debate asked on Free that the publication check did not keep private, and a public debate's report
@@ -712,7 +771,7 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
-        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "POST /v1/admin/ai-work/{ref}/read",
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
         "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
     ]),
@@ -735,7 +794,8 @@ export const staffContractInventory = Object.freeze({
         RecoveryPermitDecideRequestSchema, RecoveryPermitRefParamsSchema, RecoveryPermitsPageSchema,
         FailedDigStepsPageSchema, DigRetryRequestSchema, DigRetryParamsSchema, DigRetryResponseSchema,
         AiCostQuerySchema, AiCostPageSchema, AiCostDebateParamsSchema, AiCostDebateSchema,
-        AiProblemsQuerySchema, AiProblemsPageSchema, AiProblemsTabSchema, AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
+        AiProblemsQuerySchema, AiProblemsPageSchema, AiProblemsTabSchema, AiCallsParamsSchema, AiCallsQuerySchema, AiCallsPageSchema, AiCallsTabSchema,
+        AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
         AiWorkReadersPageSchema, AiWorkReaderParamsSchema, AiWorkReaderChangeRequestSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
     })

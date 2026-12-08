@@ -84,6 +84,7 @@
   "home.closingLede": "Stel één vraag. U krijgt een helder antwoord, de punten waarop het rust, en wat nog open is.",
   "home.pricingCopyTaxIncluded": "Begin gratis. Betaalde abonnementen beginnen bij {price} per maand incl. belasting. U kunt op elk moment opzeggen.",
   "home.pricingCopyNoTax": "Begin gratis. Betaalde abonnementen beginnen bij {price} per maand, zonder toegevoegde belasting. U kunt op elk moment opzeggen.",
+  "home.pricingCopyTaxAtPayment": "Begin gratis. Betaalde abonnementen beginnen bij {price} per maand, plus belasting bij het afrekenen. U kunt op elk moment opzeggen.",
   "home.pricingCopyChoose": "Begin gratis. De prijzen van betaalde abonnementen zijn inclusief de belasting van uw land. U kunt op elk moment opzeggen.",
   "home.pricingCopyFree": "Begin gratis. Geen kaart nodig.",
   "home.pricingLink": "Bekijk de abonnementen",
