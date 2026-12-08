@@ -167,7 +167,7 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
  * (a new version). READY / READY_WITH_RESERVATION: written and checked (the last round may leave a reservation).
  */
 /**
- * Late, not lost (migration 0239): a version whose writers all failed on our side. RETRYING (on a WRITING version): the site is
+ * Late, not lost (migration 0242): a version whose writers all failed on our side. RETRYING (on a WRITING version): the site is
  * trying it again by itself, for up to a day. WITH_THE_TEAM (on a FAILED version): a day of tries is over and the team was told;
  * the person may still write it again. Absent: the version is not late. Optional, so a server older than it still parses.
  */

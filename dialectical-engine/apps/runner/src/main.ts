@@ -364,7 +364,7 @@ assertRunnerPrimaryProviderConfiguration({
   declared: environment
 });
 /**
- * Late, not lost (0239): a first debate's story whose writers all failed on our side is kept as late, its material sealed under the
+ * Late, not lost (0242): a first debate's story whose writers all failed on our side is kept as late, its material sealed under the
  * debate's key, instead of being stored FAILED (the story writer's own hold, below); the late-story sweep writes it again.
  */
 const lateStories = lateStoryPortsOf(pool, storyLog);
@@ -393,7 +393,7 @@ const storyWriter = new StoryWriter({
   log: storyLog,
   // Charts in the verdict PDF (design 2026-10-28): one chart call after every accepted story.
   charts: true,
-  // 0239: a FAILED story whose failure is ours is kept late rather than stored (late-work.ts).
+  // 0242: a FAILED story whose failure is ours is kept late rather than stored (late-work.ts).
   holdFailure: lateStoryHold(lateStories)
 });
 /**
@@ -701,7 +701,7 @@ const publicTreeSweep = pathRewrite === undefined || retireRequestStanding ? nul
   : startPublicTreeSweep({ ...pathRewrite.publicTree, reports: publicReports, ...mapRunOf, paused: () => retirementSignal.claimsStopped() });
 const investigationCloseSweep = investigationClose === undefined || retireRequestStanding ? null
   : startInvestigationCloseSweep({ ...investigationClose, paused: () => retirementSignal.claimsStopped() });
-// 0239: a late story is written again at boot and every minute once its next try is due, from its sealed material, by the runner's
+// 0242: a late story is written again at boot and every minute once its next try is due, from its sealed material, by the runner's
 // configured members, each try replaying what an earlier one was answered; once written, a closing waiting on it may start. None
 // while this release retires.
 const lateStorySweep = retireRequestStanding ? null : startLateStorySweep({

@@ -83,7 +83,7 @@ function storyStateOf(story: AnswerStory | null, body: StoryBody | null, gaveUp:
 }
 
 /**
- * Late, not lost (0239): a story still being written whose writers all failed on our side carries the reason its page words it by
+ * Late, not lost (0242): a story still being written whose writers all failed on our side carries the reason its page words it by
  * (packages/story STORY_LATE_REASONS): the site keeps trying, or after a day the team is looking into it.
  */
 function storyLateOf(story: AnswerStory | null): Pick<V4Map, "storyLate"> {

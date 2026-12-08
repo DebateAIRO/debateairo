@@ -896,7 +896,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
   const canDigNow = panel.choice?.canDig !== false && !(panel.money ?? []).some((line) => /^v4\.money\.startsWait\./u.test(line.key))
     && (panel.digRest === null || panel.digRest === undefined);
   const missingKey = canDigNow ? (fallback.length > 0 ? "v4.panel.fallbackMissing" : "v4.panel.storyMissing") : "v4.panel.noShortAnswerNoDig";
-  // Late, not lost (0239): a short answer whose writers all failed on our side is said to be late, calmly, in each line that would say
+  // Late, not lost (0242): a short answer whose writers all failed on our side is said to be late, calmly, in each line that would say
   // it is being written or missing.
   const lateKey = map.storyLate === undefined ? null : map.storyLate === "RETRYING" ? "v4.story.lateRetrying" : "v4.story.lateWithTheTeam";
   const firstAnswer = (

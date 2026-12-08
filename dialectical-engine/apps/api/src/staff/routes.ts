@@ -96,7 +96,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // The Owner's spending gates: every gate's state, and a re-open with the key. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before any gate is asked.
     { route: 'GET /v1/admin/gates', auth: 'staff', resource: 'staff-team', action: 'gates-read' },
     { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' },
-    // The stories and reports that did not finish (0239): the list, for the Owner or a member who may read AI work (0235), asked inside the
+    // The stories and reports that did not finish (0242): the list, for the Owner or a member who may read AI work (0235), asked inside the
     // database before anything is read; and "Try again", the Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
     { route: 'GET /v1/admin/late-work', auth: 'staff', resource: 'staff-team', action: 'late-work-read' },
     { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' }
@@ -124,7 +124,7 @@ export interface StaffHttpApplication {
     aiCost?: AiCostStaffService;
     /** The AI problems read (0234) and every AI call of one debate (0236), for the Owner or a reader; absent, the routes answer 404. */
     aiProblems?: AiProblemsStaffService;
-    /** Late, not lost (0239): the stories and reports that did not finish, and the Owner's "Try again"; absent, the routes answer 404. */
+    /** Late, not lost (0242): the stories and reports that did not finish, and the Owner's "Try again"; absent, the routes answer 404. */
     lateWork?: LateWorkStaffService;
     /** Reading the AIs' work (0235): "Read this reply" and the Owner's list of who may read; absent, the routes answer 404. */
     aiWork?: AiWorkReadStaffService;

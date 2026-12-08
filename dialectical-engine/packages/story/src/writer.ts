@@ -206,7 +206,7 @@ export interface StoryWriterDependencies {
    */
   readonly charts?: boolean;
   /**
-   * Late, not lost (0239): asked with a FAILED record of a write that carries no `StoryWriteOptions.holdFailure` of its own, before
+   * Late, not lost (0242): asked with a FAILED record of a write that carries no `StoryWriteOptions.holdFailure` of its own, before
    * it is stored; true keeps it back (the runner has kept the story late, its material sealed), false stores it as before. Absent:
    * every FAILED record is stored, as before.
    */

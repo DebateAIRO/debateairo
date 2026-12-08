@@ -5,7 +5,7 @@ import type { TemplatedMailChannel } from "./mail-channel.js";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
 
 /**
- * LATE, NOT LOST: THE TEAM'S EMAIL (migration 0239). A story or a report still not written after a day of tries is emailed once to
+ * LATE, NOT LOST: THE TEAM'S EMAIL (migration 0242). A story or a report still not written after a day of tries is emailed once to
  * the team's support address (`SELLER_COMPANY.emails.general`, the address every mail to a person names for replies), through the
  * site's own mail program and daily limit, as a team notice. The mail holds the step, the item's and the debate's ids, the tries,
  * the last failure's code and the team page's link: never a word of the debate or of a reply, never the person or their address.

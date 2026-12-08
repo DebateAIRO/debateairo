@@ -1,5 +1,5 @@
-// tests/integration/late-work-0239.test.ts
-// Migration 0239 on real PostgreSQL: a story or a report whose writers all failed on our side is kept as late. Unless a test says
+// tests/integration/late-work-0242.test.ts
+// Migration 0242 on real PostgreSQL: a story or a report whose writers all failed on our side is kept as late. Unless a test says
 // otherwise every row is written by the code that writes it in the product: a story's first failure by the runner's own ports on the
 // runner's login (its material sealed under the debate's key, then read back), each try by the runner's take and failure on the same
 // login, the team's email by the API's claim and completion on its system login, the person's read on the API's request login inside
@@ -89,7 +89,7 @@ afterAll(async () => {
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
 });
 
-describe("0239: late, not lost", () => {
+describe("0242: late, not lost", () => {
   it("a story's first failure keeps it late, its material sealed under the debate's key and read back the same; a second open changes nothing", async () => {
     const story = await lateStory("kept");
     expect(story.opened).toBe("OPENED");
@@ -274,7 +274,7 @@ describe("0239: late, not lost", () => {
 
   it("applies a second time over itself and keeps its rows", async () => {
     const before = (await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.late_work")).rows[0]!.n;
-    await database.pool.query(await readFile(new URL("../../migrations/0239_late_work.sql", import.meta.url), "utf8"));
+    await database.pool.query(await readFile(new URL("../../migrations/0242_late_work.sql", import.meta.url), "utf8"));
     expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM identity.late_work")).rows[0]!.n).toBe(before);
   }, 120_000);
 });

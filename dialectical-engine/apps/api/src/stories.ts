@@ -25,7 +25,7 @@ export interface AnswerStoryApplication {
     ownership: RunOwnershipAccess;
   }>): Promise<Readonly<{ answerVersion: number; storedAt: Date }> | null>;
   /**
-   * Late, not lost (0239): whether the answer's story is kept as late (its writers all failed on our side): RETRYING while the site
+   * Late, not lost (0242): whether the answer's story is kept as late (its writers all failed on our side): RETRYING while the site
    * tries it again, GIVEN_UP once the team is looking into it; null when it is not late. Absent: never late.
    */
   readStoryLate?(input: Readonly<{
@@ -46,7 +46,7 @@ export function storyOwnership(ownership: RunOwnershipAccess): { ownerRef?: stri
 export class RepositoryAnswerStoryApplication implements AnswerStoryApplication {
   constructor(
     private readonly repository: Pick<StoryRepository, "readForAnswer" | "readStoryAnchor">,
-    /** 0239's owner read (`PostgresLateWorkOwnerRepository`); absent: no story is ever read as late. */
+    /** 0242's owner read (`PostgresLateWorkOwnerRepository`); absent: no story is ever read as late. */
     private readonly late?: Pick<PostgresLateWorkOwnerRepository, "readOwn">
   ) {}
 

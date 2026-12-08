@@ -228,7 +228,7 @@ describe("NV-08 · run-key provision cleanup skips owners the intent trigger ref
     // its three erasure functions on origin/dev) and CONTENT_PROVISION_SIGNATURES (index.ts).
     // The V4 line's steps added ten forget functions of an erased debate to the erasure list (38) and the carry-on dig's
     // key provision to the provision list (8); the run-3 functions stay in erasure_reconcile, outside both counts. Publishing
-    // waits (0237) added the forget function of an erased debate's wait (39). Late, not lost (0239) added the forget function of
+    // waits (0237) added the forget function of an erased debate's wait (39). Late, not lost (0242) added the forget function of
     // an erased debate's late story or report (40).
     expect(counts).toEqual({ erasure: 40, provision: 8 });
 

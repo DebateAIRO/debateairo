@@ -78,7 +78,7 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   FORGET_ERASED_DEBATE_PUBLIC_TREE,
   // 0237: its publishing wait and the refusal codes it keeps.
   FORGET_ERASED_DEBATE_PUBLISH_WAIT,
-  // 0239: its late story or report, with a late story's sealed material.
+  // 0242: its late story or report, with a late story's sealed material.
   FORGET_ERASED_DEBATE_LATE_WORK
 ] as const);
 /** K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release (counting identity, core, serve) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its 0178 section. */

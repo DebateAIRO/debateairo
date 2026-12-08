@@ -3,7 +3,7 @@ import type { StaffContext } from "@debateai/kernel";
 import { guardedAuthorityQuery } from "./staff-access.js";
 
 /**
- * Late, not lost (migration 0239), through its definers only. A story or a report whose writers all failed on our side is kept as
+ * Late, not lost (migration 0242), through its definers only. A story or a report whose writers all failed on our side is kept as
  * late and tried again; ids, codes and times pass here, and for a story its own material, sealed by the caller under the debate's
  * key (carrier `LATE_WORK_CARRIER`, bound to the story's answer id) and handed back sealed.
  *  - The runner (outside any request: the cross-account marker): the first failure (`open`), the late stories due (`readStoriesDue`),
@@ -111,7 +111,7 @@ export class PostgresLateWorkOwnerRepository {
   }
 }
 
-/** The team's (the API's billing role, through 0239's doors, each asking its door before and after). */
+/** The team's (the API's billing role, through 0242's doors, each asking its door before and after). */
 export class PostgresLateWorkStaffRepository {
   constructor(private readonly pool: Pool) {}
 

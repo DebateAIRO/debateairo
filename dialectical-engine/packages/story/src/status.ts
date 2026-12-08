@@ -34,7 +34,7 @@ export const STORY_UNREADABLE: DerivedStoryStatus = Object.freeze({
 });
 
 /**
- * Late, not lost (0239): the two reasons a story still being written (WRITING) carries once its writers all failed on our side.
+ * Late, not lost (0242): the two reasons a story still being written (WRITING) carries once its writers all failed on our side.
  * STORY_LATE: the site is trying it again by itself. STORY_LATE_TEAM: a day of tries is over and the team is looking into it.
  * The page says, in plain words, that it is late and nothing is lost.
  */
@@ -68,7 +68,7 @@ export function deriveStoryStatus(input: {
   readonly answerCreatedAt: Date;
   readonly now: Date;
   /**
-   * Late, not lost (0239): the story's writers all failed on our side and it is kept as late. RETRYING while the site tries it
+   * Late, not lost (0242): the story's writers all failed on our side and it is kept as late. RETRYING while the site tries it
    * again by itself, GIVEN_UP once a day of tries is over and the team is looking into it. Either way it is still being written
    * (WRITING), whatever its age, with the reason the page words it by; absent or null: not late.
    */

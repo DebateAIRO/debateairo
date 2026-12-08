@@ -6,7 +6,7 @@ import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 import type { StaffAlertIntentProducer } from "./alerts.js";
 
 /**
- * LATE, NOT LOST, over HTTP (migration 0239). The AI problems tab's group "Stories and reports that did not finish": every story and
+ * LATE, NOT LOST, over HTTP (migration 0242). The AI problems tab's group "Stories and reports that did not finish": every story and
  * report whose writers all failed on our side that is still late, and those that changed in the last 1, 7 or 30 days, with the item's
  * ids, its tries, its last failure's code and whether the team's email went out; ids, codes, counts and times only, never the account,
  * the question or a reply. The calls of each try are the debate's own calls ("Every AI call"), opened from the item's run.

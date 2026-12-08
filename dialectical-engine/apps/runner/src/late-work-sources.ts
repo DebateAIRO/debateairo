@@ -6,7 +6,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import type { LateStoryPorts } from "./late-work.js";
 
 /**
- * A late story's ports on the runner's own pool (0239): its rows, and its material sealed under the debate's own key and bound to
+ * A late story's ports on the runner's own pool (0242): its rows, and its material sealed under the debate's own key and bound to
  * the story's answer id (carrier identity.late_work, the id as Postgres renders it, lower case), each inside the run's content lease.
  * Opening a debate whose private content is gone (erased) answers null.
  */

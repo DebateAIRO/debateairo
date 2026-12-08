@@ -107,7 +107,7 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
   // map-f16 + r2-11 (review F10, as in V4Panel): "You can dig or write your report now." only where a dig can start now;
   // elsewhere the approved line stops after "You don't need to wait."
   const missingKey = props.canDigNow ? (fallback.length > 0 ? "v4.panel.fallbackMissing" : "v4.panel.storyMissing") : "v4.panel.noShortAnswerNoDig";
-  // Late, not lost (0239), as in V4Panel: each line that would say the short answer is being written or missing says it is late.
+  // Late, not lost (0242), as in V4Panel: each line that would say the short answer is being written or missing says it is late.
   const lateKey = map.storyLate === undefined ? null : map.storyLate === "RETRYING" ? "v4.story.lateRetrying" : "v4.story.lateWithTheTeam";
   const words = headline.length > 0 || summary.length > 0
     ? (

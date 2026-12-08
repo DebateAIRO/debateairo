@@ -404,7 +404,7 @@ export function composePublicReport(input: Readonly<{
       attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
-    // Late, not lost (0239): a report whose answer failed on our side is tried again for a day, each try replaying the answered calls
+    // Late, not lost (0242): a report whose answer failed on our side is tried again for a day, each try replaying the answered calls
     // of the ones before, before it is stored FAILED (its asker may then write it again) and the team is emailed.
     replayBookOf: (carrierRunId: string, subjects: string | readonly string[]) => readReplayBook(pool, carrierRunId, subjects),
     lateWork: lateReportPortsOf(pool),

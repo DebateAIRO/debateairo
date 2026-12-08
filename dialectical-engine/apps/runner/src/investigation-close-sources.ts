@@ -673,7 +673,7 @@ export function composeInvestigationClose(input: Readonly<{
     }),
     reserveMicros: input.reserveMicros,
     replayBookOf: (rootRunId: string, subject: string | readonly string[]) => readReplayBook(pool, rootRunId, subject),
-    // Late, not lost (0239): a version whose answer failed on our side is tried again for a day before it is stored FAILED.
+    // Late, not lost (0242): a version whose answer failed on our side is tried again for a day before it is stored FAILED.
     lateWork: lateReportPortsOf(pool),
     ...(input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount }),
     ...(input.payerOf === undefined ? {} : { payerOf: input.payerOf }),
@@ -690,7 +690,7 @@ export function composeInvestigationClose(input: Readonly<{
   });
 }
 
-/** The late-work ports of a closing (0239) on the runner's pool: the late item's rows and the subjects of its earlier tries. */
+/** The late-work ports of a closing (0242) on the runner's pool: the late item's rows and the subjects of its earlier tries. */
 export function lateReportPortsOf(pool: Pool): LateReportPorts {
   return Object.freeze({
     repository: new PostgresLateWorkRunnerRepository(pool),

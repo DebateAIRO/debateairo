@@ -176,7 +176,7 @@ export type InvestigationCloseSettings = Readonly<{
   /** The book of the calls already answered under one subject, or under several (a closing's earlier tries). */
   replayBookOf?: (rootRunId: string, subjectItemId: string | readonly string[]) => Promise<ReplayBook>;
   /**
-   * Late, not lost (0239): a version whose answer failed on our side is not stored FAILED at once; it is kept as late and tried again
+   * Late, not lost (0242): a version whose answer failed on our side is not stored FAILED at once; it is kept as late and tried again
    * by the sweep, spaced as a dig's steps, for a day, each try under a subject of its own that replays the earlier tries' answered
    * calls; after the day it is stored FAILED as before (its person may write it again) and the team is emailed. Absent: as before.
    */
@@ -299,7 +299,7 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
       log("INVESTIGATION_REPORT_UNMAPPED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, runId: closing.rootRunId, code: codeOf(error) });
       return "UNMAPPED";
     }
-    // Late, not lost (0239): a version already late is tried only when its next try is due; one whose day is over is stored FAILED.
+    // Late, not lost (0242): a version already late is tried only when its next try is due; one whose day is over is stored FAILED.
     const reportId = reportIdOf(settings, closing);
     const kind = settings.publicReport === undefined ? "REPORT" as const : "PUBLIC_REPORT" as const;
     const late = settings.lateWork === undefined ? null : await settings.lateWork.repository.takeTry(kind, reportId);

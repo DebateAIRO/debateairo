@@ -70,7 +70,7 @@ export interface InvestigationReportPorts {
   /** The envelopes opened under the ROOT's run key, in order; null when its private content was erased meanwhile. */
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
   /**
-   * Late, not lost (0239): the root's items still late (`PostgresLateWorkOwnerRepository.readOwn`), so a version being tried again
+   * Late, not lost (0242): the root's items still late (`PostgresLateWorkOwnerRepository.readOwn`), so a version being tried again
    * and one handed to the team read so. Absent: no version reads late.
    */
   readLate?(ownerRef: string, rootRunId: string): Promise<readonly LateWorkOwnItem[]>;
@@ -89,7 +89,7 @@ const finished = (version: InvestigationReportVersion): boolean =>
   version.state === "READY" || version.state === "READY_WITH_RESERVATION";
 
 /**
- * 0239: which closings are late, by version: a closing still being tried again (RETRYING), or one whose day of tries is over and
+ * 0242: which closings are late, by version: a closing still being tried again (RETRYING), or one whose day of tries is over and
  * which was stored FAILED for its person to write again (GIVEN_UP). A read of that state that fails reads as none late.
  */
 async function lateVersionsOf(ports: InvestigationReportPorts, ownerRef: string | null, investigationId: string, rootRunId: string)

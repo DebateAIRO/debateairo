@@ -25,7 +25,7 @@ export function lateWorkPressable(item: LateWorkItem): boolean {
 }
 
 /**
- * Late, not lost (migration 0239), in the AI problems tab: "Stories and reports that did not finish". Each story or report whose
+ * Late, not lost (migration 0242), in the AI problems tab: "Stories and reports that did not finish". Each story or report whose
  * writers all failed on our side, still late or changed in the last 30 days: which one, its debate, how many tries, the last failure's
  * code, when the next try may start and whether the team's email went out; ids and codes only, never the person's words. Its tries'
  * own calls are the debate's: open them under "Every AI call" with the debate's id. "Try again" (the Owner only) starts one more day

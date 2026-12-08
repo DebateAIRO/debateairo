@@ -1368,7 +1368,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
   // rule), on the API's billing role, as the AI cost reads.
   aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
-  // Late, not lost (0239): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
+  // Late, not lost (0242): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
   lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
@@ -1606,7 +1606,7 @@ const publicFlagNoticesTimer = startTeamLimitNotices({
   }),
   readEmail: readAccountEmail
 }, releaseWatcher);
-// 0239: a story or a report still not written after a day of tries, once, to the team's support address: ids and codes only.
+// 0242: a story or a report still not written after a day of tries, once, to the team's support address: ids and codes only.
 const lateWorkMailTimer = startLateWorkMail({
   repository: new PostgresLateWorkMailRepository(pool),
   mail: new TemplatedMailSender({
@@ -2196,7 +2196,7 @@ const billingRouteOptions: BillingRouteOptions | undefined =
         ...(providerOnlyIntake === undefined ? {} : { netopiaNotices: providerOnlyIntake })
       });
 const DATA_EXPORT_TICK_MS = 15_000;
-// 0239: a story kept as late reads as still being written, with the reason its page words it by.
+// 0242: a story kept as late reads as still being written, with the reason its page words it by.
 const lateWorkOwner = new PostgresLateWorkOwnerRepository(pool);
 const ownerStories = new RepositoryAnswerStoryApplication(storyRepository, lateWorkOwner);
 const ownerDisclosures = new RepositoryAnswerDisclosureApplication(new ServeDisclosureRepository(pool));
@@ -2332,7 +2332,7 @@ const api = buildApi({
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool),
-    // 0239: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
+    // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
     readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },
   // The report by email (0198): a ticked press keeps its wish on the request login, inside the person's own request.

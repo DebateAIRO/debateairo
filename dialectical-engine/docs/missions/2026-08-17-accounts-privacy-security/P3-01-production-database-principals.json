@@ -4086,7 +4086,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0239_late_work.sql",
+      "source": "migrations/0242_late_work.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea)",
         "EXECUTE ON FUNCTION identity.read_late_stories_due(integer)",
@@ -4100,7 +4100,7 @@
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0239_late_work.sql",
+      "source": "migrations/0242_late_work.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid)",
         "EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean)",
@@ -4109,7 +4109,7 @@
     },
     {
       "roleName": "debateai_staff_security_owner",
-      "source": "migrations/0239_late_work.sql",
+      "source": "migrations/0242_late_work.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.late_work_list_internal(integer)",
         "EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid)"
@@ -4117,7 +4117,7 @@
     },
     {
       "roleName": "debateai_erasure_runtime",
-      "source": "migrations/0239_late_work.sql",
+      "source": "migrations/0242_late_work.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid)"
       ]

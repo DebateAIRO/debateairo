@@ -97,7 +97,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0136 the investigation's final report: one per closing.
       "investigation_report",
       "investigation_reserve_event",
-      // 0239 late, not lost: one row per story or report whose writers all failed on our side; it leaves with the account.
+      // 0242 late, not lost: one row per story or report whose writers all failed on our side; it leaves with the account.
       "late_work",
       "login_challenge",
       // 0138 tree updates: the main answer's new versions.

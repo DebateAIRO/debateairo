@@ -648,7 +648,7 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     catalogue: "owner", subject: "owner.moderationMail.failedSubject",
     paragraphs: ["owner.moderationMail.failed"], params: {}
   }),
-  // 0239: a story or a report still not written after a day of tries, to the team's support address. Ids, the
+  // 0242: a story or a report still not written after a day of tries, to the team's support address. Ids, the
   // step, the tries and the last failure's code, and the team page's link: never a word of the debate or a reply, never the person.
   LATE_WORK_STUCK: define({
     catalogue: "owner", subject: "owner.lateWork.subject",

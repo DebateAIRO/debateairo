@@ -65,7 +65,7 @@ export * from "./ai-problems.js";
 export * from "./ai-work-reading.js";
 // Publishing waits for its checks (0237): the press's wait, the owner's read and stop, and the sweep's tries and publish.
 export * from "./publish-wait.js";
-// Late, not lost (0239): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
+// Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
 export * from "./late-work.js";
 // The Owner's re-open of a halted spending gate: the door that uses the key proof and writes the audit row (0209).
 export * from "./gate-reopen.js";

@@ -1,9 +1,9 @@
 // tests/unit/late-work.test.ts
-// Late, not lost (0239): a debate's story whose writers all failed on our side is kept as late, its material sealed, instead of being
+// Late, not lost (0242): a debate's story whose writers all failed on our side is kept as late, its material sealed, instead of being
 // stored FAILED; a later try writes it from the same words under a subject of its own, every call an earlier try was answered read back
 // from the record (nothing paid twice); a money stop ends the tries at once; an erased debate ends them; a report's closing is kept late
 // the same way and stored FAILED once its day is over. The database's clock (spacing, the day, the email) is tested on real rows in
-// tests/integration/late-work-0239.test.ts; here its spacing is pinned equal to a dig step's.
+// tests/integration/late-work-0242.test.ts; here its spacing is pinned equal to a dig step's.
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Pool } from "@debateai/db";
@@ -164,7 +164,7 @@ describe("late, not lost: which failures are tried again", () => {
   it("is spaced as a dig's steps are, and the database's clock says the same: 5 minutes, doubling to 2 hours, for one day", async () => {
     expect(LATE_WORK_RETRY).toBe(DIG_RESULT_RETRY);
     expect(DIG_RESULT_RETRY).toEqual({ firstWaitMs: 5 * 60_000, longestWaitMs: 2 * 60 * 60_000, giveUpMs: 24 * 60 * 60_000 });
-    const sql = await readFile(new URL("../../migrations/0239_late_work.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../../migrations/0242_late_work.sql", import.meta.url), "utf8");
     const wait = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION identity.late_work_wait_internal"), sql.indexOf("-- 3. The runner's functions"));
     expect(wait).toContain("mins => (5 * (2 ^ least(greatest(p_round_tries, 1) - 1, 10)))::integer), interval '2 hours')");
     expect(sql.match(/interval '24 hours'/gu)).toHaveLength(2);

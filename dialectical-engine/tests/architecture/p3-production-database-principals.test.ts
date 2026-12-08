@@ -2126,12 +2126,12 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0241_export_improve_setting_and_publish_waits.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_improve_setting(uuid,uuid)", "EXECUTE ON FUNCTION identity.read_data_export_publish_waits(uuid,uuid)"]
 },
-// 0239: late, not lost. The runner's open, list, take, failure and end, the estimate's hold and the email's claim and completion on
+// 0242: late, not lost. The runner's open, list, take, failure and end, the estimate's hold and the email's claim and completion on
 // the cross-account marker; the person's read and the team's two doors on the API's billing role; the doors' two bodies for the staff
 // owner, who owns the doors; the erasure's forget on the erasure login.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0239_late_work.sql",
+  "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,jsonb,bytea)", "EXECUTE ON FUNCTION identity.read_late_stories_due(integer)",
     "EXECUTE ON FUNCTION identity.take_late_work_try(text,uuid)", "EXECUTE ON FUNCTION identity.record_late_work_failure(text,uuid,text,boolean)",
     "EXECUTE ON FUNCTION identity.end_late_work(text,uuid,text)", "EXECUTE ON FUNCTION identity.run_story_is_late(uuid)",
@@ -2139,18 +2139,18 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0239_late_work.sql",
+  "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_own_late_work(uuid,uuid)", "EXECUTE ON FUNCTION staff.read_late_work(jsonb,text,integer,boolean)",
     "EXECUTE ON FUNCTION staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb)"]
 },
 {
   "roleName": "debateai_staff_security_owner",
-  "source": "migrations/0239_late_work.sql",
+  "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.late_work_list_internal(integer)", "EXECUTE ON FUNCTION identity.press_late_work_internal(text,uuid,uuid,uuid)"]
 },
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0239_late_work.sql",
+  "source": "migrations/0242_late_work.sql",
   "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_late_work(uuid)"]
 }
 ]);
@@ -3515,8 +3515,8 @@ it("discloses exactly 0241's grants: the export's two new readers to the export 
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0239's grants: the runner's, the estimate's and the email's to the cross-account marker, the page and the doors to the API's billing role, the bodies to the staff owner, the forget to the erasure login", async () => {
-  const SOURCE = "migrations/0239_late_work.sql";
+it("discloses exactly 0242's grants: the runner's, the estimate's and the email's to the cross-account marker, the page and the doors to the API's billing role, the bodies to the staff owner, the forget to the erasure login", async () => {
+  const SOURCE = "migrations/0242_late_work.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";

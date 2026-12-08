@@ -256,7 +256,7 @@ export type V4Map = Readonly<{
   /** W4-6: NONE on a dig's own map: a dig keeps its points and its answer text and writes no story (owner Q-D13). */
   storyState: "READY" | "WRITING" | "UNAVAILABLE" | "NONE";
   /**
-   * Late, not lost (0239): the short answer's writers all failed on our side and the site keeps trying (RETRYING), or after a day
+   * Late, not lost (0242): the short answer's writers all failed on our side and the site keeps trying (RETRYING), or after a day
    * the team is looking into it (WITH_THE_TEAM). The page says so in calm words, never as an error, whether or not it still waits.
    * Absent: not late.
    */

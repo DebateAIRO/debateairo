@@ -8,11 +8,11 @@ import { DIG_RESULT_RETRY, trySubjectOf } from "./dig-retry.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 
 /**
- * LATE, NOT LOST (migration 0239). A debate's story, an investigation's report or a public debate's report whose writers and
+ * LATE, NOT LOST (migration 0242). A debate's story, an investigation's report or a public debate's report whose writers and
  * checkers all failed on our side (every AI, the same one asked again and the backups of other makers) is not final: it is kept
  * as late and tried again by itself, spaced as a dig's steps are (dig-retry.ts DIG_RESULT_RETRY: 5 minutes, doubling to 2 hours,
  * for a day), each try under a subject of its own that replays every call an earlier try got answered, so nothing paid for is
- * bought again. The database holds the clock (0239's identity.late_work): which try may start when, when a day is over, and the one
+ * bought again. The database holds the clock (0242's identity.late_work): which try may start when, when a day is over, and the one
  * email to the team. After a day the tries stop; a story then waits for the Owner's "Try again" on the team page, which starts one
  * more day; a report is stored FAILED as before and its person may write it again.
  *
@@ -32,7 +32,7 @@ const RETRIABLE_SUFFIXES: ReadonlySet<string> = new Set(["WRITE_REJECTED", "TRAN
   "ROLE_UNAVAILABLE", "INPUT_UNREAD"]);
 const LATE_CODE = /^(?:STORY|INVESTIGATION_REPORT)_([A-Z_]+)$/u;
 
-/** How a late item is spaced: a dig step's spacing, pinned equal to 0239's identity.late_work_wait_internal by its test. */
+/** How a late item is spaced: a dig step's spacing, pinned equal to 0242's identity.late_work_wait_internal by its test. */
 export const LATE_WORK_RETRY = DIG_RESULT_RETRY;
 
 /** Whether a story's or a report's failure code is ours and may pass on a later try (never a money stop, never too large). */

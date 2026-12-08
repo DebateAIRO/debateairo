@@ -3075,23 +3075,23 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0241: 0241, `export-improve-setting-and-publish-waits-forward0241.json`, and", "0131 to 0241 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
-  it("chains late, not lost 0239 after 0238 as an expand step that adds one table and eighteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains late, not lost 0242 after 0241 as an expand step that adds one table and eighteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     // A story or a report whose writers all failed on our side, kept as late and tried again. Found by name, so a later step leaves this
     // test as it is; while it is the chain head it also pins the list's end and the step-before pointer, below.
-    const at = names.indexOf("0239_late_work.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0238_cache_write_tokens.sql", "0239_late_work.sql"]);
+    const at = names.indexOf("0242_late_work.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0241_export_improve_setting_and_publish_waits.sql", "0242_late_work.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/late-work-forward0239.json")).toString("utf8"))).toEqual({
-      version: "late-work-forward0239-v1",
+    expect(JSON.parse((await bytesOf("lineage/late-work-forward0242.json")).toString("utf8"))).toEqual({
+      version: "late-work-forward0242-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0238_cache_write_tokens.sql", manifestSha256: sha256(await bytesOf("lineage/cache-write-tokens-forward0238.json")), verifierSha256: previous.verifierSha256 },
-      migration: { name: "0239_late_work.sql", sha256: sha256(await bytesOf("0239_late_work.sql")) },
+      previous: { name: "0241_export_improve_setting_and_publish_waits.sql", manifestSha256: sha256(await bytesOf("lineage/export-improve-setting-and-publish-waits-forward0241.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0242_late_work.sql", sha256: sha256(await bytesOf("0242_late_work.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/late-work-forward0239.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/late-work-forward0242.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -3139,26 +3139,26 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(statements.match(/interval '24 hours'/gu)).toHaveLength(2);
     expect(statements).toContain("CHECK (round BETWEEN 1 AND 20)");
     expect(statements).toContain("PERFORM staff.require_http_authority(p_context, p_token, 'TEAM_GRANT');");
-    const loader = await readFile(new URL("migration-forward0239.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0238_cache_write_tokens.sql";');
+    const loader = await readFile(new URL("migration-forward0242.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0241_export_improve_setting_and_publish_waits.sql";');
     for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
     expect(loader).toContain('"identity.late_work"');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## Late, not lost (0239)"));
-    expect(section.startsWith("## Late, not lost (0239)")).toBe(true);
-    for (const needle of ["0238", "0239_late_work.sql", "late-work-forward0239.json", "packages/db/src/migration-forward0239.ts",
-      "MIGRATION_FORWARD0239_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+    const section = readme.slice(readme.indexOf("## Late, not lost (0242)"));
+    expect(section.startsWith("## Late, not lost (0242)")).toBe(true);
+    for (const needle of ["0241", "0242_late_work.sql", "late-work-forward0242.json", "packages/db/src/migration-forward0242.ts",
+      "MIGRATION_FORWARD0242_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
       "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
-      "debateai_erasure_runtime", "debateai_staff_security_owner", "identity.late_work", "CONTENT_CARRIERS", "tests/integration/late-work-0239.test.ts",
+      "debateai_erasure_runtime", "debateai_staff_security_owner", "identity.late_work", "CONTENT_CARRIERS", "tests/integration/late-work-0242.test.ts",
       "TEAM_GRANT", "late-work:<item>", "DIG_RESULT_RETRY", "LATE_WORK_DEBATE_NOT_ERASED",
       ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and late, not lost \(0239, below\) the one hundred and twenty-ninth[.,]/u);
+    expect(flat).toMatch(/and late, not lost \(0242, below\) the one hundred and thirty-first[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0239_late_work.sql") {
-      expect(flat).toContain("(0239, below) the one hundred and twenty-ninth. A step is added");
-      for (const needle of ["(after 0239: 0239, `late-work-forward0239.json`, and", "0131 to 0239 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0242_late_work.sql") {
+      expect(flat).toContain("(0242, below) the one hundred and thirty-first. A step is added");
+      for (const needle of ["(after 0242: 0242, `late-work-forward0242.json`, and", "0131 to 0242 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {

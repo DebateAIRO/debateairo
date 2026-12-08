@@ -5,7 +5,7 @@ import { privateAdminRequester } from "./teamLimitApi.js";
 export type LateWorkClient = ReturnType<typeof createLateWorkClient>;
 
 /**
- * Late, not lost (migration 0239) on the Team page: the stories and reports whose writers all failed on our side, still late or
+ * Late, not lost (migration 0242) on the Team page: the stories and reports whose writers all failed on our side, still late or
  * changed in the last days, and the Owner's "Try again" for a story given up after its day of tries. Ids and codes only.
  */
 export function createLateWorkClient({ fetchImplementation = fetch, apiBase = API_BASE }: { fetchImplementation?: typeof fetch; apiBase?: string } = {}) {

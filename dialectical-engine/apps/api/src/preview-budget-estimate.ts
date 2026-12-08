@@ -253,7 +253,7 @@ const PREVIEW_UNFINISHED_RUNS_MAX = 64;
  * deadline plus the unbilled retry's cooldown), so a story that died without a row stops holding.
  * A dig writes no story: its rewrite, climb and any main-answer update take the story's place and its hold, until 0153's
  * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once.
- * Late, not lost (0239): a story whose writers all failed on our side is tried again for a day, its tries up to two hours apart,
+ * Late, not lost (0242): a story whose writers all failed on our side is tried again for a day, its tries up to two hours apart,
  * so it is held for its whole story while it is being tried (identity.run_story_is_late), whatever the gap since its last call; a
  * story given up after its day stops holding until the Owner's "Try again" starts another day.
  */

@@ -427,7 +427,7 @@ export const DigRetryResponseSchema = z.object({
 }).strict();
 
 /**
- * Late, not lost (migration 0239): the stories and reports whose writers all failed on our side, as the AI problems tab lists them
+ * Late, not lost (migration 0242): the stories and reports whose writers all failed on our side, as the AI problems tab lists them
  * under "Stories and reports that did not finish". Ids, codes, counts and times: never the account, the question or a reply. A story
  * given up after its day of tries may be pressed "Try again" by the Owner (`may_press`); a report was stored FAILED and its person
  * may write it again.

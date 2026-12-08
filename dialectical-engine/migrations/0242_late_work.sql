@@ -1,4 +1,4 @@
--- 0239 · Late, not lost (migrations/lineage/README.md "Late, not lost (0239)").
+-- 0242 · Late, not lost (migrations/lineage/README.md "Late, not lost (0242)").
 --
 -- Plain words. A debate ends with its story (the readable account of the debate); an investigation ends with its report, and a
 -- public debate with its public report. Each is written by one AI and checked by another, and when those fail other makers' AIs
