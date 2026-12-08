@@ -83,6 +83,7 @@
   "home.closingLede": "질문 하나를 해 보세요. 쉬운 답변과 그 답변을 뒷받침하는 쟁점, 아직 해결되지 않은 것을 받아 볼 수 있습니다.",
   "home.pricingCopyTaxIncluded": "무료로 시작하세요. 유료 요금제는 세금 포함 월 {price}부터입니다. 언제든 취소할 수 있습니다.",
   "home.pricingCopyNoTax": "무료로 시작하세요. 유료 요금제는 월 {price}부터이며 세금은 추가되지 않습니다. 언제든 취소할 수 있습니다.",
+  "home.pricingCopyTaxAtPayment": "무료로 시작하세요. 유료 요금제는 월 {price}부터이며 결제 시 세금이 추가됩니다. 언제든 취소할 수 있습니다.",
   "home.pricingCopyChoose": "무료로 시작하세요. 유료 요금제 가격에는 거주 국가의 세금이 포함되어 있습니다. 언제든 취소할 수 있습니다.",
   "home.pricingCopyFree": "무료로 시작하세요. 카드는 필요 없습니다.",
   "home.pricingLink": "요금제 보기",

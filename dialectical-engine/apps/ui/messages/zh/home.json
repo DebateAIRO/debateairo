@@ -83,6 +83,7 @@
   "home.closingLede": "提出一个问题。您会得到一个通俗易懂的答案、它所依据的要点，以及仍无定论之处。",
   "home.pricingCopyTaxIncluded": "免费开始。付费方案每月 {price} 起（含税）。可随时取消。",
   "home.pricingCopyNoTax": "免费开始。付费方案每月 {price} 起（不另加税费）。可随时取消。",
+  "home.pricingCopyTaxAtPayment": "免费开始。付费方案每月 {price} 起，结账时另加税费。可随时取消。",
   "home.pricingCopyChoose": "免费开始。付费方案的价格已包含您所在国家/地区的税费。可随时取消。",
   "home.pricingCopyFree": "免费开始。无需银行卡。",
   "home.pricingLink": "查看方案",

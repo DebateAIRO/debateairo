@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Lemondás.", text: "Lemondás. Bármikor lemondhatja előfizetését a Beállítások → Előfizetés menüpontban egyetlen megerősítő kattintással, vagy a dezbatere.ro/cancel címen elérhető lemondási oldalon, amelyhez nem kell bejelentkeznie. A lemondás az aktuális számlázási időszak végén lép hatályba, addig pedig megmarad a hozzáférése. A lemondást nem tesszük nehezebbé az előfizetésnél." },
       { kind: "p", lead: "Az árváltozások", text: "Az árváltozások kizárólag megújításkor lépnek hatályba. Legalább 30 nappal korábban e-mailben értesítjük Önt az új árról, és lemondási hivatkozást biztosítunk. Ha az Ön országának joga kifejezett hozzájárulását követeli meg egy árváltozáshoz, azt kérjük Öntől; egyébként, ha nem tesz semmit, az új ár a következő megújítástól alkalmazandó. A regionális szabályokat az A. melléklet ismerteti." },
       { kind: "p", lead: "Sikertelen fizetések.", text: "Sikertelen fizetések. Ha egy fizetés sikertelen, 7 napig újra megkíséreljük, és e-mailben figyelmeztetjük Önt, mielőtt fiókját ingyenes csomagra állítanánk vissza. Sikertelen fizetés miatt nem töröljük vitáit." },
-      { kind: "p", lead: "Adók és a fizetés kedvezményezettje.", text: "Adók és a fizetés kedvezményezettje. Az árak tartalmazzák a héát, az áruk és szolgáltatások adóját vagy a forgalmi adót; ez az Ön lakóhelyétől függ, és a fizetés előtt megjelenik. Az eladó a DMS Merchandise Shop S.R.L., amely kiállítja az Ön számláját, és felelős marad magáért a szolgáltatásért, valamint e Feltételekért." },
+      { kind: "p", lead: "Adók és a fizetés kedvezményezettje.", text: "Adók és a fizetés kedvezményezettje. Az árak tartalmazzák a héát vagy az áruk és szolgáltatások adóját; ez az Ön lakóhelyétől függ. Az Egyesült Államokban és Kanadában az árak adó nélkül jelennek meg, és a számlázási címére vonatkozó forgalmi adót (vagy az áruk és szolgáltatások adóját, a harmonizált forgalmi adót vagy a tartományi adót) a fizetéskor adjuk hozzá. A végösszeg mindkét esetben a fizetés előtt megjelenik. Az eladó a DMS Merchandise Shop S.R.L., amely kiállítja az Ön számláját, és felelős marad magáért a szolgáltatásért, valamint e Feltételekért." },
       { kind: "p", lead: "Fizetési módok.", text: "Fizetési módok. Ön bankkártyával fizet. Visa és Mastercard kártyát fogadunk el; American Express kártyát nem fogadunk el. A kártyás fizetéseket a NETOPIA Payments (netopia-payments.com) dolgozza fel, és az Ön teljes kártyaszáma soha nem jut el hozzánk." },
       { kind: "p", lead: "Szállítás.", text: "Szállítás. A Dialectical Engine online szolgáltatás, így semmit sem szállítunk ki Önnek. Fizetős csomagjának funkciói a fizetés megerősítése után azonnal elérhetők a fiókjában." },
       { kind: "p", lead: "Visszaterhelések.", text: "Visszaterhelések. Ha Ön vitat egy terhelést a kártyakibocsátójánál, a vita rendezéséig felfüggeszthetjük a fizetős funkciókat. Ezért nem számítunk fel díjat." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "26178741f0adfc56dde058d72f952305fbf22c7e62f82ca1f7c486dd6fd45865",
+  sha256: "fba0c85816d1af497716a1602d0b5c3407772d2f031151117667cb002fb460a7",
   eyebrow: "SZOLGÁLTATÁSI FELTÉTELEK · v1.0 · HATÁLYOS 2026. DECEMBER 7.",
   title: "Amit Ön elfogad",
   lede: "Az Ön és a DMS Merchandise Shop S.R.L. közötti szerződés közérthetően. Tizenkilenc szakasz és az A. melléklet — görgessen a végére.",

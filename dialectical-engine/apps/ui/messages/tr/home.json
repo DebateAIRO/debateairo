@@ -84,6 +84,7 @@
   "home.closingLede": "Bir soru sorun. Sade bir yanıt alırsınız: yanıtın dayandığı noktaları ve hâlâ açık olanları da görürsünüz.",
   "home.pricingCopyTaxIncluded": "Ücretsiz başlayın. Ücretli planlar vergi dahil ayda {price} tutarından başlar. İstediğiniz zaman iptal edin.",
   "home.pricingCopyNoTax": "Ücretsiz başlayın. Ücretli planlar ayda {price} tutarından başlar, vergi eklenmez. İstediğiniz zaman iptal edin.",
+  "home.pricingCopyTaxAtPayment": "Ücretsiz başlayın. Ücretli planlar ayda {price} tutarından başlar, vergi ödeme sırasında eklenir. İstediğiniz zaman iptal edin.",
   "home.pricingCopyChoose": "Ücretsiz başlayın. Ücretli planların fiyatlarına ülkenizin vergisi dahildir. İstediğiniz zaman iptal edin.",
   "home.pricingCopyFree": "Ücretsiz başlayın. Kart gerekmez.",
   "home.pricingLink": "Planları görün",

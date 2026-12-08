@@ -86,6 +86,7 @@
   "home.closingLede": "Zadaj jedno pytanie. Dostajesz prostą odpowiedź, punkty, na których się opiera, i to, co wciąż jest otwarte.",
   "home.pricingCopyTaxIncluded": "Zacznij bezpłatnie. Płatne plany od {price} miesięcznie z podatkiem. Możesz zrezygnować w dowolnej chwili.",
   "home.pricingCopyNoTax": "Zacznij bezpłatnie. Płatne plany od {price} miesięcznie, bez doliczonego podatku. Możesz zrezygnować w dowolnej chwili.",
+  "home.pricingCopyTaxAtPayment": "Zacznij bezpłatnie. Płatne plany od {price} miesięcznie, plus podatek przy płatności. Możesz zrezygnować w dowolnej chwili.",
   "home.pricingCopyChoose": "Zacznij bezpłatnie. Ceny płatnych planów zawierają podatek Twojego kraju. Możesz zrezygnować w dowolnej chwili.",
   "home.pricingCopyFree": "Zacznij bezpłatnie. Bez karty.",
   "home.pricingLink": "Zobacz plany",

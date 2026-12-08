@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Tühistamine.", text: "Tühistamine. Tühistage igal ajal menüüs Seaded → Tellimus ühe kinnitava klõpsuga või tühistamislehel aadressil dezbatere.ro/cancel, kuhu sisenemiseks ei ole vaja sisse logida. Tühistamine jõustub jooksva arveldusperioodi lõpus ja juurdepääs säilib selle ajani. Me ei muuda tühistamist keerulisemaks kui tellimist." },
       { kind: "p", lead: "Hinnamuudatused", text: "Hinnamuudatused jõustuvad ainult uuendamisel. Teatame uuest hinnast vähemalt 30 päeva ette e-posti teel ja lisame tühistamislingi. Kui teie riigi õigus nõuab hinnamuudatuseks teie sõnaselget nõusolekut, küsime seda; vastasel juhul kohaldatakse uuel uuendamisel uut hinda, kui te midagi ei tee. Lisas A on märgitud piirkondlikud reeglid." },
       { kind: "p", lead: "Ebaõnnestunud maksed.", text: "Ebaõnnestunud maksed. Kui makse ebaõnnestub, proovime seda 7 päeva jooksul uuesti ning hoiatame teid e-posti teel enne konto tasuta paketile üleviimist. Me ei kustuta teie väitlusi makse ebaõnnestumise tõttu." },
-      { kind: "p", lead: "Maksud ja makse saaja.", text: "Maksud ja makse saaja. Hinnad sisaldavad käibemaksu, GST-d või müügimaksu, mis sõltub teie elukohast ja mida näidatakse enne maksmist. Müüja on DMS Merchandise Shop S.R.L., kes väljastab teie arve ja vastutab jätkuvalt teenuse enda ja käesolevate Tingimuste eest." },
+      { kind: "p", lead: "Maksud ja makse saaja.", text: "Maksud ja makse saaja. Hinnad sisaldavad käibemaksu või GST-d, mis sõltub teie elukohast. Ameerika Ühendriikides ja Kanadas näidatakse hindu ilma maksuta ning teie arveldusaadressile kehtiv müügimaks (või GST, HST või provintsi maks) lisatakse maksmisel. Igal juhul näidatakse kogusummat enne maksmist. Müüja on DMS Merchandise Shop S.R.L., kes väljastab teie arve ja vastutab jätkuvalt teenuse enda ja käesolevate Tingimuste eest." },
       { kind: "p", lead: "Makseviisid.", text: "Makseviisid. Maksate kaardiga. Aktsepteerime Visa ja Mastercardi kaarte; American Expressi kaarte me ei aktsepteeri. Kaardimakseid töötleb NETOPIA Payments (netopia-payments.com) ja teie kaardi täielik number ei jõua kunagi meieni." },
       { kind: "p", lead: "Tarnimine.", text: "Tarnimine. Dialectical Engine on veebiteenus, seega teile midagi ei saadeta. Teie tasulise paketi funktsioonid on teie kontol kasutatavad kohe, kui makse on kinnitatud." },
       { kind: "p", lead: "Makse tagasinõuded.", text: "Makse tagasinõuded. Kui vaidlustate tasu oma kaardi väljaandja juures, võime tasulised funktsioonid vaidluse lahendamiseni peatada. Me ei võta selle eest tasu." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "0c563d049d7944ec20bbaf5ba309d8aeb6972a714438da3111bf29d907f8df2e",
+  sha256: "13d3789682c0cfa09615e41bb1473668120b3eb8ffbe98c3f735521effc3aa66",
   eyebrow: "TEENUSETINGIMUSED · v1.0 · KEHTIB ALATES 7. DETSEMBRIST 2026",
   title: "Millega te nõustute",
   lede: "Teie ja DMS Merchandise Shop S.R.L.-i vaheline leping lihtsas keeles. Üheksateist jaotist ja lisa A — kerige lõpuni.",

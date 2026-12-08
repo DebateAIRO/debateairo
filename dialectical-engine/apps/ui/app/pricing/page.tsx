@@ -18,13 +18,13 @@ import { t } from "@/lib/i18n/translate";
 import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import "@/app/design/screens/landing.css";
 
-type PlaceParams = Readonly<{ country?: string | string[]; postal_code?: string | string[] }>;
+type PlaceParams = Readonly<{ country?: string | string[] }>;
 
 /**
  * The place of an answer without one: only a hand-made answer (a test's, a mock's) lacks it, since the contract client
  * requires it; such an answer is priced nowhere, so it shows no price.
  */
-const NO_PLACE: BillingPlansPlace = Object.freeze({ country: null, postal_code: null, status: "TAX_UNAVAILABLE" });
+const NO_PLACE: BillingPlansPlace = Object.freeze({ country: null, status: "TAX_UNAVAILABLE" });
 
 /** One value of a search parameter, or nothing: a repeated or empty one is no choice. */
 function single(value: string | string[] | undefined): string | undefined {
@@ -32,9 +32,9 @@ function single(value: string | string[] | undefined): string | undefined {
 }
 
 /**
- * The plans for a place (Terms §12: the prices include its tax): the country the visitor chose on this page, and in
- * the US and Canada the postal code, else the signed-in account's sign-up country, else the connection's country; with the currency that place pays in (spec
- * 2026-10-05 §2.16.1). `testMode`: the answer says card payments run on NETOPIA's sandbox; an answer that names no
+ * The plans for a place (Terms §12: the prices include its tax; in the US and Canada our price before tax, the tax added
+ * at checkout): the country the visitor chose on this page, else the signed-in account's sign-up country, else the
+ * connection's country; with the currency that place pays in (spec 2026-10-05 §2.16.1). `testMode`: the answer says card payments run on NETOPIA's sandbox; an answer that names no
  * environment shows no note. `purchase`: whether that place and account can buy, as the answer says; absent, nothing
  * is said.
  */
@@ -47,13 +47,10 @@ async function readPlans(params: PlaceParams): Promise<Readonly<{
   // signed out or when the cookie is not a session.
   const sessionCookie = readSessionCookie(await cookies()) ?? undefined;
   const country = single(params.country);
-  const postalCode = single(params.postal_code);
   try {
     const answer = await createServerContractClient(
       fetch, sessionCookie, headerStore.get("user-agent") ?? undefined, readTrustedClientIp(headerStore)
-    ).getBillingPlans({
-      ...(country === undefined ? {} : { country }), ...(postalCode === undefined ? {} : { postalCode })
-    });
+    ).getBillingPlans(country === undefined ? {} : { country });
     return {
       currency: answer.currency,
       place: answer.place ?? NO_PLACE,
@@ -72,6 +69,7 @@ async function readPlans(params: PlaceParams): Promise<Readonly<{
 const FAQ_TAX_ANSWER = Object.freeze({
   INCLUDED: "billing.pricing.faqTaxAnswerIncluded",
   NONE: "billing.pricing.faqTaxAnswerNoTax",
+  AT_PAYMENT: "billing.pricing.faqTaxAnswerAtPayment",
   UNPRICED: "billing.pricing.faqTaxAnswerChoose"
 });
 
@@ -119,9 +117,8 @@ export default async function PricingPage({
                 placeForm={(
                   <PricingPlaceForm
                     // A new answer is a new place: the picker starts from it, never from the last page's pick.
-                    key={`${plans.place.country ?? ""} ${plans.place.postal_code ?? ""} ${plans.place.status}`}
+                    key={`${plans.place.country ?? ""} ${plans.place.status}`}
                     catalog={billingCatalog} regionCatalog={authCatalog} locale={locale} place={plans.place}
-                    typedPostalCode={single(params.postal_code)}
                   />
                 )}
               />

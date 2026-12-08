@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Anulowanie.", text: "Anulowanie. Możesz anulować w dowolnym momencie w sekcji Ustawienia → Subskrypcja jednym kliknięciem potwierdzającym albo na stronie anulowania pod adresem dezbatere.ro/cancel, która nie wymaga logowania. Anulowanie staje się skuteczne z końcem bieżącego okresu rozliczeniowego, a do tego czasu zachowujesz dostęp. Nie utrudniamy anulowania bardziej niż wykupienia subskrypcji." },
       { kind: "p", lead: "Zmiany cen", text: "Zmiany cen stają się skuteczne wyłącznie przy odnowieniu. Powiadomimy Cię pocztą elektroniczną o nowej cenie co najmniej 30 dni wcześniej, dołączając link do anulowania. Jeżeli prawo Twojego państwa wymaga wyraźnej zgody na zmianę ceny, poprosimy Cię o jej udzielenie; w przeciwnym razie, jeżeli nie podejmiesz żadnego działania, nowa cena będzie obowiązywać od kolejnego odnowienia. Załącznik A zawiera informacje o zasadach regionalnych." },
       { kind: "p", lead: "Nieudane płatności.", text: "Nieudane płatności. Jeżeli płatność nie powiedzie się, ponawiamy próbę przez 7 dni i przed obniżeniem planu Twojego konta do planu bezpłatnego wysyłamy ostrzeżenie pocztą elektroniczną. Nie usuwamy debat z powodu nieudanej płatności." },
-      { kind: "p", lead: "Podatki i odbiorca płatności.", text: "Podatki i odbiorca płatności. Ceny obejmują VAT, GST lub podatek od sprzedaży, zależnie od miejsca zamieszkania, co zostaje wskazane przed dokonaniem płatności. Sprzedawcą jest DMS Merchandise Shop S.R.L., który wystawia fakturę i pozostaje odpowiedzialny za samą usługę oraz za niniejsze Warunki." },
+      { kind: "p", lead: "Podatki i odbiorca płatności.", text: "Podatki i odbiorca płatności. Ceny obejmują VAT lub GST, zależnie od miejsca zamieszkania. W Stanach Zjednoczonych i Kanadzie ceny są podawane bez podatku, a podatek od sprzedaży (lub GST, HST albo podatek prowincjonalny) właściwy dla adresu rozliczeniowego jest doliczany przy płatności. W każdym przypadku łączna kwota zostaje wskazana przed dokonaniem płatności. Sprzedawcą jest DMS Merchandise Shop S.R.L., który wystawia fakturę i pozostaje odpowiedzialny za samą usługę oraz za niniejsze Warunki." },
       { kind: "p", lead: "Metody płatności.", text: "Metody płatności. Płacisz kartą. Akceptujemy karty Visa i Mastercard; nie akceptujemy kart American Express. Płatności kartą obsługuje NETOPIA Payments (netopia-payments.com), a pełny numer Twojej karty nigdy do nas nie trafia." },
       { kind: "p", lead: "Dostawa.", text: "Dostawa. Dialectical Engine to usługa online, więc nic nie jest do Ciebie wysyłane. Funkcje Twojego płatnego planu są dostępne na Twoim koncie, gdy tylko płatność zostanie potwierdzona." },
       { kind: "p", lead: "Obciążenia zwrotne.", text: "Obciążenia zwrotne. Jeżeli zakwestionujesz obciążenie u wystawcy karty, możemy zawiesić funkcje płatne do czasu rozstrzygnięcia sporu. Nie pobieramy z tego tytułu opłat." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "0583ac6182c56a5f12e53ef25812261f0c0d7a810fcc03bd8da9fe2aa5a988a1",
+  sha256: "8d0ff47c2913084891162e7b97b259be07d7636da39a52386819e746d42ba37e",
   eyebrow: "WARUNKI ŚWIADCZENIA USŁUG · v1.0 · OBOWIĄZUJĄ OD 7 GRUDNIA 2026",
   title: "Na co wyrażasz zgodę",
   lede: "Umowa między Tobą a DMS Merchandise Shop S.R.L., napisana prostym językiem. Dziewiętnaście sekcji i załącznik A — przewiń do końca.",

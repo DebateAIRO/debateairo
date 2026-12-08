@@ -86,6 +86,7 @@
   "home.closingLede": "Položte jednu otázku. Dostanete jasnú odpoveď, body, na ktorých stojí, a to, čo zostáva otvorené.",
   "home.pricingCopyTaxIncluded": "Začnite zadarmo. Platené programy začínajú na {price} mesačne vrátane dane. Zrušiť môžete kedykoľvek.",
   "home.pricingCopyNoTax": "Začnite zadarmo. Platené programy začínajú na {price} mesačne bez pripočítanej dane. Zrušiť môžete kedykoľvek.",
+  "home.pricingCopyTaxAtPayment": "Začnite zadarmo. Platené programy začínajú na {price} mesačne plus daň v pokladni. Zrušiť môžete kedykoľvek.",
   "home.pricingCopyChoose": "Začnite zadarmo. Ceny platených programov zahŕňajú daň vašej krajiny. Zrušiť môžete kedykoľvek.",
   "home.pricingCopyFree": "Začnite zadarmo. Karta nie je potrebná.",
   "home.pricingLink": "Zobraziť programy",

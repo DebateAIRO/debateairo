@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Pembatalan.", text: "Pembatalan. Batalkan kapan saja dari Pengaturan → Langganan dengan satu kali klik konfirmasi, atau melalui halaman pembatalan di dezbatere.ro/cancel, yang tidak mengharuskan Anda masuk. Pembatalan berlaku pada akhir periode penagihan berjalan, dan Anda tetap memiliki akses hingga saat itu. Kami tidak akan mempersulit pembatalan dibandingkan proses berlangganan." },
       { kind: "p", lead: "Perubahan harga", text: "Perubahan harga hanya berlaku pada saat perpanjangan. Kami memberikan pemberitahuan sekurang-kurangnya 30 hari sebelumnya melalui email yang mencantumkan harga baru dan tautan pembatalan. Jika hukum negara Anda mewajibkan persetujuan tegas atas perubahan harga, kami memintanya; jika tidak, apabila Anda tidak melakukan apa pun, harga baru berlaku sejak perpanjangan berikutnya. Lampiran A mencantumkan aturan regional." },
       { kind: "p", lead: "Pembayaran gagal.", text: "Pembayaran gagal. Jika pembayaran gagal, kami mencoba kembali selama 7 hari dan memperingatkan Anda melalui email sebelum menurunkan akun Anda ke paket Gratis. Kami tidak menghapus debat Anda karena pembayaran gagal." },
-      { kind: "p", lead: "Pajak, dan pihak yang Anda bayar.", text: "Pajak, dan pihak yang Anda bayar. Harga mencakup PPN, GST, atau pajak penjualan, yang bergantung pada tempat tinggal Anda dan ditampilkan sebelum Anda membayar. Penjualnya adalah DMS Merchandise Shop S.R.L., yang menerbitkan faktur Anda dan tetap bertanggung jawab atas layanan itu sendiri serta Ketentuan ini." },
+      { kind: "p", lead: "Pajak, dan pihak yang Anda bayar.", text: "Pajak, dan pihak yang Anda bayar. Harga mencakup PPN atau GST, yang bergantung pada tempat tinggal Anda. Di Amerika Serikat dan Kanada, harga ditampilkan sebelum pajak, dan pajak penjualan (atau GST, HST, atau pajak provinsi) untuk alamat penagihan Anda ditambahkan saat pembayaran. Dalam kedua hal, totalnya ditampilkan sebelum Anda membayar. Penjualnya adalah DMS Merchandise Shop S.R.L., yang menerbitkan faktur Anda dan tetap bertanggung jawab atas layanan itu sendiri serta Ketentuan ini." },
       { kind: "p", lead: "Metode pembayaran.", text: "Metode pembayaran. Anda membayar dengan kartu. Kami menerima Visa dan Mastercard; kami tidak menerima American Express. Pembayaran kartu diproses oleh NETOPIA Payments (netopia-payments.com), dan nomor kartu Anda yang lengkap tidak pernah sampai kepada kami." },
       { kind: "p", lead: "Pengiriman.", text: "Pengiriman. Dialectical Engine adalah layanan daring, jadi tidak ada yang dikirimkan kepada Anda. Fitur paket berbayar Anda tersedia di akun Anda segera setelah pembayaran Anda dikonfirmasi." },
       { kind: "p", lead: "Sanggahan transaksi.", text: "Sanggahan transaksi. Jika Anda menyanggah suatu tagihan kepada penerbit kartu, kami dapat menangguhkan fitur berbayar selama sengketa diselesaikan. Kami tidak mengenakan biaya untuk hal ini." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "d9b4a6ed350c03e6a49837c1e3b0cab221c50ae24246440e3c2e5088222de0f0",
+  sha256: "854a547caef3668e710d09758a09503b7d0ef2f6235b53e92a6c88ff51d5e21d",
   eyebrow: "KETENTUAN LAYANAN · v1.0 · BERLAKU 7 DESEMBER 2026",
   title: "Hal yang Anda setujui",
   lede: "Kontrak antara Anda dan DMS Merchandise Shop S.R.L., dalam bahasa yang mudah dipahami. Sembilan belas bagian dan Lampiran A — gulir hingga akhir.",

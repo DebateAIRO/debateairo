@@ -237,7 +237,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "Cealú.", text: "Cealú. Cealaigh am ar bith ó Socruithe → Síntiús le clic deimhnithe amháin, nó tríd an leathanach cealaithe ag dezbatere.ro/cancel, nach gceanglaíonn ort síniú isteach. Tagann an cealú i bhfeidhm ag deireadh na tréimhse billeála reatha, agus coimeádann tú rochtain go dtí sin. Ní dhéanfaimid cealú níos deacra ná mar a bhí liostáil." },
       { kind: "p", text: "Ní thagann athruithe praghais i bhfeidhm ach tráth athnuachana. Tugaimid fógra 30 lá ar a laghad ar ríomhphost leis an bpraghas nua agus nasc cealaithe. Sa chás ina gceanglaíonn dlí do thíre orainn do thoiliú sainráite a fháil le hathrú praghais, iarraimid é; murach sin, mura ndéanann tú aon ní, beidh feidhm ag an bpraghas nua ón gcéad athnuachan eile. Luaitear rialacha réigiúnacha in Iarscríbhinn A." },
       { kind: "p", lead: "Íocaíochtaí teipthe.", text: "Íocaíochtaí teipthe. Má theipeann ar íocaíocht, bainimid triail eile as ar feadh 7 lá agus tugaimid rabhadh duit ar ríomhphost sula n-íosghrádaímid do chuntas go dtí an plean saor in aisce. Ní scriosaimid do dhíospóireachtaí toisc gur theip ar íocaíocht." },
-      { kind: "p", lead: "Cánacha, agus cé leis a n-íocann tú.", text: "Cánacha, agus cé leis a n-íocann tú. Áirítear CBL, GST nó cáin díolacháin sna praghsanna, rud a bhraitheann ar an áit ina bhfuil cónaí ort agus a thaispeántar sula n-íocann tú. Is é DMS Merchandise Shop S.R.L. an díoltóir, a eisíonn do shonrasc agus a fhanann freagrach as an tseirbhís féin agus as na Téarmaí seo." },
+      { kind: "p", lead: "Cánacha, agus cé leis a n-íocann tú.", text: "Cánacha, agus cé leis a n-íocann tú. Áirítear CBL nó GST sna praghsanna, rud a bhraitheann ar an áit ina bhfuil cónaí ort. Sna Stáit Aontaithe agus i gCeanada, taispeántar na praghsanna gan cháin, agus cuirtear an cháin díolacháin (nó GST, HST nó cáin chúige) do do sheoladh billeála leo nuair a íocann tú. Cibé acu, taispeántar an t-iomlán sula n-íocann tú. Is é DMS Merchandise Shop S.R.L. an díoltóir, a eisíonn do shonrasc agus a fhanann freagrach as an tseirbhís féin agus as na Téarmaí seo." },
       { kind: "p", lead: "Modhanna íocaíochta.", text: "Modhanna íocaíochta. Íocann tú le cárta. Glacaimid le Visa agus Mastercard; ní ghlacaimid le American Express. Próiseálann NETOPIA Payments (netopia-payments.com) íocaíochtaí cárta, agus ní shroicheann uimhir iomlán do chárta muid riamh." },
       { kind: "p", lead: "Seachadadh.", text: "Seachadadh. Is seirbhís ar líne é Dialectical Engine, mar sin ní sheoltar aon rud chugat. Bíonn gnéithe do phlean íoctha ar fáil i do chuntas a luaithe a dheimhnítear d'íocaíocht." },
       { kind: "p", lead: "Aisghairmeacha íocaíochta.", text: "Aisghairmeacha íocaíochta. Má dhéanann tú agóid i gcoinne muirir le d'eisitheoir cárta, féadfaimid gnéithe íoctha a chur ar fionraí fad a réitítear an díospóid. Ní ghearraimid táillí as seo." },
@@ -382,7 +382,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "6ac85f6227eca92223eff008bf9eb5b9a9d5043d5ad67040fd23ec78f2a2eecb",
+  sha256: "dd6ed25f00fabccddaeb3659d5c7867ae4cf92aeceeb48d241a7ae9ea2dd0758",
   eyebrow: "TÉARMAÍ SEIRBHÍSE · v1.0 · I bhFEIDHM 7 NOLLAIG 2026",
   title: "An méid lena n-aontaíonn tú",
   lede: "An conradh idir tú agus DMS Merchandise Shop S.R.L., i bhfriotal soiléir. Naoi rannán déag agus Iarscríbhinn A — scrollaigh go dtí an deireadh.",

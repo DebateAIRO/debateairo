@@ -87,6 +87,7 @@
   "home.closingLede": "Agħmel mistoqsija waħda. Tieħu tweġiba ċara, il-punti li tistrieħ fuqhom, u x’għadu miftuħ.",
   "home.pricingCopyTaxIncluded": "Ibda b’xejn. Il-pjanijiet bi ħlas jibdew minn {price} fix-xahar, taxxa inkluża. Ikkanċella meta trid.",
   "home.pricingCopyNoTax": "Ibda b’xejn. Il-pjanijiet bi ħlas jibdew minn {price} fix-xahar, mingħajr taxxa miżjuda. Ikkanċella meta trid.",
+  "home.pricingCopyTaxAtPayment": "Ibda b’xejn. Il-pjanijiet bi ħlas jibdew minn {price} fix-xahar, flimkien mat-taxxa fil-checkout. Ikkanċella meta trid.",
   "home.pricingCopyChoose": "Ibda b’xejn. Il-prezzijiet tal-pjanijiet bi ħlas jinkludu t-taxxa ta’ pajjiżek. Ikkanċella meta trid.",
   "home.pricingCopyFree": "Ibda b’xejn. M’hemmx bżonn karta.",
   "home.pricingLink": "Ara l-pjanijiet",
