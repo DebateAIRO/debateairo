@@ -1899,6 +1899,31 @@ export type ReviewCatchUpRefusal =
   | "CATCH_UP_NUMBER_WOULD_MOVE"
   | "CATCH_UP_FLOOR_WOULD_MOVE";
 
+/**
+ * The stored words of a point disclosed as unreviewed because its cross-maker review never landed (class H when hidden, class D
+ * when it stands on its judged arguments), by why it never landed. A reviewer that could not be reached: the transport words, as
+ * always. Every reviewer able to take the point answered with a reply refused after every repair (`haltedBy` CONTENT_REFUSED, the
+ * runner's `reviewGivenUp`): the same disclosure, which never claims the reviewers could not be reached. Stored English, as every
+ * review disclosure is; the page shows the reason as stored inside its own translated sentence.
+ */
+export function unreviewedPointWords(haltedBy: "CONTENT_REFUSED" | undefined): Readonly<{
+  hiddenReason: string;
+  derivedReason: string;
+  liftPath: string;
+}> {
+  return haltedBy === "CONTENT_REFUSED"
+    ? Object.freeze({
+      hiddenReason: "The cross-maker reviewers' replies could not be used after every repair; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review replies could not be used after every repair; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    })
+    : Object.freeze({
+      hiddenReason: "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    });
+}
+
 /** The previous answer's class-H/class-D row, as the catch-up lane reads it. */
 export interface StoredUnjudgedDisclosure {
   readonly call_site_key: string | null;
@@ -2579,15 +2604,20 @@ export function createPostgresReviewCatchUpDependencies(input: {
       const unjudgedDisclosure = (nodeId: string, kind: "hidden" | "derived") => {
         const fields = disclosureFields(nodeId);
         const unassessed = fields.reviewOutcome !== null;
+        // A review given up over its reviewers' refused replies keeps its own words (the stored record's), never the transport's.
+        const refusedWords = unreviewedPointWords("CONTENT_REFUSED");
+        const storedReason = oldReviewRecords.get(nodeId)?.reason;
+        const notLanded = storedReason === refusedWords.hiddenReason || storedReason === refusedWords.derivedReason
+          ? refusedWords : unreviewedPointWords(undefined);
         return {
           ...fields,
           reason: kind === "hidden"
             ? (unassessed
               ? "The cross-maker review returned cannot-assess; the node has no judged basis and is excluded from the served number"
-              : "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number")
+              : notLanded.hiddenReason)
             : (unassessed
               ? "This node's own cross-house review returned cannot-assess; it serves on the authority of its judged arguments, not on its own unjudged assertion"
-              : "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion"),
+              : notLanded.derivedReason),
           liftPath: unassessed
             ? "Ask again with material a cross-maker reviewer can assess; this run's review is sealed and cannot be retried"
             : "Restore a valid cross-maker review"
@@ -11818,14 +11848,13 @@ export class WalkingSkeletonRunner {
       readonly derivedReason: string;
       readonly liftPath: string;
     }[] = Object.freeze([
+      // A review given up over its reviewers' refused replies never says they could not be reached (`unreviewedPointWords`).
       ...hiddenReviewRecords.map(({ nodeId, record }) => Object.freeze({
         nodeId,
         callSiteKey: record.callSiteKey,
         terminalTransportOutcome: record.terminalTransportOutcome,
         reviewOutcome: null,
-        hiddenReason: "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number",
-        derivedReason: "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
-        liftPath: "Restore a valid cross-maker review"
+        ...unreviewedPointWords(record.haltedBy)
       })),
       ...unassessedReviewRecords.map(({ nodeId, callSiteKey, outcome }) => Object.freeze({
         nodeId,

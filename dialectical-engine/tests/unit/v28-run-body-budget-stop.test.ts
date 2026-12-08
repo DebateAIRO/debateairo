@@ -12,7 +12,8 @@ import {
   envelopeStopKind,
   envelopeStopPendingAttempts,
   expansionPhaseStop,
-  reviewFailureOutcome
+  reviewFailureOutcome,
+  unreviewedPointWords
 } from "../../apps/runner/src/index.js";
 
 /**
@@ -115,6 +116,26 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
    * point unreviewed, disclosed, and the debate went on. Those replies now take that path; every stop still leaves first, as it
    * arrived. tests/integration/review-reply-refused.test.ts argues it end to end.
    */
+  // A point given up over its reviewers' refused replies was disclosed with the outage's words, "transport exhausted" and "did not
+  // land", which says the reviewers could not be reached. Its own words say their replies could not be used; the outage keeps its words.
+  it("a point given up over refused review replies is never said to have had its reviewers unreachable; an outage keeps its words", () => {
+    const outage = unreviewedPointWords(undefined);
+    expect(outage).toEqual({
+      hiddenReason: "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    });
+    const refused = unreviewedPointWords("CONTENT_REFUSED");
+    for (const words of [refused.hiddenReason, refused.derivedReason]) {
+      expect(words).toContain("replies could not be used after every repair");
+      expect(words).not.toMatch(/transport|did not land|unreachable|could not be reached/u);
+    }
+    // The rest of each sentence is the outage's: unjudged and excluded (class H), standing on its judged arguments (class D).
+    expect(refused.hiddenReason.endsWith("; disclosed as unjudged and excluded from the served number")).toBe(true);
+    expect(refused.derivedReason.endsWith("; it serves on the authority of its judged arguments, not on its own unreviewed assertion")).toBe(true);
+    expect(refused.liftPath).toBe(outage.liftPath);
+  });
+
   it("a review every other reviewer refused is given up as an unreachable one; the stops leave first, as they arrived", () => {
     const source = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
     const between = (start: string, end: string): string => {
@@ -149,6 +170,8 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
     expect(givenUp).toContain("state: \"REVIEW_HALTED\",");
     expect(givenUp).toContain("lastLedgerEntryRef: refused.ledgerEntryRef, haltedBy: \"CONTENT_REFUSED\" as const");
     expect(givenUp).toContain("return { kind: \"HIDDEN\", record };");
+    // Its disclosure is built from the halt's own record, so a review given up over refused replies gets its own words.
+    expect(source).toContain("...unreviewedPointWords(record.haltedBy)");
     // A refused reply goes to another reviewer while one may take it; only then is the review given up.
     expect(givenUp).toContain("return offeredToAnotherReviewer(authoredNode, refusedMaker) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
   });

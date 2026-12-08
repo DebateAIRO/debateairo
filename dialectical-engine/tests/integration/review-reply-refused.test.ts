@@ -15,6 +15,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
 import { STRUCTURE_REPAIR_CONTRACT_ID } from "@debateai/providers";
+import { unreviewedPointWords } from "@debateai/runner";
 import {
   DEEPSEEK, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, configured, previewDebateHarness, type AdmittedRun
 } from "../support/preview-debate-harness.js";
@@ -241,7 +242,8 @@ describe("a review reply that stays unreadable after every repair", () => {
     const reviews = await recordedReviews(debate.runId);
     expect(reviews.map((review) => review.node_id).sort()).toEqual(points.filter((point) => point.maker !== mimoMaker).map((point) => point.node_id).sort());
     expect(reviews.every((review) => review.reviewer_maker === mimoMaker)).toBe(true);
-    // What the person sees: each of MiMo's points disclosed as unreviewed, exactly as when its reviewer could not be reached.
+    // What the person sees: each of MiMo's points disclosed as unreviewed with the marks a point whose reviewer could not be reached
+    // gets, in words that say the reviewers' replies could not be used, never that the reviewers could not be reached.
     const marks = (await database.pool.query<{ subject_ref: string; call_site_key: string | null; terminal_transport_outcome: string | null }>(
       `SELECT mark.subject_ref::text, mark.call_site_key, mark.terminal_transport_outcome FROM serve.condition_mark AS mark
         WHERE mark.answer_id = $1 AND mark.mark IN ('HIDDEN-UNJUDGEABLE', 'DERIVED-STANDING-UNREVIEWED')`, [result.answerId])).rows;
@@ -250,6 +252,12 @@ describe("a review reply that stays unreadable after every repair", () => {
       expect(mark).toMatchObject({ call_site_key: `JUDGE:review:${mark.subject_ref}`, terminal_transport_outcome: "FAILED" });
     }
     const { answer, story, workItem } = await harness.servedAnswer(debate, result.answerId);
+    const refusedWords = unreviewedPointWords("CONTENT_REFUSED");
+    const served = answer!.condition_mark_records.filter((record) => record.mark === "HIDDEN-UNJUDGEABLE" || record.mark === "DERIVED-STANDING-UNREVIEWED");
+    expect(served.map((record) => record.subject_ref).sort()).toEqual(mimoPoints.map((point) => point.node_id).sort());
+    for (const record of served) {
+      expect(record.reason).toBe(record.mark === "HIDDEN-UNJUDGEABLE" ? refusedWords.hiddenReason : refusedWords.derivedReason);
+    }
     expect(["COMPOSED", "RECOMPOSED_ONCE"]).toContain(answer!.serve_state);
     expect(story).toMatchObject({ outcome: "READY", failureCode: null });
     expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
