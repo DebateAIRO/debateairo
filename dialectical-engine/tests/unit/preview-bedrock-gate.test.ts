@@ -288,7 +288,7 @@ describe("the guarded fetch routes by exact URL, each call only to its own provi
     ["temperature", { temperature: 1 }],
     ["top_p", { top_p: 1 }],
     ["service_tier", { service_tier: "priority" }],
-    ["a caching setting", { prompt_cache_options: { mode: "explicit" } }],
+    ["a caching setting other than explicit mode", { prompt_cache_options: { mode: "implicit" } }],
     ["JSON mode", { response_format: { type: "json_object" } }],
     ["no reasoning_effort", { reasoning_effort: undefined }],
     ["effort xhigh", { reasoning_effort: "xhigh" }],

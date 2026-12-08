@@ -18,8 +18,9 @@ import {
   previewProviderOutputTokensMember,
   previewRefsAreReviewedSet, previewReservationNanoUsd, previewRostersHonourMakerRule, previewStorytellerOutputCap,
   previewTierOutputBound, type PreviewCallTier, type PreviewEffort, type PreviewModelRow, type PreviewOutputTokensMember,
-  type PreviewProviderName
+  type PreviewPromptCacheForm, type PreviewProviderName
 } from "./preview-models.js";
+import { PROMPT_CACHE_KEY_HEX_CHARS } from "./prompt-cache.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
   parsePreviewThinkingLevels, previewSlipFixLevel, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,
@@ -93,6 +94,21 @@ export interface PreviewProviderTestConfig {
   readonly perplexity_budget_socket?: string;
   /** Spec 2026-10-12 §4.2: the owner's thinking-level table, keyed by reviewed model id; absent = every row's default. */
   readonly thinking_levels?: PreviewThinkingLevels;
+  /**
+   * The gates whose installed program takes the prompt-cache members (preview-models.ts `PreviewPromptCacheForm`): a list
+   * of "deepinfra", "bedrock" and "nanogpt", each once and each with its socket here. A gate is installed on the server
+   * apart from the app, so the app sends a cache member only to a gate this list names, and only for a row whose own
+   * switch is on (`previewTargetGatewayControls`). Absent: no gate takes them, and every body is today's.
+   */
+  readonly cache_member_gates?: readonly PreviewCacheMemberGate[];
+}
+/** The gates that can take a prompt-cache member: the providers with a form in PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER. */
+export type PreviewCacheMemberGate = "deepinfra" | "bedrock" | "nanogpt";
+export const PREVIEW_CACHE_MEMBER_GATES: readonly PreviewCacheMemberGate[] = Object.freeze(["deepinfra", "bedrock", "nanogpt"]);
+/** Whether this setting says the provider's gate takes the prompt-cache members. */
+export function previewGateTakesCacheMembers(config: Readonly<{ cache_member_gates?: readonly string[] }> | undefined,
+  provider: PreviewProviderName): boolean {
+  return config?.cache_member_gates?.includes(provider) === true;
 }
 /** Each non-DeepInfra provider's optional socket key (a later provider adds its own key here). */
 export const PREVIEW_PROVIDER_SOCKET_KEYS: Readonly<{ anthropic: "anthropic_budget_socket"; bedrock: "bedrock_budget_socket";
@@ -148,8 +164,9 @@ export function readPreviewEnvironmentSource(source: string): Readonly<{ gate: P
   let value: unknown; try { value = JSON.parse(source); } catch { return refused(); }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return refused();
   const row = value as Record<string, unknown>;
-  // Spec 2026-10-12 §4.2: `thinking_levels` is an optional key on both roster forms, so the key checks look past it.
-  const own = Object.keys(row).filter(key => key !== "thinking_levels");
+  // Spec 2026-10-12 §4.2: `thinking_levels` is an optional key on both roster forms, so the key checks look past it, as
+  // they look past `cache_member_gates`, an optional key of every form (cacheMemberGates checks it).
+  const own = Object.keys(row).filter(key => key !== "thinking_levels" && key !== "cache_member_gates");
   const keys = [...own].sort().join(",");
   const legacy = keys === LEGACY_CONFIG_KEYS.join(",");
   const socketKeys = own.filter(key => OPTIONAL_SOCKET_KEYS.includes(key));
@@ -163,8 +180,10 @@ export function readPreviewEnvironmentSource(source: string): Readonly<{ gate: P
   if (socketKeys.some(key => typeof row[key] !== "string" || !PREVIEW_SOCKET_PATTERN.test(row[key] as string))
     || new Set(sockets).size !== sockets.length) return refused();
   const providerSockets = Object.fromEntries(socketKeys.sort().map(key => [key, row[key] as string]));
+  const cacheGates = Object.hasOwn(row, "cache_member_gates") ? cacheMemberGates(row.cache_member_gates, providerSockets) : undefined;
   const gate: PreviewGateSettings = Object.freeze({ deployment: "v3-preview", requested_thinking_level: "high",
-    budget_socket: row.budget_socket, scope_id: row.scope_id, ...providerSockets });
+    budget_socket: row.budget_socket, scope_id: row.scope_id, ...providerSockets,
+    ...(cacheGates === undefined ? {} : { cache_member_gates: cacheGates }) });
   // Addition D14: the sockets-only form names no line-up, so it may carry no table either.
   if (socketsOnly) return Object.hasOwn(row, "thinking_levels") ? refused() : Object.freeze({ gate, config: null });
   if (legacy && (!Array.isArray(row.free_model_ids) || row.free_model_ids.length !== 1 || row.free_model_ids[0] !== PREVIEW_GLM_MODEL)) return refused();
@@ -175,10 +194,24 @@ export function readPreviewEnvironmentSource(source: string): Readonly<{ gate: P
   const config: PreviewProviderTestConfig = Object.freeze({ deployment: "v3-preview", free_model_ids: free, premium_model_ids: premium,
     requested_thinking_level: "high", budget_socket: row.budget_socket, scope_id: row.scope_id,
     ...providerSockets,
+    ...(cacheGates === undefined ? {} : { cache_member_gates: cacheGates }),
     ...(row.thinking_levels === undefined ? {} : { thinking_levels: parsePreviewThinkingLevels(row.thinking_levels) }) });
   // A roster model whose provider has no gate socket here could never be called: refuse to boot.
   if ([...free, ...premium].some(id => previewProviderSocket(config, previewModelRow(id)!.provider) === undefined)) return refused();
   return Object.freeze({ gate, config });
+}
+/**
+ * `cache_member_gates`, read strictly: a list of 1 to 3 gate names from PREVIEW_CACHE_MEMBER_GATES, each once, in that
+ * list's order, and each a gate this setting has a socket for (the DeepInfra gate always has one). Anything else refuses
+ * the whole setting, as any other bad key does.
+ */
+function cacheMemberGates(value: unknown, providerSockets: Readonly<Record<string, string>>): readonly PreviewCacheMemberGate[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > PREVIEW_CACHE_MEMBER_GATES.length
+    || value.some(name => !(PREVIEW_CACHE_MEMBER_GATES as readonly unknown[]).includes(name)) || new Set(value).size !== value.length) return refused();
+  const gates = PREVIEW_CACHE_MEMBER_GATES.filter(name => value.includes(name));
+  if (gates.some((name, index) => value[index] !== name)) return refused();
+  if (gates.some(name => name !== "deepinfra" && !Object.hasOwn(providerSockets, PREVIEW_PROVIDER_SOCKET_KEYS[name]))) return refused();
+  return Object.freeze(gates);
 }
 /**
  * Today's parser, unchanged in behaviour (the kit, tests and tools): the two roster forms only. The sockets-only form is
@@ -436,12 +469,15 @@ export function previewProbeControls(target: Readonly<{ model: string }>): Reado
  */
 export function previewTargetGatewayControls(
   config: PreviewGateSettings | undefined, target: Readonly<{ model: string }>
-): Readonly<{ maxOutputTokens?: number; cacheFirstUserTurn?: true; thinking?: Readonly<{ parameter: "reasoning_effort"; levels: readonly string[] }> }> {
+): Readonly<{ maxOutputTokens?: number; cacheFirstUserTurn?: true; promptCache?: PreviewPromptCacheForm;
+  thinking?: Readonly<{ parameter: "reasoning_effort"; levels: readonly string[] }> }> {
   if (config === undefined) return Object.freeze({});
   const reviewed = previewModelRow(target.model) ?? refused();
   const levels = reviewed.efforts.filter(word => word !== "default");
   return Object.freeze({ maxOutputTokens: reviewed.outputBound,
     ...(reviewed.provider === "anthropic" ? { cacheFirstUserTurn: true as const } : {}),
+    // A row's prompt-cache switch, only once the setting says its gate takes the members: until then, today's body.
+    ...(reviewed.promptCache !== undefined && previewGateTakesCacheMembers(config, reviewed.provider) ? { promptCache: reviewed.promptCache } : {}),
     ...(levels.length === 0 ? {} : { thinking: Object.freeze({ parameter: "reasoning_effort" as const, levels: Object.freeze([...levels]) }) }) });
 }
 /**
@@ -1103,16 +1139,54 @@ function openAiBodyAccepted(body: Record<string, unknown>, reviewed: PreviewMode
   const responseFormat = body.response_format;
   if (hasResponseFormat && (!reviewed.jsonObject || !isPlainObject(responseFormat)
     || Object.keys(responseFormat).length !== 1 || !Object.hasOwn(responseFormat, "type") || responseFormat.type !== "json_object")) return false;
+  const cacheMember = PROMPT_CACHE_MEMBER_OF[reviewed.provider];
+  const hasCacheMember = cacheMember !== undefined && Object.hasOwn(body, cacheMember);
+  if (hasCacheMember && !promptCacheMemberAccepted(cacheMember, body[cacheMember])) return false;
   const sampling = Object.entries(reviewed.sampling ?? {});
   const hasEffort = Object.hasOwn(body, "reasoning_effort");
   const required = ["model", limitMember, "messages", ...(hasEffort ? ["reasoning_effort"] : []),
     ...sampling.map(([key]) => key)];
-  return Object.keys(body).length === required.length + (hasResponseFormat ? 1 : 0)
+  return Object.keys(body).length === required.length + (hasResponseFormat ? 1 : 0) + (hasCacheMember ? 1 : 0)
     && required.every(key => Object.hasOwn(body, key))
     && effortOnMenu(hasEffort, body.reasoning_effort, reviewed)
     && sampling.every(([key, value]) => typeof body[key] === "number" && body[key] === value)
     && Number.isSafeInteger(body[limitMember]) && Number(body[limitMember]) >= 1 && Number(body[limitMember]) <= outputBound
-    && Array.isArray(body.messages);
+    && chatMessagesAccepted(body.messages, hasCacheMember && cacheMember === "prompt_cache_options");
+}
+/**
+ * The prompt-cache member each provider's gate takes (preview-models.ts `PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER`): DeepInfra's
+ * `prompt_cache_key`, Amazon Bedrock's and NanoGPT's `prompt_cache_options`. Any other provider takes none.
+ */
+const PROMPT_CACHE_MEMBER_OF: Readonly<Partial<Record<PreviewProviderName, "prompt_cache_key" | "prompt_cache_options">>> = Object.freeze({
+  deepinfra: "prompt_cache_key", bedrock: "prompt_cache_options", nanogpt: "prompt_cache_options"
+});
+const PROMPT_CACHE_KEY_SHAPE = new RegExp(`^[0-9a-f]{${String(PROMPT_CACHE_KEY_HEX_CHARS)}}$`, "u");
+/** `{"mode": "explicit"}` exactly: the explicit options, and the one breakpoint mark. */
+function explicitMode(value: unknown): boolean {
+  return isPlainObject(value) && Object.keys(value).length === 1 && value.mode === "explicit";
+}
+/** A cache member in its one exact shape, as the gate checks it: the fixed-length lowercase hex key, or explicit mode. */
+function promptCacheMemberAccepted(member: "prompt_cache_key" | "prompt_cache_options", value: unknown): boolean {
+  return member === "prompt_cache_key" ? typeof value === "string" && PROMPT_CACHE_KEY_SHAPE.test(value) : explicitMode(value);
+}
+/**
+ * The chat messages the gates take (DeepInfraProfile and BedrockProfile body_valid): a non-empty list, each exactly {role,
+ * content} with a system, user or assistant role and a text content; with explicit mode (`marked`), the FIRST message may
+ * instead be the system message as exactly two text parts that are not only whitespace, the first exactly {type, text,
+ * prompt_cache_breakpoint: {"mode": "explicit"}}, the second exactly {type, text}.
+ */
+function chatMessagesAccepted(messages: unknown, marked: boolean): boolean {
+  const partsAccepted = (content: unknown): boolean => {
+    if (!Array.isArray(content) || content.length !== 2) return false;
+    const [first, second] = content as unknown[];
+    return isTextBlock(first, ["type", "text", "prompt_cache_breakpoint"]) && explicitMode(first.prompt_cache_breakpoint)
+      && isTextBlock(second, ["type", "text"]);
+  };
+  return Array.isArray(messages) && messages.length > 0
+    && messages.every((message, index) => isPlainObject(message) && Object.keys(message).length === 2
+      && Object.hasOwn(message, "role") && Object.hasOwn(message, "content")
+      && (message.role === "system" || message.role === "user" || message.role === "assistant")
+      && (typeof message.content === "string" || (marked && index === 0 && message.role === "system" && partsAccepted(message.content))));
 }
 /** A text block of exactly `keys`, whose text is not only whitespace. */
 function isTextBlock(value: unknown, keys: readonly string[]): value is Record<string, unknown> {

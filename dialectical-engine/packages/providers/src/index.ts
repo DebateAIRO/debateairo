@@ -21,7 +21,8 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
 import { ANTHROPIC_TOKEN_COUNT, type TokenCounter } from "./anthropic-token-count.js";
@@ -1394,6 +1395,12 @@ export interface RawArtifactInput {
   readonly replyForm?: ReplyForm | null;
   /** LG-B writes it (the vendor's cached input count). */
   readonly cachedInputTokens?: number | null;
+  /**
+   * What the vendor reported written to its prompt cache (`reportedCacheWriteTokens`, migration 0238): every lifetime
+   * together, and the 1-hour part where the vendor splits it; null when not reported.
+   */
+  readonly cacheWriteTokens?: number | null;
+  readonly cacheWriteOneHourTokens?: number | null;
   /** LG-C writes it (the words the AI was guided to). */
   readonly guidedWords?: number | null;
   /** LG-B writes it (the words the AI wrote). */
@@ -1586,6 +1593,14 @@ export interface OpenAICompatibleGatewayOptions {
    */
   readonly cacheFirstUserTurn?: boolean;
   /**
+   * The prompt-cache member every POST of this gateway carries (./prompt-cache.ts), on the OpenAI-compatible wire only and
+   * only a form the reviewed row's gate takes (`previewPromptCacheFormFits`). Set by `previewTargetGatewayControls` for a
+   * row whose switch is on, when the preview setting says that row's gate takes the cache members. Absent: today's body.
+   * A POST whose body with the member would pass the packet cap, or move from a standard call's size to a larger one, goes
+   * without it, as today.
+   */
+  readonly promptCache?: PreviewPromptCacheForm;
+  /**
    * Model scorecard §2.3: records each attempt's prompt just before it is sent.
    * Optional: the unit doubles and a gateway with no debate run record none.
    * The runner's `createPostgresProviderGateway` always supplies it
@@ -1746,6 +1761,28 @@ export function reportedCachedInputTokens(rawUsage: unknown): number | null {
   const usage = rawUsage as Readonly<Record<string, unknown>>;
   return usageCounterIn(usage.prompt_tokens_details, "cached_tokens") ?? usageCounterIn(usage, "cached_tokens")
     ?? usageCounterIn(usage, "cache_read_input_tokens");
+}
+
+/**
+ * The input tokens the vendor WROTE to its prompt cache (the write premium's tokens), read off the RAW usage block as
+ * `reportedCachedInputTokens` reads the ones it read back. Information only: the charge reads the same block on its own
+ * (`@debateai/budget`'s cost envelope) and nothing here changes it.
+ *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and Amazon Bedrock's and NanoGPT's
+ *    `prompt_tokens_details.cache_write_tokens` (NanoGPT may send both copies: the larger counts, as the gate requires them
+ *    equal). Null when the vendor names none of them: never a guess and never a default zero.
+ *  · `oneHour`: of those, the 1-hour writes, only where the vendor splits its write by lifetime (Anthropic's
+ *    `cache_creation`, whose two parts add up to the total); null otherwise.
+ */
+export function reportedCacheWriteTokens(rawUsage: unknown): Readonly<{ total: number | null; oneHour: number | null }> {
+  if (typeof rawUsage !== "object" || rawUsage === null || Array.isArray(rawUsage)) return Object.freeze({ total: null, oneHour: null });
+  const usage = rawUsage as Readonly<Record<string, unknown>>;
+  const reported = [usageCounterIn(usage, "cache_creation_input_tokens"), usageCounterIn(usage.prompt_tokens_details, "cache_write_tokens")]
+    .filter((value): value is number => value !== null);
+  const total = reported.length > 0 ? Math.max(...reported) : null;
+  const fiveMinutes = usageCounterIn(usage.cache_creation, "ephemeral_5m_input_tokens");
+  const hour = usageCounterIn(usage.cache_creation, "ephemeral_1h_input_tokens");
+  const oneHour = total !== null && fiveMinutes !== null && hour !== null && fiveMinutes + hour === total ? hour : null;
+  return Object.freeze({ total, oneHour });
 }
 
 /**
@@ -2111,6 +2148,13 @@ function assertGatewayWire(options: OpenAICompatibleGatewayOptions): boolean {
     throw new TypeError("PROVIDER_GATEWAY_CACHE_INVALID");
   }
   const native = options.adapterKind === ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND;
+  // A prompt-cache member only where its gate checks that exact form: a reviewed OpenAI-compatible row of that provider.
+  if (options.promptCache !== undefined) {
+    const reviewed = native ? undefined : previewModelRowForEndpoint(options.endpoint, options.model);
+    if (reviewed === undefined || !previewPromptCacheFormFits(reviewed.provider, options.promptCache)) {
+      throw new TypeError("PROVIDER_GATEWAY_PROMPT_CACHE_INVALID");
+    }
+  }
   if (!isAnthropicHostPairing(native, options.endpoint)) {
     throw new TypeError("PROVIDER_ADAPTER_HOST_MISMATCH");
   }
@@ -2220,6 +2264,26 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       throw error;
     }
     return await sendable(packet, tokenCeiling) ? packet : null;
+  }
+
+  /**
+   * One POST's body with this gateway's prompt-cache member (`promptCache`), or `plain` (today's body) when there is none
+   * or no form of it fits. A form fits when its body is within the call's packet cap and, when today's body is within a
+   * standard call's size, stays within it too: the member must never refuse a call, nor make a standard call a larger one.
+   * The member rides beside the messages, so the prompt's record and its fingerprint (both taken from the packet) are the
+   * same with it or without it.
+   */
+  #withPromptCache(plain: string, wireMessages: PromptPacket["messages"], packetMessages: PromptPacket["messages"],
+    chatBody: (messages: unknown, cacheMembers: Readonly<Record<string, unknown>>) => string, packetCap: number): string {
+    const form = this.#options.promptCache;
+    if (form === undefined) return plain;
+    const plainBytes = Buffer.byteLength(plain, "utf8");
+    const limit = Math.min(packetCap, plainBytes <= MAX_PROVIDER_REQUEST_PACKET_BYTES ? MAX_PROVIDER_REQUEST_PACKET_BYTES : packetCap);
+    for (const variant of promptCacheVariants(form, wireMessages, packetMessages)) {
+      const body = chatBody(variant.messages, variant.members);
+      if (Buffer.byteLength(body, "utf8") <= limit) return body;
+    }
+    return plain;
   }
 
   async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
@@ -2521,18 +2585,21 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           throw error;
         }
       }
-      const body = anthropicBody !== undefined
-        ? anthropicBody
-        : JSON.stringify({
+      const wireMessages = request.sharedFirstFieldName === undefined ? sentPacket.messages
+        : sharedFirstChatMessages(sentPacket.messages, request.sharedFirstFieldName, ANTHROPIC_DOSSIER_FIRST_SYSTEM);
+      const chatBody = (messages: unknown, cacheMembers: Readonly<Record<string, unknown>>): string => JSON.stringify({
         model: this.#options.model,
         // The answer limit's member name follows the reviewed row (Amazon Bedrock and NanoGPT: max_completion_tokens).
         [previewOutputTokensMember(this.#options.endpoint, this.#options.model)]: attemptTokenCeiling,
         ...attemptThinking.wire,
         ...previewSamplingMembers(this.#options.endpoint, this.#options.model),
-        messages: request.sharedFirstFieldName === undefined ? sentPacket.messages
-          : sharedFirstChatMessages(sentPacket.messages, request.sharedFirstFieldName, ANTHROPIC_DOSSIER_FIRST_SYSTEM),
-        ...(responseFormat===undefined?{}:{response_format:responseFormat})
+        messages,
+        ...(responseFormat===undefined?{}:{response_format:responseFormat}),
+        ...cacheMembers
       });
+      const body = anthropicBody !== undefined
+        ? anthropicBody
+        : this.#withPromptCache(chatBody(wireMessages, {}), wireMessages, sentPacket.messages, chatBody, packetCap);
       /**
        * V-28 (DL4-F2) — THE MONEY DECISION, TAKEN BEFORE THE CALL.
        *
@@ -2686,6 +2753,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         // Length guidance L27: information only, never a reason to refuse or retry. The cached part of the input as the
         // vendor reported it, and the words this reply wrote.
         const cachedInputTokens = reportedCachedInputTokens(vendorUsageBlock);
+        // And what it wrote to the cache (migration 0238), from the same block: information only, never the charge.
+        const cacheWrites = reportedCacheWriteTokens(vendorUsageBlock);
         // A reply A1 rescues is counted again on what was accepted (the hook below).
         let attemptWords = replyWordsOf(request, content, replyFacts);
         /**
@@ -2845,6 +2914,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           contentHash: digest(recordedReply),
           thinkingTokens: reasoningTokens,
           cachedInputTokens,
+          cacheWriteTokens: cacheWrites.total,
+          cacheWriteOneHourTokens: cacheWrites.oneHour,
           actualWords: attemptWords,
           guidedWords: request.guidedWords ?? null,
           replyForm: attemptReplyForm,
@@ -3663,6 +3734,7 @@ export {
   type AnthropicTextBlock
 } from "./anthropic-messages.js";
 export * from "./preview-models.js";
+export * from "./prompt-cache.js";
 export * from "./preview-remaining.js";
 // The gate's /state and /reopen, for the Owner's Gates tab on the Team page.
 export * from "./preview-gate-state.js";

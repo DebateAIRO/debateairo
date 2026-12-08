@@ -243,7 +243,7 @@ class RequestTests(unittest.TestCase):
                    request(model='openai/gpt-6-luna-no-such-model'), request(model='us.openai.gpt-6-luna'),
                    request(model='gpt-6-luna'), request(store=False), request(stream=True), request(temperature=1),
                    request(service_tier='priority'), request(response_format={'type': 'json_object'}),
-                   request(prompt_cache_options={'mode': 'explicit'}), request(tools=[]), request(messages=[]),
+                   request(prompt_cache_options={'mode': 'implicit'}), request(tools=[]), request(messages=[]),
                    request(messages=[{'role': 'tool', 'content': 'x'}]),
                    request(messages=[{'role': 'user', 'content': [{'type': 'text', 'text': 'x'}]}])]
         for value in refused:

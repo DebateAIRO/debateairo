@@ -474,6 +474,42 @@ ModelRow = namedtuple('ModelRow', 'model maker input_usd_per_m output_usd_per_m 
                       'final_writer_output_bound request_usd', defaults=(None, None, None))
 
 
+# The prompt-cache members a request may carry (the app's packages/providers/src/prompt-cache.ts), each in one exact shape
+# and carrying no text of a debate; tests/unit/fixtures/prompt-cache-bodies.json holds the gate and the app to the same
+# bodies. A request without them is today's request and is taken as before.
+# DeepInfra's prompt_cache_key: requests with the same key and model share the vendor's cache. The app sends 32 lowercase hex
+# digits of a hash of the step's instruction and safety frame; no other length, letter case, character or type is taken.
+PROMPT_CACHE_KEY = re.compile(r'[0-9a-f]{32}')
+# OpenAI's explicit cache mode (Amazon Bedrock and NanoGPT, GPT-6 Luna): the vendor writes to its cache only at a marked
+# point, so with no mark it writes nothing. The same object is the one breakpoint mark on a system text part.
+PROMPT_CACHE_EXPLICIT = {'mode': 'explicit'}
+
+
+def prompt_cache_key_valid(value):
+    return type(value) is str and PROMPT_CACHE_KEY.fullmatch(value) is not None
+
+
+def prompt_cache_explicit(value):
+    """Exactly {"mode": "explicit"}: one member, its value that exact text."""
+    return type(value) is dict and set(value) == {'mode'} and type(value['mode']) is str and value['mode'] == 'explicit'
+
+
+def text_part_valid(part, keys):
+    """A text part of exactly these keys, of type "text", whose text is not only whitespace (JavaScript's trim set)."""
+    return (type(part) is dict and set(part) == keys and part['type'] == 'text' and isinstance(part['text'], str)
+            and bool(part['text'].strip(JS_WHITESPACE)))
+
+
+def marked_system_parts_valid(content):
+    """The system message split at the end of its instruction and safety frame: exactly two text parts, the first exactly
+    {type, text, prompt_cache_breakpoint: {"mode": "explicit"}}, the second exactly {type, text}. No third part, no mark on
+    the second, no other key, no other mark."""
+    return (type(content) is list and len(content) == 2
+            and text_part_valid(content[0], {'type', 'text', 'prompt_cache_breakpoint'})
+            and prompt_cache_explicit(content[0]['prompt_cache_breakpoint'])
+            and text_part_valid(content[1], {'type', 'text'}))
+
+
 PATH_PATTERN = re.compile(r'/[A-Za-z0-9._~:/-]{0,511}')
 
 
@@ -627,19 +663,21 @@ class DeepInfraProfile:
         """Exactly model, max_tokens and messages; a reasoning_effort word on the row's menu, or none where the menu
         holds None (spec 2026-10-12 section 4.5); the row's reviewed sampling members with exactly its numbers iff it
         has one (none of them otherwise); an optional response_format {"type": "json_object"} only for a row that
-        allows it."""
+        allows it; an optional prompt_cache_key (prompt_cache_key_valid)."""
         if not isinstance(body, dict) or body.get('model') != row.model:
             return False
         sampling = dict(row.sampling or ())
         effort_member = 'reasoning_effort' in body
         fields = {'model', 'max_tokens', 'messages'} | ({'reasoning_effort'} if effort_member else set()) | set(sampling)
         extra = set(body) - fields
-        if not fields <= set(body) or extra - {'response_format'}:
+        if not fields <= set(body) or extra - {'response_format', 'prompt_cache_key'}:
             return False
-        if extra:
+        if 'response_format' in extra:
             mode = body['response_format']
             if not row.json_object or not (isinstance(mode, dict) and set(mode) == {'type'} and mode['type'] == 'json_object'):
                 return False
+        if 'prompt_cache_key' in extra and not prompt_cache_key_valid(body['prompt_cache_key']):
+            return False
         # Spec 2026-10-12 section 4.5: the level is on the row's reviewed menu; no member only where the menu holds None.
         if effort_member:
             if not (isinstance(body['reasoning_effort'], str) and body['reasoning_effort'] in row.efforts):
@@ -1556,7 +1594,9 @@ class BedrockProfile(DeepInfraProfile):
 
     Request: exactly model, max_completion_tokens (OpenAI's name for the answer limit on reasoning models; it bounds
     visible and reasoning tokens together), a reasoning_effort word on the row's menu, and messages. No sampling member,
-    no JSON mode, no caching member, no service tier. Chat Completions keeps no stored answers (the Responses API's
+    no JSON mode, no service tier. The one caching member is OpenAI's explicit mode, prompt_cache_options exactly
+    {"mode": "explicit"}, alone (the vendor writes nothing to its cache) or with the system message as two parts whose
+    first carries the one breakpoint (body_valid); no cache key, no lifetime, no other mark. Chat Completions keeps no stored answers (the Responses API's
     `store` does not exist here), so there is nothing to switch off.
 
     Prices: Amazon bills this model in two steps by prompt size (settlement_steps), and its prompt cache is on by
@@ -1619,11 +1659,17 @@ class BedrockProfile(DeepInfraProfile):
 
     def body_valid(self, body, row):
         """Exactly model, max_completion_tokens and messages, and a reasoning_effort word on the row's menu (no member
-        only where the menu holds None, which this row's does not). Nothing else."""
+        only where the menu holds None, which this row's does not), and an optional prompt_cache_options exactly
+        {"mode": "explicit"}. Every message's content is a text, except that with explicit mode the FIRST message may be
+        the system message as the two marked parts (marked_system_parts_valid). Nothing else."""
         if not isinstance(body, dict) or body.get('model') != row.model:
             return False
         effort_member = 'reasoning_effort' in body
-        if set(body) != {'model', 'max_completion_tokens', 'messages'} | ({'reasoning_effort'} if effort_member else set()):
+        explicit = 'prompt_cache_options' in body
+        if set(body) != ({'model', 'max_completion_tokens', 'messages'} | ({'reasoning_effort'} if effort_member else set())
+                         | ({'prompt_cache_options'} if explicit else set())):
+            return False
+        if explicit and not prompt_cache_explicit(body['prompt_cache_options']):
             return False
         if effort_member:
             if not (isinstance(body['reasoning_effort'], str) and body['reasoning_effort'] in row.efforts):
@@ -1633,7 +1679,9 @@ class BedrockProfile(DeepInfraProfile):
         return (type(body['max_completion_tokens']) is int and 1 <= body['max_completion_tokens'] <= row.output_bound
                 and isinstance(body['messages'], list) and bool(body['messages'])
                 and all(isinstance(m, dict) and set(m) == {'role', 'content'} and m['role'] in ('system', 'user', 'assistant')
-                        and isinstance(m['content'], str) for m in body['messages']))
+                        and (isinstance(m['content'], str)
+                             or (explicit and index == 0 and m['role'] == 'system' and marked_system_parts_valid(m['content'])))
+                        for index, m in enumerate(body['messages'])))
 
     def step_for(self, prompt_tokens):
         lower, upper = self.settlement_steps
