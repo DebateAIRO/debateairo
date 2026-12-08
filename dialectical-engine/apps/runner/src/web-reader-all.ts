@@ -32,10 +32,15 @@
  *   round, on their own: split in two halves when nothing was kept (a one-page batch is not sent again). Every follow-up
  *   call, this one and the one for pages a usable reply left out, stays within the reader-1 calls the start estimate
  *   reserved for the pack (`callsMax`); a follow-up past that count is not sent and its pages stay unread.
+ * - The output room (`readerOneRoundRoom`): a reading call may write up to the reading model's whole standard answer cap,
+ *   so a reply that thinks long is not cut off and paid for twice; the room only guards against a runaway. A pack's
+ *   reading calls together never ask for more output than the start estimate holds for them, so nothing is held or
+ *   refused beyond what was counted before the debate started. The cut-off handling above stays as the last resort.
  *
  * The runner passes in the call, so this file holds the rules alone and is tested with scripted calls. Storing the
  * readings, extracts and picks (0132) is the web step's (W3-1), with the results this returns.
  */
+import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef } from "@debateai/db";
 import { checkVerbatimExtracts, type VerbatimFound } from "@debateai/evidence";
 import {
@@ -44,8 +49,8 @@ import {
 } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  PREVIEW_REQUEST_BODY_MAX_BYTES, buildFramedPrompt, decodeModelJson, decodedRepairsOf, estimateWindowTokens, parsedWithRepairs,
-  rememberingAcceptedReply, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptPacket
+  PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REQUEST_BODY_MAX_BYTES, buildFramedPrompt, decodeModelJson, decodedRepairsOf, estimateWindowTokens,
+  parsedWithRepairs, rememberingAcceptedReply, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptPacket
 } from "@debateai/providers";
 
 /** The owner's limits (2026-10-30): batches of at most 80K, every Haiku call under 100K; one follow-up round. */
@@ -55,9 +60,17 @@ export const WEB_READER_ONE_LIMITS = Object.freeze({
   callInputTokensBelow: 100_000,
   /** The STANDARD call's body cap less 8 KiB for the body's other members (model, bound, thinking). */
   requestBytesMax: PREVIEW_REQUEST_BODY_MAX_BYTES - 8 * 1024,
-  followUpRounds: 1
+  followUpRounds: 1,
+  /**
+   * The most output a reader-1 call asks for: the reading model's whole standard answer cap, so a reply that thinks
+   * long is not cut off and paid for twice. The output room only guards against a runaway reply.
+   */
+  callOutputTokensMax: 32_768
 } as const);
-/** Reader 1 and the pick think at the low level (owner, 2026-10-30): their steps are web_reader and web_pick. */
+/**
+ * Reader 1 and the pick think at the low level: their steps are web_reader and web_pick, which the call policy sets low
+ * unless the owner's thinking table names the step (packages/providers preview-thinking.ts PREVIEW_CODE_STEP_LEVELS).
+ */
 export const WEB_READER_ONE_THINKING = "low" as const;
 export const WEB_READER_INPUT_OVER_LIMIT = "WEB_READER_INPUT_OVER_LIMIT" as const;
 
@@ -75,6 +88,11 @@ export type ReaderOneCallRequest = Readonly<{
   vendorPacketOf: (packet: PromptPacket) => PromptPacket;
   /** The window count of `vendorPacketOf(packet)`. */
   inputTokens: number;
+  /**
+   * A reading call's output room in tokens (`readerOneRoundRoom`), which the port asks as the call's token ceiling, never below
+   * the run's own bound. Absent on the pick, whose short list keeps the run's own bound.
+   */
+  outputRoom?: number;
   thinking: typeof WEB_READER_ONE_THINKING;
   classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification;
 }>;
@@ -217,6 +235,28 @@ function halves(items: readonly Sendable[]): readonly (readonly Sendable[])[] {
     at += 1;
   }
   return [items.slice(0, at), items.slice(at)];
+}
+
+/* ----------------------------------------------------------------- the output room */
+
+/**
+ * The output room of one round of reader-1 calls, in tokens: one figure for every call of the round, as they all start
+ * together.
+ *
+ * Each call may ask up to `callOutputTokensMax`. The calls of one pack together never ask for more than the start
+ * estimate holds for that pack's reader 1 (`roomLeft`: the estimate's output per reader-1 call, for each call it
+ * reserved, less what earlier rounds asked), so the estimate, the gates' admission check and the person's room count
+ * exactly what they counted before. A first round keeps, out of that, the preview's floor for each follow-up call the
+ * reserve still allows (`callsAfter`), so a cut-off batch's pages can still be sent again. No call asks less than the
+ * floor, the room every reader-1 call had before; only a first round already past the reserve may then ask, in all,
+ * more than the estimate holds, as it did before. With no estimate behind the caller (`roomLeft` null) each call asks
+ * the most.
+ */
+export function readerOneRoundRoom(input: Readonly<{ calls: number; roomLeft: number | null; callsAfter: number }>): number {
+  const most = WEB_READER_ONE_LIMITS.callOutputTokensMax;
+  if (input.roomLeft === null) return most;
+  const share = Math.floor((input.roomLeft - input.callsAfter * PREVIEW_GLM_GENERATION_TOKEN_FLOOR) / Math.max(1, input.calls));
+  return Math.min(most, Math.max(PREVIEW_GLM_GENERATION_TOKEN_FLOOR, share));
 }
 
 /* ----------------------------------------------------------------- the replies */
@@ -431,6 +471,8 @@ export async function readAllPages(input: Readonly<{
   const order = new Map(items.map((item, index) => [item.page.pageId, index]));
   const inSearchOrder = (list: readonly Sendable[]) => [...list].sort((a, b) => order.get(a.page.pageId)! - order.get(b.page.pageId)!);
   let nextIndex = 0;
+  // The output the start estimate holds for this pack's reader-1 calls, less what was asked so far; null: no estimate.
+  let roomLeft = input.callsMax === undefined ? null : input.callsMax * WEB_CALL_ALLOWANCES.readerOneOutputTokens;
   for (let round = 0; round <= WEB_READER_ONE_LIMITS.followUpRounds; round += 1) {
     // Task 91j D: a follow-up call is sent only within the reader-1 calls the start estimate reserved for the pack.
     if (round > 0 && input.callsMax !== undefined) {
@@ -440,11 +482,14 @@ export async function readAllPages(input: Readonly<{
     }
     if (planned.length === 0) break;
     const lastRound = round === WEB_READER_ONE_LIMITS.followUpRounds;
+    const callsAfter = lastRound || input.callsMax === undefined ? 0 : Math.max(0, input.callsMax - nextIndex - planned.length);
+    const outputRoom = readerOneRoundRoom({ calls: planned.length, roomLeft, callsAfter });
+    if (roomLeft !== null) roomLeft -= outputRoom * planned.length;
     const keyed = planned.map(({ batch }) => ({ batch, callSiteKey: webReadAllCallSiteKey(input.answerIndex, nextIndex++) }));
     const answers = await Promise.all(keyed.map(({ batch, callSiteKey }) => {
       const promptIds = batch.items.map((item) => item.promptId);
       return ask(input.call, { callSiteKey, contractId: WEB_READ_ALL_V3_PROMPT_CONTRACT.contractId, packet: batch.packet,
-        vendorPacketOf: batch.vendorPacketOf, inputTokens: batch.inputTokens },
+        vendorPacketOf: batch.vendorPacketOf, inputTokens: batch.inputTokens, outputRoom },
       (content, reply) => classifyReadAllReply(content, promptIds, reply));
     }));
     const leftOut: Sendable[] = [];

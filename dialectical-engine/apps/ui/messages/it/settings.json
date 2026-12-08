@@ -246,5 +246,12 @@
   "settings.sessions.logOut": "Esci",
   "settings.sessions.remembered": "Browser in cui accedi solo con la password: {count}. Revocare tutte le sessioni dimentica anche questi.",
   "settings.sessions.forgetRemembered": "Dimentica i dispositivi ricordati",
-  "settings.sessions.rememberedForgotten": "I dispositivi ricordati sono stati dimenticati. Ogni accesso richiederà di nuovo il secondo passaggio."
+  "settings.sessions.rememberedForgotten": "I dispositivi ricordati sono stati dimenticati. Ogni accesso richiederà di nuovo il secondo passaggio.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

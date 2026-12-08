@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Démarrez ma formule maintenant. Je comprends que si je me rétracte dans les 14 jours, je ne paie que la part du crédit de la formule que j’ai utilisée.",
   "billing.checkout.withdrawalWhere": "Vous pouvez vous rétracter dans les {days} jours suivant votre abonnement, sans donner de motif : dans Paramètres, sous Abonnement, appuyez sur « Se rétracter du contrat ici », puis sur « Confirmer la rétractation ».",
   "billing.checkout.withdrawalLink": "Comment se rétracter, et le modèle de formulaire de rétractation",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "S’abonner et payer",
   "billing.checkout.cardTitle": "Paiement",
   "billing.checkout.cardNote": "Vous payez sur la page sécurisée de NETOPIA Payments. Votre numéro de carte n’atteint jamais nos serveurs.",

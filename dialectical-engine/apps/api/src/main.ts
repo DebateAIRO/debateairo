@@ -98,6 +98,8 @@ import {
   readCustodyAuthorizationHeader
 } from "@debateai/crypto";
 import type { PreparedPublicationCipher } from "@debateai/crypto";
+import type { CryptoEnvelope } from "@debateai/crypto";
+import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, withRunContentLease } from "@debateai/db";
 import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresLegacyRunClaimRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
@@ -218,18 +220,21 @@ import { startTeamLimitNotices } from "./staff/team-limit.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
+import { openedReplyOf } from "./staff/ai-work-read.js";
 import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
 import { createSynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "./synthesis-check/hold.js";
-import { createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, synthesisCheckOffFlagPath } from "./synthesis-check/transport.js";
+import {
+  createPreviewSynthesisCheckTransport, createSynthesisCheckTransport, previewSynthesisCheckBackups, synthesisCheckOffFlagPath
+} from "./synthesis-check/transport.js";
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
 import {
-  ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor, createContentCheckGateCall,
-  createPreviewPublicationJudgeTransport
+  checkBackupGatesOf, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
 } from "./publication-check/gate-transport.js";
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
@@ -1330,6 +1335,12 @@ const recoveryPermitAccounts = crossAccountPool(pool, "X40");
 const recoveryPermitStaff = recoveryPermit === undefined ? undefined : {
   repository: new PostgresRecoveryPermitStaffRepository(pool, recoveryPermitAccounts), readEmail: accountEmailReader(recoveryPermitAccounts, dekStore)
 };
+// "Read this reply" (0235): an AI reply's debate is another account's, so its seal is opened on the request pool's system target
+// (X41): the debate's own content lease and its key, as the staff publication review's readers do (X28), and nothing else. The
+// route calls it only after 0235's door allowed the opening, wrote it down and handed the sealed reply back, and asks the door
+// again before it shows anything.
+const openProblemReply = ({ runId, artifactId, sealed }: Readonly<{ runId: string; artifactId: string; sealed: CryptoEnvelope }>) => crossAccount("X41", () =>
+  withRunContentLease(pool, [runId], async () => openedReplyOf(await decryptContentForRun<unknown>(pool, runId, "ledger.raw_artifact", artifactId, sealed, null))));
 const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undefined : {
   access: staffAccess, sessions, repository: new PostgresStaffRepository(crossAccountPool(pool, "X14")),
   webauthn: new StaffWebAuthnService(new PostgresStaffRepository(crossAccountPool(pool, "X14")), {publicAppUrl: environment.PUBLIC_APP_URL}),
@@ -1351,8 +1362,10 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
   aiCost: { repository: new PostgresAiCostRepository(pool) },
-  // The Owner's AI problems read (0234), on the API's billing role, as the AI cost reads.
-  aiProblems: { repository: new PostgresAiProblemsRepository(pool) },
+  // The AI problems read (0234, through 0235's door for the Owner or a reader), on the API's billing role, as the AI cost reads.
+  aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
+  // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
+  aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
   ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } })
@@ -1825,9 +1838,17 @@ const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.ki
     reportDiagnostic: reportSupportDiagnostic,
     deadlineMs: publicationCheckPolicy.deadlineMs
   }), { offFlagPath: publicationJudgeOffFlag });
+// The AI checks' backups (publication-check/gate-transport.ts reachableCheckBackups): on the gate route only, through the other
+// gates this site's API has a socket for, over the same guarded fetch as the first AI. Without the gates each check asks its
+// one AI, as before. An order the code got wrong refuses the boot here, by name.
+const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(previewGate);
+const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
+  ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
+  : []);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
+  backups: publicationBackupJudges,
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
@@ -1838,6 +1859,7 @@ const publicationContentCheck = createPublicationContentCheck({
 // The same check in the sweeps (a finished Free debate, a contribution): it runs in the background.
 const sweepPublicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
+  backups: publicationBackupJudges,
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
@@ -1848,6 +1870,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
 // The same judge on a report on a public debate; its record names the report (0149). The sweep runs it.
 const publicReportContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
+  backups: publicationBackupJudges,
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "PUBLIC_REPORT", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: publicReportCheckRecorder(new PostgresPublicPageRepository(pool)),
   clock: () => new Date(),
@@ -1880,7 +1903,8 @@ const questionCheck = await boot.run("question-check", () => composeQuestionChec
   },
   clock: () => new Date(),
   report: line => console.error(JSON.stringify(line)),
-  preview: previewGate === undefined ? null : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") }
+  preview: previewGate === undefined ? null
+    : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
 }));
 // The end-of-debate check's own local off flag, apart from the judge's. With it set, no check of that kind can answer, so a
 // Free debate with no verdict stored stays private and waits (the Free sweep asks this check before it publishes), as an
@@ -1906,6 +1930,9 @@ const synthesisCheckWindow = synthesisCheckWindowMs(backgroundCheckDeadlineMs);
 const synthesisAnswerAccess = createSynthesisAnswerAccess({ repository: synthesisCheckRepository, deadlineMs: synthesisCheckWindow });
 const synthesisCheckDeps: SynthesisCheckDeps = {
   port: synthesisCheckSwitch.current,
+  backups: boot.runSync("synthesis-check-backups", () => contentCheckRoute.kind === "GATE"
+    ? previewSynthesisCheckBackups({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
+    : []),
   deadlineMs: publicationCheckPolicy.deadlineMs,
   ...(siteAdmission.costEnvelope === null ? {} : { dayPot: {
     ceilingMicros: siteAdmission.costEnvelope.guardPolicy.dailyCeilingMicros,
@@ -2413,6 +2440,10 @@ const api = buildApi({
   sessions,
   consumerSecurity:new ConsumerSecurityService(new PostgresConsumerSecurityRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,argon2:argon2Pool,mfaPolicy,authPolicy,emailCodes:emailSignInRepository}),
   consumerWebAuthn: new ConsumerWebAuthnService(new PostgresConsumerAuthRepository(authorizationPool,auditContextHasher),sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL}),
+  // Settings' "Help us improve" (0235): the person's own switch on the authorization pool, as the emailed codes' switch; shown
+  // only while IMPROVE_READING_OFFERED is on (default off).
+  improveSetting: { offered: environment.IMPROVE_READING_OFFERED === "true",
+    repository: new PostgresImproveSettingRepository(authorizationPool, auditContextHasher), sessions: sessions.consumerProducer() },
   ...(staffAccess === undefined ? {} : { staffAccess }),
   staffPolicyVersion: environment.STAFF_ACCESS.policyVersion,
   ...(staffHttp === undefined ? {} : { staff: { ...staffHttp, publicationReviews: publicationReviewStaff } }),

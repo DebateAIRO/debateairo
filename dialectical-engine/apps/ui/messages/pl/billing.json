@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Uruchom mój plan teraz. Rozumiem, że jeśli odstąpię od umowy w ciągu 14 dni, zapłacę tylko za wykorzystaną część kredytu planu.",
   "billing.checkout.withdrawalWhere": "Możesz odstąpić od umowy w ciągu {days} dni od wykupienia subskrypcji, bez podawania przyczyny: w Ustawieniach, w sekcji Subskrypcja, naciśnij „Odstąp od umowy tutaj”, a potem „Potwierdź odstąpienie od umowy”.",
   "billing.checkout.withdrawalLink": "Jak odstąpić od umowy oraz wzór formularza odstąpienia od umowy",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Subskrybuj i zapłać",
   "billing.checkout.cardTitle": "Płatność",
   "billing.checkout.cardNote": "Płacisz na bezpiecznej stronie NETOPIA Payments. Numer Twojej karty nigdy nie trafia na nasze serwery.",

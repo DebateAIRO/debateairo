@@ -10,7 +10,7 @@
  * page stands in a pretend key in the page first (see the README, "The Team page").
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,11 @@ const OWNER = "11111111-1111-4111-8111-111111111111";
 const MEMBER = "33333333-3333-4333-8333-333333333333";
 const HOLDER = "44444444-4444-4444-8444-444444444444";
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+/** Who may read AI work (0235), for the mock's life: the holder may since two days ago, the member may not. */
+const aiWorkReaderSince = new Map<string, string | null>([[MEMBER, null], [HOLDER, at(-2 * DAY)]]);
+const aiWorkReaders = () => [...aiWorkReaderSince].map(([staffId, since]) => ({ staff_id: staffId, pseudonym: `staff-${staffId.replaceAll("-", "")}`, since }));
 
 /** The staff cookies in the exact forms the website's proxy passes (app/api/[...path]/route.ts lawfulSetCookie). */
 function staffCookies(): string[] {
@@ -101,6 +105,29 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     send(200, { ...owner.elevation, capabilities: [...owner.elevation.capabilities, "PUBLICATION_REVIEW"], expires_at: at(DAY / 3) }, "StaffElevationResponseSchema", { "set-cookie": staffCookies() });
     return true;
   }
+  // "Read this reply" on the AI problems tab (0235): a made-up reply and its facts for any stored reply id.
+  if (method === "POST" && parts.length === 4 && parts[1] === "ai-work" && parts[3] === "read") {
+    if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+    send(200, { reply: "{\"satisfied\": false, \"problem\": \"A practice reply, made up for the mock.\", \"part\": \"answer\"}",
+      refusal_detail: "A practice refusal: problem must be at most 4000 characters.", basis: "PAID",
+      facts: { site: "PATH_CHECK:CHECK_ANSWER:1", model: "practice-model", outcome: "REFUSED", level: "low", started_at: at(-HOUR), finished_at: at(-HOUR + 40_000),
+        parse_status: "SCHEMA_FAILED", failure_class: null, finish_reason: "stop", limit: 4000, thinking_tokens: 812, issues: ["TOO_LONG@problem"] } },
+      "AiWorkReadResponseSchema");
+    return true;
+  }
+  // Who may read AI work (0235): the Owner's list, and a gift or a taking back after the pretend key, for the mock's life.
+  if (parts[1] === "ai-work" && parts[2] === "readers") {
+    if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
+    if (method === "GET" && parts.length === 3) { send(200, { members: aiWorkReaders() }, "AiWorkReadersPageSchema"); return true; }
+    const member = parts.length === 4 ? aiWorkReaderSince.has(parts[3]!) : false;
+    if (!member || (method !== "POST" && method !== "DELETE")) { send(404, { error: "AI_WORK_READER_NOT_A_MEMBER" }); return true; }
+    const given = aiWorkReaderSince.get(parts[3]!) !== null;
+    if (method === "POST" && given) { send(409, { error: "AI_WORK_READER_ALREADY" }); return true; }
+    if (method === "DELETE" && !given) { send(409, { error: "AI_WORK_READER_NOT_GIVEN" }); return true; }
+    aiWorkReaderSince.set(parts[3]!, method === "POST" ? new Date().toISOString() : null);
+    send(200, { operation_id: randomUUID(), outcome: "COMPLETED", recorded_at: new Date().toISOString() }, "SecurityReceiptSchema");
+    return true;
+  }
   if (method !== "GET") { send(403, { error: "STAFF_REQUEST_REFUSED" }); return true; }
   // The team reads need the team sign-in, as the API's do.
   if (!holdsStaff) { send(401, { error: "STAFF_AUTHORITY_INVALID" }); return true; }
@@ -115,7 +142,7 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
   if (path === "/ai-problems") {
     const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
     if (days !== 1 && days !== 7 && days !== 30) { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
-    send(200, aiProblemsPage(days), "AiProblemsPageSchema");
+    send(200, aiProblemsPage(days), "AiProblemsTabSchema");
     return true;
   }
   if (parts.length === 4 && parts[1] === "ai-cost" && parts[2] === "debate") {

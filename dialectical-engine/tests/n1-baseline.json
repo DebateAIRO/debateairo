@@ -23,6 +23,10 @@
     {
       "name": "tests/integration/session-database.test.ts > S5 sessions on real PostgreSQL > preserves the exact 29 function identities/owners/ACLs/security while clamping only ordinary sessions",
       "reason": "measures migration 0099 while the suite's own migrate() applies it; on a database HEAD already migrated 0099 never runs there, so there is nothing to measure"
+    },
+    {
+      "name": "tests/integration/identity-database.test.ts > S2 identity schema on real PostgreSQL > creates the exact identity table inventory with the required contact, audit, and erasure column types",
+      "reason": "pins the exact list of identity tables; migration 0235 adds identity.improve_setting and identity.ai_work_opening, tables the released commit never reads or writes, so the list is two longer there and nothing the released code uses has changed"
     }
   ],
   "knownRed": []

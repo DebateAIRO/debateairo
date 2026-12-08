@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Meinen Tarif jetzt starten. Mir ist bewusst, dass ich bei einem Widerruf innerhalb von 14 Tagen nur für den Anteil des Tarifguthabens bezahle, den ich genutzt habe.",
   "billing.checkout.withdrawalWhere": "Sie können innerhalb von {days} Tagen nach Abschluss des Abonnements ohne Angabe von Gründen widerrufen: Klicken Sie in den Einstellungen unter „Abonnement“ auf „Vertrag widerrufen“ und dann auf „Widerruf bestätigen“.",
   "billing.checkout.withdrawalLink": "Anleitung zum Widerruf und Muster-Widerrufsformular",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Kostenpflichtig abonnieren",
   "billing.checkout.cardTitle": "Zahlung",
   "billing.checkout.cardNote": "Sie bezahlen auf der sicheren Seite von NETOPIA Payments. Ihre Kartennummer erreicht niemals unsere Server.",

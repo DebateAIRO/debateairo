@@ -32,31 +32,31 @@ const ended = (overrides: Partial<Record<"asked_again" | "repaired" | "backup" |
   ({ asked_again: 0, repaired: 0, backup: 0, not_answered: 0, unknown: 0, ...overrides });
 const row = (overrides: Record<string, unknown>) => ({
   at: "2026-12-07T21:30:00.000Z", run_id: DEBATE, root_run_id: DEBATE, started_at: "2026-12-07T20:00:00.000Z", plan_tier: "premium", publication_ref: null,
-  step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer", site: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: GLM,
+  step: "INVESTIGATION_REPORT:ANSWER_CHECK", name: "Report: answer check", words: "the final report: checking its answer", site: "INVESTIGATION_REPORT:ANSWER_CHECK:1", model: GLM,
   level: "high", kind: "FORM_REFUSED", backup: false, issues: [{ code: "too_big", path: "problem" }], input_tokens: 15_400, output_tokens: 2_200,
   thinking_tokens: 2_048, limit: 32_768, charge_micros: 33, ended: "NOT_ANSWERED", reply_ref: REPLY, ...overrides
 });
 function spanPage(days: number, empty = false) {
   return {
     days, from: days === 30 ? "2026-11-08" : days === 1 ? "2026-12-07" : "2026-12-01", to: "2026-12-07", sends: empty ? 12 : 40, problems: empty ? 0 : 4,
-    lines_total: empty ? 0 : 3,
+    lines_total: empty ? 0 : 3, reading: false, money: true,
     lines: empty ? [] : [
-      { step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer", model: GLM, kind: "FORM_REFUSED", levels: ["high"],
+      { step: "INVESTIGATION_REPORT:ANSWER_CHECK", name: "Report: answer check", words: "the final report: checking its answer", model: GLM, kind: "FORM_REFUSED", levels: ["high"],
         count: 3, sends: 7, ended: ended({ asked_again: 1, not_answered: 2 }), backup_sends: 0, charge_micros: 99, cut_off: null,
         refused: { issues: [{ code: "too_big", path: "problem", count: 2 }, { code: "TEXT_NOT_IN_QUESTION_LANGUAGE", path: "problem", count: 1 }], unrecorded: 1 } },
-      { step: "INVESTIGATION_REPORT:ANSWER_CHECK", words: "the final report: checking its answer", model: DEEPSEEK, kind: "CUT_OFF", levels: ["high", "low"],
+      { step: "INVESTIGATION_REPORT:ANSWER_CHECK", name: "Report: answer check", words: "the final report: checking its answer", model: DEEPSEEK, kind: "CUT_OFF", levels: ["high", "low"],
         count: 2, sends: 6, ended: ended({ not_answered: 2 }), backup_sends: 2, charge_micros: 11_000,
         cut_off: { limit: 8_192, most_thinking: { thinking_tokens: 8_192, limit: 8_192 } }, refused: null },
-      { step: "NEW_STEP:THING", words: null, model: GLM, kind: "NO_ANSWER", levels: [], count: 1, sends: 0, ended: ended({ unknown: 1 }), backup_sends: 0,
+      { step: "NEW_STEP:THING", name: null, words: null, model: GLM, kind: "NO_ANSWER", levels: [], count: 1, sends: 0, ended: ended({ unknown: 1 }), backup_sends: 0,
         charge_micros: 0, cut_off: null, refused: null }
     ],
     latest: empty ? [] : [
       row({}),
       row({ at: "2026-12-07T21:20:00.000Z", model: DEEPSEEK, kind: "CUT_OFF", backup: true, issues: null, site: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP",
         thinking_tokens: 8_192, limit: 8_192, output_tokens: 8_192, charge_micros: 5_500 }),
-      row({ at: "2026-12-07T21:10:00.000Z", run_id: DIG, root_run_id: DEBATE, step: "PATH_REWRITE:WRITER", words: "a dig: rewriting its path", kind: "CUT_OFF",
+      row({ at: "2026-12-07T21:10:00.000Z", run_id: DIG, root_run_id: DEBATE, step: "PATH_REWRITE:WRITER", name: "Dig: path rewrite", words: "a dig: rewriting its path", kind: "CUT_OFF",
         issues: null, ended: "BACKUP", reply_ref: null }),
-      row({ at: "2026-12-07T21:00:00.000Z", run_id: PUBLIC, root_run_id: PUBLIC, publication_ref: PAGE, plan_tier: "free", step: "NEW_STEP:THING", words: null,
+      row({ at: "2026-12-07T21:00:00.000Z", run_id: PUBLIC, root_run_id: PUBLIC, publication_ref: PAGE, plan_tier: "free", step: "NEW_STEP:THING", name: null, words: null,
         site: null, kind: "NO_ANSWER", level: null, issues: null, input_tokens: null, output_tokens: null, thinking_tokens: null, limit: null, charge_micros: null,
         ended: "UNKNOWN", reply_ref: null })
     ],
@@ -67,7 +67,13 @@ function spanPage(days: number, empty = false) {
     }
   };
 }
-function server({ refused = false, later, empty = false }: { refused?: boolean; later?: number; empty?: boolean } = {}) {
+/** A member the Owner allowed to read AI work: the same page with no charge in it. */
+function readerPage(days: number) {
+  const page = spanPage(days);
+  return { ...page, money: false, lines: page.lines.map((line) => ({ ...line, charge_micros: null })),
+    latest: page.latest.map((row) => ({ ...row, charge_micros: null })) };
+}
+function server({ refused = false, later, empty = false, reader = false }: { refused?: boolean; later?: number; empty?: boolean; reader?: boolean } = {}) {
   const asked: string[] = [];
   const fetchImplementation = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input).slice(String(input).indexOf("/v1/")), "http://localhost");
@@ -77,7 +83,7 @@ function server({ refused = false, later, empty = false }: { refused?: boolean; 
     if (url.pathname === "/v1/admin/ai-problems" && later !== undefined && days !== 7) {
       return Response.json({ error: later === 503 ? "STAFF_UNAVAILABLE" : "STAFF_REQUEST_REFUSED" }, { status: later });
     }
-    if (url.pathname === "/v1/admin/ai-problems") return Response.json(spanPage(days, empty || days === 1));
+    if (url.pathname === "/v1/admin/ai-problems") return Response.json(reader ? readerPage(days) : spanPage(days, empty || days === 1));
     return Response.json({ error: "UNEXPECTED" }, { status: 500 });
   }) as typeof fetch;
   return { client: createAiProblemsClient({ fetchImplementation }), asked };
@@ -89,6 +95,9 @@ beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); host = docum
 afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const mount = async (api: ReturnType<typeof server>) => { await act(async () => root.render(<AiProblemsPanel client={api.client} catalog={english}/>)); };
 const text = (selector: string) => host.querySelector(selector)?.textContent ?? "";
+/** A step's cell as its text reads: the short name, then the long words a screen reader is given after it. */
+const REPORT_CHECK = "Report: answer check (the final report: checking its answer)";
+const PATH_REWRITE = "Dig: path rewrite (a dig: rewriting its path)";
 const cells = (table: string) => [...host.querySelectorAll(`${table} tbody tr`)].map((line) => [...line.querySelectorAll("td")].map((cell) => cell.textContent));
 async function pick(id: string, value: string) {
   const select = host.querySelector<HTMLSelectElement>(`#${id}`)!;
@@ -96,6 +105,20 @@ async function pick(id: string, value: string) {
 }
 
 describe("the Owner's AI problems", () => {
+  it("shows a member the Owner allowed to read AI work no Charged column and no amount", async () => {
+    await mount(server({ reader: true }));
+    const heads = (table: string) => [...host.querySelectorAll(`${table} thead th`)].map((cell) => cell.textContent);
+    for (const table of ["[data-ai-problems-lines]", "[data-ai-problems-rows]"]) {
+      expect(heads(table), table).not.toContain(S["staff.aiProblems.col.charged"]);
+      expect(cells(table).every((row) => row.length === heads(table).length), table).toBe(true);
+    }
+    expect(host.textContent).not.toMatch(/\$\d/u);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(server());
+    expect([...host.querySelectorAll("[data-ai-problems-rows] thead th")].map((cell) => cell.textContent)).toContain(S["staff.aiProblems.col.charged"]);
+  });
+
   it("renders nothing for anyone the server refuses", async () => {
     await mount(server({ refused: true }));
     expect(host.innerHTML).toBe("");
@@ -115,15 +138,31 @@ describe("the Owner's AI problems", () => {
     expect([...host.querySelectorAll("[data-ai-problems-lines] th")].map((cell) => cell.textContent)).toEqual(
       ["Step", "AI", "Thinking", "Problem", "How it ended", "Of its calls", "Detail", "Charged"]);
     expect(cells("[data-ai-problems-lines]")).toEqual([
-      ["the final report: checking its answer", GLM, "high", "Refused by its check", "same AI asked again: 1 · never answered: 2", "3 of 7 (42.9%)",
+      [REPORT_CHECK, GLM, "high", "Refused by its check", "same AI asked again: 1 · never answered: 2", "3 of 7 (42.9%)",
         "too_big at problem (2) · TEXT_NOT_IN_QUESTION_LANGUAGE at problem (1) · not recorded (1)", "$0.000099"],
-      ["the final report: checking its answer", DEEPSEEK, "high, low", "Cut off (2 as a backup)", "never answered: 2", "2 of 6 (33.3%)",
+      [REPORT_CHECK, DEEPSEEK, "high, low", "Cut off (2 as a backup)", "never answered: 2", "2 of 6 (33.3%)",
         "Limit 8,192 tokens · at most 100% of it thinking (8,192 of 8,192)", "$0.0110"],
-      // A step the server has no words for is shown by its code, never dropped.
+      // A step the server has no name for is shown by its code, never dropped.
       ["NEW_STEP:THING", GLM, "—", "No answer", "not known: 1", "1 of 0", "—", "$0.00"]
     ]);
     expect(text("[data-ai-problems-legend]")).toContain("Cut off: the reply stopped at its output limit.");
     expect(host.querySelector("[data-ai-problems-more]")).toBeNull();
+  });
+
+  it("names a step by its short name on one line, with its long words as the hover hint and for a screen reader", async () => {
+    await mount(server());
+    const first = host.querySelector("[data-ai-problems-lines] tbody tr td")!;
+    const hint = first.querySelector<HTMLElement>("[data-step-hint]")!;
+    expect(hint.getAttribute("data-step-hint")).toBe("INVESTIGATION_REPORT:ANSWER_CHECK");
+    expect(hint.title).toBe("the final report: checking its answer");
+    expect(hint.firstChild!.textContent).toBe("Report: answer check");
+    expect(hint.querySelector(".srOnly")!.textContent).toBe(" (the final report: checking its answer)");
+    // The same name and hint on a row of the latest problems; a step with no name and no words has no hint.
+    const rows = [...host.querySelectorAll("[data-ai-problems-rows] tbody tr")].map((line) => line.querySelectorAll("td")[2]!);
+    expect(rows[0]!.querySelector<HTMLElement>("[data-step-hint]")!.title).toBe("the final report: checking its answer");
+    expect(rows[3]!.querySelector("[data-step-hint]")).toBeNull();
+    // The table keeps its columns: the hint is inside the step's cell, never a cell of its own.
+    expect(cells("[data-ai-problems-lines]").every((line) => line.length === 8)).toBe(true);
   });
 
   it("the latest problems: time in UTC, the debate by id, date and plan, a public page's link, a dig's own id, the rules, the tokens and the ids on expand", async () => {
@@ -131,7 +170,7 @@ describe("the Owner's AI problems", () => {
     expect(text("#sf-ai-problems-latest .sf-hint")).toBe(S["staff.aiProblems.latest.hint"]);
     const rows = cells("[data-ai-problems-rows]");
     expect(rows).toHaveLength(4);
-    expect(rows[0]!.slice(0, 10)).toEqual(["7 Dec 2026, 21:30", "f1000000 · 7 Dec 2026 · Paid", "the final report: checking its answer", GLM, "high",
+    expect(rows[0]!.slice(0, 10)).toEqual(["7 Dec 2026, 21:30", "f1000000 · 7 Dec 2026 · Paid", REPORT_CHECK, GLM, "high",
       "Refused by its check", "too_big at problem", "15,400 / 2,200 / 2,048 / 32,768", "$0.000033", "Never answered"]);
     expect(rows[1]!.slice(5, 10)).toEqual(["Cut off (as a backup)", "—", "15,400 / 8,192 / 8,192 / 8,192", "$0.0055", "Never answered"]);
     expect(rows[2]![1]).toBe("f1000000 · 7 Dec 2026 · Paid · in dig f2000000");
@@ -152,9 +191,9 @@ describe("the Owner's AI problems", () => {
     expect([...host.querySelectorAll<HTMLOptionElement>("#ai-problems-kind option")].map((option) => option.textContent)).toEqual(["All", "Cut off", "Refused by its check", "No answer"]);
     expect([...host.querySelectorAll<HTMLOptionElement>("#ai-problems-model option")].map((option) => option.textContent)).toEqual(["All", DEEPSEEK, GLM]);
     expect([...host.querySelectorAll<HTMLOptionElement>("#ai-problems-step option")].map((option) => option.textContent)).toEqual(
-      ["All", "a dig: rewriting its path", "NEW_STEP:THING", "the final report: checking its answer"]);
+      ["All", "Dig: path rewrite", "NEW_STEP:THING", "Report: answer check"]);
     await pick("ai-problems-kind", "CUT_OFF");
-    expect(cells("[data-ai-problems-rows]").map((line) => line[2])).toEqual(["the final report: checking its answer", "a dig: rewriting its path"]);
+    expect(cells("[data-ai-problems-rows]").map((line) => line[2])).toEqual([REPORT_CHECK, PATH_REWRITE]);
     await pick("ai-problems-model", DEEPSEEK);
     expect(cells("[data-ai-problems-rows]")).toHaveLength(1);
     await pick("ai-problems-step", "PATH_REWRITE:WRITER");

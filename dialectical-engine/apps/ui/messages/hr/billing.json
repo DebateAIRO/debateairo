@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Pokrenite moj plan odmah. Razumijem da, ako raskinem ugovor u roku od 14 dana, plaćam samo iskorišteni udio kredita plana.",
   "billing.checkout.withdrawalWhere": "Ugovor možete raskinuti u roku od {days} dana od pretplate, bez navođenja razloga: u Postavkama, pod Pretplata, pritisnite „Odustati od ugovora”, a zatim „Potvrditi odustajanje”.",
   "billing.checkout.withdrawalLink": "Kako raskinuti ugovor i obrazac za jednostrani raskid ugovora",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Pretplatite se i platite",
   "billing.checkout.cardTitle": "Plaćanje",
   "billing.checkout.cardNote": "Plaćate na sigurnoj stranici NETOPIA Payments. Broj vaše kartice nikada ne dolazi do naših poslužitelja.",

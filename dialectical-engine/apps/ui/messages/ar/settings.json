@@ -249,5 +249,12 @@
   "settings.sessions.logOut": "تسجيل الخروج",
   "settings.sessions.remembered": "المتصفحات التي تسجّل فيها الدخول بكلمة المرور وحدها: {count}. إلغاء جميع الجلسات ينساها أيضًا.",
   "settings.sessions.forgetRemembered": "انسَ الأجهزة المحفوظة",
-  "settings.sessions.rememberedForgotten": "تم نسيان الأجهزة المحفوظة. سيطلب كل تسجيل دخول الخطوة الثانية مرة أخرى."
+  "settings.sessions.rememberedForgotten": "تم نسيان الأجهزة المحفوظة. سيطلب كل تسجيل دخول الخطوة الثانية مرة أخرى.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

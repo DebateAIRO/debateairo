@@ -245,5 +245,12 @@
   "settings.sessions.logOut": "Log out",
   "settings.sessions.remembered": "Browsers where your password alone signs you in: {count}. Revoking all sessions forgets them too.",
   "settings.sessions.forgetRemembered": "Forget remembered devices",
-  "settings.sessions.rememberedForgotten": "Remembered devices forgotten. Every sign-in asks for your second step again."
+  "settings.sessions.rememberedForgotten": "Remembered devices forgotten. Every sign-in asks for your second step again.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

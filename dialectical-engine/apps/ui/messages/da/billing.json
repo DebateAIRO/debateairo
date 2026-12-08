@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Start min plan nu. Jeg forstår, at hvis jeg fortryder inden for 14 dage, betaler jeg kun for den andel af planens kredit, jeg har brugt.",
   "billing.checkout.withdrawalWhere": "Du kan fortryde inden for {days} dage efter, at du har tegnet abonnementet, uden at angive en grund. Det gør du under Indstillinger, under Abonnement, ved at trykke på »Fortryd aftale« og derefter på »Bekræft fortrydelse«.",
   "billing.checkout.withdrawalLink": "Sådan fortryder du – og standardfortrydelsesformularen",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Abonner og betal",
   "billing.checkout.cardTitle": "Betaling",
   "billing.checkout.cardNote": "Du betaler på NETOPIA Payments' sikre side. Dit kortnummer når aldrig vores servere.",

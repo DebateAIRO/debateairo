@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Start my plan now. I understand that if I withdraw within 14 days, I pay only for the share of the plan's credit I have used.",
   "billing.checkout.withdrawalWhere": "You can withdraw within {days} days of subscribing, without giving a reason: in Settings, under Subscription, press “Withdraw from contract here”, then “Confirm withdrawal”.",
   "billing.checkout.withdrawalLink": "How to withdraw, and the model withdrawal form",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Subscribe and pay",
   "billing.checkout.cardTitle": "Payment",
   "billing.checkout.cardNote": "You pay on NETOPIA Payments' secure page. Your card number never reaches our servers.",

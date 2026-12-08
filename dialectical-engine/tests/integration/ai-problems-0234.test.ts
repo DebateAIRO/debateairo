@@ -221,7 +221,7 @@ describe("0234: who may call the read and the door", () => {
     await expect(system.query("SELECT ledger.read_ai_problems(7)")).rejects.toMatchObject({ code: "42501" });
     const limit = async (): Promise<string> => (await system.query<{ statement_timeout: string }>("SHOW statement_timeout")).rows[0]!.statement_timeout;
     const before = await limit();
-    await expect(new PostgresAiProblemsRepository(system).readSpan(context as never, token, 7)).rejects.toMatchObject(refused);
+    await expect(new PostgresAiProblemsRepository(system).readSpan(context as never, token, 7, true)).rejects.toMatchObject(refused);
     expect(await limit()).toBe(before);
   });
 
@@ -312,7 +312,7 @@ describe("0234: the span's problem sends", () => {
     const page = contract.AiProblemsPageSchema.parse(buildAiProblemsPage((await read()) as unknown as AiProblemsSpanAnswer, 7));
     expect(page).toMatchObject({ days: 7, sends: 21, problems: 13, lines_total: 10 });
     const refused = page.lines.find((entry) => entry.step === "INVESTIGATION_REPORT:ANSWER_CHECK" && entry.model === GLM)!;
-    expect(refused).toMatchObject({ words: "the final report: checking its answer", kind: "FORM_REFUSED", count: 2, sends: 4,
+    expect(refused).toMatchObject({ name: "Report: answer check", words: "the final report: checking its answer", kind: "FORM_REFUSED", count: 2, sends: 4,
       ended: { asked_again: 1, not_answered: 1 }, refused: { unrecorded: 1, issues: [
         { code: "invalid_type", path: "satisfied", count: 1 }, { code: "too_big", path: "problem", count: 1 }] } });
     // The backup's cut-off is a line of the same step, by the backup's AI.

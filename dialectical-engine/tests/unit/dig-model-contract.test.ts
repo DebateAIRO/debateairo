@@ -364,6 +364,8 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // The Owner's spending gates: GET /v1/admin/gates, POST /v1/admin/gates/{gate}/reopen.
     // The date-of-birth pre-check (POST /v1/auth/age-check) goes: sign-up asks the age with one box.
     // The Owner's AI problems (0234): GET /v1/admin/ai-problems.
-    expect(contractInventory.routes).toHaveLength(245);
+    // Reading the AIs' work (0235): GET /v1/account/help-improve, POST …/off, POST …/on, POST /v1/admin/ai-work/{ref}/read, and
+    // GET /v1/admin/ai-work/readers, POST and DELETE …/{staffId}.
+    expect(contractInventory.routes).toHaveLength(252);
   });
 });

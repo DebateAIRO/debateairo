@@ -1,14 +1,16 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AI_PROBLEM_SPANS, ContractHttpError, type AiProblemKind, type AiProblemRow, type AiProblemsPage } from "@debateai/contract";
+import { AI_PROBLEM_SPANS, ContractHttpError, type AiProblemKind, type AiProblemRow, type AiProblemsTab } from "@debateai/contract";
 import { createAiProblemsClient, type AiProblemsClient } from "../../lib/aiProblemsApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
-import { Failed, Hd, None, Select, Tray, withSlot } from "./StaffParts";
+import { Btn, Failed, Hd, None, Select, Tray, withSlot } from "./StaffParts";
 import { formatCost, formatCount, formatShare, planWords, shortId } from "./aiCostWords";
 import { NOTHING, cutOffLine, endedLine, rateLine, refusedLine, rowRules, stepName, tokensLine } from "./aiProblemsWords";
+import { ReadReplyPanel, readableRow } from "./ReadReplyPanel";
+import { StepName } from "./AiCostPanel";
 
 const K = "staff.aiProblems";
 /** The span the tab opens on. */
@@ -16,6 +18,9 @@ const FIRST_SPAN = 7;
 const KINDS: readonly AiProblemKind[] = ["CUT_OFF", "FORM_REFUSED", "NO_ANSWER", "BACKUP_ASKED"];
 type Filters = Readonly<{ kind: string; model: string; step: string }>;
 const ALL: Filters = { kind: "", model: "", step: "" };
+/** The columns of numbers of each table, with its Charged column (the Owner's page) and without it (a reader's). */
+const LINE_NUMBERS: Readonly<Record<"money" | "none", readonly number[]>> = Object.freeze({ money: [5, 7], none: [5] });
+const ROW_NUMBERS: Readonly<Record<"money" | "none", readonly number[]>> = Object.freeze({ money: [7, 8], none: [7] });
 
 /** A table of the staff pages: named columns, then one row per line; `numeric` marks the columns of numbers. */
 function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]; rows: readonly (readonly [string, readonly ReactNode[]])[];
@@ -27,38 +32,42 @@ function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]
 }
 
 /**
- * The Owner's "AI problems": the AI calls of today, the last 7 or the last 30 days that were cut off at their output limit, refused
- * by their step's own check or never answered by the vendor, and the backups asked. Three groups: where it goes wrong (one line per
- * step, AI and kind, the worst first, with the rate, how they ended, the money, the limit and thinking of a cut-off, the rules of a
+ * The "AI problems": the AI calls of today, the last 7 or the last 30 days that were cut off at their output limit, refused by their
+ * step's own check or never answered by the vendor, and the backups asked. Three groups: where it goes wrong (one line per step, AI
+ * and kind, the worst first, with the rate, how they ended, the money, the limit and thinking of a cut-off, the rules of a
  * refusal), the latest problem calls one by one with filters, and the tasks that ended failed. The server is the only judge of who
- * the Owner is: a refused read renders nothing at all. A later read the server could not finish keeps the last answer and says so.
+ * may see it (the Owner, and the members the Owner allowed to read AI work): a refused read renders nothing at all. A later read the
+ * server could not finish keeps the last answer and says so. While the server offers it, a call's stored reply can be read from its
+ * row ("Read this reply", 0235), from the row's first cell so it is in reach without scrolling the table sideways; what was read
+ * stays in the reading panel and goes when it closes, or when the span or the page changes.
  */
 export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiProblemsClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
   const api = useMemo(() => client ?? createAiProblemsClient(), [client]);
   const [days, setDays] = useState<number>(FIRST_SPAN);
-  const [page, setPage] = useState<AiProblemsPage | null>(null);
+  const [page, setPage] = useState<AiProblemsTab | null>(null);
   const [failed, setFailed] = useState(false);
   const [filters, setFilters] = useState<Filters>(ALL);
+  const [reading, setReading] = useState<AiProblemRow | null>(null);
   const reads = useRef(0);
   const daysNow = useRef(days);
   async function load(span: number) {
     const current = ++reads.current;
     try {
       const value = await api.readSpan(span);
-      if (current === reads.current) { setPage(value); setFailed(false); }
+      if (current === reads.current) { setPage(value); setFailed(false); setReading(null); }
     } catch (failure) {
       if (current !== reads.current) return;
       // A read the server could not finish, or that never reached it, keeps what is already shown and says so. A refusal is the
-      // server saying this is not the Owner: the tab goes, as it does when the first read is refused.
+      // server saying this is not the Owner or a reader: the tab goes, as it does when the first read is refused.
       const serverFault = failure instanceof ContractHttpError && (failure.status === 0 || failure.status >= 500);
-      if (!serverFault) setPage(null);
+      if (!serverFault) { setPage(null); setReading(null); }
       setFailed(serverFault);
     }
   }
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); setReading(null); } else void load(daysNow.current);
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);
@@ -69,6 +78,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   function choose(span: number) {
     daysNow.current = span;
     setDays(span);
+    setReading(null);
     void load(span);
   }
   const cost = (micros: number) => formatCost(locale, micros);
@@ -76,6 +86,8 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   const day = (at: string) => formatDate(locale, at, { dateStyle: "medium", timeZone: "UTC" });
   const time = (at: string) => formatDate(locale, at, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   const kindWords = (kind: AiProblemKind) => t(catalog, `${K}.kind.${kind}`);
+  /** A "Charged" cell, or nothing: a member the Owner allowed to read AI work is sent no charge, and their page has no such column. */
+  const charged = (cell: ReactNode): ReactNode[] => page!.money ? [cell] : [];
   const spanWords = (span: number) => span === 1 ? t(catalog, `${K}.daysToday`) : t(catalog, `${K}.daysOption`, { days: span });
   const shown = page.latest.filter((row) => (filters.kind === "" || row.kind === filters.kind) && (filters.model === "" || row.model === filters.model)
     && (filters.step === "" || row.step === filters.step));
@@ -102,16 +114,16 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
             </dl>
             <Hd icon="doc"><h3 className="sf-h">{t(catalog, `${K}.where.title`)}</h3></Hd>
             <p className="sm t2">{t(catalog, `${K}.where.hint`)}</p>
-            <Table attrs={{ "data-ai-problems-lines": "" }} numeric={[5, 7]}
+            <Table attrs={{ "data-ai-problems-lines": "" }} numeric={page.money ? LINE_NUMBERS.money : LINE_NUMBERS.none}
               head={[t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`), t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`),
-                t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.rate`), t(catalog, `${K}.col.detail`), t(catalog, `${K}.col.charged`)]}
+                t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.rate`), t(catalog, `${K}.col.detail`), ...charged(t(catalog, `${K}.col.charged`))]}
               rows={page.lines.map((line) => [`${line.step} ${line.model} ${line.kind}`, [
-                stepName(line), line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
+                <StepName key="step" name={line.name} words={line.words} code={line.step}/>, line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
                 line.backup_sends > 0 && line.kind !== "BACKUP_ASKED"
                   ? `${kindWords(line.kind)} (${t(catalog, `${K}.backupSends`, { count: count(line.backup_sends) })})` : kindWords(line.kind),
                 endedLine(locale, catalog, line.ended), rateLine(locale, catalog, line.count, line.sends),
                 line.cut_off !== null ? cutOffLine(locale, catalog, line.cut_off) : line.refused !== null ? refusedLine(locale, catalog, line.refused) : NOTHING,
-                cost(line.charge_micros)
+                ...charged(line.charge_micros === null ? NOTHING : cost(line.charge_micros))
               ]] as const)}/>
             {page.lines_total > page.lines.length
               ? <p className="sm t2" data-ai-problems-more>{t(catalog, `${K}.more`, { shown: count(page.lines.length), total: count(page.lines_total) })}</p> : null}
@@ -141,20 +153,24 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
             </Select>
           </div>
           {shown.length === 0 ? <None data-ai-problems-latest-none="">{t(catalog, `${K}.latest.none`)}</None>
-            : <Table attrs={{ "data-ai-problems-rows": "" }} numeric={[7, 8]}
+            : <Table attrs={{ "data-ai-problems-rows": "" }} numeric={page.money ? ROW_NUMBERS.money : ROW_NUMBERS.none}
               head={[t(catalog, `${K}.col.time`), t(catalog, `${K}.col.debate`), t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`),
                 t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`), t(catalog, `${K}.col.rules`), t(catalog, `${K}.col.tokens`),
-                t(catalog, `${K}.col.charged`), t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.more`)]}
+                ...charged(t(catalog, `${K}.col.charged`)), t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.more`)]}
               rows={shown.map((row, at) => [`${row.at} ${String(at)}`, [
-                time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>, stepName(row), row.model, row.level ?? NOTHING,
+                page.reading && readableRow(row)
+                  ? <div key="time" className="stack g4">{time(row.at)}<Btn cls="out sm" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn></div>
+                  : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>,
+                <StepName key="step" name={row.name} words={row.words} code={row.step}/>, row.model, row.level ?? NOTHING,
                 row.backup ? `${kindWords(row.kind)} (${t(catalog, `${K}.asBackup`)})` : kindWords(row.kind),
-                rowRules(catalog, row), tokensLine(locale, row), row.charge_micros === null ? NOTHING : cost(row.charge_micros),
+                rowRules(catalog, row), tokensLine(locale, row), ...charged(row.charge_micros === null ? NOTHING : cost(row.charge_micros)),
                 t(catalog, `${K}.endedOne.${row.ended}`),
                 <details key="more" data-ai-problems-ids><summary className="sm">{t(catalog, `${K}.latest.more`)}</summary>
                   {row.site === null ? null : <p className="sm t2 sf-id">{t(catalog, `${K}.latest.site`, { site: row.site })}</p>}
                   <p className="sm t2 sf-id" data-ai-problems-reply>{row.reply_ref === null ? t(catalog, `${K}.latest.noReply`) : t(catalog, `${K}.latest.reply`, { id: row.reply_ref })}</p>
                 </details>
               ]] as const)}/>}
+          {reading === null ? null : <ReadReplyPanel key={reading.reply_ref ?? ""} row={reading} client={api} catalog={catalog} locale={locale} onClose={() => setReading(null)}/>}
         </div>
       </Tray>}
 

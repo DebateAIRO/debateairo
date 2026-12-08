@@ -619,6 +619,14 @@ const apiEnvironmentShape = {
     TURNSTILE_LOGIN_REQUIRED: z.enum(["true", "false"]).default("false"),
     TURNSTILE_RECOVERY_REQUIRED: z.enum(["true", "false"]).default("false"),
     /**
+     * Reading the AIs' work (migration 0235), OFF by default. While off, the team's "Read this reply" is refused for everyone (the
+     * API hands this value to the database on every call, and the database refuses too) and Settings shows no "Help us improve".
+     * While on, the Owner and the members the Owner allowed may open an AI's reply of a debate asked on Free (unless the publication
+     * check kept it private), of a public debate's report, and of any other debate whose person has not turned "Help us improve" off.
+     * Switch it on only once the Privacy Policy says so. Turning it off again stops every reading at once; a person's "off" is kept.
+     */
+    IMPROVE_READING_OFFERED: z.enum(["true", "false"]).default("false"),
+    /**
      * NV-03: the API's copy of the UI-to-API proof (0600, owner-only, in the 0700 API key folder). The API honours a
      * forwarded client address and the edge country only from a loopback peer that carries the same bytes; the
      * hosted API refuses to start without it (UI_API_PROOF_REQUIRED, checked at main.ts's composition root).

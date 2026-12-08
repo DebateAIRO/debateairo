@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Pradėkite mano planą dabar. Suprantu, kad jei atsisakysiu sutarties per 14 dienų, mokėsiu tik už tą plano kredito dalį, kurią panaudojau.",
   "billing.checkout.withdrawalWhere": "Per {days} dienų nuo užsiprenumeravimo galite atsisakyti sutarties nenurodydami priežasties: nustatymų skiltyje „Prenumerata“ paspauskite „Atsisakyti sutarties čia“, tada „Patvirtinti sutarties atsisakymą“.",
   "billing.checkout.withdrawalLink": "Kaip atsisakyti sutarties ir sutarties atsisakymo formos pavyzdys",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Prenumeruoti ir mokėti",
   "billing.checkout.cardTitle": "Mokėjimas",
   "billing.checkout.cardNote": "Mokate saugiame NETOPIA Payments puslapyje. Jūsų kortelės numeris niekada nepasiekia mūsų serverių.",

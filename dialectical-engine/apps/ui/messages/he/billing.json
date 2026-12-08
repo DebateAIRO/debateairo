@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "התחילו את התוכנית שלי עכשיו. ידוע לי שאם אבטל את ההתקשרות תוך 14 ימים, אשלם רק על החלק שניצלתי מהקרדיט של התוכנית.",
   "billing.checkout.withdrawalWhere": "אפשר לבטל את העסקה תוך {days} ימים מההרשמה למינוי, בלי לנמק: בהגדרות, תחת ״מינוי״, לחצו על ״לביטול העסקה כאן״ ואחר כך על ״אישור הביטול״.",
   "billing.checkout.withdrawalLink": "איך מבטלים את העסקה, וטופס הביטול לדוגמה",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "הרשמה ותשלום",
   "billing.checkout.cardTitle": "תשלום",
   "billing.checkout.cardNote": "אתם משלמים בדף המאובטח של NETOPIA Payments. מספר הכרטיס שלכם לעולם אינו מגיע לשרתים שלנו.",

@@ -245,5 +245,12 @@
   "settings.sessions.logOut": "Abmelden",
   "settings.sessions.remembered": "Browser, in denen Sie sich nur mit dem Passwort anmelden: {count}. Wenn Sie alle Sitzungen widerrufen, werden auch diese vergessen.",
   "settings.sessions.forgetRemembered": "Gemerkte Geräte vergessen",
-  "settings.sessions.rememberedForgotten": "Die gemerkten Geräte wurden vergessen. Jede Anmeldung fragt wieder nach dem zweiten Schritt."
+  "settings.sessions.rememberedForgotten": "Die gemerkten Geräte wurden vergessen. Jede Anmeldung fragt wieder nach dem zweiten Schritt.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

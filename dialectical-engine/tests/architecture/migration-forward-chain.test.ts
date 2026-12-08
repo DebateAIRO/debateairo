@@ -2454,9 +2454,10 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
   it("chains the Owner's AI problems 0234 after 0233 as an expand step that adds two functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    // The chain head: the read of a span of days and the Owner's door to it.
-    expect(names.slice(-2)).toEqual(["0233_refusal_record.sql", "0234_ai_problems.sql"]);
-    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    // The read of a span of days and the Owner's door to it. Found by name: reading the AIs' work (0235) follows it.
+    const at = names.indexOf("0234_ai_problems.sql");
+    expect(names.slice(at - 1, at + 2)).toEqual(["0233_refusal_record.sql", "0234_ai_problems.sql", "0235_ai_work_reading.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/ai-problems-forward0234.json")).toString("utf8"))).toEqual({
       version: "ai-problems-forward0234-v1",
       baseRecipeSha256: plan.recipeSha256,
@@ -2500,9 +2501,96 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
     expect(flat).toContain(
-      "and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth. A step is added");
+      "and the refusal record (0233, below) the one hundred and twenty-third, and the Owner's AI problems (0234, below) the one hundred and twenty-fourth,");
+    // The step after it (0235) moved the list's end and the step-before pointer on; that step's own test pins them now.
+  });
+  it("chains reading the AIs' work 0235 after 0234 as an expand step that adds three tables and sixteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // The chain head: the person's "Help us improve", the opening's row, who may read and the team's doors.
+    expect(names.slice(-2)).toEqual(["0234_ai_problems.sql", "0235_ai_work_reading.sql"]);
+    const [previous, step] = plan.forwardChain.slice(-2) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/ai-work-reading-forward0235.json")).toString("utf8"))).toEqual({
+      version: "ai-work-reading-forward0235-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0234_ai_problems.sql", manifestSha256: sha256(await bytesOf("lineage/ai-problems-forward0234.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0235_ai_work_reading.sql", sha256: sha256(await bytesOf("0235_ai_work_reading.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/ai-work-reading-forward0235.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: three tables, sixteen functions, their grants; nothing of billing, nothing earlier altered or dropped.
+    const FUNCTIONS = ["identity.ai_work_public_run_internal(uuid)", "identity.ai_work_basis_internal(uuid,uuid)", "identity.improve_setting_state_internal(uuid)", "identity.read_improve_setting(jsonb)", "identity.turn_off_improve_setting(jsonb,jsonb)",
+      "identity.turn_on_improve_setting(jsonb,jsonb)", "identity.ai_work_open_internal(uuid,uuid,uuid,boolean)", "identity.ai_work_sealed_internal(uuid,uuid,uuid)",
+      "identity.ai_work_confirm_internal(uuid,uuid,boolean)", "staff.ai_work_access_internal(jsonb,text)", "staff.read_ai_problems_v2(jsonb,text,integer,boolean)",
+      "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)", "staff.read_ai_work_readers(jsonb,text)",
+      "staff.ai_work_reader_body(jsonb)", "staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)"];
+    const TABLES = ["identity.improve_setting", "identity.ai_work_opening", "staff.ai_work_reader"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(TABLES);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION identity.read_improve_setting(jsonb) TO debateai_authorization_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.turn_off_improve_setting(jsonb,jsonb) TO debateai_authorization_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.turn_on_improve_setting(jsonb,jsonb) TO debateai_authorization_runtime;",
+      "GRANT EXECUTE ON FUNCTION identity.ai_work_open_internal(uuid,uuid,uuid,boolean) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.ai_work_sealed_internal(uuid,uuid,uuid) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.ai_work_confirm_internal(uuid,uuid,boolean) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v2(jsonb,text,integer,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.confirm_ai_work(jsonb,text,uuid,boolean) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_ai_work_readers(jsonb,text) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb) TO debateai_billing_runtime;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bCREATE POLICY\b/u);
+    // Replay-safe: the two DROPs are of the step's own triggers, each just before it is created again.
+    expect([...statements.matchAll(/\bDROP\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual([
+      "DROP TRIGGER IF EXISTS ai_work_opening_immutable ON identity.ai_work_opening;", "DROP TRIGGER IF EXISTS ai_work_reader_kept ON staff.ai_work_reader;"]);
+    expect(statements).toContain("DROP TRIGGER IF EXISTS ai_work_opening_immutable ON identity.ai_work_opening;\nCREATE TRIGGER ai_work_opening_immutable BEFORE UPDATE ON identity.ai_work_opening");
+    expect(statements).toContain("DROP TRIGGER IF EXISTS ai_work_reader_kept ON staff.ai_work_reader;\nCREATE TRIGGER ai_work_reader_kept BEFORE DELETE OR TRUNCATE ON staff.ai_work_reader");
+    // No reason is asked and no count is kept for the person: no reason column, no column of free text, the basis a code of three.
+    expect(statements).not.toMatch(/\breason_code\b|\breason text\b|\bcount\(\*\) FROM identity\.ai_work_opening/u);
+    expect(statements).toContain("basis text NOT NULL CHECK(basis IN('FREE','PUBLIC_REPORT','PAID'))");
+    // No new staff capability: staff.subject's list is not touched, and the Owner's existing TEAM_GRANT is what a gift is proved under.
+    expect(statements).not.toMatch(/\bstaff\.valid_capabilities\b|\bALTER TABLE staff\.subject\b|\bstaff\.audit_event[^\n]*CONSTRAINT/u);
+    // The only ALTER TABLEs give the step's own tables their owner; the sealed column is read in one function only, after the audit row.
+    expect([...statements.matchAll(/\bALTER TABLE\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual([
+      "ALTER TABLE %s OWNER TO %I',v_name,v_owner);", "ALTER TABLE staff.ai_work_reader OWNER TO debateai_staff_security_owner;"]);
+    expect(statements.match(/\bcontent_ciphertext\b/gu)).toHaveLength(2);
+    expect(statements).not.toMatch(/\bparse_error\b|\bquestion_line\b/u);
+    // The person's setting: no row is on, and the paid-plan opening holds the person's lock shared while a change holds it alone.
+    expect(statements).toContain("pg_advisory_xact_lock_shared(hashtextextended('improve-setting:'||v_user::text,0))");
+    expect(statements.match(/pg_advisory_xact_lock\(hashtextextended\('improve-setting:'\|\|u::text,0\)\)/gu)).toHaveLength(2);
+    const loader = await readFile(new URL("migration-forward0235.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0234_ai_problems.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    for (const table of TABLES) expect(loader, table).toContain(`"${table}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## Reading the AIs' work (0235)"));
+    expect(section.startsWith("## Reading the AIs' work (0235)")).toBe(true);
+    for (const needle of ["0234", "0235_ai_work_reading.sql", "ai-work-reading-forward0235.json", "packages/db/src/migration-forward0235.ts",
+      "MIGRATION_FORWARD0235_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql", "replayVerifierSql",
+      "previous.manifestSha256", "migration.sha256", "renumber", "TEAM_GRANT", "debateai_billing_runtime", "debateai_staff_security_owner",
+      "debateai_authorization_runtime", "IMPROVE_READING_OFFERED", "AI_WORK_READING_OWNER_UNABLE", "ai-work-read:", "ai-work-reader:give",
+      "tests/integration/ai-work-reading-0235.test.ts", "PUBLIC_REPORT:", "plan_tier", "ledger.ai_cost_roots", "TURNED_OFF", "drained",
+      "PUBLISHED", "ALLOWED", "core.current_publication_of_run", "granted_designation_id", "money",
+      "DROP TRIGGER IF EXISTS", ...TABLES,
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toContain(
+      "and the Owner's AI problems (0234, below) the one hundred and twenty-fourth, and reading the AIs' work (0235, below) the one hundred and twenty-fifth. A step is added");
     // The step-before pointer names this step, its manifest and the verifier it keeps.
-    for (const needle of ["(after 0234: 0234, `ai-problems-forward0234.json`, and", "0131 to 0234 keep 0130's"]) expect(flat, needle).toContain(needle);
+    for (const needle of ["(after 0235: 0235, `ai-work-reading-forward0235.json`, and", "0131 to 0235 keep 0130's"]) expect(flat, needle).toContain(needle);
   });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();

@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "지금 요금제를 시작합니다. 14일 이내에 철회하면 요금제 크레딧 중 이미 사용한 비율만큼만 지불한다는 것을 이해합니다.",
   "billing.checkout.withdrawalWhere": "구독 후 {days}일 이내에 이유를 밝히지 않고 철회할 수 있습니다. 설정의 ‘구독’에서 “여기에서 계약 철회”를 누른 다음 “철회 확인”을 누르세요.",
   "billing.checkout.withdrawalLink": "철회 방법 및 철회 양식 견본",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "구독 및 결제",
   "billing.checkout.cardTitle": "결제",
   "billing.checkout.cardNote": "NETOPIA Payments의 안전한 페이지에서 결제합니다. 카드 번호는 당사 서버에 절대 전달되지 않습니다.",

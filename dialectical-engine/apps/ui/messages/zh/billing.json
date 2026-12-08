@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "立即开始我的方案。我了解，如果我在 14 天内撤回，只需按已使用方案额度的比例付费。",
   "billing.checkout.withdrawalWhere": "您可以在订阅后 {days} 天内撤回，无需说明理由：在“设置”的“订阅”下，按“在此撤回合同”，然后按“确认撤回”。",
   "billing.checkout.withdrawalLink": "如何撤回，以及撤回示范表格",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "订阅并付款",
   "billing.checkout.cardTitle": "付款",
   "billing.checkout.cardNote": "您在 NETOPIA Payments 的安全页面上付款。您的卡号绝不会到达我们的服务器。",

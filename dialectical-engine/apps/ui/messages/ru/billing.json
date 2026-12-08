@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Запустить мой тариф сейчас. Я понимаю, что если откажусь от договора в течение 14 дней, то оплачу только использованную мной долю кредита тарифа.",
   "billing.checkout.withdrawalWhere": "Вы можете отказаться от договора в течение {days} дней после оформления подписки, не указывая причину: в Настройках, в разделе «Подписка», нажмите «Отказаться от договора здесь», а затем «Подтвердить отказ».",
   "billing.checkout.withdrawalLink": "Как отказаться от договора, и типовая форма отказа",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Подписаться и оплатить",
   "billing.checkout.cardTitle": "Оплата",
   "billing.checkout.cardNote": "Вы оплачиваете на защищённой странице NETOPIA Payments. Номер вашей карты никогда не попадает на наши серверы.",

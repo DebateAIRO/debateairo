@@ -30,7 +30,7 @@ import { SocialStepUpStatusResponseSchema,type SocialStepUpStatusResponse,type C
 import { SocialLoginStatusResponseSchema, type SocialLoginStatusResponse, AuthProvidersResponseSchema, BeginSocialLoginResponseSchema, SocialSignupStatusResponseSchema, CompleteSocialSignupResponseSchema, SocialLinksResponseSchema, type AuthProvidersResponse, type SocialSignupStatusResponse, type CompleteSocialSignupRequest, type CompleteSocialSignupResponse, type SocialLinksResponse } from './social-auth.js';
 import {ConsumerRecoveryProofResponseSchema,RecoveryEnrollmentOptionsResponseSchema,OnboardingRequirementsResponseSchema,
  type ConsumerRecoveryProveRequest,type ConsumerRecoveryProofResponse,type RecoveryEnrollmentBeginRequest,type RecoveryEnrollmentCompleteRequest,type RecoveryEnrollmentOptionsResponse,type PendingOnboardingStatusRequest,type PendingOnboardingCompleteRequest,type RecoveryEvidenceStatusRequest,type RecoveryEvidenceCompleteRequest,type OnboardingRequirementsResponse} from './consumer-auth.js';
-import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,EmailCodesResponseSchema,NewPasskeysResponseSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSentResponseSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse,type EmailCodesResponse,type NewPasskeysResponse,type EmailConfirmAuthorization,type EmailConfirmCodeSentResponse} from "./index.js";
+import {AuthMethodsResponseSchema,RecoveryCodesResponseSchema,MfaRecoveryPendingResponseSchema,MfaRecoveryPendingCancelledSchema,EmailCodesResponseSchema,ImproveSettingSchema,NewPasskeysResponseSchema,PasskeyNotYetTrustedSchema,EmailConfirmCodeSentResponseSchema,type AuthMethodsResponse,type MfaRecoveryPendingResponse,type EmailCodesResponse,type ImproveSetting,type NewPasskeysResponse,type EmailConfirmAuthorization,type EmailConfirmCodeSentResponse} from "./index.js";
 import {EmailSignInCodeSentResponseSchema,type EmailSignInCodeSentResponse} from "./consumer-auth.js";
 import {LoginBeginResponseSchema,RememberedDevicesResponseSchema,ForgottenRememberedDevicesResponseSchema,type LoginBeginResponse,type RememberedDevicesResponse,type ForgottenRememberedDevicesResponse} from "./consumer-auth.js";
 import type {ConsumerAuthenticationCredential} from "./consumer-auth.js";
@@ -501,6 +501,13 @@ export interface ContractClient {
   /** Switches them back on with the single-use ENABLE_EMAIL_CODES grant of a passkey, or password and authenticator code, confirmation. */
   switchOnEmailCodes(grant:string):Promise<EmailCodesResponse>;
   /**
+   * Settings, "Help us improve" (0235): on unless the person turned it off; whether Settings shows it. `{ offered: false }` while the
+   * server does not offer the reading. Off always works; on only while it is offered.
+   */
+  readImproveSetting():Promise<ImproveSetting>;
+  turnOffImproveSetting():Promise<ImproveSetting>;
+  turnOnImproveSetting():Promise<ImproveSetting>;
+  /**
    * The account's new passkeys that this session did not add, and what this session may do about them: light enough for
    * every page, for the "a new passkey was added" notice.
    */
@@ -926,6 +933,9 @@ export function createContractClient(
     passkeyGrantAfterSignIn:()=>request('/v1/auth/passkeys/after-sign-in',StepUpResponseSchema,{method:'POST',body:'{}'}),
     switchOffEmailCodes:()=>request('/v1/account/email-codes/off',EmailCodesResponseSchema,{method:'POST',body:'{}'}),
     switchOnEmailCodes:(grant:string)=>request('/v1/account/email-codes/on',EmailCodesResponseSchema,{method:'POST',body:JSON.stringify({step_up_grant:grant})}),
+    readImproveSetting:()=>request('/v1/account/help-improve',ImproveSettingSchema),
+    turnOffImproveSetting:()=>request('/v1/account/help-improve/off',ImproveSettingSchema,{method:'POST',body:'{}'}),
+    turnOnImproveSetting:()=>request('/v1/account/help-improve/on',ImproveSettingSchema,{method:'POST',body:'{}'}),
     readNewPasskeys:()=>request('/v1/account/new-passkeys',NewPasskeysResponseSchema),
     trustNewPasskey:(factorId:string,grant?:string)=>requestNoContent(root.href,fetchImplementation,'/v1/account/new-passkeys/trust',{method:'POST',body:JSON.stringify({factor_id:factorId,...(grant===undefined?{}:{step_up_grant:grant})})},auth),
     removeNewPasskey:(factorId:string,grant?:string)=>requestNoContent(root.href,fetchImplementation,'/v1/account/new-passkeys/remove',{method:'POST',body:JSON.stringify({factor_id:factorId,...(grant===undefined?{}:{step_up_grant:grant})})},auth),

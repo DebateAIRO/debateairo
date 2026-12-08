@@ -24,7 +24,8 @@ import { BillingDetailsFields, type BillingDetails } from "./BillingDetailsField
 import { ChargeOutcomeCard, outcomeLook } from "./ChargeOutcome";
 import { ChargeStatusPoller } from "./ChargeStatusPoller";
 
-export type CheckoutClient = Pick<ContractClient, "createBillingQuote" | "startBillingCheckout" | "getBillingCharge">;
+export type CheckoutClient = Pick<ContractClient, "createBillingQuote" | "startBillingCheckout" | "getBillingCharge">
+  & Partial<Pick<ContractClient, "readImproveSetting">>;
 type Quote = Awaited<ReturnType<ContractClient["createBillingQuote"]>>;
 export type ConsentPair = Readonly<{ version: string; sha256: string }>;
 export type CheckoutConsents = Readonly<{ renewal: ConsentPair; immediateStart: ConsentPair }>;
@@ -213,6 +214,18 @@ export function CheckoutFlow({
     started.current = true;
     void requestQuote(true);
   });
+
+  // Migration 0235: while the server lets our team read the AIs' work, the page says so before the plan is bought, in one plain
+  // line. A client that cannot ask, or a failed read, leaves the line out.
+  const [improveOffered, setImproveOffered] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (client.readImproveSetting === undefined) return () => { active = false; };
+    void Promise.resolve().then(() => client.readImproveSetting!()).then(
+      (setting) => { if (active) setImproveOffered(setting.offered); },
+      () => { if (active) setImproveOffered(false); });
+    return () => { active = false; };
+  }, [client]);
 
   async function continueToPayment(): Promise<void> {
     if (quote === null || consents === null) return;
@@ -562,6 +575,7 @@ export function CheckoutFlow({
                 </div>
               </div>
             ) : null}
+            {improveOffered ? <p className="sm t2" data-improve-line>{t(catalog, "billing.checkout.improveLine")}</p> : null}
             <div className={ticked ? "panel co-payp lit crest" : "panel co-payp"}>
               <div className="co-sub">
                 <Tile icon="lock" kind="tell" />

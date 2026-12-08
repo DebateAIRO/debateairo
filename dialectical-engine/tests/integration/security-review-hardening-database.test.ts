@@ -2235,6 +2235,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
     "staff.read_ai_problems(jsonb,text,integer)",
+    // 0235: the Owner's list of who may read AI work, behind a staff privilege token.
+    "staff.read_ai_work_readers(jsonb,text)",
     "staff.read_member_allowance_command(jsonb,text,uuid,uuid)", "staff.read_member_allowance_page(jsonb,text)",
     "staff.read_mutation_target(jsonb,text,uuid,text)", "staff.read_public_flag_queue(jsonb,text)", "staff.read_public_flag_queue_answered(jsonb,text)",
     "staff.read_public_review(jsonb,text,uuid)",
@@ -2319,6 +2321,13 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_consumer_auth_methods_v3(jsonb)", "identity.read_email_code_challenge(jsonb)", "identity.read_secure_login_identity_v2(bytea)",
     "identity.request_email_sign_in_code(jsonb,jsonb)", "identity.rotate_email_codes_step_up(jsonb,jsonb)",
     "identity.switch_off_email_codes(jsonb,jsonb)", "identity.switch_on_email_codes(jsonb,jsonb)",
+    // 0235, "Help us improve". Gated as 0200's switch beside it is, by the session's current token it is handed: the person's own
+    // setting, off and on.
+    "identity.read_improve_setting(jsonb)", "identity.turn_off_improve_setting(jsonb,jsonb)", "identity.turn_on_improve_setting(jsonb,jsonb)",
+    // 0235: the AI problems, an opening of one AI reply and its confirmation, for the Owner or a member the Owner allowed. Gated by the
+    // staff context and session token they are handed, through 0235's staff.ai_work_access_internal, which asks 0087's
+    // staff.read_current_context as staff.require_http_authority does, and then the Owner's authority or the member's gift.
+    "staff.read_ai_problems_v2(jsonb,text,integer,boolean)", "staff.open_ai_work(jsonb,text,uuid,uuid,jsonb,boolean)", "staff.confirm_ai_work(jsonb,text,uuid,boolean)",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").
@@ -2340,6 +2349,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.recovery_permit_act(jsonb,uuid,jsonb,jsonb,jsonb)",
     // 0209: the Owner's one door that re-opens a spending gate, gated by the Owner's hardware-key proof it is handed.
     "staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)",
+    // 0235: the Owner's one door that gives or takes back "may read AI work", gated by the Owner's hardware-key proof it is handed.
+    "staff.change_ai_work_reader(jsonb,uuid,jsonb,jsonb,jsonb)",
     "staff.public_flag_close(jsonb,uuid,jsonb,uuid,text,uuid,jsonb)", "staff.public_flag_dismiss(jsonb,uuid,jsonb,uuid,uuid,jsonb)",
     // 0174: 0150's door without a ground is no longer the runtime's; only 0172's door with the law is.
     "staff.public_review_act_grounded(jsonb,uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text)",

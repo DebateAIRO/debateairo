@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "今すぐプランを開始します。14 日以内に撤回した場合、プランのクレジットのうちすでに利用した割合に相当する分のみを支払うことを理解しています。",
   "billing.checkout.withdrawalWhere": "登録から {days} 日以内であれば、理由を示さずに撤回できます。設定の「サブスクリプション」で「ここで契約を撤回する」を押し、次に「撤回を確定する」を押してください。",
   "billing.checkout.withdrawalLink": "撤回の方法と撤回書式のひな形",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "購読して支払う",
   "billing.checkout.cardTitle": "お支払い",
   "billing.checkout.cardNote": "お支払いは NETOPIA Payments の安全なページで行います。カード番号が当社のサーバーに届くことはありません。",

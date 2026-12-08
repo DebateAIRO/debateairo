@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "ابدأ خطتي الآن. أفهم أنني إذا انسحبت خلال 14 يومًا، أدفع فقط مقابل الحصة التي استخدمتها من رصيد الخطة.",
   "billing.checkout.withdrawalWhere": "يمكنك الانسحاب خلال {days} يومًا من الاشتراك، دون ذكر سبب: في الإعدادات، ضمن «الاشتراك»، اضغط «انسحب من العقد من هنا»، ثم «تأكيد الانسحاب».",
   "billing.checkout.withdrawalLink": "كيفية الانسحاب، ونموذج الانسحاب",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "الاشتراك والدفع",
   "billing.checkout.cardTitle": "الدفع",
   "billing.checkout.cardNote": "تدفع على الصفحة الآمنة لـ NETOPIA Payments. لا يصل رقم بطاقتك إلى خوادمنا أبدًا.",

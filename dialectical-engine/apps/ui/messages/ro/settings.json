@@ -246,5 +246,12 @@
   "settings.sessions.logOut": "Deconectare",
   "settings.sessions.remembered": "Browsere pe care vă conectați doar cu parola: {count}. Revocarea tuturor sesiunilor le uită și pe acestea.",
   "settings.sessions.forgetRemembered": "Uitați dispozitivele memorate",
-  "settings.sessions.rememberedForgotten": "Dispozitivele memorate au fost uitate. Fiecare conectare vă cere din nou al doilea pas."
+  "settings.sessions.rememberedForgotten": "Dispozitivele memorate au fost uitate. Fiecare conectare vă cere din nou al doilea pas.",
+  "settings.improve.title": "Help us improve",
+  "settings.improve.text": "Our team may look at how the AIs worked on your private debates, to find faults and make the answers better. Nothing leaves our team. You can turn this off at any time.",
+  "settings.improve.on": "On.",
+  "settings.improve.offSince": "Off since {date}.",
+  "settings.improve.turnOff": "Turn off",
+  "settings.improve.turnOn": "Turn on",
+  "settings.improve.failed": "This could not be changed. Please try again."
 }

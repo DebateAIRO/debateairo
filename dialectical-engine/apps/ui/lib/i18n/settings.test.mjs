@@ -21,7 +21,8 @@ const ownedFiles = [
   "components/EvaluatorDevMenu.tsx",
   "components/auth/SecurityActionResume.tsx",
   "components/DataExportCard.tsx",
-  "components/ExportDownloadClient.tsx"
+  "components/ExportDownloadClient.tsx",
+  "components/settings/ImproveSettingCard.tsx"
 ];
 const source = (path) => readFileSync(join(root, path), "utf8");
 const sources = new Map(ownedFiles.map((path) => [path, source(path)]));

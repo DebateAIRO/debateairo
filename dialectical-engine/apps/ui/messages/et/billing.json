@@ -151,6 +151,7 @@
   "billing.consent.immediateStart": "Alustage minu paketti kohe. Mõistan, et kui taganen 14 päeva jooksul, maksan ainult paketi krediidi selle osa eest, mille olen kasutanud.",
   "billing.checkout.withdrawalWhere": "Võite {days} päeva jooksul pärast tellimist taganeda ilma põhjust esitamata: vajutage seadetes jaotises „Tellimus“ nuppu „Taganen lepingust“ ja seejärel „Kinnitan taganemise“.",
   "billing.checkout.withdrawalLink": "Kuidas taganeda ja taganemisavalduse tüüpvorm",
+  "billing.checkout.improveLine": "On a paid plan, our team may look at how the AIs worked on your private debates, to find faults and make the answers better. You can turn this off in Settings, under “Help us improve”.",
   "billing.checkout.continueToCard": "Tellige ja makske",
   "billing.checkout.cardTitle": "Makse",
   "billing.checkout.cardNote": "Maksate turvalisel NETOPIA Payments lehel. Teie kaardinumber ei jõua kunagi meie serveritesse.",
