@@ -434,6 +434,8 @@ const AiCostMicrosSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const AiCostCountSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const AiCostInstantSchema = z.string().min(1).max(64);
 const AiCostDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+/** A step's short name for a table cell ("Dig: path rewrite"); its `words` beside it are the longer hover hint. Null when the server has none. */
+const AiCostStepNameSchema = z.string().max(200).nullable();
 /**
  * One sum of charges. `list_micros` is what the charges that recorded a list price would have cost at that price,
  * `listed_charge_micros` what those same charges were charged, and `listed_charges` how many they are: a charge made
@@ -470,7 +472,7 @@ export const AiCostPageSchema = z.object({
         count: AiCostCountSchema, median_micros: AiCostMicrosSchema.nullable(), ninetieth_micros: AiCostMicrosSchema.nullable(),
         dearest: z.array(AiCostDebateLineSchema).max(50)
     }).strict(),
-    outside: z.array(z.object({ source: z.string().min(1).max(40), words: z.string().max(200).nullable(),
+    outside: z.array(z.object({ source: z.string().min(1).max(40), name: AiCostStepNameSchema, words: z.string().max(200).nullable(),
         charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()).max(64),
     vendors: z.array(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/u), vendor: z.string().min(1).max(200),
         charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()).max(200)
@@ -489,7 +491,7 @@ export const AiCostDebateSchema = z.object({
     total: AiCostTotalsSchema,
     parts: z.array(z.object({ kind: z.enum(["DEBATE", "STORY", "DIG"]), run_id: z.uuid(), started_at: AiCostInstantSchema.nullable(),
         public_dig: z.boolean(), ...AiCostLineShape }).strict()).max(600),
-    steps: z.array(z.object({ code: z.string().min(1).max(240), words: z.string().max(200).nullable(), ...AiCostLineShape }).strict()).max(400),
+    steps: z.array(z.object({ code: z.string().min(1).max(240), name: AiCostStepNameSchema, words: z.string().max(200).nullable(), ...AiCostLineShape }).strict()).max(400),
     models: z.array(z.object({ provider_ref: z.string().min(1).max(200), maker: z.string().max(200).nullable(), model_id: z.string().max(200).nullable(),
         ...AiCostLineShape }).strict()).max(200),
     unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()
@@ -529,7 +531,7 @@ export const AiProblemsQuerySchema = z.object({
  * FORM_REFUSED: the most frequent broken rules, and how many refused replies have no rule on record.
  */
 export const AiProblemLineSchema = z.object({
-    step: AiProblemStepSchema, words: z.string().max(200).nullable(), model: AiProblemModelSchema, kind: AiProblemKindSchema,
+    step: AiProblemStepSchema, name: AiCostStepNameSchema, words: z.string().max(200).nullable(), model: AiProblemModelSchema, kind: AiProblemKindSchema,
     levels: z.array(z.string().min(1).max(40)).max(16), count: AiProblemCountSchema, sends: AiProblemCountSchema,
     ended: z.object({ asked_again: AiProblemCountSchema, repaired: AiProblemCountSchema, backup: AiProblemCountSchema,
         not_answered: AiProblemCountSchema, unknown: AiProblemCountSchema }).strict(),
@@ -548,7 +550,7 @@ export type AiProblemLine = z.infer<typeof AiProblemLineSchema>;
 export const AiProblemRowSchema = z.object({
     at: AiProblemInstantSchema, run_id: z.uuid().nullable(), root_run_id: z.uuid().nullable(), started_at: AiProblemInstantSchema.nullable(),
     plan_tier: z.string().max(40).nullable(), publication_ref: z.uuid().nullable(),
-    step: AiProblemStepSchema, words: z.string().max(200).nullable(), site: z.string().min(1).max(400).nullable(), model: AiProblemModelSchema,
+    step: AiProblemStepSchema, name: AiCostStepNameSchema, words: z.string().max(200).nullable(), site: z.string().min(1).max(400).nullable(), model: AiProblemModelSchema,
     level: z.string().min(1).max(40).nullable(), kind: AiProblemKindSchema, backup: z.boolean(), issues: z.array(AiProblemRuleSchema).max(8).nullable(),
     input_tokens: AiProblemCountSchema.nullable(), output_tokens: AiProblemCountSchema.nullable(), thinking_tokens: AiProblemCountSchema.nullable(),
     limit: AiProblemCountSchema.nullable(), charge_micros: AiProblemCountSchema.nullable(), ended: AiProblemEndingSchema, reply_ref: z.uuid().nullable()

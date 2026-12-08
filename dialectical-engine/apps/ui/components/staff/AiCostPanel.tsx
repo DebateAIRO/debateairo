@@ -7,7 +7,7 @@ import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js"
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
 import { Btn, Failed, Field, Hd, None, Plain, Select, Tray } from "./StaffParts";
-import { firstId, formatCost, formatCount, formatShare, listLine, planWords, shortId } from "./aiCostWords";
+import { firstId, formatCost, formatCount, formatShare, listLine, planWords, shortId, shownStepName } from "./aiCostWords";
 
 const K = "staff.aiCost";
 /** The spans the Owner can choose, in days; the first is the one the tab opens on. */
@@ -21,6 +21,16 @@ function Table({ head, rows, attrs = {} }: { head: readonly ReactNode[]; rows: r
     <thead><tr>{head.map((cell, at) => <th scope="col" key={at}>{cell}</th>)}</tr></thead>
     <tbody>{rows.map(([key, cells]) => <tr key={key}>{cells.map((cell, at) => <td key={at} className={at === 0 ? undefined : "num"}>{cell}</td>)}</tr>)}</tbody>
   </table></div>;
+}
+
+/**
+ * A step in a table cell: its short name on one line, and its longer words as the hover hint. A screen reader is given the
+ * words too, after the name, since a hover hint is not read out everywhere. Both tabs, AI cost and AI problems, name steps so.
+ */
+export function StepName({ name, words, code }: { name: string | null; words: string | null; code: string }) {
+  const shown = shownStepName(name, words, code);
+  if (words === null || words === shown) return <>{shown}</>;
+  return <span title={words} data-step-hint={code}>{shown}<span className="srOnly">{` (${words})`}</span></span>;
 }
 
 /**
@@ -151,7 +161,7 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
         <p className="sm t2">{t(catalog, `${K}.outside.hint`)}</p>
         {page.outside.length === 0 ? <None data-ai-cost-outside-none="">{t(catalog, `${K}.outside.none`)}</None>
           : <Table attrs={{ "data-ai-cost-outside": "" }} head={[t(catalog, `${K}.outside.what`), t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`)]}
-            rows={page.outside.map((line) => [line.source, [line.words ?? line.source, cost(line.charge_micros), count(line.charges)]] as const)}/>}
+            rows={page.outside.map((line) => [line.source, [<StepName key="step" name={line.name} words={line.words} code={line.source}/>, cost(line.charge_micros), count(line.charges)]] as const)}/>}
       </div>
     </Tray>
 
@@ -195,7 +205,8 @@ function DebateCost({ debate, catalog, locale, cost, count, when }: { debate: Ai
         cost(part.charge_micros), count(part.charges), share(part.charge_micros)]] as const)}/>
     <h4 className="b">{t(catalog, `${K}.steps.title`)}</h4>
     <Table attrs={{ "data-ai-cost-steps": "" }} head={[t(catalog, `${K}.steps.step`), t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`), t(catalog, `${K}.share`)]}
-      rows={debate.steps.map((step) => [step.code, [step.words ?? step.code, cost(step.charge_micros), count(step.charges), share(step.charge_micros)]] as const)}/>
+      rows={debate.steps.map((step) => [step.code, [<StepName key="step" name={step.name} words={step.words} code={step.code}/>, cost(step.charge_micros),
+        count(step.charges), share(step.charge_micros)]] as const)}/>
     <h4 className="b">{t(catalog, `${K}.models.title`)}</h4>
     <Table attrs={{ "data-ai-cost-models": "" }} head={[t(catalog, `${K}.models.model`), t(catalog, `${K}.cost`), t(catalog, `${K}.chargesShort`), t(catalog, `${K}.share`)]}
       rows={debate.models.map((model) => [model.provider_ref, [model.provider_ref, cost(model.charge_micros), count(model.charges), share(model.charge_micros)]] as const)}/>

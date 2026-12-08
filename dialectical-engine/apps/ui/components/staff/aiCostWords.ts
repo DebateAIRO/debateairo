@@ -1,8 +1,8 @@
 import { formatNumber, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 
 /*
- * What the Team page's "AI cost" tab writes: money, shares, the plan, a short id and the id found in pasted text. Pure
- * functions, kept beside AiCostPanel so the panel only draws.
+ * What the Team page's "AI cost" tab writes: money, shares, the plan, a step's name, a short id and the id found in pasted
+ * text. Pure functions, kept beside AiCostPanel so the panel only draws.
  */
 const K = "staff.aiCost";
 const MICROS_PER_DOLLAR = 1_000_000;
@@ -32,6 +32,14 @@ export function formatCount(locale: string, count: number): string {
 export function firstId(text: string): string | null {
   const match = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu.exec(text);
   return match === null ? null : match[0].toLowerCase();
+}
+
+/**
+ * What a table cell calls a step: its short name, else its plain words, else its code. The Owner's two tabs, AI cost and AI
+ * problems, name a step the same way, so a step reads the same on both.
+ */
+export function shownStepName(name: string | null, words: string | null, code: string): string {
+  return name ?? words ?? code;
 }
 
 /** The first eight characters of an id, enough to tell the rows of one table apart. */

@@ -10,6 +10,7 @@ import { Btn, Failed, Hd, None, Select, Tray, withSlot } from "./StaffParts";
 import { formatCost, formatCount, formatShare, planWords, shortId } from "./aiCostWords";
 import { NOTHING, cutOffLine, endedLine, rateLine, refusedLine, rowRules, stepName, tokensLine } from "./aiProblemsWords";
 import { ReadReplyPanel, readableRow } from "./ReadReplyPanel";
+import { StepName } from "./AiCostPanel";
 
 const K = "staff.aiProblems";
 /** The span the tab opens on. */
@@ -117,7 +118,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
               head={[t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`), t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`),
                 t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.rate`), t(catalog, `${K}.col.detail`), ...charged(t(catalog, `${K}.col.charged`))]}
               rows={page.lines.map((line) => [`${line.step} ${line.model} ${line.kind}`, [
-                stepName(line), line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
+                <StepName key="step" name={line.name} words={line.words} code={line.step}/>, line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
                 line.backup_sends > 0 && line.kind !== "BACKUP_ASKED"
                   ? `${kindWords(line.kind)} (${t(catalog, `${K}.backupSends`, { count: count(line.backup_sends) })})` : kindWords(line.kind),
                 endedLine(locale, catalog, line.ended), rateLine(locale, catalog, line.count, line.sends),
@@ -159,7 +160,8 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
               rows={shown.map((row, at) => [`${row.at} ${String(at)}`, [
                 page.reading && readableRow(row)
                   ? <div key="time" className="stack g4">{time(row.at)}<Btn cls="out sm" data-ai-problems-read-open={row.reply_ref ?? ""} onClick={() => setReading(row)}>{t(catalog, `${K}.read.button`)}</Btn></div>
-                  : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>, stepName(row), row.model, row.level ?? NOTHING,
+                  : time(row.at), <Debate key="debate" row={row} catalog={catalog} day={day}/>,
+                <StepName key="step" name={row.name} words={row.words} code={row.step}/>, row.model, row.level ?? NOTHING,
                 row.backup ? `${kindWords(row.kind)} (${t(catalog, `${K}.asBackup`)})` : kindWords(row.kind),
                 rowRules(catalog, row), tokensLine(locale, row), ...charged(row.charge_micros === null ? NOTHING : cost(row.charge_micros)),
                 t(catalog, `${K}.endedOne.${row.ended}`),
