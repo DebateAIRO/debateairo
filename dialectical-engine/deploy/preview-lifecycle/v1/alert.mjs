@@ -53,6 +53,9 @@
 // Runner notices, sent by root's runner-after-restart.mjs once per unplanned boot: "runner-started-<HHMM>_<label>" (the
 // current release's runner was started by itself) and "runner-refused-<check>_<label>" (it was not, or its start was
 // not clean, naming the first check that failed and the one command). They carry that check's own journal lines.
+// Health notices, sent by root's health-watch.mjs (every 5 minutes): "health-failed-<checks>" (the site does not work as
+// it should), "health-recovered-<checks>" (it works again) and "health-update-waiting" (a newer database program waits
+// for DBUPDATE). They carry the watch's own lines: unit names, counts, codes and versions, never a journal line of the API.
 import { constants } from 'node:fs';
 import { link, lstat, open, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -237,13 +240,15 @@ const NOTICES = Object.freeze({
  * re-opened kind needs a valid count and day, a reminder a valid span and reason). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
-    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text)) : null;
+    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
   if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked') || match[1].endsWith('-undelivered') || match[1].endsWith('-reopened')) && unbilledCode(match[2]) === null) return null;
   if (match && match[1].endsWith('-reminder') && reminderCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
   if (match && match[1].startsWith('release-') && !RELEASE_LABEL.test(releaseOf(match[2]))) return null;
   // A runner notice's code: a known check (or the boot's time), then an optional release label.
   if (match && match[1].startsWith('runner-') && runnerNoticeCode(match[1], match[2]) === null) return null;
+  // A health notice's code: known check names in their fixed order, or the one word of the update notice.
+  if (match && match[1].startsWith('health-') && (match[1] === 'health-update' ? match[2] !== 'waiting' : healthChecksOf(match[2]) === null)) return null;
   return match ? { kind: match[1], code: match[2], unit: `debateai-preview-notice@${text}.service` } : null;
 }
 
@@ -519,6 +524,75 @@ const RUNNER_NOTICES = Object.freeze({
   }
 });
 
+// The health watch (health-watch.mjs, every 5 minutes), which sends these itself through runAlert: "health-failed-<checks>"
+// once checks failed on two runs in a row (a failure forced by hand at once), "health-recovered-<checks>" once every check
+// passes again after such an email, and "health-update-waiting" once for each newer version of the database's program that
+// the daily automatic upgrade leaves for DBUPDATE. <checks> are the check names below, in this order, each at most once,
+// joined by "_".
+const HEALTH_NOTICE = /^(health-failed|health-recovered|health-update)-([a-z0-9_]{1,64})$/;
+const HEALTH_WATCH_UNIT = 'debateai-preview-health-watch.service';
+const LIFECYCLE_GUIDE = 'the lifecycle guide (deploy/preview-lifecycle/v1/README.md)';
+/** Each check of the health watch, in its fixed order: its name in a subject, and the sentence that says it failed. */
+export const HEALTH_CHECKS = Object.freeze({
+  database: { name: 'the database', failed: 'The database does not take a new connection that runs a line of its own language (a read-only test). That is what happens when an update replaces the database\'s program on disk while the old program keeps running: the pages still load, but sign-in and most of the site answer an error.' },
+  program: { name: 'the database\'s program', failed: 'The database runs an older copy of its program than the one on disk (an update replaced its files and the database was not restarted), or reports another version than the installed one. New connections can start to fail at any moment.' },
+  connections: { name: 'the database\'s connections', failed: 'More than three quarters of the database\'s connections are in use (the lines below give the count and the limit). When all are taken, sign-in and every page that needs the database fail.' },
+  units: { name: 'the services', failed: 'A service of the site does not run, or has failed: the lines below name it. A service stopped by hand on purpose is mailed too, unless the planned-work mark is set (the lifecycle guide, "The health watch").' },
+  apierrors: { name: 'the API', failed: 'The API answered an error (api.request.failed) to at least 3 requests in each of the last two 5-minute checks; a healthy day has none. The lines below count them and name their error codes.' },
+  planned: { name: 'planned work marked for too long', failed: 'Planned work has been marked for more than 2 hours (the maintenance flag, the planned-work mark, or a detached step that still runs), so the watch checks the site again although it is marked. When the work is over, clear its mark; when it stopped half way, finish it first.' },
+  forced: { name: 'a test', failed: 'The check named "a test" was failed on purpose, by hand (health-watch.mjs --force-failure), to try this email.' }
+});
+const HEALTH_ORDER = Object.keys(HEALTH_CHECKS);
+/** A health notice's code -> its check names, when they are known names in HEALTH_CHECKS order, each once; else null. */
+export function healthChecksOf(code) {
+  const names = typeof code === 'string' ? code.split('_') : [];
+  const at = names.map(name => HEALTH_ORDER.indexOf(name));
+  return names.length > 0 && at.every((index, i) => index >= 0 && (i === 0 || index > at[i - 1])) ? names : null;
+}
+const healthNames = checks => checks.map(check => HEALTH_CHECKS[check].name).join(', ');
+const testOnly = checks => checks.length === 1 && checks[0] === 'forced';
+const DATABASE_INTRO = `What to do (as root on the server; ${LIFECYCLE_GUIDE}, "The database's program and its updates"):`;
+const HEALTH_NOTICES = Object.freeze({
+  'health-failed': code => {
+    const checks = healthChecksOf(code);
+    const database = checks.includes('database') || checks.includes('program');
+    return {
+      subject: `Preview: the site does not work as it should (${healthNames(checks)})`,
+      lead: testOnly(checks)
+        ? 'The health watch was run by hand with a failure forced on purpose, to try this email: nothing is broken. Within about five minutes the next check sends the email that it is over.'
+        : ['The health watch found a problem on two checks in a row, five minutes apart: it did not heal by itself.', ...checks.map(check => HEALTH_CHECKS[check].failed),
+          'You get one email when it is over. No other email comes while it stays like this, unless another check fails too.'].join(' '),
+      commandIntro: database ? DATABASE_INTRO : `To look first (read-only, as root on the server; ${LIFECYCLE_GUIDE}, "The health watch", says what each check means):`,
+      command: database ? 'DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes. When the database refuses new connections, first: systemctl restart debateai-preview-postgresql'
+        : checks.includes('units') ? 'systemctl list-units --failed --no-pager'
+          : checks.includes('connections') ? 'runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -XAt -c "SELECT usename, count(*) FROM pg_stat_activity WHERE backend_type = \'client backend\' GROUP BY 1 ORDER BY 2 DESC"'
+            : checks.includes('apierrors') ? "journalctl -u 'debateai-preview-api@*' --since -15min -o cat --no-pager"
+              : checks.includes('planned') ? "ls -l /etc/debateai-v3-preview/lifecycle/; systemctl list-units 'ms-step-*' --no-pager"
+                : `journalctl -u ${HEALTH_WATCH_UNIT} -n 20 -o cat --no-pager`,
+      lookAt: HEALTH_WATCH_UNIT, journal: HEALTH_WATCH_UNIT
+    };
+  },
+  'health-recovered': code => {
+    const checks = healthChecksOf(code);
+    return {
+      subject: `Preview: the site works again (${healthNames(checks)})`,
+      lead: testOnly(checks)
+        ? 'The failure forced by hand is over: every check of the health watch passes. The watch and its two emails work.'
+        : 'Every check of the health watch passes again: the database takes new connections, runs the program on disk and has room for more, every service of the site runs and none has failed, the API answers without a burst of errors, and no planned work has been marked for too long. The earlier email named what had failed; this one says it is over. Nothing needs doing, unless its cause is still to be understood.',
+      commandIntro: 'To read what the watch saw (read-only, as root on the server):',
+      command: `journalctl -u ${HEALTH_WATCH_UNIT} --since -1day -o cat --no-pager`,
+      lookAt: HEALTH_WATCH_UNIT, journal: HEALTH_WATCH_UNIT
+    };
+  },
+  'health-update': () => ({
+    subject: 'Preview: a newer version of the database\'s program waits (DBUPDATE)',
+    lead: 'A newer version of the database\'s program is available; the lines below name each held package with its installed and its new version. The daily automatic upgrade leaves them alone, because installing them while the database runs makes every new connection fail until the database restarts. They may carry security fixes: install them at a quiet hour with DBUPDATE, which stops the site for a few minutes and brings it back in order. You get this email once for each new set of versions.',
+    commandIntro: DATABASE_INTRO,
+    command: 'DBUPDATE_LOOK, then DBUPDATE as a detached run, on your yes',
+    lookAt: HEALTH_WATCH_UNIT, journal: HEALTH_WATCH_UNIT
+  })
+});
+
 class AlertRefusal extends Error { constructor(code, fields) { super(code); this.code = code; if (fields) this.fields = fields; } }
 const refuse = (code, fields) => { throw new AlertRefusal(code, fields); };
 const octal = mode => `0${(mode & 0o777).toString(8).padStart(3, '0')}`;
@@ -777,7 +851,7 @@ export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false,
     if (notice !== null && (parseNotice(`${notice.kind}-${notice.code}`)?.unit !== unit)) refuse('NOTICE_REFUSED');
     // Notes are fixed sentences, and only a runner notice carries them.
     if (!Array.isArray(notes) || notes.some(note => !Object.hasOwn(RUNNER_NOTES, note)) || (notes.length > 0 && !notice?.kind?.startsWith('runner-'))) refuse('NOTICE_REFUSED');
-    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind])(notice.code, notes) }
+    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind] ?? HEALTH_NOTICES[notice.kind])(notice.code, notes) }
       : test ? { kind: 'test', send: true, restarts: null }
       : classifyFailure(await Promise.resolve().then(() => (deps.readUnitState ?? (name => readUnitState(name, { layout })))(unit)).catch(() => null));
     if (!failure.send) return done({ event: 'PREVIEW_LIFECYCLE_ALERT_SKIPPED', unit, state: failure.kind, restarts: failure.restarts });
