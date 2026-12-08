@@ -782,11 +782,13 @@ apps/ui/components/modeTransition.test.mjs
 apps/ui/components/modeTransition.ts
 apps/ui/components/settings/SettingsFrame.tsx
 apps/ui/components/staff/AiCostPanel.tsx
+apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/TeamNav.tsx
 apps/ui/components/staff/aiCostWords.ts
+apps/ui/components/staff/aiProblemsWords.ts
 apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/gateWords.ts
 apps/ui/components/staff/staffWords.ts
@@ -906,6 +908,7 @@ apps/ui/lib/afterPageLoad.ts
 apps/ui/lib/ageConfirmation.ts
 apps/ui/lib/aiCostApi.ts
 apps/ui/lib/aiDisclosure.ts
+apps/ui/lib/aiProblemsApi.ts
 apps/ui/lib/api.ts
 apps/ui/lib/askApi.ts
 apps/ui/lib/authCodeAttempt.ts

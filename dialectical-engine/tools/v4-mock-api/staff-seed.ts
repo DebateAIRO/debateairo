@@ -2,8 +2,8 @@
  * The Team page's reads (/admin/team), so the page can be looked at against the mock: the Owner's enrollment, the
  * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
  * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
- * requests to get back into an account) in the shapes the render tests use, the Owner's AI cost (ai-cost-seed.ts) and the
- * Owner's spending gates (gates-seed.ts).
+ * requests to get back into an account) in the shapes the render tests use, the Owner's AI cost (ai-cost-seed.ts), the Owner's
+ * AI problems (ai-problems-seed.ts) and the Owner's spending gates (gates-seed.ts).
  *
  * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
  * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiCostDebate, aiCostPage } from "./ai-cost-seed.js";
+import { aiProblemsPage } from "./ai-problems-seed.js";
 import { gatesPage } from "./gates-seed.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -108,6 +109,13 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
     if (!Number.isInteger(days) || days < 1 || days > 90) { send(400, { error: "STAFF_INPUT_INVALID" }); return true; }
     send(200, aiCostPage(days), "AiCostPageSchema");
+    return true;
+  }
+  // The Owner's AI problems (ai-problems-seed.ts): today, the last 7 or the last 30 days (7 when the page names none).
+  if (path === "/ai-problems") {
+    const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
+    if (days !== 1 && days !== 7 && days !== 30) { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
+    send(200, aiProblemsPage(days), "AiProblemsPageSchema");
     return true;
   }
   if (parts.length === 4 && parts[1] === "ai-cost" && parts[2] === "debate") {
