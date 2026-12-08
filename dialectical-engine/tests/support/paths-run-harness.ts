@@ -154,6 +154,8 @@ export const FINAL_WRITER_ROOM: PreviewGateRemaining = Object.freeze({
 export type PathsDebateRun = Readonly<{
   debate: AdmittedRun; gates: PreviewGates; shape: DebateShapeV2Input; result: Readonly<{ kind: "COMPLETED"; answerId: string }>;
   calls: Awaited<ReturnType<PathsHarness["modelCalls"]>>; prompts: readonly ShapePrompt[]; queries: readonly string[];
+  /** Every hold and halt record the run made, in the order made (the composed runner's). */
+  holdRecords: Awaited<ReturnType<PathsHarness["previewRunner"]>>["holdRecords"];
 }>;
 
 /** The sizes the admission freezes for a path debate at the start values. */
@@ -195,8 +197,11 @@ export function pathsWebSettings(webPlan: "PLUS" | "FREE"): Readonly<{ settings:
     searchSeamOf: () => money.seam(), readRunPlan: async () => webPlan }) };
 }
 
-/** The scripted gates and the runner composed as main.ts for one admitted path debate. */
-async function composedPathsRunner(harness: PathsHarness, debate: AdmittedRun, options: PathsDebateOptions) {
+/**
+ * The scripted gates and the runner composed as main.ts for one admitted path debate. Exported for a test that argues one debate in two
+ * copies (the first lost partway, the second claiming the same work item again), each with its own gates and runner.
+ */
+export async function composedPathsRunner(harness: PathsHarness, debate: AdmittedRun, options: PathsDebateOptions) {
   const scripted = scriptedShapeAnswers(debate.question);
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
@@ -243,5 +248,5 @@ export async function runPathsDebate(harness: PathsHarness, pool: Pool, options:
   const { gates, composed, web } = await composedPathsRunner(harness, debate, options);
   const result = await harness.completedRun(composed, debate, gates);
   return { debate, gates, shape, result, calls: await harness.modelCalls(debate.runId), prompts: framedPromptsOf(gates.requests),
-    queries: web?.queries ?? [] };
+    queries: web?.queries ?? [], holdRecords: composed.holdRecords };
 }

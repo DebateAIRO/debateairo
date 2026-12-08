@@ -56,22 +56,27 @@ describe("the backup storyteller's four signals", () => {
       .toBe("UNUSABLE");
   });
 
-  // Pre-flight PF-D6.5 (controller ruling: spec §7.2 item 11 (c) exactly): out of room only when the storyteller ran out
-  // of room twice, the second time at its lowest level (after LG-B's one-level-lower retry, or a call with no lower one).
-  it("out of room only after two cut-offs, the second at the lowest level", () => {
+  // A writer's call that ended cut off at its output limit is out of room however often it was cut and at whatever thinking
+  // level: the gateway sends a cut-off again inside the same call while it has a send left, so a refusal reaches the writer only
+  // once the call is over. This used to wait for two cut-offs, the second at the lowest level, and so left a writer cut off in
+  // its only send, or cut off twice with room to think left, with no backup while other companies stood unasked.
+  it("a call that ended cut off is out of room, however often it was cut; a repair try cut off after another refusal is unusable", () => {
     const cut = (attempts: number, facts?: { cutOffs: number; lastAtLowestLevel: boolean }) => new ProviderContentUnacceptedError(
       attempts, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut", facts ?? null);
     expect(storyBackupSignalOf(cut(2, { cutOffs: 2, lastAtLowestLevel: true }))).toBe("OUT_OF_ROOM");
-    // A single cut-off (one POST, or the first of two): no signal, no backup.
-    expect(storyBackupSignalOf(cut(1, { cutOffs: 1, lastAtLowestLevel: false }))).toBeNull();
-    expect(storyBackupSignalOf(cut(1, { cutOffs: 1, lastAtLowestLevel: true }))).toBeNull();
+    // The one send of a call that may send once, cut off.
+    expect(storyBackupSignalOf(cut(1, { cutOffs: 1, lastAtLowestLevel: false }))).toBe("OUT_OF_ROOM");
+    expect(storyBackupSignalOf(cut(1, { cutOffs: 1, lastAtLowestLevel: true }))).toBe("OUT_OF_ROOM");
     // Two cut-offs, the second above the lowest level (thinking left the answer its room, so LG-B did not lower it).
-    expect(storyBackupSignalOf(cut(2, { cutOffs: 2, lastAtLowestLevel: false }))).toBeNull();
-    // A cut-off whose facts are unknown (not raised by the gateway's own end): no signal.
-    expect(storyBackupSignalOf(cut(2))).toBeNull();
+    expect(storyBackupSignalOf(cut(2, { cutOffs: 2, lastAtLowestLevel: false }))).toBe("OUT_OF_ROOM");
+    // A cut-off whose facts the gateway did not give (a wrapper's own refusal): still a call that ended cut off.
+    expect(storyBackupSignalOf(cut(2))).toBe("OUT_OF_ROOM");
     // An earlier try was refused for another reason and the repair try after it was cut off (the salvage's follow-up B,
     // or a full re-ask off the preview): the reply stayed unusable after repair, signal (d).
     expect(storyBackupSignalOf(cut(2, { cutOffs: 1, lastAtLowestLevel: false }))).toBe("UNUSABLE");
+    expect(storyBackupSignalOf(cut(3, { cutOffs: 2, lastAtLowestLevel: false }))).toBe("UNUSABLE");
+    // Two cut-offs, the last at the lowest level, after a refusal of another kind: out of room, as it always was.
+    expect(storyBackupSignalOf(cut(3, { cutOffs: 2, lastAtLowestLevel: true }))).toBe("OUT_OF_ROOM");
   });
 
   it("gives no signal for money, the attempt allowance, the call lane, an erased run, or anything unknown", () => {
@@ -170,9 +175,7 @@ describe("the backup storyteller's pick", () => {
  * used once in one copy of a run, so its allowance can only be spent when an earlier copy spent it (SPENT_EARLIER): a resumed run
  * then reaches the same backup again. Every way a call ends that another model would meet as well is no signal.
  *
- * One reading differs from the writer's: a checker's call that ended cut off is OUT_OF_ROOM however often it was cut. A checker's
- * call may be a single send (the report's and the rewrite's checks on the shared gates), so "cut off twice" can never be met
- * there, and what was cut is the model's own thinking before a short verdict, which another company's model need not repeat.
+ * A checker's call that ended cut off is OUT_OF_ROOM however often it was cut, as a writer's is.
  */
 describe("the backup checker's signals", () => {
   it("names the four writer's signals and SPENT_EARLIER, frozen, and two log codes", () => {
@@ -194,7 +197,7 @@ describe("the backup checker's signals", () => {
     expect(failures.map(storyCheckerBackupSignalOf)).toEqual(["UNREACHABLE", "TOO_SLOW", "OUT_OF_ROOM", "UNUSABLE", "UNUSABLE", "UNUSABLE"]);
   });
 
-  it("a checker's call that ended cut off is OUT_OF_ROOM however often it was cut, where the writer's rule gives no signal", () => {
+  it("a checker's call that ended cut off is OUT_OF_ROOM however often it was cut, by the writer's rule too", () => {
     const cut = (attempts: number, facts: { cutOffs: number; lastAtLowestLevel: boolean } | null) => new ProviderContentUnacceptedError(
       attempts, PROVIDER_CONTENT_LENGTH_EXCEEDED, "cut off at the token ceiling", "artifact:cut", "ledger:cut", facts);
     const endings = [
@@ -206,7 +209,7 @@ describe("the backup checker's signals", () => {
       // The gateway gave no facts (a wrapper's own refusal).
       cut(1, null)
     ];
-    expect(endings.map(storyBackupSignalOf)).toEqual([null, null, null, null]);
+    expect(endings.map(storyBackupSignalOf)).toEqual(["OUT_OF_ROOM", "OUT_OF_ROOM", "OUT_OF_ROOM", "OUT_OF_ROOM"]);
     expect(endings.map(storyCheckerBackupSignalOf)).toEqual(["OUT_OF_ROOM", "OUT_OF_ROOM", "OUT_OF_ROOM", "OUT_OF_ROOM"]);
   });
 

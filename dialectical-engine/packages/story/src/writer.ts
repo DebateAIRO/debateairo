@@ -28,13 +28,14 @@ import {
 import type { EngineSettings, LengthGuidance, StoryPolicy } from "@debateai/register";
 import {
   STORY_BACKUP_UNAVAILABLE,
-  STORY_BACKUP_USED,
   pickBackupStoryteller,
+  runWithBackupWriters,
   storyBackupCheckerOf,
   storyBackupSignalOf,
   type StoryBackupCandidate,
   type StoryBackupMaker,
-  type StoryBackupRecord
+  type StoryBackupRecord,
+  type StoryFirstWrite
 } from "./backup.js";
 import {
   parseStoryBlocks,
@@ -333,6 +334,9 @@ const BARE_STEP: StoryStepLease = (use) => use();
  * limit, read from the loop: Task 17 review 2), so a backup loop whose last round would pass it is not started.
  */
 const STORY_BACKUP_ROUNDS = Object.freeze({ lastCallSiteRound: storyLoopLastRound() });
+
+/** The step the story's backup storytellers and backup checkers are logged under. */
+const STORY_BACKUP_STEP = "STORY";
 
 /** Story v4 round 2 (R1d decision 3): the accepted round-1 draft as the model's own turn, and the checker's problems. */
 type StoryRevisionTurn = Readonly<{ ownDraft: string; problems: string }>;
@@ -879,16 +883,16 @@ export class StoryWriter {
     const checkerInQuestionLanguage = replyLanguageCheckFor(input.questionLine, lock, STORY_CHECKER_PROSE);
     /**
      * R1d decision 5: the FIRST storyteller's round-1 write error, kept for the backup's signal. A holder object, not a
-     * `let`, so the closure's write is seen after the loop. The backup loop starts at round maxRounds + 1, so it never
-     * writes here.
+     * `let`, so the closure's write is seen after the loop. Each backup loop records its own first write in a holder of its own.
      */
-    const firstWrite: { failed: boolean; error: unknown } = { failed: false, error: null };
+    const firstWrite: StoryFirstWrite = { failed: false, error: null };
     /**
-     * `backupLoop` (pre-flight PF-D6.2): true for the backup storyteller's loop, whose every call goes straight to
+     * `backupLoop` (pre-flight PF-D6.2): true for a backup storyteller's loop, whose every call goes straight to
      * `teller`. The first loop's round 1 keeps today's cost fallback (M7); its v4 revision goes straight to the round-1
-     * draft's own writer.
+     * draft's own writer. `loopWrite`: where this loop's first write (round `loopFirstRound`) records its failure.
      */
-    const writeStoryWith = (teller: StoryRoleMaker, backupLoop: boolean): StoryLoopDependencies["writeStory"] =>
+    const writeStoryWith = (teller: StoryRoleMaker, backupLoop: boolean, loopWrite: StoryFirstWrite = firstWrite, loopFirstRound = 1)
+      : StoryLoopDependencies["writeStory"] =>
       async ({ round, priorObjection, priorDraft }) => {
         try {
           const reading = rememberingAcceptedReply((content, reply) =>
@@ -940,9 +944,9 @@ export class StoryWriter {
             body
           };
         } catch (error) {
-          if (round === 1) {
-            firstWrite.failed = true;
-            firstWrite.error = error;
+          if (round === loopFirstRound) {
+            loopWrite.failed = true;
+            loopWrite.error = error;
           }
           throw error;
         }
@@ -994,16 +998,17 @@ export class StoryWriter {
       { writeStory: writeStoryWith(storyteller, false), checkStory, ...backupChecker([]) }
     );
     this.#logLoopOutcome(outcome, input);
-    // R1d decision 5 (spec §7.2 item 11): under v4 only, when the first loop ended FAILED with no draft because round 1's
-    // write failed with one of the four signals, ONE more loop with a backup storyteller of another maker, the same
-    // checker, rounds maxRounds+1.. (STORY:STORYTELLER:3/4 with 2 rounds) and its own tries (`#withBackup`, which a path
-    // story shares since Task 54c).
+    // Under v4 only, when the first loop ended FAILED with no draft because round 1's write failed with one of the four
+    // signals: a loop with a backup storyteller of another maker, the same checker, rounds maxRounds+1.. (STORY:STORYTELLER:3/4
+    // with 2 rounds) and its own tries; when that one's first write fails the same way, the next storyteller of yet another
+    // company, until one writes or none is left (`#withBackup`, which a path story shares). Engine 1 keeps no backup: its runner
+    // hands it no candidates.
     const { served, backup } = v4 === null ? { served: outcome, backup: null } : await this.#withBackup(input, {
       first: outcome, firstWrite, storyteller, checker, policy,
-      loop: (teller, firstRound) => runStoryLoop(
+      loop: (teller, firstRound, avoidRefs, loopWrite) => runStoryLoop(
         { maxRounds: policy.loopMaxRounds, v4: true, firstRound },
-        // The first storyteller has just failed: its company checks none of the backup's drafts.
-        { writeStory: writeStoryWith(teller, true), checkStory, ...backupChecker([storyteller.providerRef]) }
+        // The storytellers that failed in this story check none of the backup's drafts, nor do their companies.
+        { writeStory: writeStoryWith(teller, true, loopWrite, firstRound), checkStory, ...backupChecker(avoidRefs) }
       )
     });
     // R1d decision 4: a wording note (not satisfied, not misleading) is served READY with no reservation and never shown
@@ -1046,7 +1051,7 @@ export class StoryWriter {
    * Task 54c (owner, 4 Nov, "Keep all three"): the three features v4's story has, by v4's own rules. On a debate that read the web
    * (`webSources`), a looked-up point carries its extract and the storyteller is told item 7's two sentences
    * (`storyContractForSources`, the check nothing new); a round-1 write that fails with one of the four signals hands the story to
-   * one backup storyteller of another maker (`#withBackup`, v4's rule, under the same fence and line); and an accepted story gets
+   * each backup storyteller of another maker in turn (`#withBackup`, v4's rule, under the same fence and line); and an accepted story gets
    * its charts and tables call (`#blocksFor`, over `storyPathsBlocksView`, every packet under the line, no ranking of paths).
    */
   async #composePaths(input: StoryWriteInput, paths: StoryPathsInput, args: Readonly<{
@@ -1104,10 +1109,14 @@ export class StoryWriter {
     const repairedRounds = new Set<number>();
     const storyInQuestionLanguage = replyLanguageCheckFor(input.questionLine, lock, STORY_BODY_PROSE);
     const checkerInQuestionLanguage = replyLanguageCheckFor(input.questionLine, lock, STORY_CHECKER_PROSE);
-    /** Task 54c (R1d decision 5, v4's holder): the first storyteller's round-1 write error, for the backup's signal. */
-    const firstWrite: { failed: boolean; error: unknown } = { failed: false, error: null };
-    /** `backupLoop`: the backup storyteller's loop, whose every call goes straight to `teller` (v4's PF-D6.2 rule). */
-    const writeStoryWith = (teller: StoryRoleMaker, backupLoop: boolean): StoryLoopDependencies["writeStory"] =>
+    /** The first storyteller's round-1 write error, for the backup's signal (v4's holder). */
+    const firstWrite: StoryFirstWrite = { failed: false, error: null };
+    /**
+     * `backupLoop`: a backup storyteller's loop, whose every call goes straight to `teller` (v4's rule). `loopWrite`: where this
+     * loop's first write (round `loopFirstRound`) records its failure.
+     */
+    const writeStoryWith = (teller: StoryRoleMaker, backupLoop: boolean, loopWrite: StoryFirstWrite = firstWrite, loopFirstRound = 1)
+      : StoryLoopDependencies["writeStory"] =>
       async ({ round, priorObjection, priorDraft }) => {
         try {
           const reading = rememberingAcceptedReply((content, reply) => classifyStoryContent(content, index, reply, storyInQuestionLanguage));
@@ -1131,9 +1140,9 @@ export class StoryWriter {
           if ((result.repairAttempts ?? 0) > 0) repairedRounds.add(round);
           return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, servedBy.providerRef), body };
         } catch (error) {
-          if (round === 1) {
-            firstWrite.failed = true;
-            firstWrite.error = error;
+          if (round === loopFirstRound) {
+            loopWrite.failed = true;
+            loopWrite.error = error;
           }
           throw error;
         }
@@ -1163,11 +1172,11 @@ export class StoryWriter {
     const outcome = await runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true },
       { writeStory: writeStoryWith(storyteller, false), checkStory, backupChecker: backupChecker([]) });
     this.#logLoopOutcome(outcome, input);
-    // Task 54c: v4's backup storyteller (R1d decision 5), its rounds after the first loop's, under the story's one fence and line.
+    // v4's backup storytellers, each in turn, their rounds after the first loop's, under the story's one fence and line.
     const { served, backup } = await this.#withBackup(input, {
       first: outcome, firstWrite, storyteller, checker, policy,
-      loop: (teller, firstRound) => runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, firstRound },
-        { writeStory: writeStoryWith(teller, true), checkStory, backupChecker: backupChecker([storyteller.providerRef]) })
+      loop: (teller, firstRound, avoidRefs, loopWrite) => runStoryLoop({ maxRounds: policy.loopMaxRounds, v4: true, firstRound },
+        { writeStory: writeStoryWith(teller, true, loopWrite, firstRound), checkStory, backupChecker: backupChecker(avoidRefs) })
     });
     for (const round of served.rounds) {
       if (round.checker !== null && !round.satisfied && round.misleading === false) {
@@ -1201,53 +1210,50 @@ export class StoryWriter {
   }
 
   /**
-   * R1d decision 5 (spec 2026-10-15 §7.2 item 11), one rule for a v4 story and, since Task 54c, a path story: when the first loop
-   * ended FAILED with no draft because round 1's write failed with one of the four signals, ONE more loop (`loop`) with a backup
-   * storyteller of another maker (`pickBackupStoryteller`), the same checker, rounds maxRounds+1.. (STORY:STORYTELLER:3/4 with 2
-   * rounds) and its own tries. Otherwise the first loop is served. Logs by code and refs only.
+   * One rule for a v4 story and a path story: when the first loop ended FAILED with no draft because round 1's write failed with
+   * one of the four signals, a loop (`loop`) with a backup storyteller of another maker than the first storyteller's and the
+   * checker's, the same checker, rounds maxRounds+1.. (STORY:STORYTELLER:3/4 with 2 rounds) and its own tries; when that loop's
+   * own first write fails with a signal too, the next storyteller of yet another company, never one that already failed here, until
+   * one writes or none is left (`runWithBackupWriters`, the rule every dig and report step has). Each backup loop asks its rounds at
+   * the same call sites under its own maker, whose allowance is its own. Otherwise the first loop is served. The stored record
+   * names the first signal and the first storyteller. A loop whose rounds would pass the story's last call site is never started
+   * (NO_ROUND_LEFT). Logs by code and refs only.
    */
   async #withBackup(input: StoryWriteInput, args: Readonly<{
     first: StoryLoopOutcome;
     /** The first storyteller's round-1 write, read after the first loop (the writer's holder). */
-    firstWrite: Readonly<{ failed: boolean; error: unknown }>;
+    firstWrite: StoryFirstWrite;
     storyteller: StoryRoleMaker;
     checker: StoryRoleMaker;
     policy: StoryPolicy;
-    loop: (teller: StoryRoleMaker, firstRound: number) => Promise<StoryLoopOutcome>;
+    /** A backup loop with `teller` from `firstRound`, its backup checker avoiding `avoidRefs`, its first write kept in `loopWrite`. */
+    loop: (teller: StoryRoleMaker, firstRound: number, avoidRefs: readonly string[], loopWrite: StoryFirstWrite) => Promise<StoryLoopOutcome>;
   }>): Promise<Readonly<{ served: StoryLoopOutcome; backup: StoryBackupRecord | null }>> {
     const { first, firstWrite, storyteller, checker, policy } = args;
-    const none = Object.freeze({ served: first, backup: null });
-    if (first.outcome !== "FAILED" || first.rounds.length !== 0 || !firstWrite.failed) return none;
-    const signal = storyBackupSignalOf(firstWrite.error);
-    if (signal === null) return none;
-    const chosen = pickBackupStoryteller({
-      candidates: input.backupCandidates ?? [],
-      firstRef: storyteller.providerRef,
-      checkerRef: checker.providerRef,
-      makers: input.backupMakers
-    });
+    const log = (event: string, detail: Record<string, unknown>): void =>
+      this.#log(event, () => ({ answerId: input.answerId, answerVersion: input.answerVersion, ...detail }));
     const firstRound = policy.loopMaxRounds + 1;
-    const fits = firstRound + policy.loopMaxRounds - 1 <= STORY_BACKUP_ROUNDS.lastCallSiteRound;
-    if (chosen === null || !fits) {
-      this.#log(STORY_BACKUP_UNAVAILABLE, () => ({
-        answerId: input.answerId,
-        answerVersion: input.answerVersion,
-        signal,
-        reason: chosen === null ? "NO_CANDIDATE" : "NO_ROUND_LEFT"
-      }));
+    if (firstRound + policy.loopMaxRounds - 1 > STORY_BACKUP_ROUNDS.lastCallSiteRound) {
+      const none = Object.freeze({ served: first, backup: null });
+      if (first.outcome !== "FAILED" || first.rounds.length !== 0 || !firstWrite.failed) return none;
+      const signal = storyBackupSignalOf(firstWrite.error);
+      if (signal === null) return none;
+      const chosen = pickBackupStoryteller({
+        candidates: input.backupCandidates ?? [], firstRef: storyteller.providerRef, checkerRef: checker.providerRef, makers: input.backupMakers
+      });
+      log(STORY_BACKUP_UNAVAILABLE, { signal, reason: chosen === null ? "NO_CANDIDATE" : "NO_ROUND_LEFT", step: STORY_BACKUP_STEP });
       return none;
     }
-    const backup: StoryBackupRecord = Object.freeze({ code: STORY_BACKUP_USED, signal, firstModel: storyteller.providerRef });
-    this.#log(STORY_BACKUP_USED, () => ({
-      answerId: input.answerId,
-      answerVersion: input.answerVersion,
-      signal,
-      firstModel: storyteller.providerRef,
-      backupModel: chosen.providerRef
-    }));
-    const served = await args.loop(chosen, firstRound);
-    this.#logLoopOutcome(served, input);
-    return Object.freeze({ served, backup });
+    const ran = await runWithBackupWriters({
+      first, firstWrite, candidates: input.backupCandidates ?? [], makers: input.backupMakers,
+      writerRef: storyteller.providerRef, checkerRef: checker.providerRef, step: STORY_BACKUP_STEP, log,
+      loop: async (teller, avoidRefs, loopWrite) => {
+        const served = await args.loop(teller, firstRound, avoidRefs, loopWrite);
+        this.#logLoopOutcome(served, input);
+        return served;
+      }
+    });
+    return Object.freeze({ served: ran.outcome, backup: ran.backup });
   }
 
   /**
@@ -1262,7 +1268,7 @@ export class StoryWriter {
   }>): NonNullable<StoryLoopDependencies["backupChecker"]> {
     return storyBackupCheckerOf({
       candidates: input.backupCandidates ?? [], makers: input.backupMakers, checkerRef: args.checker.providerRef, avoidRefs: args.avoidRefs,
-      step: "STORY", checkWith: args.checkWith,
+      step: STORY_BACKUP_STEP, checkWith: args.checkWith,
       log: (event, detail) => this.#log(event, () => ({ answerId: input.answerId, answerVersion: input.answerVersion, ...detail }))
     });
   }

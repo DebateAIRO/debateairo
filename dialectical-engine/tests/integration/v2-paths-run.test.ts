@@ -23,10 +23,11 @@ import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { requestedReviewEdges, reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
 import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, rotationPick,
-  type PreviewRunnerMoney
+  type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
 import {
-  FINAL_WRITER_ROOM, PATHS_SETTINGS, admittedPathsRun, materialOf, pathTitleOf, pathsShapeOf, refusedPathsRun, runPathsDebate, storedPathsOf
+  FINAL_WRITER_ROOM, PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, materialOf, pathTitleOf, pathsShapeOf, refusedPathsRun, runPathsDebate,
+  storedPathsOf, type PathsDebateOptions
 } from "../support/paths-run-harness.js";
 import { scriptedShapeAnswers, shapeForTest } from "../support/debate-shape-harness.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
@@ -362,6 +363,87 @@ describe("a path debate when companies are busy or refuse, at depth 2, and its r
     expect(every.result.kind).toBe("COMPLETED");
     expect((await rootMakersOf(every.debate.runId)).map(([pathId]) => pathId)).toEqual(["b1", "b3"]);
     expect((await steps(every.debate.runId)).filter((row) => row.path_id === "b2").map((row) => row.step)).not.toContain("CHECKING");
+  }, 900_000);
+
+  // A path root whose AI could not be reached used to fail the whole debate (MAKER_POSITION_UNAVAILABLE), where a root every company
+  // refused already dropped its path. It now ends the same way: the path without a root, the debate answering from the others.
+  it("a path root no company's AI can be reached for, after the runner-up, the hold and the final retry: the path ends without a root and the debate answers", async () => {
+    // Every answer to b2's root is a billed vendor error, from every company, every time. Three companies on one gate: no spare.
+    const down = await runPathsDebate(harness, database.pool, { label: "paths-root-unreachable", owner: own(), makers: 3, before: (request) =>
+      isPathRoot(request) && pathTitleIn(request) === "T2" ? { vendorStatus: 500 } : null });
+    expect(down.result.kind).toBe("COMPLETED");
+    expect((await rootMakersOf(down.debate.runId)).map(([pathId]) => pathId)).toEqual(["b1", "b3"]);
+    expect((await steps(down.debate.runId)).filter((row) => row.path_id === "b2").map((row) => row.step)).not.toContain("CHECKING");
+    // b2's root was asked more than once (its tries, the final retry after the hold), and every send failed.
+    const rootSends = down.calls.filter((call) => call.call_site_key.startsWith("JUDGE:root:secondary"));
+    expect(rootSends.length).toBeGreaterThan(1);
+    expect(rootSends.every((call) => call.outcome === "FAILED")).toBe(true);
+    // The fail is logged as it always was: the halt of b2's root at the root's own site, last of that site's records.
+    const rootRecords = down.holdRecords.filter((record) => record.callSiteKey === "JUDGE:root:secondary");
+    expect(rootRecords.at(-1)).toMatchObject({ kind: "ledger.could_not_do", state: "MAKER_POSITION_HALTED", transportOutcome: "FAILED",
+      parentNodeId: null, plannedLegCount: 1 });
+    expect(rootRecords.at(-1)!.attemptsSpent).toBe(rootSends.length);
+    expect(down.holdRecords.filter((record) => record.state === "MAKER_POSITION_HALTED")).toHaveLength(1);
+    // The answer is served, and the work item is done.
+    const workItem = await q(database.pool, `SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1`, down.debate.workItemId);
+    expect(workItem).toEqual([{ state: "DONE", terminal_reason: null }]);
+  }, 900_000);
+
+  /**
+   * One copy of the path debate `debate`, lost at its first call after `lostWhen` holds for that copy's own hold records (the
+   * keep-alive's time limit, the same abandon as a lost claim); every call it already sent lands, then its claim lapses.
+   */
+  const lostPathsCopy = async (debate: AdmittedRun, options: PathsDebateOptions,
+    lostWhen: (holds: readonly { state: string; callSiteKey: string }[]) => boolean) => {
+    const abort = new AbortController();
+    let holds: readonly { state: string; callSiteKey: string }[] = [];
+    const copy = await composedPathsRunner(harness, debate, { ...options, before: (request, chat) => {
+      if (!abort.signal.aborted && request.kind !== "PROBE" && lostWhen(holds)) abort.abort();
+      return options.before?.(request, chat) ?? null;
+    } });
+    holds = copy.composed.holdRecords;
+    const ended = await copy.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
+      .then((result) => result, (error: unknown) => error);
+    expect(ended, "the copy was lost").toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+    for (const until = Date.now() + 30_000; !copy.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    return copy;
+  };
+
+  // A path debate whose root 1 (b2) could not be reached drops b2 and goes on. Each copy that claims the work item again (after the
+  // month wall, a retired runner, a lost claim or the time limit) asks that root again until its site is spent; the copy after that
+  // read the spent site as root 1's of a two-root debate and failed the work item for good. It halts it as planned now and drops b2.
+  it("claimed again after b2's unreachable root spent its site: b2's root is not asked again, b2 drops again, and the debate answers", async () => {
+    const options: PathsDebateOptions = { label: "paths-root-unreachable-resumed", owner: own(), makers: 3,
+      before: (request) => (isPathRoot(request) && pathTitleIn(request) === "T2" ? { vendorStatus: 500 } : null) };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const rootHalted = (holds: readonly { state: string; callSiteKey: string }[]) =>
+      holds.some((record) => record.state === "MAKER_POSITION_HALTED" && record.callSiteKey === "JUDGE:root:secondary");
+    const rootSends = async () => (await harness.modelCalls(debate.runId)).filter((call) => call.call_site_key.startsWith("JUDGE:root:secondary"));
+    // Two copies, each lost after b2's root halted: each asked it again, the second spending the site's whole allowance.
+    for (const copyNo of [1, 2]) {
+      const lost = await lostPathsCopy(debate, options, rootHalted);
+      expect(rootHalted(lost.composed.holdRecords), `copy ${String(copyNo)}`).toBe(true);
+    }
+    const sendsBefore = await rootSends();
+    expect(sendsBefore.every((call) => call.outcome === "FAILED")).toBe(true);
+    // The third copy finishes the debate.
+    const last = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(last.composed, debate, last.gates);
+    expect(result.kind).toBe("COMPLETED");
+    // b2's root was not asked again: its spent site was halted before any call, and b2 dropped.
+    expect(last.gates.requests.filter((request) => isPathRoot(request) && pathTitleIn(request) === "T2")).toEqual([]);
+    expect(await rootSends()).toHaveLength(sendsBefore.length);
+    expect(last.composed.holdRecords.filter((record) => record.callSiteKey === "JUDGE:root:secondary").map((record) => record.state))
+      .toEqual(["MAKER_POSITION_HALTED"]);
+    expect((await rootMakersOf(debate.runId)).map(([pathId]) => pathId)).toEqual(["b1", "b3"]);
+    const workItem = await q(database.pool, `SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1`, debate.workItemId);
+    expect(workItem).toEqual([{ state: "DONE", terminal_reason: null }]);
   }, 900_000);
 
   it("depth 2: every path keeps a reply, and each path's CHECKING comes after its own last leg", async () => {

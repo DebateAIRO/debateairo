@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   RUN_LEVEL_SPEND_STOP_CODES,
@@ -11,7 +12,8 @@ import {
   envelopeStopKind,
   envelopeStopPendingAttempts,
   expansionPhaseStop,
-  reviewFailureOutcome
+  reviewFailureOutcome,
+  unreviewedPointWords
 } from "../../apps/runner/src/index.js";
 
 /**
@@ -106,6 +108,81 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
     expect(reviewFailureOutcome(new TypedDomainError("PROVIDER_CALL_FAILED", "x")))
       .toEqual({ kind: "UNAVAILABLE" });
     expect(reviewFailureOutcome(new TypeError("boom"))).toEqual({ kind: "UNAVAILABLE" });
+  });
+
+  /**
+   * A point whose every other reviewer's reply was refused after every repair (or whose next reviewer found the site's allowance
+   * spent by those replies) used to fail the debate (NODE_REVIEW_UNAVAILABLE), where a reviewer that could not be reached left the
+   * point unreviewed, disclosed, and the debate went on. Those replies now take that path; every stop still leaves first, as it
+   * arrived. tests/integration/review-reply-refused.test.ts argues it end to end.
+   */
+  // A point given up over its reviewers' refused replies was disclosed with the outage's words, "transport exhausted" and "did not
+  // land", which says the reviewers could not be reached. Its own words say their replies could not be used; the outage keeps its words.
+  it("a point given up over refused review replies is never said to have had its reviewers unreachable; an outage keeps its words", () => {
+    const outage = unreviewedPointWords(undefined);
+    expect(outage).toEqual({
+      hiddenReason: "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    });
+    const refused = unreviewedPointWords("CONTENT_REFUSED");
+    for (const words of [refused.hiddenReason, refused.derivedReason]) {
+      expect(words).toContain("replies could not be used after every repair");
+      expect(words).not.toMatch(/transport|did not land|unreachable|could not be reached/u);
+    }
+    // The rest of each sentence is the outage's: unjudged and excluded (class H), standing on its judged arguments (class D).
+    expect(refused.hiddenReason.endsWith("; disclosed as unjudged and excluded from the served number")).toBe(true);
+    expect(refused.derivedReason.endsWith("; it serves on the authority of its judged arguments, not on its own unreviewed assertion")).toBe(true);
+    expect(refused.liftPath).toBe(outage.liftPath);
+  });
+
+  it("a review every other reviewer refused is given up as an unreachable one; the stops leave first, as they arrived", () => {
+    const source = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+    const between = (start: string, end: string): string => {
+      const from = source.indexOf(start);
+      const to = source.indexOf(end, from + start.length);
+      expect(from).toBeGreaterThanOrEqual(0);
+      expect(to).toBeGreaterThan(from);
+      return source.slice(from, to);
+    };
+    const reviewCatch = between("if (allowanceSpentByRefusedReply(authoredNode, error)) ", "/** Records one node's landed review");
+    expect(reviewCatch.startsWith("if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);")).toBe(true);
+    // A copy claiming the run again whose reviewer was refused unsent at an allowance its refused replies spent hands the point on
+    // before any stop is read; then the stops in their order: the keep-alive's and the lane's (RETHROW), the spend stops
+    // (BUDGET_STOP), then a refused reply.
+    const order = ["const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);",
+      "if (refusedEarlier !== null) return refusedEarlier;",
+      "const outcome = reviewFailureOutcome(error);", "if (outcome.kind === \"RETHROW\") throw error;",
+      "if (outcome.kind === \"BUDGET_STOP\") {",
+      "if (error instanceof NodeReviewContentRefusedError) return afterRefusedReview(authoredNode, error, asked.member?.maker ?? reviewer.maker);",
+      "throw reviewUnavailable(authoredNode);"];
+    let cursor = 0;
+    for (const line of order) {
+      const index = reviewCatch.indexOf(line, cursor);
+      expect([line, index >= cursor]).toEqual([line, true]);
+      cursor = index + line.length;
+    }
+    // The choice of a reviewer for a point every other reviewer refused gives it up too, in both review passes.
+    expect(source).toContain("if (reviewerCandidates.length === 0 && refusedReviewers.has(authoredNode.nodeId)) return { kind: \"REFUSED_BY_EVERY_REVIEWER\" };");
+    expect(source).toContain("const outcome = await callReview(authoredNode, chosen.kind === \"REVIEW\" ? chosen.reviewer : chosen.kind);");
+    expect(source).toContain("if (chosen.kind === \"REFUSED_BY_EVERY_REVIEWER\") return chosen.kind;");
+    expect(source).toContain("if (reviewer === \"REFUSED_BY_EVERY_REVIEWER\") return reviewGivenUp(authoredNode);");
+    // Given up as a halted review is: its halt recorded, a FAILED outcome naming the refused reply's row, the node hidden; with no
+    // run-death policy, today's failure, as a reviewer that cannot be reached fails there.
+    const givenUp = between("const reviewGivenUp = async (", "/** How one node's review call ended");
+    expect(givenUp).toContain("if (policy === undefined || refused === undefined) throw reviewUnavailable(authoredNode);");
+    expect(givenUp).toContain("state: \"REVIEW_HALTED\",");
+    expect(givenUp).toContain("lastLedgerEntryRef: refused.ledgerEntryRef, haltedBy: \"CONTENT_REFUSED\" as const");
+    expect(givenUp).toContain("return { kind: \"HIDDEN\", record };");
+    // Only a site whose allowance that reviewer's refused replies spent: every attempt of its own there a refused reply.
+    const earlier = between("const refusedInAnEarlierCopy = async (", "/** How one node's review call ended");
+    expect(earlier).toContain("if (!(error instanceof TypedDomainError && error.code === \"CALL_BUDGET_EXHAUSTED\") || member === null) return null;");
+    expect(earlier).toContain("if (spent.refusedReplies === 0 || spent.refusedReplies !== spent.attempts || spent.latestRefusedLedgerEntryRef === null) return null;");
+    expect(earlier).toContain("return offeredToAnotherReviewer(authoredNode, member.maker) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
+    // Its disclosure is built from the halt's own record, so a review given up over refused replies gets its own words.
+    expect(source).toContain("...unreviewedPointWords(record.haltedBy)");
+    // A refused reply goes to another reviewer while one may take it; only then is the review given up.
+    expect(givenUp).toContain("return offeredToAnotherReviewer(authoredNode, refusedMaker) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
   });
 });
 

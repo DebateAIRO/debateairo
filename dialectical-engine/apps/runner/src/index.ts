@@ -1899,6 +1899,31 @@ export type ReviewCatchUpRefusal =
   | "CATCH_UP_NUMBER_WOULD_MOVE"
   | "CATCH_UP_FLOOR_WOULD_MOVE";
 
+/**
+ * The stored words of a point disclosed as unreviewed because its cross-maker review never landed (class H when hidden, class D
+ * when it stands on its judged arguments), by why it never landed. A reviewer that could not be reached: the transport words, as
+ * always. Every reviewer able to take the point answered with a reply refused after every repair (`haltedBy` CONTENT_REFUSED, the
+ * runner's `reviewGivenUp`): the same disclosure, which never claims the reviewers could not be reached. Stored English, as every
+ * review disclosure is; the page shows the reason as stored inside its own translated sentence.
+ */
+export function unreviewedPointWords(haltedBy: "CONTENT_REFUSED" | undefined): Readonly<{
+  hiddenReason: string;
+  derivedReason: string;
+  liftPath: string;
+}> {
+  return haltedBy === "CONTENT_REFUSED"
+    ? Object.freeze({
+      hiddenReason: "The cross-maker reviewers' replies could not be used after every repair; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review replies could not be used after every repair; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    })
+    : Object.freeze({
+      hiddenReason: "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number",
+      derivedReason: "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
+      liftPath: "Restore a valid cross-maker review"
+    });
+}
+
 /** The previous answer's class-H/class-D row, as the catch-up lane reads it. */
 export interface StoredUnjudgedDisclosure {
   readonly call_site_key: string | null;
@@ -2579,15 +2604,20 @@ export function createPostgresReviewCatchUpDependencies(input: {
       const unjudgedDisclosure = (nodeId: string, kind: "hidden" | "derived") => {
         const fields = disclosureFields(nodeId);
         const unassessed = fields.reviewOutcome !== null;
+        // A review given up over its reviewers' refused replies keeps its own words (the stored record's), never the transport's.
+        const refusedWords = unreviewedPointWords("CONTENT_REFUSED");
+        const storedReason = oldReviewRecords.get(nodeId)?.reason;
+        const notLanded = storedReason === refusedWords.hiddenReason || storedReason === refusedWords.derivedReason
+          ? refusedWords : unreviewedPointWords(undefined);
         return {
           ...fields,
           reason: kind === "hidden"
             ? (unassessed
               ? "The cross-maker review returned cannot-assess; the node has no judged basis and is excluded from the served number"
-              : "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number")
+              : notLanded.hiddenReason)
             : (unassessed
               ? "This node's own cross-house review returned cannot-assess; it serves on the authority of its judged arguments, not on its own unjudged assertion"
-              : "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion"),
+              : notLanded.derivedReason),
           liftPath: unassessed
             ? "Ask again with material a cross-maker reviewer can assess; this run's review is sealed and cannot be retried"
             : "Restore a valid cross-maker review"
@@ -5997,6 +6027,19 @@ export class WalkingSkeletonRunner {
     const runHoldRecorder = settings.holdRecorder === undefined
       ? undefined
       : reservingHoldRecorder(settings.holdRecorder);
+    /** An assigned site's attempts: both of its seat keys, counted off the ledger. */
+    const seatSiteAttemptsOffLedger = async (siteKey: string): Promise<number> => {
+      let total = 0;
+      for (const seat of ["main", "runnerUp"] as const) {
+        total += await this.#ledger.countModelAttempts({
+          runId: run.runId,
+          workItemId: claimed.workItemId,
+          contractHash: settings.judgeContractHash,
+          callSiteKey: seatCallSiteKey(siteKey, seat)
+        });
+      }
+      return total;
+    };
     const cooldownAttempt = async <T>(input: {
       readonly callSiteKey: string;
       /** Parallel AI calls (§2.1): a reply's parent may be saved later (`LaterParentNode`); its records wait for it. */
@@ -6045,18 +6088,7 @@ export class WalkingSkeletonRunner {
        * seat that switched to its backup spent on two keys; the legacy book has
        * one bare key and keeps today's arithmetic byte for byte.
        */
-      const siteAttemptsSpent = input.seatMember === undefined ? undefined : async (): Promise<number> => {
-        let total = 0;
-        for (const seat of ["main", "runnerUp"] as const) {
-          total += await this.#ledger.countModelAttempts({
-            runId: run.runId,
-            workItemId: claimed.workItemId,
-            contractHash: settings.judgeContractHash,
-            callSiteKey: seatCallSiteKey(siteKey, seat)
-          });
-        }
-        return total;
-      };
+      const siteAttemptsSpent = input.seatMember === undefined ? undefined : () => seatSiteAttemptsOffLedger(siteKey);
       const preflight = preflightHaltedSites.get(siteKey)
         ?? (input.seatMember === null ? spentSiteHalts.get(siteKey) : undefined);
       if (preflight !== undefined) {
@@ -7693,7 +7725,10 @@ export class WalkingSkeletonRunner {
         // root exceptions name the SITE by its bare key.
         const exhaustedSite = seatBaseCallSiteKey(exhausted.callSiteKey);
         const isJudgeSite = callSite.contractHash === settings.judgeContractHash;
-        const isExemptRoot = exhaustedSite === "JUDGE" || exhaustedSite === "JUDGE:root:secondary";
+        // Root 0's site, and root 1's on every run that does not argue paths, end the work item when spent. A path debate's root 1
+        // is a path's root like every later one: its spent site halts as planned and its path drops again (`rootChain`), as the
+        // copy that spent it dropped it. `pathsShape` is this pass's own reading of the run's receipt: set exactly when it argues paths.
+        const isExemptRoot = exhaustedSite === "JUDGE" || (exhaustedSite === "JUDGE:root:secondary" && pathsShape === null);
         /**
          * A15d (controller carry 6; fix round 1): a judge seat key at its
          * allowance does not end the site while its PARTNER key is not itself
@@ -7824,7 +7859,8 @@ export class WalkingSkeletonRunner {
        * make NO call at ends the way the preflight ends an exhausted key, before
        * any call is made: roots 0 and 1 and every synthesis site fail the work
        * item terminally (the other roots and every other judge site halt, through
-       * `seatCallPlan`, when they are reached). A synthesis site with a slot that
+       * `seatCallPlan`, when they are reached; so does a path debate's root 1,
+       * whose path then drops). A synthesis site with a slot that
        * can still be called is planned to it (`ledgerSeatRule`), so a backup that
        * answered it, or an untried one next to a spent main, answers it again.
        */
@@ -7832,7 +7868,9 @@ export class WalkingSkeletonRunner {
       // Task 13 fix round 1: a shaped run's root i is the i-th seat in the shape's root order (`shapeSeatOrder`, as
       // `rootSeats` below), so its roots 0 and 1 are read there; today's run reads the seat book's own order.
       const claimRootSeats: readonly RunSeat[] = shapeRun === null ? seatBook.position : shapeSeatOrder(seatBook.position);
-      for (const [rootIndex, siteKey] of [[0, "JUDGE"], [1, "JUDGE:root:secondary"]] as const) {
+      // A path debate's root 1 halts as its later roots do when reached (its path drops); only root 0's site ends it here.
+      const terminalRoots: readonly (readonly [number, string])[] = pathsShape === null ? [[0, "JUDGE"], [1, "JUDGE:root:secondary"]] : [[0, "JUDGE"]];
+      for (const [rootIndex, siteKey] of terminalRoots) {
         const seat = claimRootSeats[rootIndex];
         const spent = seat === undefined ? null : seatCallPlan(seat, siteKey, positionRule(seat)).spent;
         // A16c (controller carry 14c): the terminal cites the site's latest FAILURE — an OK row
@@ -8060,7 +8098,9 @@ export class WalkingSkeletonRunner {
     /**
      * Fix (d): the roots dropped because their member sat out (`satOutDuringRun`), instead of
      * MAKER_POSITION_UNAVAILABLE: their subtrees and cross-exchanges are never planned, and the answer discloses the
-     * members through RUN_PANEL_REVISED. A root HALTED by a billed failure keeps today's refusal.
+     * members through RUN_PANEL_REVISED. A root HALTED by a billed failure keeps today's refusal, except on a path debate: there a
+     * root other than root 0 that no company could write (every reply refused, or its AI unreachable after every retry) drops
+     * too, and its path ends without a root.
      */
     const satOutDuringRun = new Set<number>();
     /**
@@ -9223,6 +9263,11 @@ export class WalkingSkeletonRunner {
      * again, and only when no other maker may take it does the review end as unavailable (`offeredToAnotherReviewer`).
      */
     const refusedReviewers = new Map<string, Set<string>>();
+    /**
+     * Per node, its refused review replies in this copy of the run: the last one's FAILED ledger row and every refused call's
+     * attempts, so a review given up on them records them as a halted review records its transport's.
+     */
+    const refusedReviewReplies = new Map<string, Readonly<{ ledgerEntryRef: string; attempts: number }>>();
     /** The reviewer seat chosen for one node, with the member it calls first. */
     interface ReviewerChoice {
       readonly seat: RunSeat;
@@ -9260,11 +9305,12 @@ export class WalkingSkeletonRunner {
     );
     /**
      * Today's reviewer choice for ONE node, given the latest reviewer of its author's maker. "MEMBERS_SAT_OUT" ends
-     * the arguing (`membersSatOutStop`); a node no maker but its author's could review throws, as always, and so does a
-     * node whose every other reviewer's reply was refused (NODE_REVIEW_UNAVAILABLE, as before such a node was offered on).
+     * the arguing (`membersSatOutStop`); a node no maker but its author's could review throws, as always. A node whose every
+     * other reviewer's reply was refused is "REFUSED_BY_EVERY_REVIEWER": its review is given up (`reviewGivenUp`).
      */
     const chooseReviewer = (authoredNode: AuthoredDebateNode, latestReviewerMaker: string | null):
       | { readonly kind: "MEMBERS_SAT_OUT" }
+      | { readonly kind: "REFUSED_BY_EVERY_REVIEWER" }
       | { readonly kind: "REVIEW"; readonly reviewer: ReviewerChoice } => {
       // Reclaim resume: a node an earlier copy saved from the same reply keeps that copy's review site (`siteNodeId`).
       const reviewCallSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
@@ -9282,7 +9328,7 @@ export class WalkingSkeletonRunner {
         membersSatOutStop = true;
         return { kind: "MEMBERS_SAT_OUT" };
       }
-      if (reviewerCandidates.length === 0 && refusedReviewers.has(authoredNode.nodeId)) throw reviewUnavailable(authoredNode);
+      if (reviewerCandidates.length === 0 && refusedReviewers.has(authoredNode.nodeId)) return { kind: "REFUSED_BY_EVERY_REVIEWER" };
       return {
         kind: "REVIEW",
         reviewer: selectDifferentMakerReviewer(run.runId, authoredNode.maker, reviewerCandidates, latestReviewerMaker)
@@ -9304,11 +9350,81 @@ export class WalkingSkeletonRunner {
      * Whether a node offered to another reviewer after a refused reply had its next reviewer's call refused unsent at
      * the call site's allowance (CALL_BUDGET_EXHAUSTED). Unless the gateway counts each maker's attempts apart (the
      * preview's call policy), every reviewer of a node shares that allowance, and the refused reply spent it: no other
-     * reviewer can take the node, so its review ends as a refused reply's always did (NODE_REVIEW_UNAVAILABLE), never as
-     * a step's tries used up.
+     * reviewer can take the node, so its review is given up as a refused reply's is (`reviewGivenUp`), never ended as a
+     * step's tries used up.
      */
     const allowanceSpentByRefusedReply = (authoredNode: AuthoredDebateNode, error: unknown): boolean =>
       refusedReviewers.has(authoredNode.nodeId) && error instanceof TypedDomainError && error.code === "CALL_BUDGET_EXHAUSTED";
+    /**
+     * A node that every reviewer able to take it answered with a reply refused after every repair (or whose next reviewer found
+     * the site's allowance spent by those replies): the reviewers failed, not the point, and not the debate. Its review ends as a
+     * review whose reviewer could not be reached ends: the halt is recorded (`ledger.could_not_do` REVIEW_HALTED, naming the last
+     * refused reply's FAILED row), the node is disclosed as unreviewed and kept out of the served number, and the debate goes on. A
+     * run with no run-death policy ends here as it does when a reviewer cannot be reached: NODE_REVIEW_UNAVAILABLE.
+     */
+    const reviewGivenUp = async (authoredNode: AuthoredDebateNode): Promise<Extract<ReviewCallOutcome, { readonly kind: "HIDDEN" }>> => {
+      const refused = refusedReviewReplies.get(authoredNode.nodeId);
+      const policy = settings.runDeathPolicy;
+      if (policy === undefined || refused === undefined) throw reviewUnavailable(authoredNode);
+      const hold = runHoldRecorder;
+      if (hold === undefined) {
+        throw new TypedDomainError("RUN_HOLD_RECORDER_UNRESOLVED", "runDeathPolicy requires a production hold recorder");
+      }
+      const callSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
+      const record: HaltedExpansionRecord = Object.freeze({
+        callSiteKey, parentNodeId: authoredNode.nodeId, plannedLegCount: 1, terminalTransportOutcome: "FAILED" as const,
+        lastLedgerEntryRef: refused.ledgerEntryRef, haltedBy: "CONTENT_REFUSED" as const
+      });
+      await hold.record({
+        kind: "ledger.could_not_do",
+        state: "REVIEW_HALTED",
+        runId: run.runId,
+        callSiteKey,
+        parentNodeId: authoredNode.nodeId,
+        holdMs: policy.cooldownMs,
+        holdUntil: null,
+        // As a halted review's: an assigned site's seat keys off the ledger; the legacy book, the refused calls' own attempts.
+        attemptsSpent: seatBook.assigned ? await seatSiteAttemptsOffLedger(callSiteKey) : refused.attempts,
+        transportOutcome: "FAILED",
+        plannedLegCount: 1
+      });
+      return { kind: "HIDDEN", record };
+    };
+    /**
+     * A review reply refused after every repair (by `refusedMaker`'s member) is its reviewer's, not the node's: the node is offered
+     * to another reviewer, as one whose reviewer sat out is. When no other reviewer can take it, its review is given up as one whose
+     * reviewer could not be reached is (`reviewGivenUp`), and the debate goes on. Anything that is no refused reply (a reviewer that
+     * could not be reached on a run with no run-death policy, a defect, an unknown failure) never comes here.
+     */
+    const afterRefusedReview = async (authoredNode: AuthoredDebateNode, error: NodeReviewContentRefusedError, refusedMaker: string)
+      : Promise<ReviewCallOutcome> => {
+      const before = refusedReviewReplies.get(authoredNode.nodeId);
+      refusedReviewReplies.set(authoredNode.nodeId, Object.freeze({
+        ledgerEntryRef: error.refusal.lastLedgerEntryRef, attempts: (before?.attempts ?? 0) + error.refusal.attempts }));
+      return offeredToAnotherReviewer(authoredNode, refusedMaker) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
+    };
+    /**
+     * A copy that claims the run again knows nothing of the refusals an earlier copy met (`refusedReviewers` lives in one copy), so
+     * the reviewer it picks may be one whose refused replies already spent its allowance at this site: its call is refused unsent
+     * (CALL_BUDGET_EXHAUSTED), a stop that would end the debate with no Continue. When every attempt that member made at this site
+     * (with none of its own, every attempt made there) was a reply refused after its repairs, this is that refused reply again: the
+     * point goes to another reviewer, or its review is given up (`afterRefusedReview`'s path). Null: the allowance was spent some
+     * other way, which ends as it always has.
+     */
+    const refusedInAnEarlierCopy = async (authoredNode: AuthoredDebateNode, error: unknown, member: SeatMember | null)
+      : Promise<ReviewCallOutcome | null> => {
+      if (!(error instanceof TypedDomainError && error.code === "CALL_BUDGET_EXHAUSTED") || member === null) return null;
+      const callSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
+      const read = (actorRef?: string) => this.#ledger.readRefusedReplyAttempts({ runId: run.runId, workItemId: claimed.workItemId,
+        contractHash: settings.judgeContractHash, callSiteKey, ...(actorRef === undefined ? {} : { actorRef }) });
+      const own = await read(member.providerRef);
+      const spent = own.attempts > 0 ? own : await read();
+      if (spent.refusedReplies === 0 || spent.refusedReplies !== spent.attempts || spent.latestRefusedLedgerEntryRef === null) return null;
+      const before = refusedReviewReplies.get(authoredNode.nodeId);
+      refusedReviewReplies.set(authoredNode.nodeId, Object.freeze({
+        ledgerEntryRef: spent.latestRefusedLedgerEntryRef, attempts: (before?.attempts ?? 0) + spent.refusedReplies }));
+      return offeredToAnotherReviewer(authoredNode, member.maker) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
+    };
     /** How one node's review call ended (nothing recorded yet): `recordReviewOutcome` records it in review order. */
     type ReviewCallOutcome =
       // V4 start step, Task 53b: `reviewerMaker` is the maker of the member that ANSWERED (the one the ledger names as its reviewer).
@@ -9321,8 +9437,13 @@ export class WalkingSkeletonRunner {
       | { readonly kind: "GIVEN_BACK" }
       /** C1: a spend refusal stopped the reviewing (`runBodyBudgetStop`). */
       | { readonly kind: "STOPPED" };
-    /** One node's review call, through the reviewer chosen for it. Nothing is written here but the call's own receipts. */
-    const callReview = async (authoredNode: AuthoredDebateNode, reviewer: ReviewerChoice): Promise<ReviewCallOutcome> => {
+    /**
+     * One node's review call, through the reviewer chosen for it. Nothing is written here but the call's own receipts. A node
+     * every other reviewer refused has no reviewer left: no call, its review given up (`reviewGivenUp`).
+     */
+    const callReview = async (authoredNode: AuthoredDebateNode, reviewer: ReviewerChoice | "REFUSED_BY_EVERY_REVIEWER")
+      : Promise<ReviewCallOutcome> => {
+      if (reviewer === "REFUSED_BY_EVERY_REVIEWER") return reviewGivenUp(authoredNode);
       const callSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
       // V4 start step, Task 53 (item wait-d1): a path's point is CHECKING once its review is sent.
       const pointPath = pointPathIds.get(authoredNode.nodeId);
@@ -9378,7 +9499,9 @@ export class WalkingSkeletonRunner {
         return { kind: "REVIEWED", review: reviewAttempt.value.value, callSiteKey: reviewAttempt.value.callSiteKey,
           reviewerMaker: reviewAttempt.value.member.maker };
       } catch (error) {
-        if (allowanceSpentByRefusedReply(authoredNode, error)) throw reviewUnavailable(authoredNode);
+        if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
+        const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
+        if (refusedEarlier !== null) return refusedEarlier;
         const outcome = reviewFailureOutcome(error);
         if (outcome.kind === "RETHROW") throw error;
         // C1: a spend refusal stops REVIEWING, it does not fail the run. The
@@ -9389,10 +9512,9 @@ export class WalkingSkeletonRunner {
           runBodyBudgetStop = outcome.stop;
           return { kind: "STOPPED" };
         }
-        // A reply still refused after every repair is its reviewer's, not the node's: the node is offered to another
-        // reviewer, as one whose reviewer sat out is. Only when no other reviewer can take it does the review end here.
-        if (error instanceof NodeReviewContentRefusedError
-          && offeredToAnotherReviewer(authoredNode, asked.member?.maker ?? reviewer.maker)) return { kind: "GIVEN_BACK" };
+        // A reply still refused after every repair is its reviewer's, not the node's (`afterRefusedReview`). Anything else
+        // ends the review as it always has.
+        if (error instanceof NodeReviewContentRefusedError) return afterRefusedReview(authoredNode, error, asked.member?.maker ?? reviewer.maker);
         throw reviewUnavailable(authoredNode);
       }
     };
@@ -9464,7 +9586,7 @@ export class WalkingSkeletonRunner {
           reviewScheduledNodeIds.delete(authoredNode.nodeId);
           return;
         }
-        const outcome = await callReview(authoredNode, chosen.reviewer);
+        const outcome = await callReview(authoredNode, chosen.kind === "REVIEW" ? chosen.reviewer : chosen.kind);
         if (outcome.kind === "STOPPED") return;
         if (outcome.kind === "GIVEN_BACK") {
           reviewScheduledNodeIds.delete(authoredNode.nodeId);
@@ -9564,7 +9686,7 @@ export class WalkingSkeletonRunner {
     };
     const reviewInChainOnce = async (slot: ReviewSlot, authoredNode: AuthoredDebateNode, gaveBack: () => void): Promise<void> => {
       if (effectiveMakerCount <= 1) return;
-      const reviewer = await slot.choices.commit(slot.position, async (): Promise<ReviewerChoice | null> => {
+      const reviewer = await slot.choices.commit(slot.position, async (): Promise<ReviewerChoice | "REFUSED_BY_EVERY_REVIEWER" | null> => {
         await slot.batch.ready;
         if (arguingStopped()) return null;
         const latest = slot.batch.latest;
@@ -9579,8 +9701,10 @@ export class WalkingSkeletonRunner {
           noteTooFew(slot.rank);
           return null;
         }
-        latest.set(authoredNode.maker, chosen.reviewer.maker);
         reviewScheduledNodeIds.add(authoredNode.nodeId);
+        // No reviewer is chosen for a node every other reviewer refused, so the turn book stays as it was.
+        if (chosen.kind === "REFUSED_BY_EVERY_REVIEWER") return chosen.kind;
+        latest.set(authoredNode.maker, chosen.reviewer.maker);
         return chosen.reviewer;
       });
       if (reviewer === null) return;
@@ -9885,6 +10009,15 @@ export class WalkingSkeletonRunner {
         // Fix (d): halted because its member now sits out (busy, or its gate unavailable): dropped, not fatal. A call
         // was made under this seat, so a shaped root is never handed over here (pre-flight PF-B41).
         if (dropSatOutRoot(rootIndex, false)) return;
+        // A path's root whose AI could not be reached after the runner-up, the hold and the final retry (this chain is never root
+        // 0's): its path ends without a root, as a root every company refused does, and the debate goes on with the paths that
+        // have one. Root 0's path always stays (root 0 has its own chain, and its failure still ends the debate), so a path debate
+        // never has fewer than its one path. The halt is recorded as it always was (`ledger.could_not_do` MAKER_POSITION_HALTED).
+        // Every other run keeps today's failure.
+        if (pathsRunPaths !== null) {
+          satOutDuringRun.add(rootIndex);
+          return;
+        }
         throw new TypedDomainError(
           "MAKER_POSITION_UNAVAILABLE",
           rootIndex === 1
@@ -11739,14 +11872,13 @@ export class WalkingSkeletonRunner {
       readonly derivedReason: string;
       readonly liftPath: string;
     }[] = Object.freeze([
+      // A review given up over its reviewers' refused replies never says they could not be reached (`unreviewedPointWords`).
       ...hiddenReviewRecords.map(({ nodeId, record }) => Object.freeze({
         nodeId,
         callSiteKey: record.callSiteKey,
         terminalTransportOutcome: record.terminalTransportOutcome,
         reviewOutcome: null,
-        hiddenReason: "Cross-maker review transport exhausted; disclosed as unjudged and excluded from the served number",
-        derivedReason: "This node's own cross-house review did not land; it serves on the authority of its judged arguments, not on its own unreviewed assertion",
-        liftPath: "Restore a valid cross-maker review"
+        ...unreviewedPointWords(record.haltedBy)
       })),
       ...unassessedReviewRecords.map(({ nodeId, callSiteKey, outcome }) => Object.freeze({
         nodeId,

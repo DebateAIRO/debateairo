@@ -149,6 +149,30 @@ describe("R22 · the runner hands a refused position to a spare", () => {
     expect(source).toContain("const scheduled: Promise<unknown> = input.receiptWritten === true ? Promise.resolve() : this.#ledger.append({");
   });
 
+  // A path's root whose AI could not be reached after the runner-up, the hold and the final retry used to fail the debate even
+  // on a path debate (MAKER_POSITION_UNAVAILABLE). It drops its path as a refused root with no spare does; root 0's halt and every
+  // other run's keep today's failure. tests/integration/v2-paths-run.test.ts argues it end to end.
+  it("a path debate's later root that halted drops its path; root 0 and every other run keep MAKER_POSITION_UNAVAILABLE", () => {
+    const halted = between("if (authoredRoot.kind === \"HALTED\") {", "if (spareRoots.has(rootIndex)) spareAnswers += 1;");
+    expect(halted).toContain("if (dropSatOutRoot(rootIndex, false)) return;");
+    expect(halted).toContain("if (pathsRunPaths !== null) {\n          satOutDuringRun.add(rootIndex);\n          return;\n        }\n"
+      + "        throw new TypedDomainError(\n          \"MAKER_POSITION_UNAVAILABLE\",");
+    // That block is the later roots' chain alone: root 0 has its own, whose halt still ends the debate.
+    expect(between("const rootChain = async (", "if (!chainsRun) {")).toContain(halted);
+    expect(between("let primaryAttempt = await openFirstPosition(", "const judged = primaryAttempt.value.value;"))
+      .toContain("if (primaryAttempt.kind === \"HALTED\") {\n      throw new TypedDomainError(\n        \"MAKER_POSITION_UNAVAILABLE\",");
+  });
+
+  // A copy claiming a path debate again found root 1's spent site and failed the work item for good, as for a two-root debate.
+  // tests/integration/v2-paths-run.test.ts argues it end to end (three copies, the third finishing).
+  it("claimed again, a path debate's spent root-1 site halts as planned; root 0 and every other run keep the terminal", () => {
+    expect(source).toContain("const isExemptRoot = exhaustedSite === \"JUDGE\" || (exhaustedSite === \"JUDGE:root:secondary\" && pathsShape === null);");
+    expect(source).toContain("const terminalRoots: readonly (readonly [number, string])[] = pathsShape === null ? [[0, \"JUDGE\"], "
+      + "[1, \"JUDGE:root:secondary\"]] : [[0, \"JUDGE\"]];");
+    // `pathsShape` is read from the run's receipt before the preflight, never guessed from a key.
+    expect(source.indexOf("const pathsShape: DebateShapeV2Input | null = ")).toBeLessThan(source.indexOf("const isExemptRoot = "));
+  });
+
   it("a resumed pass hands the position over again before any call, and the answer discloses every spare's position", () => {
     expect(source).toContain("answeredBy: replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === siteKey)");
     const root = between("const rootChain = async (", "if (dropSatOutRoot(rootIndex, true)) return;");

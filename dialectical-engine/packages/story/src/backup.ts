@@ -14,11 +14,9 @@ import type { StoryRoleMaker } from "./writer.js";
  * Under story v4 only, and only when the FIRST run of the write-and-check loop ends FAILED with no draft because round 1's
  * write failed, the writer reads that write's error here. Four signals mean the first AI really could not provide the
  * story: it could not be reached (the transport failed, or it was busy past its wait budget), it was too slow for the
- * deadline (its call timed out), it ran out of room thinking twice, the second time at its lowest level (two of the
- * call's attempts were cut off at the token ceiling, and the last ran at LG-B's one-level-lower level, or at the call's
- * own level when it has no lower one: the gateway's `outOfRoom` facts; a single cut-off is no signal), or its reply
- * stayed unusable after the code fixer, LG-A's structure-repair call and the salvage's follow-up (a repair try that was
- * itself cut off after an earlier refusal counts here). A follow-up that died records the transport signal. Every other
+ * deadline (its call timed out), it ran out of room (its call ended cut off at its output limit, with no send left for
+ * it), or its reply stayed unusable after the code fixer, LG-A's structure-repair call and the salvage's follow-up (a
+ * repair try that was itself cut off after an earlier refusal counts here). A follow-up that died records the transport signal. Every other
  * ending — the story's money, the run's money, the day's or the person's allowance, the attempt allowance, the call lane
  * stopping or holding the call back, an erased run, anything unknown — is no signal: another AI would meet the same
  * wall, so no backup is asked. A money stop the structure-repair call met keeps its name (structure-repair.ts passed
@@ -59,20 +57,27 @@ export type StoryBackupCandidate = Readonly<{ provider: ProviderGateway; provide
  */
 export type StoryBackupMaker = Readonly<{ providerRef: string; maker: string }>;
 
-/** Spec §7.2 item 11 (c): out of room thinking TWICE, the second time at the lowest level (pre-flight PF-D6.5). */
+/** Two cut-offs, the last at the lowest thinking level: out of room, even when the call also had a refusal of another kind. */
 const STORY_OUT_OF_ROOM_RULE = Object.freeze({ cutOffs: 2 });
 
-/** The signal a failed round-1 write gives, or null (no backup). Reads the typed error's class and fields only. */
+/**
+ * The signal a failed write gives, or null (no backup). Reads the typed error's class and fields only.
+ *
+ * The gateway throws a call's refusal only once the call is over: a cut-off it can still send again with more room (or less
+ * thinking) is sent again inside the same call and never reaches here. So a refusal that names a cut-off is a call that ended cut
+ * off with no send left, and that is out of room, however many of its sends were cut and at whatever thinking level. Waiting for
+ * a second cut-off at the lowest level left a writer whose call may send once, or whose retry had no more room to give, with no
+ * backup while other companies' models stood unasked; a model of another company need not run out of room the same way.
+ */
 export function storyBackupSignalOf(error: unknown): StoryBackupSignal | null {
   if (error instanceof ProviderContentUnacceptedError) {
     if (error.lastParseStatus !== PROVIDER_CONTENT_LENGTH_EXCEEDED) return "UNUSABLE";
-    // Pre-flight PF-D6.5 (controller ruling: the spec exactly). A cut-off is (c) only after two, the last at the lowest
-    // level. A repair try cut off after an earlier refusal of another kind (fewer cut-offs than attempts) left the reply
-    // unusable after repair: (d). A single cut-off, two above the lowest level, or facts the gateway did not give: none.
     const room = error.outOfRoom;
-    if (room === null) return null;
-    if (room.cutOffs >= STORY_OUT_OF_ROOM_RULE.cutOffs && room.lastAtLowestLevel) return "OUT_OF_ROOM";
-    return room.cutOffs < error.attempts ? "UNUSABLE" : null;
+    if (room !== null && room.cutOffs >= STORY_OUT_OF_ROOM_RULE.cutOffs && room.lastAtLowestLevel) return "OUT_OF_ROOM";
+    // A repair try cut off after an earlier refusal of another kind (fewer cut-offs than sends) left the reply unusable after
+    // repair.
+    if (room !== null && room.cutOffs < error.attempts) return "UNUSABLE";
+    return "OUT_OF_ROOM";
   }
   if (error instanceof ProviderCallFailedError) return error.lastOutcome === "TIMED_OUT" ? "TOO_SLOW" : "UNREACHABLE";
   return null;
@@ -106,13 +111,9 @@ export function pickBackupStoryteller(input: Readonly<{
  * site, so a call refused because its site's allowance is spent (CALL_BUDGET_EXHAUSTED) means an earlier copy of this run spent
  * it. Reading that as a signal lets a resumed run reach the same backup again, whose recorded answer it then replays.
  *
- * OUT_OF_ROOM is read more widely for a checker than for a writer: any checker call that ended cut off at its output limit gives
- * it, however many of its sends were cut and at whatever thinking level. The writer's rule waits for two cut-offs because a
- * writer's call sends again with more room by itself. A checker's call may end after one cut-off (a resumed run's call at a site
- * whose allowance an earlier copy spent has one send left), and its retry may have no more room to give (a check already at the
- * gates' cap asks the same room again), so without this reading a cut-off could end the step with no check while other companies'
- * models stood unasked. A checker's verdict is short; what fills the limit is the model's own thinking, which a model of another
- * company need not repeat.
+ * A checker's call that ended cut off at its output limit is OUT_OF_ROOM, as a writer's is (`storyBackupSignalOf`): a check may
+ * end after one cut-off (a resumed run's call at a site whose allowance an earlier copy spent has one send left), and its retry may
+ * have no more room to give (a check already at the gates' cap asks the same room again).
  */
 export const STORY_CHECKER_BACKUP_SIGNALS = Object.freeze([...STORY_BACKUP_SIGNALS, "SPENT_EARLIER"] as const);
 export type StoryCheckerBackupSignal = typeof STORY_CHECKER_BACKUP_SIGNALS[number];
@@ -132,8 +133,6 @@ const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
 export function storyCheckerBackupSignalOf(error: unknown): StoryCheckerBackupSignal | null {
   const signal = storyBackupSignalOf(error);
   if (signal !== null) return signal;
-  // A cut-off the writer's rule reads as no signal (one cut-off, two above the lowest level, or no facts given) is one here.
-  if (error instanceof ProviderContentUnacceptedError && error.lastParseStatus === PROVIDER_CONTENT_LENGTH_EXCEEDED) return "OUT_OF_ROOM";
   return error instanceof TypedDomainError && error.code === CALL_SITE_ALLOWANCE_SPENT ? "SPENT_EARLIER" : null;
 }
 

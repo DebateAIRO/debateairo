@@ -1,6 +1,7 @@
 // A reviewer whose reply stays unreadable after every repair: the point it was reviewing is offered to another reviewer,
-// as a point whose reviewer sat out already is, and the debate goes on to its answer and its story. Only when no other
-// reviewer can take the point does the review end as it always has (NODE_REVIEW_UNAVAILABLE).
+// as a point whose reviewer sat out already is, and the debate goes on to its answer and its story. When no other reviewer
+// can take the point, its review is given up as one whose reviewer cannot be reached is: the point is disclosed as unreviewed
+// and the debate goes on.
 //
 // The REAL WalkingSkeletonRunner, composed as apps/runner/src/main.ts composes it on the preview WITH the structure-repair
 // route (tests/support/preview-debate-harness.ts, `structureRepair: true`), argues a four-maker debate over the two preview
@@ -14,8 +15,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
 import { STRUCTURE_REPAIR_CONTRACT_ID } from "@debateai/providers";
+import { unreviewedPointWords } from "@debateai/runner";
 import {
-  DEEPSEEK, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, configured, previewDebateHarness, type AdmittedRun
+  DEEPSEEK, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, RUN_RESILIENCE, configured, previewDebateHarness, type AdmittedRun
 } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { readFramedMaterial, wirePacket, type FramedMaterial } from "../support/framed-packet.js";
@@ -188,7 +190,80 @@ describe("a review reply that stays unreadable after every repair", () => {
     await expectReviewedByAnotherMaker(debate, result.answerId);
   }, 600_000);
 
-  it("with no other reviewer left, the review ends as before (NODE_REVIEW_UNAVAILABLE), after every other maker was asked", async () => {
+  /** The run's points (every node not stale), each with its author's maker. */
+  async function pointsOf(runId: string) {
+    return (await database.pool.query<{ node_id: string; maker: string }>(
+      `SELECT node.node_id::text, artifact.maker FROM core.node AS node
+         JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
+        WHERE node.run_id = $1 AND node.generation_status IS DISTINCT FROM 'stale'`, [runId])).rows;
+  }
+
+  /**
+   * Each of `points` was offered to every maker that did not write it, each reply was refused, and its review was recorded as halted
+   * once, as a review whose reviewer could not be reached is: REVIEW_HALTED, naming the review's site, a FAILED outcome.
+   */
+  async function expectGivenUpAsAfterAnOutage(runId: string, points: readonly { node_id: string; maker: string }[],
+    holdRecords: readonly { state: string; parentNodeId: string | null; callSiteKey: string; attemptsSpent: number }[]): Promise<void> {
+    const calls = await harness.modelCalls(runId);
+    const halts = holdRecords.filter((record) => record.state === "REVIEW_HALTED");
+    expect(halts.map((record) => record.parentNodeId).sort()).toEqual(points.map((point) => point.node_id).sort());
+    for (const point of points) {
+      const asked = calls.filter((call) => call.call_site_key.startsWith("JUDGE:review:") && reviewedNode(call.call_site_key) === point.node_id);
+      expect(asked.every((call) => call.outcome === "FAILED"), point.node_id).toBe(true);
+      expect(new Set(asked.map((call) => MAKER_OF_REF.get(call.actor_ref))), point.node_id)
+        .toEqual(new Set([...MAKER_OF_REF.values()].filter((maker) => maker !== point.maker)));
+      const halt = halts.find((record) => record.parentNodeId === point.node_id)!;
+      expect(halt, point.node_id).toMatchObject({ kind: "ledger.could_not_do", callSiteKey: `JUDGE:review:${point.node_id}`,
+        transportOutcome: "FAILED", plannedLegCount: 1, holdUntil: null });
+      expect(halt.attemptsSpent, point.node_id).toBeGreaterThanOrEqual(asked.length);
+    }
+  }
+
+  // A point whose every other reviewer's reply was refused used to fail the debate (NODE_REVIEW_UNAVAILABLE), where a reviewer that
+  // could not be reached left the point unreviewed, disclosed, and the debate went on. The refused replies now take that path.
+  it.each([
+    { calls: "side by side", callConcurrency: OWNER_CALL_CONCURRENCY },
+    { calls: "one at a time", callConcurrency: undefined }
+  ])("calls $calls: a point no other reviewer is left for is disclosed as unreviewed, as after an outage, and the debate finishes", async ({ callConcurrency }) => {
+    const debate = await harness.admittedRun("review-reply-refused-all-but-mimo", { panelRefs: PANEL_REFS, depth: 1 });
+    // Every maker but MiMo answers every review unreadably: MiMo's own points have no reviewer left; every other point is MiMo's to review.
+    const { seen, override } = unreadableReviews(new Set([DEEPSEEK, QWEN, HAIKU]));
+    const gates = await harness.startGates({}, undefined, override);
+    const composed = await harness.previewRunner(gates, "resend", { structureRepair: true,
+      ...(callConcurrency === undefined ? {} : { callConcurrency }) });
+    const result = await harness.completedRun(composed, debate, gates);
+    expect(seen.broken).toBeGreaterThanOrEqual(3);
+    const mimoMaker = MAKER_OF_REF.get(MIMO_REF)!;
+    const points = await pointsOf(debate.runId);
+    const mimoPoints = points.filter((point) => point.maker === mimoMaker);
+    expect(mimoPoints.length).toBeGreaterThanOrEqual(1);
+    await expectGivenUpAsAfterAnOutage(debate.runId, mimoPoints, composed.holdRecords);
+    // Every other point was reviewed, by MiMo, never by its author's maker.
+    const reviews = await recordedReviews(debate.runId);
+    expect(reviews.map((review) => review.node_id).sort()).toEqual(points.filter((point) => point.maker !== mimoMaker).map((point) => point.node_id).sort());
+    expect(reviews.every((review) => review.reviewer_maker === mimoMaker)).toBe(true);
+    // What the person sees: each of MiMo's points disclosed as unreviewed with the marks a point whose reviewer could not be reached
+    // gets, in words that say the reviewers' replies could not be used, never that the reviewers could not be reached.
+    const marks = (await database.pool.query<{ subject_ref: string; call_site_key: string | null; terminal_transport_outcome: string | null }>(
+      `SELECT mark.subject_ref::text, mark.call_site_key, mark.terminal_transport_outcome FROM serve.condition_mark AS mark
+        WHERE mark.answer_id = $1 AND mark.mark IN ('HIDDEN-UNJUDGEABLE', 'DERIVED-STANDING-UNREVIEWED')`, [result.answerId])).rows;
+    expect(marks.map((mark) => mark.subject_ref).sort()).toEqual(mimoPoints.map((point) => point.node_id).sort());
+    for (const mark of marks) {
+      expect(mark).toMatchObject({ call_site_key: `JUDGE:review:${mark.subject_ref}`, terminal_transport_outcome: "FAILED" });
+    }
+    const { answer, story, workItem } = await harness.servedAnswer(debate, result.answerId);
+    const refusedWords = unreviewedPointWords("CONTENT_REFUSED");
+    const served = answer!.condition_mark_records.filter((record) => record.mark === "HIDDEN-UNJUDGEABLE" || record.mark === "DERIVED-STANDING-UNREVIEWED");
+    expect(served.map((record) => record.subject_ref).sort()).toEqual(mimoPoints.map((point) => point.node_id).sort());
+    for (const record of served) {
+      expect(record.reason).toBe(record.mark === "HIDDEN-UNJUDGEABLE" ? refusedWords.hiddenReason : refusedWords.derivedReason);
+    }
+    expect(["COMPOSED", "RECOMPOSED_ONCE"]).toContain(answer!.serve_state);
+    expect(story).toMatchObject({ outcome: "READY", failureCode: null });
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
+  }, 600_000);
+
+  it("every maker's replies refused: every point is given up as after an outage, and the debate ends as when no reviewer can be reached", async () => {
     const debate = await harness.admittedRun("review-reply-refused-everywhere", { panelRefs: PANEL_REFS, depth: 1 });
     const { seen, override } = unreadableReviews(new Set([DEEPSEEK, MIMO, QWEN, HAIKU]));
     const gates = await harness.startGates({}, undefined, override);
@@ -199,19 +274,140 @@ describe("a review reply that stays unreadable after every repair", () => {
     } catch (error) {
       failure = error;
     }
-    expect(failure).toMatchObject({ code: "NODE_REVIEW_UNAVAILABLE" });
+    // Not NODE_REVIEW_UNAVAILABLE any more: no point is left with a review, so no position can be served, the rule a debate whose
+    // reviewers all could not be reached meets.
+    expect(failure).toMatchObject({ code: "NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW" });
     expect(seen.broken).toBeGreaterThanOrEqual(3);
-    const nodeId = /for node (\S+)$/u.exec((failure as Error).message)?.[1];
-    expect(nodeId).toBeDefined();
-    // The point was offered to each of the three makers that did not write it, and each reply was refused.
-    const calls = await harness.modelCalls(debate.runId);
-    const asked = calls.filter((call) => call.call_site_key.startsWith("JUDGE:review:") && reviewedNode(call.call_site_key) === nodeId);
-    expect(asked.every((call) => call.outcome === "FAILED")).toBe(true);
-    const author = (await database.pool.query<{ maker: string }>(
-      `SELECT artifact.maker FROM core.node AS node JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
-        WHERE node.node_id = $1::uuid`, [nodeId])).rows[0]!.maker;
-    const askedMakers = new Set(asked.map((call) => MAKER_OF_REF.get(call.actor_ref)));
-    expect(askedMakers).toEqual(new Set([...MAKER_OF_REF.values()].filter((maker) => maker !== author)));
     expect(await recordedReviews(debate.runId)).toEqual([]);
+    await expectGivenUpAsAfterAnOutage(debate.runId, await pointsOf(debate.runId), composed.holdRecords);
+  }, 600_000);
+});
+
+/**
+ * The gate override: every REVIEW request of `models` is answered with a reply every reader reads and the review's schema refuses
+ * (an outcome outside the closed vocabulary), so the call spends its patch follow-up and its full re-ask on it too.
+ */
+function schemaRefusedReviews(models: ReadonlySet<string>) {
+  const seen = { broken: 0 };
+  const override = (request: GateRequest, _chat: string): GateOverride | null => {
+    if (request.kind !== "REVIEW" || !models.has(request.model)) return null;
+    seen.broken += 1;
+    return { content: JSON.stringify({ outcome: "perhaps", reasons: ["The point may hold."], edge_bearings: [] }) };
+  };
+  return { seen, override };
+}
+
+/** A review request as the gates saw it: the model asked and the statement under review. */
+type ReviewSeen = Readonly<{ model: string; statement: string | null }>;
+
+/** The statement a review request asks about (its framed `statement` field), or null when the packet is not framed. */
+function statementOf(chat: string): string | null {
+  try {
+    return readFramedMaterial(wirePacket(chat)).fields.find((field) => field.name === "statement")?.content ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A debate claimed again (after the month wall, a retired runner, a lost claim or the time limit) after one of its points had its
+ * review refused. Its first copy is lost at its first call after `lostWhen` holds (the keep-alive's time limit, the same abandon as
+ * a lost claim); every call it sent lands, its claim lapses, and a second copy, composed as main.ts composes the preview's runner
+ * (calls side by side, run resilience), claims the same work item.
+ */
+describe("a review reply refused, and the debate claimed again", () => {
+  const PREVIEW_RUNNER = { structureRepair: true, callConcurrency: OWNER_CALL_CONCURRENCY, resilience: RUN_RESILIENCE } as const;
+
+  async function claimedAgain(label: string, refusing: ReadonlySet<string>,
+    lostWhen: (seen: Readonly<{ holds: readonly { state: string; callSiteKey: string }[]; reviews: readonly ReviewSeen[] }>) => boolean,
+    refusal: "UNREADABLE" | "SCHEMA" = "UNREADABLE") {
+    const debate = await harness.admittedRun(label, { panelRefs: PANEL_REFS, depth: 1 });
+    const abort = new AbortController();
+    const reviews: ReviewSeen[] = [];
+    let holds: readonly { state: string; callSiteKey: string }[] = [];
+    const { override } = refusal === "UNREADABLE" ? unreadableReviews(refusing) : schemaRefusedReviews(refusing);
+    const gates = await harness.startGates({}, undefined, (request, chat) => {
+      if (request.kind === "REVIEW") reviews.push({ model: request.model, statement: statementOf(chat) });
+      if (!abort.signal.aborted && request.kind !== "PROBE" && lostWhen({ holds, reviews })) abort.abort();
+      return override(request, chat);
+    });
+    const first = await harness.previewRunner(gates, "resend", PREVIEW_RUNNER);
+    holds = first.holdRecords;
+    const ended = await first.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
+      .then((result) => result, (error: unknown) => error);
+    expect(ended, "the first copy was lost").toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+    for (const until = Date.now() + 30_000; !gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    const lostAtSequence = Number((await database.pool.query<{ s: string }>(
+      `SELECT coalesce(max(sequence), 0)::text AS s FROM ledger.ledger_entry WHERE run_id=$1`, [debate.runId])).rows[0]!.s);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    const second = await harness.previewRunner(gates, "resend", PREVIEW_RUNNER);
+    const outcome = await second.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    return { debate, first, second, outcome, lostAtSequence, reviews };
+  }
+
+  /** Every point the served answer discloses as unreviewed (class H or D), each with its stored reason. */
+  async function unreviewedMarks(debate: AdmittedRun, outcome: unknown) {
+    expect(outcome, "the second copy finished the debate").toMatchObject({ kind: "COMPLETED" });
+    const { answer, workItem } = await harness.servedAnswer(debate, (outcome as { answerId: string }).answerId);
+    expect(workItem).toEqual({ state: "DONE", terminal_reason: null });
+    return answer!.condition_mark_records.filter((record) => record.mark === "HIDDEN-UNJUDGEABLE" || record.mark === "DERIVED-STANDING-UNREVIEWED");
+  }
+  /** The refused words of a class H or class D mark. */
+  const refusedReasonOf = (mark: string): string => mark === "HIDDEN-UNJUDGEABLE"
+    ? unreviewedPointWords("CONTENT_REFUSED").hiddenReason : unreviewedPointWords("CONTENT_REFUSED").derivedReason;
+  /** The review sites the first copy gave up on (REVIEW_HALTED), by their bare key. */
+  const givenUpSites = (holds: readonly { state: string; callSiteKey: string }[]): string[] =>
+    holds.filter((record) => record.state === "REVIEW_HALTED").map((record) => record.callSiteKey);
+  /** The ledger rows written at `site` (any seat key) after `sequence`: the calls a later copy sent there. */
+  const sentAfter = async (runId: string, site: string, sequence: number) => (await database.pool.query<{ actor_ref: string }>(
+    `SELECT actor_ref FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' AND sequence > $3
+       AND (call_site_key = $2 OR left(call_site_key, length($2) + 6) = $2 || ':seat:')`, [runId, site, sequence])).rows;
+
+  // (a) A point given up in the first copy, its reviewers' replies refused once each (a broken form the repair copy could not mend):
+  // their allowances are not spent, so the copy claiming the run again asks them again, as it asks again a reviewer an outage halted,
+  // and gives the point up again when they refuse again. The debate answers, the point disclosed as unreviewed in the refused words.
+  it("a point given up in the first copy, its reviewers' allowances not spent: asked again, given up again, and the debate answers", async () => {
+    const run = await claimedAgain("review-refused-given-up-reclaimed", new Set([DEEPSEEK, QWEN, HAIKU]),
+      ({ holds }) => givenUpSites(holds).length > 0);
+    const [site] = givenUpSites(run.first.holdRecords);
+    expect(site).toBeDefined();
+    expect((await sentAfter(run.debate.runId, site!, run.lostAtSequence)).length).toBeGreaterThan(0);
+    expect(givenUpSites(run.second.holdRecords)).toContain(site);
+    const marks = await unreviewedMarks(run.debate, run.outcome);
+    expect(marks.length).toBeGreaterThan(0);
+    for (const mark of marks) expect(mark.reason).toBe(refusedReasonOf(mark.mark));
+  }, 600_000);
+
+  // (a) The same, the reviewers' replies refused after their follow-up and their full re-ask, which spends each one's allowance at the
+  // site. The copy claiming the run again knew nothing of those refusals: the reviewer it picked was refused unsent
+  // (CALL_BUDGET_EXHAUSTED) and the debate failed with no Continue. Now that is the refused reply again: the point goes on to the next
+  // reviewer, each refused unsent in turn, and is given up again, with no call sent there.
+  it("a point given up in the first copy, its reviewers' allowances spent by their refused replies: given up again with no call, and the debate answers", async () => {
+    const run = await claimedAgain("review-schema-given-up-reclaimed", new Set([DEEPSEEK, QWEN, HAIKU]),
+      ({ holds }) => givenUpSites(holds).length > 0, "SCHEMA");
+    const [site] = givenUpSites(run.first.holdRecords);
+    expect(site).toBeDefined();
+    expect(await sentAfter(run.debate.runId, site!, run.lostAtSequence)).toEqual([]);
+    expect(givenUpSites(run.second.holdRecords)).toContain(site);
+    const marks = await unreviewedMarks(run.debate, run.outcome);
+    expect(marks.length).toBeGreaterThan(0);
+    for (const mark of marks) expect(mark.reason).toBe(refusedReasonOf(mark.mark));
+  }, 600_000);
+
+  // (b) A point whose first reviewer's reply was refused (spending its allowance) and that was handed to another reviewer when the
+  // first copy was lost. The copy claiming the run again may pick that first reviewer again: refused unsent, which used to fail the
+  // debate (CALL_BUDGET_EXHAUSTED, no Continue). It is handed on again now, and the debate answers.
+  it("a point handed on after a refused reply when the first copy was lost: the copy claiming it again hands it on, never failing the debate", async () => {
+    const run = await claimedAgain("review-schema-handed-on-reclaimed", new Set([DEEPSEEK, QWEN, HAIKU]),
+      ({ reviews }) => reviews.some((review, index) => reviews.slice(0, index).some((earlier) => earlier.statement === review.statement
+        && earlier.model !== review.model)), "SCHEMA");
+    expect(givenUpSites(run.first.holdRecords)).toEqual([]);
+    const marks = await unreviewedMarks(run.debate, run.outcome);
+    for (const mark of marks) expect(mark.reason).toBe(refusedReasonOf(mark.mark));
   }, 600_000);
 });

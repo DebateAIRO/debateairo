@@ -30,7 +30,8 @@ import { closeInvestigation, closingRandomBytes, type InvestigationCloseSettings
 import { buildInvestigationDossier, investigationReportGuard } from "../../apps/runner/src/investigation-dossier.js";
 import { investigationReportAttemptMicros } from "../../apps/runner/src/investigation-close-sources.js";
 import {
-  OBJECTION, PRICES, ROOT, SATISFIED, SATISFIED_STORY, closingOf, fittingAnswer, investigationInput, memoryReports, projectedMicrosOf, settingsOver, team
+  OBJECTION, PRICES, ROOT, SATISFIED, SATISFIED_STORY, closingOf, fittingAnswer, investigationInput, memoryReports, projectedMicrosOf, satisfiedCheck, settingsOver,
+  team
 } from "../support/investigation-close-world.js";
 import { HAIKU_REF, scriptedRepairGateway } from "../support/lg-a-harness.js";
 
@@ -323,6 +324,50 @@ describe("(c) a report call cut off at its limit: sent again", () => {
       attempts: 2, status: "LENGTH_EXCEEDED", outOfRoom: { cutOffs: 2, lastAtLowestLevel: true } });
     expect(storyCheckerBackupSignalOf(refused)).toBe("OUT_OF_ROOM");
     expect(storyBackupSignalOf(refused)).toBe("OUT_OF_ROOM");
+  });
+});
+
+/**
+ * A report's answer writer whose call ended cut off: the call is over (the gateway sent the cut-off again while it had a send left),
+ * so the step hands the answer to a writer of another company. A cut-off the call itself got past asks nobody else.
+ */
+describe("a report's writer whose call ended cut off", () => {
+  const CUT = { content: "{\"segments\": [{\"text\": \"Build the", finishReason: "length", reasoningTokens: 1_000 } as const;
+  /** The answer step with GLM (the scripted gate) writing, Haiku checking, and DeepSeek, a third company, as the backup writer. */
+  async function answerWithBackup(writer: ProviderGateway) {
+    const dossier = buildInvestigationDossier(investigationInput());
+    if (dossier.kind !== "BUILT") throw new Error("the dossier did not fit");
+    const vendors = team({ haiku: satisfiedCheck, deepseek: () => fittingAnswer() });
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const maker = (provider: ProviderGateway, providerRef: string): StoryRoleMaker => ({ provider, providerRef });
+    const written = await writeOverallAnswer({ runId: ROOT, subjectItemId: "investigation-report:fixture", contractHash: engineContractHash(),
+      maxRounds: 1, later: false, writer: maker(writer, "ref-glm"), checker: maker(vendors.haiku.provider, "ref-haiku"),
+      backupCandidates: [{ provider: writer, providerRef: "ref-glm", maker: "Z.AI" }, { provider: vendors.haiku.provider, providerRef: "ref-haiku", maker: "Anthropic" },
+        { provider: vendors.deepseek!.provider, providerRef: "ref-deepseek", maker: "DeepSeek" }],
+      material: dossier.material, send: (chosen, request) => chosen.provider.call(request), guard: investigationReportGuard,
+      randomBytes: closingRandomBytes(Buffer.alloc(32, 7)), log: (event, detail) => { logged.push({ event, detail }); } });
+    return { written, logged, deepseek: vendors.deepseek! };
+  }
+
+  it("cut off on both sends, the thinking leaving the answer its room (so not lowered): a writer of another company writes the answer", async () => {
+    const glm = glmHarness([CUT, CUT]);
+    const { written, logged, deepseek } = await answerWithBackup(glm.routed());
+    expect(glm.bodies()).toHaveLength(2);
+    expect(glm.bodies().map((body) => body.reasoning_effort)).toEqual(["high", "high"]);
+    expect(written.outcome.outcome).toBe("READY");
+    expect(deepseek.requests.map((request) => request.callSiteKey)).toEqual(["INVESTIGATION_REPORT:ANSWER:2"]);
+    expect(written.backup).toEqual({ code: "STORY_BACKUP_USED", signal: "OUT_OF_ROOM", firstModel: "ref-glm" });
+    expect(logged.find((entry) => entry.event === "STORY_BACKUP_USED")?.detail).toMatchObject({ signal: "OUT_OF_ROOM", backupModel: "ref-deepseek" });
+  });
+
+  it("cut off once, then answered on the call's second send: nobody else is asked", async () => {
+    const glm = glmHarness([CUT, { content: fittingAnswer() }]);
+    const { written, logged, deepseek } = await answerWithBackup(glm.routed());
+    expect(glm.bodies()).toHaveLength(2);
+    expect(written.outcome.outcome).toBe("READY");
+    expect(written.backup).toBeNull();
+    expect(deepseek.requests).toEqual([]);
+    expect(logged.map((entry) => entry.event).filter((event) => event.startsWith("STORY_BACKUP"))).toEqual([]);
   });
 });
 
