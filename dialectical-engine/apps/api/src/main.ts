@@ -1360,7 +1360,8 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
   aiCost: { repository: new PostgresAiCostRepository(pool) },
-  // The AI problems read (0234, through 0235's door for the Owner or a reader), on the API's billing role, as the AI cost reads.
+  // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
+  // rule), on the API's billing role, as the AI cost reads.
   aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },

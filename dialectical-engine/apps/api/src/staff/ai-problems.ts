@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
-import { buildAiProblemsPage, type AiProblemsSpanAnswer } from "@debateai/budget";
+import { buildAiCallsPage, buildAiProblemsPage, type AiCallsAnswer, type AiProblemsSpanAnswer } from "@debateai/budget";
 import type { PostgresAiProblemsRepository } from "@debateai/db";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 
@@ -13,6 +13,11 @@ import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
  * carries the charges: only the Owner's does; the database leaves every charge out of a reader's answer, and the page is sent with
  * each charge null.
  *
+ * Beside it, EVERY AI CALL OF ONE DEBATE (migration 0236): the calls of one debate's tree, good or failed, in the order they were
+ * made, 500 at a time, or its problem calls alone, each with its stored reply's id for "Read this reply". The AI cost tab's "One
+ * debate" shows it to the Owner, and a row of this tab opens it for the Owner or a reader. Behind the same door rule, with the same
+ * `reading` and `money`.
+ *
  * The Owner, or a member the Owner gave "may read AI work" (0235) while the server offers the reading: the route asks for a current
  * staff session, and the database's door decides who, before anything is read and again at the end. It only reads, so nothing is written to the staff audit and no
  * alert is sent.
@@ -21,7 +26,7 @@ export class AiProblemsHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 export interface AiProblemsStaffService {
-  repository: Pick<PostgresAiProblemsRepository, "readSpan">;
+  repository: Pick<PostgresAiProblemsRepository, "readSpan" | "readDebateCalls">;
   /** The server's setting IMPROVE_READING_OFFERED. */
   readingOffered: boolean;
 }
@@ -42,6 +47,20 @@ function arranged(answer: unknown, days: number, reading: boolean): unknown {
     latest: rows("latest").map((row) => ({ ...row, charge_micros: null })) } as unknown as AiProblemsSpanAnswer, days);
   return { ...built, lines: built.lines.map((line) => ({ ...line, charge_micros: null })),
     latest: built.latest.map((row) => ({ ...row, charge_micros: null })), reading, money: false };
+}
+
+/**
+ * One page of a debate's calls from the database's answer, as `arranged` treats a span: a reader's answer has no charge at all, and
+ * the page is sent with every charge null.
+ */
+function arrangedCalls(answer: unknown, reading: boolean): unknown {
+  const value = answer as Record<string, unknown> | null;
+  if (value === null || typeof value !== "object" || typeof value.money !== "boolean") throw new TypeError("AI_CALLS_ANSWER_INVALID");
+  const { money, ...page } = value;
+  if (money) return { ...buildAiCallsPage(page as unknown as AiCallsAnswer), reading, money: true };
+  const rows = Array.isArray(page.rows) ? page.rows as Array<Record<string, unknown>> : [];
+  if (rows.some((row) => row !== null && typeof row === "object" && "charge_micros" in row)) throw new TypeError("AI_CALLS_ANSWER_INVALID");
+  return { ...buildAiCallsPage({ ...page, rows: rows.map((row) => ({ ...row, charge_micros: null })) } as unknown as AiCallsAnswer), reading, money: false };
 }
 
 type Route = (method: "GET" | "POST" | "DELETE", path: string, handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) => void;
@@ -76,6 +95,32 @@ export function registerAiProblemRoutes(route: Route, service: () => AiProblemsS
     let page: unknown;
     try { page = arranged(answer, days, value.readingOffered); } catch { throw UNAVAILABLE(); }
     const checked = contract.AiProblemsTabSchema.safeParse(page);
+    if (!checked.success) throw UNAVAILABLE();
+    return checked.data;
+  });
+  route("GET", "/v1/admin/ai-calls/:ref", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const authentication = await member(request);
+    const params = contract.AiCallsParamsSchema.safeParse(request.params ?? {});
+    const query = contract.AiCallsQuerySchema.safeParse(request.query ?? {});
+    if (!params.success || !query.success) throw new AiProblemsHttpError(422, "STAFF_INPUT_INVALID");
+    const value = service();
+    if (value === undefined) throw new AiProblemsHttpError(404, "NOT_FOUND");
+    let answer: unknown;
+    try {
+      answer = await value.repository.readDebateCalls(authentication.context, authentication.baseSession.tokenHash, params.data.ref,
+        query.data.after ?? null, query.data.only === "problems", value.readingOffered);
+    } catch (error) {
+      const failure = error as { code?: unknown; message?: unknown } | null;
+      if (failure?.code === "57014") throw UNAVAILABLE();
+      // A page's start that is no call of this debate (an edited address, or one kept from another debate): nothing was read.
+      if (failure?.code === "22023" && failure.message === "DEBATE_AI_CALLS_INPUT_INVALID") throw new AiProblemsHttpError(422, "STAFF_INPUT_INVALID");
+      throw error;
+    }
+    if (answer === null || answer === undefined) throw new AiProblemsHttpError(404, "NOT_FOUND");
+    let page: unknown;
+    try { page = arrangedCalls(answer, value.readingOffered); } catch { throw UNAVAILABLE(); }
+    const checked = contract.AiCallsTabSchema.safeParse(page);
     if (!checked.success) throw UNAVAILABLE();
     return checked.data;
   });

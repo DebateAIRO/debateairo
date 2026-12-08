@@ -1305,6 +1305,7 @@ packages/billing-core/src/subscription.ts
 packages/billing-core/src/upgrade-credit.ts
 packages/billing-core/src/windows.ts
 packages/billing-core/src/withdrawal-deadline.ts
+packages/budget/src/ai-calls.ts
 packages/budget/src/ai-cost.ts
 packages/budget/src/ai-problems.ts
 packages/budget/src/cost-envelope.ts
