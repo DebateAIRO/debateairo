@@ -1473,8 +1473,9 @@ export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
  * settings name a repair model, none of the debate's seats is on that model's gate (the same models the estimate puts on
  * the gates' lists: the panel, the register's roles when there is no rotation, a path debate's final seats when they are
  * used), and that gate is shut right now: not wired here, unreachable, not active, or its window closed. Such a gate would
- * be asked only for repair copies, which fall back to the original AI's own follow-up anyway, so it neither refuses the
- * debate nor is reserved; the run then never asks it, even if it opens later. Otherwise false, and nothing changes.
+ * be asked only for repair copies, and a copy it cannot give ends the call as an unusable reply for the caller's own
+ * backups anyway (the same AI having been asked again first), so it neither refuses the debate nor is reserved; the run then
+ * never asks it, even if it opens later. Otherwise false, and nothing changes.
  */
 export async function previewStructureRepairShut(gate: PreviewBudgetGateSettings | undefined, input: Readonly<{
   basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; rotated: boolean;

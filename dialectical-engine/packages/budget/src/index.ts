@@ -351,9 +351,10 @@ export const BATTERY_BUDGET_CONTRACTS = Object.freeze(
 /**
  * The receipt member a run is admitted with when the structure-repair model's gate was shut (halted, its window closed,
  * or not wired) and none of the run's seats was on that gate. Such a run never asks the repair model to copy a broken
- * reply, for its whole life: a broken reply goes straight to the original AI's own follow-up, as after a failed copy,
- * and its estimate counts no repair call. The API writes it at admission; the runner reads it by run id before every
- * repair; neither ever changes it.
+ * reply, for its whole life, and its estimate counts no copy call. The same AI is still asked again first, as for every
+ * run; where the copy would follow, the call ends as when the copy is unavailable: an unusable reply, so the caller's own
+ * backups take over. The API writes it at admission; the runner reads it by run id before every copy; neither ever
+ * changes it.
  */
 export const NO_STRUCTURE_REPAIR_RECEIPT_MEMBER = "no_structure_repair" as const;
 

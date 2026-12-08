@@ -7,9 +7,11 @@ import type { ProviderCallRequest, ProviderCallResult, ProviderGateway, Structur
  * THE RUN'S OWN CHOICE ABOUT STRUCTURE REPAIR. A run admitted while the structure-repair model's gate was shut, with none
  * of its seats on that gate, carries `NO_STRUCTURE_REPAIR_RECEIPT_MEMBER` on its stored receipt: its estimate reserved
  * nothing on that gate, so the run must never ask it for a repair copy, also after the gate opens again, also when a later
- * pass resumes the run in another process. The route below asks the run's receipt before every repair call, by the call's
- * run id. Refused, the call never reaches the repair model and nothing is written for it; the wrapper then gives the
- * broken reply to the original AI's own follow-up, as after any failed copy. Every other run: the route as it was.
+ * pass resumes the run in another process. The route below asks the run's receipt before every copy call, by the call's
+ * run id. The same AI has already been asked again by then, as for every run. Refused, the copy never reaches the repair
+ * model and nothing is written for it; the wrapper then ends the call exactly as when the copy is unavailable: an
+ * unusable reply with the original AI's own facts, so the caller's own backups take over, and no seat switch for this
+ * refusal (it is not the vendor's). Every other run: the route as it was.
  */
 
 /** The refusal a run without structure repair gets in place of its repair call (never sent, never billed). */
@@ -37,8 +39,9 @@ const KEPT_RUNS = 4_096;
 
 /**
  * The run's answer, read from its stored receipt (core.run.envelope_basis) and kept per run id. A call that names no run
- * row (a call of no run, or an id that is not a run's) keeps the repair, as before. A read that fails gives no repair for
- * that one call, never kept: the copy is optional, and the original AI's follow-up still runs.
+ * row (a call of no run, or an id that is not a run's) keeps the repair, as before. A read that fails gives no copy for
+ * that one call, never kept: a copy nothing may have reserved is never sent, and the call ends as when the copy is
+ * unavailable.
  */
 export function runReceiptRefusesStructureRepair(pool: Pick<Pool, "query">): (runId: string) => Promise<boolean> {
   const kept = new Map<string, boolean>();
