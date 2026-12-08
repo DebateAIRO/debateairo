@@ -9,8 +9,22 @@ import { combineJudgeCalls, judgeCallValue, parseJudgeAnswer, PERSONAL_DETAILS_R
 export type JudgeFailureCause = "JUDGE_NOT_CONFIGURED" | "JUDGE_DOOR_REFUSED" | "JUDGE_TRANSPORT_FAILED"
   | "JUDGE_HTTP_STATUS" | "JUDGE_DEADLINE" | "JUDGE_ANSWER_NOT_JSON" | "JUDGE_ANSWER_SCHEMA" | "JUDGE_ANSWER_UNKNOWN_PART";
 export class PublicationJudgeFailure extends Error {
-  constructor(override readonly cause: JudgeFailureCause) { super(cause); this.name = "PublicationJudgeFailure"; }
+  /** `refused`: the transport knows the same call sent again meets the same refusal (gate-transport.ts refusedAgain). */
+  constructor(override readonly cause: JudgeFailureCause, readonly refused = false) { super(cause); this.name = "PublicationJudgeFailure"; }
 }
+
+/**
+ * The failures a second send of the same call may end differently, so judgeParts sends such a call once more. Sent again:
+ * JUDGE_TRANSPORT_FAILED (the call did not come back with an answer: a lost line, an empty reply, a busy gate),
+ * JUDGE_HTTP_STATUS (the vendor was busy or failed; a status that refuses the request itself comes marked `refused`),
+ * JUDGE_ANSWER_NOT_JSON, JUDGE_ANSWER_SCHEMA and JUDGE_ANSWER_UNKNOWN_PART (an answer that could not be read, was cut off,
+ * was outside the answer form or named a part it was not sent: never a verdict). Never sent again: JUDGE_NOT_CONFIGURED
+ * (there is no judge), JUDGE_DOOR_REFUSED (the packet itself is refused before it leaves, and would be again) and
+ * JUDGE_DEADLINE (the check's time is up). A readable verdict is never sent again, whatever it says.
+ */
+const JUDGE_FAILURES_SENT_AGAIN: ReadonlySet<JudgeFailureCause> = new Set<JudgeFailureCause>([
+  "JUDGE_TRANSPORT_FAILED", "JUDGE_HTTP_STATUS", "JUDGE_ANSWER_NOT_JSON", "JUDGE_ANSWER_SCHEMA", "JUDGE_ANSWER_UNKNOWN_PART"
+]);
 export interface PublicationJudgePort {
   readonly providerRef: string;
   readonly modelId: string;
@@ -47,7 +61,16 @@ export interface PublicationContentCheck {
  * packages/register/src/publication-check-policy.ts), which main.ts reads at start-up and wires here. The check has
  * no deadline of its own: without a usable D it refuses rather than run unbounded.
  */
-type JudgeOptions = { judge: PublicationJudgePort | null; deadlineMs: number; maxMaterialCodePoints?: number; maxConcurrentCalls?: number };
+type JudgeOptions = {
+  judge: PublicationJudgePort | null; deadlineMs: number; maxMaterialCodePoints?: number; maxConcurrentCalls?: number;
+  /** Where the check says it sent calls a second time and how that ended: an event and a code, never any text it judged. */
+  report?: (line: Readonly<{ event: string; code: string }>) => void;
+  /**
+   * False: every call is sent once, never a second time. Only the operator's trial of the checks (tools/check-trial) sets it:
+   * it shows each answer the judge gave and spends only the calls it announced. The site's checks leave it out.
+   */
+  secondSend?: boolean;
+};
 
 /**
  * FIX-HS2-t-r1 (TEST rehearsal 2): every judge call of an attempt runs in ONE wave, up to this bound. With one part
@@ -105,31 +128,61 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const concurrency = options.maxConcurrentCalls ?? PUBLICATION_CHECK_MAX_CALLS_IN_FLIGHT;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError("Invalid judge concurrency");
   const results: JudgeCallResult[] = new Array(calls.length);
-  let next = 0, judgeCallCount = 0;
+  // Each call's packet, built at its first send. A second send carries the very same packet: the same boundary marker, so the
+  // vendor may read its start from its cache, and the same value the answer must carry.
+  const framed: { packet: PromptPacket; expectedCall: string }[] = new Array(calls.length);
+  // The calls whose last send failed in a way the transport knows the same call meets again.
+  const refused = new Set<number>();
+  let judgeCallCount = 0;
   const usage: { input_tokens?: number; output_tokens?: number; cost_usd?: number } = {};
   const add = (key: keyof typeof usage, value: number | undefined) => { if (value !== undefined) usage[key] = (usage[key] ?? 0) + value; };
-  async function worker() {
-    while (next < calls.length) {
-      const index = next++, call = calls[index]!;
-      if (signal.aborted) { results[index] = { ok: false, cause: "JUDGE_DEADLINE" }; continue; }
-      try {
+  async function send(index: number): Promise<void> {
+    const call = calls[index]!;
+    refused.delete(index);
+    if (signal.aborted) { results[index] = { ok: false, cause: "JUDGE_DEADLINE" }; return; }
+    try {
+      if (framed[index] === undefined) {
         const { packet, fence } = buildFramedPrompt({ contract: publicationCheckContract(), material: call.fields });
-        const expectedCall = judgeCallValue(fence);
-        judgeCallCount++;
-        const response = await withinDeadline(judge!, packet, signal);
-        add("input_tokens", response.usage?.input_tokens);
-        add("output_tokens", response.usage?.output_tokens);
-        add("cost_usd", response.usage?.cost_usd);
-        results[index] = parseJudgeAnswer(response.text, call.fields.map(field => field.name), expectedCall);
-      } catch (error) {
-        const cause = error instanceof TypedDomainError && error.code.startsWith("PROMPT_") ? "JUDGE_DOOR_REFUSED"
-          : signal.aborted ? "JUDGE_DEADLINE"
-          : error instanceof PublicationJudgeFailure ? error.cause : "JUDGE_TRANSPORT_FAILED";
-        results[index] = { ok: false, cause };
+        framed[index] = { packet, expectedCall: judgeCallValue(fence) };
       }
+      const { packet, expectedCall } = framed[index]!;
+      judgeCallCount++;
+      const response = await withinDeadline(judge!, packet, signal);
+      add("input_tokens", response.usage?.input_tokens);
+      add("output_tokens", response.usage?.output_tokens);
+      add("cost_usd", response.usage?.cost_usd);
+      results[index] = parseJudgeAnswer(response.text, call.fields.map(field => field.name), expectedCall);
+    } catch (error) {
+      const cause = error instanceof TypedDomainError && error.code.startsWith("PROMPT_") ? "JUDGE_DOOR_REFUSED"
+        : signal.aborted ? "JUDGE_DEADLINE"
+        : error instanceof PublicationJudgeFailure ? error.cause : "JUDGE_TRANSPORT_FAILED";
+      results[index] = { ok: false, cause };
+      if (error instanceof PublicationJudgeFailure && error.refused) refused.add(index);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, calls.length) }, () => worker()));
+  /** One wave: the calls at these indexes, in order, never more than the bound in flight. */
+  async function wave(indexes: readonly number[]): Promise<void> {
+    let next = 0;
+    const worker = async () => { while (next < indexes.length) await send(indexes[next++]!); };
+    await Promise.all(Array.from({ length: Math.min(concurrency, indexes.length) }, () => worker()));
+  }
+  await wave(calls.map((_call, index) => index));
+  // One AI call that ends badly must not stop the person's task: when only such failures stand between the parts and an answer,
+  // the failed calls are sent once more, in one second wave, inside the same deadline. Not when any call already gave a verdict
+  // that refuses or doubts (that stands as given and decides), when a failure is one a second send cannot cure, or when time is up.
+  const firstWave = combineJudgeCalls(results);
+  const failed = results.flatMap((result, index) => result.ok ? [] : [index]);
+  if (options.secondSend !== false && firstWave.outcome === "UNAVAILABLE" && !signal.aborted && failed.length > 0 && failed.every(index => {
+    const result = results[index]!;
+    return !result.ok && JUDGE_FAILURES_SENT_AGAIN.has(result.cause) && !refused.has(index);
+  })) {
+    await wave(failed);
+    const answered = combineJudgeCalls(results).outcome !== "UNAVAILABLE";
+    try {
+      options.report?.({ event: answered ? "api.publication_check.second_try_answered" : "api.publication_check.second_try_failed",
+        code: firstWave.cause! });
+    } catch { /* A failing log sink never fails a check. */ }
+  }
   const combined = combineJudgeCalls(results);
   if (combined.outcome === "ALLOW") return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
   if (combined.outcome === "UNAVAILABLE") return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage };
@@ -170,6 +223,8 @@ export function createPublicationContentCheck(deps: {
   deadlineMs: number;
   maxMaterialCodePoints?: number;
   maxConcurrentCalls?: number;
+  /** Where the check says it sent calls a second time and how that ended (judgeParts). */
+  report?: (line: Readonly<{ event: string; code: string }>) => void;
   /** The first-run measure: what the judge reported using on this check. A failure here is no reason to fail the check. */
   recordUsage?: (row: Readonly<{ subject_id: string; attempted_at: Date; judge_call_count: number; input_tokens: number | null; output_tokens: number | null; cost_usd: number | null }>) => Promise<void>;
 }): PublicationContentCheck {

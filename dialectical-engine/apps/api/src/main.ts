@@ -1842,6 +1842,7 @@ const publicationContentCheck = createPublicationContentCheck({
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: publicationCheckPolicy.deadlineMs,
   ...contentCheckCallsAtOnce(contentCheckRoute, "PUBLISH")
 });
@@ -1851,6 +1852,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: new PostgresPublicationCheckRecordRepository(pool),
   clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });
@@ -1860,6 +1862,7 @@ const publicReportContentCheck = createPublicationContentCheck({
   recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "PUBLIC_REPORT", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
   recorder: publicReportCheckRecorder(new PostgresPublicPageRepository(pool)),
   clock: () => new Date(),
+  report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });

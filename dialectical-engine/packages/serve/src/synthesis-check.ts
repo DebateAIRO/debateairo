@@ -27,7 +27,8 @@ type Payload = {
   categories: readonly SynthesisCheckCategory[];
   model_provider_ref: string | null;
   model_id: string | null;
-  call_count: 0 | 1;
+  /** The model calls the check sent: none, one, or two when it sent its packet a second time. */
+  call_count: 0 | 1 | 2;
   pad: string;
 };
 
@@ -41,7 +42,7 @@ type ClaimCandidate = {
 
 function sealedPayload(
   outcome: SynthesisCheckOutcome, modelProviderRef: string | null,
-  modelId: string | null, callCount: 0 | 1
+  modelId: string | null, callCount: 0 | 1 | 2
 ): Payload {
   const base = {
     verdict: outcome.verdict, categories: outcome.categories,
@@ -202,7 +203,7 @@ export class SynthesisCheckRepository {
     attemptId: string; runId: string; answerId: string; answerVersion: number;
     synthesisOriginVersion: number; outcome: SynthesisCheckOutcome;
     modelProviderRef: string | null; modelId: string | null; policyVersion: string;
-    callCount: 0 | 1; deadlineMs: number;
+    callCount: 0 | 1 | 2; deadlineMs: number;
   }): Promise<"INSERTED" | "ALREADY_FINAL" | "RUN_ERASED" | "LATE"> {
     try {
       return await withRunContentLease(this.pool, [input.runId], async () => {
@@ -407,7 +408,7 @@ export interface SynthesisCheckRecord {
   readonly modelProviderRef: string | null;
   readonly modelId: string | null;
   readonly policyVersion: string;
-  readonly callCount: 0 | 1;
+  readonly callCount: 0 | 1 | 2;
   readonly checkedAt: Date;
 }
 

@@ -89,9 +89,17 @@ describe("S04 question-check transport", () => {
     const fetcher = vi.fn(async () => new Response("bad", { status: 500 })) as unknown as typeof fetch;
     await expect(port(fetcher).complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ code: "QUESTION_CHECK_HTTP_STATUS" });
   });
+  // Property: an error status says whether the same call may pass on a second send (the vendor was busy or failed) or refuses the
+  // request itself, which the check then never sends again.
+  it.each([[408, false], [429, false], [500, false], [503, false], [529, false], [400, true], [401, true], [403, true], [404, true], [413, true], [422, true]])(
+    "marks HTTP %i as a refusal the same call meets again: %s", async (status, refused) => {
+      const fetcher = vi.fn(async () => new Response("bad", { status })) as unknown as typeof fetch;
+      await expect(port(fetcher).complete({ packet: packet(), signal: new AbortController().signal }))
+        .rejects.toMatchObject({ code: "QUESTION_CHECK_HTTP_STATUS", refused });
+    });
   it("maps a thrown fetch", async () => {
     const fetcher = vi.fn(async () => { throw new Error("offline"); }) as unknown as typeof fetch;
-    await expect(port(fetcher).complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ code: "QUESTION_CHECK_TRANSPORT_FAILED" });
+    await expect(port(fetcher).complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ code: "QUESTION_CHECK_TRANSPORT_FAILED", refused: false });
   });
   it("maps an aborted signal", async () => {
     const abort = new AbortController(); abort.abort();

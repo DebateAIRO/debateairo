@@ -100,6 +100,7 @@ import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
+import { runSeatedModelsOf } from "../../apps/runner/src/final-step-backups.js";
 import { targetTokenCounter } from "../../apps/runner/src/token-line.js";
 import {
   createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings,
@@ -253,6 +254,8 @@ export async function composePracticeRunner(input: Readonly<{
   const runCostEnvelopeGuard = runCostEnvelopeGuardOf(runnerSettings, runSettingsVersions);
   // V4 start step, Task 57p (0169), as main.ts: each piece's record notes the version of the run its calls were charged to, from this map.
   const pieceSettingsVersionOf = (runId: string): number | undefined => runSettingsVersions.versionOf(runId);
+  // As main.ts: a backup at a run's final steps is one of the models the run's own settings version seats, read from the same map.
+  const runSeatedModels = runSeatedModelsOf(runnerSettings, runSettingsVersions, environment.REGISTER_VERSION);
   // V4 start step, Task 53, as main.ts: each claimed run's final-writer terms by run id (a v2 run's plan), read by the call policy.
   const runFinalWriterTerms = createRunFinalWriterTerms();
   // Parallel AI calls (spec 2026-10-12 §3.2-§3.5), as main.ts composes them on the preview.
@@ -373,14 +376,14 @@ export async function composePracticeRunner(input: Readonly<{
   })();
   const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-    settingsVersionOf: pieceSettingsVersionOf, log: storyLog, releaseKey: environment.RELEASE_KEY });
+    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY });
   // W5-1: the closing, composed as main.ts composes it (the practice writes a report only when its script presses it).
   const closingPrices = buildProviderPriceMap(providerTargets, environment.DEPLOYMENT_MODE);
   const investigationClose = composeInvestigationClose({ pool, targets: providerTargets,
     reserveMicros: closingReservesOf(await readBillingPlans(pool, environment.REGISTER_VERSION)) ?? { paid: 0, free: 0 }, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
-    settingsVersionOf: pieceSettingsVersionOf, log: storyLog });
+    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
   function observeClaimTarget(target: (typeof providerTargets)[number]) {
     return observeClaimTimeTarget({
       preview: true,

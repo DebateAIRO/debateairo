@@ -451,6 +451,7 @@ apps/runner/src/engine-links.ts
 apps/runner/src/engine-map-facts.ts
 apps/runner/src/engine-material-reader.ts
 apps/runner/src/engine-reduce.ts
+apps/runner/src/final-step-backups.ts
 apps/runner/src/hosted-provider-set-publish-cli.ts
 apps/runner/src/hosted-provider-set.ts
 apps/runner/src/hosted-register-publish-cli.ts
@@ -609,6 +610,8 @@ apps/ui/app/verify-email/page.tsx
 apps/ui/app/verify-recovery-email/layout.tsx
 apps/ui/app/verify-recovery-email/page.tsx
 apps/ui/app/withdraw/page.tsx
+apps/ui/built-files-brotli.d.mts
+apps/ui/built-files-brotli.mjs
 apps/ui/components/AccountErasureControls.tsx
 apps/ui/components/AccountMenu.tsx
 apps/ui/components/AgeConfirmationFlow.tsx

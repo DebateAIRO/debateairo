@@ -43,6 +43,18 @@ describe("publication judge transport", () => {
     await expect(judge.complete({ packet: kind === "door" ? damaged : p, signal: kind === "deadline" ? AbortSignal.abort() : new AbortController().signal })).rejects.toMatchObject({ cause: causes[kind] });
     if (kind === "door") expect(calls).toBe(0);
   });
+  // Property: an error status says whether the same call may pass on a second send (the vendor was busy or failed) or refuses the
+  // request itself, which the check then never sends again; a failed line may always pass on a second send.
+  it.each([[408, false], [429, false], [500, false], [529, false], [400, true], [401, true], [404, true], [413, true]])(
+    "marks HTTP %i as a refusal the same call meets again: %s", async (status, refused) => {
+      const { createPublicationJudgeTransport } = await import("../../apps/api/src/publication-check/judge-transport.js");
+      const judge = createPublicationJudgeTransport(target, { readAuthorizationHeader: () => "Bearer test", deadlineMs: D,
+        fetchImplementation: async () => new Response("private vendor body", { status }) });
+      await expect(judge.complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ cause: "JUDGE_HTTP_STATUS", refused });
+      const offline = createPublicationJudgeTransport(target, { readAuthorizationHeader: () => "Bearer test", deadlineMs: D,
+        fetchImplementation: async () => { throw new Error("private transport error"); } });
+      await expect(offline.complete({ packet: packet(), signal: new AbortController().signal })).rejects.toMatchObject({ cause: "JUDGE_TRANSPORT_FAILED", refused: false });
+    });
   // Property: concurrent calls cannot borrow one another's HTTP status or retain adapter failure state.
   it("keeps HTTP status local to each call", async () => {
     const { createPublicationJudgeTransport } = await import("../../apps/api/src/publication-check/judge-transport.js");

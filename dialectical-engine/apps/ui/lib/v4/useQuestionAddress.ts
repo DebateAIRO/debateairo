@@ -68,6 +68,12 @@ export function useQuestionAddress(input: Readonly<{
   const pagePath = useRef(typeof window === "undefined" ? "" : window.location.pathname);
   /** True while the Map sheet holds a step of its own in the history. */
   const sheetStep = useRef(false);
+  /**
+   * The question a row of the sheet opened when its address is the sheet's own (the main question, or the "more" list,
+   * which has no address): the sheet's step is given back with Back, and the popstate that follows (a task of its own)
+   * keeps this question instead of reading the address, which names none.
+   */
+  const givenBack = useRef<V4Selection | null>(null);
   const selectedRef = useRef(selected);
   const picksRef = useRef(input.picks);
   const onTraverseRef = useRef(input.onTraverse);
@@ -84,10 +90,12 @@ export function useQuestionAddress(input: Readonly<{
         // A row of the sheet: the sheet's own step becomes the question's, so the sheet leaves none behind.
         sheetStep.current = false;
         if (href === hereHref()) {
+          givenBack.current = selection;
           try {
             window.history.back();
           } catch {
             // Nothing to give back without a history API.
+            givenBack.current = null;
           }
         } else writeAddress("replace", href);
       } else writeAddress("push", href);
@@ -126,7 +134,9 @@ export function useQuestionAddress(input: Readonly<{
       if (window.location.pathname !== pagePath.current) return;
       sheetStep.current = false;
       setSheetOpen(false);
-      const next = selectionInAddress() ?? "root";
+      const kept = givenBack.current;
+      givenBack.current = null;
+      const next = kept ?? selectionInAddress() ?? "root";
       if (picksRef.current !== null) writeAddress("replace", addressWith(hereHref(), next, picksRef.current));
       if (next === selectedRef.current) return;
       selectedRef.current = next;

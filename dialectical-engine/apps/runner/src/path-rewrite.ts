@@ -9,7 +9,7 @@ import type { ProviderCallRequest, ProviderCallResult, TokenCounter } from "@deb
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
   PATH_REWRITE_CHECKER_PROSE, PATH_REWRITE_V4_PROSE, pathRewriteFailureCode, servedPathRewriteBody, writePathRewrite, type PathRewriteDraft,
-  type PathRewriteWritten, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
+  type PathRewriteWritten, type StoryBackupCandidate, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
 } from "@debateai/story";
 import {
   writeFirstDebateSuggestions, type DigPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh, type PathSuggestionsStore
@@ -25,6 +25,7 @@ import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { webStepRowId } from "./web-step.js";
+import { backupCandidatesOfRun } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE (dig-model revision 2026-10-30, task W3-5; owner answers Q-D1 to Q-D14). When a dig's run settles (an
@@ -129,7 +130,13 @@ export type PathRewriteSources = Readonly<{
 export type PathRewriteStoredInput = Readonly<{ workItemId: string; digPaths: readonly PathRewriteDigPath[] }>;
 
 /** The members a rewrite may call: the run's own (after settle) or the runner's configured ones (the sweep). */
-export type PathRewriteRoles = Pick<StoryWriteInput, "resolveProvider" | "backupCandidates" | "backupMakers">;
+export type PathRewriteRoles = Pick<StoryWriteInput, "resolveProvider" | "backupCandidates" | "backupMakers"> & Readonly<{
+  /**
+   * Configured members only: the backups of one run on its plan side, the members its own settings version seats, in the configured
+   * order (final-step-backups.ts). Absent: `backupCandidates` for every run.
+   */
+  backupCandidatesOf?: (runId: string, free: boolean) => readonly StoryBackupCandidate[];
+}>;
 
 /** W3-7: the digs a rewrite is running for in this process, so the sweep never starts a second copy (paid twice). */
 export type PathRewriteInFlight = Readonly<{ begin: (digRunId: string) => (() => void) | null; has: (digRunId: string) => boolean }>;
@@ -716,7 +723,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     version: "v4",
     writer,
     checker,
-    backupCandidates: job.roles.backupCandidates ?? [],
+    backupCandidates: backupCandidatesOfRun(job.roles, digRunId, dig.free),
     backupMakers: job.roles.backupMakers,
     material: built.material,
     send,
