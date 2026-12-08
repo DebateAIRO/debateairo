@@ -22,8 +22,9 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * THE CHECKER'S COMPANY. A draft is checked by an AI of another company than its real writer's whenever one may check: every
  * route prefers one (the planned checker, its seat's runner-up, a cheaper maker for money, the backups). Only when none may check
  * at all, as the checker site starts asking (each sits out, is behind a halted gate or is not on the panel), does the check go to
- * the draft's own company, one call, and the owner's row says so: a draft checked by its own company and marked is better than
- * one nobody checked. When other companies could check and every one asked failed, the round ends with no checker.
+ * the draft's own company, one call, and it is told (the owner's row when it is the writer's very ref, the disclosure line
+ * ANSWER_CHECKER_SAME_COMPANY when it is another model of that company): a draft checked by its own company and marked is better
+ * than one nobody checked. When other companies could check and every one asked failed, the round ends with no checker.
  *
  * A RESUMED COPY of the run asks again whatever the lost copy did not get answered: a classic answer's prompt names the copy's own
  * points, so a recorded answer is never replayed into a new copy. Each AI's allowance at a call site is counted across all copies
@@ -54,6 +55,12 @@ export const ANSWER_REPLY_REFUSAL_CODES: readonly string[] = Object.freeze([
 
 /** A planned checker of the company that really wrote the draft: it never checks it, and its call is never sent. */
 export const ANSWER_CHECKER_IS_WRITER_COMPANY = "ANSWER_CHECKER_IS_WRITER_COMPANY" as const;
+
+/**
+ * The disclosure line of a round checked, as the last resort, by another model of the draft writer's own company (two refs of one
+ * company): the owner's row says "same" only of one ref, as its stored rule has it, so this line names both refs and the company.
+ */
+export const ANSWER_CHECKER_SAME_COMPANY = "ANSWER_CHECKER_SAME_COMPANY" as const;
 
 /** The refusal of a call whose call site has used its whole allowance of attempts (the counting gateway's). */
 const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
@@ -153,6 +160,15 @@ export function backupAnswerRequest(request: ProviderCallRequest, providerRef: s
   return Object.freeze({ ...request, callSiteKey, providerRef, attemptScope: "actor" as const });
 }
 
+/**
+ * Whether a backup could be asked at all at a site whose planned AI is `plannedRef`, before any is asked: the same first pick
+ * `askAnswerBackups` makes. The checker reads it to know whether any AI of another company may check the draft.
+ */
+export function answerBackupWouldAsk(role: AnswerBackupRole, input: AnswerBackups, plannedRef: string,
+  failed: readonly string[] = [plannedRef]): boolean {
+  return nextBackup(role, input, plannedRef, failed) !== null;
+}
+
 /** The next backup: never a company that already failed here, never the planned role's, never the other role's. */
 function nextBackup(role: AnswerBackupRole, input: AnswerBackups, plannedRef: string, failed: readonly string[]): StoryRoleMaker | null {
   const known: readonly StoryBackupMaker[] = [...input.makers, ...input.candidates()];
@@ -184,7 +200,8 @@ function noneLeft(role: AnswerBackupRole, callSiteKey: string, refusal: unknown)
  * first that answers serves; a backup whose own failure is a signal hands the call to the next; any other failure travels as itself.
  * Nobody left: the round's ending (`noneLeft`). Every backup asked, and the end with nobody left, is told as the story's backups
  * are: STORY_BACKUP_USED / _UNAVAILABLE for the writer, STORY_CHECKER_BACKUP_USED / _UNAVAILABLE for the checker, with the signal,
- * the planned AI and the backup.
+ * the planned AI and the backup. `seatFailedRefs`: the members the site's own seat call already asked and saw fail (its main, its
+ * runner-up); neither they nor their companies are asked again, so no backup slot goes to an AI that just failed here.
  */
 export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
   role: AnswerBackupRole;
@@ -193,17 +210,19 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
   refusal: unknown;
   signal: AnswerBackupSignal;
   call: (backup: StoryRoleMaker) => Promise<T>;
+  seatFailedRefs?: readonly string[];
 }>): Promise<Readonly<{ result: T; servedBy: StoryRoleMaker }>> {
   const writer = input.role === "SYNTHESIZER";
   const step = writer ? "ANSWER_WRITER" : "ANSWER_CHECKER";
-  const failed: string[] = [input.plannedRef];
+  const seatFailed = (input.seatFailedRefs ?? []).filter((ref) => ref !== input.plannedRef);
+  const askedBackups: string[] = [];
   let signal = input.signal;
   for (;;) {
-    const asked = failed.length - 1;
-    const candidate = nextBackup(input.role, input, input.plannedRef, failed);
+    const asked = askedBackups.length;
+    const candidate = nextBackup(input.role, input, input.plannedRef, [input.plannedRef, ...seatFailed, ...askedBackups]);
     const backup = asked >= ANSWER_BACKUPS_PER_SITE ? null : candidate;
     const told = { step, round: input.round, callSiteKey: input.callSiteKey, signal, firstModel: input.plannedRef,
-      ...(asked > 0 ? { failedModels: failed.slice(1) } : {}) };
+      ...(asked > 0 ? { failedModels: [...askedBackups] } : {}) };
     if (backup === null) {
       input.log(writer ? STORY_BACKUP_UNAVAILABLE : STORY_CHECKER_BACKUP_UNAVAILABLE,
         { ...told, reason: candidate === null ? "NO_CANDIDATE" : "LIMIT_REACHED" });
@@ -228,7 +247,7 @@ export async function askAnswerBackups<T>(input: AnswerBackups & Readonly<{
       const next = answerBackupSignalOf(error, { ...(raw === undefined ? {} : { raw }),
         sitsOut: input.sitsOut?.(backup.providerRef) === true, deadTransport: input.deadTransport });
       if (next === null) throw error;
-      failed.push(backup.providerRef);
+      askedBackups.push(backup.providerRef);
       signal = next;
     }
   }

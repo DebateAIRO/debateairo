@@ -14,7 +14,7 @@ import { ServeDisclosureRepository, migrate } from "@debateai/db";
 import { STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHECKER_BACKUP_UNAVAILABLE, STORY_CHECKER_BACKUP_USED } from "@debateai/story";
 import { PREVIEW_PROVIDER_REF_MODELS } from "@debateai/providers";
 import {
-  DEEPSEEK, HAIKU, INCIDENT_PIN, PANEL_REFS, RUN_RESILIENCE, configured, previewDebateHarness, rotationPick, type AdmittedRun
+  DEEPSEEK, GLM, HAIKU, INCIDENT_PIN, PANEL_REFS, RUN_RESILIENCE, configured, previewDebateHarness, rotationPick, type AdmittedRun
 } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -205,6 +205,33 @@ describe("a draft whose only possible checker is of its own company", () => {
     expect(await disclosureOf(result.answerId)).toMatchObject({ writerServedRef: HAIKU_REF, checkerServedRef: HAIKU_REF,
       checkerSameAsWriter: true, serveStop: null });
     expect(lines.filter((line) => line.event === STORY_CHECKER_BACKUP_USED || line.event === STORY_CHECKER_BACKUP_UNAVAILABLE)).toEqual([]);
+  }, 600_000);
+});
+
+describe("a draft checked, as the last resort, by another model of its writer's company", () => {
+  // GLM's two refs and Haiku. GLM's first ref writes, Haiku checks; Haiku's gate refuses it from its first call on, so it sits out
+  // the rest of the run. No AI of another company than GLM's may check the draft, so the checker site's own route checks it: its
+  // planned checker sits out, and the cheaper maker it moves to is GLM's second ref. Two refs of one company: the owner's row says
+  // the checker was not the writer (its rule is one ref) and is written; the disclosure line names both refs and the company.
+  it("two refs of one company: the owner's row is written, and the run's disclosure line names both refs and their company", async () => {
+    const GLM_A = "preview:fixture-a";
+    const GLM_B = "preview:fixture-b";
+    const HAIKU_REF = "preview:claude-haiku-5-5";
+    const pin = Object.freeze({ ...INCIDENT_PIN, answerWriter: rotationPick(GLM_A), answerChecker: rotationPick(HAIKU_REF),
+      storyteller: rotationPick(GLM_A), storyChecker: rotationPick(HAIKU_REF), opener: rotationPick(GLM_A),
+      eligibleModelIds: Object.freeze([GLM, HAIKU]) });
+    const debate = await harness.admittedRun("answer-last-resort-two-models", { panelRefs: [GLM_A, GLM_B, HAIKU_REF], pin, depth: 1 });
+    // A debate script (no model busy) so GLM is answered; Haiku's every call after its claim check is refused by its gate.
+    const gates = await harness.startGates({}, { unbilled: [] }, (request: GateRequest): GateOverride | null =>
+      request.model === HAIKU && request.kind !== "PROBE" ? { gateRefuses: "MODEL_NOT_ALLOWED" } : null);
+    const { result, lines } = await disclosureLines(async () =>
+      harness.completedRun(await harness.previewRunner(gates, "resend", { resilience: RUN_RESILIENCE }), debate, gates));
+    const calls = await answerCalls(debate.runId);
+    expect(calls.filter(([key, , outcome]) => key === WRITER_SITE && outcome === "OK")).toEqual([[WRITER_SITE, GLM_A, "OK"]]);
+    expect(calls.filter(([key, , outcome]) => key === CHECKER_SITE && outcome === "OK")).toEqual([[CHECKER_SITE, GLM_B, "OK"]]);
+    expect(await disclosureOf(result.answerId)).toMatchObject({ writerServedRef: GLM_A, checkerServedRef: GLM_B, checkerSameAsWriter: false });
+    expect(lines.filter((line) => line.event === "ANSWER_CHECKER_SAME_COMPANY")).toMatchObject([{ runId: debate.runId, round: 1,
+      callSiteKey: CHECKER_SITE, writerModel: GLM_A, checkerModel: GLM_B, maker: configured(GLM_A).maker }]);
   }, 600_000);
 });
 

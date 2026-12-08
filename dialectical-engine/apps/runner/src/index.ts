@@ -326,7 +326,8 @@ import {
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
 import {
-  ANSWER_CHECKER_IS_WRITER_COMPANY, answerBackupSignalOf, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
+  ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, answerBackupSignalOf, answerBackupWouldAsk, askAnswerBackups,
+  backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "./answer-backups.js";
 import {
   pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
@@ -3714,6 +3715,8 @@ export async function callServeRoleWithBackups<T>(input: Parameters<typeof callS
   backups: AnswerBackups;
   /** The key the planned call was recorded under on this run (its seat marker included); absent, the request's own. */
   backupCallSiteKey?: () => string;
+  /** The members the planned seat call asked (its main, its runner-up): when it failed, none of them is asked as a backup. */
+  seatFailedRefs?: () => readonly string[];
 }>): Promise<ServeRoleCallOutcome<T>> {
   const planned: { failure: unknown; failed: boolean } = { failure: null, failed: false };
   try {
@@ -3740,6 +3743,7 @@ export async function callServeRoleWithBackups<T>(input: Parameters<typeof callS
     const callSiteKey = input.backupCallSiteKey?.() ?? input.request.callSiteKey;
     const backed = await askAnswerBackups({
       ...input.backups, role: input.role, callSiteKey, plannedRef: input.planned.providerRef, refusal: error, signal,
+      ...(input.seatFailedRefs === undefined ? {} : { seatFailedRefs: input.seatFailedRefs() }),
       call: (backup) => input.call(backup, backupAnswerRequest(input.request, backup.providerRef, callSiteKey))
     });
     return Object.freeze({ result: backed.result, servedBy: backed.servedBy, fallback: false, movedFor: "BACKUP" as const });
@@ -4252,11 +4256,6 @@ export function buildServeDisclosureRecord(input: Readonly<{
    * whose record is today's to the byte.
    */
   standIns?: Readonly<{ writerRef: string | null; checkerRef: string | null }>;
-  /**
-   * The company of a served ref, when the runner knows it: `checkerSameAsWriter` then says the writer and the checker were one
-   * company, not only one ref. Absent (or a company unknown), the refs are compared, as before.
-   */
-  makerOf?: (ref: string) => string | null;
 }>): ServeDisclosureRecord {
   const writerFallback = input.served !== null && input.served.writerRef !== input.planned.writerRef;
   const checkerFallback = input.served !== null && input.served.checkerRef !== input.planned.checkerRef;
@@ -4279,8 +4278,9 @@ export function buildServeDisclosureRecord(input: Readonly<{
     fallbackReason: writerReason === "MONEY" || checkerReason === "MONEY" ? "MONEY" as const : null,
     ...(input.standIns === undefined || writerReason === null ? {} : { writerFallbackReason: writerReason }),
     ...(input.standIns === undefined || checkerReason === null ? {} : { checkerFallbackReason: checkerReason }),
-    checkerSameAsWriter: input.served !== null && (input.served.checkerRef === input.served.writerRef
-      || sameKnownMaker(input.makerOf, input.served.writerRef, input.served.checkerRef)),
+    // One ref, as the stored row's rule has it (0076's CHECK): two models of one company are told on the disclosure line
+    // ANSWER_CHECKER_SAME_COMPANY instead, so the row is always written.
+    checkerSameAsWriter: input.served !== null && input.served.checkerRef === input.served.writerRef,
     bodyStop: input.body.bodyStop,
     pointsWithoutReview: input.body.pointsWithoutReview,
     serveStop: input.serveStop,
@@ -4290,13 +4290,6 @@ export function buildServeDisclosureRecord(input: Readonly<{
     floorLeadingNodeId: input.floor?.leadingNodeId ?? null,
     floorReason: input.floor?.reason ?? null
   });
-}
-
-/** Whether two refs are of one company the runner knows; false when either company is unknown. */
-function sameKnownMaker(makerOf: ((ref: string) => string | null) | undefined, left: string, right: string): boolean {
-  if (makerOf === undefined) return false;
-  const maker = makerOf(left);
-  return maker !== null && maker === makerOf(right);
 }
 
 /** The member a served round's seat planned (or handed the round to after a backup switch), or the typed defect of a round no seat planned. */
@@ -12662,6 +12655,8 @@ export class WalkingSkeletonRunner {
         // The key the planned call is recorded under on this run (an assigned run's seat marker included; the member the seat
         // last called, after a runner-up switch): a backup writer answers at the same key.
         let writerPlannedKey = seatBook.assigned ? seatKeyOf(writerSiteKey, plannedWriter) : writerSiteKey;
+        // Every member the seat call asks (its main, then its runner-up after a failure): when the call fails, none is a backup.
+        const writerSeatAsked: string[] = [];
         // DL4-F4 / L4-F11: the packet used to be a bare instruction plus one
         // `JSON.stringify` of the whole request — the model-authored digest
         // summaries and the prior objection sat in the same compartment as the
@@ -12740,6 +12735,7 @@ export class WalkingSkeletonRunner {
           role: "SYNTHESIZER",
           backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),
           backupCallSiteKey: () => writerPlannedKey,
+          seatFailedRefs: () => writerSeatAsked,
           planned,
           claimEligible: synthesisMakers,
           prices: servePrices,
@@ -12754,6 +12750,7 @@ export class WalkingSkeletonRunner {
                 ...writerOptions,
                 call: (member, callSiteKey) => {
                   writerPlannedKey = callSiteKey;
+                  writerSeatAsked.push(member.providerRef);
                   return member.provider.call({ ...call, callSiteKey, providerRef: member.providerRef });
                 }
               }), { role: "SYNTHESIZER", callSiteKey: writerSiteKey }, "COMPOSITION_CONTRACT_ERROR");
@@ -12870,14 +12867,26 @@ export class WalkingSkeletonRunner {
          * preferred, on every route below. Only when, as this site starts asking, no AI of another company may check at all
          * (each one of the checker's seat and of the run's line-up sits out, is behind a halted gate, or is not on the panel), the
          * check goes as it went before that rule: to the member the site's own routes reach, the draft's own company included,
-         * one call, and the owner's row says the checker was of the writer's company (DEGRADED-DIVERSITY where the run marks it).
+         * one call, and it is told: the owner's row when the checker is the writer's very ref (DEGRADED-DIVERSITY where the run
+         * marks it), the disclosure line ANSWER_CHECKER_SAME_COMPANY when it is another model of the writer's company.
          * A draft checked by its own company and marked is better than one nobody checked; but never when another company could
          * check: then the other companies are asked (the backups at most two), and with none of them answering the round ends
          * with no checker. A money stop, the attempt ceiling, the month wall or a stopped run never makes a company ineligible.
          */
+        /**
+         * The checker's backups at this site: of neither the draft's real writer's company nor the planned checker's; when those are
+         * one company (a cheaper maker for money, a member that sat out or a seat's runner-up wrote it), not the company of the writer
+         * the round asked first either, so a site never asks a backup of a company that holds one of its two roles.
+         */
+        const checkerBackupsFor = (plannedRef: string): AnswerBackups => answerBackupsOf(draftWriterRef ?? plannedRef, request.round,
+          draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(plannedRef)
+            ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []);
+        // Eligible: exactly the AIs of another company this site's routes could ask: a member of the checker's seat that does not
+        // sit out, or else the first backup the backups would ask (with no such seat member, the planned call is the seat's main,
+        // barred, and only the backups can reach another company).
         const anotherCompanyEligible = draftWriterRef === null || answerMakerOf(draftWriterRef) === null
-          || [...membersOf(checkerSeat), ...answerBackupsOf(draftWriterRef, request.round).candidates()]
-            .some((member) => sitOut?.sitsOut(member.providerRef) !== true && anotherCompanyChecks(member));
+          || membersOf(checkerSeat).some((member) => sitOut?.sitsOut(member.providerRef) !== true && anotherCompanyChecks(member))
+          || answerBackupWouldAsk("EVALUATOR", checkerBackupsFor(checkerSeat.main.providerRef), checkerSeat.main.providerRef);
         const mayCheck = anotherCompanyEligible ? anotherCompanyChecks : () => true;
         // The seat's own rules, and never a member of the draft writer's company while another may check: not first, not as the
         // runner-up after a failure.
@@ -12891,6 +12900,8 @@ export class WalkingSkeletonRunner {
         checkerPlannedByRound.set(request.round, planned.providerRef);
         // The key the planned call is recorded under on this run (see the writer's): a backup checker answers at the same key.
         let checkerPlannedKey = seatBook.assigned ? seatKeyOf(checkerSiteKey, plannedChecker ?? checkerSeat.main) : checkerSiteKey;
+        // Every member the seat call asks (see the writer's): when the call fails, none is a backup.
+        const checkerSeatAsked: string[] = [];
         const framed = buildSynthesisRolePrompt(request, run.argumentLanguageName, undefined, checkerLength, shapeLanguage,
           readingLevel);
         const packet = framed.packet;
@@ -12924,13 +12935,9 @@ export class WalkingSkeletonRunner {
         // company than the draft's real writer's and the checker's (`callServeRoleWithBackups`).
         const served = await whileServing(() => callServeRoleWithBackups({
           role: "EVALUATOR",
-          // Of neither the draft's real writer's company nor the planned checker's; when those are one company (a cheaper maker
-          // for money, a member that sat out or a seat's runner-up wrote it), not the company of the writer the round asked first
-          // either, so a site never asks a backup of a company that holds one of its two roles.
-          backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round,
-            draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(planned.providerRef)
-              ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []),
+          backups: checkerBackupsFor(planned.providerRef),
           backupCallSiteKey: () => checkerPlannedKey,
+          seatFailedRefs: () => checkerSeatAsked,
           planned,
           claimEligible: synthesisMakers,
           prices: servePrices,
@@ -12950,6 +12957,7 @@ export class WalkingSkeletonRunner {
                 ...checkerOptions,
                 call: (member, callSiteKey) => {
                   checkerPlannedKey = callSiteKey;
+                  checkerSeatAsked.push(member.providerRef);
                   return member.provider.call({ ...call, callSiteKey, providerRef: member.providerRef });
                 }
               }), { role: "EVALUATOR", callSiteKey: checkerSiteKey }, "EVALUATOR_CONTRACT_ERROR");
@@ -12989,6 +12997,13 @@ export class WalkingSkeletonRunner {
           }
         }));
         const { response, recordedKey: evaluatorCallSiteKey, servedRef: checkerServedRef, verdict } = served.result;
+        // The last resort with another model of the draft writer's own company: told here, since the owner's row says "same" of
+        // one ref only.
+        const writerCompany = draftWriterRef === null || checkerServedRef === draftWriterRef ? null : answerMakerOf(draftWriterRef);
+        if (writerCompany !== null && answerMakerOf(checkerServedRef) === writerCompany) {
+          (settings.serveDisclosure?.log ?? logServeDisclosure)(ANSWER_CHECKER_SAME_COMPANY, { runId: run.runId, round: request.round,
+            callSiteKey: evaluatorCallSiteKey, writerModel: draftWriterRef, checkerModel: checkerServedRef, maker: writerCompany });
+        }
         if (served.movedFor === "ROLE_UNAVAILABLE") checkerUnavailableByRound.set(request.round, checkerServedRef);
         // A backup checker is this round's planned checker on the owner's row, as a seat's backup switch is.
         if (served.movedFor === "BACKUP") {
@@ -13353,8 +13368,6 @@ export class WalkingSkeletonRunner {
         checkerRef: servedRoleRef(servedChecks.get(answeredRound.verdictRef), "checker")
       },
       body: serveDisclosureBody,
-      // One company writing and checking is recorded by company, not only by ref.
-      makerOf: answerMakerOf,
       serveStop: serveLoopStopOf(servePhaseFailure),
       digest: serveDisclosureDigestFacts(writerDigest),
       floor,

@@ -6237,6 +6237,48 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
     });
   });
 
+  /*
+   * The marked last resort on the shape the backups cannot reach: two makers, the planned writer (the primary) cannot be paid, so
+   * the checker's maker (the secondary) writes the draft for money. No AI of another company could check it: the primary is the
+   * writer the round asked first, which a checker backup never is. So the secondary checks its own draft, as before the backups
+   * existed, one call, and the owner's row says the checker was the writer.
+   */
+  it("two makers, the writer's call moved to the checker's maker for money: that maker checks its own draft, once, and the row says so", async () => {
+    const primaryDebate = fullDebate("Primary M3 last resort");
+    const secondaryDebate = fullDebate("Secondary M3 last resort");
+    const seen: string[] = [];
+    const scenario = await executeResil01Scenario({
+      label: "m3-money-last-resort",
+      primary: [...primaryDebate.judgements, ...primaryDebate.reviews],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews, resil01Composition, evaluatorSatisfied()],
+      // The writer's first serve call cannot be paid; the primary is never asked to check.
+      primaryCostEnvelope: moneySeam({ refuseServe: [1] }).build,
+      secondaryCostEnvelope: moneySeam().build,
+      settings: {
+        synthesisRolePolicy: { ...runnerSettings().synthesisRolePolicy, evaluatorRoleRef: SECONDARY_REF, identicalRoleRefs: false }
+      },
+      observe: (maker, request) => {
+        if (request.lane === "served" && (request.role === "SYNTHESIZER" || request.role === "EVALUATOR")) seen.push(`${maker}:${request.role}`);
+      }
+    });
+    expect(scenario.error).toBeNull();
+    const answerId = answerIdOf(scenario);
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    expect(seen).toEqual(["primary:SYNTHESIZER", "secondary:SYNTHESIZER", "secondary:EVALUATOR"]);
+    expect(await serveLedger(scenario.runId)).toEqual([
+      { call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", actor_ref: SECONDARY_REF, outcome: "OK" },
+      { call_site_key: "POST_COMPOSE_R9:EVALUATOR:1", actor_ref: SECONDARY_REF, outcome: "OK" }
+    ]);
+    expect(await servedRoundMakers(answerId)).toEqual([{
+      round: 1, writer: SECONDARY_REF, checker: SECONDARY_REF,
+      candidate_call_site_key: "COMPOSER:SYNTHESIZER:INITIAL:1", evaluator_call_site_key: "POST_COMPOSE_R9:EVALUATOR:1"
+    }]);
+    expect(await disclosureRowOf(answerId)).toMatchObject({
+      writerPlannedRef: PRIMARY_REF, checkerPlannedRef: SECONDARY_REF, writerServedRef: SECONDARY_REF, checkerServedRef: SECONDARY_REF,
+      writerFallback: true, checkerFallback: false, fallbackReason: "MONEY", checkerSameAsWriter: true, serveStop: null
+    });
+  });
+
   it("a checker that cannot be paid never moves to the maker that wrote the draft: with no other maker, the money stop travels and nobody checks", async () => {
     const primaryDebate = fullDebate("Primary M3 no checker");
     const secondaryDebate = fullDebate("Secondary M3 no checker");

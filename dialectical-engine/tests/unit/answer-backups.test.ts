@@ -7,16 +7,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { Pool } from "pg";
+import { ServeDisclosureRepository } from "@debateai/db";
 import { RUN_LEVEL_SPEND_STOP_CODES, TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHECKER_BACKUP_UNAVAILABLE, STORY_CHECKER_BACKUP_USED, type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  ANSWER_BACKUPS_PER_SITE, ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_REPLY_REFUSAL_CODES, answerBackupSignalOf, askAnswerBackups,
-  backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
+  ANSWER_BACKUPS_PER_SITE, ANSWER_CHECKER_IS_WRITER_COMPANY, ANSWER_CHECKER_SAME_COMPANY, ANSWER_REPLY_REFUSAL_CODES, answerBackupSignalOf,
+  answerBackupWouldAsk, askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "../../apps/runner/src/answer-backups.js";
-import { callServeRoleWithBackups, callSynthesisRole, fallbackContentRefusal, type ServeRoleMaker } from "../../apps/runner/src/index.js";
+import {
+  buildServeDisclosureRecord, callServeRoleWithBackups, callSynthesisRole, fallbackContentRefusal, type ServeRoleMaker
+} from "../../apps/runner/src/index.js";
 import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
 import { STRUCTURE_REPAIR_OFF_FOR_RUN, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 
@@ -186,6 +190,15 @@ describe("the backup writer", () => {
       callSiteKey: REQUEST.callSiteKey, signal: "UNUSABLE", firstModel: "ref:writer", failedModels: ["ref:d", "ref:e"], reason: "NO_CANDIDATE" } });
   });
 
+  it("never an AI the site's own seat call just saw fail, nor its company; the two backups are still two", async () => {
+    // The seat asked its main (the planned writer) and then its runner-up D; both failed. D's company is not asked again.
+    const { asked, backups } = world({ e: refused() }, true);
+    const backed = await askAnswerBackups({ ...backups("ref:checker"), role: "SYNTHESIZER", callSiteKey: "COMPOSER:SYNTHESIZER:INITIAL:1",
+      plannedRef: "ref:writer", refusal: refused(), signal: "UNUSABLE", seatFailedRefs: ["ref:writer", "ref:d"], call: callThrough });
+    expect(asked.map((entry) => entry.providerRef)).toEqual(["ref:e", "ref:f"]);
+    expect(backed.servedBy.providerRef).toBe("ref:f");
+  });
+
   it(`asks at most ${String(ANSWER_BACKUPS_PER_SITE)} backups: a third company is never asked, and the end says the limit was reached`, async () => {
     const { asked, logged, backups } = world({ d: refused(), e: refused() }, true);
     await expect(askAnswerBackups({ ...backups("ref:checker"), role: "SYNTHESIZER", callSiteKey: REQUEST.callSiteKey,
@@ -259,6 +272,17 @@ describe("the backup checker", () => {
       refusal: new TypedDomainError(ANSWER_CHECKER_IS_WRITER_COMPANY, "barred"), signal: "WRITER_COMPANY", call: callThrough }))
       .rejects.toMatchObject({ code: "SYNTHESIS_NO_ARTIFACT" });
     expect(two.asked).toEqual([]);
+  });
+
+  it("whether any could be asked is the backups' own first pick: two companies, the draft from the checker's, none", () => {
+    const two = world();
+    const narrow = (alsoNotRefs: readonly string[]) => Object.freeze({ ...two.backups("ref:checker"), alsoNotRefs,
+      candidates: () => two.members.filter((member) => ["ref:writer", "ref:twin-a", "ref:checker"].includes(member.providerRef)) });
+    // The draft came from the checker's company (B) after the planned writer (company A) could not be paid: A is the writer the
+    // round asked first, so nobody may check as a backup, and the checker's own company takes the last resort.
+    expect(answerBackupWouldAsk("EVALUATOR", narrow(["ref:writer"]), "ref:checker")).toBe(false);
+    // Without that, A would have been asked.
+    expect(answerBackupWouldAsk("EVALUATOR", narrow([]), "ref:checker")).toBe(true);
   });
 
   it("none left: SYNTHESIS_NO_ARTIFACT, the ending the code already has for an answer nobody could check", async () => {
@@ -412,6 +436,27 @@ describe("callServeRoleWithBackups: the money fallback first, then the backups f
   });
 });
 
+describe("the owner's row when the draft's own company checks with another model", () => {
+  it("two models of one company are two refs: the row's flag stays one ref, so the row is written; the runner tells the company apart", async () => {
+    // What the runner handed the row before: a reader of companies that called two models of one company "the same".
+    const record = buildServeDisclosureRecord({
+      answerId: "00000000-0000-4000-8000-00000000c001", answerVersion: 1, runId: "00000000-0000-4000-8000-00000000c002",
+      planned: { writerRef: "ref:writer", checkerRef: "ref:writer-company-other-model" },
+      served: { writerRef: "ref:writer", checkerRef: "ref:writer-company-other-model" },
+      body: { bodyStop: null, pointsWithoutReview: null }, serveStop: null, digest: null, floor: null,
+      makerOf: () => "One Company"
+    } as unknown as Parameters<typeof buildServeDisclosureRecord>[0]);
+    expect(record.checkerSameAsWriter).toBe(false);
+    const pool = { query: async () => ({ rowCount: 1, rows: [] }) } as unknown as Pool;
+    await expect(new ServeDisclosureRepository(pool).insert(record)).resolves.toBe("INSERTED");
+    // The runner hands the row no company reader, and tells two models of one company on its own disclosure line.
+    const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
+    expect(runner).not.toContain("makerOf: answerMakerOf");
+    expect(runner).toContain("(settings.serveDisclosure?.log ?? logServeDisclosure)(ANSWER_CHECKER_SAME_COMPANY, { runId: run.runId, round: request.round,");
+    expect(ANSWER_CHECKER_SAME_COMPANY).toBe("ANSWER_CHECKER_SAME_COMPANY");
+  });
+});
+
 describe("a run admitted with no structure repair", () => {
   it("a backup's call is the planned request with another AI and the same run: the run's own choice refuses its repair copy too", async () => {
     const run = "3b1e9c20-7a4d-4f6e-9d2b-8c5a1e0f7b36";
@@ -444,9 +489,15 @@ describe("wired into the shipped runner", () => {
     expect(runner.split("callServeRoleWithBackups({").length - 1).toBe(2);
     expect(runner).toContain("role: \"SYNTHESIZER\",\n          backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),");
     expect(runner).toContain("role: \"EVALUATOR\",");
-    expect(runner).toContain("backups: answerBackupsOf(draftWriterRef ?? planned.providerRef, request.round,\n"
-      + "            draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(planned.providerRef)\n"
-      + "              ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []),");
+    expect(runner).toContain("backups: checkerBackupsFor(planned.providerRef),");
+    expect(runner).toContain("const checkerBackupsFor = (plannedRef: string): AnswerBackups => answerBackupsOf(draftWriterRef ?? plannedRef, request.round,\n"
+      + "          draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(plannedRef)\n"
+      + "            ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []);");
+    // Eligible is exactly whom the routes could ask: a seat member of another company, or the backups' own first pick.
+    expect(runner).toContain("|| answerBackupWouldAsk(\"EVALUATOR\", checkerBackupsFor(checkerSeat.main.providerRef), checkerSeat.main.providerRef);");
+    // A member the seat call already saw fail is never a backup.
+    expect(runner).toContain("seatFailedRefs: () => writerSeatAsked,");
+    expect(runner).toContain("seatFailedRefs: () => checkerSeatAsked,");
     expect(runner).toContain("if (!writerAskedFirstByRound.has(request.round)) writerAskedFirstByRound.set(request.round, planned.providerRef);");
   });
 
