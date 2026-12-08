@@ -1,5 +1,6 @@
 import { TypedDomainError, isRunLevelSpendStop } from "@debateai/kernel";
 import { ProviderCallFailedError, type ProviderCallRequest } from "@debateai/providers";
+import { ANSWER_BACKUP_POLICY } from "@debateai/register";
 import {
   STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, STORY_CHECKER_BACKUP_UNAVAILABLE, STORY_CHECKER_BACKUP_USED, pickBackupChecker,
   pickBackupStoryteller, type StoryBackupCandidate, type StoryBackupMaker, type StoryRoleMaker
@@ -33,8 +34,8 @@ import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
  * as they came, as before.
  */
 
-/** How many AIs of other companies one answer call site asks after its planned AI, at most. */
-export const ANSWER_BACKUPS_PER_SITE = 2;
+/** How many AIs of other companies one answer call site asks after its planned AI, at most (the register's code-owned number). */
+export const ANSWER_BACKUPS_PER_SITE: number = ANSWER_BACKUP_POLICY.perSite;
 
 /** The refused replies of a writer or checker: the contract errors, and a draft whose citations and wording stayed refused. */
 export const ANSWER_REPLY_REFUSAL_CODES: readonly string[] = Object.freeze([

@@ -67,7 +67,7 @@ import {
   type PreviewProviderTestConfig
 } from "@debateai/providers";
 import {
-  lengthGuidanceAllowanceTokens, PATH_REWRITE_POLICY, readStoryPolicyFromRegister, readStructuralCeilingPolicyInputs,
+  ANSWER_BACKUP_POLICY, lengthGuidanceAllowanceTokens, PATH_REWRITE_POLICY, readStoryPolicyFromRegister, readStructuralCeilingPolicyInputs,
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
@@ -769,8 +769,8 @@ function dearestByPricer(pricer: PreviewCallPricer, rowOf: (model: string) => Pr
 export type PreviewCallShare = Readonly<{ model: string; type: PreviewCallType; numerator: bigint }>;
 export type PreviewCallShares = Readonly<{ denominator: bigint; shares: readonly PreviewCallShare[] }>;
 
-/** How many AIs of other companies one answer call site asks after its planned AI, at most (the runner's ANSWER_BACKUPS_PER_SITE). */
-export const PREVIEW_ANSWER_BACKUPS_PER_SITE = 2;
+/** How many AIs of other companies one answer call site asks after its planned AI, at most: the runner's own number. */
+export const PREVIEW_ANSWER_BACKUPS_PER_SITE: number = ANSWER_BACKUP_POLICY.perSite;
 
 /**
  * THE ANSWER'S BACKUPS (the runner's apps/runner/src/answer-backups.ts and paths-main-answer.ts): when the planned writer's or
