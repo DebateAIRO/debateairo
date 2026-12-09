@@ -1,8 +1,8 @@
 /**
  * Spec 2026-10-12 §4.4 and §4.7: the owner's thinking-level table takes effect. Each preview call runs at the level the
  * table picks for its step (the step's override, else the AI's usual level, else the row's default, which is today's
- * request); a repair POST inside a call (the patch follow-up, the full re-ask) runs at the AI's `slip_fix` level when
- * the owner set one. Every gateway here is built exactly as the runner builds a preview target (the guarded fetch,
+ * request); a follow-up inside a call (the patch follow-up, the full re-ask) runs at that same level, whatever `slip_fix`
+ * the owner set (that level is the copy call's only). Every gateway here is built exactly as the runner builds a preview target (the guarded fetch,
  * providerTargetGatewayControls then previewTargetGatewayControls, inside withPreviewProviderCallPolicy), so every body
  * below is one the gate accepts.
  */
@@ -199,32 +199,32 @@ describe("each call runs at the level the owner's table picks for its step", () 
     const { gateway, target, executions } = harness(DEEPSEEK, { [DEEPSEEK]: { level: "low" } });
     await expect((async () => gateway.call({ ...plainRequest(target, "PANEL:root", "served"), thinkingLevel: "low" }))())
       .rejects.toMatchObject({ code: "PROVIDER_THINKING_LEVEL_UNSUPPORTED" });
-    // Nor may the caller pick the repair level: that is the owner's slip_fix alone.
+    // Nor may the caller pick a follow-up's level: it is the call's own.
     await expect((async () => gateway.call({ ...panelRequest(target), repairThinkingLevel: "low" }))())
       .rejects.toMatchObject({ code: "PROVIDER_THINKING_LEVEL_UNSUPPORTED" });
     expect(executions).toHaveLength(0);
   });
 });
 
-describe("repair POSTs run at the AI's slip_fix level (Review Focus 4)", () => {
+describe("a follow-up to the same AI runs at the call's own level; slip_fix is the copy call's only (Review Focus 4)", () => {
   const SLIP_FIX = { [DEEPSEEK]: { level: "high", steps: { slip_fix: "low" } } };
 
-  it("a served panel call's patch follow-up runs at slip_fix; the first POST at the call's level; the ledger records both", async () => {
+  it("a served panel call's patch follow-up runs at the call's level, even with a slip_fix in the table; the ledger records both", async () => {
     const { gateway, target, executions, ledger } = harness(DEEPSEEK, SLIP_FIX, [{ content: POSITION_SLIP }, { content: "{\"value_laden\": false}" }]);
     const result = await gateway.call(panelRequest(target));
     expect(result.repairForm).toBe("PATCH");
-    expect(efforts(executions)).toEqual(["high", "low"]);
-    expect(ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "low"]);
+    expect(efforts(executions)).toEqual(["high", "high"]);
+    expect(ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "high"]);
   });
 
-  it("the full re-ask runs at slip_fix too, after a patch and without one", async () => {
+  it("the full re-ask runs at the call's level too, after a patch and without one", async () => {
     const patched = harness(DEEPSEEK, SLIP_FIX, [{ content: POSITION_SLIP }, { content: "{}" }, { content: fixedPosition(true) }]);
     expect((await patched.gateway.call(panelRequest(patched.target))).repairForm).toBe("FULL");
-    expect(efforts(patched.executions)).toEqual(["high", "low", "low"]);
-    expect(patched.ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "low", "low"]);
+    expect(efforts(patched.executions)).toEqual(["high", "high", "high"]);
+    expect(patched.ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "high", "high"]);
     const prose = harness(DEEPSEEK, SLIP_FIX, [{ content: "I think the answer is yes." }, { content: fixedPosition(true) }]);
     expect((await prose.gateway.call(panelRequest(prose.target))).repairForm).toBe("FULL");
-    expect(efforts(prose.executions)).toEqual(["high", "low"]);
+    expect(efforts(prose.executions)).toEqual(["high", "high"]);
   });
 
   it("with no slip_fix every POST of the call runs at the call's level", async () => {
@@ -238,14 +238,34 @@ describe("repair POSTs run at the AI's slip_fix level (Review Focus 4)", () => {
     expect(efforts(none.executions)).toEqual(["high", "high"]);
   });
 
-  it("the step's own override and slip_fix combine: the panel's first POST at judge_panel, its repair at slip_fix", async () => {
+  it("the step's own override sets the follow-up's level too: the panel's two POSTs both at judge_panel", async () => {
     const { gateway, target, executions } = harness(DEEPSEEK, { [DEEPSEEK]: { steps: { judge_panel: "none", slip_fix: "low" } } },
       [{ content: POSITION_SLIP }, { content: "{\"value_laden\": false}" }]);
     await gateway.call(panelRequest(target));
-    expect(efforts(executions)).toEqual(["none", "low"]);
+    expect(efforts(executions)).toEqual(["none", "none"]);
   });
 
-  it("the storyteller's repair runs at slip_fix", async () => {
+  it("Haiku on the live table (judging at high, slip_fix medium): the follow-up's request is the first send's with only the added turns", async () => {
+    const live = { [HAIKU]: { level: "medium", steps: { judge_panel: "high", reviewer: "high", slip_fix: "medium" } } };
+    const { gateway, target, executions, ledger } = harness(HAIKU, live, [{ content: POSITION_SLIP }, { content: "{\"value_laden\": false}" }]);
+    const result = await gateway.call(panelRequest(target));
+    expect(result.repairForm).toBe("PATCH");
+    expect(executions).toHaveLength(2);
+    type Sent = Record<string, unknown> & { messages: readonly unknown[] };
+    const [first, second] = bodies(executions) as [Sent, Sent];
+    // Same model, room, system text and effort; the first send's turns, byte for byte, then the AI's own reply and one block.
+    const { messages: firstTurns, ...firstRest } = first;
+    const { messages: secondTurns, ...secondRest } = second;
+    expect(secondRest).toEqual(firstRest);
+    expect(JSON.stringify(secondTurns.slice(0, firstTurns.length))).toBe(JSON.stringify(firstTurns));
+    expect((secondTurns.slice(firstTurns.length) as readonly { role: string }[]).map(turn => turn.role)).toEqual(["assistant", "user"]);
+    expect(first.output_config).toEqual({ effort: "high" });
+    // The first send marks its material for the cache, since a follow-up at the same effort can read it.
+    expect((firstTurns[0] as { content: readonly { cache_control?: unknown }[] }).content[0]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "high"]);
+  });
+
+  it("the storyteller's follow-up runs at the call's level", async () => {
     // The patch answers each refused citation path with the right ref (provider-preview-story-repair.test.ts).
     const refused = classifyStoryContent(story("P99"), INDEX);
     const paths = refused.parseStatus === "PARSED" ? [] : schemaFailurePaths(refused.parseError) ?? [];
@@ -254,8 +274,8 @@ describe("repair POSTs run at the AI's slip_fix level (Review Focus 4)", () => {
       [{ content: story("P99") }, { content: JSON.stringify(Object.fromEntries(paths.map(path => [path, "P1"]))) }]);
     const result = await gateway.call(storyRequest(target));
     expect(result.repairAttempts).toBe(1);
-    expect(efforts(executions)).toEqual(["high", "low"]);
-    expect(ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "low"]);
+    expect(efforts(executions)).toEqual(["high", "high"]);
+    expect(ledger.map(entry => entry.thinkingLevel)).toEqual(["high", "high"]);
   });
 
   it("a length retry re-sends the original packet, so it stays at the call's level", async () => {
@@ -272,6 +292,6 @@ describe("repair POSTs run at the AI's slip_fix level (Review Focus 4)", () => {
       providerRef: targetOf(DEEPSEEK).providerRef, contractHash: "contract:synthetic", leg: { kind: "primary-root" as const },
       bound: { maxAttempts: 3, tokenCeiling: 8192, deadlineMs: 600_000 } });
     expect(judged.valueLaden).toBe(false);
-    expect(efforts(executions)).toEqual(["high", "low"]);
+    expect(efforts(executions)).toEqual(["high", "high"]);
   });
 });

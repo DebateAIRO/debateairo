@@ -6,7 +6,7 @@
  *  (a) a broken form: code's salvage, then the SAME AI asked again (the first request's bytes first, so the vendor's cache reads
  *      them), and only a reply still broken in form goes to the cheap word-for-word copy by the repair model;
  *  (b) a readable reply refused at named members: the short follow-up to the SAME AI (its first request, its own reply as its own
- *      turn, only the failing paths), at the owner's slip_fix level, the first request's bytes first so the vendor's cache reads them;
+ *      turn, only the failing paths), at the call's own level, the first request's bytes first so the vendor's cache reads them;
  *  (c) a reply cut off at its limit: sent again with more room where the call has any left below the gates' cap, one level of
  *      thinking lower where thinking ate the room.
  * A transport failure still ends the call after one send. Each send is admitted against the closing's reserve before it leaves, and
@@ -45,7 +45,7 @@ const GATES = {
   free_model_ids: [GLM, HAIKU], premium_model_ids: [GLM, HAIKU]
 };
 const CONFIG = parsePreviewProviderTestConfig(JSON.stringify(GATES))!;
-/** The owner's table with a slip_fix level for GLM: its repair sends think at it. */
+/** The owner's table with a slip_fix level for GLM: only the copy call thinks at it, never a follow-up. */
 const SLIP_FIX = parsePreviewProviderTestConfig(JSON.stringify({ ...GATES, thinking_levels: { [GLM]: { steps: { slip_fix: "low" } } } }))!;
 /** The most an ordinary call may ask on the gates (packages/providers preview-models.ts PREVIEW_ANSWER_CAP_TOKENS): every row's bound. */
 const GATE_CAP = 32_768;
@@ -156,8 +156,8 @@ describe("the report family on the shared gates: the policy", () => {
     expect(INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound.tokenCeiling).toBe(8_192);
   });
 
-  it("runs the second send at the owner's slip_fix level when the table has one", async () => {
-    expect((await forwarded(familyRequest("INVESTIGATION_REPORT:ANSWER_CHECK:1", "EVALUATOR"), SLIP_FIX)).repairThinkingLevel).toBe("low");
+  it("runs the second send at the call's own level, even when the table has a slip_fix level", async () => {
+    expect((await forwarded(familyRequest("INVESTIGATION_REPORT:ANSWER_CHECK:1", "EVALUATOR"), SLIP_FIX)).repairThinkingLevel).toBeUndefined();
     expect((await forwarded(familyRequest("INVESTIGATION_REPORT:ANSWER_CHECK:1", "EVALUATOR"))).repairThinkingLevel).toBeUndefined();
   });
 });
@@ -217,7 +217,7 @@ async function answerStep(checker: ProviderGateway, writer?: ProviderGateway) {
 const VERDICT_REFUSED = "{\"satisfied\": \"yes\", \"problem\": null, \"part\": null}";
 
 describe("(b) a report check refused at a named member: the short follow-up to the same AI", () => {
-  it("asks only the failing member, with the first request's bytes first and its own reply as its own turn, at slip_fix", async () => {
+  it("asks only the failing member, with the first request's bytes first and its own reply as its own turn, at the call's level", async () => {
     const glm = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }], SLIP_FIX);
     const { written } = await answerStep(glm.routed());
     expect(written.outcome.outcome).toBe("READY");
@@ -234,8 +234,8 @@ describe("(b) a report check refused at a named member: the short follow-up to t
       .map((field) => [field.name, field.content] as const));
     expect(fields.get("machine_rejection_paths")).toBe("satisfied");
     expect(fields.get("machine_reply_form")).toBe("PATCH");
-    // The same response form and room; only the thinking level is the owner's slip_fix.
-    expect([first.reasoning_effort, second.reasoning_effort]).toEqual(["high", "low"]);
+    // The same response form, room and thinking level: the table's slip_fix is the copy call's, never a follow-up's.
+    expect([first.reasoning_effort, second.reasoning_effort]).toEqual(["high", "high"]);
     expect(maxTokensOf(second)).toBe(maxTokensOf(first));
     expect(second.response_format).toEqual(first.response_format);
     expect(glm.artifacts.map((artifact) => [artifact.replyForm, artifact.replyFailureClass, artifact.parseStatus]))

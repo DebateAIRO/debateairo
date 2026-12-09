@@ -11,7 +11,7 @@ import { THINKING_LEVEL_DEFAULT_ONLY, debateRoleFromCallSiteKey, exhaustive, len
 import { previewModelRow, type PreviewEffort, type PreviewModelRow } from "./preview-models.js";
 
 /**
- * Spec 2026-10-12 §4.3: the step names a table may override (slip_fix = a repair POST inside a call). Web search (plan
+ * Spec 2026-10-12 §4.3: the step names a table may override (slip_fix = the copy call, a structure-repair call). Web search (plan
  * 2026-10-30 task W1-5): the web step's four, after today's ten — the planner, reader 1 reading every page, the top-3
  * pick, and readers 2 and 3 on the top pages (the plan sets them low in the line-up's thinking table).
  */
@@ -175,8 +175,9 @@ function codeStepLevel(row: PreviewModelRow, step: PreviewThinkingStep | null): 
 }
 
 /**
- * Spec 2026-10-12 §4.3–§4.4: the level a repair POST inside a call runs at, when the owner set `slip_fix` for this AI;
- * undefined means the repair runs at its step's own level, as today.
+ * Spec 2026-10-12 §4.3: the `slip_fix` level the owner set for this AI, or undefined: the copy call's level (a structure-repair
+ * call's step is `slip_fix`, `previewThinkingStepOf`, read like any step's). A follow-up inside a call runs at the call's own
+ * level, so its request keeps the first send's start and the vendor's cache serves it.
  */
 export function previewSlipFixLevel(levels: PreviewThinkingLevels | undefined, row: PreviewModelRow): PreviewEffort | undefined {
   return levels?.[row.model]?.steps?.slip_fix;

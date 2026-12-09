@@ -100,7 +100,7 @@ export function practiceTryTier(row: PreviewModelRow, tokenCeiling: unknown): Pr
 /** The token table: one row per AI and step, in model then step order. */
 export function practiceTokenRows(attempts: readonly PracticeMeasuredAttempt[]): readonly PracticeTokenRow[] {
   // L25: a LENGTH_RETRY try of the same call (same AI, same call site), right after its cut-off try, at a level strictly
-  // below that try's on the AI's own menu. A repair POST at slip_fix and a retry that thought more are not counted.
+  // below that try's on the AI's own menu. A follow-up and a retry that thought more are not counted.
   const thoughtLess = new Set<PracticeMeasuredAttempt>();
   const last = new Map<string, PracticeMeasuredAttempt>();
   for (const attempt of attempts) {
