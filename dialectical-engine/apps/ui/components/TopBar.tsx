@@ -224,7 +224,7 @@ function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; in
               <button role="menuitem" type="button" data-menu="mode"
                 aria-label={t(catalog, currentMode() === "chamber" ? "chrome.lightOrDarkToLight" : "chrome.lightOrDarkToDark")}
                 onClick={(event) => { const source = event.currentTarget; close(); switchMode(source, { instant: true }); }}>
-                <I.moon />{t(catalog, "chrome.lightOrDark")}
+                {currentMode() === "chamber" ? <I.sun /> : <I.moon />}{t(catalog, "chrome.lightOrDark")}
               </button>
               <a role="menuitem" href="/settings" onClick={() => close(false)}><I.gear />{t(catalog, "chrome.settings")}</a>
               <ReportProblemLink role="menuitem" onPress={() => close(false)}><I.mail />{t(catalog, "chrome.beta.report")}</ReportProblemLink>
