@@ -80,14 +80,16 @@ function store() {
     recordPathOutcome: async (input: Readonly<{ pathId: PathId; outcome: unknown }>) => { rows.set(input.pathId, input.outcome); return "RECORDED" as const; }
   } as PathOutcomesJob["store"] };
 }
-function jobOf(gateway: ProviderGateway, backups: readonly Readonly<{ providerRef: string; maker: string }>[] | undefined, free = false) {
+function jobOf(gateway: ProviderGateway, backups: readonly Readonly<{ providerRef: string; maker: string }>[] | undefined,
+  backupWroteEarlier?: string) {
   const logged: Array<Readonly<{ event: string; detail: Record<string, unknown> }>> = [];
   const memory = store();
   const writerBackups: StoryCheckerBackups | undefined = backups === undefined ? undefined
     : Object.freeze({ candidates: candidatesOf(backups, gateway), makers: MEMBERS.map(({ providerRef, maker }) => ({ providerRef, maker })) });
-  const job: PathOutcomesJob = Object.freeze({ runId: RUN, free, question: QUESTION, readingLevel: null, language: Object.freeze({ name: "English", tag: "en" }),
+  const job: PathOutcomesJob = Object.freeze({ runId: RUN, free: false, question: QUESTION, readingLevel: null,
+    language: Object.freeze({ name: "English", tag: "en" }),
     paths: [PATH], seats: pathsFinalSeatsOf([HAIKU, GLM])!, gateway, store: memory.store, tokenCount: undefined,
-    ...(writerBackups === undefined ? {} : { writerBackups }),
+    ...(writerBackups === undefined ? {} : { writerBackups }), ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
     log: (event: string, detail: Record<string, unknown>) => { logged.push({ event, detail }); } });
   return { job, logged, rows: memory.rows };
 }
@@ -148,7 +150,7 @@ describe("a path's answer so far: a backup writer of another company", () => {
     expect(sendsOf(none.requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku"]);
   });
 
-  it.each(["RUN_COST_ENVELOPE_MONEY_REACHED", "CALL_BUDGET_EXHAUSTED", "RUN_MONTH_PAUSED", "PRIVATE_CONTENT_ERASED", "CALL_LANE_STOPPED"])(
+  it.each(["RUN_COST_ENVELOPE_MONEY_REACHED", "RUN_COST_ENVELOPE_EXHAUSTED", "RUN_MONTH_PAUSED", "PRIVATE_CONTENT_ERASED", "CALL_LANE_STOPPED"])(
     "a stop (%s) never leads to the backup", async (code) => {
       const { gateway, requests } = scripted(byRole(() => written("Never asked.")),
         (request) => (request.providerRef === HAIKU.providerRef ? new TypedDomainError(code, "stopped") : undefined));
@@ -157,6 +159,17 @@ describe("a path's answer so far: a backup writer of another company", () => {
       expect(sendsOf(requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku"]);
       expect(logged.map((entry) => entry.event)).not.toContain(STORY_BACKUP_USED);
     });
+
+  it("Haiku's allowance at the site spent by an earlier copy (CALL_BUDGET_EXHAUSTED): the backup writes, as for that copy's refusals", async () => {
+    const { gateway, requests } = scripted(byRole(() => written("DeepSeek's answer.")),
+      (request) => (request.providerRef === HAIKU.providerRef ? new TypedDomainError("CALL_BUDGET_EXHAUSTED", "path-outcome:b1") : undefined));
+    const { job, logged } = jobOf(gateway, [DEEPSEEK, MIMO]);
+    expect((await runPathOutcomeFor(job, PATH.pathId)).text?.line).toBe("DeepSeek's answer.");
+    expect(sendsOf(requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:WRITER:1:1 ref-deepseek", "PATH_OUTCOME:CHECKER:1:1 ref-glm"]);
+    // The backup's attempts are its own at the writer's site, never counted against Haiku's spent ones.
+    expect(requests.map((request) => request.attemptScope)).toEqual([undefined, "actor", undefined]);
+    expect(logged.find((entry) => entry.event === STORY_BACKUP_USED)?.detail).toMatchObject({ signal: "SPENT_EARLIER", backupModel: "ref-deepseek" });
+  });
 });
 
 describe("a resumed copy keeps the backup an earlier copy got answered", () => {
@@ -181,21 +194,37 @@ describe("a resumed copy keeps the backup an earlier copy got answered", () => {
     } };
     expect((await runPathOutcomeFor(jobOf(recording, [DEEPSEEK, MIMO]).job, PATH.pathId)).text?.line).toBe("ref-deepseek's answer.");
 
-    /** The resumed copy: every call through the run's replay of this path's record; the new release's rows put MiMo first. */
-    const resumed = async (keepTheEarlierChoice: boolean) => {
+    /**
+     * The resumed copy: every call through the run's replay of this path's record; the new release's rows put MiMo first. `runner`:
+     * the record read as the runner reads it (the backup that answered the first write goes first, and is asked straight away);
+     * `orderOnly`: its order kept, without going to it straight away; `newRows`: the new rows alone.
+     */
+    const resumed = async (read: "runner" | "orderOnly" | "newRows") => {
       const sent = scripted(byRole((ref) => (ref === HAIKU.providerRef ? REFUSED : written(`${ref}'s answer.`))));
       const book = createReplayBook({ calls: recordedCalls(recorded), earlierNodes: [] });
       const gateway = replayingGateway(book, sent.gateway);
       const newOrder = [MIMO, DEEPSEEK];
       const asked = book.answeredBy((key) => key === "PATH_OUTCOME:WRITER:1:1");
-      const order = keepTheEarlierChoice ? askedFirstThenCheapest(newOrder, (member) => member.providerRef, () => undefined, asked) : newOrder;
-      const outcome = await runPathOutcomeFor(jobOf(gateway, order).job, PATH.pathId);
-      return { sent: sendsOf(sent.requests), line: outcome.text?.line };
+      expect(asked).toEqual(["ref-deepseek"]);
+      const order = read === "newRows" ? newOrder : askedFirstThenCheapest(newOrder, (member) => member.providerRef, () => undefined, asked);
+      const earlier = read === "runner" ? asked.find((ref) => ref !== HAIKU.providerRef) : undefined;
+      const { job, logged } = jobOf(gateway, order, earlier);
+      const outcome = await runPathOutcomeFor(job, PATH.pathId);
+      return { sent: sendsOf(sent.requests), line: outcome.text?.line, told: logged.find((entry) => entry.event === STORY_BACKUP_USED)?.detail.signal };
     };
-    // Haiku's refused write is asked again (the record holds no answer of it); DeepSeek's draft and GLM's check come back, unsent.
-    expect(await resumed(true)).toEqual({ sent: ["PATH_OUTCOME:WRITER:1:1 ref-haiku"], line: "ref-deepseek's answer." });
+    // As the runner reads the record: DeepSeek's draft and GLM's check come back, and nothing is sent, Haiku's refused write neither.
+    expect(await resumed("runner")).toEqual({ sent: [], line: "ref-deepseek's answer.", told: "ANSWERED_EARLIER" });
+    // The order alone would buy Haiku's refused write again (the record holds no answer of it) before DeepSeek's comes back.
+    expect(await resumed("orderOnly")).toEqual({ sent: ["PATH_OUTCOME:WRITER:1:1 ref-haiku"], line: "ref-deepseek's answer.", told: "UNUSABLE" });
     // Ordered by the new rows alone, MiMo's answer is bought beside the one the lost copy already paid for.
-    expect(await resumed(false)).toEqual({ sent: ["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:WRITER:1:1 ref-mimo",
-      "PATH_OUTCOME:CHECKER:1:1 ref-glm"], line: "ref-mimo's answer." });
+    expect(await resumed("newRows")).toEqual({ sent: ["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:WRITER:1:1 ref-mimo",
+      "PATH_OUTCOME:CHECKER:1:1 ref-glm"], line: "ref-mimo's answer.", told: "UNUSABLE" });
+  });
+
+  it("a backup that answered earlier but may no longer be one (now of the checker's company, or not a member): Haiku writes first", async () => {
+    const { gateway, requests } = scripted(byRole(() => written("Haiku's answer.")));
+    const { job } = jobOf(gateway, [DEEPSEEK, MIMO], GLM_TWIN.providerRef);
+    expect((await runPathOutcomeFor(job, PATH.pathId)).text?.line).toBe("Haiku's answer.");
+    expect(sendsOf(requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:CHECKER:1:1 ref-glm"]);
   });
 });

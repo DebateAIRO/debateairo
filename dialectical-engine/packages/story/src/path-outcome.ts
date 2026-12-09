@@ -25,7 +25,7 @@ import {
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, pickBackupStoryteller, storyBackupCheckerOf, storyBackupSignalOf, type StoryCheckerBackups
+  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, pickBackupStoryteller, storyBackupCheckerOf, storyCheckerBackupSignalOf, type StoryCheckerBackups
 } from "./backup.js";
 import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 
@@ -411,13 +411,20 @@ export type PathOutcomeRunCall = Readonly<{
   /**
    * The run's members a backup writer may be, in the order they are asked (the runner's: those an earlier copy of the run already
    * asked here first, then cheapest first), and every member's company. When the first write of the path's answer fails with a
-   * backup signal (`storyBackupSignalOf`: its reply refused after the same AI's own tries, cut off with no room left, or its model
-   * unreachable or too slow), the first of neither the writer's company nor the checker's writes its own new answer to the same
-   * request, at the same call site; it never sees or edits the refused one. Its draft is checked, and revised in round 2, as the
-   * writer's would be. A money stop, the attempt allowance, the month wall and a stopped or erased run give no signal and never lead
-   * here. At most one backup. Absent: no backup writer.
+   * backup signal (`storyCheckerBackupSignalOf`: its reply refused after the same AI's own tries, cut off with no room left, its model
+   * unreachable or too slow, or its allowance at the call site spent by an earlier copy of the run), the first of neither the
+   * writer's company nor the checker's writes its own new answer to the same request, at the same call site; it never sees or edits
+   * the refused one. Its draft is checked, and revised in round 2, as the writer's would be. A money stop, the run's attempt ceiling,
+   * the month wall and a stopped or erased run give no signal and never lead here. At most one backup. Absent: no backup writer.
    */
   writerBackups?: StoryCheckerBackups;
+  /**
+   * The member an earlier copy of the run got this path's first write from, when that was a backup writer (the run's record holds
+   * its answer). The first write goes to it straight away, so the replay hands its answer back and the writer's refused write is not
+   * bought again. Taken only while it may still be the backup (one of `writerBackups`' candidates, of neither the writer's nor the
+   * checker's company); otherwise, and when absent, the writer writes first, as on a first copy.
+   */
+  backupWroteEarlier?: string;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -477,8 +484,10 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
     const write = async (writerRef: string) => {
       const reading = rememberingAcceptedReply((content, reply) =>
         classifyPathOutcomeContent(content, call.material.index, reply, call.writerLanguageCheck));
-      const request = outcomeRequest(call, { site: "WRITER", round, providerRef: writerRef, contract: call.material.contracts.writer,
+      const asked = outcomeRequest(call, { site: "WRITER", round, providerRef: writerRef, contract: call.material.contracts.writer,
         material: call.material.fields, classifyContent: reading.classifyContent, revision });
+      // A backup's attempts at the writer's call site are its own, never counted against the writer's spent ones.
+      const request = writerRef === call.writerRef ? asked : Object.freeze({ ...asked, attemptScope: "actor" as const });
       const result = await call.send(request);
       const accepted = reading.acceptedAs(result.content);
       const body = parsePathOutcomeDraft(result.content, call.material.index, accepted.reply);
@@ -486,22 +495,33 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
       draftWriter.set(round, writerRef);
       return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, writerRef), body };
     };
+    // Only the first write, which has no draft to keep, is handed to a backup; a refused revision keeps the earlier draft.
+    const firstWrite = revision === null && priorDraft === null;
+    const backups = call.writerBackups;
+    const backupAmong = (candidates: StoryCheckerBackups["candidates"]) => backups === undefined ? null
+      : pickBackupStoryteller({ candidates, firstRef: call.writerRef, checkerRef: call.checkerRef, makers: backups.makers });
+    const told = { step: "PATH_OUTCOME", round, firstModel: call.writerRef };
+    // A resumed copy whose earlier copy got this write from a backup: that backup is asked first, and its recorded answer comes back.
+    const earlier = firstWrite && backups !== undefined && call.backupWroteEarlier !== undefined
+      ? backupAmong(backups.candidates.filter((candidate) => candidate.providerRef === call.backupWroteEarlier)) : null;
+    if (earlier !== null) {
+      call.log(STORY_BACKUP_USED, { ...told, signal: "ANSWERED_EARLIER", backupModel: earlier.providerRef });
+      return await write(earlier.providerRef);
+    }
     const author = revision === null ? call.writerRef : draftWriter.get(round - 1) ?? call.writerRef;
     try {
       return await write(author);
     } catch (error) {
-      // Only the first write, which has no draft to keep, is handed to a backup; a refused revision keeps the earlier draft.
-      const signal = revision === null && priorDraft === null ? storyBackupSignalOf(error) : null;
-      const backups = call.writerBackups;
+      // An allowance spent by an earlier copy is a signal too: that copy's refusals are the reason, and a backup it got answered is
+      // in the record.
+      const signal = firstWrite ? storyCheckerBackupSignalOf(error) : null;
       if (signal === null || backups === undefined) throw error;
-      const backup = pickBackupStoryteller({ candidates: backups.candidates, firstRef: call.writerRef, checkerRef: call.checkerRef,
-        makers: backups.makers });
-      const told = { step: "PATH_OUTCOME", round, signal, firstModel: call.writerRef };
+      const backup = backupAmong(backups.candidates);
       if (backup === null) {
-        call.log(STORY_BACKUP_UNAVAILABLE, { ...told, reason: "NO_CANDIDATE" });
+        call.log(STORY_BACKUP_UNAVAILABLE, { ...told, signal, reason: "NO_CANDIDATE" });
         throw error;
       }
-      call.log(STORY_BACKUP_USED, { ...told, backupModel: backup.providerRef });
+      call.log(STORY_BACKUP_USED, { ...told, signal, backupModel: backup.providerRef });
       return await write(backup.providerRef);
     }
   };

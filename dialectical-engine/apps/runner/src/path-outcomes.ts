@@ -93,6 +93,12 @@ export type PathOutcomesJob = Readonly<{
    * writer's nor the checker's writes its own new answer (packages/story path-outcome.ts `writerBackups`). Absent: no backup writer.
    */
   writerBackups?: StoryCheckerBackups;
+  /**
+   * The backup writer an earlier copy of the run got the path's first write from (its answer is in the path's record): a one-path
+   * job's first write goes to it straight away, and the writer's refused write is not bought again (packages/story path-outcome.ts
+   * `backupWroteEarlier`). Absent: the writer first.
+   */
+  backupWroteEarlier?: string;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -298,6 +304,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     checkerLanguageCheck: replyLanguageCheckFor(job.question.line, lock, PATH_OUTCOME_CHECKER_PROSE),
     ...(job.checkerBackups === undefined ? {} : { checkerBackups: job.checkerBackups }),
     ...(job.writerBackups === undefined ? {} : { writerBackups: job.writerBackups }),
+    ...(job.backupWroteEarlier === undefined ? {} : { backupWroteEarlier: job.backupWroteEarlier }),
     log
   });
   if (written.outcome === "FAILED") {

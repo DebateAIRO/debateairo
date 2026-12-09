@@ -11191,8 +11191,12 @@ export class WalkingSkeletonRunner {
               (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
               .map((candidate) => Object.freeze({ ...candidate, provider: gateway }))) });
           const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, 1);
+          const firstWrittenBy = book.answeredBy((key) => key === writerSite);
+          // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
+          const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== pathOutcomesBase.seats.writer.providerRef);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
-            writerBackups: backupsOf(book.answeredBy((key) => key === writerSite)),
+            ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
+            writerBackups: backupsOf(firstWrittenBy),
             checkerBackups: backupsOf(book.answeredBy((key) => key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)
               && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
         },
