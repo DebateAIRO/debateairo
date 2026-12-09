@@ -23,6 +23,8 @@ export const FORGET_ERASED_DEBATE_PATH_SUGGESTIONS = "identity.forget_erased_deb
 export const FORGET_ERASED_DEBATE_PUBLISH_WAIT = "identity.forget_erased_debate_publish_wait(uuid)" as const;
 /** 0242: one debate's late story or report, with a late story's sealed material. */
 export const FORGET_ERASED_DEBATE_LATE_WORK = "identity.forget_erased_debate_late_work(uuid)" as const;
+/** 0243: the expected figure the debate was asked with. */
+export const FORGET_ERASED_DEBATE_EXPECTED_FIGURE = "identity.forget_erased_debate_expected_figure(uuid)" as const;
 
 /**
  * R22 item 16 (owner, 2026-10-29: "Yes, delete them too"): deleting one private debate also deletes its V4 page memory
@@ -70,6 +72,7 @@ export async function finalizeWithPageMemory<Outcome extends string>(
         await client.query("SELECT identity.forget_erased_debate_public_tree($1)", [runId]);
         await client.query("SELECT identity.forget_erased_debate_publish_wait($1)", [runId]);
         await client.query("SELECT identity.forget_erased_debate_late_work($1)", [runId]);
+        await client.query("SELECT identity.forget_erased_debate_expected_figure($1)", [runId]);
       }
       await client.query("COMMIT");
       return outcome;

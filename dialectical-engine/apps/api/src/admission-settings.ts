@@ -44,7 +44,10 @@ import {
   CostEnvelopeGuard,
   PostgresModelSpendStore,
   PostgresRecentRunUsageSource,
+  PostgresCallChargeSource,
+  PostgresExpectedRunSampleSource,
   PostgresTypicalRunSampleSource,
+  RecentChargesExpectedEstimator,
   RecentChargesTypicalEstimator,
   RecentRunsCostEstimator,
   assertRunCeilingCoversOneCall,
@@ -55,6 +58,8 @@ import {
   type RecentRunUsageSource
 } from "@debateai/budget";
 import { firstCallsByPlanRoster, firstPositionCallProjections } from "@debateai/judgement";
+import type { ExpectedRoomEstimator } from "./ask-room.js";
+import { expectedModelOfProviderRef, expectedRoomEstimatorOf } from "./expected-room.js";
 import { firstCallPlanModels, type RoleRotationCounts } from "@debateai/scorecard";
 import {
   assertPreviewProviderTargets,
@@ -247,6 +252,12 @@ export type AdmissionVersionSettings = Readonly<{
    * beside it, with the room only. It decides nothing. Left out: none.
    */
   typicalEstimator?: RecentChargesTypicalEstimator | null;
+  /**
+   * The expected figure for a question on this version (expected-room.ts): measured from its kind's finished runs or built from its
+   * planned calls, capped as `estimator` is; built beside it, with the room only. Where it answers, the room measures and holds the
+   * question with its high member. Left out: none.
+   */
+  expectedEstimator?: ExpectedRoomEstimator | null;
   /** Addition D16: the version's own preview configuration (its line-up over the env's gate part); undefined off the preview. */
   previewConfig: PreviewProviderTestConfig | undefined;
   /** Contract A §5: the version's start-of-debate gate terms (preview only). */
@@ -367,6 +378,13 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
       // The typical figure shown before a start: what similar finished runs were really charged, under the same cap.
       typicalEstimator: site.recentRunUsage === null ? null : new RecentChargesTypicalEstimator({
         source: new PostgresTypicalRunSampleSource(pool),
+        maximumMicros: mostOneRunMaySpendMicros(guardPolicy),
+        start: site.costEstimateStart
+      }),
+      // The expected figure's estimator, under the same cap; the version's rows that plan a question are added below.
+      expectedCostEstimator: site.recentRunUsage === null ? null : new RecentChargesExpectedEstimator({
+        samples: new PostgresExpectedRunSampleSource(pool),
+        calls: new PostgresCallChargeSource(pool, expectedModelOfProviderRef),
         maximumMicros: mostOneRunMaySpendMicros(guardPolicy),
         start: site.costEstimateStart
       })
@@ -503,6 +521,9 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
     dailyGuard: money?.dailyGuard ?? null,
     estimator: money?.estimator ?? null,
     typicalEstimator: money?.typicalEstimator ?? null,
+    expectedEstimator: money === null || money.expectedCostEstimator === null ? null : expectedRoomEstimatorOf({
+      estimator: money.expectedCostEstimator, shapePolicy: debateShapeInForcePolicy, enginePolicy: engineInForcePolicy, previewConfig
+    }),
     previewConfig,
     previewBudgetGate,
     callTokenCeilings,

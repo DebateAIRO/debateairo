@@ -82,19 +82,39 @@ export function startRunBuiltPaths(widths: DebateShapeWidths, plan: DebateShapeP
  */
 export const DIG_RUN_BUILT = Object.freeze({ paths: 1 } as const);
 
+/** The paths an ask carries, by where they come from and how many: chosen from a menu, or a dig's picks (or picks combined); null: none. */
+export type CarriedPaths = Readonly<{ source: "MENU" | "DIG_PICKS"; count: number }> | null;
+
 /**
- * The ask's start shape: null when the step does not run for it (no widths); the verified paths' count and source when
- * the ask carried them (their check against How wide is the verifier's, Task 33); else the run builds its own list
- * (RUN_BUILT): a dig (`dig`: the ask has a parent or a public parent) at DIG_RUN_BUILT.paths, any other ask at the default
- * width.
+ * A dig's picks as its ask carries them when the page sends picks and no paths: one path per pick (DIG_PICKS), as the hand-over makes
+ * them (start-paths-at-ask.ts `pathsOfPicks`, which reads this); nothing without a pick.
+ */
+export function carriedPicksOf(picks: number): Readonly<{ source: "DIG_PICKS"; count: number }> | null {
+  if (!Number.isSafeInteger(picks) || picks < 0) throw new TypeError("CARRIED_PICKS_INVALID");
+  return picks === 0 ? null : Object.freeze({ source: "DIG_PICKS" as const, count: picks });
+}
+
+/**
+ * THE ONE RULE for what a debate or a dig argues, from what its ask carries: the carried paths, as many and from where they came;
+ * nothing carried, the run builds its own list (RUN_BUILT): one path for a dig (DIG_RUN_BUILT), the default width for a first debate
+ * (`defaultWidth`). The ask reads it through `askStartShapeOf`; the room read through ask-room.ts `expectedQuestionOf`, with what the
+ * page sends for the choice it shows, so a read and an ask with the same choices plan the same debate.
+ */
+export function startShapeOfCarried(carried: CarriedPaths, dig: boolean, defaultWidth: number): AskStartShape {
+  if (carried === null) return Object.freeze({ paths: dig ? DIG_RUN_BUILT.paths : defaultWidth, pathsSource: "RUN_BUILT" as const });
+  return Object.freeze({ paths: carried.count, pathsSource: carried.source });
+}
+
+/**
+ * The ask's start shape: null when the step does not run for it (no widths); else `startShapeOfCarried` of the verified paths (their
+ * check against How wide is the verifier's, Task 33; a dig's picks sent without paths are one path per pick, `carriedPicksOf`), a dig
+ * (`dig`: the ask has a parent or a public parent) building one path of its own, any other ask the default width.
  */
 export function askStartShapeOf(widths: DebateShapeWidths | null, plan: DebateShapePlanKey,
   verified: Readonly<{ source: "MENU" | "DIG_PICKS"; paths: readonly unknown[] }> | null, dig = false): AskStartShape | null {
   if (widths === null) return null;
-  if (verified === null) {
-    return Object.freeze({ paths: dig ? DIG_RUN_BUILT.paths : startRunBuiltPaths(widths, plan), pathsSource: "RUN_BUILT" as const });
-  }
-  return Object.freeze({ paths: verified.paths.length, pathsSource: verified.source });
+  return startShapeOfCarried(verified === null ? null : Object.freeze({ source: verified.source, count: verified.paths.length }), dig,
+    startRunBuiltPaths(widths, plan));
 }
 
 /**

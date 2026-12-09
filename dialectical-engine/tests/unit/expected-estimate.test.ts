@@ -1,0 +1,404 @@
+/**
+ * The expected figure (packages/budget/src/expected-estimate.ts): what a debate or a dig about to start will take, MEASURED from
+ * five or more finished runs of its exact kind, or FIRST, built from its planned AI calls times what such calls really cost lately.
+ * Every figure here is made up (multiples of eleven where they stand for a charge). The first block replays the three misses the
+ * live records showed: each is shown failing today's typical figure (typical-estimate.ts) and held by the expected one.
+ */
+import type { Pool } from "pg";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  PostgresCallChargeSource,
+  PostgresExpectedRunSampleSource,
+  RecentChargesExpectedEstimator,
+  callCostTableOf,
+  expectedCallKindOf,
+  expectedFamilyKey,
+  expectedFigureOf,
+  expectedKindKey,
+  plannedCallsOfPathDebate,
+  typicalRunCostFromSamples,
+  typicalStartPerPathMicros,
+  type CallCharge,
+  type ExpectedRunKind,
+  type PlannedCall,
+  type PlannedDebate,
+  type TypicalRunSample
+} from "@debateai/budget";
+import { webSitesOf, type DebateShapeV2Input } from "@debateai/register";
+
+const MAX = 50_000_000;
+
+/** A made-up path debate's sizes: two points a path, one grader, no deeper round, no scrutiny, no gap round. */
+function shape(paths: number, pathsSource: DebateShapeV2Input["pathsSource"] = "MENU", lists: Readonly<{ writers: number; gaps: number }> =
+  { writers: 0, gaps: 0 }): DebateShapeV2Input {
+  return Object.freeze({
+    plan: "plus", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths, pathsSource, runListWriters: lists.writers,
+    graders: 1, pointsPerPath: 2, deeperTopPoints: 1, gapRounds: lists.gaps, closeCallExtraGraders: 0, scrutinyRoundsPerPoint: 0,
+    scrutinyPointsPerDebate: 0, scrutinyLeverageMin: 0.5, scrutinyWeakBelow: 0.5, answerWords: 300, writerBound: 4_096, mapMergeBound: 4_096
+  }) as DebateShapeV2Input;
+}
+
+const PANEL = Object.freeze(["ai-one", "ai-two"]);
+
+function debate(paths: number, options: Partial<Pick<PlannedDebate, "web" | "origin" | "digLevel" | "shape">> = {}): PlannedDebate {
+  return Object.freeze({ shape: options.shape ?? shape(paths, options.origin === "DIG" ? "DIG_PICKS" : "MENU"), depth: 1, panelModels: PANEL,
+    comparingJudges: 0, investigations: 0, web: options.web ?? null, origin: options.origin ?? "START", digLevel: options.digLevel ?? 1 });
+}
+
+/** The three settings a person chooses, at their standard values. */
+const STANDARD = Object.freeze({ depthMode: "adaptive" as const, scrutiny: "standard" as const, answerLength: "standard" as const });
+
+/** A sample source of made-up finished runs by family and width; it counts its reads. */
+function samplesOf(byFamily: Readonly<Record<string, Readonly<Record<number, readonly number[]>>>>) {
+  const reads: string[] = [];
+  const source = {
+    readExpectedRunSamples: async ({ family }: Readonly<{ family: Omit<ExpectedRunKind, "paths"> }>) => {
+      const key = expectedFamilyKey(family);
+      reads.push(key);
+      return new Map(Object.entries(byFamily[key] ?? {}).map(([paths, costs]) => [Number(paths), costs] as const));
+    }
+  };
+  return { source, reads };
+}
+
+/** Three answered calls of one kind on one AI at 0.9, 1 and 1.1 times `micros`. */
+function threeCalls(kind: string, model: string, micros: number): CallCharge[] {
+  return [Math.round(micros * 0.9), micros, Math.round(micros * 1.1)].map((chargeMicros) => ({ kind, model, chargeMicros }));
+}
+
+/** The site's recent answered calls: every kind a path debate, a dig or a web part plans, on both AIs where the panel calls them. */
+const CALLS: readonly CallCharge[] = Object.freeze([
+  ...["ai-one", "ai-two"].flatMap((model) => [
+    ...threeCalls("JUDGE:root", model, 2_200), ...threeCalls("JUDGE:points", model, 1_650), ...threeCalls("PANEL", model, 1_100),
+    ...threeCalls("JUDGE:review", model, 1_100)
+  ]),
+  ...threeCalls("PATH_OUTCOME:WRITER", "seat-writer", 3_300), ...threeCalls("PATH_OUTCOME:CHECKER", "seat-checker", 1_100),
+  ...threeCalls("COMPOSER:SYNTHESIZER", "seat-writer", 11_000), ...threeCalls("POST_COMPOSE_R9:EVALUATOR", "seat-checker", 3_300),
+  ...threeCalls("STORY:STORYTELLER", "seat-writer", 22_000), ...threeCalls("STORY:CHECKER", "seat-checker", 5_500),
+  ...threeCalls("PATH_REWRITE:WRITER", "seat-writer", 5_500), ...threeCalls("PATH_REWRITE:CHECKER", "seat-checker", 2_200),
+  ...threeCalls("ANSWER_UPDATE:ANSWER", "seat-writer", 11_000), ...threeCalls("ANSWER_UPDATE:ANSWER_CHECK", "seat-checker", 3_300),
+  ...threeCalls("WEB:plan", "web-ai", 4_400), ...threeCalls("WEB_SEARCH", "search", 1_100), ...threeCalls("WEB:read1", "web-ai", 6_600),
+  ...threeCalls("WEB:pick", "web-ai", 2_200), ...threeCalls("WEB:read-top", "web-ai", 8_800), ...threeCalls("WEB:prepick", "web-ai", 1_100),
+  ...threeCalls("STORY:CHARTS", "seat-writer", 2_200), ...threeCalls("PATH_REWRITE:SUGGEST", "web-ai", 1_100),
+  ...threeCalls("PATH_CLIMB:WRITER", "seat-writer", 5_500), ...threeCalls("PATH_CLIMB:CHECKER", "seat-checker", 2_200),
+  ...threeCalls("MAP:list", "ai-one", 3_300), ...threeCalls("MAP:merge", "ai-one", 4_400), ...threeCalls("MAP:choose", "ai-one", 2_200)
+]);
+const TABLE = callCostTableOf(CALLS);
+
+/** What a run of this plan really took: each planned call at its kind's middle charge, times `factor`. */
+function tookFor(plan: readonly PlannedCall[], factor: number): number {
+  let total = 0;
+  for (const call of plan) total += call.calls * TABLE.perCall(call.kind, call.models)!.medianMicros;
+  return Math.round(total * factor);
+}
+
+const PREMIUM_START = typicalStartPerPathMicros({ planTier: "premium", depth: 1, web: false }, null);
+
+describe("the three misses the live records showed", () => {
+  it("a web debate on the small panel: today's guess has no web part; the expected figure counts the web reading", () => {
+    const web = webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 3, origin: "START" });
+    const plan = plannedCallsOfPathDebate(debate(3, { web }));
+    const took = tookFor(plan, 1.05);
+    // Today: the room asks for a class without web (no caller sets it), short of runs: the start figure, high 140 hundredths of it.
+    const today = typicalRunCostFromSamples({ samples: [], paths: 3, maximumMicros: MAX, startPerPathMicros: PREMIUM_START });
+    expect(took).toBeGreaterThan(today.highMicros);
+    const expected = expectedFigureOf({ samples: [], plan, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: PREMIUM_START * 3 });
+    expect(expected.basis).toBe("FIRST");
+    expect(expected.lowMicros).toBeLessThanOrEqual(took);
+    expect(took).toBeLessThanOrEqual(expected.highMicros);
+    // The web part is in it: the same debate without web reading is expected well below what this one took.
+    const noWeb = expectedFigureOf({ samples: [], plan: plannedCallsOfPathDebate(debate(3)), table: TABLE, maximumMicros: MAX,
+      fallbackTypicalMicros: PREMIUM_START * 3 });
+    expect(noWeb.typicalMicros).toBeLessThan(expected.typicalMicros);
+  });
+
+  it("a debate stored with no path count: today prices it as one path; the expected figure prices the paths it planned", () => {
+    const plan = plannedCallsOfPathDebate(debate(3, { origin: "START" }));
+    const took = tookFor(plan, 1.1);
+    const today = typicalRunCostFromSamples({ samples: [], paths: 1, maximumMicros: MAX, startPerPathMicros: PREMIUM_START });
+    expect(took).toBeGreaterThan(today.highMicros);
+    const expected = expectedFigureOf({ samples: [], plan, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: PREMIUM_START * 3 });
+    expect(expected.lowMicros).toBeLessThanOrEqual(took);
+    expect(took).toBeLessThanOrEqual(expected.highMicros);
+  });
+
+  it("a one-path dig with web reading: today divides wider digs by their paths and scales the fixed parts away", async () => {
+    const web = (paths: number) => webSitesOf({ kind: "PATHS", depth: "QUICK", paths, origin: "DIG" });
+    const onePath = plannedCallsOfPathDebate(debate(1, { web: web(1), origin: "DIG" }));
+    const fivePaths = plannedCallsOfPathDebate(debate(5, { web: web(5), origin: "DIG" }));
+    const took = tookFor(onePath, 1.05);
+    // Today: five finished five-path web digs, each per path, teach the one-path dig.
+    const wide: TypicalRunSample[] = Array.from({ length: 5 }, () => ({ costMicros: tookFor(fivePaths, 1), paths: 5 }));
+    const today = typicalRunCostFromSamples({ samples: wide, paths: 1, maximumMicros: MAX, startPerPathMicros: PREMIUM_START });
+    expect(today.basis).toBe("RUNS");
+    expect(took).toBeGreaterThan(today.highMicros);
+    // The expected figure's kind is the exact width: the five-path digs are not one-path samples, so it is built from the plan.
+    const kind: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: true, origin: "DIG", paths: 1 };
+    const { paths: _one, ...family } = kind;
+    const estimator = new RecentChargesExpectedEstimator({
+      samples: samplesOf({ [expectedFamilyKey(family)]: { 5: wide.map((sample) => sample.costMicros) } }).source,
+      calls: { readCallCharges: async () => CALLS },
+      maximumMicros: MAX
+    });
+    const expected = await estimator.expectedCost({ kind, plan: onePath });
+    expect(expected.basis).toBe("FIRST");
+    expect(expected.lowMicros).toBeLessThanOrEqual(took);
+    expect(took).toBeLessThanOrEqual(expected.highMicros);
+  });
+});
+
+describe("expectedFigureOf", () => {
+  it("MEASURED from five runs of the kind: the median, the 10th and 90th percentiles, widened to the measured spread", () => {
+    // Sorted 1100, 2200, 3300, 4400, 5500: median 3300; 10th: rank 1 = 1100; 90th: rank 5 = 5500.
+    expect(expectedFigureOf({ samples: [5_500, 1_100, 4_400, 2_200, 3_300], plan: null, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 11 }))
+      .toEqual({ typicalMicros: 3_300, lowMicros: 1_100, highMicros: 5_500, basis: "MEASURED", measuredRuns: 5 });
+    // A tight sample is widened: low at most 80 hundredths of the typical figure, high at least 125.
+    expect(expectedFigureOf({ samples: [1_100, 1_100, 1_100, 1_100, 1_100, 1_100], plan: null, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 11 }))
+      .toEqual({ typicalMicros: 1_100, lowMicros: 880, highMicros: 1_375, basis: "MEASURED", measuredRuns: 6 });
+  });
+
+  it("FIRST with four runs: every planned call at its kind's median on its AIs, low and high from their spread, widened", () => {
+    const plan: PlannedCall[] = [{ kind: "JUDGE:root", calls: 2, models: PANEL }, { kind: "STORY:STORYTELLER", calls: 1, models: [] }];
+    const figure = expectedFigureOf({ samples: [11, 11, 11, 11], plan, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 11 });
+    // 2 x 2200 + 22000 = 26400; the spread (0.9 to 1.1) is narrower than the first figure's band: 75 and 180 hundredths.
+    expect(figure).toEqual({ typicalMicros: 26_400, lowMicros: 19_800, highMicros: 47_520, basis: "FIRST", measuredRuns: 0 });
+  });
+
+  it("an AI with no recent calls of a kind takes the nearest stored figure: that kind on every AI, then every answered call", () => {
+    const own = TABLE.perCall("JUDGE:root", ["ai-one"]);
+    expect(own).toEqual({ medianMicros: 2_200, lowMicros: 1_980, highMicros: 2_420, from: "MODEL" });
+    // A model never called here: the same kind on every AI together (six calls of 1980, 2200, 2420).
+    expect(TABLE.perCall("JUDGE:root", ["a-new-ai"])).toEqual({ medianMicros: 2_200, lowMicros: 1_980, highMicros: 2_420, from: "KIND" });
+    // Spread over a known and a new AI: the mean of the two figures, named by the nearer one's source.
+    expect(TABLE.perCall("PANEL", ["ai-one", "a-new-ai"])?.from).toBe("KIND");
+    // A kind never called lately: every answered call together.
+    expect(TABLE.perCall("VERDICT:judge", ["a-new-ai"])?.from).toBe("ANY");
+    // No call at all: nothing to price with, so the start constants answer, and the figure is FIRST.
+    const empty = callCostTableOf([]);
+    expect(empty.perCall("JUDGE:root", ["ai-one"])).toBeNull();
+    expect(expectedFigureOf({ samples: [], plan: [{ kind: "JUDGE:root", calls: 3, models: PANEL }], table: empty, maximumMicros: MAX,
+      fallbackTypicalMicros: 11_000 })).toEqual({ typicalMicros: 11_000, lowMicros: 8_250, highMicros: 19_800, basis: "FIRST", measuredRuns: 0 });
+  });
+
+  it("a kind with fewer than three calls on an AI is not trusted for that AI", () => {
+    const table = callCostTableOf([
+      { kind: "PANEL", model: "x", chargeMicros: 99_000 }, { kind: "PANEL", model: "x", chargeMicros: 99_000 },
+      ...threeCalls("PANEL", "y", 1_100)
+    ]);
+    // Every PANEL call together: 990, 1100, 1210, 99000, 99000.
+    expect(table.perCall("PANEL", ["x"])).toEqual({ medianMicros: 1_210, lowMicros: 990, highMicros: 99_000, from: "KIND" });
+  });
+
+  it("no plan: the start constants; every figure capped at the most one run may spend, and at least one micro-unit", () => {
+    expect(expectedFigureOf({ samples: [], plan: null, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 2_200 }))
+      .toEqual({ typicalMicros: 2_200, lowMicros: 1_650, highMicros: 3_960, basis: "FIRST", measuredRuns: 0 });
+    expect(expectedFigureOf({ samples: [], plan: null, table: TABLE, maximumMicros: 3_000, fallbackTypicalMicros: 2_200 }))
+      .toEqual({ typicalMicros: 2_200, lowMicros: 1_650, highMicros: 3_000, basis: "FIRST", measuredRuns: 0 });
+    expect(expectedFigureOf({ samples: [0, 0, 0, 0, 0], plan: null, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 11 }))
+      .toEqual({ typicalMicros: 1, lowMicros: 1, highMicros: 1, basis: "MEASURED", measuredRuns: 5 });
+  });
+
+  it("refuses inputs that are not whole numbers in range", () => {
+    expect(() => expectedFigureOf({ samples: [-1], plan: null, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 11 })).toThrowError(TypeError);
+    expect(() => expectedFigureOf({ samples: [], plan: null, table: TABLE, maximumMicros: 0, fallbackTypicalMicros: 11 })).toThrowError(TypeError);
+    expect(() => expectedFigureOf({ samples: [], plan: [{ kind: "PANEL", calls: 1.5, models: [] }], table: TABLE, maximumMicros: MAX,
+      fallbackTypicalMicros: 11 })).toThrowError(TypeError);
+    expect(() => callCostTableOf([{ kind: "PANEL", model: "x", chargeMicros: -11 }])).toThrowError(TypeError);
+  });
+});
+
+describe("the kinds", () => {
+  it("a run's kind names its plan tier, panel, depth, the person's three settings, web part, origin and exact paths", () => {
+    expect(expectedKindKey({ planTier: "premium", panel: "plus", depth: 2, ...STANDARD, web: true, origin: "DIG", paths: 3 }))
+      .toBe("premium|plus|2|adaptive|standard|standard|web|DIG|3");
+    expect(expectedKindKey({ planTier: "premium", panel: "plus", depth: 2, depthMode: "fixed", scrutiny: "deep", answerLength: "detailed", web: true,
+      origin: "DIG", paths: 3 })).toBe("premium|plus|2|fixed|deep|detailed|web|DIG|3");
+    expect(() => expectedKindKey({ planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 9 })).toThrowError(TypeError);
+    expect(() => expectedKindKey({ planTier: "premium", panel: "other" as "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 1 }))
+      .toThrowError(TypeError);
+    expect(() => expectedKindKey({ planTier: "premium", panel: "plus", depth: 1, ...STANDARD, scrutiny: "loud" as "deep", web: false, origin: "START",
+      paths: 1 })).toThrowError(TypeError);
+  });
+
+  it("five standard runs do not make a thorough, detailed ask MEASURED: a finer kind stays FIRST", async () => {
+    const standard: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 2 };
+    const { paths: _two, ...family } = standard;
+    const { source } = samplesOf({ [expectedFamilyKey(family)]: { 2: [11_000, 22_000, 33_000, 44_000, 55_000] } });
+    const estimator = new RecentChargesExpectedEstimator({ samples: source, calls: { readCallCharges: async () => CALLS }, maximumMicros: MAX });
+    const plan = plannedCallsOfPathDebate(debate(2));
+    expect((await estimator.expectedCost({ kind: standard, plan })).basis).toBe("MEASURED");
+    for (const finer of [{ scrutiny: "deep" as const }, { answerLength: "detailed" as const }, { depthMode: "fixed" as const }]) {
+      expect((await estimator.expectedCost({ kind: { ...standard, ...finer }, plan })).basis, JSON.stringify(finer)).toBe("FIRST");
+    }
+  });
+
+  it("a call's kind is its step, with a point's two sides as one kind", () => {
+    expect(expectedCallKindOf({ spendSource: "RUN", callSiteKey: "JUDGE:defender:root0:r0:p0", providerRef: "x" })).toBe("JUDGE:points");
+    expect(expectedCallKindOf({ spendSource: "RUN", callSiteKey: "JUDGE:critic:root1:r0:p1", providerRef: "x" })).toBe("JUDGE:points");
+    expect(expectedCallKindOf({ spendSource: "RUN", callSiteKey: "PANEL:JUDGE:critic:root1", providerRef: "x" })).toBe("PANEL");
+    expect(expectedCallKindOf({ spendSource: "STORY", callSiteKey: "STORY:STORYTELLER:1", providerRef: "x" })).toBe("STORY:STORYTELLER");
+  });
+});
+
+describe("plannedCallsOfPathDebate", () => {
+  it("a first debate: each path's position, points, grades, reviews and answer so far, the main answer and the story, once each", () => {
+    const plan = plannedCallsOfPathDebate(debate(3));
+    const calls = Object.fromEntries(plan.map((call) => [call.kind, call.calls]));
+    // 3 positions, 6 points: 9 nodes, 1 grader each, one review each.
+    expect(calls).toEqual({ "JUDGE:root": 3, "JUDGE:points": 6, PANEL: 9, "JUDGE:review": 9, "PATH_OUTCOME:WRITER": 3,
+      "PATH_OUTCOME:CHECKER": 3, "COMPOSER:SYNTHESIZER": 1, "POST_COMPOSE_R9:EVALUATOR": 1, "STORY:STORYTELLER": 1, "STORY:CHECKER": 1,
+      "STORY:CHARTS": 1 });
+    expect(plan.find((call) => call.kind === "PANEL")?.models).toEqual(PANEL);
+    expect(plan.find((call) => call.kind === "STORY:STORYTELLER")?.models).toEqual([]);
+  });
+
+  it("a dig: no story or main answer of its own, but its rewrite and the answer's update; a web part when it reads the web", () => {
+    const web = webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 1, origin: "DIG" });
+    const calls = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG", web })).map((call) => [call.kind, call.calls]));
+    expect(calls["STORY:STORYTELLER"]).toBeUndefined();
+    expect(calls["COMPOSER:SYNTHESIZER"]).toBeUndefined();
+    expect(calls["PATH_CLIMB:WRITER"]).toBeUndefined();
+    expect(calls).toMatchObject({ "PATH_REWRITE:WRITER": 1, "PATH_REWRITE:CHECKER": 1, "PATH_REWRITE:SUGGEST": 2,
+      "ANSWER_UPDATE:ANSWER": 1, "ANSWER_UPDATE:ANSWER_CHECK": 1, "WEB:plan": web.plannerCalls, WEB_SEARCH: web.searches,
+      "WEB:read1": web.readerOneBatchesPerPack * web.packs, "WEB:prepick": 1, "WEB:pick": web.pickCalls, "WEB:read-top": web.topReaderCalls });
+  });
+
+  it("a deeper dig climbs: a writer and a checker for every path above it", () => {
+    const calls = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG", digLevel: 3 })).map((call) => [call.kind, call.calls]));
+    expect(calls).toMatchObject({ "PATH_CLIMB:WRITER": 2, "PATH_CLIMB:CHECKER": 2 });
+  });
+
+  it("a dig with no pick builds its own list: its list writers, their merge, its choose and its gap rounds", () => {
+    const own = debate(1, { origin: "DIG", shape: shape(1, "RUN_BUILT", { writers: 3, gaps: 1 }) });
+    const calls = Object.fromEntries(plannedCallsOfPathDebate(own).map((call) => [call.kind, call.calls]));
+    expect(calls).toMatchObject({ "MAP:list": 3, "MAP:merge": 1, "MAP:choose": 1, "MAP:gap-paths": 1 });
+    // A dig of picks builds none.
+    const picked = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG" })).map((call) => [call.kind, call.calls]));
+    expect(picked["MAP:list"]).toBeUndefined();
+  });
+});
+
+describe("the estimator's reads end within their time, the wait for a connection included", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const family = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START" } as const;
+  const sampleRead = (pool: Pool) => new PostgresExpectedRunSampleSource(pool).readExpectedRunSamples({ family, since: new Date(0),
+    perPaths: 20, perOwner: 3 });
+
+  it("a pool with no connection to give: the samples' read ends at 1.5 s and the calls' at 3 s; a connection given later goes straight back", async () => {
+    vi.useFakeTimers();
+    const given: Array<(client: unknown) => void> = [];
+    const pool = { connect: () => new Promise((resolve) => { given.push(resolve); }) } as unknown as Pool;
+    const samples = expect(sampleRead(pool)).rejects.toThrow("EXPECTED_READ_TIMEOUT");
+    const calls = expect(new PostgresCallChargeSource(pool).readCallCharges({ since: new Date(0), limit: 10 })).rejects.toThrow("EXPECTED_READ_TIMEOUT");
+    let samplesOver = false;
+    void samples.then(() => { samplesOver = true; });
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(samplesOver).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await samples;
+    await vi.advanceTimersByTimeAsync(1_500);
+    await calls;
+    const late = { query: vi.fn(), release: vi.fn() };
+    for (const give of given) give(late);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late.release.mock.calls).toEqual([[], []]);
+    expect(late.query).not.toHaveBeenCalled();
+  });
+
+  it("a connection given after 1 s: its statements stop at the 0.5 s left, and a read still running then is not given back", async () => {
+    vi.useFakeTimers();
+    const statements: string[] = [];
+    const client = {
+      query: vi.fn((sql: string) => {
+        statements.push(sql);
+        return sql.startsWith("SELECT") ? new Promise(() => undefined) : Promise.resolve({ rows: [] });
+      }),
+      release: vi.fn()
+    };
+    const pool = { connect: () => new Promise((resolve) => { setTimeout(() => resolve(client), 1_000); }) } as unknown as Pool;
+    const read = expect(sampleRead(pool)).rejects.toThrow("EXPECTED_READ_TIMEOUT");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(statements.slice(0, 2)).toEqual(["BEGIN READ ONLY", "SET LOCAL statement_timeout = '500ms'"]);
+    await vi.advanceTimersByTimeAsync(500);
+    await read;
+    expect(client.release).toHaveBeenCalledTimes(1);
+    expect(client.release.mock.calls[0]![0]).toBeInstanceOf(Error);
+  });
+});
+
+describe("RecentChargesExpectedEstimator", () => {
+  const kind: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 2 };
+
+  it("reads every width of a family in one read, once a minute, and the call table only while the kind is short of runs", async () => {
+    let now = new Date("2026-12-09T10:00:00Z");
+    let sampleReads = 0;
+    let callReads = 0;
+    let runs: number[] = [];
+    const estimator = new RecentChargesExpectedEstimator({
+      samples: { readExpectedRunSamples: async () => { sampleReads += 1; return new Map([[2, runs]]); } },
+      calls: { readCallCharges: async () => { callReads += 1; return CALLS; } },
+      maximumMicros: MAX, clock: () => now
+    });
+    const plan = plannedCallsOfPathDebate(debate(2));
+    const first = await estimator.expectedCost({ kind, plan });
+    expect(first.basis).toBe("FIRST");
+    await estimator.expectedCost({ kind, plan });
+    // Another width of the same family: the same read.
+    await estimator.expectedCost({ kind: { ...kind, paths: 3 }, plan: plannedCallsOfPathDebate(debate(3)) });
+    expect([sampleReads, callReads]).toEqual([1, 1]);
+    runs = [11_000, 22_000, 33_000, 44_000, 55_000];
+    now = new Date(now.getTime() + 61_000);
+    // Past its minute: the last good sample at once, while one read refreshes it behind; then the fresh one.
+    expect((await estimator.expectedCost({ kind, plan })).basis).toBe("FIRST");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const measured = await estimator.expectedCost({ kind, plan });
+    expect(measured).toMatchObject({ typicalMicros: 33_000, basis: "MEASURED", measuredRuns: 5 });
+    expect([sampleReads, callReads]).toEqual([2, 1]);
+  });
+
+  it("a read that fails keeps the last good figure; with none yet, the failure is the caller's (the room then keeps today's figure)", async () => {
+    let now = new Date("2026-12-09T10:00:00Z");
+    let failing = false;
+    const estimator = new RecentChargesExpectedEstimator({
+      samples: { readExpectedRunSamples: async () => { if (failing) throw new Error("canceling statement due to statement timeout"); return new Map(); } },
+      calls: { readCallCharges: async () => { if (failing) throw new Error("canceling statement due to statement timeout"); return CALLS; } },
+      maximumMicros: MAX, clock: () => now
+    });
+    const plan = plannedCallsOfPathDebate(debate(2));
+    const good = await estimator.expectedCost({ kind, plan });
+    failing = true;
+    now = new Date(now.getTime() + 10 * 60_000);
+    expect(await estimator.expectedCost({ kind, plan })).toEqual(good);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await estimator.expectedCost({ kind, plan })).toEqual(good);
+    const cold = new RecentChargesExpectedEstimator({
+      samples: { readExpectedRunSamples: async () => { throw new Error("canceling statement due to statement timeout"); } },
+      calls: { readCallCharges: async () => CALLS }, maximumMicros: MAX
+    });
+    await expect(cold.expectedCost({ kind, plan })).rejects.toThrow("statement timeout");
+  });
+
+  it("a cold process asks for the sample and the call table together, so it waits for the slower read only", async () => {
+    const order: string[] = [];
+    let releaseSamples: (value: ReadonlyMap<number, readonly number[]>) => void = () => undefined;
+    const estimator = new RecentChargesExpectedEstimator({
+      samples: { readExpectedRunSamples: () => { order.push("samples asked"); return new Promise((resolve) => { releaseSamples = resolve; }); } },
+      calls: { readCallCharges: async () => { order.push("calls asked"); return CALLS; } },
+      maximumMicros: MAX
+    });
+    const figure = estimator.expectedCost({ kind, plan: plannedCallsOfPathDebate(debate(2)) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual(["calls asked", "samples asked"]);
+    releaseSamples(new Map());
+    expect((await figure).basis).toBe("FIRST");
+  });
+
+  it("with no plan, prices the start constants for the kind's paths", async () => {
+    const estimator = new RecentChargesExpectedEstimator({
+      samples: { readExpectedRunSamples: async () => new Map() }, calls: { readCallCharges: async () => [] }, maximumMicros: MAX
+    });
+    expect(await estimator.expectedCost({ kind, plan: null })).toMatchObject({ typicalMicros: PREMIUM_START * 2, basis: "FIRST" });
+  });
+});

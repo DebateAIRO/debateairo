@@ -30,6 +30,8 @@ import {
 } from "@debateai/register";
 import type { Pool, PoolClient } from "pg";
 import { crossAccount } from "@debateai/db";
+import type { ExpectedFigure } from "./expected-estimate.js";
+import { TYPICAL_RUN_SPEND_SOURCES } from "./typical-estimate.js";
 import {
   COST_ENVELOPE_CHARGE_UNREPRESENTABLE,
   chargeMicrosForUsage,
@@ -264,6 +266,15 @@ export const OWNER_SPEND_SOURCES = Object.freeze(["RUN", "STORY", "PATH_REWRITE"
   "CONTRIBUTION_CHECK"] as const);
 /** The same list as SQL text (`'RUN','STORY',…`), for the readers' `spend_source IN (…)`. */
 export const OWNER_SPEND_SOURCES_SQL = OWNER_SPEND_SOURCES.map((source) => `'${source}'`).join(",");
+/** A run's own-work sources as SQL text (`TYPICAL_RUN_SPEND_SOURCES`), for `readOwnerRunOwnWork`. */
+const TYPICAL_SOURCES_SQL = TYPICAL_RUN_SPEND_SOURCES.map((source) => `'${source}'`).join(",");
+
+/** The owner readers' FROM with the person's month's sources narrowed to a run's own work; refused if the sources are not named there. */
+function ownWorkSpendFrom(ownerSpendFrom: string): string {
+  const month = `spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})`;
+  if (!ownerSpendFrom.includes(month)) throw new TypeError("MODEL_SPEND_OWN_WORK_SOURCES_UNNAMED");
+  return ownerSpendFrom.replace(month, `spend.spend_source IN (${TYPICAL_SOURCES_SQL})`);
+}
 
 /** V4 start step (0158): which small AI before Start a charge paid for. */
 export const PRE_START_CHARGE_KINDS = Object.freeze(["ANGLES", "LIST", "MERGE", "MERGE_LATE", "COMBINE", "FIT"] as const);
@@ -1842,6 +1853,55 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   }
 
   /**
+   * The expected figure a run was asked with, written once on the transaction that writes its hold or its place in line (0243's
+   * `ledger.record_run_expected_figure`, the room's decision login): its typical, low and high members, its basis and how many runs
+   * it was measured from, and the shares the person was shown (null: none was shown). A second write for one run is refused.
+   */
+  async recordExpectedFigure(client: Pick<PoolClient, "query">, input: Readonly<{ runId: string; figure: ExpectedFigure;
+    share: Readonly<{ monthPermille: number; monthLowPermille: number; monthHighPermille: number;
+      day: Readonly<{ permille: number; lowPermille: number; highPermille: number }> | null }> | null }>): Promise<void> {
+    if (typeof input?.runId !== "string" || input.runId.trim() === "") throw new TypeError("MODEL_SPEND_EXPECTED_RUN_REQUIRED");
+    const { figure, share } = input;
+    await client.query(
+      `SELECT ledger.record_run_expected_figure($1::uuid, $2::bigint, $3::bigint, $4::bigint, $5::text, $6::integer, $7::integer,
+         $8::integer, $9::integer, $10::integer, $11::integer, $12::integer)`,
+      [input.runId, figure.typicalMicros, figure.lowMicros, figure.highMicros, figure.basis, figure.measuredRuns,
+        share?.monthPermille ?? null, share?.monthLowPermille ?? null, share?.monthHighPermille ?? null,
+        share?.day?.permille ?? null, share?.day?.lowPermille ?? null, share?.day?.highPermille ?? null]
+    );
+  }
+
+  /**
+   * What the person was shown before their own debate or dig started (0243's `ledger.read_own_run_expected`, inside their own request):
+   * the basis and the month's typical, low and high shares in tenths of a percent. Null for anyone else's debate, a debate shown
+   * nothing (an internal grant's) and one asked before the figure was stored. Never an amount.
+   */
+  async readOwnRunExpected(ownerRef: string, runId: string): Promise<Readonly<{ basis: "MEASURED" | "FIRST"; month_permille: number;
+    month_low_permille: number; month_high_permille: number }> | null> {
+    const result = await this.pool.query<{ shown: Record<string, unknown> | null }>(
+      "SELECT ledger.read_own_run_expected($1::uuid, $2::uuid) AS shown", [ownerRef, runId]);
+    const shown = result.rows[0]?.shown ?? null;
+    if (shown === null) return null;
+    const permille = (value: unknown): number => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 1000) throw new TypeError("MODEL_SPEND_EXPECTED_UNREPRESENTABLE");
+      return value;
+    };
+    if (shown.basis !== "MEASURED" && shown.basis !== "FIRST") throw new TypeError("MODEL_SPEND_EXPECTED_UNREPRESENTABLE");
+    return Object.freeze({ basis: shown.basis, month_permille: permille(shown.month_permille),
+      month_low_permille: permille(shown.month_low_permille), month_high_permille: permille(shown.month_high_permille) });
+  }
+
+  /** A waiting run's stored high member (0243's `ledger.read_run_expected_high`), the room its start holds; null without a row. */
+  async readExpectedHighMicros(client: Pick<PoolClient, "query">, runId: string): Promise<number | null> {
+    const result = await client.query<{ high: string | null }>("SELECT ledger.read_run_expected_high($1::uuid)::text AS high", [runId]);
+    const high = result.rows[0]?.high ?? null;
+    if (high === null) return null;
+    const value = Number(high);
+    if (!Number.isSafeInteger(value) || value < 1) throw new TypeError("MODEL_SPEND_EXPECTED_UNREPRESENTABLE");
+    return value;
+  }
+
+  /**
    * Budget spec §2.2/§2.6 — THE COUNTED HOLDS ON THE SITE'S DAY: for every run that
    * still has a READY or CLAIMED job and whose hold was opened no later than that
    * UTC day, the part of its hold it has not yet spent (RUN + STORY, and NV-50's
@@ -1989,6 +2049,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
          AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
            AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
          AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id)`;
+  /** `#ownerSpendFrom` with a run's own-work sources (`readOwnerRunOwnWork`): the same rules, never a report. */
+  static readonly #ownerOwnWorkFrom = ownWorkSpendFrom(PostgresModelSpendStore.#ownerSpendFrom);
 
   /**
    * The money rule (owner, 31 Oct): the person's spend in each of several windows of one month, in ONE query, for the
@@ -2033,6 +2095,24 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     const result = await this.pool.query<{ plan_id: string | null; total: string }>(
       `SELECT pinned.plan_id,
          (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid)::text AS total
+       FROM billing.run_charge_scope AS pinned
+       WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
+      [ownerRef, "-infinity", "infinity", runId]
+    );
+    const row = result.rows[0];
+    if (row === undefined || typeof row.plan_id !== "string") return null;
+    return Object.freeze({ planId: row.plan_id, chargeMicros: this.#total(row.total) });
+  }
+
+  /**
+   * What ONE debate or dig's OWN WORK took from its owner's quota: `readOwnerRunCharge`'s charges by the same rules (the run pinned to
+   * this owner's subscription, waivers left out), of the sources a run's own work is charged under (`TYPICAL_RUN_SPEND_SOURCES`: its
+   * debate, its story and what follows a dig on it), so never a report charged on the run. The scope the expected figure predicts.
+   */
+  async readOwnerRunOwnWork(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> {
+    const result = await this.pool.query<{ plan_id: string | null; total: string }>(
+      `SELECT pinned.plan_id,
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerOwnWorkFrom} AND spend.run_id = $4::uuid)::text AS total
        FROM billing.run_charge_scope AS pinned
        WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
       [ownerRef, "-infinity", "infinity", runId]

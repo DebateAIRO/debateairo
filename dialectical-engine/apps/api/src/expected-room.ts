@@ -1,0 +1,89 @@
+import { PLAN_TIER_ROSTERS } from "@debateai/contract";
+import {
+  plannedCallsOfPathDebate, type ExpectedCostEstimator, type ExpectedFigure, type PlannedCall
+} from "@debateai/budget";
+import { previewModelRow, previewModelRowForRef, previewPlanTierRosters, type PreviewProviderTestConfig } from "@debateai/providers";
+import {
+  engineSettingsOf, pathRunInvestigations, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type EngineVersionPolicy
+} from "@debateai/register";
+import type { ExpectedQuestion, ExpectedRoomEstimator } from "./ask-room.js";
+
+/**
+ * A SETTINGS VERSION'S EXPECTED FIGURE for the room (packages/budget/src/expected-estimate.ts holds the figure's rule). The version
+ * knows what the room's question does not: the plan's panel (its roster's AIs and makers), the debate shape row that sizes a path
+ * debate, and engine 2's judges and look-ups. From those it works out the question's kind and its planned calls, the same way for a
+ * room read and for the ask, and asks the estimator.
+ *
+ * A question that is not a path debate on this version (no shape row in force, or a panel of fewer than two makers: today's
+ * single position) gets no expected figure (null), and the room keeps today's figures for it.
+ */
+export function expectedRoomEstimatorOf(input: Readonly<{
+  estimator: ExpectedCostEstimator;
+  shapePolicy: DebateShapePolicy | null;
+  enginePolicy: EngineVersionPolicy | null;
+  /** The version's composed preview configuration (its rosters); undefined off the preview: the code's plan rosters. */
+  previewConfig: PreviewProviderTestConfig | undefined;
+}>): ExpectedRoomEstimator {
+  const rosters = previewPlanTierRosters(input.previewConfig, PLAN_TIER_ROSTERS);
+  return Object.freeze({
+    async expected(question: ExpectedQuestion): Promise<ExpectedFigure | null> {
+      const plan = expectedPlanOf({ question, shapePolicy: input.shapePolicy, enginePolicy: input.enginePolicy,
+        panelModels: rosters[question.settingsClass.planTier] });
+      if (plan === null) return null;
+      const settings = question.settingsClass;
+      return input.estimator.expectedCost({
+        kind: Object.freeze({ planTier: settings.planTier, panel: settings.shape.plan, depth: settings.depth,
+          depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny, answerLength: settings.shape.answerLength,
+          web: question.web !== null, origin: question.origin, paths: question.paths }),
+        plan
+      });
+    }
+  });
+}
+
+/** The maker an AI belongs to, as the reviewed rows name it (the AI itself when no row names it). */
+function makerOf(model: string): string {
+  return previewModelRow(model)?.maker ?? model;
+}
+
+/**
+ * The AI a charge's provider ref stands for, as the plan names the panel's AIs (a roster's model ids): the reviewed row's model, else
+ * the ref itself. The call table is read with it, so a panel AI's own calls price its own planned calls.
+ */
+export function expectedModelOfProviderRef(providerRef: string): string {
+  return previewModelRowForRef(providerRef)?.model ?? providerRef;
+}
+
+/**
+ * The question's planned calls on this version, or null where it is not a path debate (no shape row, fewer than two makers on the
+ * plan's panel, or sizes the row refuses for it). Its sizes are admission's (`resolveDebateShapeV2` for the panel's makers), its web
+ * part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the row's for those makers.
+ */
+export function expectedPlanOf(input: Readonly<{
+  question: ExpectedQuestion;
+  shapePolicy: DebateShapePolicy | null;
+  enginePolicy: EngineVersionPolicy | null;
+  panelModels: readonly string[];
+}>): readonly PlannedCall[] | null {
+  const { question } = input;
+  const settings = question.settingsClass;
+  const makers = new Set(input.panelModels.map(makerOf)).size;
+  if (input.shapePolicy === null || makers < 2) return null;
+  let shape;
+  try {
+    shape = resolveDebateShapeV2(input.shapePolicy, settings.shape.plan, { depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny,
+      answerLength: settings.shape.answerLength, paths: question.paths, pathsSource: question.pathsSource }, makers);
+  } catch {
+    return null;
+  }
+  const engine = input.enginePolicy === null ? null : engineSettingsOf(input.enginePolicy, { makers, mapOpening: false });
+  const web = question.web === null ? null : webSitesOf({ kind: "PATHS", depth: question.web, paths: question.paths, origin: question.origin });
+  return plannedCallsOfPathDebate({
+    shape, depth: settings.depth, panelModels: input.panelModels,
+    comparingJudges: engine?.sites.comparingJudges ?? 0,
+    // A paid path debate looks up at least one point a path; Free keeps the row's cap.
+    investigations: engine === null ? 0 : settings.shape.plan === "free" ? engine.sites.investigations
+      : pathRunInvestigations(engine.sites.investigations, question.paths),
+    web, origin: question.origin, digLevel: question.digLevel
+  });
+}

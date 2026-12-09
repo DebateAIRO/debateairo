@@ -80,7 +80,7 @@ import {
   type CostEstimateStartPolicy,
   type DeploymentMode
 } from "@debateai/register";
-import { AskRoom } from "../../apps/api/src/ask-room.js";
+import { AskRoom, type ExpectedRoomEstimator } from "../../apps/api/src/ask-room.js";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
 import { createProviderDiscoveryResolver, parseDeclaredProviderTargets } from "../../apps/api/src/provider-discovery.js";
 import {
@@ -197,6 +197,8 @@ export function composePracticeAskRoom(input: Readonly<{
   estimatorFor: (registerVersion: number) => Promise<CostEstimator>;
   /** As main.ts: the typical shares' estimator of a version (undefined: the site version's); left out, none. */
   typicalEstimatorFor?: (registerVersion: number | undefined) => Promise<TypicalCostEstimator | null>;
+  /** As main.ts: the expected figure's estimator of a version (undefined: the site version's); left out, none. */
+  expectedEstimatorFor?: (registerVersion: number | undefined) => Promise<ExpectedRoomEstimator | null>;
   /** Side-by-side spec §13 (C14, Task S13), as main.ts: the gate reads the activation pointer, NULL = this version. */
   siteVersion: number;
 }>): AskRoom | undefined {
@@ -219,6 +221,7 @@ export function composePracticeAskRoom(input: Readonly<{
     estimator,
     estimatorFor: input.estimatorFor,
     ...(input.typicalEstimatorFor === undefined ? {} : { typicalEstimatorFor: input.typicalEstimatorFor }),
+    ...(input.expectedEstimatorFor === undefined ? {} : { expectedEstimatorFor: input.expectedEstimatorFor }),
     personAllowance,
     entitlements,
     billingPlans,
@@ -333,6 +336,8 @@ export async function composePracticeAsk(input: Readonly<{
     estimatorFor: async (version) => (await admissionCache.admissionSettingsFor(version)).estimator!,
     typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
       .typicalEstimator ?? null,
+    expectedEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .expectedEstimator ?? null,
     ...(input.roomDecisionPool === undefined ? {} : { roomDecisionPool: input.roomDecisionPool })
   });
   // Pinned final writers (R1d): they work through the rotation; refused with the rotation off, before any AI is asked.

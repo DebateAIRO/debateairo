@@ -310,6 +310,34 @@ export {
   type TypicalRunSample,
   type TypicalRunSampleSource
 } from "./typical-estimate.js";
+/** The expected figure: what a debate or dig about to start will take, measured from its kind's runs or built from its planned calls. */
+export {
+  PostgresCallChargeSource,
+  PostgresExpectedRunSampleSource,
+  EXPECTED_GATE_CALLS,
+  EXPECTED_PLAN_FAMILIES,
+  RecentChargesExpectedEstimator,
+  callCostTableOf,
+  expectedCallKindOf,
+  expectedFamilyKey,
+  expectedFigureOf,
+  expectedKindKey,
+  plannedCallsOfPathDebate,
+  type CallCharge,
+  type CallChargeSource,
+  type CallCostTable,
+  type ExpectedAsk,
+  type ExpectedBasis,
+  type ExpectedCostEstimator,
+  type ExpectedFigure,
+  type ExpectedKindFamily,
+  type ExpectedPlanTreatment,
+  type ExpectedRunKind,
+  type ExpectedRunSampleSource,
+  type PerCallFigure,
+  type PlannedCall,
+  type PlannedDebate
+} from "./expected-estimate.js";
 
 /** Budget spec 2026-09-28 §2.6 (B3): the day lock, then the person lock, for every room decision. */
 export { withSpendDecisionLock } from "./spend-lock.js";

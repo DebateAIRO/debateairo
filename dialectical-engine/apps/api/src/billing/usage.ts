@@ -53,6 +53,18 @@ export function runQuotaShareOf(
   };
 }
 
+/**
+ * The run read's own-work share port (the expected figure's scope): the run's own work (`readOwnerRunOwnWork`: its debate, its story
+ * and what follows a dig on it, never a report) over the monthly quota of the plan it was admitted on, as `runQuotaShareOf` reads the
+ * whole. Null as there: not their subscription run, a plan no longer held, nothing taken yet.
+ */
+export function runOwnWorkShareOf(
+  store: Readonly<{ readOwnerRunOwnWork(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> }>,
+  plans: BillingPlans
+): (ownerRef: string, runId: string) => Promise<number | null> {
+  return runQuotaShareOf({ readOwnerRunCharge: (ownerRef, runId) => store.readOwnerRunOwnWork(ownerRef, runId) }, plans);
+}
+
 const WINDOW_ORDER: Readonly<Record<PersonWindow["scope"], number>> = Object.freeze({
   PERSON_DAY: 0, PERSON_WEEK: 1, PERSON_MONTH: 2, PERSON_GRANT: 2
 });

@@ -437,12 +437,15 @@ describe("a dig's picks", () => {
   it("on a version without the switch: 202 and no hand-over (today's dig), its DIG_PICKS paths ignored", async () => {
     const h = apiOver({ dig: true, view: viewOf(POLICY_OFF) });
     expect((await h.post(digAsk)).statusCode).toBe(202);
-    expect(h.submitted[0]).toHaveLength(3);
+    // No hand-over; a dig's level comes fifth (0243: its climb in the expected figure), the parent's level read at admission plus one.
+    expect(h.submitted[0]).toHaveLength(5);
+    expect(h.submitted[0]![3]).toBeUndefined();
+    expect(h.submitted[0]![4]).toEqual({ digLevel: 1 });
     expect(h.checked).toEqual([`${Q} Dig: the risks.`]);
     const combined = { ...digAsk, start_paths: { source: "DIG_PICKS" as const, width: 1, chosen_by: "PERSON" as const,
       paths: [{ title: "The risks", question: "What are the risks of the plants?", members: [{ pick_no: 1 }, { pick_no: 2 }] }] } };
     expect((await h.post(combined)).statusCode).toBe(202);
-    expect(h.submitted[1]).toHaveLength(3);
+    expect(h.submitted[1]![3]).toBeUndefined();
     expect(h.checked[1]).toBe(`${Q} Dig: the risks.`);
     await h.api.close();
   });
@@ -495,7 +498,9 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
   it("(a) where the step runs: one path per pick, source DIG_PICKS, each pick's author digPickAuthorOf(pick, null); the suggestion never read", async () => {
     const h = apiOver({ dig: true, publicTree: true, suggestions: SUGGESTED });
     expect((await h.post(publicAsk(PICKS))).statusCode).toBe(202);
-    expect(h.submitted[0]).toHaveLength(4);
+    // The hand-over, then the dig's level on the public tree (0243), as the room read names it.
+    expect(h.submitted[0]).toHaveLength(5);
+    expect(h.submitted[0]![4]).toEqual({ digLevel: 0 });
     const handOver = handOverOf(h);
     expect(handOver).toMatchObject({ binding: { planKey: "premium", settingsVersion: ACTIVE }, lock: null });
     expect(handOver.verified).toMatchObject({ source: "DIG_PICKS", width: 2, chosenBy: "PERSON", menu: null, carryOnToReport: false });
@@ -509,10 +514,11 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     await h.api.close();
   });
 
-  it("(b) on a version without the switch: 202 and no hand-over (three arguments, today's public dig)", async () => {
+  it("(b) on a version without the switch: 202 and no hand-over (today's public dig; its level fifth)", async () => {
     const h = apiOver({ dig: true, publicTree: true, view: viewOf(POLICY_OFF) });
     expect((await h.post(publicAsk(PICKS))).statusCode).toBe(202);
-    expect(h.submitted[0]).toHaveLength(3);
+    expect(h.submitted[0]![3]).toBeUndefined();
+    expect(h.submitted[0]![4]).toEqual({ digLevel: 0 });
     // Its words join a public page, so its picks are read with its line here too, as where the step runs.
     expect(h.checked).toEqual([`${PICKS[0]!.text}\n\n${PICKS[1]!.text}\n\n${LINE}`]);
     await h.api.close();
@@ -551,7 +557,7 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
   it("(e) a public dig with no picks: no hand-over, where the step runs too", async () => {
     const h = apiOver({ dig: true, publicTree: true });
     expect((await h.post(publicAsk())).statusCode).toBe(202);
-    expect(h.submitted[0]).toHaveLength(3);
+    expect(h.submitted[0]![3]).toBeUndefined();
     expect(h.checked).toEqual([LINE]);
     await h.api.close();
   });

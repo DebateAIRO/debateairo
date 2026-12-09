@@ -185,7 +185,7 @@ import { CountryGate, countryPolicyInForce } from "./country-gate.js";
 import { composeGeoLookup } from "./italy-approval.js";
 import { AskRoom, everyWholeMinute } from "./ask-room.js";
 import type { AskBilling } from "./ask-billing.js";
-import { PersonUsageReader, runQuotaShareOf } from "./billing/usage.js";
+import { PersonUsageReader, runOwnWorkShareOf, runQuotaShareOf } from "./billing/usage.js";
 import type { BillingRouteOptions } from "./billing/index.js";
 import { consoleBillingAudit } from "./billing/audit.js";
 import { NetopiaNoticeIntake } from "./billing/netopia-intake.js";
@@ -929,6 +929,9 @@ const askRoomComposition = askRoomReadiness === undefined ? undefined : boot.run
     // The typical shares a room read shows (they decide nothing): the site version's, or the question's version's.
     typicalEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
       .typicalEstimator ?? null,
+    // The expected figure: where it answers, the room measures, shows and holds a question by it (the same versions as above).
+    expectedEstimatorFor: async (version) => (version === undefined ? siteAdmission : await admissionCache.admissionSettingsFor(version))
+      .expectedEstimator ?? null,
     personAllowance,
     entitlements,
     billingPlans,
@@ -2428,7 +2431,10 @@ const api = buildApi({
   // hand-over are the two above.
   // A finished debate's or dig's share of the owner's month: its counted charges over the monthly quota of the plan it ran on.
   ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
-    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
+    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans),
+      // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
+      runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
+      runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),

@@ -3187,6 +3187,99 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
       for (const needle of ["(after 0242: 0242, `late-work-forward0242.json`, and", "0131 to 0242 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
+  it("chains what a debate was expected to take 0243 after 0242 as an expand step that adds one table and ten functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    // Found by name, so a later step leaves this test as it is; while it is the chain head it also pins the list's end and the
+    // step-before pointer, below.
+    const at = names.indexOf("0243_run_expected_figure.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0242_late_work.sql", "0243_run_expected_figure.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/run-expected-figure-forward0243.json")).toString("utf8"))).toEqual({
+      version: "run-expected-figure-forward0243-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0242_late_work.sql", manifestSha256: sha256(await bytesOf("lineage/late-work-forward0242.json")), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0243_run_expected_figure.sql", sha256: sha256(await bytesOf("0243_run_expected_figure.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/run-expected-figure-forward0243.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    // No amendment: a release already out refuses an amendment made by a step it does not know.
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Only new objects: one table, its update guard, nine definers and their grants; no billing object made or changed, nothing earlier
+    // changed.
+    const FUNCTIONS = ["ledger.reject_run_expected_figure_update()",
+      "ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer)",
+      "ledger.read_run_expected_high(uuid)", "ledger.run_own_work_micros(uuid)",
+      "ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])",
+      "ledger.read_expected_call_charges(date,integer)", "ledger.read_own_run_expected(uuid,uuid)", "ledger.read_expected_comparison(integer,integer)",
+      "staff.read_expected_comparison(jsonb,text,integer,integer)", "identity.forget_erased_debate_expected_figure(uuid)"];
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("("))));
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["ledger.run_expected_figure"]);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      "GRANT EXECUTE ON FUNCTION ledger.record_run_expected_figure(uuid,bigint,bigint,bigint,text,integer,integer,integer,integer,integer,integer,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_run_expected_high(uuid) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_expected_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_expected_call_charges(date,integer) TO debateai_rls_all_accounts;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_own_run_expected(uuid,uuid) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION staff.read_expected_comparison(jsonb,text,integer,integer) TO debateai_billing_runtime;",
+      "GRANT EXECUTE ON FUNCTION ledger.read_expected_comparison(integer,integer) TO debateai_staff_security_owner;",
+      "GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid) TO debateai_erasure_runtime;"
+    ]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    // Billing is only read, once: the person's read asks 0084's charge scope whose debate it is, as the shares are read.
+    expect([...statements.matchAll(/\bbilling\.[a-z_]+/gu)].map(([name]) => name)).toEqual(["billing.run_charge_scope"]);
+    expect(statements).not.toMatch(/\bCREATE POLICY\b|\bALTER TABLE\b/u);
+    // A dig is told by what the run is, never by where its paths came from.
+    expect(statements).not.toMatch(/paths_source/u);
+    expect(statements).toContain("COALESCE(identity.run_is_dig(candidate.run_id), false) = p_dig");
+    // The samples join only the charges since the window's start (no bound left to the end), check their sizes, and leave out a premium
+    // debate its synthesis check removed, whose own work reads 0, as the person's own spend readers leave it out.
+    expect(statements).not.toMatch(/\bHAVING\b/u);
+    expect(statements).toContain("AND spend.recorded_at >= p_since");
+    expect(statements).toContain("p_per_paths NOT BETWEEN 1 AND 20 OR p_per_owner IS NULL OR p_per_owner NOT BETWEEN 1 AND 5");
+    expect(statements.match(/THEN serve\.run_removed_by_synthesis_check\(run\.run_id\) ELSE false END/gu)).toHaveLength(2);
+    // Its only DROP is its own trigger, just before it is created again on its own new table.
+    expect([...statements.matchAll(/\bDROP\b[^\n]*/gu)].map(([line]) => line.trim())).toEqual([
+      "DROP TRIGGER IF EXISTS reject_update ON ledger.run_expected_figure;"]);
+    // Nothing a person or a model wrote is read: ids, codes, counts, amounts, shares and times only.
+    expect(statements).not.toMatch(/\bquestion_line\b|\braw_text\b|\bparse_error\b|\bcontent_ciphertext\b/u);
+    // The person's read names no amount; the Owner's door asks TEAM_GRANT before and after.
+    const own = statements.slice(statements.indexOf("CREATE OR REPLACE FUNCTION ledger.read_own_run_expected"),
+      statements.indexOf("CREATE OR REPLACE FUNCTION ledger.read_expected_comparison"));
+    expect(own).not.toMatch(/_micros\b/u);
+    expect(own).toContain("identity.request_owner_matches(p_owner_ref)");
+    expect(own).toContain("scope.owner_ref = p_owner_ref");
+    expect(statements.match(/staff\.require_http_authority\(p_context,p_token,'TEAM_GRANT'\)/gu)).toHaveLength(2);
+    const loader = await readFile(new URL("migration-forward0243.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0242_late_work.sql";');
+    for (const signature of FUNCTIONS) expect(loader, signature).toContain(`"${signature}"`);
+    expect(loader).toContain('"ledger.run_expected_figure"');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## What a debate was expected to take (0243)"));
+    expect(section.startsWith("## What a debate was expected to take (0243)")).toBe(true);
+    for (const needle of ["0242", "0243_run_expected_figure.sql", "run-expected-figure-forward0243.json", "packages/db/src/migration-forward0243.ts",
+      "MIGRATION_FORWARD0243_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime", "debateai_rls_all_accounts",
+      "debateai_erasure_runtime", "debateai_staff_security_owner", "ledger.run_expected_figure", "tests/integration/run-expected-figure-0243.test.ts",
+      "TEAM_GRANT", "RUN_EXPECTED_FIGURE_DEBATE_NOT_ERASED", "RUN_EXPECTED_FIGURE_WRITTEN_ONCE", "MEASURED", "FIRST",
+      ...FUNCTIONS.map((signature) => signature.slice(0, signature.indexOf("(")))
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and what a debate was expected to take \(0243, below\) the one hundred and thirty-second[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0243_run_expected_figure.sql") {
+      expect(flat).toContain("(0243, below) the one hundred and thirty-second. A step is added");
+      for (const needle of ["(after 0243: 0243, `run-expected-figure-forward0243.json`, and", "0131 to 0243 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
   it("chains a dig's last step getting another try 0196 after 0195 as a drained step that keeps 0130's verifier, declares its five amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
