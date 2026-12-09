@@ -762,19 +762,17 @@ export async function readLostSend(pool: Pool, runId: string, ledgerEntryRef: st
 }
 
 /**
- * How far back a debate taken up again looks for its own sends that got no answer: a spending gate keeps such an answer for an
- * hour from the moment it could not hand it over, which is at most its 20-minute call limit after the send was recorded.
+ * The bounds of the claim's read of its own sends that got no answer.
+ * - windowMinutes: how far back it looks. A spending gate keeps such an answer for an hour from the moment it could not hand it
+ *   over, which is at most its 20-minute call limit after the send was recorded.
+ * - cap: the most sends one claim loads, the newest first; past it the oldest are left out and their calls are simply paid again.
+ *   A healthy debate does not reach it: a runner that dies leaves at most its debate's calls on their way without an answer, and
+ *   the register refuses more calls at once in one debate than CALL_CONCURRENCY_LIMITS.perDebateMax, the cap; reaching it takes
+ *   more sends without an answer in 80 minutes than one runner's death can leave.
+ * - waitMs: how long the claim waits for the read; past it the claim goes on without it: a kept answer is a saving, never a
+ *   condition for running.
  */
-export const LOST_SEND_WINDOW_MINUTES = 80;
-/**
- * The most such sends one claim loads, the newest first; past it the oldest are left out and their calls are simply paid again.
- * A healthy debate does not reach it: a runner that dies leaves at most its debate's calls on their way without an answer, and the
- * register refuses more calls at once in one debate than CALL_CONCURRENCY_LIMITS.perDebateMax, the cap; reaching it takes more
- * sends without an answer in 80 minutes than one runner's death can leave.
- */
-export const LOST_SENDS_LOADED_MAX: number = CALL_CONCURRENCY_LIMITS.perDebateMax;
-/** How long a claim waits for that read; past it the claim goes on without it: a kept answer is a saving, never a condition. */
-export const LOST_SENDS_READ_MS = 5_000;
+export const LOST_SEND_BOUNDS = Object.freeze({ windowMinutes: 80, cap: CALL_CONCURRENCY_LIMITS.perDebateMax, waitMs: 5_000 });
 
 /** One call record of a send that got no answer, as read (its prompt still sealed on an encrypted debate). */
 export type LostSendRow = Readonly<{ attempt_id: string; prompt_fingerprint: string | null; prompt_text: string | null;
@@ -797,11 +795,11 @@ export async function readLostSendRows(pool: Pick<Pool, "query">, runId: string,
                          WHERE entry.run_id = prompt.run_id AND entry.attempt_id = prompt.attempt_id
                            AND (entry.raw_artifact_ref IS NOT NULL OR entry.outcome = 'REFUSED'))
       ORDER BY prompt.recorded_at DESC
-      LIMIT $3`, [runId, bounds.windowMinutes ?? LOST_SEND_WINDOW_MINUTES, bounds.cap ?? LOST_SENDS_LOADED_MAX])
+      LIMIT $3`, [runId, bounds.windowMinutes ?? LOST_SEND_BOUNDS.windowMinutes, bounds.cap ?? LOST_SEND_BOUNDS.cap])
     .then((result) => result.rows, () => [] as LostSendRow[]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<readonly LostSendRow[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), bounds.waitMs ?? LOST_SENDS_READ_MS);
+    timer = setTimeout(() => resolve([]), bounds.waitMs ?? LOST_SEND_BOUNDS.waitMs);
     timer.unref();
   });
   try {

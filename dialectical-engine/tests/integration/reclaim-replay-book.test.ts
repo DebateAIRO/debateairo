@@ -12,7 +12,7 @@ import {
 import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { createPostgresProviderGateway } from "../../apps/runner/src/index.js";
-import { LOST_SENDS_LOADED_MAX, LOST_SEND_WINDOW_MINUTES, readLostSendRows, readReplayBook, replayingGateway } from "../../apps/runner/src/run-replay.js";
+import { LOST_SEND_BOUNDS, readLostSendRows, readReplayBook, replayingGateway } from "../../apps/runner/src/run-replay.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
 
 /**
@@ -175,9 +175,8 @@ describe("the replay book reads what the recording gateway wrote", () => {
   }, 60_000);
 
   it("at most the cap is loaded, the newest first, and only from the window", async () => {
-    expect(LOST_SENDS_LOADED_MAX).toBe(CALL_CONCURRENCY_LIMITS.perDebateMax);
-    expect(LOST_SENDS_LOADED_MAX).toBe(64);
-    expect(LOST_SEND_WINDOW_MINUTES).toBe(80);
+    expect(LOST_SEND_BOUNDS).toEqual({ windowMinutes: 80, cap: CALL_CONCURRENCY_LIMITS.perDebateMax, waitMs: 5_000 });
+    expect(LOST_SEND_BOUNDS.cap).toBe(64);
     const runId = await fixture.createEncryptedRun("Should zoos be free?");
     const sent: string[] = [];
     for (const animal of ["lions", "bears", "owls"]) sent.push(await deadCopySent(runId, request(runId, `Should ${animal} be free?`).packet));
