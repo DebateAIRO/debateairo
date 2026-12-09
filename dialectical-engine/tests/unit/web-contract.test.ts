@@ -168,8 +168,8 @@ describe("W1-6 the web part of each path", () => {
     for (const status of ["FAILED", "NOT_ON_PLAN", "SWITCHED_OFF"]) {
       expect(WebPathSchema.safeParse(path({ status })).success, status).toBe(true);
       expect(WebPathSchema.safeParse(path({ status, reason: "x" })).success, status).toBe(false);
-      // Pages exist only where a search ran.
-      expect(WebPathSchema.safeParse(path({ status }, [OTHER_PAGE])).success, status).toBe(false);
+      // Pages exist only where a search found them: a path that searched, or one whose found pages no reader could read (FAILED).
+      expect(WebPathSchema.safeParse(path({ status }, [OTHER_PAGE])).success, status).toBe(status === "FAILED");
     }
     expect(WebPathSchema.safeParse(path({ status: "SKIPPED" })).success).toBe(false);
   });
