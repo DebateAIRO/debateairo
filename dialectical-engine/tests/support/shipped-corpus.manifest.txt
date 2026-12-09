@@ -250,6 +250,7 @@ apps/api/src/staff/runtime.ts
 apps/api/src/staff/team-allowances.ts
 apps/api/src/staff/team-limit.ts
 apps/api/src/staff/threat-report-closure.ts
+apps/api/src/staff/tools-unlock.ts
 apps/api/src/staff/webauthn-codec.ts
 apps/api/src/staff/webauthn-verifier.ts
 apps/api/src/staff/webauthn.ts

@@ -25,6 +25,7 @@ import { AiProblemsHttpError, registerAiProblemRoutes, type AiProblemsStaffServi
 import { LateWorkHttpError, registerLateWorkRoutes, type LateWorkStaffService } from './late-work.js';
 import { AiWorkReadHttpError, canonicalAiWorkReaderBinding, isAiWorkReaderIntent, registerAiWorkReadRoutes, type AiWorkReaderIntent, type AiWorkReadStaffService } from './ai-work-read.js';
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
+import { registerToolsUnlockRoutes, ToolsUnlockHttpError, type ToolsUnlockStaffService } from './tools-unlock.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
     { route: 'POST /v1/admin/prerequisites/step-up', auth: 'user', resource: 'staff-self', action: 'prerequisite' },
@@ -99,7 +100,11 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // The stories and reports that did not finish (0242): the list, for the Owner or a member who may read AI work (0235), asked inside the
     // database before anything is read; and "Try again", the Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
     { route: 'GET /v1/admin/late-work', auth: 'staff', resource: 'staff-team', action: 'late-work-read' },
-    { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' }
+    { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' },
+    // The team tools' lock (0245): any active member with a current staff session reads it, and asks for the hour with a fresh key
+    // touch; the database decides who may ask, inside the request.
+    { route: 'GET /v1/admin/tools-unlock', auth: 'staff', resource: 'staff-self', action: 'tools-unlock-read' },
+    { route: 'POST /v1/admin/tools-unlock', auth: 'staff', resource: 'staff-self', action: 'tools-unlock-request' }
 ] as const);
 /** Explicit v2 composition only. No ready flags, command prepare/commit, or private content readers. */
 export interface StaffHttpApplication {
@@ -130,6 +135,9 @@ export interface StaffHttpApplication {
     aiWork?: AiWorkReadStaffService;
     /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
     gates?: GatesStaffService;
+    /** The key touch unlocks the team tools (0245): the member's note and root's request service; absent without the server's
+     * STAFF_TOOLS_UNLOCK_SOCKET_PATH, where the routes answer 404 and the tools are unlocked by hand only, as before. */
+    toolsUnlock?: ToolsUnlockStaffService;
     /** Early lock check before any key ceremony (not the authority: the alert producer and the DB guard
      * still check every mutation). Production passes the runtime's readiness; absent, only those run. */
     readiness?: Readonly<{ readIndependentAlertReadiness(): Promise<'READY' | 'UNAVAILABLE'> }>;
@@ -331,7 +339,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError || error instanceof ToolsUnlockHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -483,6 +491,9 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
     registerAiWorkReadRoutes(route, () => application!.aiWork, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } }, actionAuthority);
     registerGateRoutes(route, () => application!.gates, () => application!.access, () => application!.intents, auth, actionAuthority);
+    // Unlocked only with a fresh alert proof the runtime read now; with no readiness composed the tools never read as unlocked.
+    registerToolsUnlockRoutes(route, () => application!.toolsUnlock, () => application!.access, auth,
+        async () => application!.readiness !== undefined && await application!.readiness.readIndependentAlertReadiness() === 'READY');
     const reviewRef = (request: FastifyRequest): string => {
         const value = (request.params as { reviewRef?: unknown }).reviewRef;
         if (!contract.PublicationReviewQueueItemSchema.shape.review_ref.safeParse(value).success)
