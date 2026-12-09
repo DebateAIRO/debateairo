@@ -255,6 +255,16 @@ export async function recordAskClarifyCharge(pool: Pick<Pool, "query">, entry: A
       entry.chargeMicros, entry.inputTokens, entry.outputTokens]);
 }
 
+/**
+ * The ledger sources a person's own month counts (`PostgresModelSpendStore`'s owner readers; 0140's SQL readers name the same seven):
+ * never a call sent and not answered (`*_UNANSWERED`), which no person pays. A person's public report is charged under its own source
+ * (PUBLIC_REPORT) and counted apart (identity.read_public_report_spent_by_funding).
+ */
+export const OWNER_SPEND_SOURCES = Object.freeze(["RUN", "STORY", "PATH_REWRITE", "INVESTIGATION_REPORT", "PATH_CLIMB", "ANSWER_UPDATE",
+  "CONTRIBUTION_CHECK"] as const);
+/** The same list as SQL text (`'RUN','STORY',…`), for the readers' `spend_source IN (…)`. */
+export const OWNER_SPEND_SOURCES_SQL = OWNER_SPEND_SOURCES.map((source) => `'${source}'`).join(",");
+
 /** V4 start step (0158): which small AI before Start a charge paid for. */
 export const PRE_START_CHARGE_KINDS = Object.freeze(["ANGLES", "LIST", "MERGE", "MERGE_LATE", "COMBINE", "FIT"] as const);
 export type PreStartChargeKind = typeof PRE_START_CHARGE_KINDS[number];
@@ -1974,7 +1984,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
              ) THEN serve.run_removed_by_synthesis_check(run.run_id) ELSE false END
          )
          AND scope.admitted_at < $3
-         AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','INVESTIGATION_REPORT','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
+         AND spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})
          AND spend.recorded_at >= $2 AND spend.recorded_at < $3
          AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
            AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
@@ -2123,7 +2133,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
           JOIN ledger.model_spend AS spend ON spend.run_id = scoped.run_id
           LEFT JOIN ledger.call_prompt AS prompt
             ON prompt.attempt_id = spend.attempt_id AND prompt.run_id = spend.run_id
-          WHERE spend.spend_source IN ('RUN','STORY','PATH_REWRITE','INVESTIGATION_REPORT','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')
+          WHERE spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})
             AND spend.recorded_at >= $2
             AND coalesce(prompt.recorded_at, spend.recorded_at) >= $2
             AND coalesce(prompt.recorded_at, spend.recorded_at) < $3

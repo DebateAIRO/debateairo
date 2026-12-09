@@ -2,6 +2,7 @@ import {
   LATE_WORK_CARRIER, PostgresLateWorkRunnerRepository, decryptLeasedContentForRun, encryptAttestedContentForRun,
   prepareLeasedContentEncryptionForRun, withRunContentLease, type CryptoEnvelope, type Pool
 } from "@debateai/db";
+import { OWNER_SPEND_SOURCES_SQL } from "@debateai/budget";
 import { TypedDomainError } from "@debateai/kernel";
 import { lateSiteShareOf, type LateChargedAttempt, type LateStoryPorts } from "./late-work.js";
 import { waiveRedoneCalls } from "./run-replay.js";
@@ -40,11 +41,11 @@ export function lateStoryPortsOf(pool: Pool, log: (event: string, detail: Record
 }
 
 /**
- * The sources a person is charged for (packages/budget's owner reader, and a public report's writer through its own charge): never a call
- * sent and never answered (`*_UNANSWERED`), which no person pays, so such an attempt is neither the person's first call at a step nor
- * makes a later answered one a repeat.
+ * The sources a person is charged for: packages/budget's one list of what their month counts, and a public report's own charge. Never a
+ * call sent and never answered (`*_UNANSWERED`), which no person pays, so such an attempt is neither the person's first call at a step
+ * nor makes a later answered one a repeat.
  */
-const PERSON_SOURCES = "'RUN','STORY','PATH_REWRITE','INVESTIGATION_REPORT','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK','PUBLIC_REPORT'";
+const PERSON_SOURCES = `${OWNER_SPEND_SOURCES_SQL},'PUBLIC_REPORT'`;
 
 /**
  * A late item's charged attempts, in ledger order: every model call of its first write (`base`) and of its later tries (`<base>:try-<n>`)

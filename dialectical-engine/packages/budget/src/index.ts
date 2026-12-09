@@ -137,7 +137,9 @@ export {
   type RunOwnerSpendReader,
   type SharedWallApplication,
   type SharedWallInput,
-  type WebSearchCostSeam
+  type WebSearchCostSeam,
+  OWNER_SPEND_SOURCES,
+  OWNER_SPEND_SOURCES_SQL
 } from "./model-spend.js";
 
 /** Web search (plan 2026-10-30, W2-2): one search's price and ledger name, and the web part's estimate. */
