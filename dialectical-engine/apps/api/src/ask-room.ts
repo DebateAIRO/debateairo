@@ -31,7 +31,7 @@ import {
 import { recordRunSupersession, settingsRefusalCode, type RunOwnershipAccess, type WaitReason, type WaitingRun, type WaitingRunCursor, type WaitingRunRef } from "@debateai/db";
 import { debateShapePlanKeyOf, planById, type BillingPlans, type DebateShapePlanKey, type PlanId } from "@debateai/register";
 import { journalSettingsCode } from "./admission-alarm.js";
-import { runShapeClassOf } from "./debate-shape-ask.js";
+import { carriedPicksOf, runShapeClassOf, startShapeOfCarried, type CarriedPaths } from "./debate-shape-ask.js";
 import type { ReadmissionPlan } from "./readmission.js";
 
 /**
@@ -122,10 +122,11 @@ export interface ExpectedRoomEstimator {
 }
 
 /**
- * The expected question for `paths` paths: null for a class without a shape (no path debate to plan). The ask's own choices
- * (`RoomQuestion.expected`) when it names them; else a dig's or a start's, as the ask itself will choose them (`askStartShapeOf`): a
- * dig with picks argues them (DIG_PICKS), a dig with none builds its own list (RUN_BUILT, apps/api/src/debate-shape-ask.ts
- * DIG_RUN_BUILT), a start argues the person's menu; a dig's web depth is its paths', a start's its own, and a dig's level its own.
+ * The expected question for `paths` paths: null for a class without a shape (no path debate to plan). The ask names its own choices
+ * (`RoomQuestion.expected`, from the start shape it will run: debate-shape-ask.ts `askStartShapeOf`). A room read plans what the page
+ * sends for the choice it shows through the same rule (`startShapeOfCarried`): a first debate of `paths` paths chosen from its menu; a
+ * dig at its own width carries its picks (one path per pick, `carriedPicksOf`; none: it builds one path of its own), and at another
+ * width that many combined picks. A dig's web depth is its paths', a start's its own, and a dig's level its own.
  */
 export function expectedQuestionOf(question: RoomQuestion, paths: number): ExpectedQuestion | null {
   const shape = question.settingsClass.shape;
@@ -134,13 +135,14 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const asked = question.expected;
   const origin = asked?.origin ?? (dig === undefined ? "START" as const : "DIG" as const);
   const web = asked !== undefined ? asked.web : dig !== undefined ? dig.paths?.web ?? null : question.start?.web ?? null;
-  const digPicks = dig === undefined ? 0 : dig.picks ?? 0;
-  const pathsSource = asked?.pathsSource ?? (origin === "START" ? "MENU" as const : digPicks > 0 ? "DIG_PICKS" as const : "RUN_BUILT" as const);
+  const carried: CarriedPaths = origin === "START" ? Object.freeze({ source: "MENU" as const, count: paths })
+    : paths === ownPathsOf(question) ? carriedPicksOf(Math.max(dig?.picks ?? 0, 0)) : Object.freeze({ source: "DIG_PICKS" as const, count: paths });
+  const run = asked !== undefined ? { paths, pathsSource: asked.pathsSource } : startShapeOfCarried(carried, origin === "DIG", paths);
   // A level below a dig of the first debate (a public tree's first level reads as 0 there) climbs nothing either.
   const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
   return Object.freeze({
-    settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths }) }),
-    paths, web, origin, pathsSource, digLevel
+    settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: run.paths }) }),
+    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel
   });
 }
 
