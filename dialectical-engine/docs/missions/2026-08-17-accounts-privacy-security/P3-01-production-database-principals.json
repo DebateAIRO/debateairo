@@ -1331,6 +1331,14 @@
           "condition": "package script ops:cost-readout"
         },
         {
+          "component": "apps/runner:past-refusal-reasons-cli",
+          "sourceFile": "apps/runner/src/past-refusal-reasons-cli.ts",
+          "environmentKey": "DATABASE_URL",
+          "purpose": "PAST_REFUSAL_REASONS_OPERATOR_REPORT",
+          "binding": "WIRED",
+          "condition": "package script ops:past-refusal-reasons"
+        },
+        {
           "component": "apps/runner:settings-check-cli",
           "sourceFile": "apps/runner/src/settings-check-cli.ts",
           "environmentKey": "DATABASE_URL",

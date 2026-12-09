@@ -561,6 +561,10 @@ describe("P3-01 production database-principal manifest", () => {
         // on a read-only connection, and only SELECTs rows that principal already reads and writes (ledger.model_spend,
         // ledger.ledger_entry, ledger.raw_artifact); no privilege is added.
         { component: "apps/runner:cost-readout-cli", environmentKey: "DATABASE_URL", purpose: "COST_READOUT_OPERATOR_REPORT", binding: "WIRED", condition: "package script ops:cost-readout" },
+        // The owner's past refusal reasons (`pnpm ops:past-refusal-reasons`) run as the runner, with the runner's own EnvironmentFile,
+        // on read-only connections, and only SELECT rows that principal already reads and writes (ledger.ledger_entry,
+        // ledger.raw_artifact, core.run, identity."user" for a debate's owner, as the runner's key store does); no privilege is added.
+        { component: "apps/runner:past-refusal-reasons-cli", environmentKey: "DATABASE_URL", purpose: "PAST_REFUSAL_REASONS_OPERATOR_REPORT", binding: "WIRED", condition: "package script ops:past-refusal-reasons" },
         // Side-by-side spec §13 (S14): check-version's runner half (`pnpm settings:check-runner <v>`) runs as the runner,
         // with that release's own runner.env, on a two-connection pool, and only reads (the register's rows); it writes
         // nothing, so no privilege is added.

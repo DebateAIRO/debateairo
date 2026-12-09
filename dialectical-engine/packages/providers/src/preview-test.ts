@@ -29,8 +29,8 @@ import {
 } from "./preview-thinking.js";
 import type { PreviewGateSettings } from "./preview-line-up.js";
 import {
-  PERPLEXITY_SEARCH_REQUEST_MAX_BYTES, PERPLEXITY_SEARCH_REQUEST_NANO_USD, PERPLEXITY_SEARCH_URL, perplexitySearchBodyAccepted,
-  type PERPLEXITY_SEARCH_VENDOR
+  PERPLEXITY_SEARCH_REQUEST_MAX_BYTES, PERPLEXITY_SEARCH_REQUEST_NANO_USD, PERPLEXITY_SEARCH_URL, PERPLEXITY_SEARCH_VENDOR,
+  perplexitySearchBodyAccepted
 } from "./perplexity-search.js";
 
 export const PREVIEW_GLM_MODEL = "zai-org/GLM-5.3-Flash" as const;
@@ -1098,6 +1098,13 @@ export interface PreviewBudgetPort {
   execute(input: PreviewBudgetExecution, signal?: AbortSignal, options?: PreviewBudgetExecuteOptions): Promise<Readonly<{ status: number; body: string }>>;
   /** R22 decision 28: the gate's free token count (its /count). Absent, or a refusal: the app falls back to its byte guard. */
   count?(requestBody: string, signal?: AbortSignal): Promise<number>;
+  /**
+   * Asks the gate, once, whether it keeps a debate's answer it could not hand over (its `/remaining` with `"keeps_untaken":true`),
+   * and remembers the answer: true only when the gate says so. Until it is called, and after any failed read (a gate from before
+   * refuses the question, which costs no call), the port never sends the gate's `keepUntaken` member. The runner calls it once
+   * at its start (learnPreviewKeepsUntaken), so no call of a debate ever waits on it or asks `/remaining` for it.
+   */
+  learnKeepsUntaken?(): Promise<boolean>;
 }
 /** Each gate's port (Perplexity plan W2-1: the web search gate's too); a single port (the pre-PR-B form) is the DeepInfra gate's. */
 export type PreviewBudgetPorts = Readonly<Partial<Record<PreviewGateName, PreviewBudgetPort>>>;
@@ -1539,26 +1546,9 @@ export function previewRunResilience(config: PreviewGateSettings | undefined): R
  */
 export type PreviewBudgetRpcOptions = Readonly<{
   onAbort?: "DESTROY" | "HALF_CLOSE";
-  /** The tests' seam: where the port asks whether its gate keeps answers (default: the gate's own `/remaining`), and its clock. */
-  keepsUntaken?: Readonly<{ remaining?: PreviewRemainingPort; now?: () => number }>;
+  /** The tests' seam: where the port asks whether its gate keeps answers (default: the gate's own `/remaining`). */
+  keepsUntaken?: Readonly<{ remaining?: PreviewRemainingPort }>;
 }>;
-/** How long a port trusts its gate's answer to "do you keep a debate's answer you could not hand over?" before asking again. */
-export const PREVIEW_KEEPS_UNTAKEN_READ_MS = 300_000 as const;
-/**
- * Whether the gate keeps answers, read from its `/remaining` with `"keeps_untaken":true` at most once per
- * PREVIEW_KEEPS_UNTAKEN_READ_MS (one read at a time). A gate from before kept answers refuses that read: no, as does any
- * failed read, so the member is then never sent to it.
- */
-function keepsUntakenReader(port: PreviewRemainingPort, now: () => number): Readonly<{ keeps(): Promise<boolean>; fresh(): Promise<boolean> }> {
-  let known: Readonly<{ keeps: boolean; at: number }> | null = null;
-  let reading: Promise<boolean> | null = null;
-  const fresh = (): Promise<boolean> => reading ??= port.remaining().then((answer) => answer.keepsUntakenAnswers === true, () => false)
-    .then((keeps) => { known = Object.freeze({ keeps, at: now() }); reading = null; return keeps; });
-  return Object.freeze({
-    keeps: () => known !== null && now() - known.at < PREVIEW_KEEPS_UNTAKEN_READ_MS ? Promise.resolve(known.keeps) : fresh(),
-    fresh
-  });
-}
 /** Local IPC only: application principals never receive the provider credential or ledger write access. */
 export function createPreviewBudgetRpcPort(
   config: PreviewGateSettings, socketPath: string = config.budget_socket,
@@ -1567,12 +1557,19 @@ export function createPreviewBudgetRpcPort(
   options: PreviewBudgetRpcOptions = {}
 ): PreviewBudgetPort {
   const remaining = handedRemaining ?? createPreviewRemainingRpcPort({ budget_socket: socketPath, scope_id: config.scope_id });
-  // Whether the gate keeps answers is asked of its own `/remaining`; a caller that hands in its own `/remaining` port is asked
-  // through that one, and an answer that does not say so means no.
-  const keepsUntaken = keepsUntakenReader(options.keepsUntaken?.remaining ?? handedRemaining
-    ?? createPreviewRemainingRpcPort({ budget_socket: socketPath, scope_id: config.scope_id }, undefined, { keepsUntaken: true }),
-  options.keepsUntaken?.now ?? Date.now);
-  return Object.freeze({ count(requestBody: string, signal?: AbortSignal) {
+  // Whether the gate keeps answers is asked of its own `/remaining` (a caller that hands in its own `/remaining` port is asked
+  // through that one), only when `learnKeepsUntaken` is called: the runner does so once, at its start. A call never asks it.
+  const keepsPort = options.keepsUntaken?.remaining ?? handedRemaining
+    ?? createPreviewRemainingRpcPort({ budget_socket: socketPath, scope_id: config.scope_id }, undefined, { keepsUntaken: true });
+  let keeps = false;
+  return Object.freeze({ async learnKeepsUntaken() {
+    try {
+      keeps = (await keepsPort.remaining()).keepsUntakenAnswers === true;
+    } catch {
+      keeps = false;
+    }
+    return keeps;
+  }, count(requestBody: string, signal?: AbortSignal) {
     return new Promise<number>((resolve, reject) => {
       const data = JSON.stringify({ scope_id: config.scope_id, requestBody });
       const request = httpRequest({ socketPath, path: "/count", method: "POST",
@@ -1598,18 +1595,16 @@ export function createPreviewBudgetRpcPort(
       request.end(data);
     });
   }, execute(input: PreviewBudgetExecution, signal?: AbortSignal, executeOptions?: PreviewBudgetExecuteOptions) {
-    if (executeOptions?.keepUntaken !== true) return post(input, signal);
-    return keepsUntaken.keeps().then(async (keeps) => {
-      if (!keeps) return post(input, signal);
-      try {
-        return await post({ ...input, keepUntaken: true }, signal);
-      } catch (error) {
-        // A gate from before kept answers (an upload rolled back) refuses the member before it reserves anything and stays
-        // active, which reads as PreviewAuthorityStoppedWhileActive. Asked again, a gate that now says it keeps none gets
-        // the same send without the member; any other refusal goes on as it is.
-        if (!(error instanceof PreviewAuthorityStoppedWhileActive) || await keepsUntaken.fresh()) throw error;
-        return post(input, signal);
-      }
+    if (executeOptions?.keepUntaken !== true || !keeps) return post(input, signal);
+    return post({ ...input, keepUntaken: true }, signal).catch(async (error: unknown) => {
+      // A gate from before kept answers (an upload rolled back under a running runner) refuses the member before it reserves
+      // anything and stays active, which reads as PreviewAuthorityStoppedWhileActive. The same send goes once more without the
+      // member: answered, the gate is known not to take it until the runner's next start; refused too, that refusal goes on
+      // as any refusal does, and nothing of the member is learned.
+      if (!(error instanceof PreviewAuthorityStoppedWhileActive)) throw error;
+      const answered = await post(input, signal);
+      keeps = false;
+      return answered;
     });
   } });
   /** One /complete. `keepUntaken`: the gate's own member, only on a debate's call to a gate that keeps answers. */
@@ -1665,6 +1660,14 @@ export function createPreviewBudgetRpcPort(
       request.end(data);
     });
   }
+}
+/**
+ * The runner's start: each model gate's port asks its gate once whether it keeps answers (`learnKeepsUntaken`), all at once. The
+ * web search gate is not asked: a search is never a debate's marked call. A gate that cannot be read keeps none for this runner.
+ */
+export async function learnPreviewKeepsUntaken(ports: PreviewBudgetPorts): Promise<void> {
+  await Promise.all(Object.entries(ports).filter(([gate]) => gate !== PERPLEXITY_SEARCH_VENDOR)
+    .map(async ([, port]) => { await port?.learnKeepsUntaken?.(); }));
 }
 /**
  * PR B: one RPC port per gate this config names (DeepInfra on `budget_socket`, Anthropic on
