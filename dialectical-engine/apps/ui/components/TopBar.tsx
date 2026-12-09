@@ -3,7 +3,7 @@
 /*
  * The app's one top bar (the redesign, build/app/kit.js `top`). Today's three headers (the site bar, the bare bar on
  * sign-in pages and the V4 pages' own) are one bar: the wordmark (it leads home, to the library), the places a person
- * goes (My questions, Help), how much of the quota is used, the one button that asks a question, and the account. Signed
+ * goes (Debates and My questions as one switch, then Help), how much of the quota is used, the one button that asks a question, and the account. Signed
  * out it offers Pricing, Help, the language, the theme and Log in.
  *
  * Signed in, the quota ring shows on every page. A page that draws its own chrome (the landing page, the sign-in shell, a
@@ -34,7 +34,7 @@ export function isV4Page(pathname: string | null): boolean {
   return pathname === "/debates" || (pathname?.startsWith("/debates/") ?? false);
 }
 
-/** The wordmark and the Beta mark (kit.brand). It leads to the home page (signed in, the library), as the bar has no Library link. */
+/** The wordmark and the Beta mark (kit.brand). It leads to the home page (signed in, the library, which the switch's Debates also opens). */
 export function BrandMark({ href = "/", homeNavigationAvailable = true, onClick }: {
   href?: string; homeNavigationAvailable?: boolean; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
   /** Accepted and unused: the redesign has one wordmark everywhere. */
@@ -173,9 +173,12 @@ function useNoQuota(): boolean {
   return none;
 }
 
-type Place = "questions" | "help" | "pricing" | "login" | "ask" | "";
+type Place = "debates" | "questions" | "help" | "pricing" | "login" | "ask" | "";
 
-function placeOf(pathname: string | null, maps: string | null): Place {
+export function placeOf(pathname: string | null, maps: string | null): Place {
+  // Owner, 9 Dec 2026 (draft B): "Debates" is the library at the home page, its public debates and the person's own, and a
+  // public debate's page is one of those.
+  if (pathname === "/" || (pathname?.startsWith("/public/debate/") ?? false)) return "debates";
   if (pathname === "/debates") return maps === "all" ? "questions" : "ask";
   // A classic debate page is one of the person's questions (design 15-classic: "My questions" is marked there).
   if (pathname?.startsWith("/debate/")) return "questions";
@@ -185,7 +188,7 @@ function placeOf(pathname: string | null, maps: string | null): Place {
   return "";
 }
 
-/** The account's round button and its menu (kit.accountMenu): My questions, Language, Light or dark, Settings, Report a
+/** The account's round button and its menu (kit.accountMenu): Debates, My questions, Language, Light or dark, Settings, Report a
  *  problem, Log out. */
 function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; initial: string | null; name: string | null }): JSX.Element {
   const slot = useRef<HTMLSpanElement>(null);
@@ -215,6 +218,8 @@ function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; in
               {name === null ? null : (
                 <div className="menuWho"><Tile icon="user" kind="pair" size="sm" /><p className="sm b">{name}</p></div>
               )}
+              {/* On a phone the bar has no room for the switch (Debates, My questions), so the menu holds both places. */}
+              <a role="menuitem" href="/" onClick={() => close(false)}><I.rows />{t(catalog, "chrome.debates")}</a>
               <a role="menuitem" href={allMapsHref()} onClick={() => close(false)}><I.map />{t(catalog, "chrome.myQuestions")}</a>
               <button role="menuitem" type="button" aria-haspopup="dialog" data-menu="language"
                 onClick={() => { close(false); window.setTimeout(() => setLanguageOpen(true), 0); }}>
@@ -261,8 +266,11 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const query = search?.toString() ?? "";
   const wayBack = safeReturnPath(`${pathname ?? ""}${query === "" ? "" : `?${query}`}`);
 
-  const link = (name: Place, href: string, text: string): JSX.Element => (
-    <Link className={`topLink${place === name ? " on" : ""}`} href={href} aria-current={place === name ? "page" : undefined}>{text}<PendingMark /></Link>
+  const link = (name: Place, href: string, text: string, icon?: JSX.Element, onClick?: LeaveGuard): JSX.Element => (
+    <Link className={`topLink${place === name ? " on" : ""}`} href={href} aria-current={place === name ? "page" : undefined}
+      onClick={onClick} title={icon === undefined ? undefined : text}>
+      {icon}{icon === undefined ? text : <span className="topSwitchWords">{text}</span>}<PendingMark />
+    </Link>
   );
   // "Ask a question", and on a phone "Ask" (kit.top: Ask<span class="hideS"> a question</span>), as two whole phrases so
   // every language keeps its own word order.
@@ -286,7 +294,12 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
           {session === "CHECKING" ? null : signedIn ? (
             <>
               <span className="hideS row g8 nowrap">
-                {link("questions", allMapsHref(), t(catalog, "chrome.myQuestions"))}
+                {/* Owner, 9 Dec 2026 (draft B): the two lists a signed-in person has, side by side as one switch: Debates (the
+                    library at the home page) and My questions. Leaving the ask page asks first, as the wordmark does. */}
+                <span className="topSwitch">
+                  {link("debates", "/", t(catalog, "chrome.debates"), <I.rows />, guardLeave)}
+                  {link("questions", allMapsHref(), t(catalog, "chrome.myQuestions"), <I.map />)}
+                </span>
                 {link("help", "/help", t(catalog, "chrome.help"))}
               </span>
               <span className="topQuota"><V4QuotaPill catalog={catalog} wanted={!noQuota} hold /></span>

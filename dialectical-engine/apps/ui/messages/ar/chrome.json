@@ -103,6 +103,7 @@
   "chrome.beta.mailSubject": "Dialectical Engine (نسخة تجريبية): مشكلة أو فكرة",
   "chrome.beta.mailPage": "الصفحة: {address}",
   "chrome.beta.mailPrompt": "ماذا حدث، أو ما الذي يمكن تحسينه:",
+  "chrome.debates": "المناظرات",
   "chrome.myQuestions": "أسئلتي",
   "chrome.language": "اللغة",
   "chrome.lightOrDark": "فاتح أو داكن",

@@ -186,7 +186,10 @@ describe("chrome", () => {
     // Library link (its wordmark leads home, here), and the one button that asks a question.
     expect(topBar?.querySelector("a.brand")?.getAttribute("href")).toBe("/");
     expect([...(topBar?.querySelectorAll("a.topLink") ?? [])].map((link) => link.textContent)).not.toContain("Library");
-    expect(topBar?.querySelector('a[href="/"].topLink')).toBeNull();
+    // Owner, 9 Dec 2026 (draft B): the bar's switch leads here too, as "Debates", and marks it as the page the person is on.
+    const debates = topBar?.querySelector<HTMLAnchorElement>('.topSwitch a[href="/"].topLink');
+    expect(debates?.textContent).toBe("Debates");
+    expect(debates?.getAttribute("aria-current")).toBe("page");
     expect(topBar?.querySelector('a.btn.cta[href="/debates"]')?.textContent).toContain("Ask a question");
     expect(topBar?.querySelector("button.av")?.getAttribute("aria-haspopup")).toBe("menu");
     // AccountMenu resolves the session after hydration; SSR must not invent an identity role.
