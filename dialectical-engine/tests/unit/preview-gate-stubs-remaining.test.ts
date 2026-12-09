@@ -66,6 +66,16 @@ describe("the gate doubles answer real figures", () => {
       "remainingNanoUsd", "state", "windowOpen"]);
   });
 
+  it("a test may set what one gate has left today from then on, before the figures it was started with; null puts them back", async () => {
+    const gates = await stubs({ remaining: FIGURES });
+    gates.setRemainingToday("deepinfra", { usd: "7.7", calls: 77 });
+    expect(await remaining(gates, "deepinfra", false)).toMatchObject({ remainingNanoUsd: 7_700_000_000n, remainingCalls: 77, maxConcurrentCalls: 2 });
+    // The other gate answers as it was started.
+    expect(await remaining(gates, "anthropic", false)).toMatchObject({ remainingNanoUsd: 2_200_000_000n, remainingCalls: 22 });
+    gates.setRemainingToday("deepinfra", null);
+    expect(await remaining(gates, "deepinfra", false)).toMatchObject({ remainingNanoUsd: 5_500_000_000n, remainingCalls: 55 });
+  });
+
   it("refuses half of the final-writer room before any gate opens", async () => {
     const base = { usd: "2.2", calls: 22, maxConcurrentCalls: 2, largestReservationUsd: "0.11" };
     for (const half of [{ ...base, finalWriterMaxInFlight: 1 }, { ...base, largestFinalWriterReservationUsd: "0.33" }]) {

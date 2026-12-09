@@ -24,7 +24,9 @@ function refuse(detail: string): never { throw new PracticeRefusal(PRACTICE_LEVE
 /**
  * Spec 2026-10-12 §4.8: the plan from `--levels`. Refuses (PRACTICE_LEVELS_INVALID) a part that is not
  * `<model>=<level>[,<level>…]`, a model that is not reviewed or not in this run, a model named twice, and a level that
- * is not on that model's menu.
+ * is not on that model's menu. The menu is each AI's own reviewed one (its row's `efforts`), whatever its gate: GLM high,
+ * low; DeepSeek high, low, none; MiMo default, none; Claude Haiku high, medium, low; GPT-6 Luna high, medium, low, none.
+ * The refusal of a level says, in plain words, which levels that AI does have.
  */
 export function parsePracticeLevels(text: string, models: readonly string[]): PracticeLevelPlan {
   const plan: Record<string, readonly PracticeLevelRun[]> = {};
@@ -35,7 +37,9 @@ export function parsePracticeLevels(text: string, models: readonly string[]): Pr
     if (Object.hasOwn(plan, row.model)) refuse(`model twice ${row.model}`);
     const counts = new Map<string, number>();
     plan[row.model] = Object.freeze(match[2]!.split(",").map((level) => {
-      if (!(row.efforts as readonly string[]).includes(level)) refuse(`level ${row.model} ${level}`);
+      if (!(row.efforts as readonly string[]).includes(level)) {
+        refuse(`${row.model} has no thinking level "${level}"; its levels are ${row.efforts.join(", ")}`);
+      }
       const n = (counts.get(level) ?? 0) + 1;
       counts.set(level, n);
       return Object.freeze({ model: row.model, level: level as PreviewEffort, run: `${level}#${String(n)}` });

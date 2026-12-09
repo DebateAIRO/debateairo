@@ -16,17 +16,20 @@ import { z } from "zod";
 /** What a check prints when the private files are not named, and then skips. */
 export const PRIVATE_NOT_CHECKED = "not checked" as const;
 
+/** One gate's figures. */
+export type PrivateGateFigure = Readonly<{
+  daily_budget_usd: string;
+  max_paid_posts_per_day: number;
+  max_concurrent_calls: number;
+  final_writer_max_in_flight?: number;
+  largest_reservation_usd?: string;
+  largest_final_writer_reservation_usd?: string;
+  enabled_models: readonly string[];
+}>;
 export type PrivateGateFigures = Readonly<{
   schema: "debateai-private-gate-figures-v1";
-  gates: Readonly<Record<"deepinfra" | "anthropic", Readonly<{
-    daily_budget_usd: string;
-    max_paid_posts_per_day: number;
-    max_concurrent_calls: number;
-    final_writer_max_in_flight?: number;
-    largest_reservation_usd?: string;
-    largest_final_writer_reservation_usd?: string;
-    enabled_models: readonly string[];
-  }>>>;
+  /** The DeepInfra and Anthropic gates always; the NanoGPT and Amazon Bedrock gates when the line-up seats an AI there. */
+  gates: Readonly<Record<"deepinfra" | "anthropic", PrivateGateFigure> & Partial<Record<"nanogpt" | "bedrock", PrivateGateFigure>>>;
   team_total_usd?: string;
   hosted_billing: Readonly<Record<string, unknown>>;
 }>;
@@ -46,7 +49,7 @@ const gateSchema = z.object({
 }).strict();
 const figuresSchema = z.object({
   schema: z.literal("debateai-private-gate-figures-v1"),
-  gates: z.object({ deepinfra: gateSchema, anthropic: gateSchema }).strict(),
+  gates: z.object({ deepinfra: gateSchema, anthropic: gateSchema, nanogpt: gateSchema.optional(), bedrock: gateSchema.optional() }).strict(),
   team_total_usd: usd.optional(),
   hosted_billing: z.record(z.string(), z.unknown())
 }).strict();
@@ -133,7 +136,7 @@ export const RELEASE_ANTHROPIC_CALLS_AT_ONCE = 4;
  * decision), which today's Anthropic GO would hold in line; the release that carries the step gives that gate four.
  */
 export function privateWorldGates(figures: PrivateGateFigures): PrivateGateFigures["gates"] {
-  return Object.freeze({ deepinfra: figures.gates.deepinfra,
+  return Object.freeze({ ...figures.gates,
     anthropic: Object.freeze({ ...figures.gates.anthropic, max_concurrent_calls: RELEASE_ANTHROPIC_CALLS_AT_ONCE }) });
 }
 

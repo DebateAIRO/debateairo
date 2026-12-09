@@ -2,12 +2,13 @@
 """gate-relay.py - a byte-for-byte relay in front of the DebateAI v3 preview spending gates.
 
 What it is
-  The preview server has two spending gates for the AIs, and (plan 2026-10-30, task W1-1) a
-  third one for web search. Each gate is a unix-socket service that holds
-  a vendor API key and answers only peers whose unix uid is 994 or 992. This relay listens
-  on two unix sockets in one directory (deepinfra.sock and anthropic.sock), and on a third,
-  perplexity.sock, only when it is started with --perplexity-gate (the search gate is then
-  required, like the other two). Every connection
+  The preview server has a spending gate for each AI company (DeepInfra, Anthropic, NanoGPT,
+  Amazon Bedrock), and one for web search. Each gate is a
+  unix-socket service that holds a vendor API key and answers only peers whose unix uid is
+  994 or 992. This relay listens on unix sockets in one directory: deepinfra.sock and
+  anthropic.sock always, and nanogpt.sock, bedrock.sock and perplexity.sock each only when it
+  is started with --nanogpt-gate, --bedrock-gate or --perplexity-gate (that gate is then
+  required, like the first two). Every connection
   it accepts is forwarded, byte for byte, to the matching gate socket, so the gate sees the
   relay's uid (992) as the peer. An operator's ssh -L forward can then reach the relay even
   though the ssh user cannot reach the gates directly.
@@ -25,7 +26,7 @@ What it never does
 Stopping
   On SIGTERM or SIGINT, and at --lifetime-seconds, it stops accepting, lets in-flight calls
   finish for up to --drain-seconds (killing a model call mid-flight makes the gate halt),
-  removes its own two sockets, and exits 0.
+  removes its own sockets, and exits 0.
 """
 
 import argparse
@@ -41,6 +42,10 @@ import time
 
 DEFAULT_DEEPINFRA_GATE = "/run/debateai-v3-preview/deepinfra-budget-v3.sock"
 DEFAULT_ANTHROPIC_GATE = "/run/debateai-v3-preview/anthropic-budget-v1.sock"
+# The NanoGPT and Amazon Bedrock gates' sockets (README-nanogpt.md, README-bedrock.md): each relayed only when
+# --nanogpt-gate or --bedrock-gate names it, for a practice whose line-up seats an AI on that gate.
+DEFAULT_NANOGPT_GATE = "/run/debateai-v3-preview/nanogpt-budget-v1.sock"
+DEFAULT_BEDROCK_GATE = "/run/debateai-v3-preview/bedrock-budget-v1.sock"
 # The web search gate's socket (README-perplexity.md): relayed only when --perplexity-gate names it.
 DEFAULT_PERPLEXITY_GATE = "/run/debateai-v3-preview/perplexity-budget-v1.sock"
 DEFAULT_MODE = 0o660
@@ -52,8 +57,9 @@ DEFAULT_DRAIN_SECONDS = 1500.0
 DEFAULT_IDLE_TIMEOUT_SECONDS = 1500.0
 
 NAMES = ("deepinfra", "anthropic")
-OPTIONAL_NAMES = ("perplexity",)
-SOCKET_FILE_NAMES = {"deepinfra": "deepinfra.sock", "anthropic": "anthropic.sock", "perplexity": "perplexity.sock"}
+OPTIONAL_NAMES = ("nanogpt", "bedrock", "perplexity")
+SOCKET_FILE_NAMES = {"deepinfra": "deepinfra.sock", "anthropic": "anthropic.sock", "nanogpt": "nanogpt.sock",
+                     "bedrock": "bedrock.sock", "perplexity": "perplexity.sock"}
 
 CHUNK_BYTES = 65536
 LISTEN_BACKLOG = 16
@@ -93,11 +99,14 @@ class RelayConfig:
         lifetime_seconds=DEFAULT_LIFETIME_SECONDS,
         drain_seconds=DEFAULT_DRAIN_SECONDS,
         idle_timeout_seconds=DEFAULT_IDLE_TIMEOUT_SECONDS,
+        nanogpt_gate=None,
+        bedrock_gate=None,
     ):
         self.listen_dir = listen_dir
         self.gate_paths = {"deepinfra": deepinfra_gate, "anthropic": anthropic_gate}
-        if perplexity_gate is not None:
-            self.gate_paths["perplexity"] = perplexity_gate
+        for name, path in (("nanogpt", nanogpt_gate), ("bedrock", bedrock_gate), ("perplexity", perplexity_gate)):
+            if path is not None:
+                self.gate_paths[name] = path
         self.group = group
         self.mode = mode
         self.max_connections = max_connections
@@ -114,7 +123,7 @@ def check_not_root():
 
 
 def relay_names(gate_paths):
-    """The gates this relay carries: the two AI gates always, the search gate when it was named."""
+    """The gates this relay carries: the DeepInfra and Anthropic gates always, each other gate when it was named."""
     return NAMES + tuple(name for name in OPTIONAL_NAMES if name in gate_paths)
 
 
@@ -305,7 +314,7 @@ def _pump(pair, src, dst, direction):
 # ---------------------------------------------------------------- server
 
 class RelayServer:
-    """Owns the two listening sockets, the connection cap, and the shutdown sequence.
+    """Owns the listening sockets, the connection cap, and the shutdown sequence.
 
     Use start() (may raise RelayRefusal), then wait() (blocks until lifetime or a stop
     request, then drains and removes its sockets). request_stop() only sets a flag, so it is
@@ -592,20 +601,26 @@ def build_parser():
         description="Byte-for-byte relay for the DebateAI v3 preview spending gates. It never reads bodies.",
     )
     parser.add_argument("--listen-dir", required=True,
-                        help="existing directory where deepinfra.sock and anthropic.sock are created")
+                        help="existing directory where deepinfra.sock and anthropic.sock (and each named gate's) are created")
     parser.add_argument("--deepinfra-gate", default=DEFAULT_DEEPINFRA_GATE,
                         help="path of the DeepInfra gate socket")
     parser.add_argument("--anthropic-gate", default=DEFAULT_ANTHROPIC_GATE,
                         help="path of the Anthropic gate socket")
+    parser.add_argument("--nanogpt-gate", default=None,
+                        help="path of the NanoGPT gate socket (usually " + DEFAULT_NANOGPT_GATE
+                        + "); relayed as nanogpt.sock only when given")
+    parser.add_argument("--bedrock-gate", default=None,
+                        help="path of the Amazon Bedrock gate socket (usually " + DEFAULT_BEDROCK_GATE
+                        + "); relayed as bedrock.sock only when given")
     parser.add_argument("--perplexity-gate", default=None,
                         help="path of the Perplexity web search gate socket (usually " + DEFAULT_PERPLEXITY_GATE
                         + "); relayed as perplexity.sock only when given")
     parser.add_argument("--group", default=None,
-                        help="group name or numeric gid to give the two relay sockets")
+                        help="group name or numeric gid to give the relay sockets")
     parser.add_argument("--mode", type=_parse_mode, default=DEFAULT_MODE,
                         help="octal permission bits for the relay sockets (default 660)")
     parser.add_argument("--max-connections", type=_positive_int, default=DEFAULT_MAX_CONNECTIONS,
-                        help="concurrent connections allowed across both sockets (default 4)")
+                        help="concurrent connections allowed across all the sockets (default 4)")
     parser.add_argument("--lifetime-seconds", type=_positive_float, default=DEFAULT_LIFETIME_SECONDS,
                         help="stop accepting and exit after this many seconds (default 28800)")
     parser.add_argument("--drain-seconds", type=_nonnegative_float, default=DEFAULT_DRAIN_SECONDS,
@@ -621,6 +636,8 @@ def main(argv=None):
         listen_dir=args.listen_dir,
         deepinfra_gate=args.deepinfra_gate,
         anthropic_gate=args.anthropic_gate,
+        nanogpt_gate=args.nanogpt_gate,
+        bedrock_gate=args.bedrock_gate,
         perplexity_gate=args.perplexity_gate,
         group=args.group,
         mode=args.mode,

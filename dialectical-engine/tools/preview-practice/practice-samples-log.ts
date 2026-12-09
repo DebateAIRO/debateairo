@@ -16,7 +16,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, wr
 import { join } from "node:path";
 import type { PreviewGateRemaining } from "@debateai/providers";
 import type { PracticeBusyResume, PracticeBusyWait, PracticeFormatsResult, PracticeSample } from "./practice-formats.js";
-import { PracticeGateObserver, type PracticeGateName, type PracticeGateStop, type PracticeWireEvent } from "./practice-gate-observer.js";
+import { PRACTICE_GATE_NAMES, PracticeGateObserver, type PracticeGateName, type PracticeGateStop, type PracticeWireEvent } from "./practice-gate-observer.js";
 import type { PracticeLane } from "./practice-lanes.js";
 import { formatsReport, type PracticeReport } from "./practice-report.js";
 
@@ -46,7 +46,7 @@ export type PracticeLogCommonLine =
   /** A model marked busy for good: its wait budget spent, its remaining jobs skipped. */
   | Readonly<{ kind: "busy"; model: string }>
   | Readonly<{ kind: "end"; finishedAt: string; interrupted: boolean;
-    remainingAfter: Readonly<Record<PracticeGateName, PracticeRemainingLine | null>> }>
+    remainingAfter: Readonly<Partial<Record<PracticeGateName, PracticeRemainingLine | null>>> }>
   | Readonly<{ kind: "abort"; at: string; code: string }>;
 
 const PRACTICE_LOG_COMMON_KINDS: readonly string[] = ["wire", "stop", "busy", "end", "abort"];
@@ -60,8 +60,9 @@ export type PracticeLogLine =
     models: readonly string[]; lanes: readonly PracticeLane[]; samples: number; parallel: boolean;
     /** Each model's budget of busy waits (absent in logs written before it existed). */
     busyWaitMs?: number;
-    unsentStreakAtStart: Readonly<Record<PracticeGateName, number>>;
-    remainingBefore: Readonly<Record<PracticeGateName, PracticeRemainingLine | null>>;
+    /** Each gate the run uses: DeepInfra's and Anthropic's always, NanoGPT's and Bedrock's when it seats an AI there. */
+    unsentStreakAtStart: Readonly<Partial<Record<PracticeGateName, number>>>;
+    remainingBefore: Readonly<Partial<Record<PracticeGateName, PracticeRemainingLine | null>>>;
     /** Spec 2026-10-12 §4.8: each `--levels` model's runs ("high#1", …); only in a `--levels` run's log. */
     levels?: Readonly<Record<string, readonly string[]>> }>
   | PracticeLogCommonLine
@@ -195,10 +196,10 @@ export function readPracticeSampleLog(directory: string): readonly PracticeLogLi
  * PRACTICE_LOG_HAS_NO_END when there is no end line), when the run finished, whether the operator interrupted it, and
  * the gates' counts after it (null without an end line).
  */
-export function practiceLogEnding(lines: readonly PracticeLogCommonLine[], unsentStreakAtStart: Readonly<Record<PracticeGateName, number>>,
+export function practiceLogEnding(lines: readonly PracticeLogCommonLine[], unsentStreakAtStart: Readonly<Partial<Record<PracticeGateName, number>>>,
   abort: Readonly<{ code: string; at: Date }> | null): Readonly<{
     observer: PracticeGateObserver; busy: readonly string[]; abortCode: string | null; finishedAt: Date; interrupted: boolean;
-    after: Readonly<Record<PracticeGateName, PracticeRemainingLine | null>> | null;
+    after: Readonly<Partial<Record<PracticeGateName, PracticeRemainingLine | null>>> | null;
   }> {
   const end = lines.find((line) => line.kind === "end");
   const abortLine = lines.find((line) => line.kind === "abort");
@@ -228,12 +229,12 @@ export function practiceReportFromLog(lines: readonly PracticeLogLine[], abort: 
   const result: PracticeFormatsResult = Object.freeze({ samples: Object.freeze(samples), models: start.models, lanes: start.lanes,
     busyModels: ending.busy });
   const after = ending.after;
+  // Every gate the start line read (a log of the two gates holds exactly those two).
+  const gates = PRACTICE_GATE_NAMES.filter((gate) => Object.hasOwn(start.remainingBefore, gate));
   const report = formatsReport({ result, observer: ending.observer, startedAt: new Date(start.startedAt), finishedAt: ending.finishedAt,
     interrupted: ending.interrupted, aborted: ending.abortCode,
-    remaining: {
-      deepinfra: { before: remainingValue(start.remainingBefore.deepinfra), after: remainingValue(after?.deepinfra) },
-      anthropic: { before: remainingValue(start.remainingBefore.anthropic), after: remainingValue(after?.anthropic) }
-    } });
+    remaining: Object.fromEntries(gates.map((gate) => [gate,
+      { before: remainingValue(start.remainingBefore[gate]), after: remainingValue(after?.[gate]) }])) });
   // A `--levels` model does each job once per run; any other model once (samples carry the new fields only then).
   const runsOf = (model: string) => start.levels?.[model]?.length ?? 1;
   return Object.freeze({ ...report, plannedSamples: start.models.reduce((sum, model) => sum + runsOf(model), 0) * start.lanes.length * start.samples,

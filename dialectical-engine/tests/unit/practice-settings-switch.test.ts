@@ -15,7 +15,9 @@ import { composePreviewProviderTestConfig, parsePreviewLineUp, type PreviewLineU
 import { parsePracticeArgs } from "../../tools/preview-practice/practice.js";
 import { PracticeRefusal, parsePracticeSettings, practiceSettingsWithLineUp } from "../../tools/preview-practice/practice-settings.js";
 import { PRACTICE_LINE_UP_MEMBERS, practiceSettingsTextForVersion, practiceSocketsOnlySettingsText } from "../../tools/preview-practice/practice-settings-switch.js";
-import { PRACTICE_GATE_LIMITS_SCHEMA, practiceGateFiguresOf, writePracticeGateFiguresFile } from "../../tools/preview-practice/practice-gate-figures.js";
+import {
+  PRACTICE_GATE_LIMITS_SCHEMA, practiceGateFiguresGates, practiceGateFiguresOf, writePracticeGateFiguresFile
+} from "../../tools/preview-practice/practice-gate-figures.js";
 import { readPrivateGateFigures } from "../support/private-figures.js";
 
 const README = readFileSync(new URL("../../tools/preview-practice/README.md", import.meta.url), "utf8");
@@ -255,7 +257,7 @@ const hostedBilling = { billing: "on", perRunCeilingMicros: 3_300_000, dailyCeil
  * /remaining answers them: largest_reservation and largest_final_writer_reservation over the code's reviewed rows), rounded UP to six
  * places, the private file's precision. These are the code's list prices, not a pot.
  */
-function gateOwnLargest(provider: "deepinfra" | "anthropic", models: readonly string[]): Readonly<{ standard: string; finalWriter: string }> {
+function gateOwnLargest(provider: "deepinfra" | "anthropic" | "nanogpt", models: readonly string[]): Readonly<{ standard: string; finalWriter: string }> {
   const script = [
     "import json, sys",
     "from decimal import Decimal, ROUND_CEILING",
@@ -357,6 +359,53 @@ describe("the gate figures: S-3b copies each gate's two GO limits, the Mac write
       .toBe("PRACTICE_GATE_FIGURES_INPUT_INVALID: deepinfra-status.json:enabled_models");
     expect(refusal({ anthropicStatus: JSON.stringify({ ...anthropicStatus, enabled_models: [GLM] }) }))
       .toBe("PRACTICE_GATE_FIGURES_INPUT_INVALID: anthropic-status.json:enabled_models");
+  });
+
+  it("with an AI seated on the NanoGPT gate, S-3b takes that gate's GO and the writer adds the gate the export's line-up uses", () => {
+    const LUNA = "openai/gpt-6-luna";
+    const dir = folder();
+    const go = (name: string, value: unknown) => { const path = join(dir, name); writeFileSync(path, JSON.stringify(value)); return path; };
+    const deepinfra = go("deepinfra-go.json", deepinfraGo);
+    const anthropic = go("anthropic-go.json", anthropicGo);
+    const nanogpt = go("nanogpt-go.json", { schema: "preview-provider-budget-go-v3", provider: "nanogpt", allow_paid_calls: true, enabled_models: [LUNA],
+      allowed_peer_uids: [3300], daily_budget_usd: "33.00", max_paid_posts_per_day: 3300, max_concurrent_calls: 44, max_final_writer_calls: 11, open_days: 33 });
+    const billing = go("hosted-billing-v1.json", hostedBilling);
+    // The README names the extra GO after the folder; an unknown gate or a gate twice is refused, nothing written.
+    expect(README).toContain("add `nanogpt=/etc/debateai-v3-preview/provider-nanogpt-go-v1.json`\nright after `/root/practice` on the python line");
+    expect(runPython("S-3b limits", [deepinfra, anthropic, billing, dir, `other=${nanogpt}`]).status).toBe(1);
+    expect(runPython("S-3b limits", [deepinfra, anthropic, billing, dir, `nanogpt=${nanogpt}`, `nanogpt=${nanogpt}`]).status).toBe(1);
+    expect(runPython("S-3b limits", [deepinfra, anthropic, billing, dir, `nanogpt=${nanogpt}`])).toEqual({ status: 0, stdout: "", stderr: "" });
+    expect(JSON.parse(readFileSync(join(dir, "gate-limits.json"), "utf8"))).toEqual({ schema: PRACTICE_GATE_LIMITS_SCHEMA,
+      deepinfra: { max_concurrent_calls: 11, max_final_writer_calls: 11 }, anthropic: { max_concurrent_calls: 22 },
+      nanogpt: { max_concurrent_calls: 44, max_final_writer_calls: 11 } });
+    writeFileSync(join(dir, "deepinfra-status.json"), JSON.stringify(deepinfraStatus));
+    writeFileSync(join(dir, "anthropic-status.json"), JSON.stringify(anthropicStatus));
+    const lunaLineUp = parsePreviewLineUp({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, MIMO, HAIKU, LUNA], thinking_levels: null });
+    writeFileSync(join(dir, "register-export.json"), exportText([previewLineUpPolicyRow(lunaLineUp, "made up")]));
+    // The export seats Luna: without the NanoGPT gate's status the writer refuses, naming the file, and writes nothing.
+    const out = join(dir, "gate-figures.json");
+    expect(() => writePracticeGateFiguresFile(dir, out)).toThrow("PRACTICE_GATE_FIGURES_INPUT_UNREADABLE: nanogpt-status.json");
+    writeFileSync(join(dir, "nanogpt-status.json"), JSON.stringify({ state: "active", reason: null, provider: "nanogpt", enabled_models: [LUNA],
+      unsent_streak: 0, daily_budget_usd: "33.00", today_spend_usd: "0.00", remaining_today_usd: "33.00", today_posts: 0,
+      max_paid_posts_per_day: 3300, in_flight: 0, halts: [] }));
+    writePracticeGateFiguresFile(dir, out);
+    const figures = readPrivateGateFigures({ DEBATEAI_PRIVATE_GATE_FIGURES: out })!;
+    expect(Object.keys(figures.gates)).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    const nanogptLargest = gateOwnLargest("nanogpt", [LUNA]);
+    expect(figures.gates.nanogpt).toEqual({ daily_budget_usd: "33.00", max_paid_posts_per_day: 3300, max_concurrent_calls: 44,
+      final_writer_max_in_flight: 11, largest_reservation_usd: nanogptLargest.standard, largest_final_writer_reservation_usd: nanogptLargest.finalWriter,
+      enabled_models: [LUNA] });
+    // A line-up without Luna, or no export at all: the two gates, as before.
+    expect(practiceGateFiguresGates(exportText([previewLineUpPolicyRow(LINE_UP, "made up")]))).toEqual(["deepinfra", "anthropic"]);
+    expect(practiceGateFiguresGates(null)).toEqual(["deepinfra", "anthropic"]);
+    expect(practiceGateFiguresGates(exportText([previewLineUpPolicyRow(lunaLineUp, "made up")]))).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    expect(() => practiceGateFiguresGates("{not json 1100")).toThrow("PRACTICE_GATE_FIGURES_INPUT_INVALID: register-export.json:$");
+    // A seated gate whose limits the limits file lacks is refused by name.
+    const texts = { deepinfraStatus: JSON.stringify(deepinfraStatus), anthropicStatus: JSON.stringify(anthropicStatus),
+      limits: JSON.stringify({ schema: PRACTICE_GATE_LIMITS_SCHEMA, deepinfra: { max_concurrent_calls: 11 }, anthropic: { max_concurrent_calls: 22 } }),
+      hostedBilling: JSON.stringify(hostedBilling) };
+    expect(() => practiceGateFiguresOf(texts, { gates: ["deepinfra", "anthropic", "nanogpt"], statuses: { nanogpt: readFileSync(join(dir, "nanogpt-status.json"), "utf8") } }))
+      .toThrow("PRACTICE_GATE_FIGURES_INPUT_INVALID: gate-limits.json:nanogpt.max_concurrent_calls");
   });
 
   it("the README's Mac line calls the writer on $P and names the two files Task 90 reads", () => {

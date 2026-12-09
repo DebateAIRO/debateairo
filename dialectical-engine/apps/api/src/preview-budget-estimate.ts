@@ -1760,6 +1760,25 @@ export function previewLateGrantFits(lateHolds: number): boolean {
   return lateHolds + 1 < PREVIEW_LATE_TRIES_HELD_MAX;
 }
 
+/** A new debate as the admission check reads it: its receipt, its panel, its story size, and whether it has a rotation pick. */
+export type PreviewAskReceipt = Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; storyTier?: PreviewStoryTier;
+  /** The debate has a rotation pick (its roles are panel members). */
+  rotated?: boolean }>;
+
+/**
+ * What the admission check compares with each gate's figures, priced as it prices them: what the new debate needs of each gate, and
+ * what every unfinished debate and late story's try holds there now. `assertPreviewBudgetAdmits` reads these; a test that must size a
+ * made-up gate to a number of debates reads the same.
+ */
+export async function previewAdmissionFigures(gate: PreviewBudgetGateSettings, input: PreviewAskReceipt):
+  Promise<Readonly<{ needs: readonly PreviewGateNeed[]; held: ReadonlyMap<PreviewGateKey, PreviewGateHeld> }>> {
+  const pricing = await previewPricingOf(gate);
+  const needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate,
+    pricer: pricing.pricerFor(input.storyTier, input.basis, gate.callOutputTokens), debateCallCount: pricing.debateCallCount,
+    ...(input.rotated === true ? { rotated: true } : {}) });
+  return Object.freeze({ needs, held: (await previewHeldOf(gate, pricing)).held });
+}
+
 /**
  * Admission's check, ONLY on the preview. A money or call shortfall refuses with the existing daily
  * code and the gate's Bucharest-midnight reset; anything that makes the gate unusable right now
@@ -1770,9 +1789,7 @@ export function previewLateGrantFits(lateHolds: number): boolean {
  */
 export async function assertPreviewBudgetAdmits(
   gate: PreviewBudgetGateSettings | undefined,
-  input: Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; storyTier?: PreviewStoryTier;
-    /** Spec 2026-10-11 Part 5: the debate has a rotation pick (its roles are panel members). */
-    rotated?: boolean }>,
+  input: PreviewAskReceipt,
   clock: () => Date = () => new Date(),
   lock?: PreviewAdmissionLock
 ): Promise<void> {
@@ -1791,13 +1808,9 @@ export async function assertPreviewBudgetAdmits(
     return unavailable("admission lock unavailable");
   }
   let needs: readonly PreviewGateNeed[];
-  let held: Map<PreviewGateKey, PreviewGateHeld>;
+  let held: ReadonlyMap<PreviewGateKey, PreviewGateHeld>;
   try {
-    const pricing = await previewPricingOf(gate!);
-    needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate!,
-      pricer: pricing.pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount: pricing.debateCallCount,
-      ...(input.rotated === true ? { rotated: true } : {}) });
-    held = (await previewHeldOf(gate!, pricing)).held;
+    ({ needs, held } = await previewAdmissionFigures(gate!, input));
   } catch (error) {
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
