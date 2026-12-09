@@ -25,6 +25,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 
 const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_work()", "identity.late_work_standing_internal(uuid,uuid)",
   "identity.late_work_settled_internal(text,uuid,integer,uuid,integer)", "identity.late_work_wait_internal(integer)",
+  "identity.late_work_try_running_internal(text,uuid,text,timestamptz,timestamptz)",
   "identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)", "identity.read_late_stories_due(integer)",
   "identity.read_late_reports_due(text,integer)", "identity.read_unreported_closings_v2(integer)",
   "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
@@ -68,6 +69,9 @@ const row = async (kind: string, item: string) => (await database.pool.query<{ s
      content_ciphertext IS NOT NULL AS has_content, round(extract(epoch FROM next_try_at - clock_timestamp()) / 60)::int AS wait_minutes,
      pressed_at IS NOT NULL AS pressed
    FROM identity.late_work WHERE kind=$1 AND item_id=$2`, [kind, item])).rows[0];
+/** The room's rules and the runner's list count every late item: the other tests' grants, asks, tries and due items are set aside. */
+const asideFrom = (items: readonly string[]) => database.pool.query(`UPDATE identity.late_work SET room_granted_at = NULL, room_asked_at = NULL,
+  next_try_at = CASE WHEN state = 'RETRYING' THEN now() + interval '1 day' ELSE next_try_at END WHERE item_id <> ALL($1::uuid[])`, [[...items]]);
 /** Due, and (for a story) granted room by the API's check, as late-work-room.ts grants it. */
 const due = (item: string) => database.pool.query(`UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second',
   room_granted_at = CASE WHEN kind = 'STORY' THEN clock_timestamp() END WHERE item_id=$1`, [item]);
@@ -661,8 +665,7 @@ describe("0242: who pays for a late item's tries, and who may press Try again", 
     const grant = async (item: string) => (await room.openGrant()).grant(item);
     const running = async (runId: string) => (await system.query<{ on: boolean }>("SELECT identity.run_story_late_try_running($1) AS on", [runId])).rows[0]!.on;
     const story = await lateStory("granted");
-    // The grants are counted across every late story: the other tests' grants and asks are set aside for this one.
-    await database.pool.query("UPDATE identity.late_work SET room_granted_at = NULL, room_asked_at = NULL WHERE item_id <> $1", [story.answerId]);
+    await asideFrom([story.answerId]);
     await database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1", [story.answerId]);
     // Due, but the runner has not asked: nothing is granted.
     expect((await room.readRoomDue(50)).map((item) => item.item_id)).not.toContain(story.answerId);
@@ -691,8 +694,7 @@ describe("0242: who pays for a late item's tries, and who may press Try again", 
     const listed = async () => (await room.readRoomDue(50)).map((item) => item.item_id);
     const first = await lateStory("paced-1");
     const second = await lateStory("paced-2");
-    await database.pool.query("UPDATE identity.late_work SET room_granted_at = NULL, room_asked_at = NULL WHERE item_id <> ALL($1::uuid[])",
-      [[first.answerId, second.answerId]]);
+    await asideFrom([first.answerId, second.answerId]);
     await database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second' WHERE item_id = ANY($1::uuid[])",
       [[first.answerId, second.answerId]]);
     for (const story of [first, second]) expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("NO_ROOM");
@@ -711,6 +713,12 @@ describe("0242: who pays for a late item's tries, and who may press Try again", 
     expect(await listed()).toContain(second.answerId);
     expect(await grant(second.answerId)).toBe("GRANTED");
     expect((await repository.takeTry("STORY", second.answerId)).outcome).toBe("TAKEN");
+    // While its try runs nothing more is granted, though the runner asks: it writes one story at a time.
+    expect((await repository.takeTry("STORY", first.answerId)).outcome).toBe("NO_ROOM");
+    expect(await listed()).toEqual([]);
+    expect(await grant(first.answerId)).toBe("NOT_DUE");
+    expect(await repository.recordFailure("STORY", second.answerId, failure("STORY_TRANSPORT_DEATH", "round:1"))).toBe("RETRYING");
+    expect(await listed()).toContain(first.answerId);
     // An ask older than a grant's life is not granted: the runner is no longer there to take it.
     await database.pool.query("UPDATE identity.late_work SET room_granted_at = NULL, room_asked_at = clock_timestamp() - interval '3 minutes' WHERE item_id=$1",
       [first.answerId]);
@@ -725,13 +733,71 @@ describe("0242: who pays for a late item's tries, and who may press Try again", 
       await database.pool.query("UPDATE identity.\"user\" SET state='active' WHERE user_id=$1", [owner.userId]);
     }
     expect(await grant(first.answerId)).toBe("GRANTED");
-    // A grant not committed (the loop's bound passed, or the lock was released first) is never made.
+    // A grant not committed (its transaction closed before the grant was sent) is never made.
     await database.pool.query("UPDATE identity.late_work SET room_granted_at = NULL WHERE item_id=$1", [first.answerId]);
     const abandoned = await room.openGrant();
     abandoned.close();
     await expect(abandoned.grant(first.answerId)).rejects.toThrow("LATE_WORK_GRANT_CLOSED");
     expect((await database.pool.query<{ at: Date | null }>("SELECT room_granted_at AS at FROM identity.late_work WHERE item_id=$1", [first.answerId])).rows[0]!.at)
       .toBeNull();
+  }, 120_000);
+
+  it("a round the team pressed goes first, oldest press first, in the runner's list and in the room's; then the oldest due", async () => {
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    const room = new PostgresLateWorkRoomRepository(system);
+    const [olderDue, newerDue, firstPressed, secondPressed] = [await lateStory("due-older"), await lateStory("due-newer"),
+      await lateStory("pressed-first"), await lateStory("pressed-second")];
+    const ours: readonly string[] = [olderDue, newerDue, firstPressed, secondPressed].map((story) => story.answerId);
+    await asideFrom(ours);
+    // Two given up, then pressed one after the other: their rounds start now, behind every story overdue for an hour or two.
+    for (const story of [firstPressed, secondPressed]) {
+      await dayOver(story.answerId);
+      expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("GIVEN_UP");
+    }
+    for (const story of [firstPressed, secondPressed]) {
+      expect((await database.pool.query<{ pressed: { outcome: string } }>("SELECT identity.press_late_work_internal('STORY',$1,$2,$3) AS pressed",
+        [story.answerId, randomUUID(), randomUUID()])).rows[0]!.pressed.outcome).toBe("PRESSED");
+    }
+    await database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '2 hours' WHERE item_id=$1", [olderDue.answerId]);
+    await database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 hour' WHERE item_id=$1", [newerDue.answerId]);
+    const order = (items: readonly { item_id: string }[]) => items.map((item) => item.item_id).filter((id) => ours.includes(id));
+    const expected = [firstPressed, secondPressed, olderDue, newerDue].map((story) => story.answerId);
+    expect(order(await repository.readStoriesDue(50))).toEqual(expected);
+    // The runner asks for each in that order; the room's list (the loop grants its first) keeps it.
+    for (const id of expected) expect((await repository.takeTry("STORY", id)).outcome).toBe("NO_ROOM");
+    expect(order(await room.readRoomDue(50))).toEqual(expected);
+  }, 120_000);
+
+  it("a try whose runner died stops holding room 30 minutes after its last call and is given back by the sweep; a try still calling keeps its lease", async () => {
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    const room = new PostgresLateWorkRoomRepository(system);
+    const running = async (runId: string) => (await system.query<{ on: boolean }>("SELECT identity.run_story_late_try_running($1) AS on", [runId])).rows[0]!.on;
+    const base = `work-${randomUUID()}`;
+    const [dead, calling, waiting] = [await lateStory("dead"), await lateStory("calling", base), await lateStory("waiting")];
+    await asideFrom([dead.answerId, calling.answerId, waiting.answerId]);
+    for (const story of [dead, calling]) {
+      await due(story.answerId);
+      expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("TAKEN");
+      expect(await running(story.runId)).toBe(true);
+    }
+    // Both were taken 31 minutes ago; one of them had a call finish 5 minutes ago.
+    await database.pool.query(`UPDATE identity.late_work SET last_taken_at = now() - interval '31 minutes',
+      next_try_at = now() - interval '31 minutes' + interval '2 hours' WHERE item_id = ANY($1::uuid[])`, [[dead.answerId, calling.answerId]]);
+    await seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+        input_hash, contract_hash, started_at, finished_at)
+      VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL','STORY:STORYTELLER:1',$3,'UNASSIGNED','OK','provider:a','input','contract',
+        clock_timestamp() - interval '6 minutes',clock_timestamp() - interval '5 minutes')`, [calling.runId, randomUUID(), `${base}:try-2`]]]);
+    expect([await running(dead.runId), await running(calling.runId)]).toEqual([false, true]);
+    // A story's try still running keeps the room's list empty; once the runner's sweep gives the dead one back, nothing else does.
+    await database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1", [waiting.answerId]);
+    expect((await repository.takeTry("STORY", waiting.answerId)).outcome).toBe("NO_ROOM");
+    expect(await room.readRoomDue(50)).toEqual([]);
+    expect(await repository.retire(200)).toBeGreaterThanOrEqual(1);
+    expect(await row("STORY", dead.answerId)).toMatchObject({ state: "RETRYING", tries: 1, wait_minutes: 0 });
+    expect((await row("STORY", calling.answerId))!.wait_minutes).toBe(89);
+    // The one still calling ends; the list opens again.
+    expect(await repository.recordFailure("STORY", calling.answerId, failure("STORY_TRANSPORT_DEATH", "round:1"))).toBe("RETRYING");
+    expect((await room.readRoomDue(50)).map((item) => item.item_id)).toContain(waiting.answerId);
   }, 120_000);
 
   it("a handover is marked up to the take it read, never later: a runner that died mid-try is handed over after its day, a take meanwhile stays owed", async () => {

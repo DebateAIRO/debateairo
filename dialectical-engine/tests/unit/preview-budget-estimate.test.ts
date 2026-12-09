@@ -64,6 +64,7 @@ import {
   previewCallOutputTokens,
   previewUnfinishedRunFrom,
   previewLateStoryCheck,
+  previewLateGrantFits,
   previewRoomRefusal,
   readPreviewBudgetGateSettings,
   PreviewGateUnavailableRefusal,
@@ -721,7 +722,7 @@ describe("one ask at a time is estimated and started on the preview (review find
       const check = await previewLateStoryCheck(gateWith(counters, async () => figure, unfinished), late);
       // Its need is exactly the hold of the same story while it runs: a try and an unfinished debate's story are counted alike.
       expect(check.needs).toEqual([need]);
-      return previewRoomRefusal(check.needs, new Map([["deepinfra", figure] as const]), await check.holdsNow());
+      return previewRoomRefusal(check.needs, new Map([["deepinfra", figure] as const]), (await check.holdsNow()).held);
     };
     // Room for exactly one write of the story beyond the gate's own reservation: it fits.
     const spare = () => remainingWith({ remainingNanoUsd: needNano * 2n + LARGEST * 8n, remainingCalls: 100_000 });
@@ -739,7 +740,7 @@ describe("one ask at a time is estimated and started on the preview (review find
     expect(previewRoomRefusal(check.needs, new Map(), new Map())).toMatchObject({ kind: "unavailable" });
   });
 
-  it("late holds (0242): held like their story, never counted towards the unfinished debates' bound; more than the read brings refuses loudly, never counts short", async () => {
+  it("late holds (0242): held like their story, never counted towards the unfinished debates' bound; their number never refuses a Start", async () => {
     const counters = { probes: 0, remaining: 0 };
     const lateHolds = (count: number) => Array.from({ length: count }, () => previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL,
       phase: "STORY", register_version: 5, late_try: true }));
@@ -750,15 +751,24 @@ describe("one ask at a time is estimated and started on the preview (review find
     // Sixty-four debates and thirty-two late holds: all read, all held, admitted.
     await expect(assertPreviewBudgetAdmits(gateWith(counters, ample, [...debates(64), ...lateHolds(32)]), { basis: basis(2), panel: PANEL }))
       .resolves.toBeUndefined();
-    // One late hold more than that (what the read brings when more exist): refused as not available, and said in the log, not counted short.
+    // One late hold more than that (what the read brings when more may exist, a state the room loop cannot make): the Start is judged
+    // with every one read and one line tells the operator; it is not refused for their number.
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       await expect(assertPreviewBudgetAdmits(gateWith(counters, ample, [...debates(64), ...lateHolds(33)]), { basis: basis(2), panel: PANEL }))
-        .rejects.toBeInstanceOf(PreviewGateUnavailableRefusal);
-      expect(logged.mock.calls.map((call) => String(call[0]))).toContainEqual(expect.stringContaining("PREVIEW_LATE_TRIES_TOO_MANY"));
+        .resolves.toBeUndefined();
+      expect(logged.mock.calls.map((call) => String(call[0]))).toContainEqual(JSON.stringify({ event: "preview.estimate.late_holds_past_bound", read: 33, bound: 32 }));
+      // And every late hold read is held: thirty-three of them refuse a pot that holds thirty-two.
+      const [hold] = estimateUnfinishedRunHolds({ registerVersion: 5, basis: basis(2), panel: PANEL, phase: "STORY" }, { ...ROLES, ...GATE_TERMS });
+      const pot = async () => remainingWith({ remainingNanoUsd: ESTIMATE + 32n * hold!.callsNanoUsd, remainingCalls: 100_000_000 });
+      await expect(assertPreviewBudgetAdmits(gateWith(counters, pot, lateHolds(32)), { basis: basis(2), panel: PANEL })).resolves.toBeUndefined();
+      await expect(assertPreviewBudgetAdmits(gateWith(counters, pot, lateHolds(33)), { basis: basis(2), panel: PANEL }))
+        .rejects.toBeInstanceOf(PreviewDailyLimitRefusal);
     } finally {
       logged.mockRestore();
     }
+    // The room loop stops granting before the read could come up short: with its grant, at most thirty-one late holds.
+    expect([previewLateGrantFits(0), previewLateGrantFits(30), previewLateGrantFits(31), previewLateGrantFits(40)]).toEqual([true, true, false, false]);
     // Sixty-five debates still are a fault.
     await expect(assertPreviewBudgetAdmits(gateWith(counters, ample, debates(65)), { basis: basis(2), panel: PANEL }))
       .rejects.toBeInstanceOf(PreviewGateUnavailableRefusal);
@@ -912,7 +922,7 @@ describe("late, not lost: the room loop grants at the runner's pace and never ma
     const events: string[] = [];
     const pool = lockPool(events);
     const gate = gateOn(events, pool, { deepinfra: async () => { events.push("gate:deepinfra"); return remainingWith(); } });
-    expect(await grantLateWorkRoom({ repository: roomRepository([dueItem()], events), gate: async () => gate })).toEqual({ granted: true, gateUnreachable: false });
+    expect(await grantLateWorkRoom({ repository: roomRepository([dueItem()], events), gate: async () => gate })).toEqual({ granted: true, rest: false });
     const at = (event: string) => events.indexOf(event);
     expect(at("gate:deepinfra")).toBeLessThan(at("grant:open"));
     expect(at("grant:open")).toBeLessThan(at("lock:BEGIN"));
@@ -923,11 +933,17 @@ describe("late, not lost: the room loop grants at the runner's pace and never ma
       lockTimeoutMs: LATE_WORK_ROOM_BOUNDS.lockWaitMs })}`);
     expect(events).toContain("lock:SET LOCAL lock_timeout = '1000ms'");
     expect(LATE_WORK_ROOM_BOUNDS).toMatchObject({ connectWaitMs: 1000, lockWaitMs: 1000, holdsReadMs: 2000, grantMs: 2000 });
-    // One grant a pass, at most: a second story due is not looked at once one is granted.
-    const two: string[] = [];
-    await grantLateWorkRoom({ repository: roomRepository([dueItem(5, "late-1"), dueItem(5, "late-2")], two), gate: async () => gateOn(two, lockPool(two),
-      { deepinfra: async () => remainingWith() }) });
-    expect(two.filter((event) => event.startsWith("grant:late-"))).toEqual(["grant:late-1"]);
+    // One story a pass and one take of the lock: five due, the first without room, and the lock is taken once and nothing granted.
+    const five: string[] = [];
+    expect(await grantLateWorkRoom({ repository: roomRepository(["late-1", "late-2", "late-3", "late-4", "late-5"].map((id) => dueItem(5, id)), five),
+      gate: async () => gateOn(five, lockPool(five), { deepinfra: async () => remainingWith({ remainingNanoUsd: 1n }) }) })).toEqual({ granted: false, rest: false });
+    expect([five.filter((event) => event === "lock:taken").length, five.filter((event) => event === "holds").length,
+      five.filter((event) => event.startsWith("grant:late-"))]).toEqual([1, 1, []]);
+    // A story this release cannot price is passed over: the next one is the pass's story.
+    const priced: string[] = [];
+    await grantLateWorkRoom({ repository: roomRepository([{ ...dueItem(5, "late-0"), discovered_panel: "not a panel" }, dueItem(5, "late-1")], priced),
+      gate: async () => gateOn(priced, lockPool(priced), { deepinfra: async () => remainingWith() }) });
+    expect(priced.filter((event) => event.startsWith("grant:late-"))).toEqual(["grant:late-1"]);
   });
 
   it("a hung gate never delays a Start that does not use it: the loop waits on it holding no lock, then grants nothing and rests", async () => {
@@ -954,7 +970,7 @@ describe("late, not lost: the room loop grants at the runner's pace and never ma
     } finally {
       await startLock.release();
     }
-    expect(await pass).toEqual({ granted: false, gateUnreachable: true });
+    expect(await pass).toEqual({ granted: false, rest: true });
     expect(events.indexOf("start:admitted")).toBeLessThan(events.indexOf("anthropic:given-up"));
     // The loop never took the lock nor opened a grant: the only lock taken was the Start's.
     expect(events.filter((event) => event === "lock:taken")).toHaveLength(1);
@@ -992,7 +1008,7 @@ describe("late, not lost: the room loop grants at the runner's pace and never ma
     await start.acquire();
     try {
       expect(await grantLateWorkRoom({ repository: roomRepository([dueItem()], events), gate: async () => gate, bounds: { turnWaitMs: 20 } }))
-        .toEqual({ granted: false, gateUnreachable: false });
+        .toEqual({ granted: false, rest: false });
     } finally {
       await start.release();
     }
@@ -1000,17 +1016,29 @@ describe("late, not lost: the room loop grants at the runner's pace and never ma
     expect(events).not.toContain("holds");
   });
 
-  it("no room, or holds that cannot be read within the loop's bound: no grant, the grant's transaction closed before the lock is released", async () => {
-    for (const [name, gateOf] of [
-      ["no room", (events: string[]) => gateOn(events, lockPool(events), { deepinfra: async () => remainingWith({ remainingNanoUsd: 1n }) })],
+  it("no room, or holds that cannot be read within the loop's bound: no grant, the grant's transaction closed before the lock is released; slow holds rest", async () => {
+    for (const [name, gateOf, rests] of [
+      ["no room", (events: string[]) => gateOn(events, lockPool(events), { deepinfra: async () => remainingWith({ remainingNanoUsd: 1n }) }), false],
       ["slow holds", (events: string[]) => ({ ...gateOn(events, lockPool(events), { deepinfra: async () => remainingWith() }),
-        readUnfinishedRuns: () => new Promise<readonly PreviewUnfinishedRun[]>(() => undefined) })]
+        readUnfinishedRuns: () => new Promise<readonly PreviewUnfinishedRun[]>(() => undefined) }), true]
     ] as const) {
       const events: string[] = [];
       const pass = await grantLateWorkRoom({ repository: roomRepository([dueItem()], events), gate: async () => gateOf(events), bounds: { holdsReadMs: 20 } });
-      expect(pass, name).toEqual({ granted: false, gateUnreachable: false });
+      expect(pass, name).toEqual({ granted: false, rest: rests });
       expect(events.filter((event) => event.startsWith("grant:")), name).toEqual(["grant:open", "grant:close"]);
       expect(events.indexOf("grant:close"), name).toBeLessThan(events.indexOf("lock:COMMIT"));
+    }
+  });
+
+  it("grants nothing once the late holds it reads, with its grant, would reach what a Start's read always brings", async () => {
+    const late = (count: number) => Array.from({ length: count }, () => previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL,
+      phase: "STORY", register_version: 5, late_try: true }));
+    const ample = async () => remainingWith({ remainingNanoUsd: 100_000_000_000_000_000n, remainingCalls: 100_000_000 });
+    for (const [held, granted] of [[30, true], [31, false]] as const) {
+      const events: string[] = [];
+      const gate = gateOn(events, lockPool(events), { deepinfra: ample }, late(held));
+      expect(await grantLateWorkRoom({ repository: roomRepository([dueItem()], events), gate: async () => gate }), String(held))
+        .toEqual({ granted, rest: false });
     }
   });
 

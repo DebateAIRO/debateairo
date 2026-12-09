@@ -2,7 +2,7 @@ import { LATE_WORK_GRANT, type LateWorkRoomDue, type PostgresLateWorkRoomReposit
 import type { PreviewGateRemaining } from "@debateai/providers";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
 import {
-  previewLateStoryCheck, previewRoomRefusal, previewUnfinishedRunFrom, type PreviewBudgetGateSettings, type PreviewGateKey
+  previewLateGrantFits, previewLateStoryCheck, previewRoomRefusal, previewUnfinishedRunFrom, type PreviewBudgetGateSettings, type PreviewGateKey
 } from "./preview-budget-estimate.js";
 
 /**
@@ -12,15 +12,20 @@ import {
  * as the estimate counts one write of it. The granted try is held among the unfinished debates from the grant on, for two minutes or
  * until the runner takes it. No room: no grant; the item waits and nothing is counted as a try.
  *
- * Grants follow the runner's pace (0242's identity.read_late_work_room_due): one at a time, only for a story the runner asked for within
- * a grant's life, and none after a grant ran out untaken until the runner asks again. The runner takes late stories one after another,
- * so a second grant would only wait behind the first try's write, usually longer than a grant's two minutes, holding room for nothing.
+ * Grants follow the runner's pace (0242's identity.read_late_work_room_due): the runner writes late stories one after another, so there
+ * is one grant at a time and none while a story's try runs; only for a story the runner asked for within a grant's life; a round the
+ * team started by pressing "Try again" first; none after a grant ran out untaken until the runner asks again. A grant is also refused
+ * once the late holds read, with it, would reach what a Start's read always brings (`previewLateGrantFits`), so late work alone can
+ * never make a Start's read come up short.
  *
- * A Start must never wait on this loop for a gate: each gate's figure is read BEFORE the admission lock, all at once, each within
- * `gateReadMs`; after any gate could not be reached the pass grants nothing and the loop rests (`backoffMs`, doubling). The lock is the
- * Starts' own (their in-process queue, then the database lock), taken with the loop's short bounds and held only for the database part
- * of the check and the grant: the holds' reads within `holdsReadMs`, then the grant in a transaction opened before the lock, whose
- * statements the database stops after LATE_WORK_GRANT.statementMs. A grant not committed before the lock is released never is.
+ * One pass looks at one story (the first on that list it can price) and takes the lock at most once. A Start never waits on this loop
+ * for a gate: each gate's figure is read BEFORE the admission lock, all at once, each within `gateReadMs`. The lock is the Starts' own
+ * (their in-process queue, then the database lock), taken with the loop's short bounds and held only for the database part of the
+ * check and the grant: the holds' reads within `holdsReadMs`, then the grant in a transaction opened before the lock, whose statements
+ * the database stops after LATE_WORK_GRANT.statementMs, within `grantMs`. A grant not committed when the lock is released is ended
+ * first; only a COMMIT already sent and slower than `grantMs` can still finish on the server after the lock is released: at most one
+ * story's need granted outside the lock, toward granting. After a gate could not be reached, or the holds could not be read in time,
+ * the pass grants nothing and the loop rests (`backoffMs`, doubling).
  *
  * Reports are not granted here: the estimate has no way to price a closing's calls today, so a late report's try is bounded by its
  * closing's reserve, as a first report is.
@@ -29,7 +34,7 @@ export type LateWorkRoomBounds = Readonly<{ everyMs: number; candidates: number;
   connectWaitMs: number; lockWaitMs: number; holdsReadMs: number; grantMs: number; backoffMs: number; backoffMaxMs: number }>;
 export const LATE_WORK_ROOM_BOUNDS: LateWorkRoomBounds = Object.freeze({
   everyMs: 30_000,
-  /** The late stories looked at in one pass; one grant at most. */
+  /** The stories read in one pass, to find the first one this release can price; one is checked, and the lock taken once. */
   candidates: 5,
   /** Each gate's figure, read before the lock; one older than `figureMaxAgeMs` when compared is not used. */
   gateReadMs: 3_000,
@@ -41,7 +46,7 @@ export const LATE_WORK_ROOM_BOUNDS: LateWorkRoomBounds = Object.freeze({
   /** Holding it: the holds' database reads, then the grant (its two statements, each stopped by the database). */
   holdsReadMs: 2_000,
   grantMs: 2 * LATE_WORK_GRANT.statementMs,
-  /** After a gate could not be reached: no pass for this long, doubling up to `backoffMaxMs`. */
+  /** After a gate could not be reached or the holds were slow: no pass for this long, doubling up to `backoffMaxMs`. */
   backoffMs: 60_000,
   backoffMaxMs: 900_000
 });
@@ -54,8 +59,9 @@ export type LateWorkRoomInputs = Readonly<{
   now?: () => number;
 }>;
 
-/** One pass: whether a grant was made, and whether a gate could not be reached (the loop then rests). */
-export type LateWorkRoomPass = Readonly<{ granted: boolean; gateUnreachable: boolean }>;
+/** One pass: whether a grant was made, and whether the loop rests (a gate could not be reached, or the holds were slow). */
+export type LateWorkRoomPass = Readonly<{ granted: boolean; rest: boolean }>;
+const pass = (granted: boolean, rest: boolean): LateWorkRoomPass => Object.freeze({ granted, rest });
 
 /** Resolves with `work`, or rejects once `ms` pass (what `work` does after that is not waited for). */
 function within<T>(work: Promise<T>, ms: number, code: string): Promise<T> {
@@ -88,60 +94,68 @@ async function grantWithoutCheck(input: LateWorkRoomInputs, bounds: LateWorkRoom
   }
 }
 
+type LateCheck = Awaited<ReturnType<typeof previewLateStoryCheck>>;
+
 export async function grantLateWorkRoom(input: LateWorkRoomInputs): Promise<LateWorkRoomPass> {
   const bounds: LateWorkRoomBounds = { ...LATE_WORK_ROOM_BOUNDS, ...input.bounds };
   const now = input.now ?? Date.now;
   const due = await input.repository.readRoomDue(bounds.candidates);
-  if (due.length === 0) return Object.freeze({ granted: false, gateUnreachable: false });
+  if (due.length === 0) return pass(false, false);
   const gate = await input.gate();
-  if (gate === undefined) {
-    // A site with no preview gate has nothing to check; the list itself keeps the grants to the runner's pace.
-    for (const item of due) if (await grantWithoutCheck(input, bounds, item)) return Object.freeze({ granted: true, gateUnreachable: false });
-    return Object.freeze({ granted: false, gateUnreachable: false });
-  }
-  const figures = new Map<PreviewGateKey, Readonly<{ figure: PreviewGateRemaining; at: number }>>();
+  // A site with no preview gate has nothing to check; the list itself keeps the grants to the runner's pace.
+  if (gate === undefined) return pass(await grantWithoutCheck(input, bounds, due[0]!), false);
+  // The one story of this pass: the first on the list (a pressed round first, then the oldest due) this release can price.
+  let chosen: Readonly<{ item: LateWorkRoomDue; check: LateCheck }> | undefined;
   for (const item of due) {
-    let check: Awaited<ReturnType<typeof previewLateStoryCheck>>;
     try {
       const run = previewUnfinishedRunFrom({ envelope_basis: item.envelope_basis, discovered_panel: item.discovered_panel, phase: "STORY",
         composition_budget_tier: item.composition_budget_tier, register_version: item.register_version });
-      check = await previewLateStoryCheck(gate, { basis: run.basis, panel: run.panel, registerVersion: run.registerVersion,
-        ...(run.storyTier === undefined ? {} : { storyTier: run.storyTier }) });
+      chosen = { item, check: await previewLateStoryCheck(gate, { basis: run.basis, panel: run.panel, registerVersion: run.registerVersion,
+        ...(run.storyTier === undefined ? {} : { storyTier: run.storyTier }) }) };
+      break;
     } catch {
-      // A run this release cannot price is not granted; the others still may be.
-      continue;
+      // A run this release cannot price is passed over; the next one on the list is this pass's story.
     }
-    // Every gate the story needs, read now, before the lock: one that cannot be reached ends the pass with nothing granted.
-    const missing = [...new Set(check.needs.map((need) => need.gate))].filter((key) => !figures.has(key));
-    const read = await Promise.allSettled(missing.map((key) => figureOf(gate, key, bounds.gateReadMs)));
-    for (const [at, result] of read.entries()) {
-      if (result.status === "rejected") return Object.freeze({ granted: false, gateUnreachable: true });
-      figures.set(missing[at]!, Object.freeze({ figure: result.value, at: now() }));
-    }
-    if (await grantUnderLock(input, bounds, gate, item, check, figures, now)) return Object.freeze({ granted: true, gateUnreachable: false });
   }
-  return Object.freeze({ granted: false, gateUnreachable: false });
+  if (chosen === undefined) return pass(false, false);
+  // Every gate the story needs, read now, before the lock: one that cannot be reached ends the pass with nothing granted.
+  const keys = [...new Set(chosen.check.needs.map((need) => need.gate))];
+  const read = await Promise.allSettled(keys.map((key) => figureOf(gate, key, bounds.gateReadMs)));
+  const figures = new Map<PreviewGateKey, Readonly<{ figure: PreviewGateRemaining; at: number }>>();
+  for (const [at, result] of read.entries()) {
+    if (result.status === "rejected") return pass(false, true);
+    figures.set(keys[at]!, Object.freeze({ figure: result.value, at: now() }));
+  }
+  const outcome = await grantUnderLock(input, bounds, gate, chosen.item, chosen.check, figures, now);
+  return pass(outcome === "GRANTED", outcome === "HOLDS_SLOW");
 }
 
-/** The database part of the check and the grant, under the Starts' admission lock with the loop's bounds. */
+/** The database part of the check and the grant, under the Starts' admission lock with the loop's bounds: taken once. */
 async function grantUnderLock(input: LateWorkRoomInputs, bounds: LateWorkRoomBounds, gate: PreviewBudgetGateSettings, item: LateWorkRoomDue,
-  check: Awaited<ReturnType<typeof previewLateStoryCheck>>, figures: ReadonlyMap<PreviewGateKey, Readonly<{ figure: PreviewGateRemaining; at: number }>>,
-  now: () => number): Promise<boolean> {
+  check: LateCheck, figures: ReadonlyMap<PreviewGateKey, Readonly<{ figure: PreviewGateRemaining; at: number }>>, now: () => number)
+  : Promise<"GRANTED" | "NOT_GRANTED" | "HOLDS_SLOW"> {
   const grant = await input.repository.openGrant().catch(() => null);
-  if (grant === null) return false;
+  if (grant === null) return "NOT_GRANTED";
   const lock = gate.openAdmissionLock?.({ waitMs: bounds.turnWaitMs, connectWaitMs: bounds.connectWaitMs, lockTimeoutMs: bounds.lockWaitMs });
   try {
     await lock?.acquire();
-    const held = await within(check.holdsNow(), bounds.holdsReadMs, "LATE_WORK_ROOM_HOLDS_SLOW");
+    let holds: Awaited<ReturnType<LateCheck["holdsNow"]>>;
+    try {
+      holds = await within(check.holdsNow(), bounds.holdsReadMs, "LATE_WORK_ROOM_HOLDS_SLOW");
+    } catch {
+      return "HOLDS_SLOW";
+    }
+    // Never so many late holds that a Start's read could come up short.
+    if (!previewLateGrantFits(holds.lateHolds)) return "NOT_GRANTED";
     const oldest = now() - bounds.figureMaxAgeMs;
     const fresh = new Map([...figures].filter(([, read]) => read.at >= oldest).map(([key, read]) => [key, read.figure] as const));
-    if (previewRoomRefusal(check.needs, fresh, held) !== null) return false;
-    return await within(grant.grant(item.item_id), bounds.grantMs, "LATE_WORK_ROOM_GRANT_SLOW") === "GRANTED";
+    if (previewRoomRefusal(check.needs, fresh, holds.held) !== null) return "NOT_GRANTED";
+    return await within(grant.grant(item.item_id), bounds.grantMs, "LATE_WORK_ROOM_GRANT_SLOW") === "GRANTED" ? "GRANTED" : "NOT_GRANTED";
   } catch {
-    // The lock, the holds or the grant within no bound: no grant; the next pass asks again.
-    return false;
+    // The lock or the grant within no bound: no grant; the next pass asks again.
+    return "NOT_GRANTED";
   } finally {
-    // An uncommitted grant is ended before the lock is released, so it can never be committed after.
+    // A grant not committed is ended before the lock is released (only a COMMIT already sent can still finish on the server).
     grant.close();
     await lock?.release();
   }
@@ -149,7 +163,8 @@ async function grantUnderLock(input: LateWorkRoomInputs, bounds: LateWorkRoomBou
 
 /**
  * The pass every `everyMs` (default 30 seconds), one at a time, only while this process's release is current (`gate`), as the team's
- * email does. After a pass that could not reach a gate, no pass until `backoffMs` has passed, doubling to `backoffMaxMs`.
+ * email does. After a pass that rests (a gate not reached, or the holds slow), no pass until `backoffMs` has passed, doubling to
+ * `backoffMaxMs`.
  */
 export function startLateWorkRoom(input: LateWorkRoomInputs, gate: ReleaseGate): NodeJS.Timeout {
   const bounds: LateWorkRoomBounds = { ...LATE_WORK_ROOM_BOUNDS, ...input.bounds };
@@ -160,8 +175,8 @@ export function startLateWorkRoom(input: LateWorkRoomInputs, gate: ReleaseGate):
   return gatedInterval(gate, () => {
     if (active || now() < restUntil) return;
     active = true;
-    void grantLateWorkRoom(input).then((pass) => {
-      if (pass.gateUnreachable) {
+    void grantLateWorkRoom(input).then((done) => {
+      if (done.rest) {
         restUntil = now() + rest;
         rest = Math.min(rest * 2, bounds.backoffMaxMs);
       } else {

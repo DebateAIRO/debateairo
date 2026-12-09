@@ -247,9 +247,10 @@ const PREVIEW_ESTIMATE_RESTART_PICKUPS = 2;
 /** More unfinished preview debates than this is itself a fault: refused as unavailable. A late story's running try is never counted. */
 const PREVIEW_UNFINISHED_RUNS_MAX = 64;
 /**
- * How many holds of late stories' tries (0242: a fresh grant, or a try running) the read also brings, after the debates, for their holds
- * alone. More is a fault, refused as unavailable rather than counted short; the grants keep them to one at a time beside the tries the
- * runner runs one after another.
+ * Holds of late stories' tries (0242: a fresh grant, or a try running) and the read. The read brings them after the debates, at least
+ * this many + 1 whenever the debates are within their bound; the room loop (late-work-room.ts) grants nothing once the late holds it
+ * reads, with its grant, would reach this many (`previewLateGrantFits`), and every late hold starts as one of its grants, so the read is
+ * never cut short in a state the loop can make. The number of late holds never refuses a Start.
  */
 const PREVIEW_LATE_TRIES_HELD_MAX = 32;
 /**
@@ -1625,16 +1626,19 @@ async function previewPricingOf(gate: PreviewBudgetGateSettings): Promise<Previe
 }
 
 /**
- * What every unfinished debate and every running try of a late story (0242) holds on each gate now: the database part of the check.
- * More unfinished debates than PREVIEW_UNFINISHED_RUNS_MAX, or more late holds than the read brings (PREVIEW_LATE_TRIES_HELD_MAX), is a
- * fault and refuses (throws): the estimate never counts less than is held.
+ * What every unfinished debate and every late story's try granted or running (0242) holds on each gate now: the database part of the
+ * check, and how many late holds were read. More unfinished debates than PREVIEW_UNFINISHED_RUNS_MAX is a fault and refuses (throws).
+ * More late holds than PREVIEW_LATE_TRIES_HELD_MAX read is a state the room loop cannot make (some may not have been read): every one
+ * read is held, one content-free line tells the operator, and nothing is refused for it.
  */
-async function previewHeldOf(gate: PreviewBudgetGateSettings, pricing: PreviewPricing): Promise<Map<PreviewGateKey, PreviewGateHeld>> {
+async function previewHeldOf(gate: PreviewBudgetGateSettings, pricing: PreviewPricing)
+  : Promise<Readonly<{ held: Map<PreviewGateKey, PreviewGateHeld>; lateHolds: number }>> {
   const unfinished = await gate.readUnfinishedRuns();
   if (unfinished.filter((run) => run.lateTry !== true).length > PREVIEW_UNFINISHED_RUNS_MAX) throw new TypeError("PREVIEW_UNFINISHED_RUNS_TOO_MANY");
-  // The read brings the late holds after the debates, up to PREVIEW_LATE_TRIES_HELD_MAX + 1 whenever the debates are within their bound:
-  // one more than that bound means some may not have been read.
-  if (unfinished.filter((run) => run.lateTry === true).length > PREVIEW_LATE_TRIES_HELD_MAX) throw new TypeError("PREVIEW_LATE_TRIES_TOO_MANY");
+  const lateHolds = unfinished.filter((run) => run.lateTry === true).length;
+  if (lateHolds > PREVIEW_LATE_TRIES_HELD_MAX) {
+    console.error(JSON.stringify({ event: "preview.estimate.late_holds_past_bound", read: lateHolds, bound: PREVIEW_LATE_TRIES_HELD_MAX }));
+  }
   const held = new Map<PreviewGateKey, PreviewGateHeld>();
   for (const run of unfinished) {
     // Side-by-side spec §4 (plan C16): an unfinished debate is held at ITS OWN register version's roles, story and
@@ -1648,7 +1652,12 @@ async function previewHeldOf(gate: PreviewBudgetGateSettings, pricing: PreviewPr
       held.set(hold.gate, { calls: sum.calls + hold.callsWithMargin, nanoUsd: sum.nanoUsd + hold.callsNanoUsd });
     }
   }
-  return held;
+  return Object.freeze({ held, lateHolds });
+}
+
+/** 0242: whether the room loop may give one more grant over `lateHolds` read: never once it would reach PREVIEW_LATE_TRIES_HELD_MAX. */
+export function previewLateGrantFits(lateHolds: number): boolean {
+  return lateHolds + 1 < PREVIEW_LATE_TRIES_HELD_MAX;
 }
 
 /**
@@ -1688,7 +1697,7 @@ export async function assertPreviewBudgetAdmits(
     needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate!,
       pricer: pricing.pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount: pricing.debateCallCount,
       ...(input.rotated === true ? { rotated: true } : {}) });
-    held = await previewHeldOf(gate!, pricing);
+    held = (await previewHeldOf(gate!, pricing)).held;
   } catch (error) {
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
@@ -1713,11 +1722,12 @@ export type PreviewLateStory = Readonly<{ basis: Readonly<Record<string, unknown
 /**
  * 0242: the check for one more try of a late story, in the two parts the room loop (late-work-room.ts) runs apart: `needs`, read with
  * no lock (the story's whole worst case, one write, priced as an unfinished debate's story is held, at its own version's terms), and
- * `holdsNow`, the database part, run under the admission lock (every unfinished debate's and running late try's hold, exactly as a
- * Start counts them). `previewRoomRefusal` then compares them with the gates' figures.
+ * `holdsNow`, the database part, run under the admission lock (every unfinished debate's and late try's hold, exactly as a Start counts
+ * them, and how many late holds were read). `previewRoomRefusal` then compares them with the gates' figures, and `previewLateGrantFits`
+ * keeps the late holds within what a Start's read always brings.
  */
 export async function previewLateStoryCheck(gate: PreviewBudgetGateSettings, late: PreviewLateStory): Promise<Readonly<{
-  needs: readonly PreviewGateNeed[]; holdsNow: () => Promise<ReadonlyMap<PreviewGateKey, PreviewGateHeld>>;
+  needs: readonly PreviewGateNeed[]; holdsNow: () => Promise<Readonly<{ held: ReadonlyMap<PreviewGateKey, PreviewGateHeld>; lateHolds: number }>>;
 }>> {
   const pricing = await previewPricingOf(gate);
   const terms = await gate.termsForVersion(late.registerVersion).catch(() => versionTermsFallback(gate, late.registerVersion));

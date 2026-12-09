@@ -3496,7 +3496,7 @@ FAILED state is stored, then the item ends), the investigation reopened (a repor
 a person to stop an ended debate; reopening its investigation is the one step of theirs that makes a late report moot.
 
 - `0242_late_work.sql`, `late-work-forward0242.json`, `packages/db/src/migration-forward0242.ts` (`loadForward0242`, appended last
-  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and thirty-two functions.
+  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and thirty-three functions.
   - `identity.late_work`: one row per late item, keyed by its kind (`STORY`, `REPORT`, `PUBLIC_REPORT`) and its id (a story's answer
     id, a report's id): the run whose calls it makes and its account (`ON DELETE CASCADE`), a story's answer version or a report's
     closing, when it first failed, its `round` (1, one more for each press, at most 20), how many tries failed in all (`tries`) and in
@@ -3509,18 +3509,22 @@ a person to stop an ended debate; reopening its investigation is the one step of
     what a row is never changes, and its material may only go). Ids, codes and times otherwise: no question, answer or report text.
   - Two internal reads the others use: `identity.late_work_standing_internal` (HOLDS, PAUSED, GONE, MOVED, from 0131's ownership
     events, the account's state and closing request, and 0132's erasure tombstone) and `identity.late_work_settled_internal` (null,
-    DONE, FAILED or REOPENED, from the stored story or report and the closing); and `identity.late_work_wait_internal`, the spacing:
-    5 minutes, twice as long each time, at most 2 hours, as apps/runner/src/dig-retry.ts `DIG_RESULT_RETRY`.
+    DONE, FAILED or REOPENED, from the stored story or report and the closing); `identity.late_work_try_running_internal`, whether a
+    taken try still runs (its lease on, and taken in the last 30 minutes or a call of its item finished in the last 30 minutes: every
+    call ends within its sealed deadline of at most 15 minutes); and `identity.late_work_wait_internal`, the spacing: 5 minutes, twice
+    as long each time, at most 2 hours, as apps/runner/src/dig-retry.ts `DIG_RESULT_RETRY`.
   - The runner, on `debateai_rls_all_accounts` (as 0171 gave it the closings and the rewrites): `identity.open_late_work` at the
     first failure (`OPENED`, `ALREADY` while late, `CLOSED` once over so the caller stores as before, `NOT_LIVE`);
-    `identity.read_late_stories_due` and `identity.read_late_reports_due` (their own due time); `identity.read_unreported_closings_v2`
+    `identity.read_late_stories_due` (a round the team started by pressing "Try again" first, oldest press first, then oldest due
+    first) and `identity.read_late_reports_due` (their own due time); `identity.read_unreported_closings_v2`
     and `identity.read_public_reports_unwritten_v2`, 0136's and 0147's lists less the late items, so a late report never takes the
     place of a newer one; `identity.take_late_work_try` before a try calls any AI (`SETTLED`, `ENDED`, `PAUSED`, `END_FAILED`, `EXPIRED`,
     `GIVEN_UP` once the round's 24 hours are over, `NOT_DUE`, `TAKEN` with a two-hour lease); `identity.wait_late_work_try` when the
     gates have no room (nothing counted); `identity.record_late_work_failure` (a try that failed, at its step: `RETRYING`, or
     `GIVEN_UP` for the day, the same failure twice at the same step, or a money stop); `identity.end_late_work` (`FINISHED` only when
     the stored state says written); `identity.retire_late_work` (30 days on: ended rows go; a given-up report's row ends, sooner once
-    its person wrote a newer version). A story given up 30 days ago is listed due once more: its FAILED story is stored and its
+    its person wrote a newer version; and a try whose runner died, no longer running by the rule above, is given back at once, so it
+    neither holds room nor waits out its two hours). A story given up 30 days ago is listed due once more: its FAILED story is stored and its
     material goes (`EXPIRED`); a later press answers `MATERIAL_GONE`.
   - The person's pages, on `debateai_billing_runtime` inside the owner's own request: `identity.read_own_late_work(uuid,uuid)`, the
     debate's items still late (`identity.request_owner_matches` and 0131's `identity.page_memory_run_owned`, null otherwise), and
@@ -3556,13 +3560,15 @@ a person to stop an ended debate; reopening its investigation is the one step of
   owed once no try runs (`identity.read_late_work_site_owed`, its own partial index), even after the item ended or a runner died
   mid-try; a row is not removed while one is owed.
 - The estimate holds a late story's try only from its grant of room until it ends (`identity.run_story_late_try_running`), never between
-  tries, and never counts it towards the unfinished debates' bound; more late holds than its read brings refuses as unavailable, never
-  counted short. A try taken that does not run ends its hold at once (`identity.wait_late_work_try`). The grant is the API's (apps/api
+  tries, and never counts it towards the unfinished debates' bound. The number of late holds never refuses a Start: the room loop
+  grants nothing once the late holds it reads, with its grant, would reach 32, and the read always brings at least 33 of them, so it is
+  never cut short in a state the loop can make; past 32 read, a Start is judged with every one read and one line says so to the
+  operator. A try taken that does not run ends its hold at once (`identity.wait_late_work_try`). The grant is the API's (apps/api
   late-work-room.ts): it reads each gate's figure first, then under the Starts' own admission lock, with its own short bounds, it runs
   the database part of the check a Start gets for one write of the story and grants (`identity.grant_late_work_room`), valid two
   minutes; the runner takes a story's try only on a fresh grant (`NO_ROOM` otherwise, noted as its ask, `room_asked_at`). Grants follow
-  the runner (`identity.read_late_work_room_due`): one at a time, only for a story the runner asked for within a grant's life and whose
-  account holds, none after a grant ran out untaken until the runner asks again. A late report's try is not granted: the estimate cannot
+  the runner (`identity.read_late_work_room_due`): one at a time, none while a story's try runs, only for a story the runner asked for
+  within a grant's life and whose account holds, a pressed round first, none after a grant ran out untaken until the runner asks again. A late report's try is not granted: the estimate cannot
   price a closing's calls today, so it stays bounded by its closing's reserve. A story given up for money is not pressed (`MONEY_USED`); an item paused for 30
   days ends with its ordinary final state; the team's email counts claims a day, not rows.
 - Retention: a story's material goes when the story is written, when the item ends, and 30 days after it was given up; rows that
@@ -3570,7 +3576,7 @@ a person to stop an ended debate; reopening its investigation is the one step of
   and the only content it holds is a working copy of the debate's own material, which the export carries as the debate. Its
   behaviour on real rows: `tests/integration/late-work-0242.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and thirty-two new functions the release before never
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and thirty-three new functions the release before never
 reads or calls; no earlier table, function, CHECK or grant changes (the two `_v2` lists are new functions; 0136's and 0147's stay as
 they are); no billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
 `previous.verifierSha256` and its own. No statement needs a `-- n1: reviewed <reason>` line: its one trigger pair is on its own new

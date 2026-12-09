@@ -79,7 +79,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and thirty-two new functions, which the release before never reads, writes or
+--   expand          additive only: one new table and thirty-three new functions, which the release before never reads, writes or
 --                   calls; no earlier table, function, trigger or grant changes.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
@@ -277,6 +277,21 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
   SELECT least(pg_catalog.make_interval(mins => (5 * (2 ^ least(greatest(p_round_tries, 1) - 1, 10)))::integer), interval '2 hours')
 $$;
 
+-- Whether a taken try still runs: its two-hour lease is on (nothing recorded since the take) and it was taken in the last 30 minutes or
+-- a call of its item (its first subject, or `<base>:try-<n>`) finished in the last 30 minutes since the take. Every call ends within
+-- its sealed deadline (at most 15 minutes), so a live try is never silent that long; a try whose runner died stops counting 30
+-- minutes after its last call, and the runner's sweep then gives the item back (identity.retire_late_work).
+CREATE OR REPLACE FUNCTION identity.late_work_try_running_internal(p_state text, p_run_id uuid, p_base text, p_last_taken_at timestamptz,
+  p_next_try_at timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT p_state = 'RETRYING' AND p_last_taken_at IS NOT NULL AND p_next_try_at = p_last_taken_at + interval '2 hours'
+    AND p_next_try_at > clock_timestamp()
+    AND (p_last_taken_at > clock_timestamp() - interval '30 minutes'
+      OR EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id = p_run_id AND entry.action_kind = 'MODEL_CALL'
+        AND (entry.subject_item_id = p_base OR pg_catalog.left(entry.subject_item_id, pg_catalog.length(p_base) + 5) = p_base || ':try-')
+        AND entry.finished_at > GREATEST(p_last_taken_at, clock_timestamp() - interval '30 minutes')))
+$$;
+
 -- 3. The runner's functions ----------------------------------------------------------------------------------------------
 -- The first failure of an item, at step p_step. OPENED (round 1, one failed try, the next 5 minutes on; an account not active or
 -- closing keeps it paused), ALREADY (the item is late now: nothing changes), CLOSED (it was late and is over: the caller stores the
@@ -322,15 +337,17 @@ CREATE OR REPLACE FUNCTION identity.read_late_stories_due(p_limit integer) RETUR
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_LIMIT_INVALID'; END IF;
+  -- A round the team started by pressing "Try again" goes first, oldest press first; then the rest, oldest due first.
   RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('item_id', due.item_id, 'run_id', due.run_id,
       'answer_version', due.answer_version, 'round', due.round, 'tries', due.tries, 'content', due.content_ciphertext)
-      ORDER BY due.due_at, due.item_id)
+      ORDER BY due.pressed_round_at NULLS LAST, due.due_at, due.item_id)
     FROM (SELECT late.item_id, late.run_id, late.answer_version, late.round, late.tries, late.content_ciphertext,
-        CASE WHEN late.state = 'RETRYING' THEN late.next_try_at ELSE late.state_at + interval '30 days' END AS due_at
+        CASE WHEN late.state = 'RETRYING' THEN late.next_try_at ELSE late.state_at + interval '30 days' END AS due_at,
+        CASE WHEN late.state = 'RETRYING' AND late.pressed_at = late.round_started_at THEN late.pressed_at END AS pressed_round_at
       FROM identity.late_work AS late
       WHERE late.kind = 'STORY' AND ((late.state = 'RETRYING' AND late.next_try_at <= clock_timestamp())
         OR (late.state = 'GIVEN_UP' AND late.state_at <= clock_timestamp() - interval '30 days'))
-      ORDER BY due_at, late.item_id LIMIT p_limit) AS due), '[]'::jsonb);
+      ORDER BY pressed_round_at NULLS LAST, due_at, late.item_id LIMIT p_limit) AS due), '[]'::jsonb);
 END
 $$;
 
@@ -571,12 +588,15 @@ END
 $$;
 
 -- 30 days on, at most p_limit (1..500) rows a call: a row that ended goes (ids and codes only); a given-up report whose FAILED
--- version is stored ends (EXPIRED), and sooner once its person wrote a newer version (WRITTEN_AGAIN). Returns how many changed.
+-- version is stored ends (EXPIRED), and sooner once its person wrote a newer version (WRITTEN_AGAIN). And a try whose runner died
+-- (taken, its lease on, no longer running by identity.late_work_try_running_internal) is given back: due now, nothing counted, so it
+-- neither holds room nor waits out its two hours. The runner's sweep calls this at its start and every minute. Returns how many changed.
 CREATE OR REPLACE FUNCTION identity.retire_late_work(p_limit integer) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_gone integer;
   v_ended integer;
+  v_released integer;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_LIMIT_INVALID'; END IF;
   DELETE FROM identity.late_work AS late WHERE (late.kind, late.item_id) IN (SELECT old.kind, old.item_id FROM identity.late_work AS old
@@ -594,7 +614,14 @@ BEGIN
           WHERE newer.investigation_id = given.investigation_id AND newer.report_version > given.report_version)))
     ORDER BY given.state_at LIMIT p_limit);
   GET DIAGNOSTICS v_ended = ROW_COUNT;
-  RETURN v_gone + v_ended;
+  UPDATE identity.late_work AS late SET next_try_at = clock_timestamp()
+  WHERE (late.kind, late.item_id) IN (SELECT dead.kind, dead.item_id FROM identity.late_work AS dead
+    WHERE dead.state = 'RETRYING' AND dead.last_taken_at IS NOT NULL AND dead.next_try_at = dead.last_taken_at + interval '2 hours'
+      AND dead.next_try_at > clock_timestamp()
+      AND NOT identity.late_work_try_running_internal(dead.state, dead.run_id, dead.base_subject, dead.last_taken_at, dead.next_try_at)
+    ORDER BY dead.last_taken_at LIMIT p_limit);
+  GET DIAGNOSTICS v_released = ROW_COUNT;
+  RETURN v_gone + v_ended + v_released;
 END
 $$;
 
@@ -609,7 +636,7 @@ BEGIN
       'base_subject', owed.base_subject, 'last_taken_at', owed.last_taken_at) ORDER BY owed.last_taken_at, owed.item_id)
     FROM (SELECT late.kind, late.item_id, late.run_id, late.base_subject, late.last_taken_at FROM identity.late_work AS late
       WHERE late.last_taken_at IS NOT NULL AND (late.site_settled_at IS NULL OR late.site_settled_at < late.last_taken_at)
-        AND NOT (late.state = 'RETRYING' AND late.next_try_at = late.last_taken_at + interval '2 hours' AND late.next_try_at > clock_timestamp())
+        AND NOT identity.late_work_try_running_internal(late.state, late.run_id, late.base_subject, late.last_taken_at, late.next_try_at)
       ORDER BY late.last_taken_at, late.item_id LIMIT p_limit) AS owed), '[]'::jsonb);
 END
 $$;
@@ -629,22 +656,23 @@ BEGIN
 END
 $$;
 
--- Whether a try of the debate's late story holds room now (granted in the last two minutes, or taken with its two-hour lease not over and
--- nothing recorded since): the estimate holds
--- that try's story like any unfinished work while it runs, and never a late story between its tries.
+-- Whether a try of the debate's late story holds room now (granted in the last two minutes, or taken and still running by
+-- identity.late_work_try_running_internal): the estimate holds that try's story like any unfinished work while it runs, and never a
+-- late story between its tries nor a try whose runner died.
 CREATE OR REPLACE FUNCTION identity.run_story_late_try_running(p_run_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT EXISTS (SELECT 1 FROM identity.late_work AS late WHERE late.run_id = p_run_id AND late.kind = 'STORY' AND late.state = 'RETRYING'
     AND ((late.room_granted_at IS NOT NULL AND late.room_granted_at > clock_timestamp() - interval '2 minutes')
-      OR (late.last_taken_at IS NOT NULL AND late.next_try_at = late.last_taken_at + interval '2 hours' AND late.next_try_at > clock_timestamp())))
+      OR identity.late_work_try_running_internal(late.state, late.run_id, late.base_subject, late.last_taken_at, late.next_try_at)))
 $$;
 
--- The late stories the API may grant room to now, oldest first, at most p_limit (1..50), with what the estimate prices one write of the
--- story by (its run's admitted basis, panel, story size and settings version). Grants follow the runner's own pace: it takes late
--- stories one after another, so
---  - one grant at a time: while a grant is fresh (two minutes) and not taken, the list is empty;
---  - only a story the runner asked for (its take found no fresh grant) within a grant's life, so a runner that is down, paused or busy
---    is granted nothing;
+-- The late stories the API may grant room to now, at most p_limit (1..50): a round the team started by pressing "Try again" first,
+-- oldest press first, then the rest, oldest due first; each with what the estimate prices one write of the story by (its run's admitted
+-- basis, panel, story size and settings version). Grants follow the runner's own pace: it writes late stories one after another, so
+--  - one grant at a time: while a grant is fresh (two minutes) and not taken, or a story's try runs
+--    (identity.late_work_try_running_internal), the list is empty: a runner busy writing one is granted nothing more;
+--  - only a story the runner asked for (its take found no fresh grant) within a grant's life, so a runner that is down or paused is
+--    granted nothing;
 --  - once a grant ran out untaken, only an ask made after it ran out: no further grant until the runner shows it is taking again;
 --  - never a story whose account does not hold (not active, or closing): nothing is held for a try that would only pause.
 CREATE OR REPLACE FUNCTION identity.read_late_work_room_due(p_limit integer) RETURNS jsonb
@@ -655,7 +683,8 @@ DECLARE
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_LIMIT_INVALID'; END IF;
   IF EXISTS (SELECT 1 FROM identity.late_work AS late WHERE late.state = 'RETRYING' AND late.kind = 'STORY'
-      AND late.room_granted_at > v_now - interval '2 minutes') THEN
+      AND (late.room_granted_at > v_now - interval '2 minutes'
+        OR identity.late_work_try_running_internal(late.state, late.run_id, late.base_subject, late.last_taken_at, late.next_try_at))) THEN
     RETURN '[]'::jsonb;
   END IF;
   -- A take clears its grant, so a grant still on a row ran out untaken; the latest of them ran out at this time.
@@ -663,20 +692,21 @@ BEGIN
   WHERE late.state = 'RETRYING' AND late.kind = 'STORY' AND late.room_granted_at IS NOT NULL;
   RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('item_id', due.item_id, 'run_id', due.run_id,
       'envelope_basis', due.envelope_basis, 'discovered_panel', due.discovered_panel, 'composition_budget_tier', due.composition_budget_tier,
-      'register_version', due.register_version) ORDER BY due.next_try_at, due.item_id)
+      'register_version', due.register_version) ORDER BY due.pressed_round_at NULLS LAST, due.next_try_at, due.item_id)
     FROM (SELECT late.item_id, late.run_id, late.next_try_at, run.envelope_basis, run.discovered_panel, run.composition_budget_tier,
-        run.register_version::integer AS register_version
+        run.register_version::integer AS register_version,
+        CASE WHEN late.pressed_at = late.round_started_at THEN late.pressed_at END AS pressed_round_at
       FROM identity.late_work AS late JOIN core.run AS run ON run.run_id = late.run_id
       WHERE late.state = 'RETRYING' AND late.kind = 'STORY' AND late.next_try_at <= v_now
         AND late.room_asked_at > v_now - interval '2 minutes' AND (v_ran_out IS NULL OR late.room_asked_at > v_ran_out)
         AND identity.late_work_standing_internal(late.run_id, late.owner_ref) = 'HOLDS'
-      ORDER BY late.next_try_at, late.item_id LIMIT p_limit) AS due), '[]'::jsonb);
+      ORDER BY pressed_round_at NULLS LAST, late.next_try_at, late.item_id LIMIT p_limit) AS due), '[]'::jsonb);
 END
 $$;
 
 -- The API found room for the story's next try (under the admission lock, against every hold): GRANTED, its room held from now for two
 -- minutes or until the try is taken; NOT_DUE when the story is not on identity.read_late_work_room_due's list now (another grant is
--- fresh, the runner did not ask, its account does not hold) or another grant is being made this moment.
+-- fresh or a story's try runs, the runner did not ask, its account does not hold) or another grant is being made this moment.
 CREATE OR REPLACE FUNCTION identity.grant_late_work_room(p_kind text, p_item_id uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
@@ -954,6 +984,7 @@ ALTER FUNCTION staff.read_site_share(jsonb,text,uuid[]) OWNER TO debateai_staff_
 REVOKE ALL ON identity.late_work
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 REVOKE ALL ON FUNCTION identity.enforce_late_work_content(), identity.guard_late_work(), identity.late_work_standing_internal(uuid,uuid),
+  identity.late_work_try_running_internal(text,uuid,text,timestamptz,timestamptz),
   identity.late_work_settled_internal(text,uuid,integer,uuid,integer), identity.late_work_wait_internal(integer),
   identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea), identity.read_late_stories_due(integer),
   identity.read_late_reports_due(text,integer), identity.read_unreported_closings_v2(integer), identity.read_public_reports_unwritten_v2(integer),
@@ -1024,7 +1055,7 @@ BEGIN
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY[
     'identity.enforce_late_work_content()', 'identity.guard_late_work()', 'identity.late_work_standing_internal(uuid,uuid)',
-    'identity.late_work_settled_internal(text,uuid,integer,uuid,integer)',
+    'identity.late_work_settled_internal(text,uuid,integer,uuid,integer)', 'identity.late_work_try_running_internal(text,uuid,text,timestamptz,timestamptz)',
     'identity.open_late_work(text,uuid,uuid,integer,uuid,integer,text,text,text,jsonb,bytea)', 'identity.read_late_stories_due(integer)',
     'identity.read_late_reports_due(text,integer)', 'identity.read_unreported_closings_v2(integer)', 'identity.read_public_reports_unwritten_v2(integer)',
     'identity.take_late_work_try(text,uuid)', 'identity.wait_late_work_try(text,uuid)', 'identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)',
@@ -1042,8 +1073,8 @@ BEGIN
       RAISE EXCEPTION 'LATE_WORK_CONTRACT definers %', v_name;
     END IF;
     -- At most one of the seven roles may call each: the marker the runner's and the email's, the API's role the pages and the
-    -- team's doors, the erasure login the forget; the guards, the standing, the settled read and the wait are the other functions'
-    -- own and nobody's to call.
+    -- team's doors, the erasure login the forget; the guards, the standing, the settled read, the running rule and the wait are the
+    -- other functions' own and nobody's to call.
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = CASE v_name
