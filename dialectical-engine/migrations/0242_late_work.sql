@@ -79,7 +79,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and thirty new functions, which the release before never reads, writes or
+--   expand          additive only: one new table and thirty-two new functions, which the release before never reads, writes or
 --                   calls; no earlier table, function, trigger or grant changes.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
@@ -118,6 +118,9 @@ CREATE TABLE IF NOT EXISTS identity.late_work (
   site_settled_at timestamptz,
   -- Since when its account has not held (not active, or closing): after 30 days paused the item ends with its ordinary final state.
   paused_since timestamptz,
+  -- When the API last found room for the next try of a late story (the same check a Start gets, against every hold): a try is taken
+  -- only on a grant at most two minutes old, and the grant holds that room from when it is given.
+  room_granted_at timestamptz,
   next_try_at timestamptz NOT NULL,
   state text NOT NULL CONSTRAINT late_work_state_check CHECK (state IN ('RETRYING','GIVEN_UP','FINISHED','ENDED')),
   state_at timestamptz NOT NULL,
@@ -412,6 +415,7 @@ $$;
 --   EXPIRED     a story given up 30 days ago: the runner stores its FAILED story, then ends the item, and its material goes.
 --   GIVEN_UP    its day is over (the round's email is queued), or it was given up already: a report is stored FAILED now.
 --   NOT_DUE     its next try may not start yet.
+--   NO_ROOM     a story with no fresh grant of room from the API: it waits for one.
 --   TAKEN       no other copy takes it for the next two hours unless this try's failure, or a wait, says sooner.
 CREATE OR REPLACE FUNCTION identity.take_late_work_try(p_kind text, p_item_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -464,8 +468,11 @@ BEGIN
         mail_round = v_late.round, mail_state = 'QUEUED', mail_tries = 0, mail_claim = NULL, mail_claimed_until = NULL
       WHERE kind = p_kind AND item_id = p_item_id;
       v_outcome := 'GIVEN_UP';
+    ELSIF v_late.kind = 'STORY' AND (v_late.room_granted_at IS NULL OR v_late.room_granted_at < v_now - interval '2 minutes') THEN
+      -- No room was found for it lately: it waits for the API's next grant, and nothing is counted.
+      v_outcome := 'NO_ROOM';
     ELSE
-      UPDATE identity.late_work SET next_try_at = v_now + interval '2 hours', last_taken_at = v_now, paused_since = NULL
+      UPDATE identity.late_work SET next_try_at = v_now + interval '2 hours', last_taken_at = v_now, paused_since = NULL, room_granted_at = NULL
       WHERE kind = p_kind AND item_id = p_item_id;
       v_outcome := 'TAKEN';
     END IF;
@@ -606,12 +613,45 @@ BEGIN
 END
 $$;
 
--- Whether a try of the debate's late story runs now (taken, its two-hour lease not over, nothing recorded since): the estimate holds
+-- Whether a try of the debate's late story holds room now (granted in the last two minutes, or taken with its two-hour lease not over and
+-- nothing recorded since): the estimate holds
 -- that try's story like any unfinished work while it runs, and never a late story between its tries.
 CREATE OR REPLACE FUNCTION identity.run_story_late_try_running(p_run_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT EXISTS (SELECT 1 FROM identity.late_work AS late WHERE late.run_id = p_run_id AND late.kind = 'STORY' AND late.state = 'RETRYING'
-    AND late.last_taken_at IS NOT NULL AND late.next_try_at = late.last_taken_at + interval '2 hours' AND late.next_try_at > clock_timestamp())
+    AND ((late.room_granted_at IS NOT NULL AND late.room_granted_at > clock_timestamp() - interval '2 minutes')
+      OR (late.last_taken_at IS NOT NULL AND late.next_try_at = late.last_taken_at + interval '2 hours' AND late.next_try_at > clock_timestamp())))
+$$;
+
+-- The late stories whose next try is due and have no fresh grant of room, oldest first, at most p_limit (1..50), with what the
+-- estimate prices one write of the story by (its run's admitted basis, panel, story size and settings version), for the API's grant.
+CREATE OR REPLACE FUNCTION identity.read_late_work_room_due(p_limit integer) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_LIMIT_INVALID'; END IF;
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('item_id', due.item_id, 'run_id', due.run_id,
+      'envelope_basis', due.envelope_basis, 'discovered_panel', due.discovered_panel, 'composition_budget_tier', due.composition_budget_tier,
+      'register_version', due.register_version) ORDER BY due.next_try_at, due.item_id)
+    FROM (SELECT late.item_id, late.run_id, late.next_try_at, run.envelope_basis, run.discovered_panel, run.composition_budget_tier,
+        run.register_version::integer AS register_version
+      FROM identity.late_work AS late JOIN core.run AS run ON run.run_id = late.run_id
+      WHERE late.kind = 'STORY' AND late.state = 'RETRYING' AND late.next_try_at <= clock_timestamp()
+        AND (late.room_granted_at IS NULL OR late.room_granted_at < clock_timestamp() - interval '2 minutes')
+      ORDER BY late.next_try_at, late.item_id LIMIT p_limit) AS due), '[]'::jsonb);
+END
+$$;
+
+-- The API found room for the story's next try (under the admission lock, against every hold): GRANTED, its room held from now for two
+-- minutes or until the try is taken; NOT_DUE when the item is not a due late story without a fresh grant.
+CREATE OR REPLACE FUNCTION identity.grant_late_work_room(p_kind text, p_item_id uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF p_kind IS NULL OR p_kind <> 'STORY' OR p_item_id IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='LATE_WORK_INVALID'; END IF;
+  UPDATE identity.late_work SET room_granted_at = clock_timestamp()
+  WHERE kind = p_kind AND item_id = p_item_id AND state = 'RETRYING' AND next_try_at <= clock_timestamp()
+    AND (room_granted_at IS NULL OR room_granted_at < clock_timestamp() - interval '2 minutes');
+  RETURN CASE WHEN FOUND THEN 'GRANTED' ELSE 'NOT_DUE' END;
+END
 $$;
 
 -- 4. The person's pages (debateai_billing_runtime, the request login inside the owner's own request) -------------------------
@@ -883,6 +923,7 @@ REVOKE ALL ON FUNCTION identity.enforce_late_work_content(), identity.guard_late
   identity.end_late_work(text,uuid,text,text), identity.retire_late_work(integer), identity.read_own_late_work(uuid,uuid),
   identity.read_own_late_public_reports(uuid,uuid), identity.run_story_is_late(uuid), identity.late_work_list_internal(integer),
   identity.read_late_work_site_owed(integer), identity.mark_late_work_site_settled(text,uuid), identity.run_story_late_try_running(uuid),
+  identity.read_late_work_room_due(integer), identity.grant_late_work_room(text,uuid),
   identity.press_late_work_internal(text,uuid,uuid,uuid), identity.claim_late_work_mail(integer), identity.complete_late_work_mail(text,uuid,uuid,boolean), identity.forget_erased_debate_late_work(uuid),
   identity.late_work_site_share_internal(uuid[]), staff.read_late_work(jsonb,text,integer,boolean),
   staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean), staff.read_site_share(jsonb,text,uuid[])
@@ -904,6 +945,8 @@ GRANT EXECUTE ON FUNCTION identity.mark_late_work_site_settled(text,uuid) TO deb
 -- The estimate's read (X21) and the email loop, on the same marker outside any request.
 GRANT EXECUTE ON FUNCTION identity.run_story_is_late(uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.run_story_late_try_running(uuid) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.read_late_work_room_due(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.grant_late_work_room(text,uuid) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.claim_late_work_mail(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.complete_late_work_mail(text,uuid,uuid,boolean) TO debateai_rls_all_accounts;
 -- The person's pages, on the API's request login inside the owner's own request.
@@ -949,7 +992,8 @@ BEGIN
     'identity.take_late_work_try(text,uuid)', 'identity.wait_late_work_try(text,uuid)', 'identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)',
     'identity.end_late_work(text,uuid,text,text)', 'identity.retire_late_work(integer)', 'identity.read_own_late_work(uuid,uuid)',
     'identity.read_own_late_public_reports(uuid,uuid)', 'identity.run_story_is_late(uuid)', 'identity.late_work_list_internal(integer)',
-    'identity.read_late_work_site_owed(integer)', 'identity.mark_late_work_site_settled(text,uuid)', 'identity.run_story_late_try_running(uuid)', 'identity.press_late_work_internal(text,uuid,uuid,uuid)',
+    'identity.read_late_work_site_owed(integer)', 'identity.mark_late_work_site_settled(text,uuid)', 'identity.run_story_late_try_running(uuid)',
+    'identity.read_late_work_room_due(integer)', 'identity.grant_late_work_room(text,uuid)', 'identity.press_late_work_internal(text,uuid,uuid,uuid)',
     'identity.claim_late_work_mail(integer)', 'identity.complete_late_work_mail(text,uuid,uuid,boolean)',
     'identity.forget_erased_debate_late_work(uuid)', 'identity.late_work_site_share_internal(uuid[])', 'staff.read_late_work(jsonb,text,integer,boolean)',
     'staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)', 'staff.read_site_share(jsonb,text,uuid[])'
@@ -981,6 +1025,8 @@ BEGIN
           WHEN 'identity.read_late_work_site_owed(integer)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.mark_late_work_site_settled(text,uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.run_story_late_try_running(uuid)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.read_late_work_room_due(integer)' THEN 'debateai_rls_all_accounts'
+          WHEN 'identity.grant_late_work_room(text,uuid)' THEN 'debateai_rls_all_accounts'
           WHEN 'identity.read_own_late_work(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'identity.read_own_late_public_reports(uuid,uuid)' THEN 'debateai_billing_runtime'
           WHEN 'staff.read_late_work(jsonb,text,integer,boolean)' THEN 'debateai_billing_runtime'

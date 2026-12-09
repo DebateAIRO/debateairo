@@ -708,6 +708,25 @@ describe("one ask at a time is estimated and started on the preview (review find
     expect(counters.remaining).toBe(0);
   });
 
+  it("a late story's try (0242) is admitted only on room spare after every hold: none while an admitted debate counts on it, one grant per room", async () => {
+    const counters = { probes: 0, remaining: 0 };
+    const story = { basis: basis(2), panel: PANEL, lateStory: { registerVersion: 5 } } as const;
+    const [need] = estimateUnfinishedRunHolds({ registerVersion: 5, basis: basis(2), panel: PANEL, phase: "STORY" }, { ...ROLES, ...GATE_TERMS });
+    const needNano = need!.callsNanoUsd;
+    // Room for exactly one write of the story beyond the gate's own reservation: it is admitted.
+    const spare = () => remainingWith({ remainingNanoUsd: needNano * 2n + LARGEST * 8n, remainingCalls: 100_000 });
+    await expect(assertPreviewBudgetAdmits(gateWith(counters, async () => spare()), story)).resolves.toBeUndefined();
+    // The same room counted on by an admitted debate: the try waits.
+    const admitted = [previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL, phase: "DEBATE", register_version: 5 })];
+    await expect(assertPreviewBudgetAdmits(gateWith(counters, async () => remainingWith({ remainingNanoUsd: needNano, remainingCalls: 100_000 }), admitted), story))
+      .rejects.toBeDefined();
+    // One try already granted holds its story: a second is not granted on the same spare room.
+    const granted = [previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL, phase: "STORY", register_version: 5, late_try: true })];
+    const justOne = () => remainingWith({ remainingNanoUsd: needNano + LARGEST * 8n, remainingCalls: 100_000 });
+    await expect(assertPreviewBudgetAdmits(gateWith(counters, async () => justOne()), story)).resolves.toBeUndefined();
+    await expect(assertPreviewBudgetAdmits(gateWith(counters, async () => justOne(), granted), story)).rejects.toBeDefined();
+  });
+
   it("late tries (0242): held like their story while they run, never counted towards the unfinished debates' bound, so a hundred refuse no Start", async () => {
     const counters = { probes: 0, remaining: 0 };
     const late = Array.from({ length: 100 }, () => previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL, phase: "STORY",

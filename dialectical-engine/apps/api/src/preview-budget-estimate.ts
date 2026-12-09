@@ -1587,7 +1587,12 @@ export async function assertPreviewBudgetAdmits(
   gate: PreviewBudgetGateSettings | undefined,
   input: Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; storyTier?: PreviewStoryTier;
     /** Spec 2026-10-11 Part 5: the debate has a rotation pick (its roles are panel members). */
-    rotated?: boolean }>,
+    rotated?: boolean;
+    /**
+     * 0242: not a new debate but one more try of a late story of a debate admitted under `registerVersion`: its need is that story's
+     * whole worst case (one write, as an unfinished debate's story is held), checked against the room left after every hold.
+     */
+    lateStory?: Readonly<{ registerVersion: number }> }>,
   clock: () => Date = () => new Date(),
   lock?: PreviewAdmissionLock
 ): Promise<void> {
@@ -1619,9 +1624,17 @@ export async function assertPreviewBudgetAdmits(
       previewEstimatePricer({ measured, callOutputTokens: previewOutputTokensForBasis(callOutputTokens, basis),
         storyTier: storyTier ?? PREVIEW_STORY_TIER_FALLBACK, finalWriters: previewFinalWriterPricingOf(basis) });
     const debateCallCount = previewDebateCallCount();
-    needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate!,
-      pricer: pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount,
-      ...(input.rotated === true ? { rotated: true } : {}) });
+    if (input.lateStory === undefined) {
+      needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate!,
+        pricer: pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount,
+        ...(input.rotated === true ? { rotated: true } : {}) });
+    } else {
+      const lateVersion = input.lateStory.registerVersion;
+      const terms = await gate!.termsForVersion(lateVersion).catch(() => versionTermsFallback(gate!, lateVersion));
+      needs = estimateUnfinishedRunHolds({ basis: input.basis, panel: input.panel, phase: "STORY", registerVersion: lateVersion,
+        ...(input.storyTier === undefined ? {} : { storyTier: input.storyTier }) }, { ...gate!, ...terms },
+      pricerFor(input.storyTier, input.basis, terms.callOutputTokens), debateCallCount);
+    }
     const unfinished = await gate!.readUnfinishedRuns();
     if (unfinished.filter((run) => run.lateTry !== true).length > PREVIEW_UNFINISHED_RUNS_MAX) throw new TypeError("PREVIEW_UNFINISHED_RUNS_TOO_MANY");
     held = new Map();

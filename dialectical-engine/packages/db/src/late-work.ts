@@ -50,7 +50,7 @@ export type LateStoryDue = Readonly<{ item_id: string; run_id: string; answer_ve
 /** A late public report to act on, as 0147's list gives it, with its item id. */
 export type LatePublicReportDue = PublicReportUnwritten & Readonly<{ item_id: string }>;
 export type LateWorkTry = Readonly<{
-  outcome: "NONE" | "SETTLED" | "PAUSED" | "END_FAILED" | "EXPIRED" | "TAKEN" | "NOT_DUE" | LateWorkState;
+  outcome: "NONE" | "SETTLED" | "PAUSED" | "END_FAILED" | "EXPIRED" | "TAKEN" | "NOT_DUE" | "NO_ROOM" | LateWorkState;
   round: number | null; tries: number | null;
   /** The last failure's code and the step it stopped at. */
   lastFailureCode: string | null;
@@ -211,6 +211,25 @@ export class PostgresLateWorkStaffRepository {
   async readSiteShare(context: StaffContext, tokenHash: string, runIds: readonly string[]): Promise<LateWorkSiteShare> {
     return (await guardedAuthorityQuery<{ share: LateWorkSiteShare }>(this.pool, "SELECT staff.read_site_share($1::jsonb,$2,$3::uuid[]) AS share",
       [context, tokenHash, [...runIds]])).rows[0]!.share;
+  }
+}
+
+/** A late story due for a try with no fresh grant of room, with what the estimate prices one write of it by. */
+export type LateWorkRoomDue = Readonly<{ item_id: string; run_id: string; envelope_basis: unknown; discovered_panel: unknown;
+  composition_budget_tier: unknown; register_version: number }>;
+
+/** The API's grant of room for late stories' tries (its system login outside any request). */
+export class PostgresLateWorkRoomRepository {
+  constructor(private readonly pool: Executor) {}
+
+  async readRoomDue(limit: number): Promise<readonly LateWorkRoomDue[]> {
+    return (await this.pool.query<{ due: LateWorkRoomDue[] }>("SELECT identity.read_late_work_room_due($1) AS due", [limit])).rows[0]!.due;
+  }
+
+  /** The room was found: GRANTED, held from now for two minutes or until the try is taken; NOT_DUE otherwise. */
+  async grantRoom(itemId: string): Promise<"GRANTED" | "NOT_DUE"> {
+    return (await this.pool.query<{ outcome: "GRANTED" | "NOT_DUE" }>("SELECT identity.grant_late_work_room('STORY',$1::uuid) AS outcome", [itemId]))
+      .rows[0]!.outcome;
   }
 }
 

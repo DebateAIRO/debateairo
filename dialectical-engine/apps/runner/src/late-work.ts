@@ -344,6 +344,8 @@ export async function retryLateStory(settings: LateStorySettings, due: LateStory
   try {
     const taken = await settings.repository.takeTry("STORY", due.item_id);
     if (taken.outcome === "NOT_DUE" || taken.outcome === "PAUSED" || taken.outcome === "SETTLED") return taken.outcome;
+    // No fresh grant of room from the API (late-work-room.ts there): it waits for one, and nothing is counted.
+    if (taken.outcome === "NO_ROOM") return "WAITING";
     if (taken.outcome === "GIVEN_UP") {
       log("LATE_STORY_GIVEN_UP", { ...ids, tries: taken.tries, failureCode: taken.lastFailureCode });
       return "GIVEN_UP";

@@ -3496,7 +3496,7 @@ FAILED state is stored, then the item ends), the investigation reopened (a repor
 a person to stop an ended debate; reopening its investigation is the one step of theirs that makes a late report moot.
 
 - `0242_late_work.sql`, `late-work-forward0242.json`, `packages/db/src/migration-forward0242.ts` (`loadForward0242`, appended last
-  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and thirty functions.
+  to `STEPS`, `MIGRATION_FORWARD0242_` refusals): one table and thirty-two functions.
   - `identity.late_work`: one row per late item, keyed by its kind (`STORY`, `REPORT`, `PUBLIC_REPORT`) and its id (a story's answer
     id, a report's id): the run whose calls it makes and its account (`ON DELETE CASCADE`), a story's answer version or a report's
     closing, when it first failed, its `round` (1, one more for each press, at most 20), how many tries failed in all (`tries`) and in
@@ -3553,8 +3553,11 @@ a person to stop an ended debate; reopening its investigation is the one step of
   charged for count (never a `*_UNANSWERED` one). The handover is certain: each take of a try is remembered (`last_taken_at`), each
   handover marked (`identity.mark_late_work_site_settled`), and the runner's sweep makes every one still owed once no try runs
   (`identity.read_late_work_site_owed`), even after the item ended; a row is not removed while one is owed.
-- The estimate holds a late story's try only while it runs (`identity.run_story_late_try_running`), never between tries, and never
-  counts it towards the unfinished debates' bound. A story given up for money is not pressed (`MONEY_USED`); an item paused for 30
+- The estimate holds a late story's try only from its grant of room until it ends (`identity.run_story_late_try_running`), never between
+  tries, and never counts it towards the unfinished debates' bound. The grant is the API's (apps/api late-work-room.ts): under the Starts'
+  admission lock it runs the same check a Start gets for one write of the story (`identity.read_late_work_room_due`), then grants
+  (`identity.grant_late_work_room`), valid two minutes; the runner takes a story's try only on a fresh grant (`NO_ROOM` otherwise). A
+  late report's try is not granted: the estimate cannot price a closing's calls today, so it stays bounded by its closing's reserve. A story given up for money is not pressed (`MONEY_USED`); an item paused for 30
   days ends with its ordinary final state; the team's email counts claims a day, not rows.
 - Retention: a story's material goes when the story is written, when the item ends, and 30 days after it was given up; rows that
   ended keep ids and codes only and go 30 days later. Not in the person's export: a row is a pending state the debate's page shows,

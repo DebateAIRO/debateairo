@@ -37,7 +37,7 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
-import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
+import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
@@ -220,6 +220,8 @@ import { composeQuestionCheck } from "./question-check/compose.js";
 import { readQuestionSubjects } from "./question-check/subjects.js";
 import { startTeamLimitNotices } from "./staff/team-limit.js";
 import { startLateWorkMail } from "./late-work-mail.js";
+import { startLateWorkRoom } from "./late-work-room.js";
+import { assertPreviewBudgetAdmits, createPreviewAdmissionLock, previewUnfinishedRunFrom } from "./preview-budget-estimate.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
@@ -1622,6 +1624,20 @@ const lateWorkMailTimer = environment.LATE_WORK_NOTICE_TO === undefined ? undefi
   publicAppUrl: environment.PUBLIC_APP_URL,
   to: environment.LATE_WORK_NOTICE_TO
 }, releaseWatcher);
+// 0242: room for a late story's next try, found by the same check a Start gets (every hold counted, the story's whole worst case as
+// one write), under the Starts' admission lock; the runner takes only tries granted in the last two minutes. No preview gate: no check.
+const lateWorkRoomTimer = startLateWorkRoom({
+  repository: new PostgresLateWorkRoomRepository(systemPool),
+  lock: () => createPreviewAdmissionLock(systemPool),
+  admits: async (due, lock) => {
+    const gate = (await admissionCache.admissionSettingsFor(environment.REGISTER_VERSION)).previewBudgetGate;
+    if (gate === undefined) return;
+    const run = previewUnfinishedRunFrom({ envelope_basis: due.envelope_basis, discovered_panel: due.discovered_panel, phase: "STORY",
+      composition_budget_tier: due.composition_budget_tier, register_version: due.register_version });
+    await assertPreviewBudgetAdmits(gate, { basis: run.basis, panel: run.panel, ...(run.storyTier === undefined ? {} : { storyTier: run.storyTier }),
+      lateStory: { registerVersion: run.registerVersion } }, () => new Date(), lock);
+  }
+}, releaseWatcher);
 // 0157: every person a review step affects gets a statement of reasons (DSA Art 17). It replaces 0156's content-free notice: this release no longer
 // claims 0156's queue, so nobody gets both from it; twelve months on, the typed facts and the quote go.
 const moderationStatementRepository = new PostgresModerationStatementRepository(pool);
@@ -2596,6 +2612,7 @@ api.addHook("onClose",async () => clearInterval(teamLimitNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicFlagNoticesTimer));
 api.addHook("onClose",async () => { if (lateWorkMailTimer !== undefined) clearInterval(lateWorkMailTimer); });
+api.addHook("onClose",async () => clearInterval(lateWorkRoomTimer));
 api.addHook("onClose",async () => clearInterval(moderationNoticesTimer));
 api.addHook("onClose",async () => clearInterval(allowanceNoticesTimer));
 api.addHook("onClose",async () => clearInterval(threatReportErasureTimer));

@@ -309,7 +309,7 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
     const reportId = reportIdOf(settings, closing);
     const kind = settings.publicReport === undefined ? "REPORT" as const : "PUBLIC_REPORT" as const;
     const late = settings.lateWork === undefined ? null : await settings.lateWork.repository.takeTry(kind, reportId);
-    if (late?.outcome === "NOT_DUE" || late?.outcome === "PAUSED") return "DELAYED";
+    if (late?.outcome === "NOT_DUE" || late?.outcome === "PAUSED" || late?.outcome === "NO_ROOM") return "DELAYED";
     const retry = late?.outcome === "TAKEN";
     const storeNow = late?.outcome === "GIVEN_UP" || late?.outcome === "END_FAILED";
     if (retry && settings.lateWork?.roomFor !== undefined && !(await settings.lateWork.roomFor().catch(() => false))) {

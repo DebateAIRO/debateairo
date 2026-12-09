@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PostgresInvestigationReportRunnerRepository, PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRunnerRepository,
-  PostgresLateWorkStaffRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
+  PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
 import { investigationReportIdOf } from "../../apps/runner/src/investigation-close.js";
 import { lateStoryMaterialFrom, lateStoryMaterialOf, settleOwedSiteShares } from "../../apps/runner/src/late-work.js";
@@ -30,8 +30,9 @@ const FUNCTIONS = ["identity.enforce_late_work_content()", "identity.guard_late_
   "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
   "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
   "identity.retire_late_work(integer)", "identity.read_late_work_site_owed(integer)", "identity.mark_late_work_site_settled(text,uuid)",
-  "identity.run_story_late_try_running(uuid)", "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
-  "identity.run_story_is_late(uuid)", "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)",
+  "identity.run_story_late_try_running(uuid)", "identity.read_late_work_room_due(integer)", "identity.grant_late_work_room(text,uuid)",
+  "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)", "identity.run_story_is_late(uuid)",
+  "identity.late_work_list_internal(integer)", "staff.read_late_work(jsonb,text,integer,boolean)",
   "identity.press_late_work_internal(text,uuid,uuid,uuid)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
   "identity.late_work_site_share_internal(uuid[])", "staff.read_site_share(jsonb,text,uuid[])", "identity.claim_late_work_mail(integer)",
   "identity.complete_late_work_mail(text,uuid,uuid,boolean)", "identity.forget_erased_debate_late_work(uuid)"] as const;
@@ -40,8 +41,8 @@ const RUNNER_ONES = ["identity.open_late_work(text,uuid,uuid,integer,uuid,intege
   "identity.read_public_reports_unwritten_v2(integer)", "identity.take_late_work_try(text,uuid)", "identity.wait_late_work_try(text,uuid)",
   "identity.record_late_work_failure(text,uuid,text,text,boolean,boolean)", "identity.end_late_work(text,uuid,text,text)",
   "identity.retire_late_work(integer)", "identity.read_late_work_site_owed(integer)", "identity.mark_late_work_site_settled(text,uuid)",
-  "identity.run_story_is_late(uuid)", "identity.run_story_late_try_running(uuid)", "identity.claim_late_work_mail(integer)",
-  "identity.complete_late_work_mail(text,uuid,uuid,boolean)"];
+  "identity.run_story_is_late(uuid)", "identity.run_story_late_try_running(uuid)", "identity.read_late_work_room_due(integer)",
+  "identity.grant_late_work_room(text,uuid)", "identity.claim_late_work_mail(integer)", "identity.complete_late_work_mail(text,uuid,uuid,boolean)"];
 const REQUEST_ONES = ["identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
   "staff.read_late_work(jsonb,text,integer,boolean)", "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
   "staff.read_site_share(jsonb,text,uuid[])"];
@@ -67,7 +68,9 @@ const row = async (kind: string, item: string) => (await database.pool.query<{ s
      content_ciphertext IS NOT NULL AS has_content, round(extract(epoch FROM next_try_at - clock_timestamp()) / 60)::int AS wait_minutes,
      pressed_at IS NOT NULL AS pressed
    FROM identity.late_work WHERE kind=$1 AND item_id=$2`, [kind, item])).rows[0];
-const due = (item: string) => database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1", [item]);
+/** Due, and (for a story) granted room by the API's check, as late-work-room.ts grants it. */
+const due = (item: string) => database.pool.query(`UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second',
+  room_granted_at = CASE WHEN kind = 'STORY' THEN clock_timestamp() END WHERE item_id=$1`, [item]);
 const dayOver = (item: string) => database.pool.query(`UPDATE identity.late_work SET round_started_at = clock_timestamp() - interval '25 hours',
   next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1`, [item]);
 const monthOn = (item: string) => database.pool.query("UPDATE identity.late_work SET state_at = clock_timestamp() - interval '31 days' WHERE item_id=$1", [item]);
@@ -263,6 +266,7 @@ describe("0242: late, not lost", () => {
     expect((await database.pool.query<{ pressed: { outcome: string; round: number } }>(
       "SELECT identity.press_late_work_internal('STORY',$1,$2,$3) AS pressed", [story.answerId, randomUUID(), randomUUID()])).rows[0]!.pressed)
       .toEqual({ outcome: "PRESSED", round: 2 });
+    await due(story.answerId);
     expect(await repository.takeTry("STORY", story.answerId)).toMatchObject({ outcome: "TAKEN", round: 2 });
     expect(await repository.recordFailure("STORY", story.answerId, failure("STORY_ENVELOPE_EXHAUSTED", "round:0", true))).toBe("GIVEN_UP");
     expect(await row("STORY", story.answerId)).toMatchObject({ state: "GIVEN_UP", round: 2, given_up_reason: "FINAL", mail_state: "QUEUED", mail_round: 2,
@@ -649,6 +653,29 @@ describe("0242: who pays for a late item's tries, and who may press Try again", 
       await expect(new PostgresLateWorkStaffRepository(api).readSiteShare(actor.context as never, hash(actor.sessionId), [story.runId]))
         .rejects.toThrow("STAFF_AUTHORITY_INVALID");
     }
+  }, 120_000);
+
+  it("a story's try is taken only on a fresh grant of room: none, it waits uncounted; a grant holds the room until taken or two minutes pass", async () => {
+    const repository = new PostgresLateWorkRunnerRepository(runner);
+    const room = new PostgresLateWorkRoomRepository(system);
+    const running = async (runId: string) => (await system.query<{ on: boolean }>("SELECT identity.run_story_late_try_running($1) AS on", [runId])).rows[0]!.on;
+    const story = await lateStory("granted");
+    await database.pool.query("UPDATE identity.late_work SET next_try_at = clock_timestamp() - interval '1 second' WHERE item_id=$1", [story.answerId]);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("NO_ROOM");
+    expect(await row("STORY", story.answerId)).toMatchObject({ tries: 1, round_tries: 1 });
+    expect((await room.readRoomDue(50)).map((item) => item.item_id)).toContain(story.answerId);
+    expect(await room.grantRoom(story.answerId)).toBe("GRANTED");
+    // Held from the grant; a second grant of the same item is not given while the first is fresh.
+    expect(await running(story.runId)).toBe(true);
+    expect(await room.grantRoom(story.answerId)).toBe("NOT_DUE");
+    expect((await room.readRoomDue(50)).map((item) => item.item_id)).not.toContain(story.answerId);
+    // Unused, the grant lapses and frees its room; a fresh one is taken.
+    await database.pool.query("UPDATE identity.late_work SET room_granted_at = clock_timestamp() - interval '3 minutes' WHERE item_id=$1", [story.answerId]);
+    expect(await running(story.runId)).toBe(false);
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("NO_ROOM");
+    expect(await room.grantRoom(story.answerId)).toBe("GRANTED");
+    expect((await repository.takeTry("STORY", story.answerId)).outcome).toBe("TAKEN");
+    expect(await running(story.runId)).toBe(true);
   }, 120_000);
 
   it("a handover that did not happen is made after the item is over: a crash between the store and the handover, a waiver call that fails once", async () => {
