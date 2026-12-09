@@ -809,6 +809,7 @@ apps/ui/components/staff/ReadReplyPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/StepName.tsx
 apps/ui/components/staff/TeamNav.tsx
+apps/ui/components/staff/ToolsUnlockLine.tsx
 apps/ui/components/staff/aiCostWords.ts
 apps/ui/components/staff/aiProblemsWords.ts
 apps/ui/components/staff/failedStepWords.ts
@@ -1152,6 +1153,7 @@ apps/ui/lib/staffWebAuthn.ts
 apps/ui/lib/teamAllowanceApi.ts
 apps/ui/lib/teamLimitApi.ts
 apps/ui/lib/termsOfService.ts
+apps/ui/lib/toolsUnlockApi.ts
 apps/ui/lib/totpQr.ts
 apps/ui/lib/trustedClientIp.test.mjs
 apps/ui/lib/turnstile.ts
