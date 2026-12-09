@@ -226,6 +226,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // R22 decision 7: the sweep writes a shown quote a stopped runner left out, its extract opened and the quote sealed under
       // that run's key, in a short lease of its own (prepareLeasedContentEncryptionForRun).
       "apps/runner/src/passage-sweep.ts",
+      // The owner's past refusal reasons (`pnpm ops:past-refusal-reasons`): each refused reply's record opened under its debate's own
+      // key in a short lease of its own (prepareLeasedContentEncryptionForRun), only the check's note kept; a debate erased opens nothing.
+      "apps/runner/src/past-refusal-reasons.ts",
       "apps/runner/src/path-climb-sources.ts",
       "apps/runner/src/path-rewrite-composition.ts",
       "apps/runner/src/path-rewrite-sources.ts",
