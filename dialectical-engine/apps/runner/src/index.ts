@@ -12096,19 +12096,25 @@ export class WalkingSkeletonRunner {
       const writerMaker = answerMakerOf(writerRef);
       return writerMaker === null || answerMakerOf(candidate.providerRef) !== writerMaker;
     };
-    // A rescue is tried cheapest first (`cheapestFirst`): the run's stored panel models at the reviewed rows' prices, the ones the
-    // estimate before Start knows, ties in the stored panel's order; never today's server prices, so a resumed copy asks in the
-    // same order as the first.
-    const answerBackupsOf = (otherRoleRef: string, round: number, alsoNotRefs: readonly string[] = []): AnswerBackups => Object.freeze({
-      candidates: () => cheapestFirst(storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
-        claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }), (member) => panelModelIds.get(member.providerRef)),
-      makers: answerMakers,
-      ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
-      deadTransport: (failure: unknown) => seatFailureCause(failure) !== null,
-      otherRoleRef, alsoNotRefs, round,
-      log: (event: string, detail: Record<string, unknown>) => (settings.serveDisclosure?.log ?? logServeDisclosure)(event,
-        { runId: run.runId, ...detail })
-    });
+    // A rescue at the answer site `siteKey` (its bare key: a seat's marker is read off) is tried in this order: the members an earlier
+    // copy of the run already asked there and got answered (the run's record still holds the answer, which the replay hands back when
+    // this copy sends the same request), in the order they were asked; then the rest cheapest first (`askedFirstThenCheapest`: the
+    // run's stored panel models at the reviewed rows' prices, ties in the stored panel's order). So a resumed copy keeps the backup an
+    // earlier copy chose, even after an upload changed a price row.
+    const answerBackupsOf = (siteKey: string, otherRoleRef: string, round: number, alsoNotRefs: readonly string[] = []): AnswerBackups => {
+      const askedHere = replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === siteKey);
+      return Object.freeze({
+        candidates: () => askedFirstThenCheapest(storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
+          claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true) }), (member) => member.providerRef,
+          (member) => panelModelIds.get(member.providerRef), askedHere),
+        makers: answerMakers,
+        ...(sitOut === null ? {} : { sitsOut: (providerRef: string) => sitOut.sitsOut(providerRef) }),
+        deadTransport: (failure: unknown) => seatFailureCause(failure) !== null,
+        otherRoleRef, alsoNotRefs, round,
+        log: (event: string, detail: Record<string, unknown>) => (settings.serveDisclosure?.log ?? logServeDisclosure)(event,
+          { runId: run.runId, ...detail })
+      });
+    };
     let servePhaseFailure: unknown = null;
     /** Task M4: the digest the answer-writer was handed (every round's is the same), for the owner's row. */
     let writerDigest: SynthesisDigest | null = null;
@@ -12791,7 +12797,7 @@ export class WalkingSkeletonRunner {
         // company than the writer's and the round's checker's (`callServeRoleWithBackups`).
         const served = await whileServing(() => callServeRoleWithBackups({
           role: "SYNTHESIZER",
-          backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),
+          backups: answerBackupsOf(writerSiteKey, plannedCheckerRef(request.round), request.round),
           backupCallSiteKey: () => writerPlannedKey,
           seatFailedRefs: () => writerSeatAsked,
           planned,
@@ -12936,7 +12942,7 @@ export class WalkingSkeletonRunner {
          * one company (a cheaper maker for money, a member that sat out or a seat's runner-up wrote it), not the company of the writer
          * the round asked first either, so a site never asks a backup of a company that holds one of its two roles.
          */
-        const checkerBackupsFor = (plannedRef: string): AnswerBackups => answerBackupsOf(draftWriterRef ?? plannedRef, request.round,
+        const checkerBackupsFor = (plannedRef: string): AnswerBackups => answerBackupsOf(checkerSiteKey, draftWriterRef ?? plannedRef, request.round,
           draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(plannedRef)
             ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []);
         // Eligible: exactly the AIs of another company this site's routes could ask: a member of the checker's seat that does not

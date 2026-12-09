@@ -23,6 +23,11 @@ import {
 } from "../../apps/runner/src/index.js";
 import { seatFailureCause } from "../../apps/runner/src/run-seats.js";
 import { STRUCTURE_REPAIR_OFF_FOR_RUN, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
+import { askedFirstThenCheapest } from "../../apps/runner/src/cheapest-first.js";
+import { passageRecordedPacket } from "../../apps/runner/src/passage-record.js";
+import { createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { canonicalPromptFingerprint } from "@debateai/scorecard";
+import { seatBaseCallSiteKey } from "@debateai/serve";
 
 const MONEY = "RUN_COST_ENVELOPE_MONEY_REACHED";
 /** Every stop that ends this copy, the run's spending or the run itself. */
@@ -161,6 +166,46 @@ describe("the backup writer", () => {
     expect(rest).toEqual(planned);
     expect(logged).toEqual([{ event: STORY_BACKUP_USED, detail: { step: "ANSWER_WRITER", round: 1, callSiteKey: REQUEST.callSiteKey,
       signal: "UNUSABLE", firstModel: "ref:writer", backupModel: "ref:d" } }]);
+  });
+
+  it("a resumed copy after an upload that sorts another backup first: the backup the lost copy got answered keeps its place, its answer is handed back, nothing is bought twice", async () => {
+    // The lost copy: the planned writer refused; D, first under its release's rows, wrote. Its answer is in the run's record.
+    const recorded: RecordedAttempt[] = [];
+    const recording = (providerRef: string): ProviderGateway => ({ async call(request) {
+      const at = recorded.length + 1;
+      const content = JSON.stringify({ draft: providerRef });
+      recorded.push(Object.freeze({ callSiteKey: request.callSiteKey, actorRef: request.providerRef, outcome: "OK", ledgerEntryRef: `ledger-${String(at)}`,
+        rawArtifactRef: `raw-${String(at)}`, thinkingLevel: null, contractHash: request.contractHash,
+        promptFingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages),
+        artifact: { rawText: JSON.stringify({ id: `reply-${String(at)}`, model: "test", choices: [{ message: { content }, finish_reason: "stop" }] }),
+          provider: "openai-compatible-http", modelId: "test", maker: "test", modelVersion: null, thinkingTokens: null, attempt: 1 } }));
+      return { rawArtifactRef: `raw-${String(at)}`, content } as unknown as ProviderCallResult;
+    } });
+    const makers = [["ref:writer", "Company A"], ["ref:checker", "Company B"], ["ref:d", "Company D"], ["ref:e", "Company E"]] as const;
+    const lineUp = (gatewayOf: (providerRef: string) => ProviderGateway) =>
+      makers.map(([providerRef, maker]) => Object.freeze({ provider: gatewayOf(providerRef), providerRef, maker }));
+    const backupsOver = (candidates: readonly StoryBackupCandidate[]): AnswerBackups => Object.freeze({ candidates: () => candidates,
+      makers: makers.map(([providerRef, maker]) => Object.freeze({ providerRef, maker })), deadTransport, otherRoleRef: "ref:checker", round: 1,
+      log: () => undefined });
+    const ask = (backups: AnswerBackups) => askAnswerBackups({ ...backups, role: "SYNTHESIZER", callSiteKey: REQUEST.callSiteKey,
+      plannedRef: "ref:writer", refusal: refused(), signal: "UNUSABLE", call: callThrough });
+    expect((await ask(backupsOver(lineUp(recording)))).servedBy.providerRef).toBe("ref:d");
+    /** The resumed copy: every member's calls through the run's replay; the new release's rows put E before D. */
+    const resumed = async (keepTheEarlierChoice: boolean) => {
+      const sent: string[] = [];
+      const book = createReplayBook({ calls: recordedCalls(recorded), earlierNodes: [] });
+      const newOrder = lineUp((providerRef) => replayingGateway(book, { async call(request) {
+        sent.push(`${request.callSiteKey} ${request.providerRef}`);
+        return { rawArtifactRef: `fresh:${providerRef}`, content: "{}" } as unknown as ProviderCallResult;
+      } })).sort((left, right) => (left.providerRef === "ref:e" ? -1 : right.providerRef === "ref:e" ? 1 : 0));
+      const askedHere = book.answeredBy((key) => seatBaseCallSiteKey(key) === REQUEST.callSiteKey);
+      const candidates = keepTheEarlierChoice ? askedFirstThenCheapest(newOrder, (entry) => entry.providerRef, () => undefined, askedHere) : newOrder;
+      const { servedBy } = await ask(backupsOver(candidates));
+      return { sent, servedBy: servedBy.providerRef };
+    };
+    expect(await resumed(true)).toEqual({ sent: [], servedBy: "ref:d" });
+    // Ordered by the new rows alone, E's draft is bought beside the one the lost copy already paid for.
+    expect(await resumed(false)).toEqual({ sent: [`${REQUEST.callSiteKey} ref:e`], servedBy: "ref:e" });
   });
 
   it("each company in turn: a backup refused for its reply hands the call to the next, never to a company that failed here", async () => {
@@ -540,10 +585,10 @@ describe("wired into the shipped runner", () => {
 
   it("both answer calls go through the backups, the writer's excluding the round's checker's company, the checker's the draft writer's (and the first-asked writer's when those are one)", () => {
     expect(runner.split("callServeRoleWithBackups({").length - 1).toBe(2);
-    expect(runner).toContain("role: \"SYNTHESIZER\",\n          backups: answerBackupsOf(plannedCheckerRef(request.round), request.round),");
+    expect(runner).toContain("role: \"SYNTHESIZER\",\n          backups: answerBackupsOf(writerSiteKey, plannedCheckerRef(request.round), request.round),");
     expect(runner).toContain("role: \"EVALUATOR\",");
     expect(runner).toContain("backups: checkerBackupsFor(planned.providerRef),");
-    expect(runner).toContain("const checkerBackupsFor = (plannedRef: string): AnswerBackups => answerBackupsOf(draftWriterRef ?? plannedRef, request.round,\n"
+    expect(runner).toContain("const checkerBackupsFor = (plannedRef: string): AnswerBackups => answerBackupsOf(checkerSiteKey, draftWriterRef ?? plannedRef, request.round,\n"
       + "          draftWriterRef !== null && answerMakerOf(draftWriterRef) !== null && answerMakerOf(draftWriterRef) === answerMakerOf(plannedRef)\n"
       + "            ? [writerAskedFirstByRound.get(request.round)].filter((ref): ref is string => ref !== undefined) : []);");
     // Eligible is exactly whom the routes could ask: a seat member of another company, or the backups' own first pick.

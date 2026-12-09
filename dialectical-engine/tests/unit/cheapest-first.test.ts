@@ -68,14 +68,15 @@ describe("the rescues that read it", () => {
   const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
   const webStep = readFileSync(join(process.cwd(), "apps/runner/src/web-step.ts"), "utf8");
 
-  it("a classic answer's backups: cheapest first by the run's stored panel models (its answers are never replayed into a new copy)", () => {
-    expect(runner).toContain("candidates: () => cheapestFirst(storyBackupCandidatesFrom({");
-    expect(runner).toContain("(member) => panelModelIds.get(member.providerRef)),");
+  it("the rescues whose answers a record may hold: what was asked first, then cheapest first", () => {
+    // A classic answer's backup writers and checkers: every member's calls go through the run's replay, so who an earlier copy asked
+    // at the site and got answered comes first; the rest by the run's stored panel models.
+    expect(runner).toContain("const askedHere = replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === siteKey);");
+    expect(runner).toContain("candidates: () => askedFirstThenCheapest(storyBackupCandidatesFrom({");
+    expect(runner).toContain("(member) => panelModelIds.get(member.providerRef), askedHere),");
+    expect(runner).toContain("const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);");
     // The stored panel: the models frozen with the run at Start.
     expect(runner).toContain("const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;");
-  });
-
-  it("the rescues whose answers a record may hold: what was asked first, then cheapest first", () => {
     // A path debate's main-answer backup writers and backup checkers, each by its own sites in its own record.
     expect(runner).toContain("candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,");
     expect(runner).toContain("const mainAnswerWriterBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith(\"COMPOSER:SYNTHESIZER:\")));");
