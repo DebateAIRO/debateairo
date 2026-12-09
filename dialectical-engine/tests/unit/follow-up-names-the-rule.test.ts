@@ -2,7 +2,7 @@
  * The same AI fixes most refused replies when it is asked again, if it is told what was wrong. Our own follow-up must say which
  * rule the reply broke, in plain words, for every rule a step's own check can refuse a reply under; and the full re-ask shows the
  * AI the reply it refuses, as its own earlier turn, as the short follow-up already did, its first request's bytes first so the
- * vendor's cache serves it. The AI's own words never enter a block we write (the frame's rule, L4-F11 / DL4-F4).
+ * vendor's cache serves it. The AI's own words never enter a block we write (the frame's rule).
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

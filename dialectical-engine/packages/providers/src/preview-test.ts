@@ -874,7 +874,7 @@ export function withPreviewProviderCallPolicy(
         ? "The private preview connection for this model has no thinking level"
         : "The private preview chooses this model's thinking level itself");
     }
-    // Spec 2026-10-12 §4.4: a follow-up's level is the call's own, never the caller's.
+    // A follow-up's level is the call's own, never one the caller names: such a request is refused.
     if (request.repairThinkingLevel !== undefined) {
       throw new TypedDomainError("PROVIDER_THINKING_LEVEL_UNSUPPORTED", "The private preview chooses this model's thinking level itself");
     }

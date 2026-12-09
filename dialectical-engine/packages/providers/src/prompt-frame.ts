@@ -122,8 +122,8 @@ export interface FramedRepairLocator {
   /** The size limit the value at `path` broke, when the refusal was one (practice 2026-10-14). */
   readonly limit?: FramedSizeLimit;
   /**
-   * LG-A (L33): one to eight of CONTENT_FOLLOW_UP_SENTENCES, one per line (`isContentFollowUpReason`), on a routed call's
-   * follow-up only; absent = today's block, byte for byte.
+   * One to eight of CONTENT_FOLLOW_UP_SENTENCES, one per line (`isContentFollowUpReason`), on a routed call's follow-up
+   * only; absent = the block without it, byte for byte.
    */
   readonly reason?: string;
 }
@@ -646,7 +646,7 @@ function readRejectionBlock(fields: readonly FramedMaterialField[]): FramedRepai
  * and the full re-ask does the same: `packet` (the first call's, as sent), the AI's refused reply as its own assistant turn,
  * verbatim, then the step's own rejection block, as the step built it (`appendFramedRejection`: the code, the path, and the limit
  * and the reason when stated). The first request's messages stay the start of this one, byte for byte, so a vendor's prompt cache
- * serves the re-ask. The reply never enters a user block or the instruction compartment (L4-F11 / DL4-F4).
+ * serves the re-ask. The reply never enters a user block or the instruction compartment: only its own turn.
  *
  * `reAsk` must be exactly `packet` followed by one such block (every step's own full re-ask is built so). Null for anything else,
  * and for a packet that already carries an answer turn (a revision's), an empty reply or one containing the boundary marker: the
@@ -746,7 +746,7 @@ export function schemaFailureLocator(rejected: {
     .join(".");
   // Only at the very path the block names: a path the whitelist above shortened is not the limit's value.
   const located = limit !== null && limit.path === path ? { code, path, limit } : { code, path };
-  // LG-A (L33): a routed call's rejection names its class, and its full re-ask says in plain words every rule the reply broke.
+  // A routed call's rejection names its class, and its full re-ask says in plain words every rule the reply broke.
   return Object.freeze(rejected.failureClass === undefined ? located
     : { ...located, reason: contentFollowUpReasonOf(rejected.parseError, code, rejected.failureClass) });
 }
@@ -787,8 +787,8 @@ export interface FramedPatchLocator {
   /** The size limits those values broke (practice 2026-10-14): absent when none did, else 1..8, each at a listed path or under one. */
   readonly limits?: readonly FramedSizeLimit[];
   /**
-   * LG-A (L33): one to eight of CONTENT_FOLLOW_UP_SENTENCES, one per line (`isContentFollowUpReason`), on a routed call's
-   * follow-up only; absent = today's block, byte for byte.
+   * One to eight of CONTENT_FOLLOW_UP_SENTENCES, one per line (`isContentFollowUpReason`), on a routed call's follow-up
+   * only; absent = the block without it, byte for byte.
    */
   readonly reason?: string;
 }
@@ -815,7 +815,7 @@ function readSizeLimitField(field: FramedMaterialField): readonly FramedSizeLimi
 
 /**
  * The machine fields of a patch request, exactly, in this order: code, paths, the limits when stated, the reason when
- * stated (LG-A, `isContentFollowUpReason`), then the reply form. Anything else is false.
+ * stated (`isContentFollowUpReason`), then the reply form. Anything else is false.
  */
 function isPatchRequestBlock(fields: readonly FramedMaterialField[]): boolean {
   if (fields.length < 3 || fields.length > 5) return false;
@@ -1167,7 +1167,7 @@ export function assertFramedPrompt(packet: PromptPacket): PromptFramePresence {
     throw new TypedDomainError("PROMPT_FRAME_ABSENT", "A framed packet carries at least one fenced material block");
   }
   /**
-   * Patch follow-up (owner design, 2026-10-12), story v4's revision (R1d) and the full re-ask: ONE assistant turn is
+   * The short follow-up, the story's revision and the full re-ask: ONE assistant turn is
    * admitted, and only in those three shapes — the model's own earlier answer (or draft), after at least one material block
    * and directly before a final block that carries a PATCH request's machine fields (`buildFramedPatchPrompt`), a revision
    * request's fields (`buildFramedRevisionPrompt`) or a full re-ask's rejection fields (`buildFramedReAskWithOwnReply`) and
