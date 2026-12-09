@@ -1934,6 +1934,8 @@ function V4Debate({
         catalog={catalog}
         locale={locale}
         pauseFocusAfter={firstCardHeading}
+        // Before any path exists the live line is here too, under the waiting card or the month pause.
+        usage={<V4LiveShareLine shown={liveShare} dig={isDigPage || recordParent !== null} catalog={catalog} locale={locale} />}
       />
     );
     return (

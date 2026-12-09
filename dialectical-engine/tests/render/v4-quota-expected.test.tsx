@@ -83,6 +83,15 @@ describe("while a debate runs: the live line beside what was expected", () => {
     expect(live()!.querySelector(".m4LiveBar")!.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("before any path exists (a run read with no paths), under the waiting card too", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = RunProjectionSchema.parse({ run_ref: runId, question_line: "Should the town open its pool in winter?", state: "RUNNING",
+      terminal_reason: null, hold_until: null, quota_so_far_basis_points: 120, quota_expected: MEASURED });
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-wait-block]")).not.toBeNull();
+    expect(flat(live())).toBe("Used so far: 1.2% of your month, of about 3.0% expected.");
+  });
+
   it("at what was expected, and a first estimate's range", async () => {
     const at = crypto.randomUUID();
     harness.run = running(at, { quota_so_far_basis_points: 300, quota_expected: MEASURED });

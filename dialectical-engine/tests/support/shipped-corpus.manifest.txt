@@ -859,6 +859,7 @@ apps/ui/components/v4/V4Header.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
+apps/ui/components/v4/V4LiveShare.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
 apps/ui/components/v4/V4MakePublic.tsx
@@ -891,7 +892,6 @@ apps/ui/components/v4/V4PublicPanel.tsx
 apps/ui/components/v4/V4PublicReportPage.tsx
 apps/ui/components/v4/V4PublicSession.tsx
 apps/ui/components/v4/V4PublicSource.tsx
-apps/ui/components/v4/V4QuestionShare.tsx
 apps/ui/components/v4/V4QuotaPill.tsx
 apps/ui/components/v4/V4Rail.tsx
 apps/ui/components/v4/V4ReadSentence.tsx
