@@ -1,14 +1,14 @@
 {
-  "version": "call-prompt-run-recorded-forward0244-v1",
+  "version": "call-prompt-run-recorded-forward0246-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0243_run_expected_figure.sql",
-    "manifestSha256": "3cfc107cf1a654d6c528af7b80c5f90208386f6bee13bdc20c0b25449bfb326f",
+    "name": "0245_team_tools_unlock.sql",
+    "manifestSha256": "ba73194c1fd61d8dea3c10d80e40c32e400270468ce6e2a5da87177f18663c4d",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0244_call_prompt_run_recorded.sql",
-    "sha256": "d5be01bcd1f594d842a833fc04b61c101aff9a9727d20b33d98f7474f7194725"
+    "name": "0246_call_prompt_run_recorded.sql",
+    "sha256": "0f978ddf59a084a4851a2f0bd3b6ff7eb3a1573ec4dd14442b25ba116b3c2b2b"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

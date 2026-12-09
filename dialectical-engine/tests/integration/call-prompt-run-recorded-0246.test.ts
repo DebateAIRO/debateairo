@@ -4,7 +4,7 @@ import { migrate } from "@debateai/db";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
- * 0244, the call records by debate, on a real database (migrations/lineage/README.md "Call records by debate (0244)"). A debate
+ * 0246, the call records by debate, on a real database (migrations/lineage/README.md "Call records by debate (0246)"). A debate
  * taken up again after its runner died reads its own call records of the last 80 minutes whose send got no answer; that read
  * must not go through every debate's records. The index is there, valid, on its table and with its columns, and PostgreSQL,
  * asked for the plan of that read with whole-table reads made its last choice, answers with a search of it.
@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { client?.release(); await database?.stop(); });
 
-describe("0244: a debate's call records of the last 80 minutes are read through their own index", () => {
+describe("0246: a debate's call records of the last 80 minutes are read through their own index", () => {
   it("ledger.call_prompt_run_recorded is there, valid, on ledger.call_prompt (run_id, recorded_at)", async () => {
     const built = (await client.query<{ definition: string; valid: boolean; ready: boolean; relation: string }>(`
       SELECT pg_get_indexdef(i.indexrelid) AS definition, i.indisvalid AS valid, i.indisready AS ready,

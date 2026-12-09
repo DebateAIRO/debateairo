@@ -1,4 +1,4 @@
--- 0244 · ledger.call_prompt by run_id and time (migrations/lineage/README.md "Call records by debate (0244)"): when a debate
+-- 0246 · ledger.call_prompt by run_id and time (migrations/lineage/README.md "Call records by debate (0246)"): when a debate
 -- is taken up again after its runner died, the runner reads that debate's own call records of the last 80 minutes whose
 -- send got no answer, so it can send the same bytes again and take the answer the spending gate kept for them. Without the
 -- index that read goes through the whole table, which holds every attempt of every debate.

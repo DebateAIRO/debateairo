@@ -780,7 +780,7 @@ export type LostSendRow = Readonly<{ attempt_id: string; prompt_fingerprint: str
 
 /**
  * The claimed debate's own call records of the last `windowMinutes` whose send got no answer, the newest `cap` first, through
- * 0244's index: no ledger row of that attempt holds a stored reply or an unbilled refusal (a send whose runner died has no ledger
+ * 0246's index: no ledger row of that attempt holds a stored reply or an unbilled refusal (a send whose runner died has no ledger
  * row at all). Read inside the run's content lease, as the book's other reads. A read that fails, or takes longer than `waitMs`,
  * is none: the claim goes on without it.
  */

@@ -630,7 +630,7 @@ const NO_FUNCTION_PINS = ["0113_billing_price_currencies.sql", "0114_role_rotati
   // The refusal record: it digests its one column and that column's CHECK, no function.
   "0233_refusal_record.sql",
   // The call records by debate: it digests its one index row alone.
-  "0244_call_prompt_run_recorded.sql"] as const;
+  "0246_call_prompt_run_recorded.sql"] as const;
 /**
  * The steps applied before the chain, each by its own module. The chain records no amendment of either (it refuses one, AMENDMENT_ORDER), so this step
  * may change none of the functions their digests pin; 0110's module says a change to one of its shared functions re-plans 110.
