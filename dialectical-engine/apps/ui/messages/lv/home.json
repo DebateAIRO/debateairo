@@ -194,7 +194,5 @@
   "home.landing.topBy": "Visvairāk lasītāju balsu",
   "home.landing.topVotes": "Balsis: {count}",
   "home.landing.aiNote": "Dialectical Engine ir MI sistēma. Ģenerētais teksts ir mašīnlasāmi marķēts un var būt neprecīzs. Vērtējiet to, nepaļaujieties uz to.",
-  "home.landing.dark": "Tumšs",
-  "home.landing.light": "Gaišs",
   "home.landing.aboutSite": "Par šo vietni"
 }

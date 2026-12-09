@@ -192,7 +192,5 @@
   "home.landing.topBy": "Die meisten Stimmen von Lesern",
   "home.landing.topVotes": "Stimmen: {count}",
   "home.landing.aiNote": "Dialectical Engine ist ein KI-System. Erzeugter Text ist maschinenlesbar gekennzeichnet und kann fehlerhaft sein. Beurteilen Sie ihn, verlassen Sie sich nicht darauf.",
-  "home.landing.dark": "Dunkel",
-  "home.landing.light": "Hell",
   "home.landing.aboutSite": "Über diese Website"
 }

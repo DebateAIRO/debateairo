@@ -196,7 +196,5 @@
   "home.landing.topBy": "Nejvíce hlasů od čtenářů",
   "home.landing.topVotes": "Hlasy: {count}",
   "home.landing.aiNote": "Dialectical Engine je systém umělé inteligence. Vygenerovaný text je strojově čitelně označen a může být nepřesný. Posuďte jej, nespoléhejte na něj.",
-  "home.landing.dark": "Tmavý",
-  "home.landing.light": "Světlý",
   "home.landing.aboutSite": "O tomto webu"
 }
