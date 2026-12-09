@@ -136,7 +136,8 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const web = asked !== undefined ? asked.web : dig !== undefined ? dig.paths?.web ?? null : question.start?.web ?? null;
   const digPicks = dig === undefined ? 0 : dig.picks ?? 0;
   const pathsSource = asked?.pathsSource ?? (origin === "START" ? "MENU" as const : digPicks > 0 ? "DIG_PICKS" as const : "RUN_BUILT" as const);
-  const digLevel = asked?.digLevel ?? dig?.level ?? 1;
+  // A level below a dig of the first debate (a public tree's first level reads as 0 there) climbs nothing either.
+  const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
   return Object.freeze({
     settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths }) }),
     paths, web, origin, pathsSource, digLevel

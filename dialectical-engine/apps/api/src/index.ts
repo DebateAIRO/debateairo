@@ -5099,15 +5099,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.
     const handOver: readonly [] | readonly [AskStartHandOver] = start === null ? []
       : [Object.freeze({ binding: start.binding, verified: start.verified, lock: start.lock })];
-    const accepted = AskAcceptedSchema.parse(await options.application.submit(
-      ask,
-      request.session,
-      owner === null
-        ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
-        : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal }),
-      handOver[0],
-      digLevel === undefined ? undefined : Object.freeze({ digLevel })
-    ));
+    const principal: AskPrincipal = owner === null
+      ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
+      : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
+    // A dig's level comes fifth, after the hand-over (undefined in its place when there is none); an ask that is no dig is submitted
+    // as before.
+    const accepted = AskAcceptedSchema.parse(await (digLevel === undefined
+      ? options.application.submit(ask, request.session, principal, ...handOver)
+      : options.application.submit(ask, request.session, principal, handOver[0], Object.freeze({ digLevel }))));
     // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
     // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
     // over a dig's picks, from its parent), once, so 0165 gives them back if it fails. A link that fails never changes the 202 (the

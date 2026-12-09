@@ -269,6 +269,13 @@ export const OWNER_SPEND_SOURCES_SQL = OWNER_SPEND_SOURCES.map((source) => `'${s
 /** A run's own-work sources as SQL text (`TYPICAL_RUN_SPEND_SOURCES`), for `readOwnerRunOwnWork`. */
 const TYPICAL_SOURCES_SQL = TYPICAL_RUN_SPEND_SOURCES.map((source) => `'${source}'`).join(",");
 
+/** The owner readers' FROM with the person's month's sources narrowed to a run's own work; refused if the sources are not named there. */
+function ownWorkSpendFrom(ownerSpendFrom: string): string {
+  const month = `spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})`;
+  if (!ownerSpendFrom.includes(month)) throw new TypeError("MODEL_SPEND_OWN_WORK_SOURCES_UNNAMED");
+  return ownerSpendFrom.replace(month, `spend.spend_source IN (${TYPICAL_SOURCES_SQL})`);
+}
+
 /** V4 start step (0158): which small AI before Start a charge paid for. */
 export const PRE_START_CHARGE_KINDS = Object.freeze(["ANGLES", "LIST", "MERGE", "MERGE_LATE", "COMBINE", "FIT"] as const);
 export type PreStartChargeKind = typeof PRE_START_CHARGE_KINDS[number];
@@ -2043,23 +2050,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
            AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
          AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id)`;
   /** `#ownerSpendFrom` with a run's own-work sources (`readOwnerRunOwnWork`): the same rules, never a report. */
-  static readonly #ownerOwnWorkFrom = `FROM billing.run_charge_scope AS scope
-       JOIN ledger.model_spend AS spend ON spend.run_id = scope.run_id
-       WHERE scope.owner_ref = $1::uuid AND scope.funding_kind='SUBSCRIPTION'
-         AND NOT EXISTS (
-           SELECT 1 FROM core.run AS run
-           WHERE run.run_id = scope.run_id AND run.plan_tier = 'premium'
-             AND CASE WHEN EXISTS (
-               SELECT 1 FROM serve.synthesis_check_result AS checked
-               WHERE checked.run_id = run.run_id
-             ) THEN serve.run_removed_by_synthesis_check(run.run_id) ELSE false END
-         )
-         AND scope.admitted_at < $3
-         AND spend.spend_source IN (${TYPICAL_SOURCES_SQL})
-         AND spend.recorded_at >= $2 AND spend.recorded_at < $3
-         AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
-           AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
-         AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id)`;
+  static readonly #ownerOwnWorkFrom = ownWorkSpendFrom(PostgresModelSpendStore.#ownerSpendFrom);
 
   /**
    * The money rule (owner, 31 Oct): the person's spend in each of several windows of one month, in ONE query, for the
