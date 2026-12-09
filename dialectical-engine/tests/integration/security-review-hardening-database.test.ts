@@ -2239,9 +2239,6 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // attempts for its digger's line, which asks identity.request_owner_matches.
     "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
     "identity.read_dig_attempts(uuid)",
-    // 0242: "Try again" of a late story, by the Owner or a member given "may read AI work", behind the staff session's token, as 0235's
-    // opening of a reply.
-    "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0234: the Owner's read of the AI problems of a span of days, behind a staff privilege token.
@@ -2348,8 +2345,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0242: the stories and reports that did not finish, for the Owner or a member the Owner allowed, gated as 0235's read of the AI
     // problems beside it.
     "staff.read_late_work(jsonb,text,integer,boolean)",
-    // 0242: what the site took over on a debate's runs, for the Owner alone, gated the same way.
-    "staff.read_site_share(jsonb,text,uuid[])",
+    // 0242: "Try again" of a late story, by the Owner or a member given "may read AI work", and what the site took over on a debate's
+    // runs, for the Owner alone; each gated as 0235's opening of a reply is.
+    "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)", "staff.read_site_share(jsonb,text,uuid[])",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").
