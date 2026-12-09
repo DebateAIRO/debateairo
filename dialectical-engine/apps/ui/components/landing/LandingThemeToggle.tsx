@@ -5,16 +5,15 @@ import { currentMode, switchMode, type Mode } from "@/components/ModeToggle";
 import { I } from "@/components/ui/kit";
 
 /*
- * The landing's theme switch (build/landing/page.js, Kokonut Switch): a small outlined button that names the theme it
- * switches to, "Dark" or "Light"; the new theme grows as a circle from the button (the app's own switch, switchMode).
- * It follows the theme wherever it changes (the footer's switch, the system), and the two words cross-fade.
+ * The landing's theme switch (build/landing/page.js, Kokonut Switch): a small outlined button that shows the theme it
+ * switches to as its mark, the moon while the page is light and the sun while it is dark (owner, 9 Dec 2026: marks, never
+ * the words "Dark" and "Light"); the new theme grows as a circle from the button (the app's own switch, switchMode).
+ * It follows the theme wherever it changes (the footer's switch, the system), and the two marks cross-fade.
  */
 const EASE = "cubic-bezier(.23,1,.32,1)";
 
-export function LandingThemeToggle({ className, dark, light, toDark, toLight }: Readonly<{
+export function LandingThemeToggle({ className, toDark, toLight }: Readonly<{
   className?: string;
-  /** "Dark" and "Light": the button's words. */
-  dark: string; light: string;
   /** The button's spoken name while the page is light, and while it is dark. */
   toDark: string; toLight: string;
 }>): JSX.Element {
@@ -33,7 +32,7 @@ export function LandingThemeToggle({ className, dark, light, toDark, toLight }: 
     return () => { observer.disconnect(); scheme?.removeEventListener?.("change", sync); };
   }, []);
 
-  // The word that leaves blurs out as the other blurs in (not on the first paint, and not for people who asked for less motion).
+  // The mark that leaves blurs out as the other blurs in (not on the first paint, and not for people who asked for less motion).
   useEffect(() => {
     const before = shown.current;
     shown.current = mode;
@@ -55,10 +54,8 @@ export function LandingThemeToggle({ className, dark, light, toDark, toLight }: 
       aria-label={chamber ? toLight : toDark}
       onClick={(event) => switchMode(event.currentTarget, { onSwitched: setMode })}
     >
-      <span ref={toDarkRef} className={`tl${chamber ? "" : " on"}`} aria-hidden="true">{dark}</span>
-      <span ref={toLightRef} className={`tl${chamber ? " on" : ""}`} aria-hidden="true">{light}</span>
-      {/* Owner, 28 Nov 2026: on a phone the switch sits in the top bar as its moon alone (landing.css .tglMark). */}
-      <span className="tglMark" aria-hidden="true"><I.moon /></span>
+      <span ref={toDarkRef} className={`tl${chamber ? "" : " on"}`} aria-hidden="true"><I.moon /></span>
+      <span ref={toLightRef} className={`tl${chamber ? " on" : ""}`} aria-hidden="true"><I.sun /></span>
     </button>
   );
 }

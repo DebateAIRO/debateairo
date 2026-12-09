@@ -192,7 +192,5 @@
   "home.landing.topBy": "Eniten lukijoiden ääniä",
   "home.landing.topVotes": "Äänet: {count}",
   "home.landing.aiNote": "Dialectical Engine on tekoälyjärjestelmä. Tuotettu teksti on merkitty koneellisesti luettavalla tavalla ja voi olla virheellistä. Arvioi sitä, älä luota siihen.",
-  "home.landing.dark": "Tumma",
-  "home.landing.light": "Vaalea",
   "home.landing.aboutSite": "Tietoa sivustosta"
 }

@@ -259,17 +259,21 @@ describe("T9-C3 mode control and document guard", () => {
       expect(button!.className).toBe("ibtn modeToggle");
       expect(button!.getAttribute("aria-pressed")).toBe("true");
       expect(button!.getAttribute("aria-label")).toBe("Switch to light mode");
-      // The design's glyph is the whole visible control, the moon in both themes; no theme name is rendered.
-      const moon = button!.innerHTML;
+      // The glyph is the whole visible control (owner, 9 Dec 2026): the sun while the page is dark, the moon while it is
+      // light; no theme name is rendered.
+      const sun = button!.innerHTML;
       expect(button!.textContent).toBe("");
       expect(button!.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
+      expect(button!.querySelector("svg circle"), "the sun in the dark theme").not.toBeNull();
 
       await act(async () => button!.click());
       expect(dom.window.document.documentElement.dataset.mode).toBe("terracotta");
       expect(dom.window.localStorage.getItem("debateai.mode")).toBe("terracotta");
       expect(button!.getAttribute("aria-pressed")).toBe("false");
       expect(button!.getAttribute("aria-label")).toBe("Switch to dark mode");
-      expect(button!.innerHTML, "the same moon in the light theme").toBe(moon);
+      expect(button!.innerHTML, "the moon in the light theme").not.toBe(sun);
+      expect(button!.querySelector("svg circle"), "no sun in the light theme").toBeNull();
+      expect(button!.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
     } finally {
       await act(async () => reactRoot.unmount());
       dom.window.close();

@@ -190,7 +190,5 @@
   "home.landing.topBy": "読者の投票が多い順",
   "home.landing.topVotes": "投票数：{count}",
   "home.landing.aiNote": "Dialectical EngineはAIシステムです。生成テキストには機械可読の印が付きますが、不正確な場合があります。依存せず、ご自身で評価してください。",
-  "home.landing.dark": "ダーク",
-  "home.landing.light": "ライト",
   "home.landing.aboutSite": "このサイトについて"
 }

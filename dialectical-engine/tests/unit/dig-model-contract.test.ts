@@ -369,6 +369,7 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // Every AI call of one debate (0236): GET /v1/admin/ai-calls/{ref}.
     // Publishing waits for its checks (0237): POST /v1/runs/{id}/publish-wait/cancel.
     // Late, not lost (0242): GET /v1/admin/late-work, POST /v1/admin/late-work/{kind}/{item}/retry.
-    expect(contractInventory.routes).toHaveLength(256);
+    // The key touch unlocks the team tools (0245): GET and POST /v1/admin/tools-unlock.
+    expect(contractInventory.routes).toHaveLength(258);
   });
 });

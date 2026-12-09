@@ -11,6 +11,8 @@ import { cx, I, Note, Tile, type IconName } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { Btn, Chk, Done, Failed, Field, Hd, None, Outcome, Plain, Tag, Tray, tm, withSlot } from "./staff/StaffParts";
 import { TeamNav, TeamNavLink, TeamTab, TeamTabsScope, useTeamTabs } from "./staff/TeamNav";
+import { ToolsUnlockLine } from "./staff/ToolsUnlockLine";
+import type { ToolsUnlockClient } from "../lib/toolsUnlockApi.js";
 type Member = StaffTeamPage["members"][number];
 type MutationKind = "invite" | "grant" | "disable" | "compromise";
 const delegatedCapabilities = ["TEAM_READ", "AUDIT_READ", "EMERGENCY_DISABLE", "PUBLICATION_REVIEW", "THREAT_REPORT"] as const;
@@ -24,6 +26,18 @@ function failureKey(failure: unknown): string {
     if (failure instanceof ContractHttpError && failure.status === 401)
         return "staff.signIn";
     return "staff.failed";
+}
+/**
+ * The audit row of an ask for the team tools' hour made by a key touch (migration 0245): 0085's change event, with the site's own
+ * reference, reason SECURITY_RESPONSE, and the member who touched the key as both actor and subject. The site refuses that
+ * reference in any reason a person types, and the label asks for all of it, so no typed ticket reads as such a row.
+ */
+const TOOLS_UNLOCK_REFERENCE = "team-tools-unlock";
+function auditEventLabel(catalog: MessageCatalog, event: StaffAuditPage["events"][number]): string {
+    if (event.event === "GRANTS_CHANGED" && "reason" in event && event.reason?.ticket_ref === TOOLS_UNLOCK_REFERENCE
+        && event.reason.code === "SECURITY_RESPONSE" && event.actor_staff_id !== null && event.actor_staff_id === event.subject_staff_id)
+        return t(catalog, "staff.event.TEAM_TOOLS_UNLOCK_ASKED");
+    return t(catalog, `staff.event.${event.event}`);
 }
 function capabilityLabel(catalog: MessageCatalog, capability: string) {
     return t(catalog, `staff.permission.${capability}`);
@@ -76,10 +90,14 @@ function StatusNote({ statusKey, catalog }: { statusKey: string; catalog: Messag
     if (statusKey === "staff.complete") return <Done title={t(catalog, statusKey)}/>;
     return statusKey === "staff.denied" || statusKey === "staff.signIn" ? <Note kind="tell" title={t(catalog, statusKey)}/> : <Note kind="bad" title={t(catalog, statusKey)}/>;
 }
-export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en", children }: {
+export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en", toolsUnlock = false, toolsUnlockClient, children }: {
     client?: StaffApiClient;
     catalog?: MessageCatalog;
     locale?: LocaleCode;
+    /** The team tools' lock under the key's panel (migration 0245): the Team page shows it; where the server cannot start the
+     * hour itself it shows nothing. A client given here (tests) shows it too. */
+    toolsUnlock?: boolean;
+    toolsUnlockClient?: ToolsUnlockClient;
     /** The page's other groups (the team's limit, quotas, buyers, recovery requests, public debates): they follow this panel's own in the page's column. */
     children?: ReactNode;
 }) {
@@ -106,6 +124,8 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     const [ownerRecord, setOwnerRecord] = useState<OwnerPossessionRecord>({ receipts: [], status: null });
     const [activeMutation, setActiveMutation] = useState<{ kind: MutationKind; staffId?: string } | null>(null);
     const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+    /** How many key touches opened team access on this page: each one reads the team tools' lock and may ask for the hour. */
+    const [touches, setTouches] = useState(0);
     function clearAuthority() { generation.current++; activeApi.current.cancel(); baseApi.cancel(); setSelf(null); setTeam(null); setAudit(null); setActiveMutation(null); window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: [] } })); }
     useEffect(() => {
         let active = true;
@@ -165,6 +185,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
             await readData(value, epoch);
             if (generation.current === epoch) {
                 window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: value.capabilities } }));
+                setTouches(count => count + 1);
             }
         }
         catch (failure) {
@@ -172,6 +193,38 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
                 clearAuthority();
                 setStatus(failureKey(failure));
             }
+        }
+        finally {
+            setBusy(false);
+        }
+    }
+    /** One more touch of the key while access is open (the team tools' lock asks for it after the hour). A touch that is cancelled
+     * or fails leaves the page as it was; a session the server refuses ends access, as everywhere on this page. */
+    async function touchAgain() {
+        if (busy || self === null)
+            return;
+        const epoch = generation.current;
+        setBusy(true);
+        setStatus(null);
+        try {
+            const value = await api.elevate();
+            if (generation.current !== epoch)
+                return;
+            if (Date.parse(value.expires_at) <= Date.now())
+                throw new ContractHttpError("FORBIDDEN", 403, "STAFF_AUTHORITY_INVALID");
+            setSelf(value);
+            await readData(value, epoch);
+            if (generation.current === epoch) {
+                window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: value.capabilities } }));
+                setTouches(count => count + 1);
+            }
+        }
+        catch (failure) {
+            if (generation.current !== epoch)
+                return;
+            if (failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403))
+                clearAuthority();
+            setStatus(failureKey(failure));
         }
         finally {
             setBusy(false);
@@ -441,7 +494,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
       {audit.events.length === 0 ? <None>{t(catalog, "staff.auditEmpty")}</None> : <div className="tblWrap sf-audit"><table className="tbl sf-flat">
         <thead><tr><th scope="col">{tm(catalog, "misc.staff.auditEvent")}</th><th scope="col">{tm(catalog, "misc.staff.auditWhen")}</th><th scope="col">{tm(catalog, "misc.staff.auditNotification")}</th></tr></thead>
         <tbody>{audit.events.map(event => <tr key={event.event_id} data-staff-audit-event={event.event}>
-          <td className="b">{t(catalog, `staff.event.${event.event}`)}</td>
+          <td className="b">{auditEventLabel(catalog, event)}</td>
           <td className="num t2"><time dateTime={event.recorded_at}>{formatDate(locale, event.recorded_at, { dateStyle: "medium", timeStyle: "short" })}</time></td>
           <td>{"delivery_state" in event ? <span data-staff-delivery={event.delivery_state}>{t(catalog, `staff.deliveryStatus.${event.delivery_state}`)}</span> : null}</td>
         </tr>)}</tbody>
@@ -463,6 +516,9 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
         <div ref={column} className={self === null ? "stack g24" : "sf-col"} data-staff-column>
           {status !== null && !placeShown ? <div ref={topStatus} tabIndex={-1} role="status"><StatusNote statusKey={status} catalog={catalog}/></div> : null}
           {loading ? <p className="t2" role="status">{t(catalog, "staff.loading")}</p> : null}
+          {/* The team tools' lock: above the tabs, since every tab's changes wait on it. Only once team access is open. */}
+          {self !== null && (toolsUnlock || toolsUnlockClient !== undefined)
+            ? <ToolsUnlockLine {...(toolsUnlockClient === undefined ? {} : { client: toolsUnlockClient })} catalog={catalog} locale={locale} touches={touches} busy={busy} onTouch={() => { void touchAgain(); }}/> : null}
           {/* Your access: one group, the same element before and after the key is verified, so focus waiting on it stays there. */}
           <TeamTab id="access"><section className="tray" id={self === null ? undefined : "sf-access"} aria-label={self === null ? undefined : tm(catalog, "misc.staff.yourAccess")} data-nav-section={self === null ? undefined : "access"}>
             {self === null ? <>{verifyPanel}{setup}</> : accessPanels}

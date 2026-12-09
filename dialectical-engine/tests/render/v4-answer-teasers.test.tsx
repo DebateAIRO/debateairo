@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AnswerMainAnswer } from "../../packages/contract/src/index.js";
+import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { V4AnswerTeasers } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
+import type { TrustCounts, V4Map } from "../../apps/ui/lib/v4/types.js";
+import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+
+/*
+ * V 2026-12-09 (canvas "C. Focus: ring, knots and peek"): the answer card no longer shows every paragraph whole. A long paragraph
+ * shows its first sentence, with a number, knots and a ring that say how much is inside and one faded line of what follows; a press
+ * opens it, one at a time. The whole paragraph stays in the page for a screen reader and for the page's own search of its text.
+ */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const catalog = v4English as Readonly<Record<string, string>>;
+const LONG_A = "A realistic place to start is a narrow agreement: reporting serious incidents that involve advanced models. "
+  + "An independent auditor could do the checking, so that no state has to open its systems completely. "
+  + "Such an agreement does not ask for full trust. It only asks that each side can see the other keeping its part.";
+const LONG_B = "Thresholds that can be measured are more useful than dates on a calendar, but they are not enough alone. "
+  + "The risk depends on what a model can reach, what it is allowed to do, and who is watching while it does it.";
+const SHORT = "Serious objections remain.";
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+
+async function mount(paragraphs: readonly string[]): Promise<HTMLDivElement> {
+  host ??= document.body.appendChild(document.createElement("div"));
+  root ??= createRoot(host);
+  await act(async () => root!.render(<V4AnswerTeasers paragraphs={paragraphs} className={() => "lead t2 m4AnswerText"} />));
+  return host;
+}
+
+const press = async (button: HTMLElement): Promise<void> => { await act(async () => button.click()); };
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+
+describe("the answer's paragraphs as teasers", () => {
+  it("a long paragraph shows its first sentence as a button; the whole paragraph stays in the page, to the letter", async () => {
+    const page = await mount([LONG_A, SHORT, LONG_B]);
+    const list = page.querySelector(".m4TzList")!;
+    const items = [...list.querySelectorAll<HTMLElement>(":scope > p.m4Tz")];
+    expect(items).toHaveLength(3);
+    // The caller's own type classes stay on each paragraph, and each reads in its own direction.
+    expect(items.every((item) => item.matches("p.lead.t2.m4AnswerText[dir='auto']"))).toBe(true);
+    expect(items.map((item) => item.textContent)).toEqual([LONG_A, SHORT, LONG_B]);
+    const head = items[0]!.querySelector<HTMLButtonElement>(":scope > button.m4TzHead")!;
+    expect(head.type).toBe("button");
+    expect(head.textContent).toBe("A realistic place to start is a narrow agreement: reporting serious incidents that involve advanced models.");
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    const body = items[0]!.querySelector<HTMLElement>(":scope > .m4TzBody")!;
+    expect(head.getAttribute("aria-controls")).toBe(body.id);
+    // The rest is in the page, never hidden from a screen reader: only clipped to one faded line for the eye.
+    expect(body.hidden).toBe(false);
+    expect(body.getAttribute("aria-hidden")).toBeNull();
+    expect(body.hasAttribute("inert")).toBe(false);
+    expect([...body.querySelectorAll(".m4TzS")].map((part) => part.textContent)).toEqual([
+      "An independent auditor could do the checking, so that no state has to open its systems completely. ",
+      "Such an agreement does not ask for full trust. ",
+      "It only asks that each side can see the other keeping its part."
+    ]);
+  });
+
+  it("draws one knot and one arc of the ring for each part inside, as marks only (no words, hidden from a screen reader)", async () => {
+    const page = await mount([LONG_A, LONG_B]);
+    const [first, second] = [...page.querySelectorAll<HTMLElement>("p.m4Tz")];
+    expect(first!.querySelectorAll(".m4TzKnots > i")).toHaveLength(3);
+    expect(second!.querySelectorAll(".m4TzKnots > i")).toHaveLength(1);
+    for (const item of [first!, second!]) {
+      expect(item.querySelector(".m4TzNum")!.getAttribute("aria-hidden")).toBe("true");
+      expect(item.querySelector(".m4TzRing")!.getAttribute("aria-hidden")).toBe("true");
+      // The number is drawn by the stylesheet's counter, so it is in no text a person copies or a test reads.
+      expect(item.querySelector(".m4TzNum")!.textContent).toBe("");
+      expect(item.querySelector(".m4TzRing")!.textContent).toBe("");
+    }
+    // Three parts: three arcs with a gap after each, on a ring measured as 100.
+    const arcs = first!.querySelector(".m4TzArc")!;
+    expect(arcs.getAttribute("pathLength")).toBe("100");
+    const [arc, gap] = arcs.getAttribute("stroke-dasharray")!.split(" ").map(Number);
+    expect((arc! + gap!) * 3).toBeCloseTo(100, 5);
+    // No style attribute anywhere: the page's content rules allow none in the first HTML.
+    expect(page.querySelector("[style]")).toBeNull();
+  });
+
+  it("a paragraph with nothing to hide is whole in the list, with its number and no button", async () => {
+    const page = await mount([LONG_A, SHORT]);
+    const plain = page.querySelectorAll<HTMLElement>("p.m4Tz")[1]!;
+    expect(plain.classList.contains("m4TzPlain")).toBe(true);
+    expect(plain.querySelector("button")).toBeNull();
+    expect(plain.querySelector(".m4TzBody, .m4TzRing, .m4TzKnots")).toBeNull();
+    expect(plain.querySelector(".m4TzFirst")!.textContent).toBe(SHORT);
+  });
+
+  it("a press opens a paragraph; one is open at a time; a press on the open one closes it", async () => {
+    const page = await mount([LONG_A, SHORT, LONG_B]);
+    const list = page.querySelector(".m4TzList")!;
+    const heads = [...page.querySelectorAll<HTMLButtonElement>("button.m4TzHead")];
+    const state = () => heads.map((head) => `${head.getAttribute("aria-expanded")!}:${String(head.closest(".m4Tz")!.classList.contains("m4TzOpen"))}`);
+    expect(list.classList.contains("m4TzHasOpen")).toBe(false);
+    await press(heads[0]!);
+    expect(state()).toEqual(["true:true", "false:false"]);
+    expect(list.classList.contains("m4TzHasOpen")).toBe(true);
+    await press(heads[1]!);
+    expect(state()).toEqual(["false:false", "true:true"]);
+    await press(heads[1]!);
+    expect(state()).toEqual(["false:false", "false:false"]);
+    expect(list.classList.contains("m4TzHasOpen")).toBe(false);
+  });
+
+  it("a new answer starts with nothing open", async () => {
+    const page = await mount([LONG_A, LONG_B]);
+    await press(page.querySelector<HTMLButtonElement>("button.m4TzHead")!);
+    expect(page.querySelector(".m4TzOpen")).not.toBeNull();
+    await mount([LONG_B, LONG_A]);
+    expect(page.querySelector(".m4TzOpen")).toBeNull();
+    expect(page.querySelector(".m4TzHasOpen")).toBeNull();
+  });
+
+  it("an answer of short paragraphs is drawn as before: plain paragraphs, no list, no numbers", async () => {
+    const page = await mount([SHORT, "A second short paragraph."]);
+    expect(page.querySelector(".m4TzList, .m4Tz")).toBeNull();
+    expect([...page.querySelectorAll(":scope > p.lead.t2.m4AnswerText[dir='auto']")].map((paragraph) => paragraph.textContent)).toEqual([SHORT, "A second short paragraph."]);
+  });
+});
+
+const none: TrustCounts = { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 };
+const map = (extra: Partial<V4Map> = {}): V4Map => ({
+  runId: "run-1", answerId: "answer-1", answerVersion: 1, question: "Can the great powers agree on rules for AI?", headline: "A narrow agreement is possible.",
+  summary: "Even with little trust.", confidence: "", why: [], sections: [], paths: [], points: [], open: [], counts: none, unchecked: 0, wouldChange: null,
+  objections: [], storyState: "READY", fallbackText: null, wouldChangeAlt: null, reservation: false, ...extra
+});
+
+function card(input: Readonly<{ map: V4Map; mainAnswer?: AnswerMainAnswer }>): HTMLElement {
+  const container = document.createElement("div");
+  container.innerHTML = renderToStaticMarkup(
+    <V4AnswerCard map={input.map} mainAnswer={input.mainAnswer ?? null} answeredAt="2026-12-01T10:00:00.000Z" folded={false} onUnfold={() => {}} catalog={catalog} locale="en" />
+  );
+  return container;
+}
+
+describe("the answer card draws its long paragraphs as teasers", () => {
+  const HEADLINE = "A narrow agreement that can be checked is possible, even when trust is thin.";
+  const version = (at: number, texts: readonly string[]): AnswerMainAnswer["history"][number] => ({
+    version: at, updated_at: `2026-12-0${String(at)}T10:00:00.000Z`, trigger: "PATH_REWRITE", position_ref: "n-1", segments: texts.map((text) => ({ text }))
+  });
+
+  it("the answer rewritten after a dig: its headline as before, each long paragraph under it a teaser", () => {
+    const current = version(2, [HEADLINE, LONG_A, LONG_B]);
+    const page = card({ map: map(), mainAnswer: { current, history: [version(1, [HEADLINE, LONG_B]), current] } });
+    const left = page.querySelector(".mp-ansL")!;
+    expect(left.querySelector("h2.mp-ansH")!.textContent).toBe(HEADLINE);
+    expect([...left.querySelectorAll(".m4TzList > p.m4Tz")].map((item) => item.textContent)).toEqual([LONG_A, LONG_B]);
+    expect(left.querySelectorAll("button.m4TzHead[aria-expanded='false']")).toHaveLength(2);
+    // The teasers are inside the wrapper that marks the answer as AI text.
+    expect(left.querySelector(".m4TzList")!.closest("[data-ai-generated='true']")).not.toBeNull();
+    // An earlier version, in its fold, is read whole when someone opens it: plain paragraphs.
+    const earlier = page.querySelector(".m4AnswerEarlier")!;
+    expect(earlier.textContent).toContain(LONG_B);
+    expect(earlier.querySelector(".m4Tz, .m4TzList")).toBeNull();
+  });
+
+  it("a rewritten answer with no short first part: every paragraph a teaser, the first in the answer's own ink as before", () => {
+    const current = version(2, [LONG_A, LONG_B]);
+    const page = card({ map: map(), mainAnswer: { current, history: [current] } });
+    const items = [...page.querySelectorAll(".mp-ansL .m4TzList > p.m4Tz")];
+    expect(items.map((item) => item.textContent)).toEqual([LONG_A, LONG_B]);
+    expect(items[0]!.matches("p.lead.m4AnswerText:not(.t2)")).toBe(true);
+    expect(items[1]!.matches("p.lead.t2.m4AnswerText")).toBe(true);
+    expect(page.querySelector(".mp-ansL h2.sr")!.textContent).toBe(catalog["v4.mainAnswer.title"]);
+  });
+
+  it("the long first answer, when no short one was written: its paragraphs are teasers", () => {
+    const page = card({ map: map({ headline: "", summary: "", storyState: "UNAVAILABLE", fallbackText: `${LONG_A}\n\n${LONG_B}\n\n${SHORT}` }) });
+    const list = page.querySelector(".mp-ansL .m4AnswerFallback .m4TzList")!;
+    expect([...list.querySelectorAll(":scope > p.m4Tz")].map((item) => item.textContent)).toEqual([LONG_A, LONG_B, SHORT]);
+    expect(list.querySelectorAll("button.m4TzHead")).toHaveLength(2);
+  });
+
+  it("the short answer the story wrote is not cut: a headline and its one paragraph", () => {
+    const page = card({ map: map({ summary: LONG_A }) });
+    expect(page.querySelector(".m4Tz, .m4TzList")).toBeNull();
+    expect(page.querySelector(".mp-ansL p.lead.t2.m4AnswerText")!.textContent).toBe(LONG_A);
+  });
+});
+
+describe("the teasers' rules in the map's stylesheet", () => {
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+  const rule = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const found = new RegExp(`(?:^|[}\\n])[ \\t]*${escaped}\\{([^}]*)\\}`, "u").exec(css);
+    expect(found, selector).not.toBeNull();
+    return found![1]!;
+  };
+
+  it("closed, the rest keeps one line in view (the peek) and unfolds from there; the number is the stylesheet's counter", () => {
+    expect(rule(".m4TzBody")).toContain("grid-template-rows:0fr");
+    expect(rule(".m4TzOpen > .m4TzBody")).toBe("grid-template-rows:1fr");
+    expect(rule(".m4TzClip")).toBe("display:block;min-height:1lh;overflow:hidden");
+    expect(rule(".m4TzList")).toContain("counter-reset:m4tz");
+    expect(rule(".m4TzNum::before")).toContain("content:counter(m4tz,decimal-leading-zero)");
+  });
+
+  it("closed, the whole item is the button; open, only its first sentence is, so the text can be selected", () => {
+    // Over the faded line as well: its fade lifts it into a layer of its own, so the button's cover is raised above it.
+    expect(rule("button.m4TzHead::after")).toBe('content:"";position:absolute;inset:0;z-index:1;border-radius:13px');
+    expect(rule(".m4TzOpen > button.m4TzHead::after")).toBe("content:none");
+  });
+
+  it("follows the reading direction: the text's indent and the knots by logical sides, the fade turned on a right-to-left paragraph", () => {
+    expect(rule(".m4TzRest")).toContain("padding-inline:88px 68px");
+    expect(rule(".m4TzKnots")).toContain("inset-inline-start:2px");
+    expect(rule(".m4Tz:dir(rtl) .m4TzRest")).toContain("linear-gradient(270deg");
+    expect(css).not.toMatch(/\.m4Tz[^{]*\{[^}]*(?:padding|margin)-(?:left|right)\s*:/u);
+  });
+
+  it("the paragraphs set aside while one is open stay readable (WCAG 1.4.3), and come back under the hand or the keyboard", () => {
+    expect(Number(/opacity:([\d.]+)/u.exec(rule(".m4TzHasOpen > .m4Tz:not(.m4TzOpen)"))![1])).toBeGreaterThanOrEqual(0.62);
+    expect(rule(".m4TzHasOpen > .m4Tz:not(.m4TzOpen):is(:hover,:focus-within)")).toBe("opacity:1");
+  });
+
+  it("the keyboard's focus is drawn around the whole item", () => {
+    expect(rule(".m4Tz:has(> .m4TzHead:focus-visible)")).toBe("outline:2px solid var(--pro);outline-offset:3px");
+  });
+
+  it("nothing moves under reduced motion, and paper gets every paragraph whole", () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^@]*\.m4TzList :is\(\.m4Tz,\.m4Tz \*\)[^{]*\{transition:none!important\}/u);
+    expect(css).toMatch(/@media print\{[^@]*\.m4TzList \.m4TzBody\{grid-template-rows:1fr\}/u);
+  });
+});
