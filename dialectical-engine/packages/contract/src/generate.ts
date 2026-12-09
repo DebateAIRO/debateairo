@@ -15,7 +15,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema,
-  GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema } from "./index.js";
+  GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema, ToolsUnlockStateSchema, ToolsUnlockRequestSchema } from "./index.js";
 
 const endpointSchemas = {
   ...passwordResetContractSchemas,
@@ -43,7 +43,9 @@ const endpointSchemas = {
   // Whether a public debate is the signed-in person's own.
   OwnPublicDebateSchema,
   // The Owner's Gates tab: every gate's state, and a re-open of one.
-  GatesPageSchema, GateStateSchema, GateReopenRequestSchema
+  GatesPageSchema, GateStateSchema, GateReopenRequestSchema,
+  // The team tools' lock on the Team page: its state, and the hour asked for by a fresh key touch.
+  ToolsUnlockStateSchema, ToolsUnlockRequestSchema
 };
 type EndpointSchemaName = keyof typeof endpointSchemas;
 const reference = (name: EndpointSchemaName) => ({ $ref: `#/components/schemas/${name}` });
@@ -149,7 +151,11 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   // answers 409 with the gate's own REOPEN_* code, and one the gate did not answer 503 GATE_DID_NOT_ANSWER.
   "GET /v1/admin/gates": response(reference("GatesPageSchema")),
   "POST /v1/admin/gates/{gate}/reopen": { ...request(reference("GateReopenRequestSchema")), ...response(reference("GateStateSchema")),
-    parameters: [{ name: "gate", in: "path", required: true, schema: { type: "string", enum: [...GATE_NAMES] } }] }
+    parameters: [{ name: "gate", in: "path", required: true, schema: { type: "string", enum: [...GATE_NAMES] } }] },
+  // The team tools' lock, no-store; 404 where the server has no request service. A request refused answers 409
+  // TOOLS_UNLOCK_TOUCH_STALE (touch the key again), 429 TOOLS_UNLOCK_DAY_LIMIT or 503 TOOLS_UNLOCK_UNAVAILABLE.
+  "GET /v1/admin/tools-unlock": response(reference("ToolsUnlockStateSchema")),
+  "POST /v1/admin/tools-unlock": { ...request(reference("ToolsUnlockRequestSchema")), ...response(reference("ToolsUnlockStateSchema")) }
 };
 
 const generatedDirectory = fileURLToPath(new URL("../generated", import.meta.url));

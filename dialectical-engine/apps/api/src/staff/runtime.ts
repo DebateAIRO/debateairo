@@ -4,11 +4,12 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, normalize } from 'node:path';
 import type { ReadableUserDekStore } from '@debateai/crypto';
-import { PostgresInternalAllowanceRepository, PostgresStaffAlertRepository, PostgresStaffRepository, type Pool, type StaffAlertReadinessBinding } from '@debateai/db';
+import { PostgresInternalAllowanceRepository, PostgresStaffAlertRepository, PostgresStaffRepository, PostgresToolsUnlockAlertRepository, type Pool, type StaffAlertReadinessBinding } from '@debateai/db';
 import type { StaffAccessEnvironment } from '@debateai/kernel';
 import { readStaffAccessPolicy, type BillingPlans } from '@debateai/register';
 import { fundingSelectionDifference, StaffInternalFundingReadiness } from './internal-allowances.js';
 import { RootStaffAlertConfiguration, RootConfiguredStaffAlertTransport, StaffAlertDispatcher, StaffAlertIntentProducer, StaffIndependentAlertReadiness, VerifiedStaffTargetInvitationTransport, type StaffAlertAcknowledgementAdapter, type StaffAlertConfigFiles, type StaffAlertFileStat, type StaffInvitationChannelDelivery } from './alerts.js';
+import { ToolsUnlockAlertRecorder } from './tools-unlock.js';
 export type StaffAlertOperatorAdapters = Readonly<{
     schema: 'staff-alert-operator-v1';
     acknowledgements: ReadonlyMap<string, StaffAlertAcknowledgementAdapter>;
@@ -154,6 +155,9 @@ export async function createStaffRuntime(input: Readonly<{
     deploymentMode?: "hosted" | "local";
     billingPlans?: BillingPlans | null;
     providerTargets?: readonly ProviderDiscoveryTarget[];
+    /** The key touch unlocks the team tools (0245): when the site has root's request service, each dispatch tick first writes the
+     * audit row and alert of an hour asked that way once it has started (ToolsUnlockAlertRecorder). Off, the ticks are as before. */
+    toolsUnlockAlerts?: boolean;
 }>) {
     const operator = await loadStaffAlertOperator({ path: input.environment.operatorModulePath, sha256: input.environment.operatorModuleSha256, ...(input.operatorFiles ? { files: input.operatorFiles } : {}) });
     try {
@@ -188,14 +192,20 @@ export async function createStaffRuntime(input: Readonly<{
             emit(JSON.stringify({ event: 'api.staff.tools_locked', reason: locked }));
         const targetInvitationTransport = new VerifiedStaffTargetInvitationTransport({ publicAppUrl: input.publicAppUrl, channels: staffRepository, keys: input.keys, delivery: operator.invitationDelivery });
         const dispatcher = new StaffAlertDispatcher({ repository, keys: input.keys, independentTransport: new RootConfiguredStaffAlertTransport(configuration), targetInvitationTransport, readiness: () => readiness.readIndependentAlertReadiness(), logEvent: emit, ...(input.log ? { log: input.log } : {}) });
+        const intents = new StaffAlertIntentProducer({ keys: input.keys, mappings: new PostgresStaffAlertRepository(input.mappingPool), readiness });
+        // The hour's audit row is written before the drain of the same tick, so its alert goes out in that drain.
+        const toolsUnlock = input.toolsUnlockAlerts === true ? new ToolsUnlockAlertRecorder({ repository: new PostgresToolsUnlockAlertRepository(input.pool), intents,
+            readiness: () => readiness.readIndependentAlertReadiness(), logEvent: emit }) : undefined;
         let timer: ReturnType<typeof setInterval> | undefined, running: Promise<unknown> | undefined, closed = false;
         const trigger = () => {
             if (closed || running !== undefined)
                 return;
-            running = dispatcher.drain({ limit: operator.dispatch.batchSize }).catch(() => { input.log?.('TRANSPORT_UNAVAILABLE'); }).finally(() => { running = undefined; });
+            const drain = () => dispatcher.drain({ limit: operator.dispatch.batchSize });
+            running = (toolsUnlock === undefined ? drain() : toolsUnlock.record().catch(() => 0).then(drain))
+                .catch(() => { input.log?.('TRANSPORT_UNAVAILABLE'); }).finally(() => { running = undefined; });
         };
         return Object.freeze({ readiness, funding, targetInvitationTransport,
-            intents: new StaffAlertIntentProducer({ keys: input.keys, mappings: new PostgresStaffAlertRepository(input.mappingPool), readiness }),
+            intents,
             // Side-by-side spec §4 (plan C7): every dispatch tick and the first drain ask `when` (main.ts: the release
             // watcher's ownIsCurrent), so a release that is not current claims no alert row.
             start(options?: Readonly<{ when?: () => boolean }>) {

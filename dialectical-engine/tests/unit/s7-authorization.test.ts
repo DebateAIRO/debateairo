@@ -275,6 +275,9 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   // designation itself.
   { route: "GET /v1/admin/late-work", auth: "staff", resource: "staff-team", action: "late-work-read" },
   { route: "POST /v1/admin/late-work/{kind}/{item}/retry", auth: "staff", resource: "staff-team", action: "late-work-retry" },
+  // The team tools' lock (0245): any active member with a current staff session reads it and asks for the hour; the database decides.
+  { route: "GET /v1/admin/tools-unlock", auth: "staff", resource: "staff-self", action: "tools-unlock-read" },
+  { route: "POST /v1/admin/tools-unlock", auth: "staff", resource: "staff-self", action: "tools-unlock-request" },
   // R22 decision 32 (0146): the Owner's allowance for a member.
   { route: "GET /v1/admin/team-allowances", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-read" },
   { route: "POST /v1/admin/team-allowances/{staffId}", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-give" },
@@ -430,10 +433,11 @@ describe("S7 deny-by-default authorization", () => {
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, two of the Owner's
     // AI cost, the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
     // read AI work, a gift and a taking back), two of the Owner's spending gates, and 0242's two (the stories and reports that did not
-    // finish, and the Owner's "Try again"); the four threat-report routes went with the threat reports) + the two internal-allowance
-    // routes + decision 32's three (the Owner's allowance for a member).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(59);
-    expect(staffContractInventory.routes).toHaveLength(54);
+    // finish, and the Owner's "Try again"), and 0245's two (the team tools' lock and the hour asked by a key touch); the four
+    // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
+    // allowance for a member).
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(61);
+    expect(staffContractInventory.routes).toHaveLength(56);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -478,7 +482,8 @@ describe("S7 deny-by-default authorization", () => {
     // Every AI call of one debate (0236, GET /v1/admin/ai-calls/{ref}): 253.
     // Publishing waits for its checks (0237): the person stops a waiting Publish (POST /v1/runs/{id}/publish-wait/cancel): 254.
     // Late, not lost (0242): the team's list (GET /v1/admin/late-work) and the Owner's "Try again" (POST …/{kind}/{item}/retry): 256.
-    expect(contractInventory.routes).toHaveLength(256);
+    // The key touch unlocks the team tools (0245): the lock (GET /v1/admin/tools-unlock) and the hour asked for (POST): 258.
+    expect(contractInventory.routes).toHaveLength(258);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 
