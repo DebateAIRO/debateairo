@@ -377,6 +377,31 @@ export function loadCostReadoutEnvironment() {
   return parseCostReadoutEnvironment(process.env);
 }
 
+/**
+ * The owner's past refusal reasons (`pnpm ops:past-refusal-reasons`, apps/runner/src/past-refusal-reasons-cli.ts). It opens
+ * refused replies' sealed records under their debates' own keys, as the runner does, so it takes the runner's `DATABASE_URL`
+ * and the runner's key settings (the same keys, with the same meaning as in the runner's shape), through this loader and no
+ * other. The key settings are optional here because a dry run opens nothing; the command refuses a real run without them. On
+ * the host it runs under `systemd-run` with the runner's `EnvironmentFile`, and the production floors hold here too.
+ */
+const pastRefusalReasonsEnvironmentShape = {
+  DATABASE_URL: z.string().url(),
+  NODE_ENV: nodeEnvironment,
+  CONTENT_ENCRYPTION_ENABLED: z.enum(["true", "false"]).default("false"),
+  KEK_PATH: z.string().min(1).optional(),
+  KEK_PREVIOUS_PATH: z.string().min(1).optional(),
+  USER_DEK_STORE_PATH: z.string().min(1).optional(),
+  DEBATEAI_CUSTODY_GROUP: z.string().min(1).optional()
+} as const;
+
+export function parsePastRefusalReasonsEnvironment(source: EnvironmentSource) {
+  return withProductionFloors(parseEnvironmentSource(pastRefusalReasonsEnvironmentShape, source));
+}
+
+export function loadPastRefusalReasonsEnvironment() {
+  return parsePastRefusalReasonsEnvironment(process.env);
+}
+
 const positiveInteger = z.coerce.number().int().positive();
 const nonNegativeInteger = z.coerce.number().int().nonnegative();
 const boundedRate = z.coerce.number().min(0).max(1);
