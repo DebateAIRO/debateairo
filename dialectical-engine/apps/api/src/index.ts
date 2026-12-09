@@ -241,6 +241,7 @@ import type { OwnClosingsStore } from "@debateai/db";
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS } from "@debateai/contract";
 import type { CarryOnPart } from "@debateai/contract";
+import type { RunQuotaExpected } from "@debateai/contract";
 import { carryOnPartOf, carryOnReportOfInvestigation, carryOnReportOfPublic, type CarryOnReportState } from "./carry-on-part.js";
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on's pure steps, driven here through the routes' own steps.
 import {
@@ -2212,6 +2213,12 @@ export interface ApiOptions {
    * is not their subscription run or took nothing. Absent: no run read carries a share.
    */
   readonly runQuotaShare?: (ownerRef: string, runId: string) => Promise<number | null>;
+  /**
+   * What a debate or dig was expected to take of its owner's month, as they were shown it before Start (0243: the basis and the month's
+   * typical, low and high shares), or null for anyone else's, a debate shown nothing and one asked before the figure was stored. Absent:
+   * no run read carries it.
+   */
+  readonly runQuotaExpected?: (ownerRef: string, runId: string) => Promise<RunQuotaExpected | null>;
   /** R22 W3-8: after Continue, the paused debate's work item is handed to its runner again (./month-pause.ts). */
   readonly continuedRunWake?: ContinuedRunWake;
   /** Decision 12 (./month-pause.ts): where Continue hands a debate of another release; absent: Continue resumes it where it is. */
@@ -6126,19 +6133,29 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     // W3-2 (the money rule): a debate paused at the month wall says until when, and whether Continue is offered.
     const ownerRef = request.authenticatedSession?.ownerRef;
+    // 0243: what the debate was expected to take, as its owner was shown it before Start; nothing where the server cannot say.
+    const expected = ownerRef === undefined || options.runQuotaExpected === undefined ? null
+      : await options.runQuotaExpected(ownerRef, runId).catch(() => null);
+    const expectedMember = expected === null ? {} : { quota_expected: expected };
     if (run.state === "SETTLED") {
       // A finished debate or dig tells its owner what share of their month it took; nothing where the server cannot say.
       const share = ownerRef === undefined || options.runQuotaShare === undefined ? null
         : await options.runQuotaShare(ownerRef, runId).catch(() => null);
-      return reply.send(share === null ? run : RunProjectionSchema.parse({ ...run, quota_share_basis_points: share }));
+      return reply.send(share === null && expected === null ? run
+        : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember }));
     }
+    // While it runs: what it used so far, the finished share's same counted charges read afresh, beside what was expected. Read only
+    // for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
+    const soFar = expected === null || ownerRef === undefined || options.runQuotaShare === undefined ? null
+      : await options.runQuotaShare(ownerRef, runId).catch(() => null);
+    const live = expected === null ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(soFar === null ? {} : { quota_so_far_basis_points: soFar }) });
     if (options.digModel === undefined || ownerRef === undefined
-      || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(run);
+      || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(live);
     const pause = await options.digModel.readPause(ownerRef, runId);
-    if (pause?.state !== "PAUSED") return reply.send(run);
+    if (pause?.state !== "PAUSED") return reply.send(live);
     const now = new Date();
     const monthPause = monthPauseOf(pause, await options.monthRoom?.monthHasRoom(ownerRef, now) ?? false);
-    return reply.send(monthPause === null ? run : RunProjectionSchema.parse({ ...run, month_pause: monthPause }));
+    return reply.send(monthPause === null ? live : RunProjectionSchema.parse({ ...live, month_pause: monthPause }));
   });
   api.get<{ Params: { id: string } }>(
     "/v1/runs/:id/visibility",

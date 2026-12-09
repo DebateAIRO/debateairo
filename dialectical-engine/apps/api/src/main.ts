@@ -2431,7 +2431,9 @@ const api = buildApi({
   // hand-over are the two above.
   // A finished debate's or dig's share of the owner's month: its counted charges over the monthly quota of the plan it ran on.
   ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
-    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
+    : { runQuotaShare: runQuotaShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans),
+      // 0243: what the person was shown before their debate started, read inside their own request.
+      runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId) }),
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),

@@ -1861,6 +1861,26 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     );
   }
 
+  /**
+   * What the person was shown before their own debate or dig started (0243's `ledger.read_own_run_expected`, inside their own request):
+   * the basis and the month's typical, low and high shares in tenths of a percent. Null for anyone else's debate, a debate shown
+   * nothing (an internal grant's) and one asked before the figure was stored. Never an amount.
+   */
+  async readOwnRunExpected(ownerRef: string, runId: string): Promise<Readonly<{ basis: "MEASURED" | "FIRST"; month_permille: number;
+    month_low_permille: number; month_high_permille: number }> | null> {
+    const result = await this.pool.query<{ shown: Record<string, unknown> | null }>(
+      "SELECT ledger.read_own_run_expected($1::uuid, $2::uuid) AS shown", [ownerRef, runId]);
+    const shown = result.rows[0]?.shown ?? null;
+    if (shown === null) return null;
+    const permille = (value: unknown): number => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 1000) throw new TypeError("MODEL_SPEND_EXPECTED_UNREPRESENTABLE");
+      return value;
+    };
+    if (shown.basis !== "MEASURED" && shown.basis !== "FIRST") throw new TypeError("MODEL_SPEND_EXPECTED_UNREPRESENTABLE");
+    return Object.freeze({ basis: shown.basis, month_permille: permille(shown.month_permille),
+      month_low_permille: permille(shown.month_low_permille), month_high_permille: permille(shown.month_high_permille) });
+  }
+
   /** A waiting run's stored high member (0243's `ledger.read_run_expected_high`), the room its start holds; null without a row. */
   async readExpectedHighMicros(client: Pick<PoolClient, "query">, runId: string): Promise<number | null> {
     const result = await client.query<{ high: string | null }>("SELECT ledger.read_run_expected_high($1::uuid)::text AS high", [runId]);

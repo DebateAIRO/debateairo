@@ -623,15 +623,22 @@ export function expectedShareOf(figure: ExpectedFigure, limits: QuotaLimits & Re
   });
 }
 
-/** A typical share as the room read's body carries it (the contract's TypicalShareSchema). */
+/**
+ * A typical share as the room read's body carries it (the contract's TypicalShareSchema): with an expected figure's, also its low
+ * members and its basis.
+ */
 export function typicalShareBody(share: TypicalShare): Readonly<{
   month_permille: number; month_high_permille: number; day_permille?: number; day_high_permille?: number;
+  month_low_permille?: number; day_low_permille?: number; basis?: "MEASURED" | "FIRST";
 }> {
+  const withDay = share.dayPermille !== undefined && share.dayHighPermille !== undefined;
   return Object.freeze({
     month_permille: share.monthPermille,
     month_high_permille: share.monthHighPermille,
-    ...(share.dayPermille === undefined || share.dayHighPermille === undefined ? {}
-      : { day_permille: share.dayPermille, day_high_permille: share.dayHighPermille })
+    ...(!withDay ? {} : { day_permille: share.dayPermille, day_high_permille: share.dayHighPermille }),
+    ...(share.monthLowPermille === undefined ? {} : { month_low_permille: share.monthLowPermille }),
+    ...(!withDay || share.dayLowPermille === undefined ? {} : { day_low_permille: share.dayLowPermille }),
+    ...(share.basis === undefined ? {} : { basis: share.basis })
   });
 }
 

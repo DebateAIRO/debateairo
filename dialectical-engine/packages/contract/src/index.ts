@@ -54,7 +54,7 @@ import {
   DigLinkRecordSchema, DigLinksSchema, DigLinkRecordRequestSchema, DigLinkRecordedSchema, DigLinkModeSchema
 } from "./account-memory.js";
 export * from "./account-memory.js";
-import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
+import { PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicReportRequestSchema, AnswerContributionSchema, AnswerMainAnswerSchema, MainAnswerVersionSchema, PublicContributionSchema, PublicDigParentSchema, PublicMainAnswerSchema, PurposeLinesSchema, AskClarifyRequestSchema, AskClarifyResponseSchema, AnswerWebSchema, AskParentSchema, DebateInvestigationSchema, DigSharePercentSchema, TypicalShareSchema, RunQuotaExpectedSchema, DigSuggestionSchema, InvestigationCloseRequestSchema,
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
@@ -1136,13 +1136,26 @@ export const RunProjectionSchema = z.object({
   keeps_failing: z.literal(true).optional(),
   // A finished debate or dig, read by its owner, last: what it took from their quota as a share of their plan's month, in basis points
   // (320 is 3.2%). Never an amount of money. Absent while it runs, when nothing was taken, on an internal grant's run, and to anyone else.
-  quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional()
+  quota_share_basis_points: z.number().int().min(0).max(100_000_000).optional(),
+  // Read by its owner, last: what the debate or dig was expected to take of their month, as they were shown it before Start (0243's
+  // stored figure, RunQuotaExpectedSchema). Absent for a debate asked before the figure was stored, on an internal grant's run (shown
+  // nothing), on a FAILED one (its own sentences stay), and to anyone else.
+  quota_expected: RunQuotaExpectedSchema.optional(),
+  // While it runs, read by its owner, last: what it has used of their month so far, in basis points, the same counted charges a finished
+  // one's `quota_share_basis_points` counts, read afresh. Absent once it ended, when nothing was taken yet, and as above.
+  quota_so_far_basis_points: z.number().int().min(0).max(100_000_000).optional()
 }).strict().superRefine((run, context) => {
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
   }
   if (run.quota_share_basis_points !== undefined && run.state !== "SETTLED") {
     context.addIssue({ code: "custom", path: ["quota_share_basis_points"], message: "only a finished debate says its share of the month" });
+  }
+  if (run.quota_so_far_basis_points !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
+    context.addIssue({ code: "custom", path: ["quota_so_far_basis_points"], message: "only a debate that still runs says what it used so far" });
+  }
+  if (run.quota_expected !== undefined && run.state === "FAILED") {
+    context.addIssue({ code: "custom", path: ["quota_expected"], message: "a failed debate keeps its own sentences" });
   }
   if (run.quota_used !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["quota_used"], message: "only a failed debate says whether any quota was used" });
