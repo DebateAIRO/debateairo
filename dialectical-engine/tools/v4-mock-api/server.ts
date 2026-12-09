@@ -25,10 +25,10 @@ import { pathToFileURL } from "node:url";
 import { createSeed, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
-  DraftQuestionShareSchema, DraftRunQuotaUsedSchema,
+  DraftRunQuotaUsedSchema,
   DraftRoomPartSchema, DraftRoomQueryPartSchema, DraftRunContinuedSchema, DraftRunContinueRefusedSchema, DraftRunContinueRequestSchema,
-  DraftRunStartedAtSchema, DraftUsageBorrowsSchema, reportShareProblems, REPORT_SHARE_KEY, splitAsk, splitRoomQuery, stripAnswer, stripNode, stripRoom,
-  stripAnswerIndex, stripReportShare, stripRun, stripUsage, type DraftAskParent
+  DraftRunStartedAtSchema, DraftUsageBorrowsSchema, splitAsk, splitRoomQuery, stripAnswer, stripNode, stripRoom,
+  stripAnswerIndex, stripRun, stripUsage, type DraftAskParent
 } from "./web-draft.js";
 import {
   ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
@@ -134,6 +134,13 @@ type UsageMode = (typeof USAGE_MODES)[number];
 /** W2-7 (money rule): the paused debate waits for the month reset (UNTIL_RESET), or the new month has started (CAN_CONTINUE). */
 const PAUSE_MODES = ["UNTIL_RESET", "CAN_CONTINUE"] as const;
 type PauseMode = (typeof PAUSE_MODES)[number];
+/**
+ * What a debate was expected to take (0243, the contract's quota_expected and the typical share's basis): measured from five finished
+ * debates of its kind (MEASURED, the default), a first estimate for a new kind (FIRST, the range), one that runs past its expected high
+ * figure (OVER), or none stored (NONE: a team-funded person or a debate asked before the figure was stored).
+ */
+const EXPECTED_MODES = ["MEASURED", "FIRST", "OVER", "NONE"] as const;
+type ExpectedMode = (typeof EXPECTED_MODES)[number];
 /** Owner review 3 Nov 2026: how a NEW dig ends — it finishes (default), fails once its run time is up, or pauses at the month wall. */
 const DIG_END_MODES = ["SETTLE", "FAIL", "PAUSE"] as const;
 type DigEndMode = (typeof DIG_END_MODES)[number];
@@ -261,6 +268,7 @@ const PUBLIC_REPORT_MS = 8_000;
 /** W4-4: how long the mock's readers take over a page added to researched. */
 const RESEARCHED_READ_MS = 6_000;
 let pauseMode: PauseMode = choice("MOCK_PAUSE", process.env.MOCK_PAUSE, PAUSE_MODES, "UNTIL_RESET");
+let expectedMode: ExpectedMode = choice("MOCK_EXPECTED", process.env.MOCK_EXPECTED, EXPECTED_MODES, "MEASURED");
 let digEndMode: DigEndMode = choice("MOCK_DIG", process.env.MOCK_DIG, DIG_END_MODES, "SETTLE");
 /**
  * DRAFT (dig-d1 B, owner's screen review 3 Nov; live-seed.ts): ON serves a running dig's steps and checked findings at
@@ -829,26 +837,31 @@ function runProjection(run: MockRun, now = Date.now()) {
     // V4 start step, Task 57m (the contract's RunProjectionSchema.keeps_failing, last): two continues of it failed again.
     ...(state === "FAILED" && run.keepsFailing === true ? { keeps_failing: true } : {}),
     // The contract's RunProjectionSchema.quota_share_basis_points, last: a finished run's share of its owner's month (made-up figures).
-    ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {})
+    ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {}),
+    // 0243: what it was expected to take (none on a failed run), what its own work used so far while it runs (growing over two minutes),
+    // and once finished what its own work took beside the whole (the rest is its report). Made-up figures.
+    ...mockQuotaExpectedPart(run, state, now)
   };
+}
+
+/** The stored expected figure the mock's runs and asks carry, by the `expected` setting; null: none stored. */
+function mockQuotaExpected(mode: ExpectedMode = expectedMode) {
+  if (mode === "NONE") return null;
+  return mode === "FIRST" ? { basis: "FIRST" as const, month_permille: 30, month_low_permille: 20, month_high_permille: 45 }
+    : { basis: "MEASURED" as const, month_permille: 30, month_low_permille: 24, month_high_permille: 40 };
+}
+
+function mockQuotaExpectedPart(run: MockRun, state: string, now: number): Record<string, unknown> {
+  const expected = mockQuotaExpected();
+  if (expected === null || state === "FAILED") return {};
+  const own = expectedMode === "OVER" ? 510 : 290;
+  if (state === "SETTLED") return { quota_expected: expected, quota_own_work_basis_points: Math.min(own, MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320) };
+  const soFar = state === "RUNNING" ? Math.round(own * Math.min(1, Math.max(0, now - (run.startedAt ?? now)) / 120_000)) : 0;
+  return { quota_expected: expected, ...(soFar > 0 ? { quota_so_far_basis_points: soFar } : {}) };
 }
 
 /** A few finished runs with their own made-up share; every other finished run shows 3.2%. */
 const MOCK_RUN_SHARE_BASIS_POINTS: Readonly<Record<string, number>> = Object.freeze({});
-
-/**
- * Draft (owner's screen review 3 Nov, map-f9; web-draft.ts DraftQuestionShareSchema): what this question has used of its
- * window, for "This question: 11% of today" ("of this month" on Free). Like `started_at`, sent on the draft view, and on
- * the normal view only once the contract's own (strict) run read accepts it, so it never makes the run read fall back and
- * lose its month pause.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function withQuestionShare(body: any, run: MockRun, draftView: boolean, now = Date.now()) {
-  const state = stateOf(run, now);
-  if (state !== "RUNNING" && state !== "SETTLED") return body;
-  const full = { ...body, question_share: { scope: shareScopeOf(planMode), percent: QUESTION_SHARE_PERCENT } };
-  return draftView || C.RunProjectionSchema.safeParse(full).success ? full : body;
-}
 
 /**
  * Draft (owner's screen review, journey-d2 / journey-f16 / wait-f7): the run read with when the question started, so the
@@ -982,8 +995,6 @@ function answerIndex(limit: number, offset: number, now = Date.now()) {
 const DIG_SHARE_PERCENT = Object.freeze({ quick: 20, thorough: 35 });
 /** W2-7 (money rule, draft): what the mock says a new question takes of today. */
 const START_SHARE_PERCENT = 15;
-/** Owner's screen review (3 Nov, map-f9, draft): what the mock says a question has used of its window so far. */
-const QUESTION_SHARE_PERCENT = 11;
 
 /** Owner's screen review (3 Nov, read-f19 / public-f14, draft): the window a share is of: Free's month, else today. */
 function shareScopeOf(plan_id: string | null): "PERSON_DAY" | "PERSON_MONTH" {
@@ -1010,10 +1021,16 @@ const TYPICAL_PERMILLE_PER_PATH = Object.freeze({ month: 3, monthHigh: 5, day: 1
 
 function mockTypicalShare(plan_id: string | null, paths: number, scale = 1) {
   const of = (perPath: number): number => Math.min(1000, Math.max(1, Math.round(perPath * paths * scale)));
+  // 0243: a first estimate (expected=FIRST) is a range from about two thirds of the typical figure; a measured one about four fifths.
+  const first = expectedMode === "FIRST";
+  const low = (perPath: number): number => Math.min(of(perPath), Math.max(1, Math.round(of(perPath) * (first ? 0.66 : 0.8))));
   return {
     month_permille: of(TYPICAL_PERMILLE_PER_PATH.month),
     month_high_permille: of(TYPICAL_PERMILLE_PER_PATH.monthHigh),
-    ...(plan_id === "FREE" ? {} : { day_permille: of(TYPICAL_PERMILLE_PER_PATH.day), day_high_permille: of(TYPICAL_PERMILLE_PER_PATH.dayHigh) })
+    ...(plan_id === "FREE" ? {} : { day_permille: of(TYPICAL_PERMILLE_PER_PATH.day), day_high_permille: of(TYPICAL_PERMILLE_PER_PATH.dayHigh) }),
+    month_low_permille: low(TYPICAL_PERMILLE_PER_PATH.month),
+    ...(plan_id === "FREE" ? {} : { day_low_permille: low(TYPICAL_PERMILLE_PER_PATH.day) }),
+    basis: first ? "FIRST" as const : "MEASURED" as const
   };
 }
 
@@ -1228,9 +1245,12 @@ function ledgerDigest(answer: { answer_id: string; run_ref: string; nodes: { nod
 }
 
 function askAccepted(run: MockRun, waiting: boolean) {
+  // 0243: the figure stored with the hold or the place in line, which the map page shows from Start on.
+  const expected = mockQuotaExpected();
+  const stored = expected === null ? {} : { quota_expected: expected };
   return waiting
-    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY" }
-    : { run_ref: run.runRef, status: "QUEUED" };
+    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored }
+    : { run_ref: run.runRef, status: "QUEUED", ...stored };
 }
 
 function alreadyWaiting() {
@@ -1277,17 +1297,11 @@ const draftPart = (key: string, schema: { safeParse: (body: unknown) => { succes
 });
 const runPauseDraft = draftPart("month_pause", DraftMonthPauseSchema);
 const runQuotaDraft = draftPart("quota_used", DraftRunQuotaUsedSchema);
-const runShareDraft = draftPart("question_share", DraftQuestionShareSchema);
-/**
- * A run read's draft parts: its month pause (W2-7), on a failed run its `quota_used` (owner review 3 Nov), and this
- * question's share of its window (map-f9).
- */
+/** A run read's draft parts: its month pause (W2-7), and on a failed run its `quota_used` (owner review 3 Nov). */
 const runDraftSchema = {
   safeParse: (body: unknown) => {
     const pause = runPauseDraft.safeParse(body);
-    if (!pause.success) return pause;
-    const quota = runQuotaDraft.safeParse(body);
-    return quota.success ? runShareDraft.safeParse(body) : quota;
+    return pause.success ? runQuotaDraft.safeParse(body) : pause;
   }
 };
 const runStartDraftSchema = draftPart("started_at", DraftRunStartedAtSchema);
@@ -1301,17 +1315,6 @@ function investigationBody(investigation: Investigation) {
     digs: investigation.digs.map((record) => ({ ...record, places: [...record.places] })),
     closings: investigation.closings.map((closing) => ({ ...closing }))
   };
-}
-
-/**
- * The owner's screen review (3 Nov 2026, report-d1 A, draft field): the report's share of today on a paid plan while a
- * report can be asked for (no version being written, and none finished since the investigation was last reopened).
- */
-const REPORT_SHARE_PERCENT = 5;
-function reportSharePart(investigation: Investigation, plan: PlanMode = planMode): Record<string, number> {
-  const newest = investigation.closings.at(-1);
-  const askable = newest === undefined ? true : newest.report !== "WRITING" && (investigation.state === "OPEN" || newest.report === "FAILED");
-  return plan === "FREE" || !askable ? {} : { [REPORT_SHARE_KEY]: REPORT_SHARE_PERCENT };
 }
 
 /**
@@ -1361,8 +1364,7 @@ function investigationReports(investigation: Investigation) {
     versions, current: finished?.report_version ?? null,
     // V4 start step, Task 81 (public-f25; branches.ts): whether the person's next "Write my report" would be the debate's first report
     // (Task 56b's flag, the owner's read): false under `#reportwaits` in the debate's question, else true until a report version exists.
-    first_closing_left: mockFirstClosingLeft({ question: root?.question ?? "", versions: versions.length }),
-    ...reportSharePart(investigation)
+    first_closing_left: mockFirstClosingLeft({ question: root?.question ?? "", versions: versions.length })
   };
 }
 
@@ -1471,10 +1473,10 @@ function startupCheck(): number {
   if (shelfProblems.length > 0) throw new Error(`MOCK_SEED_INVALID: GET /v1/answers draft fields:\n${shelfProblems.join("\n")}`);
   check("GET /v1/answers", C.AnswerIndexSchema, contractOrDraft(C.AnswerIndexSchema, index, stripAnswerIndex).body);
   for (const run of runs.values()) {
-    checkDraft(`GET /v1/runs/${run.runRef}`, C.RunProjectionSchema, withQuestionShare(runProjection(run), run, true), stripRun, runDraftSchema);
+    checkDraft(`GET /v1/runs/${run.runRef}`, C.RunProjectionSchema, runProjection(run), stripRun, runDraftSchema);
     // The normal view as its route sends it: a failed run's quota_used is the contract's own since Task 57c, so it stays; the
     // question's share never makes the read fall back and lose its month pause.
-    const normalRun = contractOrDraft(C.RunProjectionSchema, withQuestionShare(withStartedAt(runProjection(run), run, false), run, false), stripRun).body;
+    const normalRun = contractOrDraft(C.RunProjectionSchema, withStartedAt(runProjection(run), run, false), stripRun).body;
     check(`GET /v1/runs/${run.runRef} (normal view)`, C.RunProjectionSchema, normalRun);
     if (run.monthPaused === true && stateOf(run) === "RUNNING" && !("month_pause" in normalRun)) {
       throw new Error(`MOCK_SEED_INVALID: GET /v1/runs/${run.runRef} (normal view) lost its month pause`);
@@ -1486,11 +1488,7 @@ function startupCheck(): number {
     const investigation = investigationOf(run.runRef);
     if (investigation !== undefined) {
       check(`GET /v1/runs/${run.runRef}/investigation (draft)`, DraftInvestigationSchema, investigationBody(investigation));
-      // report-d1: the report's share passes its draft part, and today's contract once it is held back.
-      const reports = investigationReports(investigation);
-      const shareProblems = reportShareProblems(reports);
-      if (shareProblems.length > 0) throw new Error(`MOCK_SEED_INVALID: GET /v1/runs/${run.runRef}/investigation draft fields:\n${shareProblems.join("\n")}`);
-      check(`GET /v1/runs/${run.runRef}/investigation`, C.InvestigationReportsSchema, contractOrDraft(C.InvestigationReportsSchema, reports, stripReportShare).body);
+      check(`GET /v1/runs/${run.runRef}/investigation`, C.InvestigationReportsSchema, investigationReports(investigation));
     }
     if (run.answer === undefined) continue;
     const problems = checkAnswerDraft(run.answer);
@@ -2114,6 +2112,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const plan = url.searchParams.get("plan");
         const usage = url.searchParams.get("usage");
         const pause = url.searchParams.get("pause");
+        const expectedSetting = url.searchParams.get("expected");
+        if (expectedSetting !== null) expectedMode = choice("expected", expectedSetting, EXPECTED_MODES, expectedMode);
         const publicSetting = url.searchParams.get("public");
         const publicStateSetting = url.searchParams.get("publicstate");
         const publishSetting = url.searchParams.get("publish");
@@ -2198,7 +2198,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2209,7 +2209,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2664,7 +2664,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // W2-7 (draft): a debate paused at the month wall says so once the contract knows `month_pause`.
     // Draft (journey-d2): the start time rides along on the draft view, and on the normal view once the contract knows it.
     if (sub === "") {
-      return sendDraftable(withQuestionShare(withStartedAt(runProjection(run), run, draftView), run, draftView), C.RunProjectionSchema, stripRun,
+      return sendDraftable(withStartedAt(runProjection(run), run, draftView), C.RunProjectionSchema, stripRun,
         (body: unknown) => [...issuesOf(runDraftSchema)(body), ...issuesOf(runStartDraftSchema)(body)]);
     }
     if (sub === "answer") {
@@ -2685,16 +2685,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // Draft route (W1-6 / W3-2): the investigation this run belongs to.
       const investigation = investigationOf(run.runRef);
       if (investigation === undefined) return sendJson(req, res, 404, { error: "INVESTIGATION_NOT_FOUND" });
-      // The website reads report versions (R22 W5-1); the draft view keeps the older shape, with its dig links and closings.
-      // report-d1: the website's shape with its draft field (the report's share of today) is at ?shape=reports on the draft view.
+      // The website reads report versions (R22 W5-1); the draft view keeps the older shape, with its dig links and closings, and its
+      // website's shape at ?shape=reports.
       const reports = investigationReports(investigation);
-      if (!draftView) return sendJson(req, res, 200, contractOrDraft(C.InvestigationReportsSchema, reports, stripReportShare).body, C.InvestigationReportsSchema);
-      if (url.searchParams.get("shape") === "reports") {
-        const problems = reportShareProblems(reports);
-        if (problems.length === 0) return sendJson(req, res, 200, reports);
-        process.stderr.write(`[mock] DRAFT BODY FAILED ITS DRAFT SCHEMA for ${method} ${path}: ${problems.join("; ")}\n`);
-        return sendJson(req, res, 500, { error: "MOCK_RESPONSE_INVALID", message: "The mock built a draft body that fails its draft schema; see the mock's log." });
-      }
+      if (!draftView) return sendJson(req, res, 200, reports, C.InvestigationReportsSchema);
+      if (url.searchParams.get("shape") === "reports") return sendJson(req, res, 200, reports, C.InvestigationReportsSchema);
       return sendJson(req, res, 200, investigationBody(investigation), DraftInvestigationSchema);
     }
     if (sub === "events") return streamEvents(req, res, run);

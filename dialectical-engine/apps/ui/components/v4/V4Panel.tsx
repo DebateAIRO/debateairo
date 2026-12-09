@@ -687,7 +687,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   // dig-f7, so focus can come back to it); the share of a press already made is not said again beside it.
   // The typical line ("Usually about … You can still finish your report."), where the server sent it and a share line shows;
   // else today's words.
-  const typical = period === null ? null : typicalShareLine(quota?.typical?.(props.target) ?? null, true, panel.locale);
+  const typical = period === null ? null : typicalShareLine(quota?.typical?.(props.target) ?? null, "dig", panel.locale);
   const shareLine = waiting || starting !== null ? null
     : typical !== null ? t(panel.catalog, typical.key, typical.values)
       : digShareLine(quota?.share(props.target) ?? null, period, panel.catalog);

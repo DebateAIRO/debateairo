@@ -4,7 +4,7 @@ import * as React from "react";
 import {
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, FREE_DIG_PICKS_MAX, FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_EXPIRED,
   START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, type AskParent, type PublicDigParent, type PurposeLines,
-  type QuestionLanguageChoice, type QuestionNotStarted
+  type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
 import { createDebate } from "@/lib/askApi";
@@ -44,7 +44,8 @@ const LANGUAGE_ASKS_PER_PRESS = 4;
 const QUESTION_MIN_LENGTH = 7;
 
 export type V4AskOutcome =
-  | Readonly<{ kind: "STARTED"; runId: string; notJoined?: boolean }>
+  /** `expected`: what the debate is expected to take of the month, as stored with it at Start (the ask's `quota_expected`). */
+  | Readonly<{ kind: "STARTED"; runId: string; notJoined?: boolean; expected?: RunQuotaExpected }>
   /**
    * A pop-up took over (or nothing was sent). `acceptedQuestion`: as on REFUSED, a rewrite accepted before the question check's screen.
    * V4 start step, Task 68 (ask-f2): `noticeNeeded`, the server held a Free question for its notice; the notice now shows above Start
@@ -393,7 +394,7 @@ export function useV4Ask(input: Readonly<{
       let offerShown = false;
       let rechecked = false;
       let settingsRetried = false;
-      let debate: { id: string; public_dig_not_joined?: boolean } | null = null;
+      let debate: { id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected } | null = null;
       while (debate === null) {
         // Rebuilt on every pass: the one retry after a 409 settings-changed (ASK-7) sends the adopted switches.
         const config = v4AskConfig(askMode, now.readingLevel, askSettings, new Date(), now.newDebateCatalog);
@@ -477,7 +478,8 @@ export function useV4Ask(input: Readonly<{
           throw refusal;
         }
       }
-      return { kind: "STARTED", runId: debate.id, ...(debate.public_dig_not_joined === true ? { notJoined: true } : {}) };
+      return { kind: "STARTED", runId: debate.id, ...(debate.public_dig_not_joined === true ? { notJoined: true } : {}),
+        ...(debate.quota_expected === undefined ? {} : { expected: debate.quota_expected }) };
     } catch (exc) {
       // Decision 13: a public page's dig says its refusals in its own words: no level, no count, no code.
       const publicRefusal = parent !== null && "public_ref" in parent ? publicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale, now.publicReportWaits)

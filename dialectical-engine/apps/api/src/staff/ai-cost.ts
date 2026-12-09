@@ -8,17 +8,18 @@ import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
 /**
  * THE OWNER'S AI COST, over HTTP. The Team page's "AI cost" tab: what the vendors were paid for AI calls and web searches,
  * as the spend ledger keeps it. One read covers a span of days (its debates with their whole cost, the charges outside
- * any debate, each vendor's months); the other one debate, asked by the id of the debate, of a dig or of its public page.
+ * any debate, each vendor's months); another one debate, asked by the id of the debate, of a dig or of its public page; the
+ * last what the debates of the last 30 days were expected to take before Start and what they took (0243's comparison).
  * Ids, codes, counts and amounts only, never what a person or a model wrote.
  *
- * Only the Owner: both routes ask TEAM_GRANT and the owner designation before anything is read, and the database asks
+ * Only the Owner: every route asks TEAM_GRANT and the owner designation before anything is read, and the database asks
  * TEAM_GRANT again. They only read, so nothing is written to the staff audit and no alert is sent.
  */
 export class AiCostHttpError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
 export interface AiCostStaffService {
-  repository: Pick<PostgresAiCostRepository, "readSpan" | "readDebate">;
+  repository: Pick<PostgresAiCostRepository, "readSpan" | "readDebate" | "readExpectedComparison">;
   /**
    * Late, not lost (0242): what the site took over on the debate's runs (0165's call waiver: a later try's call at a step its first write
    * already paid for, and a call a Continue bought again), the Owner's alone. Absent: the debate's page says nothing of it.
@@ -28,6 +29,9 @@ export interface AiCostStaffService {
 
 /** How many of a span's dearest debates the page lists: the contract's most. */
 export const AI_COST_DEAREST_DEBATES = 50 as const;
+/** The expected figures' comparison: the last 30 days, and how many of its debates are listed, newest first (the summary counts all). */
+export const AI_COST_EXPECTED_DAYS = 30 as const;
+export const AI_COST_EXPECTED_ROWS = 100 as const;
 
 /** The spending gate a provider ref goes through, so its charges are added up under the vendor that bills them. */
 export function aiCostGateOf(providerRef: string): string | undefined {
@@ -97,5 +101,14 @@ export function registerAiCostRoutes(route: Route, service: () => AiCostStaffSer
     const runs = [...new Set([debate.root_run_id, ...debate.parts.map((part) => part.run_id)])].slice(0, 600);
     const share = await present().siteShare?.(authentication.context, authentication.baseSession.tokenHash, runs).catch(() => null) ?? null;
     return share === null ? debate : shaped(contract.AiCostDebateSchema, () => ({ ...debate, site: share.site }));
+  });
+  route("GET", "/v1/admin/ai-cost/expected", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const authentication = await owner(request);
+    parsed(contract.AiCostExpectedQuerySchema, request.query ?? {});
+    const repository = present().repository;
+    const answer = await read(() => repository.readExpectedComparison(authentication.context, authentication.baseSession.tokenHash,
+      AI_COST_EXPECTED_DAYS, AI_COST_EXPECTED_ROWS));
+    return shaped(contract.AiCostExpectedSchema, () => answer);
   });
 }

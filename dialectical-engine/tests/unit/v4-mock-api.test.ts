@@ -15,7 +15,7 @@ import {
   DraftRoomQueryPartSchema, READ_DEPTHS, RESEARCHED_STATES, splitAsk, splitRoomQuery, stripAnswer, stripRoom, stripRun, stripUsage,
   SUGGESTION_KINDS, SUGGESTION_SIDES, DraftPathRewritesSchema, DraftAnswerDigSchema, DraftMonthPauseSchema, DraftRunQuotaUsedSchema,
   DraftUsageBorrowsSchema, DraftRunStartedAtSchema, answerIndexDraftProblems, DraftShelfRowPartSchema, stripAnswerIndex,
-  DraftQuestionShareSchema, DraftShareScopeSchema, DraftReportSharePartSchema, reportShareProblems, stripReportShare
+  DraftShareScopeSchema
 } from "../../tools/v4-mock-api/web-draft.js";
 import {
   borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_FINISHED_AT, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, SEEDED_NEW_DIGS
@@ -485,7 +485,7 @@ describe("V4 mock API: the new dig model and the money rule", () => {
     }
   });
 
-  it("the quota's windows (owner's screen review, 3 Nov): share_scope and question_share pass their draft schemas and fall back", () => {
+  it("the quota's windows (owner's screen review, 3 Nov): share_scope passes its draft schema and falls back; no question share is drafted", () => {
     // read-f19 / public-f14 / map-f33: the window a room read's share is of, only beside a share.
     for (const scope of ["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH"]) expect(DraftShareScopeSchema.safeParse(scope).success).toBe(true);
     expect(DraftShareScopeSchema.safeParse("SITE_DAY").success).toBe(false);
@@ -497,17 +497,13 @@ describe("V4 mock API: the new dig model and the money rule", () => {
     const held = stripRoom({ ...fits, share_scope: "PERSON_MONTH" });
     expect(Object.keys(held)).not.toContain("share_scope");
     expect(AskRoomResponseSchema.safeParse({ ...fits }).success).toBe(true);
-    // map-f9: what a question has used of that window.
-    expect(DraftQuestionShareSchema.safeParse({ scope: "PERSON_DAY", percent: 11 }).success).toBe(true);
-    expect(DraftQuestionShareSchema.safeParse({ scope: "PERSON_DAY", percent: 11.5 }).success).toBe(false);
-    expect(DraftQuestionShareSchema.safeParse({ scope: "PERSON_GRANT", percent: 11 }).success).toBe(false);
+    // map-f9's "This question" went with its reader (the server never sent it): the mock drafts it no more, and a run read with such a
+    // field is one the contract refuses.
     const run = { run_ref: DIG_RUNS.root, question_line: "Should I move?", state: "SETTLED", terminal_reason: null, hold_until: null };
-    expect(stripRun({ ...run, question_share: { scope: "PERSON_MONTH", percent: 11 } })).toEqual(run);
-    expect(RunProjectionSchema.safeParse(contractOrDraft(RunProjectionSchema, { ...run, question_share: { scope: "PERSON_DAY", percent: 11 } }, stripRun).body).success)
-      .toBe(true);
-    for (const key of ["v4.debate.questionShare.PERSON_DAY", "v4.debate.questionShare.PERSON_MONTH", "v4.room.startShare.PERSON_MONTH", "v4.dig.period.PERSON_MONTH"]) {
-      expect(catalog[key], key).toBeDefined();
-    }
+    expect(RunProjectionSchema.safeParse({ ...run, question_share: { scope: "PERSON_DAY", percent: 11 } }).success).toBe(false);
+    expect(stripRun(run)).toEqual(run);
+    for (const key of ["v4.room.startShare.PERSON_MONTH", "v4.dig.period.PERSON_MONTH"]) expect(catalog[key], key).toBeDefined();
+    expect(Object.keys(catalog).filter((key) => key.startsWith("v4.debate.questionShare."))).toEqual([]);
   });
 
   it("every dig-model and money-rule word the mock plays has its English line in the V4 catalogue", () => {
@@ -649,26 +645,19 @@ describe("V4 mock API: the played climb three levels up (draft, switch climb=PLA
   });
 });
 
-describe("V4 mock API: the report's share of today on the investigation read (owner's screen review, 3 Nov, report-d1)", () => {
+describe("V4 mock API: the investigation read says no share of the report (report-d1)", () => {
   const reports = {
     investigation_id: "1a1a1a1a-5555-4555-8555-555555555555", root_run_id: "55555555-5555-4555-8555-555555555555",
     state: "OPEN", digs: 0, versions: [], current: null
   };
 
-  it("passes its draft part, and today's contract once it is held back", () => {
-    const full = { ...reports, report_share_percent: 5 };
-    expect(reportShareProblems(full)).toEqual([]);
-    expect(reportShareProblems(reports)).toEqual([]);
-    expect(stripReportShare(full)).toEqual(reports);
-    expect(InvestigationReportsSchema.safeParse(stripReportShare(full)).success).toBe(true);
-    expect(InvestigationReportsSchema.safeParse(contractOrDraft(InvestigationReportsSchema, full, stripReportShare).body).success).toBe(true);
-  });
-
-  it("is a whole percent in the dig share's steps of 5, never 0 and never a price", () => {
-    for (const share of [0, 3, 12.5, "5%", 105]) expect(DraftReportSharePartSchema.safeParse({ report_share_percent: share }).success, String(share)).toBe(false);
-    expect(DraftReportSharePartSchema.safeParse({ report_share_percent: 5 }).success).toBe(true);
-    expect(reportShareProblems({ ...reports, report_share_percent: 7 })).toHaveLength(1);
-    expect(["v4.reportStrip.share", "v4.report.publicToo"].filter((key) => !(key in catalog))).toEqual([]);
+  it("is today's contract read: a share of the report is never guessed before it (the debate's finished line says it after)", () => {
+    expect(InvestigationReportsSchema.safeParse(reports).success).toBe(true);
+    expect(InvestigationReportsSchema.safeParse({ ...reports, report_share_percent: 5 }).success).toBe(false);
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).not.toMatch(/report_share_percent|REPORT_SHARE/u);
+    expect(["v4.report.publicToo", "v4.share.reportAdded"].filter((key) => !(key in catalog))).toEqual([]);
+    expect("v4.reportStrip.share" in catalog).toBe(false);
   });
 });
 
@@ -747,7 +736,7 @@ describe("V4 mock API: the reading level kept per question (Task 75d)", () => {
   });
 
   it("the run read serves the level each run was asked at, kept when the ask is accepted", () => {
-    const projection = server.slice(server.indexOf("function runProjection("), server.indexOf("function withQuestionShare("));
+    const projection = server.slice(server.indexOf("function runProjection("), server.indexOf("const MOCK_RUN_SHARE_BASIS_POINTS"));
     expect(projection).toContain("...(level === undefined ? {} : { reading_level: level })");
     const ask = server.slice(server.indexOf("const publicParent = parsed.data.public_parent;"), server.indexOf('log(parent === null ? "QUEUED" : "QUEUED_DIG", runRef);'));
     expect(ask).toContain("const askedLevel = publicParent !== undefined ? publicLevelOf(publicParent.public_ref)");
@@ -1100,7 +1089,7 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     expect(ask.indexOf("const pathRun =")).toBeLessThan(ask.indexOf("const settleAt ="));
     // The answer, the run read and the answer read.
     expect(between("function settledRun(", "settledRun({")).toContain("mockAnswerPathsPart({ run: input.paths, positionNodeIds: POSITION_NODE_IDS, web: base.web })");
-    expect(between("function runProjection(", "function withQuestionShare(")).toContain("mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,");
+    expect(between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS")).toContain("mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,");
     expect(between("function answerNow(", "function withClimb(")).toContain("mockAnswerCarryOn({ run: run.paths, sinceAnswerMs: now - (run.settleAt ?? now) })");
     // #reportwaits: the investigation read's flag, and the press refused before anything closes.
     expect(between("function investigationReports(", "function startupCheck(")).toContain("first_closing_left: mockFirstClosingLeft({ question: root?.question ?? \"\", versions: versions.length })");

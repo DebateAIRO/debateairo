@@ -1,7 +1,8 @@
 // tests/unit/ai-cost-routes.test.ts
 // The Owner's AI cost over HTTP, on fake ports: only the Owner reads, and nothing is read before that is known; the span
 // asks the last 7 days by default and the 50 dearest debates; an id that names no debate answers 404, an absent service 404,
-// and a database answer that does not fit the contract 503. Data is made up.
+// and a database answer that does not fit the contract 503. The expected figures' comparison (0243) is the last 30 days, the Owner's alone.
+// Data is made up.
 import { describe, expect, it } from "vitest";
 import type { AiCostDebateAnswer, AiCostSpanAnswer } from "@debateai/budget";
 import { AiCostHttpError, registerAiCostRoutes } from "../../apps/api/src/staff/ai-cost.js";
@@ -21,7 +22,19 @@ const DEBATE: AiCostDebateAnswer = {
     cached_reported_charges: 0, list_micros: 15, listed_charge_micros: 12, listed_charges: 2, fallback_charges: 0 }]
 };
 
-function world(input: Readonly<{ designation?: string; capable?: boolean; absent?: boolean; span?: unknown; debate?: unknown; fails?: unknown }> = {}) {
+const EXPECTED = {
+  from: "2026-11-10", to: "2026-12-09", debates: 2,
+  rows: [
+    { run_id: ROOT, recorded_at: "2026-12-09T10:00:00.000+00:00", dig: false, basis: "MEASURED", measured_runs: 7, typical_micros: 11_000,
+      low_micros: 8_800, high_micros: 13_750, took_micros: 12_100, state: "FINISHED" },
+    { run_id: "b2000000-0000-4000-8000-000000000002", recorded_at: "2026-12-08T10:00:00.000+00:00", dig: true, basis: "FIRST", measured_runs: 0,
+      typical_micros: 22_000, low_micros: 16_500, high_micros: 39_600, took_micros: 0, state: "RUNNING" }
+  ],
+  summary: { finished: 1, median_took_over_typical: 1.1, above_high: 0, first: 0 }
+};
+
+function world(input: Readonly<{ designation?: string; capable?: boolean; absent?: boolean; span?: unknown; debate?: unknown; expected?: unknown;
+  fails?: unknown }> = {}) {
   const handlers = new Map<string, (request: unknown, reply: unknown) => Promise<unknown>>();
   const reads: unknown[][] = [];
   const headers: Record<string, string> = {};
@@ -29,7 +42,12 @@ function world(input: Readonly<{ designation?: string; capable?: boolean; absent
   registerAiCostRoutes((method, path, handler) => { handlers.set(`${method} ${path}`, handler as never); },
     () => input.absent === true ? undefined : ({ repository: {
       readSpan: async (...args: unknown[]) => { reads.push(["span", ...args]); if ("fails" in input) throw input.fails; return "span" in input ? input.span : SPAN; },
-      readDebate: async (...args: unknown[]) => { reads.push(["debate", ...args]); if ("fails" in input) throw input.fails; return "debate" in input ? input.debate : DEBATE; }
+      readDebate: async (...args: unknown[]) => { reads.push(["debate", ...args]); if ("fails" in input) throw input.fails; return "debate" in input ? input.debate : DEBATE; },
+      readExpectedComparison: async (...args: unknown[]) => {
+        reads.push(["expected", ...args]);
+        if ("fails" in input) throw input.fails;
+        return "expected" in input ? input.expected : EXPECTED;
+      }
     } }),
     () => ({ requireCapability: async (_authentication: unknown, capability: string) => {
       if (capability !== "TEAM_GRANT" || input.capable === false) throw new AiCostHttpError(403, "STAFF_REQUEST_REFUSED");
@@ -90,11 +108,34 @@ describe("the Owner's AI cost", () => {
       .rejects.toEqual(unavailable);
   });
 
+  it("what the debates were expected to take: the last 30 days and at most 100 listed, for the Owner alone, never cached", async () => {
+    const here = world();
+    expect(await here.call("GET /v1/admin/ai-cost/expected")).toEqual(EXPECTED);
+    expect(here.reads).toEqual([["expected", expect.objectContaining({ designation: "OWNER" }), "t", 30, 100]]);
+    expect(here.headers["Cache-Control"]).toBe("no-store");
+    // No question may change the span.
+    await expect(here.call("GET /v1/admin/ai-cost/expected", { query: { days: "7" } })).rejects.toMatchObject({ status: 422, code: "STAFF_INPUT_INVALID" });
+    for (const refused of [world({ designation: "MEMBER" }), world({ capable: false })]) {
+      await expect(refused.call("GET /v1/admin/ai-cost/expected")).rejects.toMatchObject({ status: 403, code: "STAFF_REQUEST_REFUSED" });
+      expect(refused.reads).toEqual([]);
+    }
+    await expect(world({ absent: true }).call("GET /v1/admin/ai-cost/expected")).rejects.toEqual(new AiCostHttpError(404, "NOT_FOUND"));
+    // An answer that does not fit the contract is never shown half.
+    const unavailable = new AiCostHttpError(503, "STAFF_UNAVAILABLE");
+    for (const broken of [null, { ...EXPECTED, rows: [{ ...EXPECTED.rows[0], basis: "GUESS" }] }, { ...EXPECTED, summary: { ...EXPECTED.summary, first: -1 } }]) {
+      await expect(world({ expected: broken }).call("GET /v1/admin/ai-cost/expected")).rejects.toEqual(unavailable);
+    }
+    // None finished: the median is null.
+    const none = { ...EXPECTED, rows: [], debates: 0, summary: { finished: 0, median_took_over_typical: null, above_high: 0, first: 0 } };
+    expect(await world({ expected: none }).call("GET /v1/admin/ai-cost/expected")).toEqual(none);
+  });
+
   it("a read the database stopped at its time limit answers 503; any other failure is left to the staff routes", async () => {
     const stopped = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
     const unavailable = new AiCostHttpError(503, "STAFF_UNAVAILABLE");
     await expect(world({ fails: stopped }).call("GET /v1/admin/ai-cost")).rejects.toEqual(unavailable);
     await expect(world({ fails: stopped }).call("GET /v1/admin/ai-cost/debate/:ref", { params: { ref: ROOT } })).rejects.toEqual(unavailable);
+    await expect(world({ fails: stopped }).call("GET /v1/admin/ai-cost/expected")).rejects.toEqual(unavailable);
     const other = Object.assign(new Error("refused"), { code: "42501" });
     await expect(world({ fails: other }).call("GET /v1/admin/ai-cost")).rejects.toBe(other);
   });

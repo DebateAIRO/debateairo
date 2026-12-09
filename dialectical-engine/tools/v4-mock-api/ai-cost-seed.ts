@@ -27,6 +27,29 @@ const month = (back: number) => {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
 };
 
+/**
+ * What the debates of the last 30 days were expected to take before Start and what their own work took (0243's comparison): a measured
+ * debate a little over its typical figure, a first estimate that went past its high one, a dig still running, and one that stopped.
+ */
+export function aiCostExpected() {
+  const row = (run_id: string, offset: number, dig: boolean, basis: "MEASURED" | "FIRST", typical: number, took: number,
+    state: "RUNNING" | "STOPPED" | "FINISHED") => ({
+    run_id, recorded_at: at(offset), dig, basis, measured_runs: basis === "MEASURED" ? 7 : 0, typical_micros: typical,
+    low_micros: Math.round(typical * (basis === "MEASURED" ? 0.8 : 0.75)), high_micros: Math.round(typical * (basis === "MEASURED" ? 1.25 : 1.8)),
+    took_micros: took, state
+  });
+  return {
+    from: day(29), to: day(0), debates: 4,
+    rows: [
+      row(DIG, 0.5, true, "FIRST", 11_000, 4_400, "RUNNING"),
+      row(DEBATE, 1, false, "MEASURED", 44_000, 48_400, "FINISHED"),
+      row("a7000000-0000-4000-8000-000000000003", 3, false, "FIRST", 22_000, 41_800, "FINISHED"),
+      row("a7000000-0000-4000-8000-000000000004", 6, false, "MEASURED", 33_000, 9_900, "STOPPED")
+    ],
+    summary: { finished: 2, median_took_over_typical: 1.5, above_high: 1, first: 1 }
+  };
+}
+
 /** The span of the last `days` days. The longer spans hold more debates and more money. */
 export function aiCostPage(days: number) {
   const scale = days >= 90 ? 9 : days >= 30 ? 3 : 1;

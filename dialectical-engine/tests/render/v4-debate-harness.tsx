@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
-import type { ContinueOutcome, QuestionShare } from "../../apps/ui/lib/v4/money.js";
+import type { ContinueOutcome, RunShareRead } from "../../apps/ui/lib/v4/money.js";
 import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import type { DigTrail, V4Load } from "../../apps/ui/lib/v4/load.js";
 import type { DigProgressRead } from "../../apps/ui/lib/v4/digProgress.js";
@@ -112,8 +112,11 @@ export const harness = {
   roomAgain: null as AskRoom | null,
   /** How many times the dig's room read was asked again (each quota moment, each return to the tab). */
   roomAgainReads: 0,
-  /** map-f9: the run read's "This question" share (null: the server does not say it). */
-  questionShare: null as QuestionShare | null,
+  /**
+   * What the finished run's read says of its share (lib/v4/money.ts readRunShare): the whole, its own work's and the figure stored at
+   * Start. Null (the default): the page's own read, as before.
+   */
+  runShare: null as RunShareRead | null,
   /**
    * dig-f9: useV4Ask's crisis check, run at a dig's press on its own views (true: the help screen opened). By default
    * the real patterns decide, as useV4Ask's own check does.
@@ -204,7 +207,7 @@ export function resetHarness(): void {
   harness.digShareReads = [];
   harness.roomAgain = null;
   harness.roomAgainReads = 0;
-  harness.questionShare = null;
+  harness.runShare = null;
   harness.offerCrisisHelp = vi.fn((words: readonly string[]) => words.some((text) => detectCrisis(text).crisis));
   harness.freePublicNotice = false;
 }
@@ -302,7 +305,9 @@ export function moneyMock(original: Record<string, unknown>) {
       harness.roomAgainReads += 1;
       return harness.roomAgain;
     },
-    readQuestionShare: async () => harness.questionShare
+    readRunShare: (runId: string) => harness.runShare === null
+      ? (original.readRunShare as (runId: string) => Promise<unknown>)(runId)
+      : Promise.resolve({ ...harness.runShare, final: true })
   };
 }
 

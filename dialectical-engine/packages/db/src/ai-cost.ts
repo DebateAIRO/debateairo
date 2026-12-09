@@ -2,9 +2,10 @@ import type { Pool, QueryResultRow } from "pg";
 import type { StaffContext } from "@debateai/kernel";
 
 /**
- * The Owner's AI cost page on the Team page: the spend ledger's charges added up by the database's two staff doors,
- * staff.read_ai_cost (a span of days) and staff.read_ai_cost_debate (one debate, asked by the id of the debate, of one
- * of its digs or of its public page). Both ask TEAM_GRANT inside the database. Run on the API's billing role, as the
+ * The Owner's AI cost page on the Team page: the spend ledger's charges added up by the database's staff doors,
+ * staff.read_ai_cost (a span of days), staff.read_ai_cost_debate (one debate, asked by the id of the debate, of one
+ * of its digs or of its public page) and staff.read_expected_comparison (what the debates were expected to take, 0243).
+ * Each asks TEAM_GRANT inside the database. Run on the API's billing role, as the
  * failed steps' list is. Ids, codes, counts and amounts only. The answers come back as the database wrote them; the
  * API arranges them (`@debateai/budget`'s buildAiCostPage and buildAiCostDebate) and checks them against the contract.
  */
@@ -47,5 +48,14 @@ export class PostgresAiCostRepository {
   async readDebate(context: StaffContext, tokenHash: string, ref: string): Promise<unknown> {
     return (await reportQuery<{ cost: unknown }>(this.pool, "SELECT staff.read_ai_cost_debate($1::jsonb,$2,$3::uuid) AS cost",
       [context, tokenHash, ref]))?.cost ?? null;
+  }
+
+  /**
+   * What the debates whose expected figure was stored in the last `days` UTC days were expected to take and took, at most `limit`
+   * listed (0243's door, TEAM_GRANT asked inside the database before and after).
+   */
+  async readExpectedComparison(context: StaffContext, tokenHash: string, days: number, limit: number): Promise<unknown> {
+    return (await reportQuery<{ comparison: unknown }>(this.pool, "SELECT staff.read_expected_comparison($1::jsonb,$2,$3,$4) AS comparison",
+      [context, tokenHash, days, limit]))?.comparison ?? null;
   }
 }

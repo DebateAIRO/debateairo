@@ -21,10 +21,10 @@ import type { DigView } from "./types.js";
  * of the press). Otherwise no time is said. "Taking longer than usual" (report-f8) counts its 15 minutes from that start,
  * or else from when this visit first saw the version being written, never from the press.
  *
- * Three things the page reads that today's server does not send yet (each absent = today's behaviour; see the track's
- * server notes): the report's share of today on the investigation read (`report_share_percent`), and the answer's
- * "carry on to the report" box (`branches.carry_on_to_report`, the start-step's). The third, whether the question is
- * public, is today's visibility read (GET /v1/runs/{id}/visibility). Nothing here is kept in the browser.
+ * One thing the page reads that the server may not send (absent = today's behaviour): the answer's "carry on to the report" box
+ * (`branches.carry_on_to_report`, the start-step's). Whether the question is public is today's visibility read
+ * (GET /v1/runs/{id}/visibility). What the report used of the month is said after it, on the debate's own finished line (lib/v4/money.ts
+ * `runShareLines`), never guessed before it. Nothing here is kept in the browser.
  */
 
 export type ReportStage =
@@ -223,19 +223,6 @@ export function reportOlderOnMap(input: Readonly<{
   if (input.publicReportOlder) return true;
   if (changedSince === null || changedSince === undefined || changedSince.since_report_version === null || changedSince.count === 0) return false;
   return !reportCoversChanges(stage, changedSince.since_report_version);
-}
-
-/** The investigation read's optional field (not in the contract yet): the report's share of today, a whole percent. */
-export const REPORT_SHARE_FIELD = "report_share_percent";
-
-/**
- * report-d1: roughly what share of today's quota writing the report uses, once the server says it (the way a dig's
- * "about 20% of today" comes from the room read). Never guessed: absent, unreadable or not a whole percent above 0 is null.
- */
-export function reportSharePercentOf(read: InvestigationReports | null): number | null {
-  if (read === null) return null;
-  const value = (read as InvestigationReports & Readonly<Record<string, unknown>>)[REPORT_SHARE_FIELD];
-  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 100 ? value : null;
 }
 
 /** The start step's answer member (`Answer.branches`, not in this contract yet) and its box. */

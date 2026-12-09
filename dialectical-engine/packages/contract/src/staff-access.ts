@@ -562,6 +562,28 @@ export const AiCostDebateSchema = z.object({
 }).strict();
 export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
 
+/** The expected figures' comparison takes no question: it is always the last 30 days. */
+export const AiCostExpectedQuerySchema = z.object({}).strict();
+/**
+ * What the debates of the last days were expected to take and what they took (migration 0243's staff.read_expected_comparison, the
+ * Owner's door): each debate or dig whose figure was stored, newest first, with the figure as stored before Start (typical, low and high,
+ * its basis, how many finished runs it was measured from) and what its own work was charged (its debate, its story and what follows a
+ * dig, never a report: the scope the figure predicts); one summary over the finished ones: how many, the median of what each took over
+ * its typical figure (null when none finished), how many took more than their high figure, how many were first estimates.
+ */
+export const AiCostExpectedSchema = z.object({
+    from: AiCostDaySchema, to: AiCostDaySchema, debates: AiCostCountSchema,
+    rows: z.array(z.object({
+        run_id: z.uuid(), recorded_at: AiCostInstantSchema, dig: z.boolean(), basis: z.enum(["MEASURED", "FIRST"]),
+        measured_runs: z.number().int().min(0).max(1000), typical_micros: AiCostMicrosSchema, low_micros: AiCostMicrosSchema,
+        high_micros: AiCostMicrosSchema, took_micros: AiCostMicrosSchema, state: z.enum(["RUNNING", "STOPPED", "FINISHED"])
+    }).strict()).max(500),
+    summary: z.object({
+        finished: AiCostCountSchema, median_took_over_typical: z.number().min(0).nullable(), above_high: AiCostCountSchema, first: AiCostCountSchema
+    }).strict()
+}).strict();
+export type AiCostExpected = z.infer<typeof AiCostExpectedSchema>;
+
 /**
  * The Owner's "AI problems" on the Team page (migration 0234): the AI calls of a span of days that were cut off at their output
  * limit, refused by their step's own check or not answered by the vendor, and the backups asked, each with how it ended, what it
@@ -839,7 +861,7 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/preview-buyers", "POST /v1/admin/preview-buyers/find", "POST /v1/admin/preview-buyers", "DELETE /v1/admin/preview-buyers/{ref}",
         "GET /v1/admin/recovery-permits", "POST /v1/admin/recovery-permits/{ref}/approve", "POST /v1/admin/recovery-permits/{ref}/refuse",
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
-        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
+        "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-cost/expected", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
         "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
         "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry",

@@ -59,8 +59,6 @@ export type V4ReportStripProps = Readonly<{
   place: ReportStripPlace;
   /** Whether any dig was made: the line on what the report covers says so. */
   hasDigs: boolean;
-  /** The report's share of today, once the server says it (never guessed); null: the line is left out. */
-  sharePercent: number | null;
   /** report-f15: a Free question that is public: "your report will be public too". */
   publicLine: boolean;
   /** The first question's run id: a dig of it still in its Undo window is named. */
@@ -99,7 +97,7 @@ export function V4ReportStrip(props: V4ReportStripProps) {
     event.stopPropagation();
     props.onNotYet();
   };
-  const described = [`${id}-covers`, props.sharePercent === null ? null : `${id}-share`, `${id}-rest`,
+  const described = [`${id}-covers`, `${id}-rest`,
     props.publicLine ? `${id}-public` : null, waits === null ? null : waitsId].filter((part): part is string => part !== null).join(" ");
   // The design's strip that asks for the report (12-map.js reportStrip): the crest and the two lights, an orange tile (it asks),
   // its head, what the report brings, what it uses and what rests meanwhile, then Write it and Not yet.
@@ -119,9 +117,6 @@ export function V4ReportStrip(props: V4ReportStripProps) {
         {t(catalog, props.hasDigs ? "v4.reportStrip.covers" : "v4.reportStrip.coversNoDigs")}
       </p>
       <p className="sm t2 m4RepStripLine">
-        {props.sharePercent === null ? null : (
-          <><span id={`${id}-share`} data-report-share="">{t(catalog, "v4.reportStrip.share", { percent: props.sharePercent })}</span>{" "}</>
-        )}
         <span id={`${id}-rest`}>{t(catalog, "v4.reportStrip.digsWait")}</span>
       </p>
       <V4ReportDigWait runId={props.rootRunId} catalog={catalog} />

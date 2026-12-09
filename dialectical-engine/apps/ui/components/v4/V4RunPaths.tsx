@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { CarryOnPart, RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
@@ -49,6 +50,8 @@ export function V4RunRoot(props: Readonly<{
   locale: string;
   /** W2L-4: where focus goes when the pause block goes with Continue held (the first card's question); absent: nowhere. */
   pauseFocusAfter?: () => HTMLElement | null;
+  /** While the run is live: what its own work used so far beside what it was expected to take (V4LiveShare.tsx); absent: nothing. */
+  usage?: ReactNode;
 }>) {
   const { map, run, catalog, locale } = props;
   // Task 61's rule (V4MapCarryOnLine): the line shows only once built, on a map whose box was ticked, with the running part.
@@ -94,6 +97,7 @@ export function V4RunRoot(props: Readonly<{
           locale={locale}
         />
       )}
+      {props.usage ?? null}
       {paths.length === 0 ? null : (
         <section className="stack g12 m4RunPhonePaths" aria-labelledby="v4-run-your-paths">
           <h3 className="h-sec m4PanelH3" id="v4-run-your-paths">{t(catalog, "v4.paths.yourPaths")}</h3>

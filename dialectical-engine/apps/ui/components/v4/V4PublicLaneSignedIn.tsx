@@ -91,7 +91,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   // The typical line, where the room read carries one beside the share: a public page's, so without the map's "You can still
   // finish your report".
   const typicalLine = useMemo(() => {
-    const line = share === null ? null : typicalShareLine(digTypicalShare(room), false, locale);
+    const line = share === null ? null : typicalShareLine(digTypicalShare(room), "publicDig", locale);
     return line === null ? null : t(catalog, line.key, line.values);
   }, [share, room, locale, catalog]);
   // The room read for a dig on this page, one per mode: what a dig of one path, or of one path for each candidate, takes, as the owner's
@@ -101,7 +101,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const digRoom = digRooms[effectiveDigMode(mode, planTier)];
     const percent = publicDigShare(digRoom);
     if (percent === null) return null;
-    const typical = typicalShareLine(digTypicalShare(digRoom), false, locale);
+    const typical = typicalShareLine(digTypicalShare(digRoom), "publicDig", locale);
     return { percent, line: typical !== null ? t(catalog, typical.key, typical.values)
       : `${t(catalog, "v4.undo.barShare", { percent })} ${publicDigPeriodLine(digRoom, catalog)}` };
   }, [digRooms, planTier, locale, catalog]);
@@ -109,7 +109,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   const digBriefWide = useCallback((picks: boolean, mode: DigMode): DigBriefWide => {
     const digRoom = digRooms[effectiveDigMode(mode, planTier)];
     return digBriefWideOf({ room: digRoom, picks, locale, line: (one) => {
-      const typical = typicalShareLine(one.typical, false, locale);
+      const typical = typicalShareLine(one.typical, "publicDig", locale);
       if (typical !== null) return t(catalog, typical.key, typical.values);
       return one.percent === null ? null : `${t(catalog, "v4.undo.barShare", { percent: one.percent })} ${publicDigPeriodLine(digRoom, catalog)}`;
     } });
