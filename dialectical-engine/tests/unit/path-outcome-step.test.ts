@@ -17,7 +17,7 @@ import {
   type PromptPacket,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type TokenCounter
 } from "@debateai/providers";
-import { PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_CONTRACT_ID, writePathOutcome } from "@debateai/story";
+import { PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome } from "@debateai/story";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import {
   pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
@@ -164,7 +164,7 @@ describe("one path's answer so far", () => {
     expect(PathOutcomeSchema.parse(outcome)).toEqual(outcome);
     expect(store.rows.get("b1")).toEqual(outcome);
     expect(store.recorded).toEqual(["b1"]);
-    expect(requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([PATH_OUTCOME_WRITER_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
+    expect(requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([PATH_OUTCOME_WRITER_V2_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
     expect(requests.map((request) => request.bound.tokenCeiling)).toEqual([8192, 16_384]);
     expect(requests.every((request) => request.contractHash === engineContractHash())).toBe(true);
     expect(requests.every((request) => request.sentInputTokensBelow === ANTHROPIC_TOKEN_COUNT.line)).toBe(true);

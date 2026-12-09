@@ -75,7 +75,7 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
     for (const request of [...vendors.haiku.requests, ...vendors.glm.requests]) expect(request.contractHash).toBe(engineContractHash());
     expect(vendors.haiku.requests[0]!.bound.tokenCeiling).toBe(8192);
     // A dig's own rewrite asks the v4 pair: it says what the dig settled and left open.
-    expect(readPromptFrame(vendors.haiku.requests[0]!.packet).contractId).toBe("path-rewrite.writer.v4");
+    expect(readPromptFrame(vendors.haiku.requests[0]!.packet).contractId).toBe("path-rewrite.writer.v5");
     expect(readPromptFrame(vendors.glm.requests[0]!.packet).contractId).toBe("path-rewrite.checker.v4");
     // The checker reads the rewrite code kept, after the material; the point dug is the dig's one pick.
     const checked = fieldsOf(vendors.glm.requests[0]!.packet);

@@ -192,7 +192,7 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
 /** The path writer, either version: a dig's own rewrite asks v4, a climb's rewrite of a path above v3. */
-const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.writer\.v[34]$/u.test(contractOf(packet));
+const isRewriteWriter = (packet: PromptPacket): boolean => /^path-rewrite\.(?:writer\.v[345]|climb-writer\.v1)$/u.test(contractOf(packet));
 let texts = 0;
 /** `rewriteCheckUnusable`: while it says so, every reply to the rewrite's checker (and its backups) is unusable, as GLM's and DeepSeek's were on the live site. */
 type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failCheck?: boolean; writeWith?: string; rewriteCheckUnusable?: () => boolean;
@@ -235,7 +235,7 @@ function vendors(script: Script = {}) {
         : contract.startsWith("answer-update.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }],
           moved: `The answer now weighs what the dig found, version ${String(texts)}.`, settled: "", still_open: null })
         : fittingRewrite(packet, { line: `${script.writeWith ?? "Partly"}: draft ${String(++texts)} of what the pier does for the town.`,
-          ...(contract === "path-rewrite.writer.v4" ? digResult : {}) });
+          ...(contract === "path-rewrite.writer.v5" ? digResult : {}) });
       return new Response(JSON.stringify({ id: `${name}-${String(sent.length)}`, model, choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
@@ -906,7 +906,7 @@ describe("a dig on a card under the main question adds one path to the public de
     // The writer started from the card's text: a new path with no summary, no points and no fate (nobody weighed it: never "set aside"),
     // told the card as the point dug and the dig's own question.
     const [writer] = writersOf(world.sent);
-    expect(contractOf(writer!)).toBe("path-rewrite.writer.v4");
+    expect(contractOf(writer!)).toBe("path-rewrite.writer.v5");
     expect(pathFieldOf(writer!)).toEqual({ new: true, line: CHANGE_TEXT, points: [], sources: [] });
     expect(JSON.parse(fieldsOf(writer!).get("dug")!)).toEqual({ kind: "what would change the answer", text: CHANGE_TEXT });
     expect(fieldsOf(writer!).get("dig_question")).toBe("Would winter ridership fill it?");

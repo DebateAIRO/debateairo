@@ -133,6 +133,43 @@ export const PATH_OUTCOME_SEALED_CONTRACTS: readonly PromptContract[] = Object.f
   PATH_OUTCOME_WRITER_PROMPT_CONTRACT, PATH_OUTCOME_CHECKER_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- version 2 of the writer: the rules code holds it to */
+
+/**
+ * Version 1's form, with the rules code's checks hold every reply to said where the AI reads them (code's form, not the owners'
+ * wording): which refs stand in rests_on and which never do (a page's ref, the word path), that no text a reader meets names a
+ * point's or a page's ref, and that a source in another language is given in a faithful translation, never quoted in its own words
+ * (the reply-language check refuses a quoted span of six words or more that reads as another language). The instruction is
+ * version 1's, word for word. SEALED, in the engine's seal; version 1 stays sealed, unused.
+ */
+export const PATH_OUTCOME_WRITER_V2_CONTRACT_ID = "path.outcome.v2" as const;
+export const PATH_OUTCOME_WRITER_V2_ANSWER_FORM = [
+  STRICT,
+  "{",
+  "  \"line\": non-empty string,",
+  "  \"summary\": non-empty string,",
+  `  "fate": ${union(StoryFateSchema.options)},`,
+  "  \"what_changed\": [{ \"text\": non-empty string, \"rests_on\": [<the ref of a point>, ...] }, ...],",
+  `  "view": { "outcome": ${union(POINT_OF_VIEW_OUTCOMES)}, "scope": ${union(POINT_OF_VIEW_SCOPES)}, "reason": non-empty string } | null`,
+  "}",
+  "line is the path's answer so far in one line and summary its short text. fate is what became of the path. what_changed has 1 "
+    + `to ${String(PATH_RESULT_LIMITS.whatChangedMax)} entries, each one plain sentence; its rests_on names every point the sentence rests on, `
+    + `at most ${String(PATH_OUTCOME_RESTS_ON_MAX)}, each copied exactly from the ref of a point in the points field. Only those point refs `
+    + "stand in rests_on: never the ref of a page in the sources field, never the word path, and never a ref the points field does not "
+    + "give; one such entry refuses the whole answer. view is an object "
+    + "exactly when the material gives the person's own words (the own_words field), and null otherwise; its reason is one plain "
+    + "sentence. No text names the ref of a point or of a page (such as P3 or W2): say in plain words what it says. Write every text in "
+    + "the question's language; a source in another language is said in a faithful translation, never quoted in its own words. When a "
+    + "later block carries revision_problems right after your own earlier answer, correct what those problems name, keep the rest as it "
+    + "is, and return the whole corrected answer in this form."
+].join("\n");
+/** The writer v2, sealed: version 1's instruction and version 2's form. */
+export const PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: PATH_OUTCOME_WRITER_V2_CONTRACT_ID, instruction: PATH_OUTCOME_WRITER_INSTRUCTION, answerForm: PATH_OUTCOME_WRITER_V2_ANSWER_FORM
+});
+/** The writer v2, in the order `engineSealedContracts()` appends it (after the path steps' and what a dig gives back). */
+export const PATH_OUTCOME_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT]);
+
 /**
  * The two contracts a call sends: the draft, then the reader sentence (the writer's, or the answer checker's) after a blank line
  * only when the run has a reading level (the story's rule), then the locked language's one sentence last (today's directive for a
@@ -145,7 +182,8 @@ export function pathOutcomeContractsFor(readingLevel: ReadingLevel | null, langu
     instruction: `${contract.instruction}${readingLevel === null ? "" : `\n\n${readerSentence}`}\n\n${languageDirectiveFor(languageName, language)}`
   });
   return Object.freeze({
-    writer: told(PATH_OUTCOME_WRITER_PROMPT_CONTRACT, READER_SENTENCE_WRITING),
+    // The writer v2: the rules code holds a reply to, said in its form.
+    writer: told(PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT, READER_SENTENCE_WRITING),
     checker: told(PATH_OUTCOME_CHECKER_PROMPT_CONTRACT, READER_SENTENCE_ANSWER_CHECKER)
   });
 }

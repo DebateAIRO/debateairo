@@ -241,7 +241,7 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     const failing = "Made-up path three that never gets an answer";
     // The third path's answer-so-far writer (its own title in the material) never sends a draft, so that path ends FAILED and the
     // debate still answers.
-    world.setScript((contract, request, chat, field) => contract === "path.outcome.v1" && chat.includes(failing)
+    world.setScript((contract, request, chat, field) => contract === "path.outcome.v2" && chat.includes(failing)
       ? { content: "no draft here" } : panelAgrees(contract, request, chat, field));
     try {
       const { runId: root } = await startPathDebate(ana, "Should Harbour Town open the old fort to visitors?", { settings: PREMIUM, width: 5, carryOn: true,

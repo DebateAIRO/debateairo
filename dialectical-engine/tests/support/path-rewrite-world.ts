@@ -89,7 +89,7 @@ export function fieldsOf(packet: PromptPacket): ReadonlyMap<string, string> {
 }
 export const isChecker = (packet: PromptPacket): boolean => packet.messages[0]!.content.includes("path-rewrite.checker.v");
 
-/** The writer version a packet asks ("v3" for a climb's rewrite, "v4" for a dig's own). */
+/** The writer version a packet asks ("v3" for a climb's rewrite, its climb-writer too; "v4" or "v5" for a dig's own). */
 export const rewriteVersionOf = (packet: PromptPacket): string => /path-rewrite\.writer\.(v\d+)/u.exec(packet.messages[0]!.content)?.[1] ?? "v3";
 
 /**
@@ -99,7 +99,8 @@ export const rewriteVersionOf = (packet: PromptPacket): string => /path-rewrite\
  */
 export function fittingRewrite(packet: PromptPacket, change: Readonly<Record<string, unknown>> = {}): string {
   const fields = fieldsOf(packet);
-  const v4 = rewriteVersionOf(packet) === "v4";
+  // A dig's own rewrite: v4's reply, which v5 asks too (its form only says the code's rules).
+  const v4 = ["v4", "v5"].includes(rewriteVersionOf(packet));
   const digPaths = JSON.parse(fields.get("dig_paths") ?? "[]") as Array<{ ref: string }>;
   const picks = JSON.parse(fields.get("picks") ?? "[]") as Array<{ marked: string }>;
   const own = picks.some((pick) => pick.marked !== "AI_SUGGESTION");
