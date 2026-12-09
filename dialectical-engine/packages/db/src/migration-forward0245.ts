@@ -16,7 +16,7 @@ const NAME = "0245_team_tools_unlock.sql";
 const VERSION = "team-tools-unlock-forward0245-v1";
 const MANIFEST_PATH = "lineage/team-tools-unlock-forward0245.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0242_late_work.sql";
+const PREVIOUS = "0243_run_expected_figure.sql";
 /** The seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "staff.guard_tools_unlock_request()",

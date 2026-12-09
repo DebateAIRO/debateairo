@@ -21,6 +21,7 @@ import {
   FORGET_ERASED_DEBATE_PUBLIC_TREE,
   FORGET_ERASED_DEBATE_PUBLISH_WAIT,
   FORGET_ERASED_DEBATE_LATE_WORK,
+  FORGET_ERASED_DEBATE_EXPECTED_FIGURE,
   FORGET_ERASED_DEBATE_INVESTIGATION,
   FORGET_ERASED_DEBATE_PAGE_MEMORY,
   FORGET_ERASED_DEBATE_WEB_EVIDENCE,
@@ -79,7 +80,9 @@ const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   // 0237: its publishing wait and the refusal codes it keeps.
   FORGET_ERASED_DEBATE_PUBLISH_WAIT,
   // 0242: its late story or report, with a late story's sealed material.
-  FORGET_ERASED_DEBATE_LATE_WORK
+  FORGET_ERASED_DEBATE_LATE_WORK,
+  // 0243: the expected figure it was asked with.
+  FORGET_ERASED_DEBATE_EXPECTED_FIGURE
 ] as const);
 /** K02 (0178): erasure capabilities in the erasure_reconcile schema, which the N-1 release (counting identity, core, serve) does not attest. Resolved by OID, never by text, on the attested pool; each entry lands with its 0178 section. */
 const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([

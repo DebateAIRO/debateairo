@@ -10,7 +10,7 @@ import {
   isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type EngineVersionPolicy, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
-import { askStartShapeOf, startStepWidthsFor, type AskStartShape } from "./debate-shape-ask.js";
+import { askStartShapeOf, carriedPicksOf, startStepWidthsFor, type AskStartShape } from "./debate-shape-ask.js";
 import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
@@ -368,11 +368,13 @@ function checkWidth(chosen: StartPaths, widths: DebateShapeWidths, plan: DebateS
 
 /** A dig with picks and no start_paths (an old page): one path per pick, in pick order, How wide = the picks. */
 function pathsOfPicks(widths: DebateShapeWidths, plan: DebateShapePlanKey, dig: StartDig | null): VerifiedStartPaths {
-  if (dig === null || dig.picks.length === 0) throw new TypeError("START_PATHS_NOT_GIVEN");
-  if (!startPathsFit(widths, plan, dig.picks.length)) throw tooMany();
+  // One path per pick (`carriedPicksOf`, the rule the room read plans a dig's picks with).
+  const carried = dig === null ? null : carriedPicksOf(dig.picks.length);
+  if (dig === null || carried === null) throw new TypeError("START_PATHS_NOT_GIVEN");
+  if (!startPathsFit(widths, plan, carried.count)) throw tooMany();
   const paths = Object.freeze(dig.picks.map((pick, index) =>
     storedPathOf(index, dig.pickAuthors[index]!, digPathTitleOf(pick.text), pick.text, [pickMemberOf(index + 1, dig)])));
-  return Object.freeze({ source: "DIG_PICKS" as const, width: paths.length, chosenBy: "PERSON" as const, carryOnToReport: false,
+  return Object.freeze({ source: carried.source, width: carried.count, chosenBy: "PERSON" as const, carryOnToReport: false,
     questionSwap: null, paths, menu: null, ownWords: setOwnWordsOf(paths, dig), questionEdited: false });
 }
 
