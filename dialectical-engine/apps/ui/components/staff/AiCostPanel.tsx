@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ContractHttpError, type AiCostDebate, type AiCostPage } from "@debateai/contract";
+import { ContractHttpError, type AiCostDebate, type AiCostExpected, type AiCostPage } from "@debateai/contract";
 import { createAiCostClient, type AiCostClient } from "../../lib/aiCostApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
@@ -9,7 +9,7 @@ import staffEnglish from "../../messages/en/staff.json";
 import { AiCallsTable, type AiCallsClient } from "./AiCallsTable";
 import { Btn, Failed, Field, Hd, None, Plain, Select, Tray } from "./StaffParts";
 import { StepName } from "./StepName";
-import { firstId, formatCost, formatCount, formatShare, listLine, planWords, shortId } from "./aiCostWords";
+import { firstId, formatCost, formatCount, formatRatio, formatShare, listLine, planWords, shortId } from "./aiCostWords";
 
 const K = "staff.aiCost";
 /** The spans the Owner can choose, in days; the first is the one the tab opens on. */
@@ -26,9 +26,9 @@ function Table({ head, rows, attrs = {} }: { head: readonly ReactNode[]; rows: r
 }
 
 /**
- * The Owner's "AI cost": what debates really cost in AI money, to see what to improve and where the money goes. Three
+ * The Owner's "AI cost": what debates really cost in AI money, to see what to improve and where the money goes. Four
  * groups: one debate taken apart (by part, by step, by model, then every AI call it made), the recent debates with the dearest
- * ones listed, and each vendor's charges by month. The server is the only judge of who the Owner is: a refused read of the recent debates
+ * ones listed, what the debates of the last 30 days were expected to take beside what they took, and each vendor's charges by month. The server is the only judge of who the Owner is: a refused read of the recent debates
  * renders nothing at all. A later read the server could not finish keeps the last answer on the page and says so.
  */
 export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: { client?: AiCostClient; catalog?: MessageCatalog; locale?: LocaleCode }) {
@@ -38,14 +38,19 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
   const [spanFailed, setSpanFailed] = useState(false);
   const [pasted, setPasted] = useState("");
   const [looked, setLooked] = useState<Looked>({ kind: "none" });
+  const [expected, setExpected] = useState<AiCostExpected | null>(null);
+  const [expectedFailed, setExpectedFailed] = useState(false);
   const reads = useRef(0);
   const looks = useRef(0);
+  /** The comparison is always the last 30 days: read once the Owner is known, not again for each span chosen. */
+  const expectedAsked = useRef(false);
+  const expectedReads = useRef(0);
   const daysNow = useRef(days);
   async function load(span: number) {
     const current = ++reads.current;
     try {
       const value = await api.readSpan(span);
-      if (current === reads.current) { setPage(value); setSpanFailed(false); }
+      if (current === reads.current) { setPage(value); setSpanFailed(false); if (!expectedAsked.current) { expectedAsked.current = true; void loadExpected(); } }
     } catch (failure) {
       if (current !== reads.current) return;
       // A read the server could not finish, or that never reached it, keeps what is already shown and says so. A refusal
@@ -55,14 +60,24 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
       setSpanFailed(serverFault);
     }
   }
+  /** The expected figures' comparison, read once the span says this is the Owner; a failed read says so. */
+  async function loadExpected() {
+    const current = ++expectedReads.current;
+    try {
+      const value = await api.readExpected();
+      if (current === expectedReads.current) { setExpected(value); setExpectedFailed(false); }
+    } catch {
+      if (current === expectedReads.current) setExpectedFailed(true);
+    }
+  }
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; looks.current++; setPage(null); setSpanFailed(false); setLooked({ kind: "none" }); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; looks.current++; setPage(null); setSpanFailed(false); setLooked({ kind: "none" }); expectedAsked.current = false; expectedReads.current++; setExpected(null); setExpectedFailed(false); } else void load(daysNow.current);
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);
-    return () => { reads.current++; looks.current++; window.removeEventListener("debateai:staff-authority-changed", authorityChanged); api.cancel(); };
+    return () => { reads.current++; looks.current++; expectedReads.current++; window.removeEventListener("debateai:staff-authority-changed", authorityChanged); api.cancel(); };
   }, [api]);
   if (page === null) return null;
 
@@ -157,6 +172,15 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
       </div>
     </Tray>
 
+    <Tray id="cost-expected" icon="eye" kind="tell" title={t(catalog, `${K}.expected.title`)} hint={t(catalog, `${K}.expected.hint`)} attrs={{ "data-ai-cost-expected": "" }}>
+      <div className="panel stack g16">
+        <div role="status" data-ai-cost-expected-said>
+          {expectedFailed ? <Failed>{t(catalog, `${K}.expected.failed`)}</Failed> : null}
+        </div>
+        {expected === null ? null : <ExpectedRows expected={expected} catalog={catalog} locale={locale} cost={cost} day={day} open={lookFromRow}/>}
+      </div>
+    </Tray>
+
     <Tray id="cost-vendors" icon="card" kind="tell" title={t(catalog, `${K}.vendors.title`)} hint={t(catalog, `${K}.vendors.hint`)} attrs={{ "data-ai-cost-vendors": "" }}>
       <div className="panel stack g16">
         {page.vendors.length === 0 ? <None>{t(catalog, `${K}.vendors.none`)}</None>
@@ -164,6 +188,38 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
             rows={page.vendors.map((line) => [`${line.month} ${line.vendor}`, [month(line.month), line.vendor, cost(line.charge_micros), count(line.charges)]] as const)}/>}
       </div>
     </Tray>
+  </>;
+}
+
+/**
+ * What the debates of the last 30 days were expected to take before Start and what their own work took: one summary line over the
+ * finished ones (how many, the median of taken over expected, how many went above the high figure, how many were first estimates),
+ * then each debate, newest first, with the figure as stored (about its typical, up to its high; or a first estimate's range), what it
+ * took and taken over expected.
+ */
+function ExpectedRows({ expected, catalog, locale, cost, day, open }: { expected: AiCostExpected; catalog: MessageCatalog; locale: string;
+  cost: (micros: number) => string; day: (at: string) => string; open: (ref: string) => void }) {
+  const summary = expected.summary;
+  return <>
+    <p className="sm" data-ai-cost-expected-summary>{summary.median_took_over_typical === null
+      ? t(catalog, `${K}.expected.summaryNone`, { debates: formatCount(locale, expected.debates) })
+      : t(catalog, `${K}.expected.summary`, { debates: formatCount(locale, expected.debates), finished: formatCount(locale, summary.finished),
+        median: formatRatio(locale, summary.median_took_over_typical), above: formatCount(locale, summary.above_high), first: formatCount(locale, summary.first) })}</p>
+    {expected.rows.length === 0 ? <None data-ai-cost-expected-none="">{t(catalog, `${K}.expected.none`)}</None>
+      : <Table attrs={{ "data-ai-cost-expected-rows": "" }} head={[t(catalog, `${K}.expected.asked`), t(catalog, `${K}.expected.debate`),
+        t(catalog, `${K}.expected.expected`), t(catalog, `${K}.expected.took`), t(catalog, `${K}.expected.ratio`), t(catalog, `${K}.expected.state`), ""]}
+        rows={expected.rows.map((row) => [row.run_id, [
+          day(row.recorded_at),
+          <span className="sf-id" key="id">{shortId(row.run_id)}{row.dig ? ` · ${t(catalog, `${K}.expected.dig`)}` : ""}</span>,
+          row.basis === "FIRST"
+            ? t(catalog, `${K}.expected.firstRange`, { low: cost(row.low_micros), high: cost(row.high_micros) })
+            : t(catalog, `${K}.expected.measured`, { typical: cost(row.typical_micros), high: cost(row.high_micros) }),
+          cost(row.took_micros),
+          t(catalog, `${K}.expected.ratioValue`, { ratio: formatRatio(locale, row.took_micros / Math.max(1, row.typical_micros)) }),
+          t(catalog, `${K}.expected.stateName.${row.state}`),
+          <Plain key="open" cls="out sm" aria-label={t(catalog, `${K}.recent.openLabel`, { id: row.run_id })} data-ai-cost-expected-open={row.run_id}
+            onClick={() => open(row.run_id)}>{t(catalog, `${K}.recent.open`)}</Plain>
+        ]] as const)}/>}
   </>;
 }
 

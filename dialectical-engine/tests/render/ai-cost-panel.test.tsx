@@ -13,8 +13,8 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 
 /**
  * The Owner's "AI cost" tab on the Team page, through the real client over a fake server: the recent debates with the
- * dearest listed, the charges outside any debate, each vendor by month, and one debate taken apart by part, step and model.
- * Every amount here is a made-up small number.
+ * dearest listed, the charges outside any debate, each vendor by month, one debate taken apart by part, step and model, and what
+ * the debates of the last 30 days were expected to take beside what they took. Every amount here is a made-up small number.
  */
 const DEBATE = "c1000000-0000-4000-8000-000000000001";
 const STORY = "c2000000-0000-4000-8000-000000000002";
@@ -69,7 +69,22 @@ function callsPage() {
       cache_write_tokens: 0, limit: 8192, charge_micros: 412_308, reply_ref: null }]
   };
 }
-function server({ refused = false, listed = true, later }: { refused?: boolean; listed?: boolean; later?: number } = {}) {
+/** What the debates of the last 30 days were expected to take and took (0243): one measured, one first estimate still running. */
+function expectedPage(finished = true) {
+  return {
+    from: "2026-11-04", to: "2026-12-03", debates: 2,
+    rows: [
+      { run_id: DEBATE, recorded_at: "2026-12-02T10:00:00.000+00:00", dig: false, basis: "MEASURED", measured_runs: 7, typical_micros: 33_000,
+        low_micros: 26_400, high_micros: 41_250, took_micros: 36_300, state: "FINISHED" },
+      { run_id: DIG, recorded_at: "2026-12-01T10:00:00.000+00:00", dig: true, basis: "FIRST", measured_runs: 0, typical_micros: 22_000,
+        low_micros: 16_500, high_micros: 39_600, took_micros: 11_000, state: "RUNNING" }
+    ],
+    summary: finished ? { finished: 1, median_took_over_typical: 1.1, above_high: 0, first: 0 }
+      : { finished: 0, median_took_over_typical: null, above_high: 0, first: 0 }
+  };
+}
+function server({ refused = false, listed = true, later, expected = "ok" }: { refused?: boolean; listed?: boolean; later?: number;
+  expected?: "ok" | "none-finished" | "fails" } = {}) {
   const asked: string[] = [];
   const fetchImplementation = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input).slice(String(input).indexOf("/v1/")), "http://localhost");
@@ -80,6 +95,9 @@ function server({ refused = false, listed = true, later }: { refused?: boolean; 
       return Response.json({ error: later === 503 ? "STAFF_UNAVAILABLE" : "STAFF_REQUEST_REFUSED" }, { status: later });
     }
     if (url.pathname === "/v1/admin/ai-cost") return Response.json(spanPage(Number(url.searchParams.get("days"))));
+    if (url.pathname === "/v1/admin/ai-cost/expected") {
+      return expected === "fails" ? Response.json({ error: "STAFF_UNAVAILABLE" }, { status: 503 }) : Response.json(expectedPage(expected === "ok"));
+    }
     if (url.pathname === `/v1/admin/ai-cost/debate/${DEBATE}` || url.pathname === `/v1/admin/ai-cost/debate/${PUBLIC}`) return Response.json(debate(listed));
     if (url.pathname.startsWith("/v1/admin/ai-cost/debate/")) return Response.json({ error: "NOT_FOUND" }, { status: 404 });
     // Every AI call of the debate shown, under its sums (0236; its own render test is tests/render/ai-calls-table.test.tsx).
@@ -114,7 +132,8 @@ describe("the Owner's AI cost", () => {
   it("shows the three groups: one debate, the recent debates with the dearest and the charges outside any debate, and each vendor by month", async () => {
     const api = server();
     await mount(api);
-    expect(api.asked).toEqual(["/v1/admin/ai-cost?days=7"]);
+    // The span first; once it says this is the Owner, the expected figures' comparison, once.
+    expect(api.asked).toEqual(["/v1/admin/ai-cost?days=7", "/v1/admin/ai-cost/expected"]);
     expect(host.textContent).toContain("One debate");
     expect(host.querySelector("label[for=ai-cost-ref]")!.textContent).toBe("Paste a debate's link or its id");
     expect(host.textContent).toContain("Recent debates");
@@ -194,7 +213,8 @@ describe("the Owner's AI cost", () => {
     const select = host.querySelector<HTMLSelectElement>("#ai-cost-days")!;
     expect([...select.options].map((option) => option.textContent)).toEqual(["The last 7 days", "The last 30 days", "The last 90 days"]);
     await act(async () => { select.value = "30"; select.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(api.asked).toEqual(["/v1/admin/ai-cost?days=7", "/v1/admin/ai-cost?days=30"]);
+    // The comparison is always the last 30 days: choosing a span does not read it again.
+    expect(api.asked).toEqual(["/v1/admin/ai-cost?days=7", "/v1/admin/ai-cost/expected", "/v1/admin/ai-cost?days=30"]);
     expect(text("[data-ai-cost-figure=total]")).toContain("$7.65");
     expect(text("[data-ai-cost-span]")).toBe("From 4 Nov 2026 to 3 Dec 2026");
   });
@@ -225,6 +245,33 @@ describe("the Owner's AI cost", () => {
     expect(api.asked).toContain(`/v1/admin/ai-cost/debate/${DEBATE}`);
     expect(host.querySelector<HTMLInputElement>("#ai-cost-ref")!.value).toBe(DEBATE);
     expect(host.querySelector(`#sf-cost-debate [data-ai-cost-shown="${DEBATE}"]`)).not.toBeNull();
+  });
+
+  it("what the debates were expected to take beside what they took: one summary line, then each debate with taken over expected", async () => {
+    const api = server();
+    await mount(api);
+    expect(host.textContent).toContain("Expected and taken");
+    expect(text("[data-ai-cost-expected-summary]"))
+      .toBe("Last 30 days: 2 asked, 1 finished. Taken ÷ expected, median: 1.10. Above the high figure: 0. First estimates: 0.");
+    expect(cells("[data-ai-cost-expected-rows]")).toEqual([
+      ["2 Dec 2026", "c1000000", "about $0.0330, up to $0.0413", "$0.0363", "1.10×", "Finished", "Show"],
+      ["1 Dec 2026", "c3000000 · Dig", "$0.0165 to $0.0396, first estimate", "$0.0110", "0.50×", "Running", "Show"]
+    ]);
+    // A row's Show takes that debate apart in the first group.
+    await act(async () => host.querySelector<HTMLButtonElement>(`[data-ai-cost-expected-open="${DEBATE}"]`)!.click());
+    expect(api.asked).toContain(`/v1/admin/ai-cost/debate/${DEBATE}`);
+    expect(host.querySelector(`#sf-cost-debate [data-ai-cost-shown="${DEBATE}"]`)).not.toBeNull();
+  });
+
+  it("no finished debate yet: the summary says so; a comparison that could not be read says so and the rest of the tab stays", async () => {
+    await mount(server({ expected: "none-finished" }));
+    expect(text("[data-ai-cost-expected-summary]")).toBe("Last 30 days: 2 asked, none finished yet.");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(server({ expected: "fails" }));
+    expect(text("[data-ai-cost-expected-said]")).toBe("What the debates were expected to take could not be read. Try again later.");
+    expect(host.querySelector("[data-ai-cost-expected-rows]")).toBeNull();
+    expect(text("[data-ai-cost-figure=total]")).toContain("$1.23");
   });
 
   it("keeps the digits of small amounts: a charge of 37 millionths of a dollar is not $0.00", async () => {

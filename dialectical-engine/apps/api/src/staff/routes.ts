@@ -83,6 +83,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // The Owner's AI cost: a span of days and one debate. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before anything is read.
     { route: 'GET /v1/admin/ai-cost', auth: 'staff', resource: 'staff-team', action: 'ai-cost-read' },
     { route: 'GET /v1/admin/ai-cost/debate/{ref}', auth: 'staff', resource: 'staff-team', action: 'ai-cost-debate-read' },
+    { route: 'GET /v1/admin/ai-cost/expected', auth: 'staff', resource: 'staff-team', action: 'ai-cost-expected-read' },
     // The AI problems (0234): a span of days. The Owner or a member who may read AI work (0235), asked inside the database before anything is read.
     { route: 'GET /v1/admin/ai-problems', auth: 'staff', resource: 'staff-team', action: 'ai-problems-read' },
     // Every AI call of one debate (0236): a page of its calls. The Owner or a member who may read AI work (0235), asked inside the database before anything is read.

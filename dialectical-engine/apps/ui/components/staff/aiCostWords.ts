@@ -23,6 +23,11 @@ export function formatShare(locale: string, part: number, whole: number): string
   return formatNumber(locale, part / whole, { style: "percent", maximumFractionDigits: 1 });
 }
 
+/** A ratio of two amounts with two decimals ("1.07"), as the reader's language writes it. */
+export function formatRatio(locale: string, ratio: number): string {
+  return formatNumber(locale, ratio, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /** A count as the reader's language writes it ("1,234"). */
 export function formatCount(locale: string, count: number): string {
   return formatNumber(locale, count);
