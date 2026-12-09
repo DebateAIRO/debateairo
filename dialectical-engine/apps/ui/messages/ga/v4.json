@@ -831,6 +831,7 @@
   "v4.suggest.tooLong": "Coinnigh faoi {count} carachtar é, le do thoil.",
   "v4.suggest.pick": "Roghnaigh le tochailt: {text}",
   "v4.suggest.none": "Níl moltaí ann don chosán seo. Is féidir leat do thuairim féin a chur leis.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "{count} eile sa phainéal",
   "v4.suggest.editLabel": "D’fhoclaíocht",
   "v4.suggest.editDone": "Déanta",

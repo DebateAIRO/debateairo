@@ -419,6 +419,7 @@ apps/runner/src/answer-backups.ts
 apps/runner/src/answer-checker-sources.ts
 apps/runner/src/call-lane-gateway.ts
 apps/runner/src/call-scheduler.ts
+apps/runner/src/cheapest-first.ts
 apps/runner/src/cost-readout-cli.ts
 apps/runner/src/debate-shape-boot.ts
 apps/runner/src/dev-api-environment-cli.ts
@@ -1575,6 +1576,7 @@ packages/db/src/migration-forward0241.ts
 packages/db/src/migration-forward0242.ts
 packages/db/src/migration-forward0243.ts
 packages/db/src/migration-forward0245.ts
+packages/db/src/migration-forward0246.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1766,6 +1768,7 @@ packages/providers/src/anthropic-token-count.ts
 packages/providers/src/content-follow-up.ts
 packages/providers/src/content-rule.ts
 packages/providers/src/index.ts
+packages/providers/src/kept-answer-mark.ts
 packages/providers/src/model-json.ts
 packages/providers/src/patch-follow-up.ts
 packages/providers/src/perplexity-search.ts

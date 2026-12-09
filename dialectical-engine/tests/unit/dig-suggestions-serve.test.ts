@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { AnswerWebSchema, DIG_LEVEL_MAX, DIG_SUGGESTIONS_WATCH_MS, type AnswerWeb, type Node } from "@debateai/contract";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  digLeadSuggestions, digLeadsOfPack, digPointSuggestions, digPicksAtMapPaths, digSuggestionsOf, digSuggestionsPending, pathSuggestionsOfSet, webWithDigSuggestions
+  digLeadSuggestions, digLeadsOfPack, digPointSuggestions, digPicksAtMapPaths, digSuggestionsOf, digSuggestionsPending, pathSuggestionsFailed, pathSuggestionsOfSet,
+  webWithDigSuggestions
 } from "@debateai/serve";
 
 const node = (id: string, overrides: Partial<Node> = {}): Node => ({ node_id: id, claim: `Point ${id} in plain words.`, way_of_knowing: "LOOKED_UP", review: null,
@@ -50,6 +51,20 @@ describe("W4-3 the suggestions code finds", () => {
     expect(ids(new Map([["root", []]]))).toEqual(["CONTRADICTING", "UNDOCUMENTED"]);
     expect(pathSuggestionsOfSet({ suggestions: [fresh, { bad: 1 }] })).toEqual([fresh]);
     expect(pathSuggestionsOfSet(null)).toEqual([]);
+  });
+
+  it("a newest set that says the AI failed is told apart from one that offered none: the path says so, and the contract takes it", () => {
+    expect(pathSuggestionsFailed({ suggestions: [], failed: true })).toBe(true);
+    expect([pathSuggestionsFailed({ suggestions: [] }), pathSuggestionsFailed(null), pathSuggestionsFailed({ failed: "yes" })]).toEqual([false, false, false]);
+    const empty = new Map([["root", [] as const]]);
+    const failed = webWithDigSuggestions(web(), [node("root")], [] as never, 1, empty, undefined, new Set(["root"]));
+    expect(failed.paths[0]).toMatchObject({ suggestions: [], suggestions_failed: true });
+    expect(AnswerWebSchema.safeParse(failed).success).toBe(true);
+    // Offering none: no mark. A failed set the newest set replaced is no longer said (the reader passes only the newest).
+    expect(webWithDigSuggestions(web(), [node("root")], [] as never, 1, empty).paths[0]).not.toHaveProperty("suggestions_failed");
+    // Level 10 cannot be dug: nothing is said there.
+    expect(webWithDigSuggestions(web(), [node("root")], [] as never, 10, empty, undefined, new Set(["root"])).paths[0])
+      .not.toHaveProperty("suggestions_failed");
   });
 
   it("R22: a dig's chosen paths' rows hang under the first path of its map, and every map path has searched; a first debate's come back as they are", () => {

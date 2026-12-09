@@ -10,10 +10,11 @@ import {
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { writePathRewrite, type StoryRoleMaker } from "@debateai/story";
 import {
-  ownPathSuggestionsSetIdOf, writeOwnPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh, type PathSuggestionsStore
+  DIG_SUGGESTIONS_ASKS, ownPathSuggestionsSetIdOf, writeOwnPathSuggestions, type DigSuggestionsJob, type OwedSuggestions, type PathSuggestionsRefresh,
+  type PathSuggestionsStore
 } from "../../apps/runner/src/dig-suggestions-step.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
-import { sweepTreeUpdates, type TreeUpdateSettings } from "../../apps/runner/src/path-climb.js";
+import { TREE_SWEEP_DEFAULTS, sweepTreeUpdates, type TreeUpdateSettings } from "../../apps/runner/src/path-climb.js";
 import {
   owedDigSuggestions, pathRewriteIdOf, runDigPathRewrite, runFirstDebateSuggestions, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings,
   type PathRewriteStoredInput
@@ -119,6 +120,13 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
     release();
     await running;
     expect(markWaitedForThem).toBe(true);
+    // What the dig's own suggestions left reaches the climb, so a failed set still to be asked again keeps the dig unmarked.
+    const left: OwedSuggestions = Object.freeze({ askedAgain: 0, nextAskAt: Date.parse("2026-12-09T10:20:00.000Z") });
+    let handed: unknown = null;
+    await runDigPathRewrite(settingsOver({ store: memoryStore(), digs: new Map([[DIG_A, dig()]]), extra: {
+      suggest: async () => left, afterStored: async (_digRunId, _lease, alongside) => { handed = await alongside; } } }),
+    digSnapshot(DIG_A, membersOf(team())));
+    expect(handed).toEqual(left);
   });
 
   it("a runner that stopped after the row: the tree's sweep asks the dig's own suggestions from the store alone, the same prompts, every answered call replayed free", async () => {
@@ -183,6 +191,101 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
     release();
     expect(await pass).toEqual({ listed: 1, advanced: 1, skipped: 0 });
     expect([owed, settled]).toEqual([[DIG_A], [DIG_A]]);
+  });
+
+  it("a dig whose every path has a set, one failed with asks left: the job is handed on while the dig's room is held, and its answer says when to come back", async () => {
+    const store = memoryStore();
+    const failedNow = new Map<string, { asks: number; recordedAt: string }>([["pos-1", { asks: 1, recordedAt: "2026-12-09T10:00:00.000Z" }]]);
+    let opened = 0;
+    let lastCall: string | null = "2026-12-09T10:00:00.000Z";
+    const keeping: PathSuggestionsStore = { positionsOf: async () => new Set(["pos-1"]), record: async () => "RECORDED",
+      failedOf: async () => { opened += 1; return failedNow; }, lastCallAtOf: async () => lastCall };
+    const jobs: DigSuggestionsJob[] = [];
+    const left: OwedSuggestions = Object.freeze({ askedAgain: 1, nextAskAt: Date.parse("2026-12-09T10:51:00.000Z") });
+    let clock = Date.parse("2026-12-09T10:21:00.000Z");
+    const sweep = { ...settingsOver({ store, digs: new Map([[DIG_A, dig()]]), extra: { suggest: async (job) => { jobs.push(job); return left; },
+      now: () => new Date(clock) } }) };
+    const withSources = { ...sweep, sources: { ...sweep.sources, ownWhatChangedOf: async () => ["It changed."],
+      storedInputOf: async () => ({ workItemId: "work-a", digPaths: [{ positionRef: "pos-1", statement: "s", extracts: [], points: [] }] }) } } as never;
+    const roles = { resolveProvider: membersOf(team()).resolve, backupCandidates: membersOf(team()).backups };
+    expect(await owedDigSuggestions(withSources, roles, keeping, DIG_A, false)).toEqual(left);
+    // The job carries the sweep's cap and its clock.
+    expect(jobs.map((job) => [job.digRunId, job.askAgain, job.now?.()])).toEqual([[DIG_A, false, clock]]);
+    // Its newest call is older than the time an ask may still go out: nothing is opened, nothing handed on.
+    clock = Date.parse("2026-12-09T10:00:00.000Z") + DIG_SUGGESTIONS_ASKS.heldForMs + 1;
+    opened = 0;
+    expect(await owedDigSuggestions(withSources, roles, keeping, DIG_A)).toBeNull();
+    expect([opened, jobs.length]).toEqual([0, 1]);
+    lastCall = null;
+    expect(await owedDigSuggestions(withSources, roles, keeping, DIG_A)).toBeNull();
+    // Its last ask spent: nothing more is owed, and no job is handed on.
+    lastCall = "2026-12-09T10:00:00.000Z";
+    clock = Date.parse("2026-12-09T10:21:00.000Z");
+    failedNow.set("pos-1", { asks: DIG_SUGGESTIONS_ASKS.most, recordedAt: "2026-12-09T10:00:00.000Z" });
+    expect(await owedDigSuggestions(withSources, roles, keeping, DIG_A)).toBeNull();
+    expect(jobs).toHaveLength(1);
+  });
+
+  /** A tree whose dig has a finished rewrite that did not change its path, every read and mark counted. */
+  function countedTree() {
+    const refused = async (): Promise<never> => { throw new Error("test: not read here"); };
+    const text = { line: "The second pier pays.", summary: "It pays within ten years.", fate: "HELD_UP" as const };
+    const reads = { own: 0, line: 0 };
+    const settled: string[] = [];
+    const tree: TreeUpdateSettings = { writerRoleRef: "ref-haiku", checkerRoleRef: "ref-glm", roles: {},
+      ports: { tree: { takeTurn: refused, readTurn: refused, record: refused, readClimbNext: refused, recordMainAnswer: refused,
+        readLine: async () => { reads.line += 1; return [{ position_ref: "pos-1", source: "PATH_REWRITE", run_id: DIG_A, state: "WRITING", held: false, hidden: false, entry_id: null }]; },
+        readMainAnswers: refused, markDigSettled: async (runId: string) => { settled.push(runId); return "RECORDED"; } } as never,
+      ownRewriteOf: async () => { reads.own += 1; return { entry: { state: "READY", rewrite_id: pathRewriteIdOf(DIG_A), run_id: DIG_A, parent_run_id: DIG_B,
+        position_ref: "pos-1" } as never, text }; },
+      digOf: refused, parentPathOf: async () => text as never, childOf: refused, sealUpdate: refused, sealMainAnswer: refused, openMainAnswer: refused,
+      answerInputOf: refused, payerOf: refused, answerSpentMicros: refused } };
+    return { tree, reads, settled };
+  }
+
+  it("a dig left with a failed set to ask again is not marked settled; it waits, read by nothing, until its ask is due; that pass asks only the suggestions and marks it", async () => {
+    const { tree, reads, settled } = countedTree();
+    const start = Date.parse("2026-12-09T10:00:00.000Z");
+    let clock = start;
+    const answers: OwedSuggestions[] = [{ askedAgain: 0, nextAskAt: start + 20 * 60_000 }, { askedAgain: 1, nextAskAt: null }];
+    const owed: Array<[string, boolean]> = [];
+    let mapped = 0;
+    const finished = new Set<string>();
+    const waiting = new Map<string, number>();
+    const settings = { tree, list: async () => [DIG_A], now: () => new Date(clock), mapRun: async () => { mapped += 1; },
+      owed: async (digRunId: string, askAgain: boolean) => { owed.push([digRunId, askAgain]); return answers.shift() ?? null; } };
+    // The first walk: its climb walked, a failed set left to ask again, so the dig is not marked: the estimate keeps holding its room.
+    expect(await sweepTreeUpdates(settings, finished, waiting)).toEqual({ listed: 1, advanced: 1, skipped: 0 });
+    expect([settled, finished.size, waiting.get(DIG_A.toLowerCase())]).toEqual([[], 0, start + 20 * 60_000]);
+    const after = { ...reads, mapped, owed: owed.length };
+    // A pass before the ask is due: nothing read, opened, mapped or marked for the dig.
+    clock = start + 10 * 60_000;
+    expect(await sweepTreeUpdates(settings, finished, waiting)).toEqual({ listed: 1, advanced: 0, skipped: 1 });
+    expect({ ...reads, mapped, owed: owed.length }).toEqual(after);
+    expect(settled).toEqual([]);
+    // The pass at that time: only the suggestions, the climb not walked again; nothing more owed, so the dig is marked settled.
+    clock = start + 21 * 60_000;
+    await sweepTreeUpdates(settings, finished, waiting);
+    expect([reads.own, reads.line]).toEqual([after.own, after.line]);
+    expect(owed).toEqual([[DIG_A, true], [DIG_A, true]]);
+    expect([settled, finished.has(DIG_A.toLowerCase()), waiting.size]).toEqual([[DIG_A], true, 0]);
+    await sweepTreeUpdates(settings, finished, waiting);
+    expect(owed).toHaveLength(2);
+  });
+
+  it("one pass asks again for at most its share of digs, so a new process after an upload sends no burst; the others wait for the next pass", async () => {
+    const { tree } = countedTree();
+    const digs = [DIG_A, DIG_B, "c0c0c0c0-0000-4000-8000-000000000003", "d0d0d0d0-0000-4000-8000-000000000004"];
+    const now = Date.parse("2026-12-09T10:00:00.000Z");
+    const asked: Array<[string, boolean]> = [];
+    const settings = { tree, list: async () => digs, now: () => new Date(now),
+      owed: async (digRunId: string, askAgain: boolean) => {
+        asked.push([digRunId, askAgain]);
+        return Object.freeze({ askedAgain: askAgain ? 1 : 0, nextAskAt: askAgain ? now + 30 * 60_000 : now });
+      } };
+    await sweepTreeUpdates(settings);
+    expect(TREE_SWEEP_DEFAULTS.suggestionAsksPerPass).toBe(2);
+    expect(asked).toEqual([[digs[0], true], [digs[1], true], [digs[2], false], [digs[3], false]]);
   });
 
   it("the AI's suggestions are asked once the row is stored, told what it changed, and not sealed in it; a failure costs the rewrite nothing", async () => {

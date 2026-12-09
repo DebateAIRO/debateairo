@@ -805,6 +805,7 @@
   "v4.suggest.tooLong": "Пожалуйста, уложитесь в {count} знаков.",
   "v4.suggest.pick": "Выбрать для разбора: {text}",
   "v4.suggest.none": "Для этого пути нет предложений. Вы можете добавить своё мнение.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Ещё {count} на панели",
   "v4.suggest.editLabel": "Ваша формулировка",
   "v4.suggest.editDone": "Готово",

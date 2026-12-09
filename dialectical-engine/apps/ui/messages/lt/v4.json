@@ -805,6 +805,7 @@
   "v4.suggest.tooLong": "Prašome neviršyti {count} simbolių.",
   "v4.suggest.pick": "Pasirinkti gilinimuisi: {text}",
   "v4.suggest.none": "Šiai krypčiai pasiūlymų nėra. Galite pridėti savo požiūrį.",
+  "v4.suggest.failed": "We couldn't make suggestions for this path this time. You can still add your own view.",
   "v4.suggest.more": "Dar {count} skydelyje",
   "v4.suggest.editLabel": "Jūsų formuluotė",
   "v4.suggest.editDone": "Baigta",

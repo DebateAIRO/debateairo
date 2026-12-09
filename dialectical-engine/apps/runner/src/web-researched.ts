@@ -30,7 +30,7 @@ import type { WebSearchCostSeam } from "@debateai/budget";
 import { cutQuoteAtWordEdge, isDigPickPathRef } from "@debateai/contract";
 import { addressKey, findVerbatim } from "@debateai/evidence";
 import { webResearchedReadAllCallSiteKey, webResearchedReadTopCallSiteKey } from "@debateai/judgement";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, isRunLevelSpendStop } from "@debateai/kernel";
 import { packetWithPageTexts, type PerplexitySearchPort, type ProviderGateway, type ProviderReplyRecord } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { engineContractHash } from "./engine-contracts.js";
@@ -38,10 +38,10 @@ import { wipeDebatePassages } from "./passage-sweep.js";
 import { pointsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, replayingGateway, type ReplayBook } from "./run-replay.js";
 import { runWebPageTextDigest } from "./web-page-text-gateway.js";
-import { WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePageRead } from "./web-reader-all.js";
+import { WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePageRead } from "./web-reader-all.js";
 import { runWebTopReaders, type WebTopReaderCall } from "./web-readers-top.js";
 import {
-  WEB_READER_ONE_MODEL, WEB_TOP_READER_MODEL_ORDER, aboutOf, postgresWebStepPorts, storedAskSiteLanguage, webMakerSlug, webStepRowId,
+  WEB_TOP_READER_MODEL_ORDER, aboutOf, postgresWebStepPorts, storedAskSiteLanguage, webMakerSlug, webReaderOneLadder, webStepRowId,
   webTopRecordedPacket, type WebStepMember
 } from "./web-step.js";
 
@@ -96,6 +96,17 @@ const accepted = (outcome: string): void => {
 
 /** The ledger's subject of the page's calls: its replay book, and how many tries each site has had. */
 export const webResearchedSubjectOf = (runId: string, pageId: string): string => webStepRowId(runId, "researched", pageId);
+
+/**
+ * What every reader call of an added page shares: the page's own run and subject, a judge's role on the story lane (charged to the
+ * run's owner, never walled once started), the rewrite writer's bound. The page is added after the debate, so no estimate before
+ * Start counts these calls; the press is admitted by the person's quota (apps/api web-researched.ts), and the gate holds each call's
+ * own room before it is sent.
+ */
+export function webResearchedCallOf(input: Readonly<{ runId: string; pageId: string; contractHash: string }>) {
+  return Object.freeze({ runId: input.runId, subjectItemId: webResearchedSubjectOf(input.runId, input.pageId), role: "JUDGE" as const,
+    lane: "story" as const, bound: PATH_REWRITE_POLICY.writerBound, contractHash: input.contractHash });
+}
 
 /**
  * What the readers read the page against, as the debate read it: a first debate's path is its position's own words, a dig's pick is
@@ -186,12 +197,14 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
       },
       refOf: webReplyTextRef
     });
-    const call = Object.freeze({ runId, subjectItemId, role: "JUDGE" as const, lane: "story" as const, bound: PATH_REWRITE_POLICY.writerBound,
-      contractHash: settings.contractHash ?? engineContractHash(), replyRecord });
+    const call = Object.freeze({ ...webResearchedCallOf({ runId, pageId, contractHash: settings.contractHash ?? engineContractHash() }), replyRecord });
 
     const question = ask.questionLine;
     const answer = await pathAnswerOf(pool, runId, foundBy.path_ref, question);
-    const seatOne = members.find((member) => member.model === WEB_READER_ONE_MODEL) ?? null;
+    // Reader 1 and its backup, as in the debate (`webReaderOneLadder`): the backup reads when reader 1 cannot. A backup that already
+    // answered this page on an earlier pass stays the backup, so its recorded answer is handed back.
+    const readersOne = webReaderOneLadder(members, book.answeredBy((key) => key === webResearchedReadAllCallSiteKey()));
+    const seatOne = readersOne[0] ?? null;
     const readingOne = evidence.readings.find((reading) => reading.page_id === pageId && reading.reader === 1);
 
     /* Reader 1, only for a page it could not read when the debate ran: the note the page and later AIs read. */
@@ -199,15 +212,21 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
     const siteLanguage = storedAskSiteLanguage(ask.askContract) ?? { code: "en", name: "English" };
     if (readingOne?.outcome !== "READ" && seatOne !== null) {
       const readerOneCall: ReaderOneCall = async (request) => {
-        try {
-          const result = await gateway(seatOne).call({ ...call, callSiteKey: webResearchedReadAllCallSiteKey(), providerRef: seatOne.providerRef,
-            packet: request.packet, vendorPacketOf: request.vendorPacketOf, sentInputTokensBelow: WEB_READER_ONE_LIMITS.callInputTokensBelow, classifyContent: request.classifyContent });
-          return { kind: "ANSWERED", content: result.content, maker: result.maker, rawArtifactRef: result.rawArtifactRef };
-        } catch (error) {
-          if (settings.abandon?.(error) === true) throw error;
-          log("WEB_RESEARCHED_CALL_UNAVAILABLE", { runId, pageId, code: codeOf(error) });
-          return { kind: "UNAVAILABLE" };
+        for (const [at, member] of readersOne.entries()) {
+          try {
+            const result = await gateway(member).call({ ...call, callSiteKey: webResearchedReadAllCallSiteKey(), providerRef: member.providerRef,
+              ...(at > 0 ? { attemptScope: "actor" as const } : {}),
+              packet: request.packet, vendorPacketOf: request.vendorPacketOf, sentInputTokensBelow: WEB_READER_ONE_LIMITS.callInputTokensBelow, classifyContent: request.classifyContent });
+            return { kind: "ANSWERED", content: result.content, maker: result.maker, rawArtifactRef: result.rawArtifactRef };
+          } catch (error) {
+            if (settings.abandon?.(error) === true) throw error;
+            log("WEB_RESEARCHED_CALL_UNAVAILABLE", { runId, pageId, code: codeOf(error) });
+            // A money stop or a packet too large for any reader: no backup is asked.
+            if (codeOf(error) === WEB_READER_INPUT_OVER_LIMIT || isRunLevelSpendStop(error)) break;
+            if (at + 1 < readersOne.length) log("WEB_READER_ONE_BACKUP_USED", { runId, pageId, firstModel: seatOne.providerRef, backupModel: readersOne[at + 1]!.providerRef });
+          }
         }
+        return { kind: "UNAVAILABLE" };
       };
       const read = await readAllPages({ answerIndex: 0, question, answer, siteLanguage: siteLanguage.name, topCount: 3, pages: [readerPage], call: readerOneCall });
       const got = read.pages[0];
@@ -240,6 +259,8 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
       pathIndex: 0, mode: "quick", question, answer, pages: [readerPage],
       readerOne: readNow === null ? [] : [{ pageId, grade: readNow.grade, extracts: readNow.extracts.map((extract) => extract.text) }],
       readerOneMaker: readingOne?.maker ?? seatOne?.maker ?? "",
+      // The company that read the page now, when reader 1's backup did: no reader 2 or 3 of it either.
+      ...(readNow === null ? {} : { otherReaderOneMakers: [readNow.maker] }),
       candidates: WEB_TOP_READER_MODEL_ORDER.flatMap((model) => members.filter((member) => member.model === model).slice(0, 1))
         .map((member) => Object.freeze({ maker: member.maker, providerRef: member.providerRef })),
       verbatim: (onPage, extract) => findVerbatim(onPage, extract) !== null,

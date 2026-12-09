@@ -1,14 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CONTENT_CIPHERTEXT_SENTINEL, withRunContentLease } from "@debateai/db";
+import { CONTENT_CIPHERTEXT_SENTINEL, insertCallPrompt, withRunContentLease } from "@debateai/db";
 import {
   buildFramedPrompt,
   type ContentClassification,
   type PromptContract,
+  type PromptPacket,
   type ProviderCallRequest,
   type ProviderGateway
 } from "@debateai/providers";
+import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
+import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { createPostgresProviderGateway } from "../../apps/runner/src/index.js";
-import { readReplayBook, replayingGateway } from "../../apps/runner/src/run-replay.js";
+import { LOST_SEND_BOUNDS, readLostSendRows, readReplayBook, replayingGateway } from "../../apps/runner/src/run-replay.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
 
 /**
@@ -84,6 +88,103 @@ describe("the replay book reads what the recording gateway wrote", () => {
       expect(book.pending).toBe(0);
     }, 60_000);
   }
+
+  // The gate keeps an answer its caller could not take, for a later send of the same bytes. A call of this copy that failed
+  // after its send is read back from what the recording gateway wrote (its FAILED row, its prompt, sealed on an encrypted
+  // run), and the next ask of the same step, framed afresh, sends that send's exact bytes again, once.
+  for (const kind of ["encrypted", "legacy"] as const) {
+    it(`a ${kind} run's call that got no answer is sent again byte for byte by the next ask of the same step`, async () => {
+      const question = `Should parks be free? (${kind})`;
+      const runId = kind === "encrypted" ? await fixture.createEncryptedRun(question) : await fixture.createLegacyRun(question);
+      const bodies: string[] = [];
+      const gateway = createPostgresProviderGateway(db(), {
+        endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor",
+        fetchImplementation: async (_url, init) => {
+          bodies.push(String(init?.body));
+          if (bodies.length === 1) throw new Error("synthetic: the reply was cut off after the send");
+          return vendorReply(ANSWER);
+        }
+      });
+      // One send per call, as the preview's call policy sends it; the step's lifetime allowance leaves room for the retries.
+      const once = (asked: ProviderCallRequest): ProviderCallRequest => ({ ...asked, maxAttemptsThisCall: 1,
+        bound: { ...asked.bound, maxAttempts: 3 } });
+      const book = await withRunContentLease(db(), [runId], () => readReplayBook(db(), runId, "work-item:reclaim"));
+      const replaying = replayingGateway(book, gateway);
+      await expect(withRunContentLease(db(), [runId], () => replaying.call(once(request(runId, question)))))
+        .rejects.toMatchObject({ code: "PROVIDER_CALL_FAILED" });
+      expect(book.lostSends).toBe(1);
+      const answered = await withRunContentLease(db(), [runId], () => replaying.call(once(request(runId, question))));
+      expect(answered.content).toBe(ANSWER);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1]).toBe(bodies[0]);
+      expect(book.lostSends).toBe(0);
+      await withRunContentLease(db(), [runId], () => replaying.call(once(request(runId, question))));
+      expect(bodies[2]).not.toBe(bodies[0]);
+    }, 60_000);
+  }
+
+  // A copy of the debate taken up after its runner died. The dead copy left only what the runner writes before a send: the
+  // attempt's prompt record (`persistCallPrompt`: insertCallPrompt with the scorecard's fingerprint), and no ledger row.
+  const deadCopySent = async (runId: string, packet: PromptPacket): Promise<string> => {
+    const attemptId = randomUUID();
+    await insertCallPrompt(db(), { runId, attemptId, promptText: JSON.stringify(packet.messages),
+      promptFingerprint: canonicalPromptFingerprint(packet.messages) });
+    return attemptId;
+  };
+  const capturing = (bodies: string[]) => createPostgresProviderGateway(db(), {
+    endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor",
+    fetchImplementation: async (_url, init) => { bodies.push(String(init?.body)); return vendorReply(ANSWER); }
+  });
+  for (const kind of ["encrypted", "legacy"] as const) {
+    it(`a ${kind} run taken up after its runner died sends the dead copy's exact bytes and takes the kept answer`, async () => {
+      const question = `Should libraries be free? (${kind})`;
+      const create = (text: string) => kind === "encrypted" ? fixture.createEncryptedRun(text) : fixture.createLegacyRun(text);
+      const runId = await create(question);
+      const lostPacket = request(runId, question).packet;
+      await deadCopySent(runId, lostPacket);
+      // The bytes the dead copy sent: the same packet through the same gateway, on a run of its own (no record here).
+      const sentBefore: string[] = [];
+      const scratch = await create(question);
+      await withRunContentLease(db(), [scratch], () => capturing(sentBefore).call({ ...request(scratch, question), packet: lostPacket }));
+
+      const book = await withRunContentLease(db(), [runId], () => readReplayBook(db(), runId, "work-item:reclaim"));
+      expect(book.lostSends).toBe(1);
+      const sentNow: string[] = [];
+      // The resumed copy frames the step afresh (new markers); the book sends the dead copy's messages instead, so the gate sees its bytes.
+      const fresh = request(runId, question);
+      expect(fresh.packet.messages[0]!.content).not.toBe(lostPacket.messages[0]!.content);
+      const answered = await withRunContentLease(db(), [runId], () => replayingGateway(book, capturing(sentNow)).call(fresh));
+      expect(answered.content).toBe(ANSWER);
+      expect(sentNow).toEqual(sentBefore);
+      expect(book.lostSends).toBe(0);
+    }, 60_000);
+  }
+
+  it("nothing is loaded for a debate with no lost send, or whose lost send a later send of the same prompt answered", async () => {
+    const question = "Should museums be free?";
+    const answeredOnly = await fixture.createEncryptedRun(question);
+    await recordOneCall(answeredOnly, question);
+    expect((await withRunContentLease(db(), [answeredOnly], () => readReplayBook(db(), answeredOnly, "work-item:reclaim"))).lostSends).toBe(0);
+    const answeredLater = await fixture.createEncryptedRun(question);
+    await deadCopySent(answeredLater, request(answeredLater, question).packet);
+    expect(await withRunContentLease(db(), [answeredLater], () => readLostSendRows(db(), answeredLater))).toHaveLength(1);
+    await recordOneCall(answeredLater, question);
+    expect((await withRunContentLease(db(), [answeredLater], () => readReplayBook(db(), answeredLater, "work-item:reclaim"))).lostSends).toBe(0);
+    // Another debate's lost send is not this one's.
+    expect(await withRunContentLease(db(), [answeredOnly], () => readLostSendRows(db(), answeredOnly))).toEqual([]);
+  }, 60_000);
+
+  it("at most the cap is loaded, the newest first, and only from the window", async () => {
+    expect(LOST_SEND_BOUNDS).toEqual({ windowMinutes: 80, cap: CALL_CONCURRENCY_LIMITS.perDebateMax, waitMs: 5_000 });
+    expect(LOST_SEND_BOUNDS.cap).toBe(64);
+    const runId = await fixture.createEncryptedRun("Should zoos be free?");
+    const sent: string[] = [];
+    for (const animal of ["lions", "bears", "owls"]) sent.push(await deadCopySent(runId, request(runId, `Should ${animal} be free?`).packet));
+    const capped = await withRunContentLease(db(), [runId], () => readLostSendRows(db(), runId, { cap: 2 }));
+    expect(capped.map((row) => row.attempt_id)).toEqual([sent[2], sent[1]]);
+    expect(await withRunContentLease(db(), [runId], () => readLostSendRows(db(), runId, { windowMinutes: 0 }))).toEqual([]);
+    expect((await withRunContentLease(db(), [runId], () => readReplayBook(db(), runId, "work-item:reclaim"))).lostSends).toBe(3);
+  }, 60_000);
 
   it("another work item's calls, and a different question, are not in the book's reach", async () => {
     const question = "Should trams be free?";

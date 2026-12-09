@@ -245,3 +245,6 @@ tests/integration/run-expected-figure-0243.test.ts
 # a disabled member and the day's limit are refused; root takes a note once and never a stale one; the audit row only once the
 # tools are unlocked; who may call what; and the step applied twice.
 tests/integration/team-tools-unlock-0245.test.ts
+# The call records by debate (0246): the index is there, valid and on its table, and the runner's read of one debate's recent call
+# records is answered by a search of it.
+tests/integration/call-prompt-run-recorded-0246.test.ts

@@ -27,12 +27,18 @@ import {
   webSitesOf
 } from "@debateai/register";
 import {
+  PREVIEW_WEB_BACKUP_GATE,
+  PREVIEW_WEB_ROLE_MODELS,
+  assertPreviewBudgetAdmits,
   estimatePreviewGateNeeds,
   estimateUnfinishedRunHolds,
   previewWebGateShares,
   previewWebRolePrices,
-  previewWebSearchNeed
+  previewWebSearchNeed,
+  type PreviewBudgetGateSettings
 } from "../../apps/api/src/preview-budget-estimate.js";
+import { WEB_READER_ONE_BACKUP_MODELS } from "../../apps/runner/src/web-step.js";
+import type { PreviewGateRemaining } from "@debateai/providers";
 
 /**
  * Web search (plan 2026-10-30, task W2-2) — THE WEB PART OF THE START ESTIMATE, AT THE CAPS.
@@ -335,8 +341,9 @@ describe("W2-2 · the preview's gate check counts the web calls on their own gat
     const shares = previewWebGateShares(SITES, [previewModelRow(GLM)!, previewModelRow(DS)!]);
     // 45 reader-1 calls (Task 91k) x 16,692,000 nano + 5 picks x 3,348,000 + the planner as Haiku 7,596,000, then x 1.15 rounded up.
     expect(shares.get("anthropic")).toEqual({ calls: 59, nanoUsd: 891_797_400n });
-    // 10 top reads at DeepSeek x 23,230,400 + the planner as DeepSeek 11,715,200 + 5 packs x 40,000 x 200, x 1.15.
-    expect(shares.get("deepinfra")).toEqual({ calls: 13, nanoUsd: 326_622_080n });
+    // 10 top reads at DeepSeek x 23,230,400 + the planner as DeepSeek 11,715,200 + 5 packs x 40,000 x 200, and reader 1's backup:
+    // the 45 reader-1 calls again at DeepSeek (the dearer backup) x 26,630,400 + the 5 picks again x 4,857,600; all x 1.15.
+    expect(shares.get("deepinfra")).toEqual({ calls: 71, nanoUsd: 1_732_676_480n });
     expect(previewWebSearchNeed(SITES)).toEqual({ searches: 20, nanoUsd: 20_000_000n });
   });
 
@@ -345,12 +352,13 @@ describe("W2-2 · the preview's gate check counts the web calls on their own gat
     const web = estimatePreviewGateNeeds({ basis: WITH_WEB, panel: PANEL, ...SETTINGS });
     const deepinfra = (needs: typeof plain) => needs.find((need) => need.gate === "deepinfra")!;
     expect(plain.map((need) => need.gate)).toEqual(["deepinfra"]);
-    expect(deepinfra(web).callsNanoUsd - deepinfra(plain).callsNanoUsd).toBe(326_622_080n);
-    expect(deepinfra(web).callsWithMargin - deepinfra(plain).callsWithMargin).toBe(13);
+    expect(deepinfra(web).callsNanoUsd - deepinfra(plain).callsNanoUsd).toBe(1_732_676_480n);
+    expect(deepinfra(web).callsWithMargin - deepinfra(plain).callsWithMargin).toBe(71);
     expect(deepinfra(web).modelIds).toEqual(deepinfra(plain).modelIds);
-    // The Anthropic gate gets its own need, requiring no model (a web call it cannot serve fails the web step only).
+    // The Anthropic gate gets its own need, requiring no model, marked web-only: its calls' backups are on the DeepInfra gate.
     expect(web.find((need) => need.gate === "anthropic")).toEqual({ gate: "anthropic", modelIds: [], expectedCalls: 59,
-      callsWithMargin: 59, callsNanoUsd: 891_797_400n });
+      callsWithMargin: 59, callsNanoUsd: 891_797_400n, webOnly: true });
+    expect(deepinfra(web)).not.toHaveProperty("webOnly");
   });
 
   it("holds an unfinished debate's web part while it debates, and nothing once it only writes its story", () => {
@@ -359,6 +367,70 @@ describe("W2-2 · the preview's gate check counts the web calls on their own gat
     const storyPlain = estimateUnfinishedRunHolds({ registerVersion: 5, basis: BASIS, panel: PANEL, phase: "STORY" }, SETTINGS);
     expect(debating.some((need) => need.gate === "anthropic")).toBe(true);
     expect(story).toEqual(storyPlain);
+  });
+
+  /**
+   * Reader 1's backup: a debate whose panel does not use the Anthropic gate asks it only for web calls whose backups the DeepInfra
+   * gate carries, so that gate halted, closed, unreachable or missing never refuses its Start. Its money or calls running short
+   * still refuse (a money stop is never a reason for a backup), and the DeepInfra gate keeps refusing as before.
+   */
+  describe("admission when the Anthropic gate cannot serve a web debate's reading", () => {
+    const remaining = (change: Partial<PreviewGateRemaining> = {}): PreviewGateRemaining => Object.freeze({
+      state: "active", windowOpen: true, remainingNanoUsd: 900_000_000_000n, remainingCalls: 99_000, maxConcurrentCalls: 2,
+      largestReservationNanoUsd: 110_000_000n, enabledModels: [GLM, DS], ...change });
+    const gate = (ports: PreviewBudgetGateSettings["remaining"]): PreviewBudgetGateSettings => Object.freeze({ ...SETTINGS,
+      askProbeModelIds: [], remaining: ports, readUnfinishedRuns: async () => [], termsForVersion: async () => SETTINGS });
+    const deepinfra = async () => remaining();
+    const ask = { basis: WITH_WEB, panel: PANEL };
+    const silenced = <T>(run: () => Promise<T>) => async () => {
+      const warn = console.warn;
+      console.warn = () => undefined;
+      try { return await run(); } finally { console.warn = warn; }
+    };
+
+    it("halted, closed, unreachable or missing: the debate starts, its reading goes to the backup", silenced(async () => {
+      for (const anthropic of [async () => remaining({ state: "halted" }), async () => remaining({ windowOpen: false }),
+        async () => { throw new Error("socket closed"); }]) {
+        await expect(assertPreviewBudgetAdmits(gate({ deepinfra, anthropic }), ask)).resolves.toBeUndefined();
+      }
+      await expect(assertPreviewBudgetAdmits(gate({ deepinfra }), ask)).resolves.toBeUndefined();
+    }));
+
+    it("short of money or calls: still refused for the day", async () => {
+      await expect(assertPreviewBudgetAdmits(gate({ deepinfra, anthropic: async () => remaining({ remainingNanoUsd: 1n }) }), ask))
+        .rejects.toMatchObject({ code: "DAILY_COST_ENVELOPE_REACHED" });
+      await expect(assertPreviewBudgetAdmits(gate({ deepinfra, anthropic: async () => remaining({ remainingCalls: 1 }) }), ask))
+        .rejects.toMatchObject({ code: "DAILY_COST_ENVELOPE_REACHED" });
+    });
+
+    it("halted or closed BECAUSE its day's money or calls are used up (the figures say so): refused exactly as before, never passed over", async () => {
+      // The gate's /remaining names no halt reason: a gate halted for overrunning its day's money reports none left.
+      for (const anthropic of [async () => remaining({ state: "halted", remainingNanoUsd: 0n }),
+        async () => remaining({ state: "halted", remainingCalls: 0 }), async () => remaining({ windowOpen: false, remainingNanoUsd: 0n })]) {
+        await expect(assertPreviewBudgetAdmits(gate({ deepinfra, anthropic }), ask)).rejects.toMatchObject({ code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });
+      }
+    });
+
+    it("a debate with a member on that gate still needs it: halted, it refuses as before", async () => {
+      const withHaiku = [...PANEL, { provider_ref: "preview:claude-haiku-5-5", model_id: "claude-haiku-5-5" }];
+      const basis = Object.freeze({ ...WITH_WEB, panel_size: 3 });
+      const needs = estimatePreviewGateNeeds({ basis, panel: withHaiku, ...SETTINGS });
+      expect(needs.find((need) => need.gate === "anthropic")).not.toHaveProperty("webOnly");
+      await expect(assertPreviewBudgetAdmits(gate({ deepinfra: async () => remaining({ enabledModels: [GLM, DS] }),
+        anthropic: async () => remaining({ state: "halted", enabledModels: ["claude-haiku-5-5"] }) }), { basis, panel: withHaiku }))
+        .rejects.toMatchObject({ code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });
+    });
+
+    it("the DeepInfra gate halted still refuses: it carries the panel and the backups", async () => {
+      await expect(assertPreviewBudgetAdmits(gate({ deepinfra: async () => remaining({ state: "halted" }), anthropic: async () => remaining() }), ask))
+        .rejects.toMatchObject({ code: "ASK_MODEL_CANDIDATE_UNAVAILABLE" });
+    });
+
+    it("the reader-1 backups the runner asks are the ones the estimate counts", () => {
+      expect(PREVIEW_WEB_ROLE_MODELS.readerOneBackups).toEqual([...WEB_READER_ONE_BACKUP_MODELS]);
+      expect(PREVIEW_WEB_ROLE_MODELS.readerOneBackups.every((model) => previewModelRow(model)?.provider === "deepinfra")).toBe(true);
+      expect(PREVIEW_WEB_BACKUP_GATE).toBe("deepinfra");
+    });
   });
 });
 
@@ -388,7 +460,7 @@ describe("Task 91k · two more reader-1 calls per pack in the estimate", () => {
     expect(estimateWebPartMicros(webSitesOf({ kind: "START", depth: "QUICK", paths: 5 }), ROLES).totalMicros).toBe(1_071_906);
   });
 
-  it("the preview's Anthropic share for 5 Quick paths rises by exactly those 10 calls with the 15% margin; DeepInfra's does not move", () => {
+  it("the preview's Anthropic share for 5 Quick paths rises by exactly those 10 calls with the 15% margin; DeepInfra's by their backups", () => {
     const GLM = "zai-org/GLM-5.3-Flash";
     const DS = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
     const rows = [previewModelRow(GLM)!, previewModelRow(DS)!];
@@ -398,7 +470,8 @@ describe("Task 91k · two more reader-1 calls per pack in the estimate", () => {
     // 45 reader-1 calls x 16,692,000 nano + 5 picks x 3,348,000 + the planner as Haiku 7,596,000 = 775,476,000, x 1.15; 51 calls x 1.15 up.
     expect(now.get("anthropic")).toEqual({ calls: 59, nanoUsd: 891_797_400n });
     expect(now.get("anthropic")!.nanoUsd - then.get("anthropic")!.nanoUsd).toBe(10n * 16_692_000n * 115n / 100n);
-    expect(now.get("deepinfra")).toEqual(then.get("deepinfra"));
+    // Reader 1's backup may read those 10 calls too: the DeepInfra gate holds them again at the dearer backup, DeepSeek.
+    expect(now.get("deepinfra")!.nanoUsd - then.get("deepinfra")!.nanoUsd).toBe(10n * 26_630_400n * 115n / 100n);
     expect([...now.keys()]).toEqual([...then.keys()]);
   });
 
