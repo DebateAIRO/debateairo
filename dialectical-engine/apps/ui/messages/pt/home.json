@@ -194,7 +194,5 @@
   "home.landing.topBy": "Os mais votados pelos leitores",
   "home.landing.topVotes": "Votos: {count}",
   "home.landing.aiNote": "A Dialectical Engine é um sistema de IA. O texto gerado é marcado de forma legível por máquina e pode ser inexato. Avalie-o, não confie nele.",
-  "home.landing.dark": "Escuro",
-  "home.landing.light": "Claro",
   "home.landing.aboutSite": "Sobre este site"
 }

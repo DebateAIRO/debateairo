@@ -192,7 +192,5 @@
   "home.landing.topBy": "Lugejatelt kõige rohkem hääli",
   "home.landing.topVotes": "Hääled: {count}",
   "home.landing.aiNote": "Dialectical Engine on tehisintellektisüsteem. Loodud tekst on masinloetavalt märgistatud ja võib olla ebatäpne. Hinnake seda, ärge lootke sellele.",
-  "home.landing.dark": "Tume",
-  "home.landing.light": "Hele",
   "home.landing.aboutSite": "Selle saidi kohta"
 }
