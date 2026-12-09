@@ -549,7 +549,7 @@ async function openingsRun(input: OpeningsRunInput, wireOfCall: AsyncLocalStorag
    * the models' own fallbacks; no new arm or question starts.
    */
   const stopNow = (): string | null => {
-    const stops = (["deepinfra", "anthropic"] as const).flatMap((gate) => {
+    const stops = input.observer.gates().flatMap((gate) => {
       const stop = input.observer.stopped(gate);
       return stop === null ? [] : [`${gate}:${stop.reason}`];
     });

@@ -22,12 +22,12 @@ import type { PracticeGateName, PracticeWireEvent } from "./practice-gate-observ
 import { practiceWordingRows, practiceWordingTotals } from "./practice-map-wording.js";
 import { OPENINGS_START_PLANS, type OpeningsArm, type OpeningsQuestionDigest, type OpeningsStartPlan } from "./practice-openings-questions.js";
 import {
-  GATES,
   gateHalted,
   gatePauses,
   gateStopped,
   p90ByModel,
   PRACTICE_REPORT_SCHEMA,
+  reportGates,
   spentUsdByRemaining,
   usd,
   type PracticeReport
@@ -180,8 +180,8 @@ export type OpeningsLogLine =
     models: readonly string[]; questions: readonly string[];
     /** Each asked question's id and the digest of its question line: a later rewording shows across runs. */
     questionDigests: readonly OpeningsQuestionDigest[]; arms: readonly OpeningsArm[]; busyWaitMs: number;
-    unsentStreakAtStart: Readonly<Record<PracticeGateName, number>>;
-    remainingBefore: Readonly<Record<PracticeGateName, PracticeRemainingLine | null>> }>
+    unsentStreakAtStart: Readonly<Partial<Record<PracticeGateName, number>>>;
+    remainingBefore: Readonly<Partial<Record<PracticeGateName, PracticeRemainingLine | null>>> }>
   | PracticeLogCommonLine
   | Readonly<{ kind: "call"; call: OpeningsCall }>
   | Readonly<{ kind: "arm"; arm: OpeningsArmLine }>
@@ -395,6 +395,8 @@ export function openingsReportFromLog(lines: readonly OpeningsLogLine[], abort: 
   if (start === undefined || start.kind !== "start") throw new Error("PRACTICE_OPENINGS_LOG_INVALID");
   const ending = practiceLogEnding(lines.filter(isPracticeLogCommonLine), start.unsentStreakAtStart, abort);
   const after = ending.after;
+  // Every gate the run used (the two of a log written before the other gates were reached).
+  const gates = reportGates(ending.observer, Object.fromEntries(Object.keys(start.remainingBefore).map((gate) => [gate, null])));
   const calls = lines.flatMap((line) => (line.kind === "call" ? [line.call] : []));
   const armLines = lines.flatMap((line) => (line.kind === "arm" ? [line.arm] : []));
   // Task 91 (arm S): the start step's cards; one with no list by the cut was not shown (NOT_PROVEN, START_NO_CARD).
@@ -436,7 +438,7 @@ export function openingsReportFromLog(lines: readonly OpeningsLogLine[], abort: 
     armsRefused: armsRefused.map((refused) => `${refused.arm}:${refused.questionId}:${refused.code}`),
     startNoCard: cards.filter((card) => card.listsIn === 0).map((card) => `${card.plan}:${card.questionId}`),
     clarifyNone: clarifyTimes.filter((line) => line.source === "NONE").map((line) => `${line.questionId}:${line.code ?? "UNKNOWN"}`),
-    unbilledRefusals: GATES.reduce((sum, gate) => sum + ending.observer.summary(gate).unbilled, 0),
+    unbilledRefusals: gates.reduce((sum, gate) => sum + ending.observer.summary(gate).unbilled, 0),
     p90ByModel: p90ByModel(calls.map((call) => ({ model: call.model, latencies: call.attempts.map((attempt) => attempt.latencyMs) })))
   });
   const nanoOf = (line: PracticeRemainingLine | null | undefined): bigint | null =>
@@ -485,8 +487,8 @@ export function openingsReportFromLog(lines: readonly OpeningsLogLine[], abort: 
     // Task 91c (arm Q), only when it ran: the clarifying call's times, the three values they propose, and (arm Q alone) its money.
     ...(clarifyTimes.length === 0 ? {} : { clarify: openingsClarifyBlock(clarifyTimes,
       callArms.length === 0 ? lines.flatMap((line) => (line.kind === "wire" ? [line.event] : [])) : null) }),
-    gates: Object.fromEntries(GATES.map((gate) => [gate, Object.freeze({ observed: ending.observer.summary(gate),
-      remainingBefore: start.remainingBefore[gate], remainingAfter: after?.[gate] ?? null,
+    gates: Object.fromEntries(gates.map((gate) => [gate, Object.freeze({ observed: ending.observer.summary(gate),
+      remainingBefore: start.remainingBefore[gate] ?? null, remainingAfter: after?.[gate] ?? null,
       // The formats report's own check (report.md prints it per gate): the gate's count before less after.
       spentUsdByRemaining: spentUsdByRemaining(nanoOf(start.remainingBefore[gate]), nanoOf(after?.[gate])) })])),
     totals: Object.freeze({

@@ -57,7 +57,7 @@ import type { StoryPack } from "@debateai/story";
 import { previewCallNanoUsd } from "../../apps/api/src/preview-budget-estimate.js";
 import { DEVELOPMENT_ORGAN_COST_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { limitPort, PracticeSemaphore, runModelQueues, type PracticePreparedJob } from "./practice-concurrency.js";
-import type { PracticeGateName, PracticeGateObserver, PracticeUnbilledKind, PracticeWireEvent } from "./practice-gate-observer.js";
+import { PRACTICE_GATE_NAMES, type PracticeGateName, type PracticeGateObserver, type PracticeUnbilledKind, type PracticeWireEvent } from "./practice-gate-observer.js";
 import {
   issueListFromParseError,
   practiceFinishReasonOf,
@@ -143,12 +143,19 @@ export type PracticeSample = Readonly<{
    * Spec 2026-10-12 §4.8, only in a `--levels` run (absent otherwise and in older logs): the run ("high#1") and level
    * the job was asked at, its thinking tokens as the vendor reported them (null when none did), whether any reply of
    * it stopped at max_tokens, and its accepted answer (key-shaped strings blanked, at most 64 KiB; null without one).
+   * A model given no levels in such a run has no run, level or answer, but its thinking tokens and cut-off too.
    */
   levelRun?: string;
   thinkingLevel?: PreviewEffort;
   reasoningTokens?: number | null;
   cutOff?: boolean;
   answerText?: string | null;
+  /**
+   * Only in a `--levels` run, on every job of it (a model given no levels too): the thinking level each request of the
+   * job really carried, in the order sent, as read from the request body at the gate (`PracticeWireEvent.levelSent`);
+   * "not recorded" for a request whose body could not be read. Absent in older logs.
+   */
+  levelsSent?: readonly string[];
 }>;
 
 /** What one job's gateway recorded in memory: its stored replies, its ledger rows, and each try's reply form. */
@@ -321,17 +328,19 @@ export function practiceLimitedPorts(ports: PreviewBudgetPorts, limits: Readonly
 }> = {}): PreviewBudgetPorts {
   const overall = new PracticeSemaphore(limits.maxInFlight ?? PRACTICE_FORMATS_DEFAULTS.maxInFlight);
   return Object.fromEntries(Object.entries(ports).map(([provider, port]) => {
-    const gate: PracticeGateName = provider === "anthropic" ? "anthropic" : "deepinfra";
-    const perGate = new PracticeSemaphore(limits.gateLimits?.[gate] ?? PRACTICE_FORMATS_DEFAULTS.gateLimits[gate]);
-    return [provider, port === undefined ? port : limitPort(port, [perGate, overall])];
+    // Each port is its own gate's; a port of no model gate (the search gate) takes only the overall place.
+    const gate = (PRACTICE_GATE_NAMES as readonly string[]).includes(provider) ? provider as PracticeGateName : null;
+    const perGate = gate === null ? [] : [new PracticeSemaphore(limits.gateLimits?.[gate] ?? PRACTICE_FORMATS_DEFAULTS.gateLimits[gate])];
+    return [provider, port === undefined ? port : limitPort(port, [...perGate, overall])];
   })) as PreviewBudgetPorts;
 }
 
 /** The code a skipped job of a busy model carries. Nothing was sent. */
 export const PRACTICE_MODEL_BUSY = "PRACTICE_MODEL_BUSY" as const;
 
+/** The gate a model's calls go through: its reviewed row's provider (DeepInfra for a model the preview has no row for). */
 export function gateOf(model: string): PracticeGateName {
-  return previewModelRow(model)?.provider === "anthropic" ? "anthropic" : "deepinfra";
+  return previewModelRow(model)?.provider ?? "deepinfra";
 }
 
 export function errorCodeOf(error: unknown): string {
@@ -372,11 +381,11 @@ export function practiceTurnOrder(targets: readonly ProviderDiscoveryTarget[]): 
 
 /**
  * The formats mode's defaults for calls at once: each gate's when root's status does not name the gate's
- * max_concurrent_calls, and all together (one per model for the five models; the relay must accept a few more
- * connections, README S-4).
+ * max_concurrent_calls (one at a time on a gate whose limit is not known), and all together (one per model for the five
+ * models; the relay must accept a few more connections, README S-4).
  */
 export const PRACTICE_FORMATS_DEFAULTS: Readonly<{ gateLimits: Readonly<Record<PracticeGateName, number>>; maxInFlight: number }> =
-  Object.freeze({ gateLimits: Object.freeze({ deepinfra: 4, anthropic: 1 }), maxInFlight: 5 });
+  Object.freeze({ gateLimits: Object.freeze({ deepinfra: 4, anthropic: 1, nanogpt: 1, bedrock: 1 }), maxInFlight: 5 });
 
 /** The first wait of a busy model without the gate's retry_after; each wait in a row doubles it, up to the most. */
 const BUSY_WAIT_FIRST_MS = 60_000;
@@ -475,6 +484,8 @@ export async function runPracticeFormats(input: Readonly<{
   // Spec 2026-10-12 §4.8: with --levels each job is asked once per run of a model, its runs one after another (so one
   // model never has two calls at once, and the per-model slice of the gate's events below stays this job's own).
   const jobs = practiceLevelJobs(input.lanes, input.samples, input.levels);
+  // In a --levels run every job records its level facts, a model given no levels too, so every AI is reported alike.
+  const levelled = input.levels !== undefined;
   const prepare = (target: ProviderDiscoveryTarget, job: PracticeLevelJob): PracticePreparedJob => {
     const run = practiceRunOfJob(input.levels, target.model, job);
     // A slot this model has no run for (it has fewer runs than the longest plan): nothing to do, nothing recorded.
@@ -497,7 +508,8 @@ export async function runPracticeFormats(input: Readonly<{
     const skipped = (status: "SKIPPED_GATE_STOPPED" | "SKIPPED_MODEL_BUSY", errorCode: string) => {
       record(Object.freeze({ ...base, status, latencyMs: 0, attempts: [],
         inputTokens: null, outputTokens: null, cachedInputTokens: null, costNanoUsd: null, repairKind: null, unbilledRefusals: 0, issues: [], recheckIssues: [],
-        errorCode, replyText: null, detail: null, ...(run === undefined ? {} : { reasoningTokens: null, cutOff: false, answerText: null }) }));
+        errorCode, replyText: null, detail: null,
+        ...(levelled ? { reasoningTokens: null, cutOff: false, levelsSent: Object.freeze([]), ...(run === undefined ? {} : { answerText: null }) } : {}) }));
       return null;
     };
     if (input.observer.stopped(gate) !== null || input.shouldStop?.() === true) {
@@ -590,7 +602,7 @@ export async function runPracticeFormats(input: Readonly<{
         errorCode: postCheckError ?? errorCode,
         replyText: content === null ? null : reportableReplyText(content),
         detail,
-        ...(run === undefined ? {} : levelFacts(wire, sink)),
+        ...(levelled ? levelFacts(wire, sink, run !== undefined) : {}),
         ...(story === undefined ? {} : { story })
       }));
       if (markedBusy) {
@@ -629,18 +641,29 @@ export function practiceRunnerPolicy(previewConfig: PreviewProviderTestConfig): 
   }, previewConfig);
 }
 
+/** A request whose thinking level could not be read from its body. */
+export const PRACTICE_LEVEL_NOT_RECORDED = "not recorded" as const;
+
 /**
- * Spec 2026-10-12 §4.8: what a `--levels` job adds: its thinking tokens (summed over its calls that reported them), cut
- * off (any reply stopped at max_tokens), and its last accepted answer, through the same blanking and cut as replyText.
+ * What a `--levels` job adds: its thinking tokens (summed over its answered calls when every one reported them; null
+ * when any left the count out, never 0 and never a partial sum), cut off (any reply stopped at max_tokens), its last accepted answer (through the same blanking
+ * and cut as replyText), and the level each of its requests really carried, read at the gate (`levelsSent`).
  */
-function levelFacts(wire: readonly PracticeWireEvent[], sink: Readonly<{ artifacts: readonly RawArtifactInput[]; ledger: readonly ProviderLedgerInput[] }>):
-  Readonly<{ reasoningTokens: number | null; cutOff: boolean; answerText: string | null }> {
+function levelFacts(wire: readonly PracticeWireEvent[], sink: Readonly<{ artifacts: readonly RawArtifactInput[]; ledger: readonly ProviderLedgerInput[] }>,
+  withAnswer: boolean): Readonly<{ reasoningTokens: number | null; cutOff: boolean; answerText?: string | null; levelsSent: readonly string[] }> {
   const accepted = [...sink.artifacts].reverse().find((artifact) => artifact.parseStatus === "PARSED"
     && sink.ledger.some((entry) => entry.attemptId === artifact.attemptId && entry.outcome === "OK")) ?? null;
+  // The job's thinking is a whole figure only when every answered call reported its count: one silent call makes the sum
+  // partial, so the job's thinking (and the visible output worked out from it) is then not reported, never a smaller number.
+  const answered = wire.filter((event) => event.outcome === "VENDOR_OK");
+  const reasoningTokens = answered.length === 0 || answered.some((event) => event.reasoningTokens === null) ? null
+    : answered.reduce((sum, event) => sum + event.reasoningTokens!, 0);
   return Object.freeze({
-    reasoningTokens: wire.reduce<number | null>((sum, event) => event.reasoningTokens === null ? sum : (sum ?? 0) + event.reasoningTokens, null),
+    reasoningTokens,
     cutOff: sink.artifacts.some((artifact) => ["length", "max_tokens"].includes(practiceFinishReasonOf(artifact.metadata) ?? "")),
-    answerText: accepted === null ? null : reportableReplyText(replyContentOf(accepted.rawText))
+    // The accepted answer only for a model given levels: its runs are what the side-by-side page compares.
+    ...(withAnswer ? { answerText: accepted === null ? null : reportableReplyText(replyContentOf(accepted.rawText)) } : {}),
+    levelsSent: Object.freeze(wire.filter((event) => event.outcome !== "STOPPED").map((event) => event.levelSent ?? PRACTICE_LEVEL_NOT_RECORDED))
   });
 }
 

@@ -106,14 +106,27 @@ import { createStartTransport } from "../../apps/api/src/start-step/transport.js
 import { practicePinsRequireRotation, practiceRotationCountsWithPins, type PracticeWriterPins } from "./practice-pins.js";
 import type { PracticeSettings, PracticeSockets } from "./practice-settings.js";
 
-/** The read-only "what is left today" answer of each gate, over the forwarded sockets (the gate part's scope). */
-export function practiceRemainingPorts(settings: PracticeSettings, sockets: PracticeSockets) {
+/** One gate's read-only "what is left today". */
+export type PracticeRemainingRead = (signal?: AbortSignal) => Promise<PreviewGateRemaining>;
+/** Each forwarded gate's read: DeepInfra's and Anthropic's always, NanoGPT's and Bedrock's when the run forwards them. */
+export type PracticeRemainingPorts = Readonly<{ deepinfra: PracticeRemainingRead; anthropic: PracticeRemainingRead;
+  nanogpt?: PracticeRemainingRead; bedrock?: PracticeRemainingRead }>;
+
+/**
+ * The read-only "what is left today" answer of each gate, over the forwarded sockets (the gate part's scope): one read
+ * for every model gate `sockets` holds.
+ */
+export function practiceRemainingPorts(settings: PracticeSettings, sockets: PracticeSockets): PracticeRemainingPorts {
   const scope = settings.runner.PREVIEW_GATE_SETTINGS.scope_id;
-  const deepinfra = createPreviewRemainingRpcPort({ budget_socket: sockets.deepinfra, scope_id: scope });
-  const anthropic = createPreviewRemainingRpcPort({ budget_socket: sockets.anthropic, scope_id: scope });
+  const read = (socket: string): PracticeRemainingRead => {
+    const port = createPreviewRemainingRpcPort({ budget_socket: socket, scope_id: scope });
+    return (signal?: AbortSignal): Promise<PreviewGateRemaining> => port.remaining(signal);
+  };
   return Object.freeze({
-    deepinfra: (signal?: AbortSignal): Promise<PreviewGateRemaining> => deepinfra.remaining(signal),
-    anthropic: (signal?: AbortSignal): Promise<PreviewGateRemaining> => anthropic.remaining(signal)
+    deepinfra: read(sockets.deepinfra),
+    anthropic: read(sockets.anthropic),
+    ...(sockets.nanogpt === undefined ? {} : { nanogpt: read(sockets.nanogpt) }),
+    ...(sockets.bedrock === undefined ? {} : { bedrock: read(sockets.bedrock) })
   });
 }
 

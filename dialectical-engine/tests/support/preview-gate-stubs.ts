@@ -31,10 +31,17 @@ import { QUESTION_LANGUAGE_CHECK_CONTRACT_ID } from "../../apps/api/src/question
 import { openingsDryContent } from "../../tools/preview-practice/practice-openings-dry.js";
 
 export type GateProvider = "deepinfra" | "anthropic";
+/**
+ * The NanoGPT and Amazon Bedrock gates: served only when a scenario asks for them (`extraGates`), each on its own socket,
+ * speaking the same local protocol; their vendors answer in the OpenAI Chat Completions shape, as DeepInfra's does.
+ */
+export type StubExtraGate = "nanogpt" | "bedrock";
+/** Any gate the stand-ins can serve. */
+export type StubGate = GateProvider | StubExtraGate;
 export type GateRequestKind = "PROBE" | "STORYTELLER" | "STORY_CHECKER" | "MAP" | "QUESTION_LANGUAGE" | "PANEL" | "REVIEW" | "JUDGE" | "EVALUATOR" | "COMPOSE"
   | "VERDICT_JUDGE" | "INVESTIGATE" | LaterGateKind;
 /** A /complete request as the gate saw it (what a scenario's `override` is handed). */
-export type GateRequest = Readonly<{ provider: GateProvider; model: string; kind: GateRequestKind | "UNKNOWN"; body: Readonly<Record<string, unknown>> }>;
+export type GateRequest = Readonly<{ provider: StubGate; model: string; kind: GateRequestKind | "UNKNOWN"; body: Readonly<Record<string, unknown>> }>;
 /**
  * How the gate answered a /complete request: by its contract or a scenario's content (OK), a gate-proven unbilled
  * vendor 429 (UNBILLED, 409 PROVIDER_REFUSED_UNBILLED), the gate's OWN unbilled refusal (GATE_REFUSED, 409
@@ -57,6 +64,8 @@ export const STUB_COOL_OFF_RETRY_AFTER_SECONDS = 60;
 export type GateRecord = GateRequest & Readonly<{ answer: GateAnswer }>;
 /** One read of a gate's `POST /remaining` (contract A §5), with the state it was answered. */
 export type GateRemainingRead = Readonly<{ provider: GateProvider; state: "active" | "halted" }>;
+/** One read of an extra gate's `POST /remaining` (`extraGates`), with the state it was answered. */
+export type ExtraGateRemainingRead = Readonly<{ provider: StubExtraGate; state: "active" | "halted" }>;
 /**
  * V4 start step, Task 85: what one gate's `/remaining` answers, as the real gate's figures (made up in a test, or the owner's
  * private file). `usd` (what is left today) and the reservations are the gate's decimal texts. The final-writer room is given
@@ -448,8 +457,9 @@ const PROBE_QUESTION = "Reply exactly: OK";
  * UNKNOWN request (a billed 500), and a cache-split story's repair threw here, inside the gate's request handler, which then never
  * answered.
  */
-export function stubChatBody(provider: GateProvider, body: Readonly<Record<string, unknown>>): string {
-  if (provider === "deepinfra") return JSON.stringify(body);
+export function stubChatBody(provider: StubGate, body: Readonly<Record<string, unknown>>): string {
+  // Every gate but Anthropic's takes the OpenAI-shaped body as it is.
+  if (provider !== "anthropic") return JSON.stringify(body);
   const joined = (blocks: readonly { text?: unknown }[]): string => blocks.map((block) => typeof block?.text === "string" ? block.text : "").join("");
   // LG-B (L30): a turn sent as text blocks (the marked material) is its blocks' texts joined: today's turn byte for byte.
   // A report's long material first (packages/providers/src/anthropic-messages.ts, dossierFirstTurns): cached material, the instructions, the rest of the material.
@@ -524,16 +534,25 @@ export function classifyGateRequest(chat: string): GateRequestKind | "UNKNOWN" {
   return "UNKNOWN";
 }
 
-/** The tokens a reply reports by default (100 in, 50 out); a scenario may report others (`startPreviewGateStubs` `usage`). */
-export type StubUsage = Readonly<{ input: number; output: number }>;
+/**
+ * The tokens a reply reports by default (100 in, 50 out); a scenario may report others (`startPreviewGateStubs` `usage`).
+ * `reasoning`, when given, is the thinking part of the output, reported where each vendor reports it; absent, the reply
+ * names no thinking count at all.
+ */
+export type StubUsage = Readonly<{ input: number; output: number; reasoning?: number }>;
 const STUB_DEFAULT_USAGE: StubUsage = Object.freeze({ input: 100, output: 50 });
-/** The vendor's own reply shape: an OpenAI chat completion (DeepInfra) or a Messages reply (Anthropic), with usage. */
-export function stubVendorReply(provider: GateProvider, model: string, content: string, id: string, usage: StubUsage = STUB_DEFAULT_USAGE): string {
+/**
+ * The vendor's own reply shape: an OpenAI chat completion (DeepInfra, NanoGPT, Amazon Bedrock) or a Messages reply
+ * (Anthropic), with usage.
+ */
+export function stubVendorReply(provider: StubGate, model: string, content: string, id: string, usage: StubUsage = STUB_DEFAULT_USAGE): string {
   return provider === "anthropic"
     ? JSON.stringify({ id: `msg_${id}`, type: "message", role: "assistant", model, content: [{ type: "text", text: content }],
-      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: usage.input, output_tokens: usage.output } })
+      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: usage.input, output_tokens: usage.output,
+        ...(usage.reasoning === undefined ? {} : { output_tokens_details: { thinking_tokens: usage.reasoning } }) } })
     : JSON.stringify({ id, model, choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }],
-      usage: { prompt_tokens: usage.input, completion_tokens: usage.output } });
+      usage: { prompt_tokens: usage.input, completion_tokens: usage.output,
+        ...(usage.reasoning === undefined ? {} : { completion_tokens_details: { reasoning_tokens: usage.reasoning } }) } });
 }
 
 /* ------------------------------------------------------------------ the gates */
@@ -542,14 +561,14 @@ export function stubVendorReply(provider: GateProvider, model: string, content: 
  * When a /complete request reached its gate and when the gate answered it (performance.now() milliseconds), in arrival
  * order: the parallel-calls proof that calls overlap (docs/superpowers/specs/2026-10-12-parallel-calls-design.md §2.1).
  */
-export type GateArrival = Readonly<{ provider: GateProvider; model: string; kind: GateRequestKind | "UNKNOWN"; at: number }>
+export type GateArrival = Readonly<{ provider: StubGate; model: string; kind: GateRequestKind | "UNKNOWN"; at: number }>
   & { answeredAt: number | null };
 
 /** How many /complete requests the doubles held at once: now, the most ever, and the most per gate and per model. */
 export type GateConcurrency = {
   now: number;
   most: number;
-  mostByProvider: Record<GateProvider, number>;
+  mostByProvider: Record<GateProvider, number> & Partial<Record<StubExtraGate, number>>;
   mostByModel: Record<string, number>;
 };
 
@@ -571,7 +590,7 @@ export function stubGateState(provider: string, changes: Readonly<Record<string,
   });
 }
 /** A `/state` or `/reopen` request as the gate saw it, with the JSON body it was sent. */
-export type GateStateRequest = Readonly<{ provider: GateProvider; path: "/state" | "/reopen"; body: unknown }>;
+export type GateStateRequest = Readonly<{ provider: StubGate; path: "/state" | "/reopen"; body: unknown }>;
 
 export type PreviewGateStubs = Readonly<{
   /** Every `/state` and `/reopen` request, in arrival order. */
@@ -582,15 +601,23 @@ export type PreviewGateStubs = Readonly<{
   requests: GateRecord[];
   /** Every /complete request, in the order it ARRIVED, with when it arrived and when it was answered. */
   arrivals: readonly GateArrival[];
-  /** Every /remaining read, in arrival order. */
+  /** Every /remaining read of the DeepInfra and Anthropic gates, in arrival order. */
   remainingReads: GateRemainingRead[];
+  /** Every /remaining read of the extra gates (`extraGates`), in arrival order. */
+  extraRemainingReads: ExtraGateRemainingRead[];
   /** The DeepInfra gate's halt (only ever moves with `debate.deepInfraHaltAt`). */
   halt: Readonly<GateHalt>;
   /** The models cooling off (only ever filled with `debate.coolOffAfter`), each with its run of unbilled refusals. */
   cooling: ReadonlyMap<string, number>;
-  sockets: Readonly<Record<GateProvider, string>>;
+  /** DeepInfra's and Anthropic's always; NanoGPT's and Bedrock's when the scenario asked for them (`extraGates`). */
+  sockets: Readonly<Record<GateProvider, string> & Partial<Record<StubExtraGate, string>>>;
   close(): Promise<void>;
 }>;
+
+/** What each extra gate's /remaining says it serves by default: its reviewed row. */
+const STUB_EXTRA_GATE_MODELS: Readonly<Record<StubExtraGate, readonly string[]>> = Object.freeze({
+  nanogpt: Object.freeze(["openai/gpt-6-luna"]), bedrock: Object.freeze(["us.openai.gpt-6-luna"])
+});
 
 /**
  * Both preview gates over real unix sockets, routed by URL as the gate routes them: `POST /complete` (one model call)
@@ -610,6 +637,8 @@ export type PreviewGateStubs = Readonly<{
  *  - V4 start step, Task 85 (each absent: the doubles as before, byte for byte): `remaining`, each gate's /remaining
  *    figures (StubRemainingFigures); `spendLowersRemaining`, what is left today falls as the gate's ledger counts it;
  *    `refuseOverConcurrency`, a call over the gate's calls in flight is refused CONCURRENCY_LIMIT_REACHED.
+ *  - `extraGates`: the NanoGPT and Amazon Bedrock gates to serve too, each on its own socket (absent: the two gates only,
+ *    as before). Each serves its own reviewed row by default and answers as the DeepInfra gate does (it never halts).
  * The order of answers: a halted DeepInfra gate (STOPPED or HALTED), a model cooling off (COOLING), a call over the gate's
  * slots (GATE_REFUSED, with `refuseOverConcurrency`), a refused model (BILLED_500), an unbilled step (the probe's script,
  * or `debate.unbilled` for any other request), the override, the contract.
@@ -620,7 +649,8 @@ export async function startPreviewGateStubs(input: Readonly<{
   refuseModels?: readonly string[];
   debate?: GateDebateScripts;
   override?: (request: GateRequest, chat: string) => GateOverride | null;
-  enabledModels?: Readonly<Record<GateProvider, readonly string[]>>;
+  enabledModels?: Readonly<Record<GateProvider, readonly string[]> & Partial<Record<StubExtraGate, readonly string[]>>>;
+  extraGates?: readonly StubExtraGate[];
   remainingState?: "active" | "halted";
   /** What /remaining says is left today (default 9.5 dollars, 1900 calls): a long scenario of many debates asks for more. */
   remainingToday?: Readonly<{ usd: string; calls: number }>;
@@ -632,7 +662,7 @@ export async function startPreviewGateStubs(input: Readonly<{
    */
   usage?: (request: GateRequest, chat: string) => StubUsage | null;
   /** V4 start step, Task 85: each gate's /remaining figures; a gate left out answers as before. */
-  remaining?: Readonly<Partial<Record<GateProvider, StubRemainingFigures>>>;
+  remaining?: Readonly<Partial<Record<StubGate, StubRemainingFigures>>>;
   /**
    * Task 85: what is left today falls as the real gate's ledger counts it: each billed answer (BILLED_ANSWERS) takes one of
    * the day's calls, and a reply's usage (its tokens at the model's reviewed list prices) comes off the money, which is then
@@ -653,11 +683,11 @@ export async function startPreviewGateStubs(input: Readonly<{
    * halt the state names answers the state re-opened (active, the day's re-opens one more, the re-open listed); a gate not
    * halted refuses REOPEN_NOT_HALTED and another halt REOPEN_HALT_CHANGED, as the real gate does.
    */
-  gateStates?: Readonly<Partial<Record<GateProvider, Readonly<Record<string, unknown>>>>>;
+  gateStates?: Readonly<Partial<Record<StubGate, Readonly<Record<string, unknown>>>>>;
   /** A gate that refuses every `/reopen` with this code (409 {"error": code}). */
-  reopenRefusals?: Readonly<Partial<Record<GateProvider, string>>>;
+  reopenRefusals?: Readonly<Partial<Record<StubGate, string>>>;
   /** Gates that never answer `/state` or `/reopen`: the caller's own time limit ends the request. */
-  silentGates?: readonly GateProvider[];
+  silentGates?: readonly StubGate[];
 }>): Promise<PreviewGateStubs> {
   // Task 85: the final-writer room is a pair, as the real gate answers it.
   for (const [provider, figures] of Object.entries(input.remaining ?? {})) {
@@ -665,18 +695,24 @@ export async function startPreviewGateStubs(input: Readonly<{
       throw new TypeError(`STUB_REMAINING_FINAL_WRITER_PAIR: ${provider}'s final-writer room is given as a pair or not at all`);
     }
   }
-  const concurrency: GateConcurrency = { now: 0, most: 0, mostByProvider: { deepinfra: 0, anthropic: 0 }, mostByModel: {} };
-  const holding = { deepinfra: 0, anthropic: 0 } as Record<GateProvider, number>;
+  // The gates served: the two always, then the extra ones asked for.
+  const extras = [...new Set(input.extraGates ?? [])];
+  const gatesServed: readonly StubGate[] = ["deepinfra", "anthropic", ...extras];
+  const perGate = <T>(value: () => T): Record<StubGate, T> => Object.fromEntries(gatesServed.map((gate) => [gate, value()])) as Record<StubGate, T>;
+  const concurrency: GateConcurrency = { now: 0, most: 0,
+    mostByProvider: { deepinfra: 0, anthropic: 0, ...Object.fromEntries(extras.map((gate) => [gate, 0])) }, mostByModel: {} };
+  const holding = perGate(() => 0);
   // Task 85: the final writers each gate holds, and what its billed calls have spent today.
-  const holdingFinalWriters = { deepinfra: 0, anthropic: 0 } as Record<GateProvider, number>;
-  const spent = { deepinfra: { nanoUsd: 0n, calls: 0 }, anthropic: { nanoUsd: 0n, calls: 0 } } as Record<GateProvider, { nanoUsd: bigint; calls: number }>;
-  const maxCallsOf = (provider: GateProvider): number => input.remaining?.[provider]?.maxConcurrentCalls ?? (provider === "anthropic" ? 2 : 10);
-  const overSlots = (provider: GateProvider, finalWriter: boolean): boolean => {
+  const holdingFinalWriters = perGate(() => 0);
+  const spent = perGate(() => ({ nanoUsd: 0n, calls: 0 }));
+  const maxCallsOf = (provider: StubGate): number => input.remaining?.[provider]?.maxConcurrentCalls
+    ?? (provider === "anthropic" ? 2 : provider === "deepinfra" ? 10 : 4);
+  const overSlots = (provider: StubGate, finalWriter: boolean): boolean => {
     const slots = input.remaining?.[provider]?.finalWriterMaxInFlight;
     return holding[provider] >= maxCallsOf(provider) || finalWriter && slots !== undefined && holdingFinalWriters[provider] >= slots;
   };
   /** One billed answer's spend (`spendLowersRemaining`): one call, and the reply's usage at the model's list prices. */
-  const spend = (provider: GateProvider, model: string, answer: GateAnswer, usage: StubUsage | null): void => {
+  const spend = (provider: StubGate, model: string, answer: GateAnswer, usage: StubUsage | null): void => {
     if (input.spendLowersRemaining !== true || !BILLED_ANSWERS.has(answer)) return;
     spent[provider].calls += 1;
     const row = previewModelRow(model);
@@ -688,7 +724,7 @@ export async function startPreviewGateStubs(input: Readonly<{
    * One /remaining answer: today's seven members in today's order, then the final-writer room (a pair) and the pot (only
    * when given and asked for), as the real gate's remaining_snapshot and remaining_answer build it.
    */
-  const remainingAnswer = (provider: GateProvider, state: "active" | "halted", askedPot: boolean): Readonly<Record<string, unknown>> => {
+  const remainingAnswer = (provider: StubGate, state: "active" | "halted", askedPot: boolean): Readonly<Record<string, unknown>> => {
     const figures = input.remaining?.[provider];
     const usd = figures?.usd ?? input.remainingToday?.usd ?? "9.500000000";
     const calls = figures?.calls ?? input.remainingToday?.calls ?? 1900;
@@ -698,7 +734,7 @@ export async function startPreviewGateStubs(input: Readonly<{
       remaining_usd: input.spendLowersRemaining === true ? previewNanoUsdText(leftNano > 0n ? leftNano : 0n) : usd,
       remaining_calls: Math.max(0, calls - spent[provider].calls),
       max_concurrent_calls: maxCallsOf(provider), largest_reservation_usd: figures?.largestReservationUsd ?? "0.214016000",
-      enabled_models: figures?.enabledModels ?? enabled[provider],
+      enabled_models: figures?.enabledModels ?? enabledOn(provider),
       ...(figures?.finalWriterMaxInFlight === undefined ? {} : {
         largest_final_writer_reservation_usd: figures.largestFinalWriterReservationUsd, final_writer_max_in_flight: figures.finalWriterMaxInFlight }),
       ...(askedPot && figures?.dailyPotUsd !== undefined ? { daily_pot_usd: figures.dailyPotUsd } : {})
@@ -708,10 +744,11 @@ export async function startPreviewGateStubs(input: Readonly<{
   const requests: GateRecord[] = [];
   const arrivals: GateArrival[] = [];
   const remainingReads: GateRemainingRead[] = [];
+  const extraRemainingReads: ExtraGateRemainingRead[] = [];
   const gateRequests: GateStateRequest[] = [];
   // Each gate's /state as it stands now; a re-open the stand-in accepts moves it on.
-  const gateStateNow: Partial<Record<GateProvider, Readonly<Record<string, unknown>>>> = {};
-  const stateOf = (provider: GateProvider) => gateStateNow[provider] ?? input.gateStates?.[provider] ?? stubGateState(provider);
+  const gateStateNow: Partial<Record<StubGate, Readonly<Record<string, unknown>>>> = {};
+  const stateOf = (provider: StubGate) => gateStateNow[provider] ?? input.gateStates?.[provider] ?? stubGateState(provider);
   // Requests a silent gate holds: ended when the stand-ins close, so closing never waits on them.
   const held: { destroy(): unknown }[] = [];
   const queues = new Map<string, ("OK" | "UNBILLED")[]>(Object.entries(input.probeScripts ?? {}).map(([model, steps]) => [model, [...steps]]));
@@ -726,6 +763,9 @@ export async function startPreviewGateStubs(input: Readonly<{
     deepinfra: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash"],
     anthropic: ["claude-haiku-5-5"]
   };
+  /** What a gate's /remaining says it serves: the scenario's list, else (an extra gate) its own reviewed row. */
+  const enabledOn = (provider: StubGate): readonly string[] =>
+    provider === "deepinfra" || provider === "anthropic" ? enabled[provider] : enabled[provider] ?? STUB_EXTRA_GATE_MODELS[provider];
   const answerFor = (kind: GateRequestKind | "UNKNOWN", chat: string): string | null => {
     served += 1;
     const language = kind === "UNKNOWN" || kind === "PROBE" ? "en" : stubReplyLanguage(chat);
@@ -751,7 +791,7 @@ export async function startPreviewGateStubs(input: Readonly<{
       default: return laterStepContent(kind, chat, language);
     }
   };
-  const socketFor = async (provider: GateProvider): Promise<string> => {
+  const socketFor = async (provider: StubGate): Promise<string> => {
     const directory = await mkdtemp(join(tmpdir(), "pgs-"));
     directories.push(directory);
     const socket = join(directory, "gate.sock");
@@ -762,7 +802,8 @@ export async function startPreviewGateStubs(input: Readonly<{
         const json = (status: number, payload: string) => response.writeHead(status, { "content-type": "application/json" }).end(payload);
         if (request.url === "/remaining") {
           const state = provider === "deepinfra" && halt.haltedAt !== null ? "halted" : input.remainingState ?? "active";
-          remainingReads.push(Object.freeze({ provider, state }));
+          if (provider === "deepinfra" || provider === "anthropic") remainingReads.push(Object.freeze({ provider, state }));
+          else extraRemainingReads.push(Object.freeze({ provider, state }));
           // Task 85: the pot is answered only to a request that asks for it ({"scope_id": …, "daily_pot": true}).
           let askedPot = false;
           try { askedPot = (JSON.parse(Buffer.concat(chunks).toString("utf8")) as { daily_pot?: unknown }).daily_pot === true; } catch { askedPot = false; }
@@ -809,7 +850,7 @@ export async function startPreviewGateStubs(input: Readonly<{
         if (finalWriter) holdingFinalWriters[provider] += 1;
         holdingByModel.set(model, (holdingByModel.get(model) ?? 0) + 1);
         concurrency.most = Math.max(concurrency.most, concurrency.now);
-        concurrency.mostByProvider[provider] = Math.max(concurrency.mostByProvider[provider], holding[provider]);
+        concurrency.mostByProvider[provider] = Math.max(concurrency.mostByProvider[provider] ?? 0, holding[provider]);
         concurrency.mostByModel[model] = Math.max(concurrency.mostByModel[model] ?? 0, holdingByModel.get(model)!);
         setTimeout(() => {
           concurrency.now -= 1;
@@ -901,12 +942,14 @@ export async function startPreviewGateStubs(input: Readonly<{
     await new Promise<void>((done) => server.listen(socket, done));
     return socket;
   };
-  const sockets = Object.freeze({ deepinfra: await socketFor("deepinfra"), anthropic: await socketFor("anthropic") });
+  const sockets: PreviewGateStubs["sockets"] = Object.freeze({ deepinfra: await socketFor("deepinfra"), anthropic: await socketFor("anthropic"),
+    ...Object.fromEntries(await Promise.all(extras.map(async (gate) => [gate, await socketFor(gate)] as const))) });
   return Object.freeze({
     gateRequests,
     requests,
     arrivals,
     remainingReads,
+    extraRemainingReads,
     halt,
     cooling,
     concurrency,

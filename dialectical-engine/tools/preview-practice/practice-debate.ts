@@ -46,6 +46,7 @@ import type { QuestionLanguageLock } from "../../apps/api/src/question-language/
 import type { AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
 import { composePracticeAsk, practiceRemainingPorts } from "./practice-ask-composition.js";
 import type { PracticeGateName, PracticeGateObserver } from "./practice-gate-observer.js";
+import { practiceSocketGates } from "./practice-gates.js";
 import {
   callFamilyOf,
   issueListFromParseError,
@@ -250,7 +251,8 @@ export type PracticeDebateResult = Readonly<{
   lengthByModelAndStep?: readonly PracticeLengthRow[];
   failedCalls: number;
   refusedCalls: number;
-  remaining: Readonly<Record<PracticeGateName, Readonly<{ before: PreviewGateRemaining | null; after: PreviewGateRemaining | null }>>>;
+  /** Each gate the practice forwarded: DeepInfra's and Anthropic's, and NanoGPT's or Bedrock's when the line-up seats an AI there. */
+  remaining: Readonly<Partial<Record<PracticeGateName, Readonly<{ before: PreviewGateRemaining | null; after: PreviewGateRemaining | null }>>>>;
   seconds: Readonly<{ admission: number; debate: number }>;
   /** Parallel AI calls: the setting the runner ran with and how many calls really went at once (practice-parallel.ts). */
   parallel?: PracticeParallelBlock;
@@ -801,9 +803,16 @@ export async function runPracticeDebate(input: Readonly<{
 }>): Promise<PracticeDebateResult> {
   const progress = input.progress ?? (() => undefined);
   const remainingPorts = practiceRemainingPorts(input.settings, input.sockets);
-  const remaining: Record<PracticeGateName, { before: PreviewGateRemaining | null; after: PreviewGateRemaining | null }> = {
-    deepinfra: { before: await readRemaining(remainingPorts.deepinfra), after: null },
-    anthropic: { before: await readRemaining(remainingPorts.anthropic), after: null }
+  // Every gate the practice forwards: DeepInfra's and Anthropic's, and NanoGPT's or Bedrock's when the line-up seats an AI there.
+  const gates = practiceSocketGates(input.sockets);
+  const remaining: Partial<Record<PracticeGateName, { before: PreviewGateRemaining | null; after: PreviewGateRemaining | null }>> = {};
+  for (const gate of gates) remaining[gate] = { before: await readRemaining(remainingPorts[gate]!), after: null };
+  /** Each gate's answer after the run; `onlyUnread` keeps one already read. */
+  const readAfter = async (onlyUnread: boolean): Promise<void> => {
+    for (const gate of gates) {
+      const pair = remaining[gate]!;
+      if (!onlyUnread || pair.after === null) pair.after = await readRemaining(remainingPorts[gate]!);
+    }
   };
   let database: PracticeDatabase | null = null;
   try {
@@ -1090,8 +1099,7 @@ export async function runPracticeDebate(input: Readonly<{
       if (input.transcriptDirectory !== undefined && input.transcriptDirectory !== null) progress("transcript: not written (no debate was admitted)");
       // V4 start step, Task 91b: no debate, but the calls before Start were made and charged: the month's line before Start.
       const refusedMonth = input.start === undefined ? undefined : await startMonthOf(input.start, null, []);
-      remaining.deepinfra.after = await readRemaining(remainingPorts.deepinfra);
-      remaining.anthropic.after = await readRemaining(remainingPorts.anthropic);
+      await readAfter(false);
       return Object.freeze({
         ...(refusedMonth === undefined ? {} : { startMonth: refusedMonth }),
         register: reportedRegister, questionId: question.id, depth: input.depth,
@@ -1341,8 +1349,7 @@ export async function runPracticeDebate(input: Readonly<{
       }
       startMonth = await startMonthOf(start, job.runId, digRuns);
     }
-    remaining.deepinfra.after = await readRemaining(remainingPorts.deepinfra);
-    remaining.anthropic.after = await readRemaining(remainingPorts.anthropic);
+    await readAfter(false);
     return Object.freeze({
       ...(startMonth === undefined ? {} : { startMonth }),
       register: reportedRegister, questionId: question.id, depth: input.depth,
@@ -1371,8 +1378,7 @@ export async function runPracticeDebate(input: Readonly<{
       ...(deployment === undefined ? {} : { deployment })
     });
   } finally {
-    remaining.deepinfra.after ??= await readRemaining(remainingPorts.deepinfra);
-    remaining.anthropic.after ??= await readRemaining(remainingPorts.anthropic);
+    await readAfter(true);
     await database?.stop();
   }
 }

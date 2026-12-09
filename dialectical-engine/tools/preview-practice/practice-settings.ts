@@ -3,7 +3,8 @@
  *
  * Plain words: before a practice spends a cent it refuses unless
  *  - both forwarded gate sockets exist on this computer (PRACTICE_DEEPINFRA_SOCKET, PRACTICE_ANTHROPIC_SOCKET),
- *    and, for a debate that searches the web (Task 91f), the web-search gate's too (PRACTICE_PERPLEXITY_SOCKET),
+ *    the NanoGPT or Bedrock gate's too when the run seats an AI there (practice-gates.ts), and, for a debate that
+ *    searches the web, the web-search gate's too (PRACTICE_PERPLEXITY_SOCKET),
  *  - the operator has written PRACTICE_ACK=spends-real-money,
  *  - the live settings file holds only the allowed, non-secret runner/API settings and nothing key-shaped (a hosted
  *    preview's billing and country-file settings are set aside unread: see PRACTICE_HOSTED_SET_ASIDE_KEYS),
@@ -38,7 +39,11 @@ export class PracticeRefusal extends Error {
   }
 }
 
-export type PracticeSockets = Readonly<{ deepinfra: string; anthropic: string }>;
+/**
+ * The forwarded gate sockets on this computer: DeepInfra's and Anthropic's always; NanoGPT's and Amazon Bedrock's only
+ * when the run seats an AI on that gate (practice-gates.ts, practiceRunSockets).
+ */
+export type PracticeSockets = Readonly<{ deepinfra: string; anthropic: string; nanogpt?: string; bedrock?: string }>;
 
 /** The environment check: both sockets exist (as sockets) and the acknowledgement is written out. */
 export function practiceSocketsFromEnvironment(env: Readonly<Record<string, string | undefined>>,

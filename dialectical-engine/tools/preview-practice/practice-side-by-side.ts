@@ -9,14 +9,32 @@
  * "high#2", "low#1", ...), the runs in the order they first appear in the samples. A column shows the accepted answer,
  * or why there is none, and under it its run, status, thinking tokens, time, cost in US dollars, and "cut off" when a
  * reply stopped at the length limit. The page has no script, so it can be published as a private page, and every value
- * on it is escaped.
+ * on it is escaped. The level a column shows is the one its requests REALLY carried, read at the gate; where that
+ * differs from the level asked, both are shown.
+ *
+ * The blind copy (`--blind`): the same answers, with each run's label replaced by a letter (one letter per run of an AI,
+ * the same on the whole page, given out in a random order), and without the facts that would give the level away (the
+ * level, thinking tokens, time, cost, the cut-off mark and the status words: how an answer came, or why there is none).
+ * The key, letter to run, is written to a file of its own, so
+ * the owner can read and choose first and look at the key afterwards.
  */
+import { randomInt } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PracticeSample, PracticeSampleStatus } from "./practice-formats.js";
 import type { PracticeLane } from "./practice-lanes.js";
 
+/** The levels a job's requests carried, in order, each change once ("high then low"); "not sent" for none. */
+export function practiceLevelSentText(levels: readonly string[]): string {
+  const changes = levels.filter((level, index) => index === 0 || levels[index - 1] !== level);
+  return changes.length === 0 ? "not sent" : changes.join(" then ");
+}
+
 export const PRACTICE_SIDE_BY_SIDE_FILE = "side-by-side.html" as const;
+/** The blind copy and its key. */
+export const PRACTICE_SIDE_BY_SIDE_BLIND_FILE = "side-by-side-blind.html" as const;
+export const PRACTICE_SIDE_BY_SIDE_BLIND_KEY_FILE = "side-by-side-blind-key.json" as const;
+export const PRACTICE_SIDE_BY_SIDE_BLIND_KEY_SCHEMA = "preview-practice-side-by-side-blind-key-v1" as const;
 
 /**
  * The chosen jobs (spec 2026-10-12 §4.8: the judge panel, the answer writer, the story writer, the reviewer), in this
@@ -91,34 +109,63 @@ function fact(name: string, value: string): string {
   return `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
 }
 
-/** One run's column: its answer (or why there is none), then its facts. A job never sent has no time, cost or thinking. */
-function column(sample: PracticeSample): string {
-  const run = runOf(sample);
-  const sent = !sample.status.startsWith("SKIPPED_");
+/**
+ * The level line of a column: the level its requests really carried (read at the gate), and the level asked beside it
+ * when the two differ; the level asked alone for a sample of a log written before the level sent was recorded.
+ */
+function levelLine(sample: PracticeSample): string {
+  if (sample.levelsSent === undefined || sample.levelsSent.length === 0) {
+    return sample.thinkingLevel === undefined ? "" : `<p class="level">level: ${esc(sample.thinkingLevel)}</p>`;
+  }
+  const sent = practiceLevelSentText(sample.levelsSent);
+  const asked = sample.thinkingLevel === undefined ? "the server's" : sample.thinkingLevel;
+  return `<p class="level">level sent: ${esc(sent)}${sent === asked ? "" : ` (asked: ${esc(asked)})`}</p>`;
+}
+
+/** What a blind column shows when there is no answer: no reason, since a reason (a second try, a cut-off) can follow the level. */
+const BLIND_NO_ANSWER = "no answer";
+
+/**
+ * One run's column: its answer (or why there is none), then its facts. A job never sent has no time, cost or thinking.
+ * `letter` (the blind copy): the column is headed by the letter alone and shows the answer alone, with no status, since
+ * how an answer came (a second try, a reply cut off, a failed format) can follow the level.
+ */
+function column(sample: PracticeSample, letter?: string): string {
+  if (letter !== undefined) {
+    const blind = typeof sample.answerText === "string" ? `<pre>${esc(sample.answerText)}</pre>` : `<p class="missing">${BLIND_NO_ANSWER}</p>`;
+    return `<section class="run"><h5>Answer ${esc(letter)}</h5>${blind}</section>`;
+  }
   const answer = typeof sample.answerText === "string"
     ? `<pre>${esc(sample.answerText)}</pre>`
     : `<p class="missing">${esc(NO_ANSWER_WORDS[sample.status] ?? sample.status)}</p>`;
+  const run = runOf(sample);
+  const sent = !sample.status.startsWith("SKIPPED_");
   const facts = [
     fact("Run", run),
     fact("Status", STATUS_WORDS[sample.status] ?? sample.status),
     ...(sent ? [fact("Thinking", thinkingOf(sample.reasoningTokens)), fact("Time", secondsOf(sample.latencyMs)),
       fact("Cost", dollarsOf(sample.costNanoUsd))] : [])
   ].join("");
-  const level = sample.thinkingLevel === undefined ? "" : `<p class="level">level: ${esc(sample.thinkingLevel)}</p>`;
   const cut = sample.cutOff === true ? `<p class="cut">cut off: a reply stopped at the length limit</p>` : "";
-  return `<section class="run"><h5>${esc(run)}</h5>${level}${answer}<dl>${facts}</dl>${cut}</section>`;
+  return `<section class="run"><h5>${esc(run)}</h5>${levelLine(sample)}${answer}<dl>${facts}</dl>${cut}</section>`;
 }
 
-/** One lane of one model: a block per sample and question, with one column per run in the model's run order. */
-function laneBlock(lane: PracticeLane, samples: readonly PracticeSample[], runs: readonly string[]): string {
+/**
+ * One lane of one model: a block per sample and question, with one column per run in the model's run order. `letters`
+ * (the blind copy): each run's letter; the columns then go in letter order, so their order says nothing of the runs.
+ */
+function laneBlock(lane: PracticeLane, samples: readonly PracticeSample[], runs: readonly string[],
+  letters?: ReadonlyMap<string, string>): string {
   const groups = new Map<string, PracticeSample[]>();
   for (const sample of samples) {
     const key = `${String(sample.sample)}\n${sample.questionId}`;
     groups.set(key, [...(groups.get(key) ?? []), sample]);
   }
+  const ordered = letters === undefined ? runs : [...runs].sort((a, b) => letters.get(a)!.localeCompare(letters.get(b)!));
   const blocks = [...groups.values()].map((group) => {
     const first = group[0]!;
-    const columns = runs.flatMap((run) => group.filter((sample) => runOf(sample) === run)).map(column);
+    const columns = ordered.flatMap((run) => group.filter((sample) => runOf(sample) === run))
+      .map((sample) => column(sample, letters?.get(runOf(sample))));
     return `<article class="question"><h4>Sample ${esc(String(first.sample))}, question ${esc(first.questionId)}</h4>`
       + `<div class="runs">${columns.join("")}</div></article>`;
   });
@@ -168,8 +215,53 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .cut { margin: 8px 0 0; color: var(--warn); font-weight: 600; }
 `;
 
+const BLIND_HEADER_TEXT = "Each column is one answer to the same question. The letters hide which thinking level wrote each answer: "
+  + "within one AI, the same letter is the same run everywhere on this page, so you can say which letter's answers you prefer. "
+  + "The facts that would give the level away (thinking tokens, time, cost, a cut-off mark, how the answer came) are left out. "
+  + "The key, from letter to run, is in its own file beside this page: open it only after you have chosen. The labelled page "
+  + "is beside it too: do not open it before you have chosen. An answer's own text may name its AI.";
+
+/** Each AI's runs (model, then run, then its letter): the blind copy's labels. */
+export type PracticeBlindLetters = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+/**
+ * The blind copy's letters: for each AI, one letter per run (A, B, C, ...), given out in a random order (`random`
+ * returns a whole number from 0 to below its bound; the default is the system's cryptographic one), so neither the
+ * letter nor the column order says which run it is.
+ */
+export function practiceBlindLetters(samples: readonly PracticeSample[],
+  random: (below: number) => number = (below) => randomInt(below)): PracticeBlindLetters {
+  const letters = new Map<string, ReadonlyMap<string, string>>();
+  for (const model of new Set(samples.map((sample) => sample.model))) {
+    const runs = [...new Set(samples.filter((sample) => sample.model === model).map(runOf))];
+    // Fisher-Yates over the runs, then A, B, C, ... in the shuffled order.
+    for (let index = runs.length - 1; index > 0; index -= 1) {
+      const other = random(index + 1);
+      [runs[index], runs[other]] = [runs[other]!, runs[index]!];
+    }
+    letters.set(model, new Map(runs.map((run, index) => [run, blindLetter(index)])));
+  }
+  return letters;
+}
+
+/** A, B, ..., Z, then AA, AB, ... (a model has a handful of runs; the longer names only keep the labels unique). */
+function blindLetter(index: number): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  return index < alphabet.length ? alphabet[index]! : `${blindLetter(Math.floor(index / alphabet.length) - 1)}${alphabet[index % alphabet.length]!}`;
+}
+
+/** The blind copy's key file: for each AI, each letter's run. */
+export function practiceBlindKey(letters: PracticeBlindLetters, generatedAt: Date): Readonly<Record<string, unknown>> {
+  return Object.freeze({
+    schema: PRACTICE_SIDE_BY_SIDE_BLIND_KEY_SCHEMA, generatedAt: generatedAt.toISOString(),
+    page: PRACTICE_SIDE_BY_SIDE_BLIND_FILE,
+    models: Object.fromEntries([...letters.entries()].map(([model, runs]) => [model,
+      Object.fromEntries([...runs.entries()].map(([run, letter]) => [letter, run]).sort(([a], [b]) => a!.localeCompare(b!)))]))
+  });
+}
+
 export function practiceSideBySideHtml(samples: readonly PracticeSample[],
-  options: Readonly<{ lanes?: readonly PracticeLane[]; generatedAt?: Date }> = {}): string {
+  options: Readonly<{ lanes?: readonly PracticeLane[]; generatedAt?: Date; blind?: PracticeBlindLetters }> = {}): string {
   const generatedAt = options.generatedAt ?? new Date();
   // Only the lanes named (default: the four chosen jobs), in that order; a sample of any other lane is left out.
   const laneOrder = [...new Set<PracticeLane>(options.lanes ?? DEFAULT_LANES)];
@@ -177,28 +269,31 @@ export function practiceSideBySideHtml(samples: readonly PracticeSample[],
   const modelBlocks = models.map((model) => {
     const mine = samples.filter((sample) => sample.model === model);
     const runs = [...new Set(mine.map(runOf))];
+    const letters = options.blind?.get(model);
+    if (options.blind !== undefined && letters === undefined) throw new TypeError("PRACTICE_BLIND_LETTERS_MISSING");
     const lanes = laneOrder.flatMap((lane) => {
       const inLane = mine.filter((sample) => sample.lane === lane);
-      return inLane.length === 0 ? [] : [laneBlock(lane, inLane, runs)];
+      return inLane.length === 0 ? [] : [laneBlock(lane, inLane, runs, letters)];
     });
     return `<section class="model"><h2>${esc(model)}</h2>${lanes.join("")}</section>`;
   });
   const body = modelBlocks.length === 0 ? "<p>No answers in this log.</p>" : modelBlocks.join("");
+  const title = options.blind === undefined ? "Thinking level comparison" : "Thinking level comparison, blind";
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Thinking level comparison</title>
+<title>${esc(title)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <main class="page">
 <header>
-<h1>Thinking level comparison</h1>
+<h1>${esc(title)}</h1>
 <p class="generated">Generated ${esc(generatedAt.toISOString())}</p>
-<p class="intro">${esc(HEADER_TEXT)}</p>
+<p class="intro">${esc(options.blind === undefined ? HEADER_TEXT : BLIND_HEADER_TEXT)}</p>
 </header>
 ${body}
 </main>
@@ -214,4 +309,22 @@ export function writeSideBySideFile(directory: string, samples: readonly Practic
   const path = join(directory, PRACTICE_SIDE_BY_SIDE_FILE);
   writeFileSync(path, practiceSideBySideHtml(samples, options), { mode: 0o600 });
   return path;
+}
+
+/**
+ * Writes the blind copy DIR/side-by-side-blind.html and its key DIR/side-by-side-blind-key.json (both private, as
+ * report.json is), creating DIR if needed; returns both paths. `random` is the letters' test seam.
+ */
+export function writeBlindSideBySideFiles(directory: string, samples: readonly PracticeSample[],
+  options: Readonly<{ lanes?: readonly PracticeLane[]; random?: (below: number) => number; generatedAt?: Date }> = {}):
+  Readonly<{ page: string; key: string }> {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const generatedAt = options.generatedAt ?? new Date();
+  const letters = practiceBlindLetters(samples, options.random);
+  const page = join(directory, PRACTICE_SIDE_BY_SIDE_BLIND_FILE);
+  const key = join(directory, PRACTICE_SIDE_BY_SIDE_BLIND_KEY_FILE);
+  writeFileSync(page, practiceSideBySideHtml(samples, { ...(options.lanes === undefined ? {} : { lanes: options.lanes }),
+    generatedAt, blind: letters }), { mode: 0o600 });
+  writeFileSync(key, `${JSON.stringify(practiceBlindKey(letters, generatedAt), null, 2)}\n`, { mode: 0o600 });
+  return Object.freeze({ page, key });
 }
