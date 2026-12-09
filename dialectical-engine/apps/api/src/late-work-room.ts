@@ -1,4 +1,4 @@
-import { LATE_WORK_GRANT_STATEMENT_MS, type LateWorkRoomDue, type PostgresLateWorkRoomRepository } from "@debateai/db";
+import { LATE_WORK_GRANT, type LateWorkRoomDue, type PostgresLateWorkRoomRepository } from "@debateai/db";
 import type { PreviewGateRemaining } from "@debateai/providers";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
 import {
@@ -20,7 +20,7 @@ import {
  * `gateReadMs`; after any gate could not be reached the pass grants nothing and the loop rests (`backoffMs`, doubling). The lock is the
  * Starts' own (their in-process queue, then the database lock), taken with the loop's short bounds and held only for the database part
  * of the check and the grant: the holds' reads within `holdsReadMs`, then the grant in a transaction opened before the lock, whose
- * statements the database stops after LATE_WORK_GRANT_STATEMENT_MS. A grant not committed before the lock is released never is.
+ * statements the database stops after LATE_WORK_GRANT.statementMs. A grant not committed before the lock is released never is.
  *
  * Reports are not granted here: the estimate has no way to price a closing's calls today, so a late report's try is bounded by its
  * closing's reserve, as a first report is.
@@ -40,7 +40,7 @@ export const LATE_WORK_ROOM_BOUNDS: LateWorkRoomBounds = Object.freeze({
   lockWaitMs: 1_000,
   /** Holding it: the holds' database reads, then the grant (its two statements, each stopped by the database). */
   holdsReadMs: 2_000,
-  grantMs: 2 * LATE_WORK_GRANT_STATEMENT_MS,
+  grantMs: 2 * LATE_WORK_GRANT.statementMs,
   /** After a gate could not be reached: no pass for this long, doubling up to `backoffMaxMs`. */
   backoffMs: 60_000,
   backoffMaxMs: 900_000

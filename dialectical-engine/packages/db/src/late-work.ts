@@ -231,11 +231,11 @@ export type LateWorkRoomDue = Readonly<{ item_id: string; run_id: string; envelo
 
 /**
  * One grant's own transaction, opened before the admission lock is taken, so the lock never waits for a connection. `grant` runs the
- * grant and commits it; the database stops each of its statements after `LATE_WORK_GRANT_STATEMENT_MS`. `close` returns the connection,
+ * grant and commits it; the database stops each of its statements after `LATE_WORK_GRANT.statementMs`. `close` returns the connection,
  * and a grant not committed by then is never committed.
  */
 export type LateWorkRoomGrant = Readonly<{ grant: (itemId: string) => Promise<"GRANTED" | "NOT_DUE">; close: () => void }>;
-export const LATE_WORK_GRANT_STATEMENT_MS = 1_000;
+export const LATE_WORK_GRANT = Object.freeze({ statementMs: 1_000 });
 
 /** The API's grant of room for late stories' tries (its system login outside any request). */
 export class PostgresLateWorkRoomRepository {
@@ -256,7 +256,7 @@ export class PostgresLateWorkRoomRepository {
     };
     try {
       await client.query("BEGIN");
-      await client.query(`SET LOCAL statement_timeout = '${String(LATE_WORK_GRANT_STATEMENT_MS)}ms'`);
+      await client.query(`SET LOCAL statement_timeout = '${String(LATE_WORK_GRANT.statementMs)}ms'`);
     } catch (error) {
       close(error instanceof Error ? error : new Error("LATE_WORK_GRANT_UNOPENED"));
       throw error;
