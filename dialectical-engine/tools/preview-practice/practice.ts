@@ -962,7 +962,9 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
       // for every gate; a gate with less room refuses the run here, before the samples log is opened (practice-gate-room.ts).
       const rooms = practiceGateRooms(practiceFormatsGateNeeds({ models: targets.map((target) => target.model), lanes, samples,
         ...(levels === undefined ? {} : { levels }), judgeTokenCeiling: policy.bounds.JUDGE.tokenCeiling,
-        storyRounds: practiceStoryPolicy().loopMaxRounds }), before);
+        storyRounds: practiceStoryPolicy().loopMaxRounds, allowances: { judge: policy.bounds.JUDGE.maxAttempts,
+          synthesizer: policy.synthesisRolePolicy.synthesizerBound.maxAttempts, evaluator: policy.synthesisRolePolicy.evaluatorBound.maxAttempts } }),
+      before);
       for (const room of rooms) log(practiceGateRoomLine(room));
       assertPracticeGateRooms(rooms);
       // The samples log: opened before the first paid call; every finished job, call and stop goes in at once.

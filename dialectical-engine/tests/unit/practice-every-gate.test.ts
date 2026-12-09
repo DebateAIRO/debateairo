@@ -13,13 +13,18 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRow, previewTargetJsonRow } from "@debateai/providers";
 import { loadStoryPack, resolveStoryPackDir } from "@debateai/story";
 import { practiceLevelSent } from "../../tools/preview-practice/practice-gate-observer.js";
-import { practiceFormatsGateNeeds } from "../../tools/preview-practice/practice-gate-room.js";
+import {
+  assertPracticeGateRooms, practiceFormatsGateNeeds, practiceGateRoomLine, practiceGateRooms, practiceGateRoomShortfall, practiceLaneSends
+} from "../../tools/preview-practice/practice-gate-room.js";
 import { practiceRunGates } from "../../tools/preview-practice/practice-gates.js";
 import { practiceBlindLetters, practiceSideBySideHtml } from "../../tools/preview-practice/practice-side-by-side.js";
 import type { PracticeLevelJobRow } from "../../tools/preview-practice/practice-report.js";
 import { parsePracticeLevels } from "../../tools/preview-practice/practice-levels.js";
 import { parsePracticeArgs, runPractice } from "../../tools/preview-practice/practice.js";
-import { startPreviewGateStubs, type GateRecord, type PreviewGateStubs, type StubExtraGate, type StubRemainingFigures } from "../support/preview-gate-stubs.js";
+import {
+  startPreviewGateStubs, type GateOverride, type GateRecord, type GateRequest, type PreviewGateStubs, type StubExtraGate, type StubRemainingFigures,
+  type StubUsage
+} from "../support/preview-gate-stubs.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
@@ -73,9 +78,11 @@ let outs = 0;
  * The stand-in gates (the extra ones asked for) and the run's flags and environment. Every reply reports 20 thinking tokens
  * of its 50 output tokens, except NanoGPT's, which names no thinking count at all.
  */
-async function scenario(extraGates: readonly StubExtraGate[], remaining?: Readonly<Partial<Record<StubExtraGate, StubRemainingFigures>>>) {
+async function scenario(extraGates: readonly StubExtraGate[], remaining?: Readonly<Partial<Record<StubExtraGate, StubRemainingFigures>>>,
+  answers: Readonly<{ override?: (request: GateRequest, chat: string) => GateOverride | null; usage?: (request: GateRequest, chat: string) => StubUsage }> = {}) {
   const stubs = await startPreviewGateStubs({ storyDefaultShape: PACK.defaultShape, extraGates,
-    usage: (request) => request.provider === "nanogpt" ? { input: 100, output: 50 } : { input: 100, output: 50, reasoning: 20 },
+    usage: answers.usage ?? ((request) => request.provider === "nanogpt" ? { input: 100, output: 50 } : { input: 100, output: 50, reasoning: 20 }),
+    ...(answers.override === undefined ? {} : { override: answers.override }),
     ...(remaining === undefined ? {} : { remaining }) });
   closers.push(stubs.close);
   outs += 1;
@@ -175,7 +182,8 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
   it("prints what the run may take on each gate it uses, beside what that gate has left, before the first call", () => {
     const rooms = result.logged.filter((line) => line.startsWith("room: "));
     expect(rooms.map((line) => line.split(" ")[1])).toEqual(["deepinfra", "anthropic", "nanogpt"]);
-    expect(rooms[2]).toMatch(/^room: nanogpt \(openai\/gpt-6-luna\): this run may take up to \$\d+\.\d{9} and \d+ calls there .*; the gate has \$9\.500000000 and 1900 calls left today$/u);
+    expect(rooms[2]).toMatch(new RegExp("^room: nanogpt \\(openai/gpt-6-luna\\): this run may take up to \\$\\d+\\.\\d{9} and \\d+ calls itself \\(.*\\); "
+      + "the gate keeps \\$\\d+\\.\\d{9} and 4 calls aside for calls already in flight; it has \\$9\\.500000000 and 1900 calls left today$", "u"));
     const firstJob = result.logged.findIndex((line) => / PANEL #1 /u.test(line));
     expect(firstJob).toBeGreaterThan(result.logged.findIndex((line) => line.startsWith("room: nanogpt")));
     const start = JSON.parse(readFileSync(join(run.out, "samples.jsonl"), "utf8").split("\n")[0]!) as { remainingBefore: object; unsentStreakAtStart: object };
@@ -203,7 +211,10 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
       for (const run of runs) expect(blind, `${model} ${run}`).not.toContain(run);
     }
     for (const letter of ["A", "B", "C", "D"]) expect(blind).toContain(`Answer ${letter}`);
-    for (const hidden of ["server setting", "level sent", "level:", "<dt>Run</dt>", "<dt>Thinking</dt>", "<dt>Time</dt>", "<dt>Cost</dt>"]) {
+    // No status words either: how an answer came can follow the level.
+    expect(plain).toContain("answered");
+    for (const hidden of ["server setting", "level sent", "level:", "<dt>Run</dt>", "<dt>Thinking</dt>", "<dt>Time</dt>", "<dt>Cost</dt>",
+      "<dt>Status</dt>", "answered", "second try"]) {
       expect(blind).not.toContain(hidden);
     }
     expect(logged.some((line) => line.endsWith("side-by-side-blind-key.json"))).toBe(true);
@@ -245,7 +256,15 @@ describe("a gate with too little room refuses the run before the first call", ()
       const { outcome, logged } = await practise([...run.common, "--line-up", join(folder, "line-up.json"), "--levels", levelsFlag(LEVELS)], run.env);
       expect(outcome.report.reasons).toEqual(["HARNESS_ERROR:PRACTICE_GATE_ROOM_TOO_SMALL"]);
       expect(logged.find((line) => line.startsWith("room: nanogpt"))).toMatch(/NOT ENOUGH$/u);
-      expect(logged.join("\n")).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: the run may take up to \$/u);
+      // The refusal says which part is short, in its three parts and the two together.
+      const said = logged.join("\n");
+      if (figures.calls === 1) {
+        expect(said).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: not enough calls: the run itself may make up to (\d+), the gate keeps 4 aside for calls already in flight, together \d+, and it has 1 left today \(fewer/u);
+        expect(said).not.toContain("not enough money");
+      } else {
+        expect(said).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: not enough money: the run itself may take up to \$\d+\.\d{9}, the gate keeps \$0\.044000000 aside for calls already in flight, together \$\d+\.\d{9}, and it has \$0\.000110000 left today \(fewer/u);
+        expect(said).not.toContain("not enough calls");
+      }
       expect(logged.some((line) => line.startsWith("room: deepinfra") && line.endsWith("NOT ENOUGH"))).toBe(false);
       // The NanoGPT gate's own "what is left today" was read; not a single call was sent, and no samples log was opened.
       expect(run.stubs.extraRemainingReads.map((read) => read.provider)).toContain("nanogpt");
@@ -253,6 +272,79 @@ describe("a gate with too little room refuses the run before the first call", ()
       expect(existsSync(join(run.out, "samples.jsonl"))).toBe(false);
     }
   });
+});
+
+/** A panel reply refused at a named member (a number written as a word), which neither the follow-up nor the re-ask mends. */
+const BROKEN_PANEL = JSON.stringify({ steelman: { summary: "Panel member assessment.", fidelity: "high" },
+  critic: { summary: "Panel member counter.", counterargumentStrength: 1, basis: "PLAUSIBLE_COUNTER" },
+  evidence: { quality: 0, relevance: 0 }, context: { fit: 0, ambiguityFlags: [] }, fallacy: { severity: 1, fatalFlags: [] } });
+/** An answer check that leaves out its criteria: refused at a named member, every time. */
+const BROKEN_CHECK = JSON.stringify({ satisfied: true, objection: null });
+/** The answer-limit member a request carries (NanoGPT's and Bedrock's own name, or max_tokens). */
+const limitOf = (body: Readonly<Record<string, unknown>>): number => Number(body.max_completion_tokens ?? body.max_tokens);
+
+describe("the room printed before the run is a ceiling: a run whose every job uses all its sends stays within it", () => {
+  it("every job sends its first try, its short follow-up and its full re-ask, all it may; calls and money stay within what was printed", async () => {
+    // Each reply reports the most it could have cost: its prompt as the estimate measures one (bytes and the gate's allowance, three
+    // bytes a token) and the whole answer length its request asked for.
+    const run = await scenario(["nanogpt"], undefined, {
+      override: (request) => request.kind === "PANEL" ? { content: BROKEN_PANEL } : request.kind === "EVALUATOR" ? { content: BROKEN_CHECK } : null,
+      usage: (request) => ({ input: Math.ceil((JSON.stringify(request.body).length + 2_048) / 3), output: limitOf(request.body) })
+    });
+    const argv = [...run.common.map((flag) => flag === "PANEL" ? "PANEL,EVALUATOR" : flag), "--line-up", join(folder, "line-up.json"),
+      "--models", `${GLM},${HAIKU},${LUNA}`, "--levels", `${LUNA}=high,low`];
+    const { outcome, logged } = await practise(argv, run.env);
+    expect(outcome.report.verdict).toBe("FAIL");
+    // Every send was used: three per panel job and per check (the call's whole allowance), for each run of each AI.
+    const sends = (model: string, kind: string) => run.stubs.requests.filter((request) => request.model === model && request.kind === kind).length;
+    expect([sends(GLM, "PANEL"), sends(HAIKU, "PANEL"), sends(LUNA, "PANEL")]).toEqual([3, 3, 6]);
+    expect([sends(GLM, "EVALUATOR"), sends(HAIKU, "EVALUATOR"), sends(LUNA, "EVALUATOR")]).toEqual([3, 3, 6]);
+    // Every prompt the estimate's realistic 64 KiB measures.
+    expect(run.stubs.requests.every((request) => JSON.stringify(request.body).length <= 64 * 1024)).toBe(true);
+    const samples = readFileSync(join(run.out, "samples.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as
+      { kind: string; sample?: { model: string; costNanoUsd: string | null } }).flatMap((line) => line.kind === "sample" ? [line.sample!] : []);
+    for (const [gate, models] of [["deepinfra", [GLM]], ["anthropic", [HAIKU]], ["nanogpt", [LUNA]]] as const) {
+      const line = logged.find((entry) => entry.startsWith(`room: ${gate} `))!;
+      const printed = /this run may take up to \$(\d+)\.(\d{9}) and (\d+) calls itself/u.exec(line)!;
+      const ceilingNano = BigInt(printed[1]!) * 1_000_000_000n + BigInt(printed[2]!);
+      const sent = run.stubs.requests.filter((request) => request.provider === gate).length;
+      const spent = samples.filter((sample) => (models as readonly string[]).includes(sample.model))
+        .reduce((sum, sample) => sum + BigInt(sample.costNanoUsd ?? "0"), 0n);
+      expect(sent, gate).toBeLessThanOrEqual(Number(printed[3]));
+      expect(spent, gate).toBeGreaterThan(0n);
+      expect(spent <= ceilingNano, `${gate}: spent ${String(spent)} within ${String(ceilingNano)}`).toBe(true);
+    }
+  }, 120_000);
+});
+
+describe("a job's thinking is a whole figure or \"not reported\", never a part of it", () => {
+  it("a job with one call that reported its thinking and one that left it out: not reported, and its visible output too", async () => {
+    // GLM's panel reply slips once and the short follow-up mends it; only the first reply names its thinking. Haiku's two replies both do.
+    const seen = new Map<string, number>();
+    // GLM and Haiku only: the run uses the two gates, so no NanoGPT socket or status is given.
+    const run = await scenario([], undefined, {
+      override: (request) => {
+        if (request.kind !== "PANEL" || (request.model !== GLM && request.model !== HAIKU)) return null;
+        const count = (seen.get(request.model) ?? 0) + 1;
+        seen.set(request.model, count);
+        return count === 1 ? { content: BROKEN_PANEL } : { content: JSON.stringify({ "steelman.fidelity": 0 }) };
+      },
+      usage: (request) => request.model === GLM && (seen.get(GLM) ?? 0) > 1 ? { input: 100, output: 50 } : { input: 100, output: 50, reasoning: 20 }
+    });
+    const { outcome } = await practise([...run.common, "--line-up", join(folder, "line-up.json"), "--models", `${GLM},${HAIKU}`,
+      "--levels", `${GLM}=high;${HAIKU}=high`], run.env);
+    expect(outcome.report.verdict).not.toBe("HARNESS_ERROR");
+    const report = JSON.parse(readFileSync(join(run.out, "report.json"), "utf8")) as { levelJobs: PracticeLevelJobRow[] };
+    const glm = report.levelJobs.find((row) => row.model === GLM)!;
+    const haiku = report.levelJobs.find((row) => row.model === HAIKU)!;
+    expect(run.stubs.requests.filter((request) => request.model === GLM)).toHaveLength(2);
+    expect(glm).toMatchObject({ repairedBy: "PATCH", thinkingTokens: "not reported", visibleOutputTokens: "not reported", outputTokens: 100 });
+    expect(haiku).toMatchObject({ repairedBy: "PATCH", thinkingTokens: 40, visibleOutputTokens: 60, outputTokens: 100 });
+    const page = practiceSideBySideHtml(readFileSync(join(run.out, "samples.jsonl"), "utf8").trim().split("\n")
+      .map((line) => JSON.parse(line) as { kind: string; sample?: unknown }).flatMap((line) => line.kind === "sample" ? [line.sample] : []) as never);
+    expect(page).toContain("<dt>Thinking</dt><dd>not reported</dd>");
+    expect(page).toContain("<dt>Thinking</dt><dd>40 tokens</dd>");
+  }, 120_000);
 });
 
 describe("an AI seated on the Amazon Bedrock gate is reached through that gate", () => {
@@ -330,14 +422,43 @@ describe("the pieces", () => {
     expect(() => practiceRunGates(sockets({}), [LUNA])).toThrow("PRACTICE_GATE_NOT_IN_SETTINGS: nanogpt");
   });
 
-  it("each gate's need counts its own AIs' jobs, once per --levels run, with the 15% margin", () => {
+  it("each gate's need counts every send its own AIs' jobs may make, once per --levels run, with the 15% margin", () => {
+    const allowances = { judge: 3, synthesizer: 3, evaluator: 3 };
+    // A judge job and the answer checker their bound's whole allowance (first try, short follow-up, full re-ask), a story job two a round.
+    expect(practiceLaneSends("PANEL", 2, allowances).map((one) => one.send)).toEqual([0, 1, 2]);
+    expect(practiceLaneSends("EVALUATOR", 2, allowances).map((one) => one.type)).toEqual(["ANSWER_CHECKER", "ANSWER_CHECKER", "ANSWER_CHECKER"]);
+    expect(practiceLaneSends("STORY_CHECKER", 2, allowances).map((one) => one.type))
+      .toEqual(["STORY_CHECKER", "STORY_CHECKER_RETRY", "STORY_CHECKER", "STORY_CHECKER_RETRY"]);
+    // A lane bound that allows fewer sends is held to them.
+    expect(practiceLaneSends("PANEL", 2, { ...allowances, judge: 2 })).toHaveLength(2);
     const needs = practiceFormatsGateNeeds({ models: [GLM, HAIKU, LUNA], lanes: ["PANEL", "REVIEW"], samples: 2,
       levels: { [LUNA]: [{ model: LUNA, level: "high", run: "high#1" }, { model: LUNA, level: "low", run: "low#1" }] },
-      judgeTokenCeiling: 8_192, storyRounds: 2 });
+      judgeTokenCeiling: 8_192, storyRounds: 2, allowances });
     expect(needs.map((need) => [need.gate, need.modelIds, need.expectedCalls, need.callsWithMargin])).toEqual([
-      ["deepinfra", [GLM], 4, 5], ["anthropic", [HAIKU], 4, 5], ["nanogpt", [LUNA], 8, 10]]);
-    // Luna's two runs cost twice its one-run share; every figure is above zero.
-    expect(needs.every((need) => need.callsNanoUsd > 0n)).toBe(true);
+      ["deepinfra", [GLM], 12, 14], ["anthropic", [HAIKU], 12, 14], ["nanogpt", [LUNA], 24, 28]]);
+    // Luna's two runs cost twice its one-run share; a later send asks more room, so it costs more than the first.
+    const one = practiceFormatsGateNeeds({ models: [LUNA], lanes: ["PANEL"], samples: 1, judgeTokenCeiling: 8_192, storyRounds: 2,
+      allowances: { ...allowances, judge: 1 } })[0]!;
+    const three = practiceFormatsGateNeeds({ models: [LUNA], lanes: ["PANEL"], samples: 1, judgeTokenCeiling: 8_192, storyRounds: 2, allowances })[0]!;
+    expect(three.callsNanoUsd).toBeGreaterThan(3n * one.callsNanoUsd);
+  });
+
+  it("a refusal on a quiet day says the run alone would fit, and that the part kept aside for calls in flight is what is missing", () => {
+    const room = (left: bigint, leftCalls: number) => practiceGateRooms([{ gate: "nanogpt", modelIds: [LUNA], expectedCalls: 11,
+      callsWithMargin: 13, callsNanoUsd: 110_000_000n }], { nanogpt: { state: "active", windowOpen: true, remainingNanoUsd: left,
+      remainingCalls: leftCalls, maxConcurrentCalls: 4, largestReservationNanoUsd: 11_000_000n, enabledModels: [LUNA] } })[0]!;
+    const quiet = room(132_000_000n, 1_980);
+    expect(quiet).toMatchObject({ runNanoUsd: 110_000_000n, heldNanoUsd: 44_000_000n, runCalls: 13, heldCalls: 4, moneyShort: true, callsShort: false });
+    expect(practiceGateRoomShortfall(quiet)).toBe("nanogpt: not enough money: the run itself may take up to $0.110000000, the gate keeps "
+      + "$0.044000000 aside for calls already in flight, together $0.154000000, and it has $0.132000000 left today (the run alone would fit; "
+      + "what is missing is the part kept aside for calls in flight)");
+    expect(practiceGateRoomShortfall(room(9_900_000_000n, 11))).toBe("nanogpt: not enough calls: the run itself may make up to 13, the gate "
+      + "keeps 4 aside for calls already in flight, together 17, and it has 11 left today");
+    expect(() => assertPracticeGateRooms([quiet])).toThrow(/^PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: not enough money: /u);
+    expect(() => assertPracticeGateRooms([room(9_900_000_000n, 1_980)])).not.toThrow();
+    expect(practiceGateRoomLine(quiet)).toBe("room: nanogpt (openai/gpt-6-luna): this run may take up to $0.110000000 and 13 calls itself "
+      + "(every send each job may make, at its worst size, 15% more); the gate keeps $0.044000000 and 4 calls aside for calls already in "
+      + "flight; it has $0.132000000 and 1980 calls left today: NOT ENOUGH");
   });
 
   it("the blind letters: every run of an AI behind exactly one letter, in an order the random draw decides", () => {

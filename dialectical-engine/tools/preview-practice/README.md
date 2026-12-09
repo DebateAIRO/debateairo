@@ -963,16 +963,21 @@ also-raised claims are sent whole (LG-C part 2, Task 15).
   "could not reach the AI company" answers in a row (the status field `unsent_streak`) is below three; the refusal
   prints the count it found. The gate itself halts at five. There is no daily cap: "too busy" refusals never stop a
   start. It also refuses unless each gate's own read-only "what is left today" answer says active and open.
-- Formats mode: before the first call it prints, for every gate it uses, what the run may take there (`room: <gate>
-  (<AIs>): this run may take up to $… and N calls there ...; the gate has $… and M calls left today`), worked out by
-  the site's own start-of-debate rule: every job's call once (a story job's call and its one repair in each round),
-  its prompt at a realistic 64 KiB (a story call's at the largest story request), its answer at the full length that
-  call may ask, at the AI's list price; then 15% more, and the gate's own calls in flight at its largest hold. A gate
-  with less money or fewer calls left than that refuses the run before the first call
-  (`PRACTICE_GATE_ROOM_TOO_SMALL`, naming each such gate); fewer `--samples`, `--lanes` or `--levels` runs need less.
-  The figure is a ceiling, far above what a run really spends; the gates' own limits are untouched. Debate mode prints
-  each gate's room too, and the site's own start-of-debate check (per gate, every gate the line-up uses) decides
-  whether the debate fits, as before.
+- Formats mode: before the first call it prints, for every gate it uses, three parts (`room: <gate> (<AIs>): this run
+  may take up to $… and N calls itself (...); the gate keeps $… and M calls aside for calls already in flight; it has $…
+  and K calls left today`). What the run may take itself counts every send each job is allowed to make: a judging,
+  arguing, answer-writing or checking job its first try, its short follow-up and its full re-ask, up to its bound's
+  allowance (three); a story job its call and its one repair in each round. Each send is priced as the site's own
+  start-of-debate estimate prices a call: its prompt at a realistic 64 KiB (a story call's at the largest story
+  request), its answer at the full length that send may ask (a later send at the longer length a retry after a cut
+  may ask), at the AI's list price; then 15% more. The part kept aside is the gate's own calls at once, each at its
+  largest hold, as the site's start-of-debate check keeps it. A gate with less money or fewer calls left than the two
+  parts together refuses the run before the first call (`PRACTICE_GATE_ROOM_TOO_SMALL`), naming each such gate and,
+  in plain words, which part is short: what the run itself may take, what the gate keeps aside, the two together and
+  what it has left, and, when the run alone would fit, that what is missing is the part kept aside. Fewer `--samples`,
+  `--lanes` or `--levels` runs need less. The figure is a ceiling, far above what a run really spends; the gates' own
+  limits are untouched. Debate mode prints each gate's room too, and the site's own start-of-debate check (per gate,
+  every gate the line-up uses) decides whether the debate fits, as before.
 - The settings file may hold only non-secret settings from an allow-list; a database address, a team list or
   anything key-shaped refuses. A hosted settings file may also carry the hosted API's country-file and billing
   settings: they are set aside unread (see "Practising the hosted preview").
@@ -1298,7 +1303,11 @@ def write(name, value):
     os.replace(path + '.new', path)
 try:
     limits = {'schema': 'preview-practice-gate-limits-v1'}
-    for gate, path in (('deepinfra', sys.argv[1]), ('anthropic', sys.argv[2])):
+    # After the folder, `nanogpt=<GO>` or `bedrock=<GO>` for a gate the line-up seats an AI on (each once).
+    extra = [entry.split('=', 1) for entry in sys.argv[5:]]
+    if any(len(pair) != 2 or pair[0] not in ('nanogpt', 'bedrock') for pair in extra) or len({pair[0] for pair in extra}) != len(extra):
+        raise ValueError
+    for gate, path in [('deepinfra', sys.argv[1]), ('anthropic', sys.argv[2])] + [(pair[0], pair[1]) for pair in extra]:
         go = json.load(open(path, encoding='utf-8'))
         limits[gate] = {member: go[member] for member in ('max_concurrent_calls', 'max_final_writer_calls') if member in go}
     billing = json.load(open(sys.argv[3], encoding='utf-8'))
@@ -1313,6 +1322,12 @@ write('hosted-billing.json', billing)
 PY
 install -o ubuntu -g ubuntu -m 0600 /root/practice/gate-limits.json /root/practice/hosted-billing.json /home/ubuntu/practice/
 ```
+
+When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today), add `nanogpt=/etc/debateai-v3-preview/provider-nanogpt-go-v1.json`
+right after `/root/practice` on the python line (and `bedrock=/etc/debateai-v3-preview/provider-bedrock-go-v1.json` for an AI on
+the Amazon Bedrock gate): the limits file then holds that gate's two limits too. The Mac's gate-figures line (S-6) follows the
+gates of the export's line-up: for such a gate it needs that gate's status file (S-3) and these two limits, and refuses
+without them, naming the file.
 
 ### S-4, server, root: install and start the relay
 
@@ -1561,9 +1576,13 @@ cost per reading from the same sitting (`clarify.costUsd` divided by `clarify.re
 
 The free check of the start step on the release's figures (V4 Task 90, `tests/integration/r22-private-figures.test.ts`: the
 AIs are its own doubles, nothing is spent, no socket is needed) runs every start-step case on the export of S-1 and on the
-gates' figures. Its gate-figures file is written on the Mac from S-3's two status files and S-3b's two files, all in `$P` (a
+gates' figures. Its gate-figures file is written on the Mac from S-3's status files and S-3b's two files, all in `$P` (a
 new file only, private, outside the repository; the line prints nothing, never a figure, and a refusal names the file and
-the member, never a value):
+the member, never a value). It follows the gates the export's newest line-up uses (`$P/register-export.json`, S-1): with
+an AI seated on the NanoGPT gate it also needs `nanogpt-status.json` (S-3) and that gate's two limits (S-3b's
+`nanogpt=` argument), and writes a `nanogpt` gate beside the other two. Task 90's world itself still has stand-ins for
+the DeepInfra and Anthropic gates only: on an export whose line-up seats an AI on the NanoGPT gate it refuses to start
+(`PRACTICE_LINE_UP_INVALID`) until it gets that gate's stand-in too:
 
 ```sh
 P="$P" node_modules/.bin/tsx -e 'import("./tools/preview-practice/practice-gate-figures.ts").then((m) => m.writePracticeGateFiguresFile(process.env.P, `${process.env.P}/gate-figures.json`))'
@@ -1675,9 +1694,11 @@ To read the answers themselves, side by side: `node_modules/.bin/tsx tools/previ
 To read them blind, add `--blind` to the same command: it also writes `$P/levels-page/side-by-side-blind.html`, the
 same answers with each run's label replaced by a letter ("Answer A", "Answer B", ...: within one AI the same letter is
 the same run everywhere on the page, the letters given out in a random order, the columns in letter order), and without
-the facts that would give the level away (the level, thinking tokens, time, cost, the cut-off mark). The key, letter to
-run for each AI, goes to `$P/levels-page/side-by-side-blind-key.json`: read the blind page and choose first, then open
-the key. Both files are private like the page.
+the facts that would give the level away (the level, thinking tokens, time, cost, the cut-off mark, and the status
+words: how an answer came, or why there is none). The key, letter to run for each AI, goes to
+`$P/levels-page/side-by-side-blind-key.json`: read the blind page and choose first, then open the key. Both files are
+private like the page. The labelled page is written beside the blind one, so open only `side-by-side-blind.html` until
+you have chosen; and an answer's own text may name the AI that wrote it.
 
 Before the first call, the run prints what it may take on each gate it uses beside what that gate has left today, and
 refuses to start when any of them has too little room ("Safety rules built in"). That figure is a ceiling, not the

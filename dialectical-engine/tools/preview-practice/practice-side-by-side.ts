@@ -14,7 +14,8 @@
  *
  * The blind copy (`--blind`): the same answers, with each run's label replaced by a letter (one letter per run of an AI,
  * the same on the whole page, given out in a random order), and without the facts that would give the level away (the
- * level, thinking tokens, time, cost and the cut-off mark). The key, letter to run, is written to a file of its own, so
+ * level, thinking tokens, time, cost, the cut-off mark and the status words: how an answer came, or why there is none).
+ * The key, letter to run, is written to a file of its own, so
  * the owner can read and choose first and look at the key afterwards.
  */
 import { randomInt } from "node:crypto";
@@ -121,17 +122,22 @@ function levelLine(sample: PracticeSample): string {
   return `<p class="level">level sent: ${esc(sent)}${sent === asked ? "" : ` (asked: ${esc(asked)})`}</p>`;
 }
 
+/** What a blind column shows when there is no answer: no reason, since a reason (a second try, a cut-off) can follow the level. */
+const BLIND_NO_ANSWER = "no answer";
+
 /**
  * One run's column: its answer (or why there is none), then its facts. A job never sent has no time, cost or thinking.
- * `letter` (the blind copy): the column is headed by the letter alone and shows only the answer and its status.
+ * `letter` (the blind copy): the column is headed by the letter alone and shows the answer alone, with no status, since
+ * how an answer came (a second try, a reply cut off, a failed format) can follow the level.
  */
 function column(sample: PracticeSample, letter?: string): string {
+  if (letter !== undefined) {
+    const blind = typeof sample.answerText === "string" ? `<pre>${esc(sample.answerText)}</pre>` : `<p class="missing">${BLIND_NO_ANSWER}</p>`;
+    return `<section class="run"><h5>Answer ${esc(letter)}</h5>${blind}</section>`;
+  }
   const answer = typeof sample.answerText === "string"
     ? `<pre>${esc(sample.answerText)}</pre>`
     : `<p class="missing">${esc(NO_ANSWER_WORDS[sample.status] ?? sample.status)}</p>`;
-  if (letter !== undefined) {
-    return `<section class="run"><h5>Answer ${esc(letter)}</h5>${answer}<dl>${fact("Status", STATUS_WORDS[sample.status] ?? sample.status)}</dl></section>`;
-  }
   const run = runOf(sample);
   const sent = !sample.status.startsWith("SKIPPED_");
   const facts = [
@@ -211,8 +217,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 const BLIND_HEADER_TEXT = "Each column is one answer to the same question. The letters hide which thinking level wrote each answer: "
   + "within one AI, the same letter is the same run everywhere on this page, so you can say which letter's answers you prefer. "
-  + "The facts that would give the level away (thinking tokens, time, cost, a cut-off mark) are left out. The key, from letter "
-  + "to run, is in its own file beside this page: open it only after you have chosen.";
+  + "The facts that would give the level away (thinking tokens, time, cost, a cut-off mark, how the answer came) are left out. "
+  + "The key, from letter to run, is in its own file beside this page: open it only after you have chosen. The labelled page "
+  + "is beside it too: do not open it before you have chosen. An answer's own text may name its AI.";
 
 /** Each AI's runs (model, then run, then its letter): the blind copy's labels. */
 export type PracticeBlindLetters = ReadonlyMap<string, ReadonlyMap<string, string>>;

@@ -645,16 +645,21 @@ export function practiceRunnerPolicy(previewConfig: PreviewProviderTestConfig): 
 export const PRACTICE_LEVEL_NOT_RECORDED = "not recorded" as const;
 
 /**
- * What a `--levels` job adds: its thinking tokens (summed over its calls that reported them; null
- * when none did, never 0), cut off (any reply stopped at max_tokens), its last accepted answer (through the same blanking
+ * What a `--levels` job adds: its thinking tokens (summed over its answered calls when every one reported them; null
+ * when any left the count out, never 0 and never a partial sum), cut off (any reply stopped at max_tokens), its last accepted answer (through the same blanking
  * and cut as replyText), and the level each of its requests really carried, read at the gate (`levelsSent`).
  */
 function levelFacts(wire: readonly PracticeWireEvent[], sink: Readonly<{ artifacts: readonly RawArtifactInput[]; ledger: readonly ProviderLedgerInput[] }>,
   withAnswer: boolean): Readonly<{ reasoningTokens: number | null; cutOff: boolean; answerText?: string | null; levelsSent: readonly string[] }> {
   const accepted = [...sink.artifacts].reverse().find((artifact) => artifact.parseStatus === "PARSED"
     && sink.ledger.some((entry) => entry.attemptId === artifact.attemptId && entry.outcome === "OK")) ?? null;
+  // The job's thinking is a whole figure only when every answered call reported its count: one silent call makes the sum
+  // partial, so the job's thinking (and the visible output worked out from it) is then not reported, never a smaller number.
+  const answered = wire.filter((event) => event.outcome === "VENDOR_OK");
+  const reasoningTokens = answered.length === 0 || answered.some((event) => event.reasoningTokens === null) ? null
+    : answered.reduce((sum, event) => sum + event.reasoningTokens!, 0);
   return Object.freeze({
-    reasoningTokens: wire.reduce<number | null>((sum, event) => event.reasoningTokens === null ? sum : (sum ?? 0) + event.reasoningTokens, null),
+    reasoningTokens,
     cutOff: sink.artifacts.some((artifact) => ["length", "max_tokens"].includes(practiceFinishReasonOf(artifact.metadata) ?? "")),
     // The accepted answer only for a model given levels: its runs are what the side-by-side page compares.
     ...(withAnswer ? { answerText: accepted === null ? null : reportableReplyText(replyContentOf(accepted.rawText)) } : {}),
