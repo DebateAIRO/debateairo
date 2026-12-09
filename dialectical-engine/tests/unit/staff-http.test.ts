@@ -123,6 +123,32 @@ describe("staff second CSRF token on privileged mutations", () => {
     }
   });
 
+  // The Team page's audit list names the row of an hour asked by a key touch by the site's own reference (migration 0245), so a
+  // reason a person types may never carry it: refused on the change and on its key ceremony, before anything else is asked.
+  it("refuses a typed reason that takes the site's own reference team-tools-unlock, on the change and on its key ceremony", async () => {
+    const sessions = testSessionApplication([account]);
+    const access = staffServerAccess(sessions);
+    const server = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, staffAccess: access,
+      staff: { access, sessions } } as never);
+    try {
+      const staffHeaders = headers({ header: staffCsrf, cookie: staffCsrf });
+      const reason = (ticket_ref: string) => ({ code: "GRANT_CHANGE", ticket_ref });
+      const grant = (ticket: string) => ({ capabilities: ["TEAM_READ"], expected_revision: 1, operation_id: randomUUID(), proof_handle: "p".repeat(43), reason: reason(ticket) });
+      const change = await server.inject({ method: "PATCH", url: `/v1/admin/team/${targetStaffId}/grants`, headers: staffHeaders, payload: grant("team-tools-unlock") });
+      expect(change.statusCode).toBe(422);
+      expect(change.json()).toEqual({ error: "STAFF_INPUT_INVALID" });
+      const ceremony = await server.inject({ method: "POST", url: "/v1/admin/webauthn/action/options", headers: staffHeaders,
+        payload: { intent: { action: "TEAM_GRANT", target_staff_id: targetStaffId, capabilities: ["TEAM_READ"], expected_revision: 1, operation_id: randomUUID(), reason: reason("team-tools-unlock") } } });
+      expect(ceremony.statusCode).toBe(422);
+      expect(ceremony.json()).toEqual({ error: "STAFF_INPUT_INVALID" });
+      // Control: any other ticket gets past this check (the handler then answers for its own reasons).
+      const other = await server.inject({ method: "PATCH", url: `/v1/admin/team/${targetStaffId}/grants`, headers: staffHeaders, payload: grant("team-tools-unlock-2") });
+      expect(other.statusCode).not.toBe(422);
+    } finally {
+      await server.close();
+    }
+  });
+
   it.each([
     ["PATCH", `/v1/admin/team/${targetStaffId}/grants`],
     ["POST", `/v1/admin/team/${targetStaffId}/disable`]

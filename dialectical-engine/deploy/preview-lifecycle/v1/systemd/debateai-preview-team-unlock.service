@@ -1,6 +1,10 @@
 # Install as /etc/systemd/system/debateai-preview-team-unlock.service (no [Install]: on demand only).
 #   systemctl start debateai-preview-team-unlock    unlock team tools for one hour
-#   systemctl stop debateai-preview-team-unlock     lock again now
+#   systemctl stop debateai-preview-team-unlock     lock again now (where the key touch can start the hour, KEYTOUCH,
+#     a member's fresh key touch can start a new hour at once: to lock now and keep them locked, stop the request socket
+#     first, then the unlock, in one line:
+#     systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock
+#     and  systemctl start debateai-preview-team-unlock-request.socket  gives the key touch back)
 [Unit]
 Description=DebateAI preview: unlock team tools for one hour
 # No ordering on a fixed API: the API is one template instance per release (side-by-side spec §10); the

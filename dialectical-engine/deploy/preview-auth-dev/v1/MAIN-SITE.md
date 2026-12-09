@@ -2921,6 +2921,15 @@ them unlocked for one hour. The order depends on REKEYCHECK's line on the team u
   permit's 15 minutes. The fallback uses the same staff recovery login REKEY opens, so the two never run at once:
   REKEY refuses while the fallback runs.
 
+Where the server has the key touch's request service (the lifecycle guide, "The key touch starts the hour", KEYTOUCH)
+and the API's file names its socket, the key touch that opens the Team page starts this same hour by itself, at most
+ten times a UTC day, each time with its own security alert: the page says "Unlocking the team tools", then "unlocked
+until HH:MM", and after the hour offers one more touch. UNLOCK below works exactly as before, is not counted, and is
+the way on a day past those ten or when the page says the tools could not be unlocked. With the fallback writer, stop
+the request service before REKEY (`systemctl stop debateai-preview-team-unlock-request.socket`), so that no key touch
+starts the fallback while REKEY holds its login, and start it again after `REKEY_DONE` and UNLOCK
+(`systemctl start debateai-preview-team-unlock-request.socket`).
+
 Do not take `systemctl is-active` alone as the sign that the tools are unlocked. The unlock is active for about a
 minute while it checks the release, and its start line `PREVIEW_TEAM_TOOLS_UNLOCKED` comes before its first database
 call: an unlock that cannot write stops a moment later with `PREVIEW_TEAM_TOOLS_LOCKED` and `"outcome":"FAILED"`. The
@@ -3051,7 +3060,10 @@ again: expect a key line for the new name, like `dezbatere.ro https://dezbatere.
 test name.
 
 **7. Lock the team tools again** when you are done: `systemctl stop debateai-preview-team-unlock` (they lock by
-themselves after one hour anyway).
+themselves after one hour anyway). Where the key touch can start the hour (KEYTOUCH), that stop alone does not keep
+them locked: a member's fresh key touch can start a new hour at once. To lock now and keep them locked, stop the request
+socket first, then the unlock, in one line: `systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock`;
+`systemctl start debateai-preview-team-unlock-request.socket` gives the key touch back.
 
 **Good to know.**
 - The permit is for one key. To add a second key under dezbatere.ro afterwards, use the Team page with the first one
@@ -5772,7 +5784,11 @@ on NETOPIA's sandbox, "Who may buy plans with real money" with real payments.
    above the rows counts the accounts that can buy, the team included. If the team tools were unlocked, the security
    alert arrives at your alert address within a minute or two; if they were locked, none comes.
 7. If you unlocked the team tools for something else, lock them again when you are done:
-   `systemctl stop debateai-preview-team-unlock` (they lock by themselves after one hour anyway).
+   `systemctl stop debateai-preview-team-unlock` (they lock by themselves after one hour anyway). Where the key touch can
+   start the hour (KEYTOUCH), that stop alone does not keep them locked: a member's fresh key touch can start a new hour at
+   once. To lock now and keep them locked, stop the request socket first, then the unlock, in one line:
+   `systemctl stop debateai-preview-team-unlock-request.socket debateai-preview-team-unlock`;
+   `systemctl start debateai-preview-team-unlock-request.socket` gives the key touch back.
 
 The person is not told: no mail goes to them. Tell them yourself, with the rules of 6b.1 (decision 5), or, with real
 payments, what 8.1b says a plan bought there does.

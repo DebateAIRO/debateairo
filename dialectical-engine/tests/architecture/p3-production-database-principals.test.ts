@@ -2187,6 +2187,18 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_erasure_runtime",
   "source": "migrations/0243_run_expected_figure.sql",
   "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_expected_figure(uuid)"]
+},
+// 0245: the key touch unlocks the team tools. The member's note and read on the API's billing role, as 0242's doors; the audit
+// row's reader and writer on the cross-account marker, as 0088's alert claim since 0171; root's take is no login's.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0245_team_tools_unlock.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.request_tools_unlock(jsonb,text)", "EXECUTE ON FUNCTION staff.read_tools_unlock(jsonb,text)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0245_team_tools_unlock.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_tools_unlock_unalerted(integer)", "EXECUTE ON FUNCTION staff.record_tools_unlock_alert(uuid,jsonb)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -3591,6 +3603,27 @@ it("discloses exactly 0243's grants: the writer and the waiting line's read to t
   expect(sql).not.toMatch(/GRANT[^;]*reject_run_expected_figure_update[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT[^;]*run_own_work_micros[^;]*TO debateai_/u);
   expect(sql).not.toMatch(/GRANT [^;]* ON ledger\.run_expected_figure /u);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0245's grants: the member's two doors to the API's billing role, the audit row's two to the cross-account marker, root's take to no login", async () => {
+  const SOURCE = "migrations/0245_team_tools_unlock.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const disclosed = "debateai_runtime|debateai_staff_security_owner|debateai_billing_runtime|debateai_authorization_runtime|debateai_rls_all_accounts|debateai_erasure_runtime|debateai_data_export_worker";
+  // As for 0242: every GRANT line naming one of the disclosed roles names it alone.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)].map(([statement]) => statement)
+    .filter(statement => new RegExp(`\\bTO\\b.*\\b(?:${disclosed})\\b`, "u").test(statement)
+      && !new RegExp(` TO (?:${disclosed});$`, "u").test(statement))).toEqual([]);
+  const actual = [...sql.matchAll(new RegExp(`^GRANT [^\\n]+ TO (?:${disclosed});$`, "gm"))]
+    .map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Four functions and no table grant: no login reads or writes the notes; the guard, the standing and root's take are nobody's.
+  expect([...sql.matchAll(/^GRANT [^\n]+;$/gm)]).toHaveLength(4);
+  expect(sql).not.toMatch(/GRANT[^;]*(?:guard_tools_unlock_request|tools_unlock_standing_internal|take_tools_unlock_request)[^;]*TO debateai_/u);
+  expect(sql).not.toMatch(/GRANT [^;]* ON staff\.tools_unlock_request /u);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

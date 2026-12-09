@@ -466,6 +466,26 @@ export const LateWorkPressResponseSchema = z.object({
 export type LateWorkPressResponse = z.infer<typeof LateWorkPressResponseSchema>;
 
 /**
+ * The team tools' lock on the Team page (migration 0245). Every change there needs the independent security alert's fresh proof,
+ * which root's unlock service keeps for one hour at a time. Where the server has the request service, a team member's fresh key
+ * touch asks for that hour by itself: LOCKED (nothing asked, or the hour ended), UNLOCKING (asked; it takes about a minute) or
+ * UNLOCKED, `until` the end of an hour asked this way (null for an hour started by hand on the server). `used_today` hours were
+ * asked this way this UTC day, at most `day_limit`. Where the server has no request service the routes answer 404 and the page is
+ * as before.
+ */
+export const ToolsUnlockStateSchema = z.object({
+    state: z.enum(["LOCKED", "UNLOCKING", "UNLOCKED"]),
+    until: z.iso.datetime({ offset: true }).nullable(),
+    used_today: z.number().int().min(0).max(1000),
+    day_limit: z.number().int().min(1).max(100)
+}).strict();
+export type ToolsUnlockState = z.infer<typeof ToolsUnlockStateSchema>;
+/** The request names nothing: who asks is the staff session, and whether the key was touched just now is the database's to say. */
+export const ToolsUnlockRequestSchema = z.object({}).strict();
+/** Refusals by name: the key was not touched in the last minutes, the day's limit, and the server's service that did not start the hour. */
+export const ToolsUnlockRefusalSchema = z.enum(["TOOLS_UNLOCK_TOUCH_STALE", "TOOLS_UNLOCK_DAY_LIMIT", "TOOLS_UNLOCK_UNAVAILABLE"]);
+
+/**
  * The Owner's "AI cost" on the Team page: what the vendors were paid for AI calls and web searches, as the spend ledger keeps it.
  * Amounts are whole millionths of a US dollar. Ids, codes, counts and amounts only: nothing a person or a model wrote.
  */
@@ -844,7 +864,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-cost/expected", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
         "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
         "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
-        "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry"
+        "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry",
+        "GET /v1/admin/tools-unlock", "POST /v1/admin/tools-unlock"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -869,7 +890,8 @@ export const staffContractInventory = Object.freeze({
         AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
         AiWorkReadersPageSchema, AiWorkReaderParamsSchema, AiWorkReaderChangeRequestSchema,
         GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema,
-        LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema
+        LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema,
+        ToolsUnlockStateSchema, ToolsUnlockRequestSchema, ToolsUnlockRefusalSchema
     })
 });
 

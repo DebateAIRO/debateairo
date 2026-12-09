@@ -370,8 +370,9 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Every AI call of one debate (0236): GET /v1/admin/ai-calls/{ref}.
     // Publishing waits for its checks (0237): POST /v1/runs/{id}/publish-wait/cancel.
     // Late, not lost (0242): GET /v1/admin/late-work, POST /v1/admin/late-work/{kind}/{item}/retry.
+    // The key touch unlocks the team tools (0245): GET and POST /v1/admin/tools-unlock.
     // What the debates were expected to take (0243): GET /v1/admin/ai-cost/expected.
-    expect(contractInventory.routes).toHaveLength(257);
+    expect(contractInventory.routes).toHaveLength(259);
   });
 });
 
