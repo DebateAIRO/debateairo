@@ -4,7 +4,7 @@ import {
 } from "@debateai/contract";
 import {
   INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
-  PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository,
+  PostgresInvestigationReportRunnerRepository, PostgresInvestigationRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPassageRetentionRepository, PostgresPathResultsRepository,
   PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS,
   WEB_SHOWN_QUOTE_CARRIER, decryptContentForRun, decryptLeasedContentForRun, encryptAttestedContentForRun,
   prepareLeasedContentEncryptionForRun, readMapRootsInForce, withRunContentLease, type CryptoEnvelope, type DigPicksRead, type InvestigationReportsRead,
@@ -25,7 +25,9 @@ import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
-import { readReplayBook } from "./run-replay.js";
+import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { settleLateSiteShare } from "./late-work-sources.js";
+import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
 
 // The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
@@ -646,6 +648,8 @@ export function composeInvestigationClose(input: Readonly<{
   settingsVersionOf?: (runId: string) => number | undefined;
   /** The models each root's own settings version seats: a backup writer or checker is one of them. Absent: any configured member. */
   seatedModelsOf?: RunSeatedModels;
+  /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
+  roomFor?: () => Promise<boolean>;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>): InvestigationCloseSettings | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
@@ -671,7 +675,11 @@ export function composeInvestigationClose(input: Readonly<{
       attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
-    replayBookOf: (rootRunId: string, subject: string) => readReplayBook(pool, rootRunId, subject),
+    replayBookOf: (rootRunId: string, subject: string | readonly string[]) => readReplayBook(pool, rootRunId, subject),
+    // Late, not lost (0242): a version whose answer failed on our side is tried again for a day, from its own due time, before it is
+    // stored FAILED.
+    lateWork: Object.freeze({ ...lateReportPortsOf(pool, input.roomFor),
+      readDue: (limit: number) => new PostgresLateWorkRunnerRepository(pool).readReportsDue(limit) }),
     ...(input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount }),
     ...(input.payerOf === undefined ? {} : { payerOf: input.payerOf }),
     ...(input.onReportSettled === undefined ? {} : { onReportSettled: input.onReportSettled }),
@@ -684,6 +692,20 @@ export function composeInvestigationClose(input: Readonly<{
       return open;
     },
     log: input.log
+  });
+}
+
+/**
+ * The late-work ports of a closing (0242) on the runner's pool: the late item's rows, the subjects of its earlier tries, and the gates'
+ * room for a try (absent: always).
+ */
+export function lateReportPortsOf(pool: Pool, roomFor?: () => Promise<boolean>): LateReportPorts {
+  return Object.freeze({
+    repository: new PostgresLateWorkRunnerRepository(pool),
+    trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
+    // Who pays (late-work.ts `lateSiteShareOf`): the calls a later try bought again at a step an earlier one paid for are the site's.
+    settleSiteShare: (runId: string, base: string) => settleLateSiteShare(pool, runId, base),
+    ...(roomFor === undefined ? {} : { roomFor })
   });
 }
 

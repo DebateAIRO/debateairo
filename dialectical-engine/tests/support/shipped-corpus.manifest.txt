@@ -138,6 +138,8 @@ apps/api/src/graceful-shutdown.ts
 apps/api/src/index.ts
 apps/api/src/investigation-report.ts
 apps/api/src/italy-approval.ts
+apps/api/src/late-work-mail.ts
+apps/api/src/late-work-room.ts
 apps/api/src/legacy-claim.ts
 apps/api/src/legal.ts
 apps/api/src/length-guidance-ask.ts
@@ -238,6 +240,7 @@ apps/api/src/staff/alerts.ts
 apps/api/src/staff/failed-steps.ts
 apps/api/src/staff/gates.ts
 apps/api/src/staff/internal-allowances.ts
+apps/api/src/staff/late-work.ts
 apps/api/src/staff/preview-buyers.ts
 apps/api/src/staff/public-review.ts
 apps/api/src/staff/recovery-permits.ts
@@ -463,6 +466,8 @@ apps/runner/src/investigation-close-sources.ts
 apps/runner/src/investigation-close.ts
 apps/runner/src/investigation-digest.ts
 apps/runner/src/investigation-dossier.ts
+apps/runner/src/late-work-sources.ts
+apps/runner/src/late-work.ts
 apps/runner/src/main.ts
 apps/runner/src/map-stage.ts
 apps/runner/src/migrate-cli.ts
@@ -798,6 +803,7 @@ apps/ui/components/staff/AiProblemsPanel.tsx
 apps/ui/components/staff/AiWorkReadersPanel.tsx
 apps/ui/components/staff/FailedStepsPanel.tsx
 apps/ui/components/staff/GatesPanel.tsx
+apps/ui/components/staff/LateWorkPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/StepName.tsx
@@ -1069,6 +1075,7 @@ apps/ui/lib/legal/vi/privacyPolicy.ts
 apps/ui/lib/legal/vi/termsOfService.ts
 apps/ui/lib/legal/zh/privacyPolicy.ts
 apps/ui/lib/legal/zh/termsOfService.ts
+apps/ui/lib/lateWorkApi.ts
 apps/ui/lib/legalDocument.ts
 apps/ui/lib/lockoutRisk.ts
 apps/ui/lib/makerIdentity.ts
@@ -1440,6 +1447,7 @@ packages/db/src/index.ts
 packages/db/src/internal-allowance.ts
 packages/db/src/investigation-reports.ts
 packages/db/src/investigations.ts
+packages/db/src/late-work.ts
 packages/db/src/legacy-claim.ts
 packages/db/src/legal-acceptance.ts
 packages/db/src/mail-locale.ts
@@ -1555,6 +1563,7 @@ packages/db/src/migration-forward0237.ts
 packages/db/src/migration-forward0238.ts
 packages/db/src/migration-forward0240.ts
 packages/db/src/migration-forward0241.ts
+packages/db/src/migration-forward0242.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

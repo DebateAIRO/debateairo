@@ -656,16 +656,21 @@ type ReportPressState =
   | Readonly<{ kind: "KEPT_OFF"; version: number; refusal?: PublicRefusalReason }>;
 
 type OwnKeptOffReport = NonNullable<OwnPublicDebate["kept_off_reports"]>[number];
+type OwnLateReport = NonNullable<OwnPublicDebate["late_reports"]>[number];
 
 /** How the waiting card settles: the report is there, it could not be written, or the page's check kept it off (the person's own report). */
 type ReportSettled = "READY" | "FAILED" | Readonly<{ kind: "KEPT_OFF"; refusal?: PublicRefusalReason }>;
 
-/** Migration 0206: the signed-in person's own reports on this page that its check kept off it, from their own read (never the page's). */
-async function ownKeptOffReports(publicRef: string): Promise<NonNullable<OwnPublicDebate["kept_off_reports"]>> {
+/**
+ * The signed-in person's own reports on this page, from their own read (never the page's): those its check kept off it (migration 0206) and
+ * those still late (migration 0242). A read that fails says neither.
+ */
+async function ownReportsOf(publicRef: string): Promise<Readonly<{ keptOff: readonly OwnKeptOffReport[]; late: readonly OwnLateReport[] }>> {
   try {
-    return (await contractClient.readOwnPublicDebate(publicRef)).kept_off_reports ?? [];
+    const own = await contractClient.readOwnPublicDebate(publicRef);
+    return { keptOff: own.kept_off_reports ?? [], late: own.late_reports ?? [] };
   } catch {
-    return [];
+    return { keptOff: [], late: [] };
   }
 }
 
@@ -680,8 +685,10 @@ function reportCheckEvery(elapsedMs: number): number {
  * taking longer than usual. We keep checking." with "Check again", and the slow checks go on. Nothing is kept in the browser: a reload knows of the
  * report only from the server.
  */
-function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled, handOff }: Readonly<{
+function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled, onOwnLate, handOff }: Readonly<{
   debate: PublicDebate; version: number; startedAt: string; catalog: MessageCatalog; locale: string; onSettled: (state: ReportSettled) => void;
+  /** Migration 0242: the person's own reports still late, as each check's own read says (the bar words a failed one calmly). */
+  onOwnLate?: (late: readonly OwnLateReport[]) => void;
   /** Where focus goes once the card is gone (V4PublicReportBar), from the card's own focus events. */
   handOff: FocusHandOff;
 }>) {
@@ -689,6 +696,8 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   const startedMs = Date.parse(startedAt);
   const longerAt = startedMs + REPORT_LONGER_AFTER_MINUTES * 60_000;
   const [longer, setLonger] = useState(() => Date.now() >= longerAt);
+  // Migration 0242: the person's own report is being tried again after its writers all failed on our side; the card says so calmly.
+  const [lateRetrying, setLateRetrying] = useState(false);
   const [step, setStep] = useState(() => reportCheckEvery(Date.now() - startedMs));
   const settled = useRef(false);
   const lastRead = useRef(Number.NEGATIVE_INFINITY);
@@ -711,16 +720,20 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
     if (!stillWanted()) return "DONE";
     if (reportShown(fresh, version)) { settle("READY"); return "DONE"; }
     const writing = publicReportWriting(fresh);
+    // The person's own read: their report the page's check kept off it (0206), and one still late (0242).
+    const own = signedIn ? await ownReportsOf(debate.public_ref) : null;
+    if (!stillWanted()) return "DONE";
+    if (own !== null) onOwnLate?.(own.late);
     // Only this version's failure counts: an earlier one that failed says nothing about it.
     if (writing?.state === "FAILED" && writing.report_version === version) { settle("FAILED"); return "DONE"; }
     // Migration 0206: the person's own report the page's check kept off it never shows; their own read says so, and why.
-    const keptOff = signedIn ? (await ownKeptOffReports(debate.public_ref)).find((entry) => entry.report_version === version) : undefined;
-    if (!stillWanted()) return "DONE";
+    const keptOff = own?.keptOff.find((entry) => entry.report_version === version);
     if (keptOff !== undefined) { settle(keptOff.refusal === undefined ? { kind: "KEPT_OFF" } : { kind: "KEPT_OFF", refusal: keptOff.refusal }); return "DONE"; }
+    setLateRetrying(own?.late.some((entry) => entry.report_version === version && entry.late === "RETRYING") ?? false);
     if (Date.now() >= longerAt) setLonger(true);
     setStep(reportCheckEvery(Date.now() - startedMs));
     return "AGAIN";
-  }, [debate.public_ref, version, settle, startedMs, longerAt, signedIn]);
+  }, [debate.public_ref, version, settle, startedMs, longerAt, signedIn, onOwnLate]);
   const polling = useWaitPolling(check, { everyMs: step, hiddenEveryMs: REPORT_HIDDEN_PAUSE_MS });
   useEffect(() => {
     // The line comes at 10 minutes even when no check answers just then.
@@ -752,9 +765,9 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
         catalog={catalog}
         locale={locale}
       >
-        {longer ? (
-          <div className="row g12" data-public-report-slow>
-            <p className="sm t2">{t(catalog, "v4.investigation.slow")}</p>
+        {longer || lateRetrying ? (
+          <div className="row g12" data-public-report-slow={lateRetrying ? "late" : ""}>
+            <p className="sm t2">{t(catalog, lateRetrying ? "v4.investigation.lateRetrying" : "v4.investigation.slow")}</p>
             {/* W2L-4 (the wave-2 checks): it keeps its focus while it checks (never natively disabled); a press then does nothing. */}
             <button type="button" className="btn out sm" aria-disabled={checking ? "true" : undefined} aria-busy={checking ? "true" : undefined}
               onClick={() => { if (!checking) void checkAgain(); }} data-public-report-check>
@@ -848,9 +861,11 @@ function ReportButton({ state, press, write, catalog }: Readonly<{
  * that says when a further report can start, the sign-in for a visitor; while a report is written its card stands under the button, and the
  * ready line is read out once.
  */
-export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = [] }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string;
+export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = [], lateReports = [] }: Readonly<{ debate: PublicDebate; catalog: MessageCatalog; locale: string;
   /** Migration 0206: the person's own reports on this page its check kept off it, from the page's own read of theirs (none for a visitor). */
   keptOffReports?: readonly OwnKeptOffReport[];
+  /** Migration 0242: the person's own reports on this page still late, from the same read (none for a visitor). */
+  lateReports?: readonly OwnLateReport[];
 }>) {
   const actions = useContext(LaneContext);
   const press = useReportPress(debate);
@@ -876,6 +891,10 @@ export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = []
   // Migration 0206: after a reload, the person's own newest report the page's check kept off, while no newer report shows.
   const earlier = state.kind === "IDLE" ? newestKeptOff(debate, keptOffReports) : null;
   const keptOff = state.kind === "KEPT_OFF" ? state : earlier;
+  // Migration 0242: after a reload, the person's own newest report still late, while no newer report shows: the same calm words as on their
+  // own debate's report, never an error.
+  const [liveLate, setLiveLate] = useState<readonly OwnLateReport[] | null>(null);
+  const late = state.kind === "IDLE" || state.kind === "FAILED" ? newestLate(debate, liveLate ?? lateReports) : null;
   // A page with no way to press (a publication review) has no button.
   if (actions === null) return null;
   const readHref = publicReportHref(debate.public_ref);
@@ -903,11 +922,17 @@ export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = []
         : null}
       {state.kind === "WRITING" ? (
         <ReportWriting debate={debate} version={state.version} startedAt={state.startedAt} catalog={catalog} locale={locale}
-          onSettled={press.settle} handOff={handOff} />
+          onSettled={press.settle} onOwnLate={setLiveLate} handOff={handOff} />
       ) : null}
       <p className={`sm b pd-ready${ready === "" ? "" : " v4Highlight"}`} role="status" data-public-report-ready>{ready}</p>
-      {state.kind === "FAILED" ? (
+      {state.kind === "FAILED" && late?.late !== "WITH_THE_TEAM" ? (
         <p className="err" role="alert" data-public-report-failed><I.warn /><span>{t(catalog, "v4.investigation.failed")}</span></p>
+      ) : null}
+      {late !== null ? (
+        <div className="note" data-public-report-late={late.late}>
+          <I.clock />
+          <p className="sm">{t(catalog, late.late === "WITH_THE_TEAM" ? "v4.investigation.lateWithTheTeam" : "v4.investigation.lateRetrying")}</p>
+        </div>
       ) : null}
       {keptOff !== null ? (
         <div className="note" role={state.kind === "KEPT_OFF" ? "alert" : undefined} data-public-report-kept-off={keptOff.version}>
@@ -922,6 +947,12 @@ export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = []
       ) : null}
     </div>
   );
+}
+
+/** Migration 0242: the person's own newest report on this page still late, while no report as new or newer shows. Null otherwise. */
+function newestLate(debate: PublicDebate, late: readonly OwnLateReport[]): OwnLateReport | null {
+  const newest = late.reduce<OwnLateReport | null>((best, entry) => best === null || entry.report_version > best.report_version ? entry : best, null);
+  return newest === null || reportShown(debate, newest.report_version) ? null : newest;
 }
 
 /**

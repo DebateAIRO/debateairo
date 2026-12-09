@@ -37,7 +37,7 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
-import { PostgresPublishWaitRepository } from "@debateai/db";
+import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
@@ -113,7 +113,7 @@ import { PostgresReportMailSweepRepository, PostgresReportMailWishRepository } f
 // by tools/orphan-audit; the module's state is process-global, so this instance routes the same pools).
 import { assertAccountContextLogins, attestEveryRoute, onOwnConnections } from "../../../packages/db/src/account-context.js";
 import { WorkItemRepository } from "@debateai/battery";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, type StaffContext } from "@debateai/kernel";
 import { readDeploymentMakerCapability } from "@debateai/critique";
 import {
   assertBillingReady,
@@ -219,6 +219,8 @@ import { createPublicationContentCheck } from "./publication-check/check.js";
 import { composeQuestionCheck } from "./question-check/compose.js";
 import { readQuestionSubjects } from "./question-check/subjects.js";
 import { startTeamLimitNotices } from "./staff/team-limit.js";
+import { startLateWorkMail } from "./late-work-mail.js";
+import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
@@ -1363,10 +1365,14 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).
   failedSteps: { repository: new PostgresFailedDigStepsRepository(pool) },
   // The Owner's AI cost reads, on the API's billing role, as the failed steps' list.
-  aiCost: { repository: new PostgresAiCostRepository(pool) },
+  aiCost: { repository: new PostgresAiCostRepository(pool),
+    siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
   // The AI problems read (0234, through 0235's door for the Owner or a reader) and every AI call of one debate (0236, the same door
   // rule), on the API's billing role, as the AI cost reads.
-  aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
+  aiProblems: { repository: new PostgresAiProblemsRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true",
+    siteShare: (context: StaffContext, tokenHash: string, runIds: readonly string[]) => new PostgresLateWorkStaffRepository(pool).readSiteShare(context, tokenHash, runIds) },
+  // Late, not lost (0242): the stories and reports that did not finish, behind the same door rule, and the Owner's "Try again".
+  lateWork: { repository: new PostgresLateWorkStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
   // Reading the AIs' work (0235): its doors on the API's billing role, as the AI problems read; the seal opened by openProblemReply.
   aiWork: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresAiWorkReadRepository(pool), openSealed: openProblemReply },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
@@ -1602,6 +1608,27 @@ const publicFlagNoticesTimer = startTeamLimitNotices({
     gate: outboundMailGate
   }),
   readEmail: readAccountEmail
+}, releaseWatcher);
+// 0242: a story or a report whose automatic tries stopped, once for each round, to the team's support mailbox (LATE_WORK_NOTICE_TO):
+// ids and codes only. With no mailbox set nothing is sent (one content-free line says so); the team page still lists the item.
+if (environment.LATE_WORK_NOTICE_TO === undefined) console.warn("[LATE_WORK_NOTICE_TO_UNSET]");
+const lateWorkMailTimer = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : startLateWorkMail({
+  repository: new PostgresLateWorkMailRepository(pool),
+  mail: new TemplatedMailSender({
+    executable: environment.MAIL_SENDMAIL_PATH,
+    from: environment.MAIL_FROM,
+    timeoutMs: authPolicy.channel.transportTimeoutMs,
+    gate: outboundMailGate
+  }),
+  publicAppUrl: environment.PUBLIC_APP_URL,
+  to: environment.LATE_WORK_NOTICE_TO
+}, releaseWatcher);
+// 0242: room for a late story's next try, found by the same check a Start gets (every hold counted, the story's whole worst case as
+// one write), on the Starts' own admission lock with the loop's short bounds; each gate's figure is read before the lock. The runner
+// takes only tries granted in the last two minutes. No preview gate: no check.
+const lateWorkRoomTimer = startLateWorkRoom({
+  repository: new PostgresLateWorkRoomRepository(systemPool),
+  gate: async () => (await admissionCache.admissionSettingsFor(environment.REGISTER_VERSION)).previewBudgetGate
 }, releaseWatcher);
 // 0157: every person a review step affects gets a statement of reasons (DSA Art 17). It replaces 0156's content-free notice: this release no longer
 // claims 0156's queue, so nobody gets both from it; twelve months on, the typed facts and the quote go.
@@ -2182,7 +2209,9 @@ const billingRouteOptions: BillingRouteOptions | undefined =
         ...(providerOnlyIntake === undefined ? {} : { netopiaNotices: providerOnlyIntake })
       });
 const DATA_EXPORT_TICK_MS = 15_000;
-const ownerStories = new RepositoryAnswerStoryApplication(storyRepository);
+// 0242: a story kept as late reads as still being written, with the reason its page words it by.
+const lateWorkOwner = new PostgresLateWorkOwnerRepository(pool);
+const ownerStories = new RepositoryAnswerStoryApplication(storyRepository, lateWorkOwner);
 const ownerDisclosures = new RepositoryAnswerDisclosureApplication(new ServeDisclosureRepository(pool));
 let dataExport: DataExportApplication | undefined;
 let dataExportTimer: ReturnType<typeof setInterval> | undefined;
@@ -2315,7 +2344,9 @@ const api = buildApi({
     reports: new PostgresInvestigationReportRepository(pool),
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
-    openRootContent: investigationReportContentOpener(pool)
+    openRootContent: investigationReportContentOpener(pool),
+    // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
+    readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },
   // The report by email (0198): a ticked press keeps its wish on the request login, inside the person's own request.
   reportMailWishes: new PostgresReportMailWishRepository(pool),
@@ -2348,6 +2379,8 @@ const api = buildApi({
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
+    // 0242: the person's own reports on a public page still late read so on their own read of the page.
+    readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
     // Task 56h-port (owner, 7 Nov; coordinator, 8 Nov option A): a report nothing else can carry goes on a run of the presser's own, made for it as an
     // ask's run is made (the content provision login, under the owner's ask admission lease on the server ask admission login), never a debate of theirs.
     ownReportCarrier: publicReportCarrierMaker({
@@ -2570,6 +2603,8 @@ api.addHook("onClose",async () => clearInterval(restoreFenceTimer));
 api.addHook("onClose",async () => clearInterval(teamLimitNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicFlagNoticesTimer));
+api.addHook("onClose",async () => { if (lateWorkMailTimer !== undefined) clearInterval(lateWorkMailTimer); });
+api.addHook("onClose",async () => clearInterval(lateWorkRoomTimer));
 api.addHook("onClose",async () => clearInterval(moderationNoticesTimer));
 api.addHook("onClose",async () => clearInterval(allowanceNoticesTimer));
 api.addHook("onClose",async () => clearInterval(threatReportErasureTimer));

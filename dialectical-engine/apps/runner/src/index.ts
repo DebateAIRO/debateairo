@@ -13432,7 +13432,7 @@ export class WalkingSkeletonRunner {
        * own story roles). Its material starts at the ladder step the Haiku target's real count lets through (`pathsFromStep`), and
        * every round reads one fence. Its suggestions are its paths' (the roots in force, read here, in the lease). None on any other run.
        */
-      let pathsStory: Readonly<{ paths: StoryWriteInput["paths"]; fromStep: number; randomBytes: (size: number) => Buffer }> | null = null;
+      let pathsStory: Readonly<{ paths: StoryWriteInput["paths"]; fromStep: number; randomBytes: (size: number) => Buffer; fenceSeed: Buffer }> | null = null;
       if (pathOutcomes !== null && pathsSetStored !== null) {
         try {
           afterSettle.pathRoots = Object.freeze((await settings.pathResults!.readPathRoots(run.runId))
@@ -13452,7 +13452,9 @@ export class WalkingSkeletonRunner {
             questionLine: pathsQuestionLine,
             length: lengthGuidance === null ? null : storyLengthField(lengthGuidance.story, run.argumentLanguageTag, lengthGuidance.charactersPerWord),
             readingLevel, language: shapeLanguage }, pathsTokenCount, pathsLog);
-          pathsStory = Object.freeze({ paths: storyPaths, fromStep: fitted.ladderStep, randomBytes: closingRandomBytes(cryptoRandomBytes(32)) });
+          // The fence's seed is kept with the story's material when the story is late (late-work.ts), so a later try reads the same fence.
+          const fenceSeed = cryptoRandomBytes(32);
+          pathsStory = Object.freeze({ paths: storyPaths, fromStep: fitted.ladderStep, randomBytes: closingRandomBytes(fenceSeed), fenceSeed });
         } catch (error) {
           pathsLog("PATHS_STORY_INPUT_FAILED", { runId: run.runId, code: pointInvestigationFailureCode(error) });
         }
@@ -13478,7 +13480,8 @@ export class WalkingSkeletonRunner {
               // already say, as its legs did; every other run's line, byte for byte.
               questionLine: pathsQuestionLine,
               // V4 start step, Task 54: a path debate's story is v5, told from its paths, at the runner's ladder step, one fence.
-              ...(pathsStory === null ? {} : { paths: pathsStory.paths, pathsFromStep: pathsStory.fromStep, randomBytes: pathsStory.randomBytes }),
+              ...(pathsStory === null ? {} : { paths: pathsStory.paths, pathsFromStep: pathsStory.fromStep, randomBytes: pathsStory.randomBytes,
+                fenceSeed: pathsStory.fenceSeed }),
               // The same language the debate's own prompts were told to write in
               // (argumentLanguageDirective), and the tag the story is stored with.
               argumentLanguage: { tag: run.argumentLanguageTag, name: run.argumentLanguageName },

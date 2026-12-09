@@ -39,6 +39,7 @@ describe("0153: a dig's mark, read by the estimate", () => {
     const estimate = read("apps/api/src/preview-budget-estimate.ts");
     const at = estimate.indexOf("AND NOT identity.dig_is_settled(run.run_id)");
     expect(at).toBeGreaterThan(estimate.indexOf("OR ($1::boolean"));
-    expect(at).toBeLessThan(estimate.indexOf("LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1)}"));
+    // 0242 brings the running tries of late stories after the debates, so the read's limit names both.
+    expect(at).toBeLessThan(estimate.indexOf("LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1 + PREVIEW_LATE_TRIES_HELD_MAX)}"));
   });
 });

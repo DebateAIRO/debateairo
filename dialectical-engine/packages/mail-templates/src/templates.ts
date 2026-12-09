@@ -16,6 +16,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "O2_REFUND_DUE", "O2_REFUND_REMINDER", "O3", "O4",
   "DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING",
   "MODERATION_MAIL_FAILED",
+  "LATE_WORK_STUCK",
   "MODERATION_DEBATE_HIDDEN", "MODERATION_CONTRIBUTION_REMOVED", "MODERATION_REPORT_REMOVED",
   "MODERATION_STATEMENT_DEBATE_HIDDEN", "MODERATION_STATEMENT_DEBATE_DECIDED", "MODERATION_STATEMENT_CONTRIBUTION_REMOVED", "MODERATION_STATEMENT_REPORT_REMOVED",
   "MODERATION_STATEMENT_CORRECTED", "MODERATION_STATEMENT_CONTRIBUTION_AFFECTED", "MODERATION_STATEMENT_REPORT_AFFECTED",
@@ -646,6 +647,16 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   MODERATION_MAIL_FAILED: define({
     catalogue: "owner", subject: "owner.moderationMail.failedSubject",
     paragraphs: ["owner.moderationMail.failed"], params: {}
+  }),
+  // 0242: a story or a report whose automatic tries stopped (a day of them, the same failure twice at the same step, or a money stop),
+  // once per round, to the team's support address. Ids, the step, the round, the tries and the last failure's code and step, and the
+  // team page's link: never a word of the debate or a reply, never the person.
+  LATE_WORK_STUCK: define({
+    catalogue: "owner", subject: "owner.lateWork.subject",
+    paragraphs: [when("dayOver", "owner.lateWork.stuck"), when("sameTwice", "owner.lateWork.repeated"), when("moneyStop", "owner.lateWork.final"),
+      when("story", "owner.lateWork.press"), when("report", "owner.lateWork.report"), "owner.lateWork.ids", "owner.lateWork.open"],
+    params: { step: "text", itemId: "text", runId: "text", round: "count", tries: "count", failureCode: "text", failureStep: "text", teamUrl: "url" },
+    optional: { story: "flag", report: "flag", dayOver: "flag", sameTwice: "flag", moneyStop: "flag" }
   }),
   TEAM_ALLOWANCE_YOURS: define({
     catalogue: "owner", subject: "owner.teamAllowance.yoursSubject",

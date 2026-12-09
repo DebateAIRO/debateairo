@@ -896,6 +896,9 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
   const canDigNow = panel.choice?.canDig !== false && !(panel.money ?? []).some((line) => /^v4\.money\.startsWait\./u.test(line.key))
     && (panel.digRest === null || panel.digRest === undefined);
   const missingKey = canDigNow ? (fallback.length > 0 ? "v4.panel.fallbackMissing" : "v4.panel.storyMissing") : "v4.panel.noShortAnswerNoDig";
+  // Late, not lost (0242): a short answer whose writers all failed on our side is said to be late, calmly, in each line that would say
+  // it is being written or missing.
+  const lateKey = map.storyLate === undefined ? null : map.storyLate === "RETRYING" ? "v4.story.lateRetrying" : "v4.story.lateWithTheTeam";
   const firstAnswer = (
     <>
       {headline.length > 0 || summary.length > 0
@@ -911,17 +914,17 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
         : fallback.length > 0 && writing
           // V4 screen review (3 Nov 2026), map-f21 / wait-f9: while the short answer is written, one line says so and the
           // long answer waits under "Read the full answer" (below), so nothing swaps under the reader's eyes.
-          ? <p className="sm t2 m4PanelHint">{t(catalog, "v4.panel.fallbackWriting")}</p>
+          ? <p className="sm t2 m4PanelHint">{t(catalog, lateKey ?? "v4.panel.fallbackWriting")}</p>
           : fallback.length > 0
             ? (
               <>
                 <div className="stack g8 m4PanelFallback" data-ai-generated="true">
                   {fallback.map((paragraph, index) => <p key={index} className="m4PanelText">{paragraph}</p>)}
                 </div>
-                {noStory ? null : <p className="sm t2 m4PanelHint">{t(catalog, missingKey)}</p>}
+                {noStory ? null : <p className="sm t2 m4PanelHint">{t(catalog, lateKey ?? missingKey)}</p>}
               </>
             )
-            : noStory ? null : <p className="t2">{t(catalog, writing ? "v4.panel.storyWriting" : missingKey)}</p>}
+            : noStory ? null : <p className="t2">{t(catalog, lateKey ?? (writing ? "v4.panel.storyWriting" : missingKey))}</p>}
       <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} />
     </>
   );

@@ -271,6 +271,10 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   // The Owner's spending gates: every gate's state, and a re-open with the key; each handler asks TEAM_GRANT and the owner designation itself.
   { route: "GET /v1/admin/gates", auth: "staff", resource: "staff-team", action: "gates-read" },
   { route: "POST /v1/admin/gates/{gate}/reopen", auth: "staff", resource: "staff-team", action: "gates-reopen" },
+  // Late, not lost (0242): the list, behind the database's AI problems door; "Try again", whose handler asks TEAM_GRANT and the owner
+  // designation itself.
+  { route: "GET /v1/admin/late-work", auth: "staff", resource: "staff-team", action: "late-work-read" },
+  { route: "POST /v1/admin/late-work/{kind}/{item}/retry", auth: "staff", resource: "staff-team", action: "late-work-retry" },
   // R22 decision 32 (0146): the Owner's allowance for a member.
   { route: "GET /v1/admin/team-allowances", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-read" },
   { route: "POST /v1/admin/team-allowances/{staffId}", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-give" },
@@ -422,13 +426,14 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 52 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 54 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, two of the Owner's
     // AI cost, the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
-    // read AI work, a gift and a taking back), two of the Owner's spending gates; the four threat-report routes went with the threat
-    // reports) + the two internal-allowance routes + decision 32's three (the Owner's allowance for a member).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(57);
-    expect(staffContractInventory.routes).toHaveLength(52);
+    // read AI work, a gift and a taking back), two of the Owner's spending gates, and 0242's two (the stories and reports that did not
+    // finish, and the Owner's "Try again"); the four threat-report routes went with the threat reports) + the two internal-allowance
+    // routes + decision 32's three (the Owner's allowance for a member).
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(59);
+    expect(staffContractInventory.routes).toHaveLength(54);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -472,7 +477,8 @@ describe("S7 deny-by-default authorization", () => {
     // DELETE …/{staffId}): 252.
     // Every AI call of one debate (0236, GET /v1/admin/ai-calls/{ref}): 253.
     // Publishing waits for its checks (0237): the person stops a waiting Publish (POST /v1/runs/{id}/publish-wait/cancel): 254.
-    expect(contractInventory.routes).toHaveLength(254);
+    // Late, not lost (0242): the team's list (GET /v1/admin/late-work) and the Owner's "Try again" (POST …/{kind}/{item}/retry): 256.
+    expect(contractInventory.routes).toHaveLength(256);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

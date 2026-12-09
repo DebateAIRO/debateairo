@@ -10,7 +10,7 @@ import {
   type PublicRefusalReason,
   type PublicReportVersion
 } from "@debateai/contract";
-import type { OwnReportRefusal } from "@debateai/db";
+import type { LateWorkOwnItem, OwnReportRefusal } from "@debateai/db";
 import { reasonOfRecord } from "./refusal-reasons.js";
 import {
   decryptLeasedContentForRun,
@@ -69,6 +69,11 @@ export interface InvestigationReportPorts {
   owns(ownerRef: string, runId: string): Promise<boolean>;
   /** The envelopes opened under the ROOT's run key, in order; null when its private content was erased meanwhile. */
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
+  /**
+   * Late, not lost (0242): the root's items still late (`PostgresLateWorkOwnerRepository.readOwn`), so a version being tried again
+   * and one handed to the team read so. Absent: no version reads late.
+   */
+  readLate?(ownerRef: string, rootRunId: string): Promise<readonly LateWorkOwnItem[]>;
 }
 
 type Target = Readonly<{ ownerRef: string; runId: string }>;
@@ -83,10 +88,23 @@ function iso(value: string): string {
 const finished = (version: InvestigationReportVersion): boolean =>
   version.state === "READY" || version.state === "READY_WITH_RESERVATION";
 
+/**
+ * 0242: which closings are late, by version: a closing still being tried again (RETRYING), or one whose day of tries is over and
+ * which was stored FAILED for its person to write again (GIVEN_UP). A read of that state that fails reads as none late.
+ */
+async function lateVersionsOf(ports: InvestigationReportPorts, ownerRef: string | null, investigationId: string, rootRunId: string)
+  : Promise<ReadonlyMap<number, "RETRYING" | "GIVEN_UP">> {
+  if (ports.readLate === undefined || ownerRef === null) return new Map();
+  const items = await ports.readLate(ownerRef, rootRunId).catch(() => []);
+  return new Map(items.filter((item) => item.kind === "REPORT" && item.report_version !== null
+    && item.investigation_id?.toLowerCase() === investigationId.toLowerCase()).map((item) => [item.report_version!, item.state] as const));
+}
+
 /** The read as the contract serves it: every closing a version, the written ones opened. */
-async function shapeReports(read: InvestigationReportsOwnerRead, ports: InvestigationReportPorts): Promise<InvestigationReports> {
+async function shapeReports(read: InvestigationReportsOwnerRead, ports: InvestigationReportPorts, ownerRef: string | null = null): Promise<InvestigationReports> {
   const { investigation } = read;
   const rootRunId = investigation.root_run_id;
+  const late = await lateVersionsOf(ports, ownerRef, investigation.investigation_id, rootRunId);
   const closings = [...investigation.closings].sort((a, b) => a.report_version - b.report_version);
   const reportOf = new Map(read.reports.map((report) => [report.report_version, report]));
   const written = closings.flatMap((closing) => {
@@ -108,11 +126,16 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     if (report === undefined) {
       // Not written yet: only the newest closing, still closed, is being written. One reopened before its report (a dig
       // started meanwhile) is never written: it reads as FAILED from when it was reopened.
-      if (closing.reopened_at === null && at === closings.length - 1) return { ...base, state: "WRITING", waiting_for_digs: waiting };
+      if (closing.reopened_at === null && at === closings.length - 1) {
+        return { ...base, state: "WRITING", waiting_for_digs: waiting, ...(late.has(closing.report_version) ? { late: "RETRYING" as const } : {}) };
+      }
       return { ...base, state: "FAILED", written_at: iso(closing.reopened_at ?? closing.closed_at) };
     }
     const content = contentOf.get(closing.report_version);
-    if (report.outcome === "FAILED" || content === undefined) return { ...base, state: "FAILED", written_at: iso(report.recorded_at) };
+    if (report.outcome === "FAILED" || content === undefined) {
+      return { ...base, state: "FAILED", written_at: iso(report.recorded_at),
+        ...(report.outcome === "FAILED" && late.get(closing.report_version) === "GIVEN_UP" ? { late: "WITH_THE_TEAM" as const } : {}) };
+    }
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
       sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened };
   });
@@ -230,7 +253,7 @@ export function withPublicReports(read: InvestigationReports, input: Readonly<{
 /** GET /v1/runs/{id}/investigation; null: not this account's debate (the closed 404). */
 export async function readInvestigationReports(target: Target, ports: InvestigationReportPorts): Promise<InvestigationReports | null> {
   const read = await ports.reports.read(target.ownerRef, target.runId);
-  if (read !== null) return shapeReports(read, ports);
+  if (read !== null) return shapeReports(read, ports, target.ownerRef);
   if (!(await ports.owns(target.ownerRef, target.runId))) return null;
   // In no investigation yet: open, with nothing written (the debate is its own root until a dig or a report opens one).
   return InvestigationReportsSchema.parse({ investigation_id: null, root_run_id: target.runId, state: "OPEN", digs: 0, versions: [],

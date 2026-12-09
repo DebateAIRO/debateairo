@@ -4,6 +4,7 @@ import { internalAllowancePolicyFromValue } from "./internal-allowance-policy.js
 import {
   TypedDomainError,
   isDevelopmentReleaseKey,
+  isMailAddress,
   parseReleaseKey,
   type StaffAccessEnvironment
 } from "@debateai/kernel";
@@ -626,6 +627,12 @@ const apiEnvironmentShape = {
      * Switch it on only once the Privacy Policy says so. Turning it off again stops every reading at once; a person's "off" is kept.
      */
     IMPROVE_READING_OFFERED: z.enum(["true", "false"]).default("false"),
+    /**
+     * Late, not lost (migration 0242): the team's support mailbox, where a story or a report whose automatic tries stopped is
+     * emailed (ids and codes only), once for each round that stopped. No default: unset, nothing is sent and the team page still
+     * lists every such item.
+     */
+    LATE_WORK_NOTICE_TO: z.string().max(254).refine((value) => isMailAddress(value)).optional(),
     /**
      * NV-03: the API's copy of the UI-to-API proof (0600, owner-only, in the 0700 API key folder). The API honours a
      * forwarded client address and the edge country only from a loopback peer that carries the same bytes; the

@@ -166,14 +166,23 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
  * rewriting their paths) before it starts (F7 A). FAILED: no answer could be written; the person may write it again
  * (a new version). READY / READY_WITH_RESERVATION: written and checked (the last round may leave a reservation).
  */
+/**
+ * Late, not lost (migration 0242): a version whose writers all failed on our side. RETRYING (on a WRITING version): the site is
+ * trying it again by itself, for up to a day. WITH_THE_TEAM (on a FAILED version): a day of tries is over and the team was told;
+ * the person may still write it again. Absent: the version is not late. Optional, so a server older than it still parses.
+ */
+export const InvestigationReportLateSchema = z.enum(["RETRYING", "WITH_THE_TEAM"]);
+export type InvestigationReportLate = z.infer<typeof InvestigationReportLateSchema>;
+
 export const InvestigationReportVersionSchema = z.discriminatedUnion("state", [
-  z.object({ ...VersionBase, state: z.literal("WRITING"), waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax) }).strict(),
+  z.object({ ...VersionBase, state: z.literal("WRITING"), waiting_for_digs: z.number().int().min(0).max(INVESTIGATION_REPORT_LIMITS.digsMax),
+    late: z.literal("RETRYING").optional() }).strict(),
   /**
    * `refusal` (migration 0206): a report on a public debate the person pressed for, which the page's check kept off the page, and why (absent
    * when its codes are not known). Only on the presser's own read.
    */
   z.object({ ...VersionBase, state: z.literal("FAILED"), written_at: z.iso.datetime(), kept_off: z.literal(true).optional(),
-    refusal: PublicRefusalReasonSchema.optional() }).strict(),
+    refusal: PublicRefusalReasonSchema.optional(), late: z.literal("WITH_THE_TEAM").optional() }).strict(),
   finishedVersion("READY"),
   finishedVersion("READY_WITH_RESERVATION")
 ]);

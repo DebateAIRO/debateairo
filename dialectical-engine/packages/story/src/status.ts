@@ -34,6 +34,13 @@ export const STORY_UNREADABLE: DerivedStoryStatus = Object.freeze({
 });
 
 /**
+ * Late, not lost (0242): the two reasons a story still being written (WRITING) carries once its writers all failed on our side.
+ * STORY_LATE: the site is trying it again by itself. STORY_LATE_TEAM: a day of tries is over and the team is looking into it.
+ * The page says, in plain words, that it is late and nothing is lost.
+ */
+export const STORY_LATE_REASONS = Object.freeze({ retrying: "STORY_LATE", withTheTeam: "STORY_LATE_TEAM" } as const);
+
+/**
  * Whether an answer carries a label a story is written for (spec §3; §14.4.4,
  * Task M5): its own served verdict, or — for an answer that ended
  * components-only while its arithmetic label existed — its FLOOR. The runner
@@ -60,8 +67,17 @@ export function deriveStoryStatus(input: {
   readonly answerHasVerdict: boolean;
   readonly answerCreatedAt: Date;
   readonly now: Date;
+  /**
+   * Late, not lost (0242): the story's writers all failed on our side and it is kept as late. RETRYING while the site tries it
+   * again by itself, GIVEN_UP once a day of tries is over and the team is looking into it. Either way it is still being written
+   * (WRITING), whatever its age, with the reason the page words it by; absent or null: not late.
+   */
+  readonly late?: "RETRYING" | "GIVEN_UP" | null;
 }): DerivedStoryStatus {
   const { stored } = input;
+  if (stored === null && input.late !== undefined && input.late !== null) {
+    return { status: "WRITING", unavailableReason: input.late === "RETRYING" ? STORY_LATE_REASONS.retrying : STORY_LATE_REASONS.withTheTeam };
+  }
   if (stored !== null) {
     if (stored.outcome === "FAILED") {
       return { status: "UNAVAILABLE", unavailableReason: stored.failureCode ?? "STORY_FAILED" };

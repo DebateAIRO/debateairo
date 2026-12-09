@@ -182,6 +182,8 @@ export {
   type StorySnapshotFailure,
   type StoryStepLease,
   type StoryWriteInput,
+  type StoryWriteOptions,
+  type StoryWriteOutcome,
   type StoryWriterDependencies
 } from "./writer.js";
 export * from "./status.js";

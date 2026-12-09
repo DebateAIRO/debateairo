@@ -97,9 +97,11 @@ const LANE = { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en",
 /** The page as PublicDebatePageClient draws it: one lane around the head's report button and the body (whose own provider then adds nothing). */
 /** Migration 0206: the person's own reports the page's check kept off it, as the page's one own read hands them to the report bar. */
 let keptOffReports: readonly Readonly<{ report_version: number; refusal?: { grounds: ("PERSONAL_DATA" | "CONTENT" | "OFF_TOPIC")[]; certainty: "REFUSED" | "REFUSED_OR_DOUBTED" | "DOUBTED" } }>[] = [];
+/** Migration 0242: the person's own reports on the page still late, from the same own read. */
+let lateReports: readonly Readonly<{ report_version: number; late: "RETRYING" | "WITH_THE_TEAM" }>[] = [];
 const overview = (page: PublicDebate, withLane: boolean) => (withLane ? (
   <V4PublicLaneProvider debate={page} lane={LANE}>
-    <V4PublicReportBar debate={page} catalog={V4} locale="en" keptOffReports={keptOffReports} />
+    <V4PublicReportBar debate={page} catalog={V4} locale="en" keptOffReports={keptOffReports} lateReports={lateReports} />
     <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined}
       lane={LANE} />
   </V4PublicLaneProvider>
@@ -175,6 +177,7 @@ beforeEach(() => {
   lane.readPublicDebate = vi.fn(async () => debate());
   lane.readOwnPublicDebate = vi.fn(async (): Promise<unknown> => ({ run_id: null }));
   keptOffReports = [];
+  lateReports = [];
   lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
   lane.askLevels = [];
   lane.accountLevel = "plain";
@@ -1485,6 +1488,25 @@ describe("Write a report", () => {
     host?.remove();
     await mount(withVersion(debate(), 2));
     expect(host!.querySelector("[data-public-report-kept-off]")).toBeNull();
+  });
+
+  it("the person's own report whose writers all failed on our side reads calmly: tried again, or with the team; never once a newer report shows", async () => {
+    lateReports = [{ report_version: 1, late: "RETRYING" }];
+    await mount(noReport());
+    const note = host!.querySelector("[data-public-report-late]")!;
+    expect([note.getAttribute("data-public-report-late"), note.textContent])
+      .toEqual(["RETRYING", "Your report is taking longer than usual. We are still working on it, and nothing is lost. This page fills in by itself."]);
+    expect(host!.querySelector("[data-public-report-failed]")).toBeNull();
+    await act(async () => root?.unmount());
+    host?.remove();
+    lateReports = [{ report_version: 1, late: "WITH_THE_TEAM" }];
+    await mount(noReport());
+    expect(host!.querySelector("[data-public-report-late]")!.textContent)
+      .toBe("Your report is taking longer than usual. Our team is looking into it, and nothing is lost. You can also write it again now.");
+    await act(async () => root?.unmount());
+    host?.remove();
+    await mount(withVersion(debate(), 2));
+    expect(host!.querySelector("[data-public-report-late]")).toBeNull();
   });
 
   it("a check that fails on a lost connection after a sign-out in another tab is tried again: the page's read needs no session", async () => {

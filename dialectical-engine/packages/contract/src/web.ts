@@ -1493,6 +1493,13 @@ export const OwnPublicDebateSchema = z.object({
    * each with why (absent when its codes are not known). Absent when there are none; nobody else's report is ever here.
    */
   kept_off_reports: z.array(z.object({ report_version: z.number().int().min(1), refusal: PublicRefusalReasonSchema.optional() }).strict())
+    .min(1).max(WEB_CONTRACT_LIMITS.reportVersionsMax).optional(),
+  /**
+   * Migration 0242: the signed-in person's own reports on this page whose writers all failed on our side, newest first: RETRYING while the
+   * site tries again, WITH_THE_TEAM once its day of tries is over (it was stored FAILED and may be written again). Absent when none; never
+   * anyone else's, and the public read never carries it.
+   */
+  late_reports: z.array(z.object({ report_version: z.number().int().min(1), late: z.enum(["RETRYING", "WITH_THE_TEAM"]) }).strict())
     .min(1).max(WEB_CONTRACT_LIMITS.reportVersionsMax).optional()
 }).strict();
 export type OwnPublicDebate = z.infer<typeof OwnPublicDebateSchema>;

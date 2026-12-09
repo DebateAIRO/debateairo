@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, type DigAttemptCandidate, PostgresPublicTreeRunnerRepository, decryptContentForRun,
+  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_REPORT_CARRIER, PostgresDigAttemptRunnerRepository, PostgresLateWorkRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresTreeUpdateRunnerRepository, type DigAttemptCandidate, PostgresPublicTreeRunnerRepository, decryptContentForRun,
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
@@ -16,8 +16,9 @@ import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { engineContractHash } from "./engine-contracts.js";
-import { closeInvestigation, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
-import { investigationReportAttemptMicros, investigationReportProjectedMicros } from "./investigation-close-sources.js";
+import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
+import { settleLateSiteShare } from "./late-work-sources.js";
+import { investigationReportAttemptMicros, investigationReportProjectedMicros, lateReportPortsOf } from "./investigation-close-sources.js";
 import {
   DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, retriableOnOurSide, trySubjectOf, writePublicDigLevel, type DelayedDigs, type TreeAdvance, type TreeUpdateSettings
 } from "./path-climb.js";
@@ -27,7 +28,7 @@ import { backupCandidatesOfRun, configuredStepRoles, type RunSeatedModels } from
 import { digPathsForStore } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
-import { replayingGateway } from "./run-replay.js";
+import { readReplayBook, replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
 
 /**
@@ -349,6 +350,8 @@ export function composePublicReport(input: Readonly<{
   settingsVersionOf?: (runId: string) => number | undefined;
   /** The models the carrier's own settings version seats: a backup writer or checker is one of them. Absent: any configured member. */
   seatedModelsOf?: RunSeatedModels;
+  /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
+  roomFor?: () => Promise<boolean>;
 }>): Readonly<{ settings: InvestigationCloseSettings; list: () => Promise<readonly PublicReportUnwritten[]>; mapCarrier?: (carrierRunId: string) => Promise<void> }> | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -371,8 +374,11 @@ export function composePublicReport(input: Readonly<{
         const row = rows.get(record.reportId.toLowerCase());
         // Who pays first: the charge names the writer once (its id is the report's), and the report row then says it is over.
         if (row?.writer_ref !== null && row?.writer_ref !== undefined) {
+          // Late, not lost (0242): the person pays each step of a late report once (late-work.ts `lateSiteShareOf`); what a later try bought
+          // again is the site's and is not in their charge (nothing, for a report written at its first try).
+          const siteMicros = await settleLateSiteShare(pool, row.carrier_run_id, investigationReportSubjectOf(record.reportId));
           await contributions.recordReportCharge({ spendId: uuidOf(`debateai.public-report-charge.v1:${record.reportId.toLowerCase()}`), ownerRef: row.writer_ref, investigationId: record.reportId,
-            reportVersion: record.reportVersion, chargeMicros: record.spentMicros });
+            reportVersion: record.reportVersion, chargeMicros: Math.max(0, record.spentMicros - siteMicros) });
         }
         const stored = await publicTree.recordReport({ reportId: record.reportId, outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode,
           fingerprint: record.dossierFingerprint, ladderStep: record.ladderStep, leftOut: record.leftOut, answerRounds: record.answerRounds, storyRounds: record.storyRounds,
@@ -404,6 +410,10 @@ export function composePublicReport(input: Readonly<{
       attemptMicros: (attempt: AttemptProjection) => investigationReportAttemptMicros(attempt, input.priceOf(attempt.providerRef))
     }),
     reserveMicros: input.reserveMicros,
+    // Late, not lost (0242): a report whose answer failed on our side is tried again for a day, each try replaying the answered calls
+    // of the ones before, before it is stored FAILED (its asker may then write it again) and the team is emailed.
+    replayBookOf: (carrierRunId: string, subjects: string | readonly string[]) => readReplayBook(pool, carrierRunId, subjects),
+    lateWork: lateReportPortsOf(pool, input.roomFor),
     payerOf: async (closing: UnreportedClosing) => {
       const row = rows.get(closing.investigationId.toLowerCase());
       return Object.freeze({ ownerRef: row?.writer_ref ?? null, free: row?.free ?? true });
@@ -415,8 +425,10 @@ export function composePublicReport(input: Readonly<{
   });
   return Object.freeze({
     settings,
+    // The reports still to be written, then the late ones to act on from their own due time (0242): a late report never takes the
+    // place of a newer one.
     list: async () => {
-      const listed = await publicTree.readReportsUnwritten();
+      const listed = [...await publicTree.readReportsUnwritten(), ...await new PostgresLateWorkRunnerRepository(pool).readPublicReportsDue(20)];
       for (const row of listed) rows.set(row.report_id.toLowerCase(), row);
       return listed;
     },

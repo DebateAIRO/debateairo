@@ -2189,6 +2189,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
     // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
     "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
+    // 0242: the debate's late story or report, for its own page, and the person's own late reports on a public page; each asks
+    // identity.request_owner_matches first.
+    "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
     "identity.read_ask_clarify_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_data_export_status(uuid)", "identity.read_debate_last_visit(uuid,uuid)", "identity.read_dig_level(uuid,uuid)",
     "identity.read_dig_links(uuid,uuid)", "identity.read_dig_picks_of_run(uuid)", "identity.read_email_settings(uuid,uuid)",
@@ -2339,6 +2342,12 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "staff.read_debate_ai_calls_v2(jsonb,text,uuid,bigint,boolean,boolean)",
     // 0240: 0235's and 0238's doors under new names, to the reads that know the backups the earlier versions missed; gated as they are.
     "staff.read_ai_problems_v3(jsonb,text,integer,boolean)", "staff.read_debate_ai_calls_v3(jsonb,text,uuid,bigint,boolean,boolean)",
+    // 0242: the stories and reports that did not finish, for the Owner or a member the Owner allowed, gated as 0235's read of the AI
+    // problems beside it.
+    "staff.read_late_work(jsonb,text,integer,boolean)",
+    // 0242: "Try again" of a late story, by the Owner or a member given "may read AI work", and what the site took over on a debate's
+    // runs, for the Owner alone; each gated as 0235's opening of a reply is.
+    "staff.press_late_work(jsonb,text,text,uuid,uuid,jsonb,boolean)", "staff.read_site_share(jsonb,text,uuid[])",
     // 0208, remember this device. Gated as the sign-in functions beside them are: the login challenge's token, the browser's
     // binding and the device token's hash it is handed (the remembered sign-in), or the session's current token (remembering a
     // browser right after its sign-in, the count, and "forget them all").

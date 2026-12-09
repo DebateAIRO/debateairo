@@ -256,8 +256,9 @@ export class PostgresPublicTreeRunnerRepository {
     return Object.freeze({ outcome: row.outcome, answerSeq: row.answer_seq });
   }
 
+  /** The public reports still to be written, oldest first; a late one (0242) is not here: it is tried from its own due time. */
   async readReportsUnwritten(limit = 20): Promise<readonly PublicReportUnwritten[]> {
-    return (await this.pool.query<{ waiting: PublicReportUnwritten[] }>("SELECT identity.read_public_reports_unwritten($1) AS waiting", [limit])).rows[0]!.waiting;
+    return (await this.pool.query<{ waiting: PublicReportUnwritten[] }>("SELECT identity.read_public_reports_unwritten_v2($1) AS waiting", [limit])).rows[0]!.waiting;
   }
 
   /** Task 57p: 0169's writer, the report's settings version (its carrier's, whose run its calls were charged to) last. */

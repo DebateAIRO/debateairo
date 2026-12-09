@@ -1099,7 +1099,11 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
   const fallback = noShortAnswer && map.fallbackText !== null
     ? map.fallbackText.split(/\n\s*\n/).map((part) => part.trim()).filter((part) => part.length > 0)
     : [];
-  const storyNote = retrying
+  // Late, not lost (0242): a short answer whose writers all failed on our side is said to be late, calmly, whether or not the page
+  // still waits for it.
+  const storyNote = map.storyLate !== undefined
+    ? t(catalog, map.storyLate === "RETRYING" ? "v4.story.lateRetrying" : "v4.story.lateWithTheTeam")
+    : retrying
     ? t(catalog, "v4.report.storyRetrying")
     : fallback.length > 0
       ? (storyPending ? t(catalog, "v4.report.fallbackWriting") : t(catalog, "v4.report.fallbackUnavailable"))
@@ -1753,11 +1757,13 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
   emailed: boolean;
 }>) {
   if (version.state === "FAILED") {
+    // Late, not lost (0242): a version the site tried for a day is with the team; the page says so calmly, never as an error.
+    const withTheTeam = version.late === "WITH_THE_TEAM" && version.kept_off !== true;
     const failedCard = (
-      <div className="note bad rp-failed" data-report-failed="">
-        <I.warn />
+      <div className={withTheTeam ? "note rp-failed" : "note bad rp-failed"} data-report-failed="" data-report-late={withTheTeam ? "WITH_THE_TEAM" : undefined}>
+        {withTheTeam ? <I.clock /> : <I.warn />}
         <div className="stack g12">
-          {version.kept_off === true ? (
+          {withTheTeam ? <p className="t2" role="status">{t(catalog, "v4.investigation.lateWithTheTeam")}</p> : version.kept_off === true ? (
             // Migration 0206: a public report the page's check kept off the page says so, and why when the server says it.
             <>
               <p className="t2" role="status" data-report-kept-off="" data-refusal-why={refusalWhyKey(version.refusal)}>
@@ -1805,7 +1811,10 @@ function VersionStatus({ version, investigation, runningDig, locale, language, c
           )}
           {keepsGoing(wait) ? <p className="t2" data-wait-leave="">{t(catalog, "v4.wait.leave")}</p> : null}
           {emailed ? <p className="sm t2" data-report-emailed="">{t(catalog, "v4.reportWait.emailed")}</p> : null}
-          {line === null && investigation.slow ? (
+          {version.late === "RETRYING" ? (
+            // Late, not lost (0242): the writers all failed on our side and the site keeps trying; this page fills in by itself.
+            <p className="sm t2" role="status" data-report-late="RETRYING">{t(catalog, "v4.investigation.lateRetrying")}</p>
+          ) : line === null && investigation.slow ? (
             // report-f8: never "we're still writing it", which the page cannot know.
             <div className="stack g8" role="status" data-report-slow="">
               <p className="sm t2">{t(catalog, "v4.investigation.slow")}</p>

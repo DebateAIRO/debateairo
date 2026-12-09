@@ -427,6 +427,45 @@ export const DigRetryResponseSchema = z.object({
 }).strict();
 
 /**
+ * Late, not lost (migration 0242): the stories and reports whose writers all failed on our side, as the AI problems tab lists them
+ * under "Stories and reports that did not finish". Ids, codes, counts and times: never the account, the question or a reply. A story
+ * given up after its day of tries may be pressed "Try again" by whoever may read the list (`may_press`: the Owner, or a member given
+ * "may read AI work" while it is offered); a report was stored FAILED and its person may write it again.
+ */
+const LateWorkInstantSchema = z.iso.datetime({ offset: true });
+export const LateWorkKindSchema = z.enum(["STORY", "REPORT", "PUBLIC_REPORT"]);
+export const LateWorkItemSchema = z.object({
+    kind: LateWorkKindSchema, item_id: z.uuid(), run_id: z.uuid(), answer_version: z.number().int().min(1).nullable(),
+    investigation_id: z.uuid().nullable(), report_version: z.number().int().min(1).nullable(), first_failed_at: LateWorkInstantSchema,
+    round: z.number().int().min(1).max(20), tries: z.number().int().min(1).max(1000), last_tried_at: LateWorkInstantSchema,
+    last_failure_code: z.string().regex(/^[A-Z][A-Z0-9_]{0,95}$/u), last_failure_step: z.string().regex(/^[a-z0-9][a-z0-9:._-]{0,63}$/u),
+    next_try_at: LateWorkInstantSchema,
+    state: z.enum(["RETRYING", "GIVEN_UP", "FINISHED", "ENDED"]), state_at: LateWorkInstantSchema,
+    // Why the tries stopped: the day was over, the same failure twice at the same step, or no later try could help.
+    given_up_reason: z.enum(["DAY", "REPEATED", "FINAL"]).nullable(),
+    end_reason: z.enum(["WRITTEN", "FAILED_STORED", "GONE", "REOPENED", "EXPIRED", "UNREADABLE", "WRITTEN_AGAIN"]).nullable(),
+    pressed_at: LateWorkInstantSchema.nullable(),
+    // The staff member who pressed "Try again" last: the Owner or a member given "may read AI work"; null when nobody pressed.
+    pressed_by: z.uuid().nullable(),
+    mail_state: z.enum(["QUEUED", "SENT", "FAILED"]).nullable()
+}).strict();
+export type LateWorkItem = z.infer<typeof LateWorkItemSchema>;
+export const LateWorkPageSchema = z.object({ items: z.array(LateWorkItemSchema).max(200), may_press: z.boolean() }).strict();
+export type LateWorkPage = z.infer<typeof LateWorkPageSchema>;
+export const LateWorkQuerySchema = z.object({
+    // The spans the AI problems tab offers: today, the last 7 and the last 30 UTC days.
+    days: z.coerce.number().int().refine((days) => days === 1 || days === 7 || days === 30).default(7)
+}).strict();
+export const LateWorkPressParamsSchema = z.object({ kind: LateWorkKindSchema, item: z.uuid() }).strict();
+export const LateWorkPressRequestSchema = z.object({ operation_id: z.uuid() }).strict();
+export const LateWorkPressResponseSchema = z.object({
+    // MATERIAL_GONE: the story was given up more than 30 days ago and its kept material is gone; it can no longer be tried again.
+    // MONEY_USED: the story stopped because its money was used up; another try could not make a call, so it cannot be tried again.
+    outcome: z.enum(["PRESSED", "ALREADY", "NOT_FOUND", "NOT_LIVE", "NOT_STUCK", "MATERIAL_GONE", "MONEY_USED"]), round: z.number().int().min(1).max(20).nullable()
+}).strict();
+export type LateWorkPressResponse = z.infer<typeof LateWorkPressResponseSchema>;
+
+/**
  * The Owner's "AI cost" on the Team page: what the vendors were paid for AI calls and web searches, as the spend ledger keeps it.
  * Amounts are whole millionths of a US dollar. Ids, codes, counts and amounts only: nothing a person or a model wrote.
  */
@@ -494,7 +533,12 @@ export const AiCostDebateSchema = z.object({
     steps: z.array(z.object({ code: z.string().min(1).max(240), name: AiCostStepNameSchema, words: z.string().max(200).nullable(), ...AiCostLineShape }).strict()).max(400),
     models: z.array(z.object({ provider_ref: z.string().min(1).max(200), maker: z.string().max(200).nullable(), model_id: z.string().max(200).nullable(),
         ...AiCostLineShape }).strict()).max(200),
-    unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict()
+    unanswered: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict(),
+    /**
+     * Migration 0242: the charges the site took over, which no person's month counts (a later try's call at a step the first write
+     * already paid for, and a call a Continue bought again); in every sum above too. Absent when it could not be read.
+     */
+    site: z.object({ charge_micros: AiCostMicrosSchema, charges: AiCostCountSchema }).strict().optional()
 }).strict();
 export type AiCostDebate = z.infer<typeof AiCostDebateSchema>;
 
@@ -641,7 +685,9 @@ export type AiCallsPage = z.infer<typeof AiCallsPageSchema>;
  * null: the database leaves them out of a member's answer.
  */
 export const AiCallsTabSchema = z.discriminatedUnion("money", [
-    z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(true) }).strict(),
+    // Migration 0242: on the Owner's page, `site`: the charges of these runs the site took over (no person's month counts them).
+    z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(true),
+        site: z.object({ charge_micros: AiProblemCountSchema, charges: AiProblemCountSchema }).strict().optional() }).strict(),
     z.object({ ...AiCallsPageSchema.shape, reading: z.boolean(), money: z.literal(false),
         rows: z.array(AiCallRowSchema.extend({ charge_micros: z.null() }).strict()).max(AI_CALLS_PAGE_ROWS) }).strict()
 ]);
@@ -775,7 +821,8 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/failed-steps", "POST /v1/admin/failed-steps/{dig}/retry",
         "GET /v1/admin/ai-cost", "GET /v1/admin/ai-cost/debate/{ref}", "GET /v1/admin/ai-problems", "GET /v1/admin/ai-calls/{ref}", "POST /v1/admin/ai-work/{ref}/read",
         "GET /v1/admin/ai-work/readers", "POST /v1/admin/ai-work/readers/{staffId}", "DELETE /v1/admin/ai-work/readers/{staffId}",
-        "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen"
+        "GET /v1/admin/gates", "POST /v1/admin/gates/{gate}/reopen",
+        "GET /v1/admin/late-work", "POST /v1/admin/late-work/{kind}/{item}/retry"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -799,7 +846,8 @@ export const staffContractInventory = Object.freeze({
         AiProblemsQuerySchema, AiProblemsPageSchema, AiProblemsTabSchema, AiCallsParamsSchema, AiCallsQuerySchema, AiCallsPageSchema, AiCallsTabSchema,
         AiWorkReadParamsSchema, AiWorkReadRequestSchema, AiWorkReadResponseSchema,
         AiWorkReadersPageSchema, AiWorkReaderParamsSchema, AiWorkReaderChangeRequestSchema,
-        GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema
+        GatesPageSchema, GateStateSchema, GateParamsSchema, GateReopenRequestSchema,
+        LateWorkPageSchema, LateWorkQuerySchema, LateWorkPressParamsSchema, LateWorkPressRequestSchema, LateWorkPressResponseSchema
     })
 });
 

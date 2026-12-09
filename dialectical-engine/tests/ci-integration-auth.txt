@@ -233,3 +233,7 @@ tests/integration/backups-in-ai-reads-0240.test.ts
 # Settings reads it; the account's own waits and nobody else's, never a session, digest, try or opening; the lease gate; the worker's
 # alone and each reader the table owner's; the account's deletion; and the step applied twice.
 tests/integration/export-improve-setting-and-publish-waits-0241.test.ts
+# Late, not lost (0242): a story's first failure kept late with its material sealed; each try taken once, spaced as a dig's steps;
+# after a day one email, ids and codes only; a money stop; the Owner's press of a story and not of a report; the person's page and
+# the estimate's hold; an erased debate; who may call what; the team's list; the account's deletion; and the step applied twice.
+tests/integration/late-work-0242.test.ts

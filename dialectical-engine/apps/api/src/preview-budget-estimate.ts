@@ -244,8 +244,15 @@ function previewStoryTierOf(value: unknown): PreviewStoryTier {
  * estimate allows this many such re-claims per debate on top of the cooldown pickups.
  */
 const PREVIEW_ESTIMATE_RESTART_PICKUPS = 2;
-/** More unfinished preview debates than this is itself a fault: refused as unavailable. */
+/** More unfinished preview debates than this is itself a fault: refused as unavailable. A late story's running try is never counted. */
 const PREVIEW_UNFINISHED_RUNS_MAX = 64;
+/**
+ * Holds of late stories' tries (0242: a fresh grant, or a try running) and the read. The read brings them after the debates, at least
+ * this many + 1 whenever the debates are within their bound; the room loop (late-work-room.ts) grants nothing once the late holds it
+ * reads, with its grant, would reach this many (`previewLateGrantFits`), and every late hold starts as one of its grants, so the read is
+ * never cut short in a state the loop can make. The number of late holds never refuses a Start.
+ */
+const PREVIEW_LATE_TRIES_HELD_MAX = 32;
 /**
  * Review finding 4: a debate whose answer is served but whose story is not yet written is still
  * spending (the story runs after the work item is DONE). It is held while its latest model call
@@ -253,6 +260,9 @@ const PREVIEW_UNFINISHED_RUNS_MAX = 64;
  * deadline plus the unbilled retry's cooldown), so a story that died without a row stops holding.
  * A dig writes no story: its rewrite, climb and any main-answer update take the story's place and its hold, until 0153's
  * mark says they have ended (identity.dig_is_settled), so a finished dig stops holding at once.
+ * A story kept late (0242) holds nothing between its tries. From the grant of room for a try and while it runs, its story is held here
+ * like any unfinished work, so a new debate's admission sees that need; it never counts towards the unfinished debates' bound. Every
+ * call a try sends is reserved by its gate first.
  */
 const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;
 
@@ -264,6 +274,8 @@ export type PreviewPanelMember = Readonly<{ provider_ref: string; model_id: stri
  */
 export type PreviewUnfinishedRun = Readonly<{
   basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; phase?: "DEBATE" | "STORY";
+  /** 0242: a running try of a late story: held like its story, never counted towards the unfinished debates' bound. */
+  lateTry?: boolean;
   /**
    * Side-by-side spec §4 (plan C16): the register version the debate was admitted under (`core.run.register_version`);
    * its roles, story and bounds price its hold (`PreviewBudgetGateSettings.termsForVersion`), never the API's.
@@ -399,7 +411,7 @@ export type PreviewBudgetGateSettings = Readonly<{
    * the unfinished debates, released by submit once the new debate's job is queued, so a second ask
    * estimates only after the first debate is held. Absent in pure tests.
    */
-  openAdmissionLock?: () => PreviewAdmissionLock;
+  openAdmissionLock?: (options?: PreviewAdmissionLockOptions) => PreviewAdmissionLock;
 }>;
 
 /** The gate a reviewed model's calls go through, or undefined for a model the preview never calls. */
@@ -1382,9 +1394,10 @@ export type PreviewGateHeld = Readonly<{ calls: number; nanoUsd: bigint }>;
  * Pure: why this gate cannot carry the debate, or null when it can. `unavailable` reasons mean
  * "try again shortly"; `shortfall` means today's money or calls are used up.
  */
+export type PreviewGateRefusal = Readonly<{ kind: "unavailable" | "shortfall"; reason: string }>;
 export function previewGateRefusal(
   need: PreviewGateNeed, remaining: PreviewGateRemaining, held: PreviewGateHeld = { calls: 0, nanoUsd: 0n }
-): Readonly<{ kind: "unavailable" | "shortfall"; reason: string }> | null {
+): PreviewGateRefusal | null {
   if (remaining.state !== "active") return { kind: "unavailable", reason: `gate state ${remaining.state}` };
   if (!remaining.windowOpen) return { kind: "unavailable", reason: "gate window closed" };
   const disabled = need.modelIds.filter((model) => !remaining.enabledModels.includes(model));
@@ -1456,6 +1469,11 @@ export const PREVIEW_ADMISSION_LOCK_NAME = "debateai.preview.admission" as const
  */
 const PREVIEW_ADMISSION_WAIT_MS = 30_000;
 const PREVIEW_ADMISSION_LOCK_TIMEOUT = "10s";
+/**
+ * A caller's own bounds on the lock (the late-work room loop's, late-work-room.ts; a Start takes none and keeps the ones above): how long
+ * it waits for this process's turn, for a connection once it has its turn, and for the database lock (lock_timeout, whole milliseconds).
+ */
+export type PreviewAdmissionLockOptions = Readonly<{ waitMs?: number; connectWaitMs?: number; lockTimeoutMs?: number }>;
 type InProcessTurns = { held: boolean; waiting: Array<() => void> };
 const IN_PROCESS_TURNS = new WeakMap<object, InProcessTurns>();
 /** Waits for this process's turn at `key`; resolves to a release function, or rejects after `waitMs`. */
@@ -1485,7 +1503,24 @@ function inProcessTurn(key: object, waitMs: number): Promise<() => void> {
   });
 }
 export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
-  options: Readonly<{ waitMs?: number }> = {}): PreviewAdmissionLock {
+  options: PreviewAdmissionLockOptions = {}): PreviewAdmissionLock {
+  const lockTimeout = options.lockTimeoutMs === undefined ? PREVIEW_ADMISSION_LOCK_TIMEOUT
+    : Number.isSafeInteger(options.lockTimeoutMs) && options.lockTimeoutMs >= 1 && options.lockTimeoutMs <= 60_000
+      ? `${String(options.lockTimeoutMs)}ms` : undefined;
+  if (lockTimeout === undefined) throw new TypeError("PREVIEW_ADMISSION_LOCK_TIMEOUT_INVALID");
+  // A connection that comes after the caller's bound is given straight back, never held for the lock.
+  const connect = (): Promise<PoolClient> => {
+    const connecting = pool.connect();
+    if (options.connectWaitMs === undefined) return connecting;
+    return new Promise<PoolClient>((resolve, reject) => {
+      let late = false;
+      const timer = setTimeout(() => { late = true; reject(new TypeError("PREVIEW_ADMISSION_CONNECT_SLOW")); }, options.connectWaitMs);
+      connecting.then((connection) => {
+        clearTimeout(timer);
+        if (late) connection.release(); else resolve(connection);
+      }, (error: unknown) => { clearTimeout(timer); if (!late) reject(error); });
+    });
+  };
   let client: PoolClient | undefined;
   let releaseTurn: (() => void) | undefined;
   let released = false;
@@ -1518,7 +1553,7 @@ export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
       if (released) { freeTurn(); throw new TypeError("PREVIEW_ADMISSION_LOCK_RELEASED"); }
       let connection: PoolClient;
       try {
-        connection = await pool.connect();
+        connection = await connect();
       } catch (error) {
         freeTurn();
         throw error;
@@ -1526,7 +1561,7 @@ export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
       client = connection;
       try {
         await connection.query("BEGIN");
-        await connection.query(`SET LOCAL lock_timeout = '${PREVIEW_ADMISSION_LOCK_TIMEOUT}'`);
+        await connection.query(`SET LOCAL lock_timeout = '${lockTimeout}'`);
         await connection.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [PREVIEW_ADMISSION_LOCK_NAME]);
       } catch (error) {
         client = undefined;
@@ -1568,6 +1603,63 @@ export async function previewStructureRepairShut(gate: PreviewBudgetGateSettings
   }
 }
 
+/** How every estimate prices: the active mode's recorded usage (read only when the mode uses it), one pricer per receipt, one call count. */
+type PreviewPricing = Readonly<{
+  pricerFor: (storyTier: PreviewStoryTier | undefined, basis: Readonly<Record<string, unknown>>, callOutputTokens: PreviewCallOutputTokens)
+    => PreviewCallPricer;
+  debateCallCount: PreviewDebateCallCount;
+}>;
+
+async function previewPricingOf(gate: PreviewBudgetGateSettings): Promise<PreviewPricing> {
+  // The active mode prices and counts (the calibrated mode would use the app's own recorded usage);
+  // the same pricing and count hold back every unfinished debate, so a new debate and a running
+  // one are counted alike.
+  const measured = previewModeReadsMeasuredUsage() ? await gate.readMeasuredCallUsage?.() ?? [] : [];
+  // Debate shape: each debate, new or unfinished, is priced at ITS OWN receipt's writer and map step bounds. V4 start
+  // step, Task 40: and at its own final-writer terms (a path debate's plan; every other receipt R22.1's).
+  return Object.freeze({
+    pricerFor: (storyTier: PreviewStoryTier | undefined, basis: Readonly<Record<string, unknown>>, callOutputTokens: PreviewCallOutputTokens) =>
+      previewEstimatePricer({ measured, callOutputTokens: previewOutputTokensForBasis(callOutputTokens, basis),
+        storyTier: storyTier ?? PREVIEW_STORY_TIER_FALLBACK, finalWriters: previewFinalWriterPricingOf(basis) }),
+    debateCallCount: previewDebateCallCount()
+  });
+}
+
+/**
+ * What every unfinished debate and every late story's try granted or running (0242) holds on each gate now: the database part of the
+ * check, and how many late holds were read. More unfinished debates than PREVIEW_UNFINISHED_RUNS_MAX is a fault and refuses (throws).
+ * More late holds than PREVIEW_LATE_TRIES_HELD_MAX read is a state the room loop cannot make (some may not have been read): every one
+ * read is held, one content-free line tells the operator, and nothing is refused for it.
+ */
+async function previewHeldOf(gate: PreviewBudgetGateSettings, pricing: PreviewPricing)
+  : Promise<Readonly<{ held: Map<PreviewGateKey, PreviewGateHeld>; lateHolds: number }>> {
+  const unfinished = await gate.readUnfinishedRuns();
+  if (unfinished.filter((run) => run.lateTry !== true).length > PREVIEW_UNFINISHED_RUNS_MAX) throw new TypeError("PREVIEW_UNFINISHED_RUNS_TOO_MANY");
+  const lateHolds = unfinished.filter((run) => run.lateTry === true).length;
+  if (lateHolds > PREVIEW_LATE_TRIES_HELD_MAX) {
+    console.error(JSON.stringify({ event: "preview.estimate.late_holds_past_bound", read: lateHolds, bound: PREVIEW_LATE_TRIES_HELD_MAX }));
+  }
+  const held = new Map<PreviewGateKey, PreviewGateHeld>();
+  for (const run of unfinished) {
+    // Side-by-side spec §4 (plan C16): an unfinished debate is held at ITS OWN register version's roles, story and
+    // bounds (another release may have admitted it); the new debate above keeps the API's. A version whose terms
+    // cannot be read is held at the API's own (C16 review), never a refusal of every ask.
+    const terms = await gate.termsForVersion(run.registerVersion)
+      .catch(() => versionTermsFallback(gate, run.registerVersion));
+    for (const hold of estimateUnfinishedRunHolds(run, { ...gate, ...terms },
+      pricing.pricerFor(run.storyTier, run.basis, terms.callOutputTokens), pricing.debateCallCount)) {
+      const sum = held.get(hold.gate) ?? { calls: 0, nanoUsd: 0n };
+      held.set(hold.gate, { calls: sum.calls + hold.callsWithMargin, nanoUsd: sum.nanoUsd + hold.callsNanoUsd });
+    }
+  }
+  return Object.freeze({ held, lateHolds });
+}
+
+/** 0242: whether the room loop may give one more grant over `lateHolds` read: never once it would reach PREVIEW_LATE_TRIES_HELD_MAX. */
+export function previewLateGrantFits(lateHolds: number): boolean {
+  return lateHolds + 1 < PREVIEW_LATE_TRIES_HELD_MAX;
+}
+
 /**
  * Admission's check, ONLY on the preview. A money or call shortfall refuses with the existing daily
  * code and the gate's Bucharest-midnight reset; anything that makes the gate unusable right now
@@ -1601,35 +1693,11 @@ export async function assertPreviewBudgetAdmits(
   let needs: readonly PreviewGateNeed[];
   let held: Map<PreviewGateKey, PreviewGateHeld>;
   try {
-    // The active mode prices and counts (the calibrated mode would use the app's own recorded usage);
-    // the same pricing and count hold back every unfinished debate, so a new debate and a running
-    // one are counted alike.
-    const measured = previewModeReadsMeasuredUsage() ? await gate!.readMeasuredCallUsage?.() ?? [] : [];
-    // Debate shape: each debate, new or unfinished, is priced at ITS OWN receipt's writer and map step bounds. V4 start
-    // step, Task 40: and at its own final-writer terms (a path debate's plan; every other receipt R22.1's).
-    const pricerFor = (storyTier: PreviewStoryTier | undefined, basis: Readonly<Record<string, unknown>>,
-      callOutputTokens: PreviewCallOutputTokens) =>
-      previewEstimatePricer({ measured, callOutputTokens: previewOutputTokensForBasis(callOutputTokens, basis),
-        storyTier: storyTier ?? PREVIEW_STORY_TIER_FALLBACK, finalWriters: previewFinalWriterPricingOf(basis) });
-    const debateCallCount = previewDebateCallCount();
+    const pricing = await previewPricingOf(gate!);
     needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate!,
-      pricer: pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount,
+      pricer: pricing.pricerFor(input.storyTier, input.basis, gate!.callOutputTokens), debateCallCount: pricing.debateCallCount,
       ...(input.rotated === true ? { rotated: true } : {}) });
-    const unfinished = await gate!.readUnfinishedRuns();
-    if (unfinished.length > PREVIEW_UNFINISHED_RUNS_MAX) throw new TypeError("PREVIEW_UNFINISHED_RUNS_TOO_MANY");
-    held = new Map();
-    for (const run of unfinished) {
-      // Side-by-side spec §4 (plan C16): an unfinished debate is held at ITS OWN register version's roles, story and
-      // bounds (another release may have admitted it); the new debate above keeps the API's. A version whose terms
-      // cannot be read is held at the API's own (C16 review), never a refusal of every ask.
-      const terms = await gate!.termsForVersion(run.registerVersion)
-        .catch(() => versionTermsFallback(gate!, run.registerVersion));
-      for (const hold of estimateUnfinishedRunHolds(run, { ...gate!, ...terms },
-        pricerFor(run.storyTier, run.basis, terms.callOutputTokens), debateCallCount)) {
-        const sum = held.get(hold.gate) ?? { calls: 0, nanoUsd: 0n };
-        held.set(hold.gate, { calls: sum.calls + hold.callsWithMargin, nanoUsd: sum.nanoUsd + hold.callsNanoUsd });
-      }
-    }
+    held = (await previewHeldOf(gate!, pricing)).held;
   } catch (error) {
     return unavailable(error instanceof Error ? error.message : "estimate failed");
   }
@@ -1647,12 +1715,46 @@ export async function assertPreviewBudgetAdmits(
   }
 }
 
+/** A late story's run as 0242's room list gives it: its admitted basis and panel, its story size and its settings version. */
+export type PreviewLateStory = Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[];
+  storyTier?: PreviewStoryTier; registerVersion: number }>;
+
+/**
+ * 0242: the check for one more try of a late story, in the two parts the room loop (late-work-room.ts) runs apart: `needs`, read with
+ * no lock (the story's whole worst case, one write, priced as an unfinished debate's story is held, at its own version's terms), and
+ * `holdsNow`, the database part, run under the admission lock (every unfinished debate's and late try's hold, exactly as a Start counts
+ * them, and how many late holds were read). `previewRoomRefusal` then compares them with the gates' figures, and `previewLateGrantFits`
+ * keeps the late holds within what a Start's read always brings.
+ */
+export async function previewLateStoryCheck(gate: PreviewBudgetGateSettings, late: PreviewLateStory): Promise<Readonly<{
+  needs: readonly PreviewGateNeed[]; holdsNow: () => Promise<Readonly<{ held: ReadonlyMap<PreviewGateKey, PreviewGateHeld>; lateHolds: number }>>;
+}>> {
+  const pricing = await previewPricingOf(gate);
+  const terms = await gate.termsForVersion(late.registerVersion).catch(() => versionTermsFallback(gate, late.registerVersion));
+  const needs = estimateUnfinishedRunHolds({ basis: late.basis, panel: late.panel, phase: "STORY", registerVersion: late.registerVersion,
+    ...(late.storyTier === undefined ? {} : { storyTier: late.storyTier }) }, { ...gate, ...terms },
+  pricing.pricerFor(late.storyTier, late.basis, terms.callOutputTokens), pricing.debateCallCount);
+  return Object.freeze({ needs, holdsNow: () => previewHeldOf(gate, pricing) });
+}
+
+/** 0242: whether `needs` fit the gates' figures after `held`: null, or the first refusal (a gate with no figure is unavailable). */
+export function previewRoomRefusal(needs: readonly PreviewGateNeed[], figures: ReadonlyMap<PreviewGateKey, PreviewGateRemaining>,
+  held: ReadonlyMap<PreviewGateKey, PreviewGateHeld>): PreviewGateRefusal | null {
+  for (const need of needs) {
+    const figure = figures.get(need.gate);
+    if (figure === undefined) return { kind: "unavailable", reason: `no figure for gate ${need.gate}` };
+    const refusal = previewGateRefusal(need, figure, held.get(need.gate));
+    if (refusal !== null) return refusal;
+  }
+  return null;
+}
+
 /**
  * The unfinished preview debates, for the estimate, whatever day each was admitted (a debate that
  * crosses midnight spends from the new day's pot), none with a FAILED job:
  * - DEBATE: a job still READY or CLAIMED;
- * - STORY ($1): no live job, an answer served, no story row yet, and a model call finished within
- *   the last $2 seconds (the story runs after the job is DONE). Side-by-side spec §4 (plan C16): the
+ * - STORY ($1): no live job, an answer served, no story row yet, not a story kept late (0242, held by none), and a model call
+ *   finished within the last $2 seconds (the story runs after the job is DONE). Side-by-side spec §4 (plan C16): the
  *   API passes true, so each debate's OWN register version decides whether it has a story (a version
  *   without one holds no story calls); `register_version` names it.
  * A debate between its start and its first job is never seen here: the admission lock is held until
@@ -1662,6 +1764,7 @@ export async function assertPreviewBudgetAdmits(
 export const PREVIEW_UNFINISHED_RUNS_SQL = `SELECT run.envelope_basis, run.discovered_panel, run.composition_budget_tier,
               run.register_version::integer AS register_version,
               EXISTS (SELECT 1 FROM core.run_role_rotation AS rotation WHERE rotation.run_id = run.run_id) AS rotated,
+              identity.run_story_late_try_running(run.run_id) AS late_try,
               CASE WHEN EXISTS (SELECT 1 FROM core.work_item AS work
                                 WHERE work.run_id = run.run_id AND work.state IN ('READY', 'CLAIMED'))
                    THEN 'DEBATE' ELSE 'STORY' END AS phase
@@ -1674,15 +1777,18 @@ export const PREVIEW_UNFINISHED_RUNS_SQL = `SELECT run.envelope_basis, run.disco
                   AND EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id)
                   AND NOT EXISTS (SELECT 1 FROM serve.answer_story AS story WHERE story.run_id = run.run_id)
                   AND NOT identity.dig_is_settled(run.run_id)
-                  AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
-                              WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
-                                AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))))
-       LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1)}` as const;
+                  AND (identity.run_story_late_try_running(run.run_id)
+                       OR (NOT identity.run_story_is_late(run.run_id)
+                           AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+                                       WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
+                                         AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))))))
+       ORDER BY late_try
+       LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1 + PREVIEW_LATE_TRIES_HELD_MAX)}` as const;
 
 /** One row of PREVIEW_UNFINISHED_RUNS_SQL as the estimate reads it; a malformed row refuses (PREVIEW_UNFINISHED_RUN_UNREADABLE). */
 export function previewUnfinishedRunFrom(row: Readonly<{
   envelope_basis: unknown; discovered_panel: unknown; phase?: unknown; composition_budget_tier?: unknown; rotated?: unknown;
-  register_version: unknown;
+  register_version: unknown; late_try?: unknown;
 }>): PreviewUnfinishedRun {
   const basis = row.envelope_basis;
   const panel = row.discovered_panel;
@@ -1692,6 +1798,7 @@ export function previewUnfinishedRunFrom(row: Readonly<{
       || typeof (member as Record<string, unknown>).model_id !== "string")
     || (row.phase !== "DEBATE" && row.phase !== "STORY")
     || (row.rotated !== undefined && typeof row.rotated !== "boolean")
+    || (row.late_try !== undefined && typeof row.late_try !== "boolean")
     || !positiveInteger(row.register_version)) {
     throw new TypeError("PREVIEW_UNFINISHED_RUN_UNREADABLE");
   }
@@ -1702,7 +1809,8 @@ export function previewUnfinishedRunFrom(row: Readonly<{
     phase: row.phase,
     registerVersion: row.register_version,
     storyTier: previewStoryTierOf(row.composition_budget_tier),
-    rotated: row.rotated === true
+    rotated: row.rotated === true,
+    ...(row.late_try === true ? { lateTry: true } : {})
   });
 }
 
@@ -1937,7 +2045,7 @@ export async function readPreviewBudgetGateSettings(
     // usage, so both reads run on the pool's system login, also inside the ask request.
     readUnfinishedRuns: async () => {
       const result = await crossAccount("X21", () => pool.query<{ envelope_basis: unknown; discovered_panel: unknown; phase: unknown; composition_budget_tier: unknown;
-        rotated: unknown; register_version: unknown }>(
+        rotated: unknown; register_version: unknown; late_try: unknown }>(
         PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]));
       return Object.freeze(result.rows.map(previewUnfinishedRunFrom));
     },
@@ -1955,6 +2063,6 @@ export async function readPreviewBudgetGateSettings(
         PREVIEW_MEASURED_USAGE_SQL, [[...PREVIEW_REVIEWED_PROVIDER_REFS], PREVIEW_CALIBRATION_WINDOW_DAYS]));
       return previewMeasuredCallUsageFrom(result.rows);
     },
-    openAdmissionLock: () => createPreviewAdmissionLock(pool)
+    openAdmissionLock: (options?: PreviewAdmissionLockOptions) => createPreviewAdmissionLock(pool, options)
   });
 }

@@ -22,6 +22,7 @@ import { isRecoveryPermitIntent, RecoveryPermitHttpError, recoveryPermitBinding,
 import { FailedStepsHttpError, registerFailedStepRoutes, type FailedStepsStaffService } from './failed-steps.js';
 import { AiCostHttpError, registerAiCostRoutes, type AiCostStaffService } from './ai-cost.js';
 import { AiProblemsHttpError, registerAiProblemRoutes, type AiProblemsStaffService } from './ai-problems.js';
+import { LateWorkHttpError, registerLateWorkRoutes, type LateWorkStaffService } from './late-work.js';
 import { AiWorkReadHttpError, canonicalAiWorkReaderBinding, isAiWorkReaderIntent, registerAiWorkReadRoutes, type AiWorkReaderIntent, type AiWorkReadStaffService } from './ai-work-read.js';
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
@@ -94,7 +95,11 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'DELETE /v1/admin/ai-work/readers/{staffId}', auth: 'staff', resource: 'staff-team', action: 'ai-work-reader-take-back' },
     // The Owner's spending gates: every gate's state, and a re-open with the key. The Owner alone (TEAM_GRANT and the owner designation), asked inside each handler before any gate is asked.
     { route: 'GET /v1/admin/gates', auth: 'staff', resource: 'staff-team', action: 'gates-read' },
-    { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' }
+    { route: 'POST /v1/admin/gates/{gate}/reopen', auth: 'staff', resource: 'staff-team', action: 'gates-reopen' },
+    // The stories and reports that did not finish (0242): the list, for the Owner or a member who may read AI work (0235), asked inside the
+    // database before anything is read; and "Try again", the Owner alone (TEAM_GRANT and the owner designation), asked before anything is read.
+    { route: 'GET /v1/admin/late-work', auth: 'staff', resource: 'staff-team', action: 'late-work-read' },
+    { route: 'POST /v1/admin/late-work/{kind}/{item}/retry', auth: 'staff', resource: 'staff-team', action: 'late-work-retry' }
 ] as const);
 /** Explicit v2 composition only. No ready flags, command prepare/commit, or private content readers. */
 export interface StaffHttpApplication {
@@ -119,6 +124,8 @@ export interface StaffHttpApplication {
     aiCost?: AiCostStaffService;
     /** The AI problems read (0234) and every AI call of one debate (0236), for the Owner or a reader; absent, the routes answer 404. */
     aiProblems?: AiProblemsStaffService;
+    /** Late, not lost (0242): the stories and reports that did not finish, and the Owner's "Try again"; absent, the routes answer 404. */
+    lateWork?: LateWorkStaffService;
     /** Reading the AIs' work (0235): "Read this reply" and the Owner's list of who may read; absent, the routes answer 404. */
     aiWork?: AiWorkReadStaffService;
     /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
@@ -324,7 +331,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof GatesHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -471,6 +478,8 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
         async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerAiCostRoutes(route, () => application!.aiCost, () => application!.access, auth);
     registerAiProblemRoutes(route, () => application!.aiProblems, () => application!.access, auth);
+    registerLateWorkRoutes(route, () => application!.lateWork, () => application!.access, () => application!.intents, auth,
+        async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerAiWorkReadRoutes(route, () => application!.aiWork, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } }, actionAuthority);
     registerGateRoutes(route, () => application!.gates, () => application!.access, () => application!.intents, auth, actionAuthority);
