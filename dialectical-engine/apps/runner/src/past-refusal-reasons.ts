@@ -10,11 +10,17 @@
  *
  * What it gives back is counts only: the kind of call (the AI problems page's step, with every id masked), the AI (its provider
  * reference), the reply's failure class, the rule code and how many replies; and how many records could not be opened, by reason
- * code. Never a word of a reply or of a note, never a field name or value, never an id, never a date finer than a day.
+ * code. Never a word of a reply or of a note, never a field name or value, never an id, never a date finer than a day. A rule
+ * code is printed only when it is in the known list (the schema library's issue codes, the step codes the short follow-up names,
+ * and the two refusal statuses); any other is counted as OTHER, with how many different ones there were, never its text.
  *
- * The answer form's names are not known here (they live in the sealed prompt, which this never opens), so the note is read with
- * no names: the codes are the same, only the places in the reply would be `?`, and places are not counted. Because places then
- * merge, a reply whose note named more than eight places can show a rule 0233 would have cut at its eight entries; never fewer.
+ * What is the same as 0233 and what is not. For a record that holds the check's note, the codes are the ones 0233's writer stores
+ * for that note. The answer form's names are not known here (they live in the sealed prompt, which this never opens), so the note
+ * is read with no names: only the places in the reply would be `?`, and places are not counted. Because places then merge, a
+ * reply whose note named more than eight places can show a rule 0233 would have cut at its eight entries; never fewer. A record
+ * sealed WITHOUT the note (a reply kept in its own passage store, as the web readers' copying replies are, was sealed so) shows
+ * only its refusal status, where 0233, which reads the note before sealing, stores real codes: such replies are counted apart,
+ * by their status, and never in the table of rules.
  *
  * It reads in one read-only transaction and writes nothing. Every decision lives in the exported functions; the unit tests drive
  * them without a database (tests/unit/past-refusal-reasons.test.ts), and the real read and opening run in
@@ -29,7 +35,7 @@ import {
   type Pool
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { refusalIssuesOfRefusal } from "@debateai/providers";
+import { CONTENT_FOLLOW_UP_SENTENCES, refusalIssuesOfRefusal } from "@debateai/providers";
 
 /** The most records one run opens; the oldest come first, and the rest are counted as not opened (OVER_CAP). */
 export const PAST_REFUSALS_MAX_RECORDS = 500 as const;
@@ -45,6 +51,22 @@ export const PAST_REFUSALS_RECORD_SHAPE_UNKNOWN = "RECORD_SHAPE_UNKNOWN" as cons
 export const PAST_REFUSALS_OPEN_FAILED = "OPEN_FAILED" as const;
 /** The class column of a reply that recorded none. */
 export const PAST_REFUSALS_NO_CLASS = "-" as const;
+
+/** The schema library's issue codes, its whole list (the unit test pins it against the library's own). */
+export const SCHEMA_ISSUE_CODES = Object.freeze([
+  "invalid_type", "too_big", "too_small", "invalid_format", "not_multiple_of", "unrecognized_keys", "invalid_union", "invalid_key",
+  "invalid_element", "invalid_value", "custom"
+] as const);
+/** What a rule code outside the known list is printed as. */
+export const PAST_REFUSALS_OTHER_CODE = "OTHER" as const;
+/**
+ * The rule codes printed as they are: the schema library's issue codes, the step codes the short follow-up names (the codes a
+ * step's own check writes, as the follow-up reads them), and the two refusal statuses. A step's check may write a code that is
+ * not here; it is counted as OTHER, so no word outside this list is ever printed.
+ */
+export const PAST_REFUSALS_KNOWN_CODES: ReadonlySet<string> = new Set([
+  ...SCHEMA_ISSUE_CODES, ...Object.keys(CONTENT_FOLLOW_UP_SENTENCES), "PARSE_FAILED", "SCHEMA_FAILED"
+]);
 
 /** The days asked for, both ends counted, in UTC; null for "from the first day" and "up to the first reply with codes". */
 export type PastRefusalsSpan = Readonly<{ from: string | null; to: string | null }>;
@@ -86,10 +108,17 @@ export interface PastRefusalsSource {
 export type OpenRefusalDetail = (record: PastRefusalRecord) => Promise<string | null>;
 
 export type PastRefusalsLine = Readonly<{ kind: string; ai: string; failureClass: string; code: string; replies: number }>;
+/** Replies sealed without the check's note, by their refusal status: never a rule. */
+export type PastRefusalsStatusLine = Readonly<{ kind: string; ai: string; failureClass: string; status: string; replies: number }>;
 export type PastRefusalsTally = Readonly<{
   opened: number;
+  /** Of those opened, the ones sealed without the check's note. */
+  withoutNote: number;
+  /** How many different rule codes outside the known list were counted as OTHER. */
+  otherCodes: number;
   lines: readonly PastRefusalsLine[];
   byCode: readonly Readonly<{ code: string; replies: number }>[];
+  statusOnly: readonly PastRefusalsStatusLine[];
   notOpened: readonly Readonly<{ reason: string; replies: number }>[];
 }>;
 
@@ -155,7 +184,10 @@ export function refusalDetailOf(opened: unknown): string | null {
   return detail;
 }
 
-/** The rule codes 0233's function writes for this note, each once. With no note, the refusal's status alone, as 0233 writes it. */
+/**
+ * The rule codes 0233's function writes for this note, each once. With no note it gives the refusal's status alone, which is not a
+ * rule: the tally keeps such replies apart.
+ */
 export function pastRefusalCodesOf(parseStatus: string, detail: string | null): readonly string[] {
   const issues = refusalIssuesOfRefusal({ parseStatus, parseError: detail, names: NO_FORM_NAMES }) ?? [];
   return Object.freeze([...new Set(issues.map((issue) => issue.code))]);
@@ -174,21 +206,29 @@ const add = (counts: Map<string, number>, key: string, by = 1): void => {
   counts.set(key, (counts.get(key) ?? 0) + by);
 };
 
+/** Four cells and a count, sorted by the cells. */
+function fourCellLines(counts: Map<string, number>): readonly (readonly [string, string, string, string, number])[] {
+  return [...counts].map(([key, replies]) => [...JSON.parse(key) as [string, string, string, string], replies] as const)
+    .sort((left, right) => byText(left[0], right[0]) || byText(left[1], right[1]) || byText(left[2], right[2]) || byText(left[3], right[3]));
+}
+
 /**
- * Opens each record in turn and counts its rules. A record that cannot be opened is counted by its reason and the run goes on;
- * a record past the cap is counted as OVER_CAP and never opened.
+ * Opens each record in turn and counts its rules. A record sealed without the check's note is counted by its status alone, never
+ * as a rule; a rule code outside the known list is counted as OTHER. A record that cannot be opened is counted by its reason and
+ * the run goes on; a record past the cap is counted as OVER_CAP and never opened.
  */
 export async function tallyPastRefusals(read: PastRefusalsRead, openDetail: OpenRefusalDetail): Promise<PastRefusalsTally> {
-  const lines = new Map<string, number>(), codes = new Map<string, number>(), reasons = new Map<string, number>();
-  let opened = 0;
+  const lines = new Map<string, number>(), codes = new Map<string, number>(), statuses = new Map<string, number>();
+  const reasons = new Map<string, number>(), unknownCodes = new Set<string>();
+  let opened = 0, withoutNote = 0;
   for (const record of read.records) {
     if (record.sealed === null) {
       add(reasons, PAST_REFUSALS_NOT_SEALED);
       continue;
     }
-    let ruleCodes: readonly string[];
+    let note: string | null;
     try {
-      ruleCodes = pastRefusalCodesOf(record.parseStatus, await openDetail(record));
+      note = await openDetail(record);
     } catch (error) {
       add(reasons, pastRefusalOpenFailureCode(error));
       continue;
@@ -196,7 +236,17 @@ export async function tallyPastRefusals(read: PastRefusalsRead, openDetail: Open
     opened += 1;
     const kind = pastRefusalKindOf(record.site), ai = printable(record.providerRef);
     const failureClass = printable(record.failureClass ?? PAST_REFUSALS_NO_CLASS);
-    for (const code of ruleCodes.map(printable)) {
+    if (note === null) {
+      withoutNote += 1;
+      add(statuses, JSON.stringify([kind, ai, failureClass, record.parseStatus]));
+      continue;
+    }
+    const ruleCodes = new Set(pastRefusalCodesOf(record.parseStatus, note).map((code) => {
+      if (PAST_REFUSALS_KNOWN_CODES.has(code)) return code;
+      unknownCodes.add(code);
+      return PAST_REFUSALS_OTHER_CODE;
+    }));
+    for (const code of ruleCodes) {
       add(lines, JSON.stringify([kind, ai, failureClass, code]));
       add(codes, code);
     }
@@ -205,13 +255,14 @@ export async function tallyPastRefusals(read: PastRefusalsRead, openDetail: Open
   if (overCap > 0) add(reasons, PAST_REFUSALS_OVER_CAP, overCap);
   return Object.freeze({
     opened,
-    lines: Object.freeze([...lines].map(([key, replies]) => {
-      const [kind, ai, failureClass, code] = JSON.parse(key) as [string, string, string, string];
-      return Object.freeze({ kind, ai, failureClass, code, replies });
-    }).sort((left, right) => byText(left.kind, right.kind) || byText(left.ai, right.ai)
-      || byText(left.failureClass, right.failureClass) || byText(left.code, right.code))),
+    withoutNote,
+    otherCodes: unknownCodes.size,
+    lines: Object.freeze(fourCellLines(lines).map(([kind, ai, failureClass, code, replies]) =>
+      Object.freeze({ kind, ai, failureClass, code, replies }))),
     byCode: Object.freeze([...codes].map(([code, replies]) => Object.freeze({ code, replies }))
       .sort((left, right) => right.replies - left.replies || byText(left.code, right.code))),
+    statusOnly: Object.freeze(fourCellLines(statuses).map(([kind, ai, failureClass, status, replies]) =>
+      Object.freeze({ kind, ai, failureClass, status, replies }))),
     notOpened: Object.freeze([...reasons].map(([reason, replies]) => Object.freeze({ reason, replies }))
       .sort((left, right) => byText(left.reason, right.reason)))
   });
@@ -242,24 +293,37 @@ function coveredLine(request: PastRefusalsSpan, read: PastRefusalsRead, counts: 
   return [`Covered: ${days}; asked: ${askedWords(request, read)}`, `considered ${String(read.considered)}`, ...counts].join(" | ");
 }
 
-/** The report of a real run: the header line, the rules by kind, AI and class, the rules alone, what was not opened, the totals. */
+const replies = (count: number): string => `${String(count)} ${count === 1 ? "reply" : "replies"}`;
+
+/**
+ * The report of a real run: the header line, the replies sealed without the check's note and the codes outside the known list,
+ * then the rules by kind, AI and class, the rules alone, the replies shown by status only, what was not opened, and the totals.
+ */
 export function renderPastRefusals(request: PastRefusalsSpan, read: PastRefusalsRead, tally: PastRefusalsTally): string {
   const notOpened = tally.notOpened.reduce((sum, line) => sum + line.replies, 0);
   const mentions = tally.lines.reduce((sum, line) => sum + line.replies, 0);
   const out = [
     "Past refusal reasons: why AI replies were refused before the rule codes were kept in the clear. Counts only.",
-    coveredLine(request, read, [`opened ${String(tally.opened)}`, `not opened ${String(notOpened)}`])
+    coveredLine(request, read, [`opened ${String(tally.opened)}`, `not opened ${String(notOpened)}`]),
+    `Sealed without the check's note: ${replies(tally.withoutNote)}, shown by ${tally.withoutNote === 1 ? "its" : "their"} status only, never as a rule.`,
+    `Rule codes outside the known list: ${String(tally.otherCodes)} different, counted as ${PAST_REFUSALS_OTHER_CODE}.`
   ];
   if (tally.lines.length > 0) {
-    out.push("", "By kind of call, AI, failure class and rule (each rule counted once per reply)",
+    out.push("", "By kind of call, AI, failure class and rule (replies with the check's note; each rule counted once per reply)",
       ...table(["Kind", "AI", "Class", "Rule", "Replies"],
         tally.lines.map((line) => [line.kind, line.ai, line.failureClass, line.code, String(line.replies)])),
       "", "By rule", ...table(["Rule", "Replies"], tally.byCode.map((line) => [line.code, String(line.replies)])));
   }
+  if (tally.statusOnly.length > 0) {
+    out.push("", "Sealed without the check's note, by kind of call, AI, failure class and status (no rule can be read)",
+      ...table(["Kind", "AI", "Class", "Status", "Replies"],
+        tally.statusOnly.map((line) => [line.kind, line.ai, line.failureClass, line.status, String(line.replies)])));
+  }
   if (tally.notOpened.length > 0) {
     out.push("", "Not opened, by reason", ...table(["Reason", "Replies"], tally.notOpened.map((line) => [line.reason, String(line.replies)])));
   }
-  out.push("", `Totals: ${String(tally.opened)} replies opened, ${String(mentions)} rule mentions (one reply can break more than one rule).`);
+  out.push("", `Totals: ${replies(tally.opened)} opened, ${String(tally.opened - tally.withoutNote)} with the check's note, `
+    + `${String(mentions)} rule mentions (one reply can break more than one rule).`);
   return `${out.join("\n")}\n`;
 }
 

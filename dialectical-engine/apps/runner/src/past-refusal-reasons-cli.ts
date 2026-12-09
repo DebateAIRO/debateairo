@@ -8,8 +8,10 @@
  *
  * Plain words: for the AI replies a step's check refused before the rule codes were kept in the clear (migration 0233), it
  * unseals each reply's record in memory under its debate's own key, keeps only the check's note on why it refused, and prints
- * how many replies broke which rule, by kind of call, AI and failure class (apps/runner/src/past-refusal-reasons.ts). It never
- * prints a word of a reply or of a note, a field name or value, an id, or a date finer than a day; it writes nothing.
+ * how many replies broke which rule, by kind of call, AI and failure class (apps/runner/src/past-refusal-reasons.ts). A reply
+ * sealed without the check's note is shown by its refusal status only, on lines of its own; a rule code outside the known list
+ * is printed as OTHER. It never prints a word of a reply or of a note, a field name or value, an id, or a date finer than a day;
+ * it writes nothing.
  *
  * Only the runner's account holds the debates' keys, so it runs as the runner, with the runner's own settings: `DATABASE_URL`
  * and the key settings (`CONTENT_ENCRYPTION_ENABLED`, `KEK_PATH`, `KEK_PREVIOUS_PATH`, `USER_DEK_STORE_PATH`,
@@ -73,7 +75,7 @@ const PRINTABLE_CODE = /^[A-Z][A-Z0-9_]{2,95}(?::[A-Z][A-Z0-9_]{0,95})?$/u;
 
 /** One failure as one printable code, never its message. */
 function refusalCode(error: unknown): string {
-  if (error instanceof TypedDomainError) return error.code;
+  if (error instanceof TypedDomainError) return PRINTABLE_CODE.test(error.code) ? error.code : "PAST_REFUSALS_FAILED";
   if (error instanceof Error && error.name === "ZodError") return "PAST_REFUSALS_ENVIRONMENT_INVALID";
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
   if (typeof code === "string" && PRINTABLE_CODE.test(code)) return code;

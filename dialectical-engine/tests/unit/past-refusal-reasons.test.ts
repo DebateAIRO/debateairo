@@ -1,11 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { TypedDomainError, refusalIssuesColumn } from "@debateai/kernel";
 import { refusalIssuesOfRefusal } from "@debateai/providers";
 import { parsePastRefusalReasonsEnvironment } from "@debateai/register";
 import {
+  PAST_REFUSALS_KNOWN_CODES,
   PAST_REFUSALS_MAX_RECORDS,
   PostgresPastRefusalsSource,
+  SCHEMA_ISSUE_CODES,
   parsePastRefusalsArgs,
   pastRefusalCodesOf,
   pastRefusalKindOf,
@@ -26,7 +29,8 @@ import {
 
 /**
  * The owner's past refusal reasons, `pnpm ops:past-refusal-reasons`: why the AI replies refused before the refusal record (0233)
- * were refused, in the same codes, by kind of call, AI and failure class. These tests cover every decision without a database,
+ * were refused, in the codes 0233 writes for the same note, by kind of call, AI and failure class; a reply sealed without the note
+ * by its status only. These tests cover every decision without a database,
  * with made-up sealed records; the real read, the read-only connection and the real opening under a debate's key are in
  * tests/integration/past-refusal-reasons-database.test.ts.
  */
@@ -47,7 +51,7 @@ const ZOD_NOTE = issues(
   { code: "unrecognized_keys", keys: ["gullwing_secret"], path: [], message: "Unrecognized key: \"gullwing_secret\"" },
   { code: "invalid_type", expected: "string", received: "seventeen", path: ["lantern_count"], message: "Invalid input: expected string" }
 );
-const JUDGE_NOTE = "MISSING_FIELD@verdict_body.0.lantern_count,BAD_REF@$";
+const JUDGE_NOTE = "too_big@verdict_body.0.lantern_count,invalid_union@$";
 const PARSER_NOTE = "Unexpected token 'M', \"Marisol rang the harbour bell\" is not valid JSON";
 /** The names the step's answer form states, as the gateway reads them from the prompt when it writes the codes. */
 const FORM_NAMES: ReadonlySet<string> = new Set(["verdict_body", "lantern_count"]);
@@ -100,33 +104,35 @@ const codesAs0233Writes = (parseStatus: string, note: string | null): readonly s
 describe("the past refusals' codes are the codes 0233 writes for the same note", () => {
   it("gives each note the same codes as the refusal record's own function and column, in the same order", () => {
     const cases: readonly (readonly [string, string | null])[] = [
-      ["SCHEMA_FAILED", ZOD_NOTE], ["SCHEMA_FAILED", JUDGE_NOTE], ["PARSE_FAILED", PARSER_NOTE], ["PARSE_FAILED", null],
-      ["SCHEMA_FAILED", null], ["SCHEMA_FAILED", issues({ code: "rm -rf /", path: ["verdict_body"], message: "harbour" })],
-      ["SCHEMA_FAILED", "not a list at all"]
+      ["SCHEMA_FAILED", ZOD_NOTE], ["SCHEMA_FAILED", JUDGE_NOTE], ["PARSE_FAILED", PARSER_NOTE],
+      ["SCHEMA_FAILED", issues({ code: "rm -rf /", path: ["verdict_body"], message: "harbour" })], ["SCHEMA_FAILED", "not a list at all"]
     ];
     for (const [status, note] of cases) expect(pastRefusalCodesOf(status, note), String(note)).toEqual(codesAs0233Writes(status, note));
     expect(pastRefusalCodesOf("SCHEMA_FAILED", ZOD_NOTE)).toEqual(["invalid_type", "TEXT_NOT_IN_QUESTION_LANGUAGE", "unrecognized_keys"]);
-    expect(pastRefusalCodesOf("SCHEMA_FAILED", JUDGE_NOTE)).toEqual(["MISSING_FIELD", "BAD_REF"]);
-    // A reply no JSON reads, or a record sealed with no note: the refusal's status alone, as 0233 writes it.
+    expect(pastRefusalCodesOf("SCHEMA_FAILED", JUDGE_NOTE)).toEqual(["too_big", "invalid_union"]);
+    // A reply no JSON reads: the parser's note quotes the reply, so 0233 writes the status alone, and so does this.
     expect(pastRefusalCodesOf("PARSE_FAILED", PARSER_NOTE)).toEqual(["PARSE_FAILED"]);
+    // With no note the function gives the status alone; 0233 saw the note before sealing, so this is not its code (counted apart).
     expect(pastRefusalCodesOf("SCHEMA_FAILED", null)).toEqual(["SCHEMA_FAILED"]);
   });
 
-  it("counts each rule once per reply, by kind of call, AI and failure class", async () => {
+  it("counts each rule once per reply, by kind of call, AI and failure class, and a reply sealed without the note by its status only", async () => {
     const one = record(), two = record({ site: "STORY:STORYTELLER:2", failureClass: "STRUCTURE", parseStatus: "PARSE_FAILED" });
     const three = record({ failureClass: null }), four = record();
     const notes = new Map([[one.artifactId, ZOD_NOTE], [two.artifactId, PARSER_NOTE], [three.artifactId, null], [four.artifactId, ZOD_NOTE]]);
     const tally = await tallyPastRefusals(read([one, two, three, four]), opening(notes));
     expect(tally.opened).toBe(4);
+    expect(tally.withoutNote).toBe(1);
+    expect(tally.otherCodes).toBe(0);
     expect(tally.lines).toEqual([
-      { kind: "JUDGE:review", ai: "preview:glm-test", failureClass: "-", code: "SCHEMA_FAILED", replies: 1 },
       { kind: "JUDGE:review", ai: "preview:glm-test", failureClass: "CONTENT", code: "TEXT_NOT_IN_QUESTION_LANGUAGE", replies: 2 },
       { kind: "JUDGE:review", ai: "preview:glm-test", failureClass: "CONTENT", code: "invalid_type", replies: 2 },
       { kind: "JUDGE:review", ai: "preview:glm-test", failureClass: "CONTENT", code: "unrecognized_keys", replies: 2 },
       { kind: "STORY:STORYTELLER", ai: "preview:glm-test", failureClass: "STRUCTURE", code: "PARSE_FAILED", replies: 1 }
     ]);
     expect(tally.byCode).toEqual([{ code: "TEXT_NOT_IN_QUESTION_LANGUAGE", replies: 2 }, { code: "invalid_type", replies: 2 },
-      { code: "unrecognized_keys", replies: 2 }, { code: "PARSE_FAILED", replies: 1 }, { code: "SCHEMA_FAILED", replies: 1 }]);
+      { code: "unrecognized_keys", replies: 2 }, { code: "PARSE_FAILED", replies: 1 }]);
+    expect(tally.statusOnly).toEqual([{ kind: "JUDGE:review", ai: "preview:glm-test", failureClass: "-", status: "SCHEMA_FAILED", replies: 1 }]);
     expect(tally.notOpened).toEqual([]);
   });
 
@@ -143,20 +149,24 @@ describe("the past refusals print counts and nothing else", () => {
   it("prints the header line, the tables and the totals, sorted, and no word, value, field name or id of a reply or a note", async () => {
     const one = record(), two = record({ runId: RUN_B, site: "STORY:STORYTELLER:2", failureClass: "STRUCTURE", parseStatus: "PARSE_FAILED" });
     const three = record({ providerRef: "nano:luna", failureClass: null }), four = record({ sealed: null });
-    const notes = new Map<string, string | null>([[one.artifactId, ZOD_NOTE], [two.artifactId, PARSER_NOTE], [three.artifactId, JUDGE_NOTE]]);
-    const { output, stdout, stderr } = recorder(), { open, calls } = access(read([one, two, three, four]), opening(notes));
+    const five = record({ site: "WEB:read1:2:1", providerRef: "nano:luna", failureClass: "STRUCTURE", parseStatus: "PARSE_FAILED" });
+    const notes = new Map<string, string | null>([[one.artifactId, ZOD_NOTE], [two.artifactId, PARSER_NOTE], [three.artifactId, JUDGE_NOTE],
+      [five.artifactId, null]]);
+    const { output, stdout, stderr } = recorder(), { open, calls } = access(read([one, two, three, four, five]), opening(notes));
     expect(await runPastRefusalsCli([], output, open)).toBe(0);
     expect(calls).toEqual(["open:real", `read:start..first-coded:${String(PAST_REFUSALS_MAX_RECORDS)}`, "close"]);
     expect(stderr).toEqual([]);
     const text = stdout.join("");
     expect(text).toBe([
       "Past refusal reasons: why AI replies were refused before the rule codes were kept in the clear. Counts only.",
-      "Covered: 2026-11-02 to 2026-12-07 (UTC days); asked: the first day to before the first reply with rule codes in the clear (2026-12-08) | considered 4 | opened 3 | not opened 1",
+      "Covered: 2026-11-02 to 2026-12-07 (UTC days); asked: the first day to before the first reply with rule codes in the clear (2026-12-08) | considered 5 | opened 4 | not opened 1",
+      "Sealed without the check's note: 1 reply, shown by its status only, never as a rule.",
+      "Rule codes outside the known list: 0 different, counted as OTHER.",
       "",
-      "By kind of call, AI, failure class and rule (each rule counted once per reply)",
+      "By kind of call, AI, failure class and rule (replies with the check's note; each rule counted once per reply)",
       "Kind               AI                Class      Rule                           Replies",
-      "JUDGE:review       nano:luna         -          BAD_REF                              1",
-      "JUDGE:review       nano:luna         -          MISSING_FIELD                        1",
+      "JUDGE:review       nano:luna         -          invalid_union                        1",
+      "JUDGE:review       nano:luna         -          too_big                              1",
       "JUDGE:review       preview:glm-test  CONTENT    TEXT_NOT_IN_QUESTION_LANGUAGE        1",
       "JUDGE:review       preview:glm-test  CONTENT    invalid_type                         1",
       "JUDGE:review       preview:glm-test  CONTENT    unrecognized_keys                    1",
@@ -164,22 +174,26 @@ describe("the past refusals print counts and nothing else", () => {
       "",
       "By rule",
       "Rule                           Replies",
-      "BAD_REF                              1",
-      "MISSING_FIELD                        1",
       "PARSE_FAILED                         1",
       "TEXT_NOT_IN_QUESTION_LANGUAGE        1",
       "invalid_type                         1",
+      "invalid_union                        1",
+      "too_big                              1",
       "unrecognized_keys                    1",
+      "",
+      "Sealed without the check's note, by kind of call, AI, failure class and status (no rule can be read)",
+      "Kind       AI         Class      Status        Replies",
+      "WEB:read1  nano:luna  STRUCTURE  PARSE_FAILED        1",
       "",
       "Not opened, by reason",
       "Reason      Replies",
       "NOT_SEALED        1",
       "",
-      "Totals: 3 replies opened, 6 rule mentions (one reply can break more than one rule).",
+      "Totals: 4 replies opened, 3 with the check's note, 6 rule mentions (one reply can break more than one rule).",
       ""
     ].join("\n"));
     for (const secret of SECRETS) expect(text, secret).not.toContain(secret);
-    for (const id of [one, two, three, four].map((made) => made.artifactId)) expect(text).not.toContain(id);
+    for (const id of [one, two, three, four, five].map((made) => made.artifactId)) expect(text).not.toContain(id);
     expect(text).not.toMatch(/\d{2}:\d{2}/u);
   });
 
@@ -191,14 +205,42 @@ describe("the past refusals print counts and nothing else", () => {
     for (const secret of SECRETS) expect(stdout.join(""), secret).not.toContain(secret);
   });
 
+  it("prints a rule code only from the known list: any other is OTHER, counted by how many different, and its text never appears", async () => {
+    const capitals = issues(
+      { code: "custom", path: ["verdict_body"], message: "HARBOURBELLSECRET" },
+      { code: "custom", path: [], message: "TEXT_NOT_IN_QUESTION_LANGUAGE" }
+    );
+    const one = record(), two = record(), three = record();
+    const notes = new Map<string, string | null>([[one.artifactId, capitals], [two.artifactId, "LANTERN_KEEPER_WORD@$,too_big@$"],
+      [three.artifactId, capitals]]);
+    const { output, stdout } = recorder(), { open } = access(read([one, two, three]), opening(notes));
+    expect(await runPastRefusalsCli([], output, open)).toBe(0);
+    const text = stdout.join("");
+    expect(text).toContain("Rule codes outside the known list: 2 different, counted as OTHER.");
+    expect(text).toContain("JUDGE:review  preview:glm-test  CONTENT  OTHER                                3");
+    expect(text).toContain("JUDGE:review  preview:glm-test  CONTENT  TEXT_NOT_IN_QUESTION_LANGUAGE        2");
+    expect(text).toContain("JUDGE:review  preview:glm-test  CONTENT  too_big                              1");
+    for (const secret of ["HARBOURBELLSECRET", "LANTERN_KEEPER_WORD", "HARBOUR", "LANTERN"]) expect(text, secret).not.toContain(secret);
+  });
+
+  it("knows the schema library's whole list of issue codes, the follow-up's step codes and the two statuses, and nothing else", () => {
+    expect([...SCHEMA_ISSUE_CODES].sort()).toEqual(Object.values(z.ZodIssueCode).sort());
+    for (const code of ["invalid_type", "custom", "TEXT_NOT_IN_QUESTION_LANGUAGE", "MAP_WRONG_LANGUAGE", "PARSE_FAILED", "SCHEMA_FAILED"]) {
+      expect(PAST_REFUSALS_KNOWN_CODES.has(code), code).toBe(true);
+    }
+    for (const code of ["HARBOURBELLSECRET", "MISSING_FIELD", "OTHER", "Marisol"]) expect(PAST_REFUSALS_KNOWN_CODES.has(code), code).toBe(false);
+  });
+
   it("says so when there is nothing to open", async () => {
     const { output, stdout } = recorder(), { open } = access(read([], { firstDay: null, lastDay: null, groups: [] }), opening(new Map()));
     expect(await runPastRefusalsCli([], output, open)).toBe(0);
     expect(stdout.join("")).toBe([
       "Past refusal reasons: why AI replies were refused before the rule codes were kept in the clear. Counts only.",
       "Covered: no refused reply without rule codes in this span; asked: the first day to before the first reply with rule codes in the clear (2026-12-08) | considered 0 | opened 0 | not opened 0",
+      "Sealed without the check's note: 0 replies, shown by their status only, never as a rule.",
+      "Rule codes outside the known list: 0 different, counted as OTHER.",
       "",
-      "Totals: 0 replies opened, 0 rule mentions (one reply can break more than one rule).",
+      "Totals: 0 replies opened, 0 with the check's note, 0 rule mentions (one reply can break more than one rule).",
       ""
     ].join("\n"));
   });
@@ -334,6 +376,7 @@ describe("the past refusals command", () => {
   it("prints a failure as one code and never its message, and still closes the connection", async () => {
     const cases: readonly [unknown, string][] = [
       [new TypedDomainError("PAST_REFUSALS_ROW_INVALID", "A count is not a whole number"), "PAST_REFUSALS_ROW_INVALID"],
+      [new TypedDomainError("Marisol rang the harbour bell", "x"), "PAST_REFUSALS_FAILED"],
       [new TypeError("PAST_REFUSALS_CONNECTION_NOT_READ_ONLY"), "PAST_REFUSALS_CONNECTION_NOT_READ_ONLY"],
       [new TypeError("DATABASE_URL_TLS_REQUIRED:DATABASE_URL"), "DATABASE_URL_TLS_REQUIRED:DATABASE_URL"],
       [Object.assign(new Error("invalid"), { name: "ZodError" }), "PAST_REFUSALS_ENVIRONMENT_INVALID"],

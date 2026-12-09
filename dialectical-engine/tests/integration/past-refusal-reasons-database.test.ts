@@ -2,9 +2,10 @@
 // The owner's past refusal reasons on real PostgreSQL, with the real content cipher. Refused replies are sealed by the ledger's own
 // writer under their debates' keys, as before the refusal record (0233): no codes in the clear. The command reads them through its own
 // read-only connections, opens each record under its debate's key and content lease, keeps only the check's note, and prints the same
-// codes the refusal record writes for that note, by kind of call, AI and class; an erased debate's record and one written in the clear
-// are counted as not opened; a reply after the first one with codes is left out unless its day is asked for; the cap and the dry run
-// open no more than they should; and no row of the database changes. Words and ids are made up.
+// codes the refusal record writes for that note, by kind of call, AI and class; a record sealed without the note by its status only;
+// an erased debate's record and one written in the clear are counted as not opened; a reply after the first one with codes is left
+// out unless its day is asked for; the cap and the dry run open no more than they should; and no row of the database changes. Words
+// and ids are made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configureContentEncryption, type Pool } from "@debateai/db";
@@ -122,10 +123,11 @@ describe("the past refusal reasons over a real database", () => {
     expect(stdout).toBe([
       "Past refusal reasons: why AI replies were refused before the rule codes were kept in the clear. Counts only.",
       "Covered: 2026-11-03 to 2026-11-05 (UTC days); asked: the first day to before the first reply with rule codes in the clear (2026-12-08) | considered 5 | opened 3 | not opened 2",
+      "Sealed without the check's note: 1 reply, shown by its status only, never as a rule.",
+      "Rule codes outside the known list: 0 different, counted as OTHER.",
       "",
-      "By kind of call, AI, failure class and rule (each rule counted once per reply)",
+      "By kind of call, AI, failure class and rule (replies with the check's note; each rule counted once per reply)",
       "Kind               AI                Class      Rule                           Replies",
-      "JUDGE:review       preview:glm-test  CONTENT    SCHEMA_FAILED                        1",
       "JUDGE:review       preview:glm-test  CONTENT    TEXT_NOT_IN_QUESTION_LANGUAGE        1",
       "JUDGE:review       preview:glm-test  CONTENT    invalid_type                         1",
       "STORY:STORYTELLER  nano:luna         STRUCTURE  PARSE_FAILED                         1",
@@ -133,16 +135,19 @@ describe("the past refusal reasons over a real database", () => {
       "By rule",
       "Rule                           Replies",
       "PARSE_FAILED                         1",
-      "SCHEMA_FAILED                        1",
       "TEXT_NOT_IN_QUESTION_LANGUAGE        1",
       "invalid_type                         1",
+      "",
+      "Sealed without the check's note, by kind of call, AI, failure class and status (no rule can be read)",
+      "Kind          AI                Class    Status         Replies",
+      "JUDGE:review  preview:glm-test  CONTENT  SCHEMA_FAILED        1",
       "",
       "Not opened, by reason",
       "Reason                  Replies",
       "NOT_SEALED                    1",
       "PRIVATE_CONTENT_ERASED        1",
       "",
-      "Totals: 3 replies opened, 4 rule mentions (one reply can break more than one rule).",
+      "Totals: 3 replies opened, 2 with the check's note, 3 rule mentions (one reply can break more than one rule).",
       ""
     ].join("\n"));
     // The same note, written since 0233 with the answer form's names: the same codes, each once.
