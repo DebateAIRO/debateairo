@@ -51,6 +51,8 @@ describe("a focus mark that survives forced colours", () => {
       ".cl-head:focus", ".cl-delDlg:focus", ".cl-step .authSecurityConfirmation:focus",
       // a public path's heading button: its ring is drawn round the whole card (.pd-pathH:focus-visible::after)
       ".pd-pathH:focus-visible",
+      // an answer teaser's button: its ring is drawn round the whole paragraph (.m4Tz:has(> .m4TzHead:focus-visible))
+      "button.m4TzHead:focus-visible",
       // the report's status line and cover, regions focus is moved to
       ".rp-status:focus", ".rp-cov:focus",
       // a gate dialog's heading
@@ -70,6 +72,7 @@ describe("a focus mark that survives forced colours", () => {
     const all = DESIGN.map((file) => stylesheet(file)).join("\n");
     expect(all).toMatch(/\.sf-askLine:focus-visible\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.pd-pathH:focus-visible::after\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.sw-send:focus-within\{[^}]*outline:2px solid var\(--pro\)/);
   });
 

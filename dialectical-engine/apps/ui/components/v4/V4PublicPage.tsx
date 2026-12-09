@@ -16,6 +16,7 @@ import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { answerPathName, V4AnswerCard, type OpenNowPlace } from "./V4AnswerCard";
+import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
@@ -186,7 +187,15 @@ function AnswerWords({ debate, map, catalog, storyCatalog, storyLocale, place }:
         </div>
       )
       : fallback.length > 0
-        ? <div className="pd-contents" {...aiText(storyLocale)}>{fallback.map((paragraph, at) => (at === 0 ? lead(paragraph, at) : rest(paragraph, at)))}</div>
+        // On the slab the paragraphs under the first are teasers, as on the owner's card (V 2026-12-09); among the earlier versions they are read whole.
+        ? (
+          <div className="pd-contents" {...aiText(storyLocale)}>
+            {lead(fallback[0]!, 0)}
+            {place === "slab"
+              ? <V4AnswerTeasers paragraphs={fallback.slice(1)} className={() => "lead t2"} />
+              : fallback.slice(1).map((paragraph, at) => rest(paragraph, at + 1))}
+          </div>
+        )
         // N14, the own report's approved line: nothing was written to read, and the paths below still say what the AIs found (no engine words).
         : <p className={place === "slab" ? "lead t2" : "t2"} data-public-no-answer>{t(catalog, "v4.report.storyUnavailable")}</p>;
   const thinBasis = headline.length > 0 || summary.length > 0 ? floorView?.thinBasis ?? null : null;

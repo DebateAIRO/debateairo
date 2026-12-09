@@ -834,6 +834,7 @@ apps/ui/components/ui/threads.d.mts
 apps/ui/components/ui/threads.mjs
 apps/ui/components/v4/V4AllMaps.tsx
 apps/ui/components/v4/V4AnswerCard.tsx
+apps/ui/components/v4/V4AnswerTeasers.tsx
 apps/ui/components/v4/V4AskClient.tsx
 apps/ui/components/v4/V4AskGate.tsx
 apps/ui/components/v4/V4AskQuestions.tsx
@@ -1182,6 +1183,7 @@ apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts
 apps/ui/lib/v4/allMaps.ts
+apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts
