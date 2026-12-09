@@ -248,3 +248,6 @@ tests/integration/team-tools-unlock-0245.test.ts
 # The call records by debate (0246): the index is there, valid and on its table, and the runner's read of one debate's recent call
 # records is answered by a search of it.
 tests/integration/call-prompt-run-recorded-0246.test.ts
+# A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
+# that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
+tests/integration/aborted-copy-graph-write.test.ts
