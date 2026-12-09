@@ -2502,17 +2502,22 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
      * (`buildFramedReAskWithOwnReply`), as the short follow-up shows it: the step's re-ask must be this call's first packet and
      * one rejection block, the reply short enough for the re-ask's room (`fullReAskHandsBack`), and the packet so made able to go
      * out (`sendable`). Otherwise the re-ask as the step built it, today's. A reply kept out of the call's records
-     * (`replyRecord`) is named by its reference there, as the short follow-up names it.
+     * (`replyRecord`) is named by its reference there, as the short follow-up names it; the builder then sees only the
+     * reference, so the reply itself is checked here first, as the door checks an answer turn: some text besides blanks, and
+     * never the boundary marker.
      */
     const reAskShowingReply = async (reAsk: PromptPacket, reply: Readonly<{ text: string; artifact: string }> | null,
       tokenCeiling: number): Promise<PromptPacket> => {
-      if (reply === null || !fullReAskHandsBack(reply.text, tokenCeiling)) return reAsk;
+      if (reply === null || reply.text.trim() === "" || !fullReAskHandsBack(reply.text, tokenCeiling)) return reAsk;
       let shown: PromptPacket | null;
       try {
+        if (reply.text.includes(assertFramedPrompt(request.packet).fence)) return reAsk;
         shown = buildFramedReAskWithOwnReply(request.packet, reAsk, ownReplyTurn(reply.artifact, reply.text));
         if (shown !== null && this.#anthropic) {
           anthropicMessagesRequestBody({ model: this.#options.model, maxTokens: tokenCeiling, thinkingLevel: repairThinking.sent,
-            messages: shown.messages, cacheFirstUserTurn: markMaterial });
+            messages: shown.messages, cacheFirstUserTurn: markMaterial,
+            ...(request.sharedFirstFieldCount === undefined ? {} : { sharedFirstFieldCount: request.sharedFirstFieldCount }),
+            ...(request.sharedFirstFieldName === undefined ? {} : { sharedFirstFieldName: request.sharedFirstFieldName }) });
         }
       } catch (error) {
         if (error instanceof TypedDomainError) return reAsk;

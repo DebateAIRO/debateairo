@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { webReplyTextRef } from "@debateai/db";
 import {
   COMPARING_JUDGE_GROUPS_INVALID, COMPARING_JUDGE_UNKNOWN_LETTER, POINT_INVESTIGATION_BASIS_MISMATCH, WEB_REPLY_COUNTRY_INVALID,
   WEB_REPLY_IDS_INCOMPLETE, WEB_REPLY_SEARCHES_INVALID, WEB_REPLY_UNKNOWN_ID, classifyStructuredArtifact, framedJudgePromptForTest
@@ -278,25 +279,70 @@ describe("the full re-ask through the gateway", () => {
   });
 
   it("on Haiku's wire: the same system text and the same marked first turn, then the reply and the block in turns of their own", async () => {
-    const sent: Array<{ system: unknown; messages: Array<{ role: string; content: unknown }>; output_config?: unknown; max_tokens?: unknown }> = [];
-    const replies = [NINE_BAD_REFS, GOOD];
-    const fetchImplementation = (async (_url: string, init?: RequestInit) => {
-      sent.push(JSON.parse(String(init?.body)) as (typeof sent)[number]);
-      return new Response(JSON.stringify({ id: "msg", type: "message", role: "assistant", model: HAIKU,
-        content: [{ type: "text", text: replies.shift() ?? "{}" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }),
-        { status: 200, headers: { "content-type": "application/json" } });
-    }) as typeof fetch;
-    const native = new AnthropicMessagesProviderGateway({ endpoint: "https://api.anthropic.com/v1", model: HAIKU, maker: "Anthropic",
-      fetchImplementation, persistRawArtifact: async (artifact) => artifact.artifactId, appendLedgerEntry: async (entry) => entry.attemptId,
-      assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined,
-      thinking: { parameter: "reasoning_effort", levels: ["high", "medium", "low"] }, ...previewTargetGatewayControls(CONFIG, { model: HAIKU }) });
-    const gateway = withPreviewProviderCallPolicy(native, CONFIG, { model: HAIKU }, { sleep: async () => undefined });
+    const { sent, gateway } = haiku([NINE_BAD_REFS, GOOD]);
     expect((await gateway.call(pathAnswerRequest("preview:claude-haiku-5-5"))).repairForm).toBe("FULL");
     const [first, second] = sent as [(typeof sent)[number], (typeof sent)[number]];
     expect(second.system).toEqual(first.system);
     expect([second.output_config, second.max_tokens]).toEqual([first.output_config, first.max_tokens]);
     expect(JSON.stringify(second.messages[0])).toBe(JSON.stringify(first.messages[0]));
     expect((first.messages[0]!.content as Array<{ cache_control?: unknown }>)[0]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(second.messages.map((turn) => turn.role)).toEqual(["user", "assistant", "user"]);
+    expect(second.messages[1]!.content).toBe(NINE_BAD_REFS);
+  });
+});
+
+/** Haiku on Anthropic's own wire, scripted: every body as the vendor would get it. */
+function haiku(replies: string[]) {
+  const sent: Array<{ system: unknown; messages: Array<{ role: string; content: unknown }>; output_config?: unknown; max_tokens?: unknown }> = [];
+  const fetchImplementation = (async (_url: string, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)) as (typeof sent)[number]);
+    return new Response(JSON.stringify({ id: "msg", type: "message", role: "assistant", model: HAIKU,
+      content: [{ type: "text", text: replies.shift() ?? "{}" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }),
+      { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const native = new AnthropicMessagesProviderGateway({ endpoint: "https://api.anthropic.com/v1", model: HAIKU, maker: "Anthropic",
+    fetchImplementation, persistRawArtifact: async (artifact) => artifact.artifactId, appendLedgerEntry: async (entry) => entry.attemptId,
+    assertNoOpenWriteTransaction: () => undefined, sleepImplementation: async () => undefined,
+    thinking: { parameter: "reasoning_effort", levels: ["high", "medium", "low"] }, ...previewTargetGatewayControls(CONFIG, { model: HAIKU }) });
+  return { sent, gateway: withPreviewProviderCallPolicy(native, CONFIG, { model: HAIKU }, { sleep: async () => undefined }) };
+}
+
+/**
+ * A call that keeps its replies out of its records (the web readers, `replyRecord`): the re-ask's answer turn names the reply by
+ * reference, and the reply itself is put back only as it is sent. So the reply itself is checked before it is handed back: an empty
+ * or blank reply, or one carrying the boundary marker, is never an answer turn; the re-ask then goes out as the step built it.
+ */
+describe("a reply kept out of the call's records is checked itself before the re-ask hands it back", () => {
+  const replyRecord = Object.freeze({ store: async (artifactId: string) => webReplyTextRef(artifactId), refOf: webReplyTextRef });
+  const withMarker = JSON.stringify({ line: `It holds ${framed.fence}`,
+    what_changed: [{ text: "Fares fall.", rests_on: ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9"] }] });
+
+  it.each([["empty", ""], ["blank", " \n\t "], ["carrying the boundary marker", withMarker]])(
+    "a reply %s: the re-ask as the step built it, on GLM's wire and on Haiku's, and the call is answered", async (_label, reply) => {
+      const deepinfra = glm([reply, GOOD]);
+      expect((await deepinfra.gateway.call({ ...pathAnswerRequest("preview:fixture-a"), replyRecord })).content).toBe(GOOD);
+      expect(deepinfra.executions).toHaveLength(2);
+      expect(bodyOf(deepinfra.executions[1]!).messages.map((message) => message.role)).toEqual(["system", "user", "user"]);
+      const anthropic = haiku([reply, GOOD]);
+      expect((await anthropic.gateway.call({ ...pathAnswerRequest("preview:claude-haiku-5-5"), replyRecord })).content).toBe(GOOD);
+      expect(anthropic.sent).toHaveLength(2);
+      expect(anthropic.sent[1]!.messages.map((turn) => turn.role)).toEqual(["user"]);
+    });
+
+  it("a reply that can be shown: named by its reference in the record, sent as itself", async () => {
+    const deepinfra = glm([NINE_BAD_REFS, GOOD]);
+    expect((await deepinfra.gateway.call({ ...pathAnswerRequest("preview:fixture-a"), replyRecord })).repairForm).toBe("FULL");
+    const sent = bodyOf(deepinfra.executions[1]!).messages;
+    expect(sent.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(sent[2]!.content).toBe(NINE_BAD_REFS);
+  });
+
+  it("on Haiku's wire with the shared material first (a closing's calls): the reply and the block follow as turns of their own", async () => {
+    const anthropic = haiku([NINE_BAD_REFS, GOOD]);
+    expect((await anthropic.gateway.call({ ...pathAnswerRequest("preview:claude-haiku-5-5"), sharedFirstFieldCount: 1 })).repairForm).toBe("FULL");
+    const [first, second] = anthropic.sent as [(typeof anthropic.sent)[number], (typeof anthropic.sent)[number]];
+    expect(second.system).toEqual(first.system);
+    expect(JSON.stringify(second.messages[0])).toBe(JSON.stringify(first.messages[0]));
     expect(second.messages.map((turn) => turn.role)).toEqual(["user", "assistant", "user"]);
     expect(second.messages[1]!.content).toBe(NINE_BAD_REFS);
   });
