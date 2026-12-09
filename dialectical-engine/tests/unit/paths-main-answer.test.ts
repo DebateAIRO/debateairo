@@ -44,6 +44,7 @@ import {
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 import { passageRecordedPacket } from "../../apps/runner/src/passage-record.js";
 import { createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { askedFirstThenCheapest } from "../../apps/runner/src/cheapest-first.js";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
   DIG_FAILED, DIG_NESTED, DIG_READY, PATH_NO, PATH_YES, closingOf, investigationInput, memoryReports, settingsOver, team as closingTeam
@@ -756,10 +757,11 @@ describe("a path run's main answer whose checker cannot be reached", () => {
     const main = runner.indexOf("main = await runPathsMainAnswer({");
     // The main answer's backup checkers and writers are the same members, in the run's panel order, each called through the paths'
     // gateway behind the main answer's own replay (what an earlier copy's calls got answered comes back from the record).
-    expect(runner.slice(main, runner.indexOf("});", main))).toContain("checkerBackups: mainAnswerBackups");
-    expect(runner.slice(main, runner.indexOf("});", main))).toContain("writerBackups: mainAnswerBackups");
-    expect(runner).toContain("const mainAnswerBook = await readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);");
-    expect(runner).toContain("const mainAnswerBackups: StoryCheckerBackups = Object.freeze({ ...pathsCheckerBackups,");
+    expect(runner.slice(main, runner.indexOf("});", main))).toContain("checkerBackups: mainAnswerCheckerBackups");
+    expect(runner.slice(main, runner.indexOf("});", main))).toContain("writerBackups: mainAnswerWriterBackups");
+    expect(runner).toContain("readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);");
+    expect(runner).toContain("const mainAnswerBook = await mainAnswerBookOnce();");
+    expect(runner).toContain("const mainAnswerBackupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,");
     const base = runner.indexOf("const pathOutcomesBase");
     expect(runner.slice(base, runner.indexOf("});", base))).toContain("checkerBackups: pathsCheckerBackups");
   });
@@ -896,6 +898,57 @@ describe("a path run's main answer whose writer gives no draft", () => {
     expect(sent).toEqual([`COMPOSER:SYNTHESIZER:INITIAL:1 ${HAIKU.providerRef}`]);
     expect(after.written.outcome).toMatchObject({ outcome: "READY", body: ANSWER, servedRound: 2 });
     expect(after.written.backup).toMatchObject({ signal: "SPENT_EARLIER", firstModel: HAIKU.providerRef });
+  });
+
+  it("replay after an upload that sorts another backup first: the lost copy's backup keeps its place, so nothing is bought twice", async () => {
+    // The lost copy: its release's rows put DeepSeek before MiMo; Haiku's reply is refused, DeepSeek writes, GLM checks.
+    const recorded: RecordedAttempt[] = [];
+    const recording = (inner: ProviderGateway): ProviderGateway => ({ async call(request) {
+      const at = recorded.length + 1;
+      const attempt = (outcome: string, content: string | null): RecordedAttempt => Object.freeze({ callSiteKey: request.callSiteKey,
+        actorRef: request.providerRef, outcome, ledgerEntryRef: `ledger-${String(at)}`, rawArtifactRef: content === null ? null : `raw-${String(at)}`,
+        thinkingLevel: null, contractHash: request.contractHash,
+        promptFingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages),
+        artifact: content === null ? null : { rawText: JSON.stringify({ id: `reply-${String(at)}`, model: "test",
+          choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "test", maker: "test",
+        modelVersion: null, thinkingTokens: null, attempt: 1 } });
+      try {
+        const result = await inner.call(request);
+        recorded.push(attempt("OK", result.content));
+        return result;
+      } catch (error) {
+        recorded.push(attempt("FAILED", null));
+        throw error;
+      }
+    } });
+    const lost = recording(team(writers(() => "not json")).gateway);
+    const before = await runPathsMainAnswer(inputOf({ gateway: lost, free: true, writerBackups: membersOver(lost) }));
+    expect(before.written.outcome).toMatchObject({ outcome: "READY", servedRound: 2 });
+    expect(recorded.filter((entry) => entry.outcome === "OK" && entry.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2").map((entry) => entry.actorRef))
+      .toEqual([DEEPSEEK.providerRef]);
+    /** The resumed copy, after an upload whose rows put MiMo first: the members as cheapest first would now give them. */
+    const resumed = async (keepTheEarlierChoice: boolean) => {
+      const sent: string[] = [];
+      const fresh: ProviderGateway = { async call(request) {
+        sent.push(`${request.callSiteKey} ${request.providerRef}`);
+        if (request.providerRef === HAIKU.providerRef) throw new TypedDomainError("CALL_BUDGET_EXHAUSTED", "spent by the lost copy");
+        return resultOf(request, isWriter(request) ? JSON.stringify(ANSWER) : SATISFIED);
+      } };
+      const book = createReplayBook({ calls: recordedCalls(recorded), earlierNodes: [] });
+      const gateway = replayingGateway(book, fresh);
+      const newOrder = [HAIKU, GLM, MIMO, DEEPSEEK].map((entry) => Object.freeze({ provider: gateway, providerRef: entry.providerRef, maker: entry.maker }));
+      const candidates = keepTheEarlierChoice
+        ? askedFirstThenCheapest(newOrder, (entry) => entry.providerRef, () => undefined, book.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")))
+        : newOrder;
+      const { written } = await runPathsMainAnswer(inputOf({ gateway, free: true, writerBackups: { candidates } }));
+      return { sent, written };
+    };
+    const kept = await resumed(true);
+    expect(kept.sent).toEqual([`COMPOSER:SYNTHESIZER:INITIAL:1 ${HAIKU.providerRef}`]);
+    expect(kept.written.outcome).toMatchObject({ outcome: "READY", body: ANSWER, servedRound: 2 });
+    // Without keeping it, the new order buys MiMo's draft beside the one the lost copy already paid for.
+    const bought = await resumed(false);
+    expect(bought.sent).toContain(`COMPOSER:SYNTHESIZER:RETRY:2 ${MIMO.providerRef}`);
   });
 
   it("a writer stopped for money, or a copy that must stop, asks no backup", async () => {

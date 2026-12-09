@@ -264,6 +264,7 @@ import {
   isRunLevelSpendStop,
   exhaustive,
   LEGACY_RELEASE_KEY,
+  firstCheckerKeyOfBackup,
   readWithBackupCheckerKey,
   type CompositionBudgetTier,
   type ServedRootRule,
@@ -301,7 +302,7 @@ import {
   type SeatSlot
 } from "./run-seats.js";
 import type { Hatchet, TaskWorkflowDeclaration } from "@hatchet-dev/typescript-sdk";
-import { cheapestFirst } from "./cheapest-first.js";
+import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
 import { CONTENT_REFUSED_HALT_REASON, buildStoryRunSnapshot, storyAlsoRaisedFrom, storyAnswersNoteFrom, storyBackupCandidatesFrom, storyBackupMakersFrom, storyPathsInputOf, storyPathsPointsOfRun, storyRotationRoleMakers, storySeatRoleMaker } from "./story-snapshot.js";
 import { runDigPathRewrite, suggestAndUpdateAfterStory, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { pokeInvestigationClosing, type InvestigationCloseSettings } from "./investigation-close.js";
@@ -318,7 +319,8 @@ import {
   type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
-  postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt, type WebStepRunnerSettings
+  isWebReaderOneCallSiteKey, postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt,
+  type WebStepRunnerSettings
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
 import {
@@ -6369,6 +6371,12 @@ export class WalkingSkeletonRunner {
      */
     const replayBook = await readReplayBook(this.pool, run.runId, claimed.workItemId);
     replayBookInLease = replayBook;
+    /**
+     * A path debate's main answer has its own subject, so its own record (`PATHS_MAIN_ANSWER_SUBJECT`), read once when first
+     * needed: by a stand-in chosen at pickup (who already answered there keeps the role) and by the main answer itself.
+     */
+    let mainAnswerBookRead: Promise<ReplayBook> | null = null;
+    const mainAnswerBookOnce = (): Promise<ReplayBook> => mainAnswerBookRead ??= readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);
     // Refused-repair salvage (2026-10-16): A1 and B exist only on a run whose structure-repair route is wired (main.ts sets
     // `structureRepairCeiling` only then), so only such a run replays the calls they answered (`replayingGateway`).
     const structureReplay = (settings.structureRepairCeiling ?? null) !== null;
@@ -6668,18 +6676,28 @@ export class WalkingSkeletonRunner {
     // each (`answerRoleFallbackCovered`). Only with no member left at all does the role refuse with today's J24 below. The
     // pin stays the disclosure's planned ref, so the stand-in is recorded as that role's fallback for ROLE_UNAVAILABLE
     // (`rotationStandIns`). The writer's role is settled first; the checker's stand-in then avoids the writer it will check.
-    // After the sealed ref, the others are tried cheapest first (`cheapestFirst`, the panel's stored models at the reviewed rows'
-    // prices, ties in panel order), so a claim made again chooses as the first did.
+    // A member that already answered in that role on an earlier copy of the run (the run's record still holds its answer at the
+    // role's call sites) comes first, in the order it was asked, so a claim made again keeps the earlier copy's choice even after an
+    // upload changed a price row; then the sealed ref; then the others cheapest first (`cheapestFirst`, the panel's stored models
+    // at the reviewed rows' prices, ties in panel order).
     const claimEligibleRef = (ref: string): boolean => configuredMakers.some((maker) => maker.providerRef === ref);
     const rotationMakers = storyBackupMakersFrom(run.discoveredPanel.map((member) => Object.freeze({
       providerRef: member.provider_ref, maker: member.maker })));
     const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;
-    const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {
+    const standInNeeded = rotationPin !== null && settings.synthesisRolePolicy !== undefined
+      && (!claimEligibleRef(rotationPin.answerWriter.providerRef) || !claimEligibleRef(rotationPin.answerChecker.providerRef));
+    const mainAnswerAtClaim = standInNeeded ? await mainAnswerBookOnce() : null;
+    const answeredInRole = (matches: (callSiteKey: string) => boolean): readonly string[] =>
+      [...replayBook.answeredBy(matches), ...(mainAnswerAtClaim?.answeredBy(matches) ?? [])];
+    const writerAnswered = standInNeeded ? answeredInRole((key) => key.startsWith("COMPOSER:SYNTHESIZER:")) : [];
+    const checkerAnswered = standInNeeded
+      ? answeredInRole((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null) : [];
+    const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string, answered: readonly string[]): string | null => {
       if (claimEligibleRef(pinnedRef)) return null;
       const sealedFirst = sealedRef !== pinnedRef && claimEligibleRef(sealedRef)
         && run.discoveredPanel.some((member) => member.provider_ref === sealedRef) ? [sealedRef] : [];
-      const inOrder = [...sealedFirst, ...cheapestFirst(configuredMakers.map((maker) => maker.providerRef).filter((ref) => ref !== sealedRef),
-        storedModelOf)];
+      const inOrder = [...new Set([...answered.filter((ref) => ref !== pinnedRef && claimEligibleRef(ref)), ...sealedFirst,
+        ...cheapestFirst(configuredMakers.map((maker) => maker.providerRef).filter((ref) => ref !== sealedRef), storedModelOf)])];
       return answerRoleStandIn({
         candidates: inOrder.flatMap((ref) => rotationMakers.filter((member) => member.providerRef === ref)),
         failedRefs: [pinnedRef], otherRoleRef, makers: rotationMakers,
@@ -6688,11 +6706,11 @@ export class WalkingSkeletonRunner {
     };
     const rotationWriterStandIn = settings.synthesisRolePolicy === undefined || rotationPin === null ? null
       : standInFor(rotationPin.answerWriter.providerRef, settings.synthesisRolePolicy.synthesizerRoleRef,
-        rotationPin.answerChecker.providerRef);
+        rotationPin.answerChecker.providerRef, writerAnswered);
     const rotationStandIns = settings.synthesisRolePolicy === undefined || rotationPin === null ? null : Object.freeze({
       writerRef: rotationWriterStandIn,
       checkerRef: standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef,
-        rotationWriterStandIn ?? rotationPin.answerWriter.providerRef)
+        rotationWriterStandIn ?? rotationPin.answerWriter.providerRef, checkerAnswered)
     });
     // Role rotation: a rotated run's per-claim policy is the boot policy with the two answer-role refs
     // replaced by the pin's, or by a role's stand-in (bounds and loop bound unchanged). Every per-run use below
@@ -8268,6 +8286,8 @@ export class WalkingSkeletonRunner {
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop, stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
+        // Reader 1's backup an earlier copy already asked and got answered stays the backup (its answers come back from the record).
+        readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),
         // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
         pricedMode: webModeOfReceipt(envelopeBasis.web)
       });
@@ -8416,6 +8436,8 @@ export class WalkingSkeletonRunner {
         stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
+        // Reader 1's backup an earlier copy already asked and got answered stays the backup (its answers come back from the record).
+        readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),
         // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
         pricedMode: webModeOfReceipt(envelopeBasis.web),
         // Item wait-d1: each path whose planner planned a search is FINDING_SOURCES once its decision is kept (0134), before any search.
@@ -12534,20 +12556,24 @@ export class WalkingSkeletonRunner {
           try {
             // A resumed copy: what an earlier copy's main-answer calls got answered (their own subject, counted across copies) comes
             // back from the record, the backups' calls too, so a backup writer the resumed copy is owed is never bought twice.
-            const mainAnswerBook = await readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);
+            const mainAnswerBook = await mainAnswerBookOnce();
             const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
               : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
-            // Tried cheapest first, as the classic answer's backups (`cheapestFirst` over the members' models, ties in panel order).
-            const mainAnswerBackups: StoryCheckerBackups = Object.freeze({ ...pathsCheckerBackups,
-              candidates: Object.freeze(cheapestFirst(pathsCheckerBackups.candidates, (candidate) => pathsFinalMembers
-                .find((member) => member.providerRef === candidate.providerRef)?.model)
+            // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
+            // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
+            // never asked follow cheapest first (`askedFirstThenCheapest`).
+            const mainAnswerBackupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
+              candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
+                (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
                 .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
+            const mainAnswerWriterBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
+            const mainAnswerCheckerBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
               answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
-              question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerBackups,
-              // A writer of another company when Haiku's draft cannot be had: the same members, in the run's panel order.
-              writerBackups: mainAnswerBackups,
+              question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
+              // A writer of another company when Haiku's draft cannot be had: the same members.
+              writerBackups: mainAnswerWriterBackups,
               tokenCount: pathsTokenCount, log: pathsLog,
               // Task 50b: the person said what they care about (the purpose lines' marked answer): the answer says how that goal fares.
               goalStated: pathsGoalStated(pathsPurposeLines) });

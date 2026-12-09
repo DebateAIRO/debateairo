@@ -1,11 +1,12 @@
 // A rescue is tried cheapest first: when an AI's call ends badly, the AIs that may stand in are asked in the order of the price the
 // estimate before Start knows for each (the reviewed model rows, shipped with the release), ties and unpriced models in the order
-// given. The same candidates always come out in the same order, so a resumed copy and a replay choose as the first run did.
+// given. A newer release may change a row, so where a run's record may hold a backup's answer, who an earlier copy already asked
+// comes first: a resumed copy and a replay choose as the first run did.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { previewModelRow } from "@debateai/providers";
-import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
+import { askedFirstThenCheapest, cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
@@ -50,20 +51,39 @@ describe("cheapestFirst: the order a rescue is tried in", () => {
   });
 });
 
+describe("a run that already chose keeps its choice (askedFirstThenCheapest)", () => {
+  it("who an earlier copy asked and got answered comes first, in the order asked; the others follow cheapest first", () => {
+    const panel = [member(MIMO), member(DEEPSEEK), member(QWEN), member(GLM)];
+    const ordered = (asked: readonly string[]) => askedFirstThenCheapest(panel, (entry) => entry.providerRef, (entry) => entry.model, asked)
+      .map((entry) => entry.providerRef);
+    expect(ordered([])).toEqual(order(panel));
+    // An upload changed the rows so that Qwen sorts first; the earlier copy had asked MiMo, then DeepSeek: they keep their places.
+    expect(ordered([`ref:${MIMO}`, `ref:${DEEPSEEK}`])).toEqual([`ref:${MIMO}`, `ref:${DEEPSEEK}`, `ref:${QWEN}`, `ref:${GLM}`]);
+    // A ref asked twice counts once; a ref that is no candidate is passed over.
+    expect(ordered([`ref:${GLM}`, "ref:gone", `ref:${GLM}`])).toEqual([`ref:${GLM}`, `ref:${QWEN}`, `ref:${DEEPSEEK}`, `ref:${MIMO}`]);
+  });
+});
+
 describe("the rescues that read it", () => {
   const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
   const webStep = readFileSync(join(process.cwd(), "apps/runner/src/web-step.ts"), "utf8");
 
-  it("a classic answer's backups, a path debate's main-answer backups and a stand-in at pickup: by the run's stored panel models", () => {
+  it("a classic answer's backups: cheapest first by the run's stored panel models (its answers are never replayed into a new copy)", () => {
     expect(runner).toContain("candidates: () => cheapestFirst(storyBackupCandidatesFrom({");
     expect(runner).toContain("(member) => panelModelIds.get(member.providerRef)),");
-    expect(runner).toContain("candidates: Object.freeze(cheapestFirst(pathsCheckerBackups.candidates, (candidate) => pathsFinalMembers");
-    expect(runner).toContain("const inOrder = [...sealedFirst, ...cheapestFirst(configuredMakers.map((maker) => maker.providerRef).filter((ref) => ref !== sealedRef),");
     // The stored panel: the models frozen with the run at Start.
     expect(runner).toContain("const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;");
   });
 
-  it("reader 1's backup", () => {
-    expect(webStep).toContain("const backups = cheapestFirst(WEB_READER_ONE_BACKUP_MODELS.flatMap(");
+  it("the rescues whose answers a record may hold: what was asked first, then cheapest first", () => {
+    // A path debate's main-answer backup writers and backup checkers, each by its own sites in its own record.
+    expect(runner).toContain("candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,");
+    expect(runner).toContain("const mainAnswerWriterBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith(\"COMPOSER:SYNTHESIZER:\")));");
+    expect(runner).toContain("const mainAnswerCheckerBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));");
+    // A stand-in at pickup: who answered in that role on an earlier copy, then the sealed ref, then cheapest first.
+    expect(runner).toContain("const inOrder = [...new Set([...answered.filter((ref) => ref !== pinnedRef && claimEligibleRef(ref)), ...sealedFirst,");
+    // Reader 1's backup, from the run's record at reader 1's sites.
+    expect(webStep).toContain("const backups = askedFirstThenCheapest(WEB_READER_ONE_BACKUP_MODELS.flatMap(");
+    expect(runner.split("readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),").length - 1).toBe(2);
   });
 });

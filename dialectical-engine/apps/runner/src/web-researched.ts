@@ -201,8 +201,9 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
 
     const question = ask.questionLine;
     const answer = await pathAnswerOf(pool, runId, foundBy.path_ref, question);
-    // Reader 1 and its backup, as in the debate (`webReaderOneLadder`): the backup reads when reader 1 cannot.
-    const readersOne = webReaderOneLadder(members);
+    // Reader 1 and its backup, as in the debate (`webReaderOneLadder`): the backup reads when reader 1 cannot. A backup that already
+    // answered this page on an earlier pass stays the backup, so its recorded answer is handed back.
+    const readersOne = webReaderOneLadder(members, book.answeredBy((key) => key === webResearchedReadAllCallSiteKey()));
     const seatOne = readersOne[0] ?? null;
     const readingOne = evidence.readings.find((reading) => reading.page_id === pageId && reading.reader === 1);
 

@@ -531,11 +531,11 @@ describe("wired into the shipped runner", () => {
   const runner = readFileSync(join(process.cwd(), "apps/runner/src/index.ts"), "utf8");
 
   it("a rotated debate's answer role chosen at Start goes to a stand-in at pickup, the writer's first, never refused while one is left", () => {
-    expect(runner).toContain("const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {");
+    expect(runner).toContain("const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string, answered: readonly string[]): string | null => {");
     expect(runner).toContain("return answerRoleStandIn({");
     expect(runner).toContain("covered: (roleRef) => settings.answerRoleFallbackCovered?.({ roleRef, panel: run.discoveredPanel }) ?? true");
     expect(runner).toContain("checkerRef: standInFor(rotationPin.answerChecker.providerRef, settings.synthesisRolePolicy.evaluatorRoleRef,\n"
-      + "        rotationWriterStandIn ?? rotationPin.answerWriter.providerRef)");
+      + "        rotationWriterStandIn ?? rotationPin.answerWriter.providerRef, checkerAnswered)");
   });
 
   it("both answer calls go through the backups, the writer's excluding the round's checker's company, the checker's the draft writer's (and the first-asked writer's when those are one)", () => {

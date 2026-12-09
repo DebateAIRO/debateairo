@@ -195,7 +195,7 @@ describe("T9 production entry point wiring", () => {
    */
   it("lets a stand-in take an unavailable pinned member's answer role, before today's probe and J24", async () => {
     const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-    const standIn = source.indexOf("const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string): string | null => {");
+    const standIn = source.indexOf("const standInFor = (pinnedRef: string, sealedRef: string, otherRoleRef: string, answered: readonly string[]): string | null => {");
     const policy = source.indexOf("const synthesisRolePolicy = settings.synthesisRolePolicy === undefined");
     const probe = source.indexOf("const sealedRefRoles = SYNTHESIS_ROLES.filter((role) => {");
     const refusal = source.indexOf("reason: `SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM:${role}`");

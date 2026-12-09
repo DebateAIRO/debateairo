@@ -79,7 +79,7 @@ import {
 import { WEB_CALL_ALLOWANCES, type WebSearchCostSeam } from "@debateai/budget";
 import { WEB_SITES_LIMITS, webOriginOfPaths, webSearchCapForPaths, webSitesOf, type PlanId, type WebOrigin } from "@debateai/register";
 import { laneSearchPort } from "./call-lane-gateway.js";
-import { cheapestFirst } from "./cheapest-first.js";
+import { askedFirstThenCheapest } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import { isMonthPausedStop } from "./month-pause.js";
@@ -111,17 +111,25 @@ export const WEB_READER_ONE_BACKUP_MODELS = Object.freeze(["zai-org/GLM-5.3-Flas
 
 const sameMakerName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/** Whether a call-site key is one of reader 1's in a debate's web step: a reading, the pick, or the page choice. */
+export function isWebReaderOneCallSiteKey(callSiteKey: string): boolean {
+  return /^WEB:(?:read1|pick|prepick):/u.test(callSiteKey);
+}
+
 /**
  * Who reads as reader 1, in the order each reader-1 call asks them (the owner's rule for every AI call: the same AI is asked again
- * inside its own call first, then another): Claude Haiku, then the cheapest backup of another company (`cheapestFirst`). At most
+ * inside its own call first, then another): Claude Haiku, then the cheapest backup of another company. At most
  * one AI behind each gate the estimate counted reader 1's calls on, so no call goes out beyond what was counted before Start. With
  * Haiku missing from the server, or its gate halted, the backup reads every page; with neither, nobody does (the page then says the
- * part was not looked up). The same order for every call, so a resumed copy asks as the first copy did.
+ * part was not looked up). The same order for every call. A backup an earlier copy of the run already asked and got answered
+ * (`answered`: the refs the run's record holds an answer of at reader 1's sites, in the order asked) stays the backup on a resumed
+ * copy, so its recorded answers are handed back even after an upload changed a price row (`askedFirstThenCheapest`).
  */
-export function webReaderOneLadder<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]): readonly T[] {
+export function webReaderOneLadder<T extends Readonly<{ model: string; maker: string; providerRef: string }>>(members: readonly T[],
+  answered: readonly string[] = []): readonly T[] {
   const first = members.find((member) => member.model === WEB_READER_ONE_MODEL);
-  const backups = cheapestFirst(WEB_READER_ONE_BACKUP_MODELS.flatMap((model) => members.filter((member) => member.model === model).slice(0, 1)),
-    (member) => member.model);
+  const backups = askedFirstThenCheapest(WEB_READER_ONE_BACKUP_MODELS.flatMap((model) => members.filter((member) => member.model === model).slice(0, 1)),
+    (member) => member.providerRef, (member) => member.model, answered);
   const backup = backups.find((member) => first === undefined || !sameMakerName(member.maker, first.maker));
   return Object.freeze([...(first === undefined ? [] : [first]), ...(backup === undefined ? [] : [backup])]);
 }
@@ -240,6 +248,12 @@ export type WebStepInput = Readonly<{
    * the debate's kind.
    */
   readerOneCallsReserved?: number | null;
+  /**
+   * The members an earlier copy of the run asked at reader 1's sites (reading, pick, page choice) and got answered, in the order
+   * asked (the run's record, `ReplayBook.answeredBy`): a backup among them stays reader 1's backup (`webReaderOneLadder`). Absent:
+   * none (a first copy).
+   */
+  readerOneAnswered?: readonly string[];
 }>;
 
 /**
@@ -641,7 +655,7 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
     }
     if (stored === null) return unsearched("WEB_EVIDENCE_NOT_LIVE");
     const evidence = stored;
-    const readersOne = webReaderOneLadder(input.members);
+    const readersOne = webReaderOneLadder(input.members, input.readerOneAnswered ?? []);
     const topMembers = WEB_TOP_READER_MODEL_ORDER.flatMap((model) => input.members.filter((member) => member.model === model).slice(0, 1));
     // The same words from two picks are one search: the first to ask sends it, the other is handed its answer (R22).
     const oneSearch = new Map<string, Promise<OneSearchAnswer>>();

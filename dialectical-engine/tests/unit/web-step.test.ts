@@ -11,7 +11,8 @@ import { webPageTextRef, type WebSealed } from "@debateai/db";
 import { PreviewGateUnavailable, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { webReceipt, webReceiptAnySchema, webSitesOf, webSitesOfReceipt } from "@debateai/register";
 import {
-  WEB_PACK_EXTRACTS_MAX, WEB_READER_ONE_BACKUP_MODELS, WEB_TOP_READER_OUTPUT_ROOM, runWebStep, webMakerSlug, webReaderOneCallsReserved, webReaderOneLadder,
+  WEB_PACK_EXTRACTS_MAX, WEB_READER_ONE_BACKUP_MODELS, WEB_TOP_READER_OUTPUT_ROOM, isWebReaderOneCallSiteKey, runWebStep, webMakerSlug, webReaderOneCallsReserved,
+  webReaderOneLadder,
   webStepRowId, webTopRecordedPacket
 } from "../../apps/runner/src/web-step.js";
 import {
@@ -316,6 +317,10 @@ describe("W3-1 the web step's own rules", () => {
     expect(webReaderOneLadder([deepseek, qwen, haiku])).toEqual([haiku, deepseek]);
     expect(webReaderOneLadder([deepseek, glm, qwen])).toEqual([glm]);
     expect(webReaderOneLadder([qwen])).toEqual([]);
+    // A resumed copy whose earlier copy's backup was DeepSeek keeps it, whatever the rows now say, so its answers come back.
+    expect(webReaderOneLadder([deepseek, glm, qwen, haiku], [deepseek.providerRef])).toEqual([haiku, deepseek]);
+    expect(isWebReaderOneCallSiteKey("WEB:read1:0:2") && isWebReaderOneCallSiteKey("WEB:pick:1") && isWebReaderOneCallSiteKey("WEB:prepick:0")).toBe(true);
+    expect(isWebReaderOneCallSiteKey("WEB:read-top:0:2") || isWebReaderOneCallSiteKey("WEB:plan")).toBe(false);
     expect([...WEB_READER_ONE_BACKUP_MODELS]).toEqual(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
   });
 
