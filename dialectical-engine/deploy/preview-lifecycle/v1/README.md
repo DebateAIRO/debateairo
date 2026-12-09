@@ -2226,7 +2226,7 @@ unlock-team-tools.mjs  jit-creator-actor.mjs  self-capture-actor.mjs  readiness-
 rekey-staff-key.mjs
 release-switch.mjs  release-check.mjs  release-retire.mjs  release-env.mjs  release-archive.mjs
 unit-templates.mjs  migration-steps.mjs  settings-version.mjs
-runner-after-restart.mjs  check-trial.mjs  health-watch.mjs
+runner-after-restart.mjs  check-trial.mjs  health-watch.mjs  team-unlock-request.mjs
 apt/51debateai-hold-database   (DBHOLD writes its text into /etc/apt/apt.conf.d/)
 systemd/debateai-preview.target
 systemd/debateai-preview-{api,ui}@.service.d/50-lifecycle.conf
@@ -2236,6 +2236,7 @@ systemd/debateai-preview-runner-retire-check@.service  systemd/debateai-preview-
 systemd/debateai-preview-alert@.service  systemd/debateai-preview-notice@.service
 systemd/debateai-preview-backup.service  systemd/debateai-preview-backup.timer
 systemd/debateai-preview-team-unlock.service
+systemd/debateai-preview-team-unlock-request.socket  systemd/debateai-preview-team-unlock-request@.service
 systemd/debateai-preview-runner-after-restart.service  systemd/debateai-preview.target.d/70-runner-after-restart.conf
 systemd/debateai-preview-health-watch.service  systemd/debateai-preview-health-watch.timer
 systemd/fallback/50-interim-recovery-login.conf   (fallback only; not installed by default)
@@ -2810,6 +2811,122 @@ the path `SHOW hba_file` prints, then run
 (it prints `t`). REKEYCHECK then says `NOT READY` for this login again; nothing else changes. Never edit the file by
 hand for this.
 
+## The key touch starts the hour (KEYTOUCH)
+
+**What it is for.** Every change on the Team page sends an independent security alert, and the site refuses a change
+unless the alert path was proven a moment ago. Only the team unlock (`debateai-preview-team-unlock`, install step 7)
+renews that proof, for one hour, and until now root started it by hand (MAIN-SITE.md 5.7, UNLOCK). With this step, a
+team member's key touch on the Team page starts that hour by itself:
+
+1. The member touches the security key that opens the Team page (any active team member with a team key, the Owner or
+   not; each still changes only what their own permissions allow). While the tools are locked, the site writes a note in
+   the database (migration 0245): only for an active member whose team session that touch opened at most 5 minutes ago,
+   one note at a time, at most ten hours a UTC day. The page says "Unlocking the team tools. This takes about a minute."
+2. The site opens the socket `/run/debateai-v3-preview/team-unlock-request.sock`. systemd starts one
+   `debateai-preview-team-unlock-request@<n>-<pid>-<uid>.service` for the connection (one at a time), which runs
+   `team-unlock-request.mjs answer`. Whatever the site sent is thrown away: the socket carries no authority. The tool asks
+   the server itself: is the unlock running already (then it answers `RUNNING` and starts nothing); then the database, as
+   `postgres` on the server's own socket (`staff.take_tools_unlock_request()`): the newest note asked at most 2 minutes
+   ago by a member still active, whose team session is still current, taken once, and none past ten taken this UTC day.
+   Only on `TAKEN` does it start the unlock (`systemctl start --no-block`) and answer `STARTED`; otherwise it answers
+   `REFUSED` with a code (`NO_REQUEST`, `DAY_LIMIT`, `DATABASE_UNREAD`, `UNIT_UNREAD`, `START_FAILED`) and starts nothing.
+3. The unlock runs exactly as when root starts it: one hour, then the tools lock again. Once its first "ready" row is
+   written, the site writes the note's staff audit row ("Team tools unlocked with a key touch" in the Team page's audit
+   list) and its independent alert, which goes out at once: one email for each hour started this way.
+4. The page then says "Team tools are unlocked until HH:MM". When the hour ends it says so, and offers a button for one
+   more touch of the key, which asks for the next hour the same way.
+
+Starting the hour by hand (UNLOCK) still works and is not counted or limited. Where this step is not installed, or the
+API's file has no `STAFF_TOOLS_UNLOCK_SOCKET_PATH` line, the Team page is exactly as before: the tools stay locked until
+root unlocks them by hand.
+
+**What it gives up.** The server is no longer a second door for the hour: a team key and a signed-in browser are enough
+to unlock the team tools, at most ten times a day, each time with its own email. Every change made in that hour still
+sends its own alert, as before.
+
+**Reading its journal.** One line per connection:
+`journalctl -u 'debateai-preview-team-unlock-request@*' -o cat --no-pager | tail -n 20`. `PREVIEW_TEAM_UNLOCK_REQUEST`
+names the outcome, the code of a refusal, the counts of a start (`usedToday`, `dayLimit`) and the connecting account's
+number (`peerUid`: the API's is 994); never a note, a person or an address. The unlock's own lines are as before
+(`journalctl -u debateai-preview-team-unlock`).
+
+**Its limits, and why.** The socket admits one connection at a time (the site tries again a second and a half later), and
+at most 60 connections a minute: a flood stops the socket, the key touch then starts nothing (as before this step), and
+the socket's failure emails the owner. Each answer takes at most 23 seconds (its own limits: 2 s for the site's bytes,
+3 s for systemctl, 10 s for psql, 8 s for the start), under the site's own wait of 25 seconds; the instance's limit is 45.
+
+**With the unlock's fallback writer** (install step 7 f): the fallback uses the staff recovery login that REKEY
+(MAIN-SITE.md 5.7) needs, and REKEY refuses to run beside it. A key touch could start the fallback unlock while REKEY
+runs. So on a server still on the fallback, stop the request socket before REKEY
+(`systemctl stop debateai-preview-team-unlock-request.socket`) and start it again after `REKEY_DONE` and UNLOCK
+(`systemctl start debateai-preview-team-unlock-request.socket`); or move the unlock to its own login first (install step 7,
+a to e), after which the two never share a login.
+
+### Install (KEYTOUCH, after an upload that brings migration 0245)
+
+The operator folder brings `team-unlock-request.mjs` and the two systemd files with the upload's tools-folder swap, and
+the upload's migrations bring 0245. KEYTOUCH copies the socket and its per-connection unit to `/etc/systemd/system/`,
+reloads systemd, switches the socket on (and into the boot), and asks it once: with no note waiting, the answer is
+`REFUSED NO_REQUEST` (or `RUNNING` while an unlock runs) and nothing starts. It does not touch the unlock, the API or the
+database. As root (`sudo -i`), the ordinary way:
+
+```sh
+set -euo pipefail
+# KEYTOUCH: root's request service for the team unlock: its socket and per-connection unit from the tools folder, the socket switched on and into the boot, then asked once (with no note waiting it starts nothing). The unlock, the API and the database are not changed.
+L=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1
+S=debateai-preview-team-unlock-request.socket; U=debateai-preview-team-unlock-request@.service; K=/run/debateai-v3-preview/team-unlock-request.sock
+NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
+psqlq() { runuser -u postgres -- /usr/lib/postgresql/18/bin/psql -h /run/debateai-v3-preview/postgresql -p 5434 -d debateai -XAt -c "$1"; }
+[ -f "$L/team-unlock-request.mjs" ] && [ -f "$L/systemd/$S" ] && [ -f "$L/systemd/$U" ] || { echo "KEYTOUCH_NOT_DONE: the tools folder does not carry the request service (the upload's tools-folder swap first); nothing changed"; exit 1; }
+[ -f /etc/systemd/system/debateai-preview-team-unlock.service ] || { echo "KEYTOUCH_NOT_DONE: the team unlock is not installed (install step 7 first); nothing changed"; exit 1; }
+[ "$(psqlq "SELECT to_regprocedure('staff.take_tools_unlock_request()') IS NOT NULL" || true)" = t ] || { echo "KEYTOUCH_NOT_DONE: the database does not have migration 0245 yet (the upload's migrations first); nothing changed"; exit 1; }
+[ "$(psqlq "SELECT count(*) FROM staff.tools_unlock_request WHERE taken_at IS NULL AND requested_at > clock_timestamp() - interval '2 minutes'" || echo unread)" = 0 ] || { echo "KEYTOUCH_NOT_DONE: a key touch's request waits right now: run KEYTOUCH again in two minutes; nothing changed"; exit 1; }
+[ ! -e "$K" ] || [ "$(systemctl is-active "$S" || true)" = active ] || { echo "KEYTOUCH_NOT_DONE: $K exists but $S does not run: ask; nothing changed"; exit 1; }
+FB=$(systemctl show -p ExecStart debateai-preview-team-unlock 2>/dev/null | grep -c 'PREVIEW_LIFECYCLE_STAFF_WRITER=interim-recovery-login' || true)
+echo "found: the request service's files in the tools folder, the team unlock installed, migration 0245 in the database, no request waiting"
+install -o root -g root -m 0644 "$L/systemd/$S" /etc/systemd/system/
+install -o root -g root -m 0644 "$L/systemd/$U" /etc/systemd/system/
+systemctl daemon-reload
+VF=$(mktemp)
+systemd-analyze verify "/etc/systemd/system/$S" > "$VF" 2>&1 || { cut -c1-300 "$VF"; echo "KEYTOUCH_NOT_DONE: systemd-analyze verify found an error (above): take it out again (below), then ask"; exit 1; }
+systemctl enable --now "$S"
+[ "$(systemctl is-active "$S" || true)" = active ] && [ "$(systemctl is-enabled "$S" || true)" = enabled ] || { echo "KEYTOUCH_NOT_DONE: $S does not run, or is not in the boot: take it out again (below), then ask"; exit 1; }
+[ "$(stat -c '%a %U:%G %F' "$K" 2>/dev/null || true)" = '666 root:root socket' ] || { echo "KEYTOUCH_NOT_DONE: $K is not a 666 root:root socket: take it out again (below), then ask"; exit 1; }
+A=$(/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "$NODE" "$L/team-unlock-request.mjs" poke || true)
+OK=no; case "$A" in '{"outcome":"REFUSED","code":"NO_REQUEST"}'|'{"outcome":"RUNNING"}') OK=yes ;; esac
+[ "$OK" = yes ] || { echo "KEYTOUCH_NOT_DONE: the socket answered ${A:-nothing}, not NO_REQUEST or RUNNING: read its journal (above this step's section), take it out again (below), then ask"; exit 1; }
+echo "the socket $K runs and is in the boot; asked once, it answered $A and started nothing"
+[ "$FB" = 0 ] || echo "NOTE: the team unlock still writes with its fallback (install step 7 f), whose login REKEY needs: before REKEY (MAIN-SITE.md 5.7) run  systemctl stop $S , and  systemctl start $S  after REKEY_DONE and UNLOCK"
+echo "next: the API's line STAFF_TOOLS_UNLOCK_SOCKET_PATH=$K (below); until then the Team page is as before"
+echo KEYTOUCH_DONE
+exit 0
+```
+
+Expect the `found:` line, the socket's line with `{"outcome":"REFUSED","code":"NO_REQUEST"}` (or `{"outcome":"RUNNING"}`
+while an unlock runs), with the fallback a `NOTE:` line, the `next:` line, then `KEYTOUCH_DONE`.
+
+**The API's line.** The key touch asks for the hour only where the API's file names the socket:
+`STAFF_TOOLS_UNLOCK_SOCKET_PATH=/run/debateai-v3-preview/team-unlock-request.sock`. Add it to the API file of the
+release an upload stages (`api-<label>.env`, before the release guide starts its API), after KEYTOUCH is done; every
+later release's file is derived from it (`release-env.mjs derive` copies every line it does not derive). The API reaches
+this socket as it reaches the spending gates' sockets in the same folder, so its unit needs no change. A release whose
+file has no such line answers as before. The first real key touch is the check: the page says "Unlocking the team
+tools", the request service's journal line says `STARTED` with the API's `peerUid`, and within about a minute the page
+says "unlocked until".
+
+**Switch it off, or take it out.** To switch it off (a key touch then asks, and the page says the tools could not be
+unlocked just now; UNLOCK by hand works as before): `systemctl disable --now debateai-preview-team-unlock-request.socket`.
+To switch it on again: `systemctl enable --now debateai-preview-team-unlock-request.socket`. To take it out, both files
+move into the root-only archive folder (never deleted), then a reload; take the API's line out at the next upload. Do this
+too after going back to a tools folder from before this change.
+
+```sh
+systemctl disable --now debateai-preview-team-unlock-request.socket
+mv /etc/systemd/system/debateai-preview-team-unlock-request.socket "/root/preview-archive/debateai-preview-team-unlock-request.socket.out-$(date -u +%Y%m%dT%H%M%SZ)"
+mv /etc/systemd/system/debateai-preview-team-unlock-request@.service "/root/preview-archive/debateai-preview-team-unlock-request@.service.out-$(date -u +%Y%m%dT%H%M%SZ)"
+systemctl daemon-reload
+```
+
 ## Pinning a NEW release
 
 Since the transition release T the lock has schema v2 (`preview-lifecycle-release-lock-v2`): one entry per release,
@@ -2947,7 +3064,7 @@ pnpm exec vitest run tests/unit/preview-lifecycle-common.test.ts tests/unit/prev
   tests/unit/preview-release-caddy-slots.test.ts tests/unit/preview-release-guide.test.ts \
   tests/unit/preview-lifecycle-restart.test.ts tests/unit/preview-lifecycle-runner-after-restart.test.ts \
   tests/unit/preview-lifecycle-dblimit.test.ts tests/unit/preview-lifecycle-dbupdate.test.ts \
-  tests/unit/preview-lifecycle-health-watch.test.ts \
+  tests/unit/preview-lifecycle-health-watch.test.ts tests/unit/preview-lifecycle-team-unlock-request.test.ts \
   tests/unit/preview-check-trial.test.ts tests/unit/check-trial.test.ts tests/unit/check-trial-packets.test.ts \
   tests/unit/check-trial-writes-nothing.test.ts
 ```

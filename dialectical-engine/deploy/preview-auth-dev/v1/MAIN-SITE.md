@@ -2921,6 +2921,15 @@ them unlocked for one hour. The order depends on REKEYCHECK's line on the team u
   permit's 15 minutes. The fallback uses the same staff recovery login REKEY opens, so the two never run at once:
   REKEY refuses while the fallback runs.
 
+Where the server has the key touch's request service (the lifecycle guide, "The key touch starts the hour", KEYTOUCH)
+and the API's file names its socket, the key touch that opens the Team page starts this same hour by itself, at most
+ten times a UTC day, each time with its own security alert: the page says "Unlocking the team tools", then "unlocked
+until HH:MM", and after the hour offers one more touch. UNLOCK below works exactly as before, is not counted, and is
+the way on a day past those ten or when the page says the tools could not be unlocked. With the fallback writer, stop
+the request service before REKEY (`systemctl stop debateai-preview-team-unlock-request.socket`), so that no key touch
+starts the fallback while REKEY holds its login, and start it again after `REKEY_DONE` and UNLOCK
+(`systemctl start debateai-preview-team-unlock-request.socket`).
+
 Do not take `systemctl is-active` alone as the sign that the tools are unlocked. The unlock is active for about a
 minute while it checks the release, and its start line `PREVIEW_TEAM_TOOLS_UNLOCKED` comes before its first database
 call: an unlock that cannot write stops a moment later with `PREVIEW_TEAM_TOOLS_LOCKED` and `"outcome":"FAILED"`. The

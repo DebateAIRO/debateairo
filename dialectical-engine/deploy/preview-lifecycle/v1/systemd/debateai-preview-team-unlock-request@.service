@@ -1,0 +1,29 @@
+# Install as /etc/systemd/system/debateai-preview-team-unlock-request@.service (root:root 0644), together with
+# debateai-preview-team-unlock-request.socket (README "The key touch starts the hour", KEYTOUCH). No [Install]: the socket
+# starts one instance per connection; never start it by hand.
+# One connection: whatever the site sent is thrown away; team-unlock-request.mjs asks systemd whether the unlock service runs,
+# asks the database (as postgres, on the server's own socket) to take the newest fresh note of an active team member, starts
+# debateai-preview-team-unlock without waiting only when the database answers TAKEN, and writes one line back.
+# The instance name is systemd's <connection>-<pid>-<uid> of the connecting process; the journal line names its uid.
+[Unit]
+Description=DebateAI preview: answer one request to start the hour of unlocked team tools
+Documentation=file:///opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/README.md
+# A finished or failed instance leaves no unit behind.
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+# Root runs node through `env -i` with PATH only, as the alert, the backup and the health watch do. The connection is stdin and
+# stdout; its own lines go to the journal, never to the connection.
+ExecStart=/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node /opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1/team-unlock-request.mjs answer %i
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# At worst one answer takes the sum of its own limits (team-unlock-request.mjs REQUEST.limitsMs): the site's bytes 2 s,
+# systemctl 3 s, psql 10 s, the start 8 s: 23 s, under the site's own wait of 25 s and under this limit.
+RuntimeMaxSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+LimitCORE=0
