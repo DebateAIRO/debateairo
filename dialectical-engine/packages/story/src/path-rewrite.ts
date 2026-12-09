@@ -485,8 +485,10 @@ export const PATH_REWRITE_REPLY_ISSUES = Object.freeze({
   newPathSetAside: "PATH_REWRITE_NEW_PATH_SET_ASIDE"
 } as const);
 
+/** Every content code a rewrite can be refused under, from code's checks (each with its own follow-up sentence). */
+export type PathRewriteReplyCode = typeof PATH_REWRITE_REPLY_ISSUES[keyof typeof PATH_REWRITE_REPLY_ISSUES];
 type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
-const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
+const issueAt = (message: PathRewriteReplyCode, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
 
 /** The sentences code keeps: those whose every ref is one the material gives (salvage in code: the rest are dropped). */
 function keptSentences(reply: PathRewriteDraft, index: PathRewriteIndex): PathRewriteDraft["what_changed"] {

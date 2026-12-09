@@ -225,8 +225,10 @@ export const PATH_OUTCOME_REPLY_ISSUES = Object.freeze({
   refInProse: "PATH_OUTCOME_REF_IN_PROSE"
 } as const);
 
-type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
-const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
+/** Every content code a path's answer so far can be refused under, from code's checks (each with its own follow-up sentence). */
+export type PathOutcomeReplyCode = typeof PATH_OUTCOME_REPLY_ISSUES[keyof typeof PATH_OUTCOME_REPLY_ISSUES];
+type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: PathOutcomeReplyCode }>;
+const issueAt = (message: PathOutcomeReplyCode, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
 
 const PATH_OUTCOME_REF_WORD = /(?<![\p{L}\p{N}])[PW]\d+(?![\p{L}\p{N}])/gu;
 

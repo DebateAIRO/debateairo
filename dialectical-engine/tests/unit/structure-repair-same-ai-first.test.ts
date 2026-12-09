@@ -531,9 +531,11 @@ describe("the vendor's cache on the same AI's second send", () => {
     const [first, second] = sent.map((body) => body.messages[0]!.content as Array<{ text: string; cache_control?: unknown }>);
     expect(first).toHaveLength(1);
     expect(first![0]!.cache_control).toEqual({ type: "ephemeral" });
-    // The first send's marked block, byte for byte, then the re-ask's block, unmarked, in the same turn (the wire joins them).
-    expect(second![0]).toEqual(first![0]);
-    expect(second).toHaveLength(2);
-    expect(second![1]).not.toHaveProperty("cache_control");
+    // The first send's marked turn, byte for byte; then the AI's own unreadable reply as its own turn, then the re-ask's block,
+    // unmarked, in a turn of its own.
+    expect(second).toEqual(first);
+    expect(sent[1]!.messages.map((turn) => turn.role)).toEqual(["user", "assistant", "user"]);
+    expect(sent[1]!.messages[1]!.content).toBe("Here it is, in prose.");
+    expect(typeof sent[1]!.messages[2]!.content).toBe("string");
   });
 });

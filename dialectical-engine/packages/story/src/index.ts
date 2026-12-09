@@ -54,11 +54,13 @@ export {
   // V4 start step, Task 51: story v5's check and its paths check.
   STORY_PATHS_CHECK_CRITERIA,
   STORY_PATHS_ISSUES,
+  STORY_REPLY_CODES,
   StoryPathsCheckVerdictSchema,
   classifyStoryPathsCheckContent,
   parseStoryPathsCheckVerdict,
   storyPathsIssues,
   type StoryPathsCheckVerdict,
+  type StoryReplyCode,
   type StoryCheckerVerdict,
   type StoryLanguageCheck,
   type StoryMaterialIndex

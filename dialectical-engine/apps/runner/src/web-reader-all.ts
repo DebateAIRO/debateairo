@@ -44,7 +44,7 @@ import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef } from "@debateai/db";
 import { checkVerbatimExtracts, type VerbatimFound } from "@debateai/evidence";
 import {
-  WEB_PICK_V2_PROMPT_CONTRACT, WEB_PROMPT_LIMITS, WEB_READ_ALL_V3_PROMPT_CONTRACT, webPickCallSiteKey, webPickV2MaterialFields,
+  WEB_PICK_V2_PROMPT_CONTRACT, WEB_PROMPT_LIMITS, WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_REPLY_IDS_INCOMPLETE, webPickCallSiteKey, webPickV2MaterialFields,
   webReadAllCallSiteKey, webReadAllMaterialFields, type WebPage, type WebTopCount
 } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
@@ -291,7 +291,7 @@ function readEntries(value: unknown, promptIds: readonly string[]): ReadonlyMap<
   return entries;
 }
 
-const refusedSchema = (path: string, code: string): ContentClassification => Object.freeze({
+const refusedSchema = (path: string, code: typeof WEB_REPLY_IDS_INCOMPLETE): ContentClassification => Object.freeze({
   parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify([{ code: "custom", path: [path], message: code }])
 });
 
@@ -299,7 +299,7 @@ const refusedSchema = (path: string, code: string): ContentClassification => Obj
 export function classifyReadAllReply(content: string, promptIds: readonly string[], reply?: ModelReplyFacts): ContentClassification {
   const decoded = decodeModelJson(content, reply);
   if (!decoded.ok) return Object.freeze({ parseStatus: "PARSE_FAILED", parseError: "WEB_READ_ALL_REPLY_NOT_JSON" });
-  if (readEntries(decoded.value, promptIds).size === 0) return refusedSchema("pages", "WEB_REPLY_IDS_INCOMPLETE");
+  if (readEntries(decoded.value, promptIds).size === 0) return refusedSchema("pages", WEB_REPLY_IDS_INCOMPLETE);
   return parsedWithRepairs(decodedRepairsOf(decoded));
 }
 
@@ -315,7 +315,7 @@ function pickedIds(value: unknown, promptIds: readonly string[]): readonly strin
 export function classifyPickReply(content: string, promptIds: readonly string[], reply?: ModelReplyFacts): ContentClassification {
   const decoded = decodeModelJson(content, reply);
   if (!decoded.ok) return Object.freeze({ parseStatus: "PARSE_FAILED", parseError: "WEB_PICK_REPLY_NOT_JSON" });
-  if (pickedIds(decoded.value, promptIds).length === 0) return refusedSchema("top", "WEB_REPLY_IDS_INCOMPLETE");
+  if (pickedIds(decoded.value, promptIds).length === 0) return refusedSchema("top", WEB_REPLY_IDS_INCOMPLETE);
   return parsedWithRepairs(decodedRepairsOf(decoded));
 }
 

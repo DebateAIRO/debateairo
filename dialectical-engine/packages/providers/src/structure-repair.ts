@@ -57,7 +57,7 @@ import {
   answerFormNames, appendFramedRejection, buildFramedPrompt, framedAnswerForm, promptContractFingerprintText, schemaFailureLocator,
   type PromptContract
 } from "./prompt-frame.js";
-import { CONTENT_FOLLOW_UP_SENTENCES, contentFollowUpSentence } from "./content-follow-up.js";
+import { CONTENT_FOLLOW_UP_SENTENCES, contentFollowUpReasonOf } from "./content-follow-up.js";
 import { planPatchFollowUp, type PatchFollowUpPlan } from "./patch-follow-up.js";
 import { packetWithPageTexts, packetWithPassageRefs } from "./sent-form.js";
 import {
@@ -1145,7 +1145,7 @@ export function structureFollowUpFor(request: ProviderCallRequest, rejected: Rej
       parseStatus: salvage.classification.parseStatus, parseError: salvage.classification.parseError });
     if (planned === null) return null;
     const plan = Object.freeze({ ...planned, locator: Object.freeze({ ...planned.locator,
-      reason: contentFollowUpSentence(planned.locator.code, "STRUCTURE") }) });
+      reason: contentFollowUpReasonOf(salvage.classification.parseError, planned.locator.code, "STRUCTURE") }) });
     return Object.freeze({ form: "PATCH" as const, plan });
   }
   const step = lengthCallStepOf(request.callSiteKey, request.lane);

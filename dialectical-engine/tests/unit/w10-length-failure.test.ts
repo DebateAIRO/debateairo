@@ -223,10 +223,11 @@ describe("W10 C2 · a truncation is not retried into the identical truncation", 
     })).catch(() => undefined);
     expect(attempts.map((attempt) => attempt.body.max_tokens)).toEqual([2_048, 2_048, 2_048]);
     // A framed packet is 2 messages (the instruction compartment and one fenced
-    // material block); the repair appends a second fenced block carrying the
-    // code and the path. The PROPERTY is unchanged: the schema path appends
-    // once and the sealed bound never moves.
-    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 3, 3]);
+    // material block); the repair appends the AI's own refused reply as its
+    // own turn, then a second fenced block carrying the code and the path. The
+    // PROPERTY is unchanged: the schema path appends once and the sealed bound
+    // never moves.
+    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 4, 4]);
   });
 });
 
@@ -258,8 +259,8 @@ describe("role rotation · repairAttempts names only a repair the accepted reply
       { finish_reason: "stop", content: VALID }
     ]);
     const result = await call();
-    // The second attempt was the repair packet (3 messages); the third re-sent the original (2).
-    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 3, 2]);
+    // The second attempt was the repair packet (4 messages: the AI's own reply, then the block); the third re-sent the original (2).
+    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 4, 2]);
     expect(result.content).toBe(VALID);
     expect(result.repairAttempts).toBe(0);
   });
@@ -270,7 +271,7 @@ describe("role rotation · repairAttempts names only a repair the accepted reply
       { finish_reason: "stop", content: VALID }
     ]);
     const result = await call();
-    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 3]);
+    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 4]);
     expect(result.repairAttempts).toBe(1);
   });
 
@@ -281,7 +282,7 @@ describe("role rotation · repairAttempts names only a repair the accepted reply
       { finish_reason: "stop", content: VALID }
     ]);
     const result = await call();
-    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 2, 3]);
+    expect(attempts.map((attempt) => attempt.body.messages.length)).toEqual([2, 2, 4]);
     expect(result.repairAttempts).toBe(1);
   });
 });

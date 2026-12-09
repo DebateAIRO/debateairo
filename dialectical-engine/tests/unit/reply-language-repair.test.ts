@@ -131,7 +131,9 @@ describe("a review in French (the real MiMo reply): the short follow-up asks for
     const reviewed = await new Judge(gateway).review(reviewInput());
     expect(executions).toHaveLength(3);
     expect(reviewed.reasons).toEqual(ENGLISH_REASONS);
-    expect(bodyOf(executions[2]!).messages.map((message) => message.role)).toEqual(["system", "user", "user"]);
+    // The full re-ask shows the AI its first reply (the one the refusal describes) as its own turn, before the block.
+    expect(bodyOf(executions[2]!).messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(bodyOf(executions[2]!).messages[2]!.content).toBe(FRENCH_REVIEW);
     expect(machineFields(executions[2]!)).toEqual([
       { name: "machine_rejection_code", content: TEXT_NOT_IN_QUESTION_LANGUAGE },
       { name: "machine_rejection_path", content: "reasons" }

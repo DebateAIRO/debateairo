@@ -83,7 +83,7 @@ describe("the gateway", () => {
       .toThrow("PROVIDER_GATEWAY_CACHE_INVALID");
   });
 
-  it("both tries of one call send the same marked material block; the re-ask's block follows it unmarked", async () => {
+  it("both tries of one call send the same marked material block; the AI's own reply and the re-ask's block follow it unmarked", async () => {
     const sent: { messages: { content: unknown }[] }[] = [];
     const replies = ["not json", "{\"ok\":true}"];
     const fetchImplementation = (async (_url: string, init?: RequestInit) => {
@@ -104,11 +104,11 @@ describe("the gateway", () => {
       buildRepairPacket: (rejected) => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected)) });
     const [first, second] = sent.map((body) => body.messages[0]!.content as { text: string; cache_control?: unknown }[]);
     expect(first).toHaveLength(1);
-    expect(second![0]).toEqual(first![0]);
+    expect(second).toEqual(first);
     expect(first![0]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(second).toHaveLength(2);
-    expect(second![1]).not.toHaveProperty("cache_control");
-    expect(second![1]!.text.startsWith("\n\n")).toBe(true);
+    // The full re-ask shows the AI its own reply as its own turn, then the block in a user turn of its own, both unmarked strings.
+    expect(sent[1]!.messages.map((turn) => typeof turn.content)).toEqual(["object", "string", "string"]);
+    expect(sent[1]!.messages[1]!.content).toBe("not json");
   });
 
   // Pre-flight PF-B3.9 (controller ruling): the mark only where a cache read can happen. Anthropic drops the messages

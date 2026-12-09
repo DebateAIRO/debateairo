@@ -123,7 +123,6 @@ import {
 import {
   buildFramedPrompt,
   buildFramedRepairPrompt,
-  contentFollowUpSentence,
   fixReplyStructure,
   parsedWithRepairs,
   replyFailureClassOf,
@@ -3391,10 +3390,9 @@ export function composedCitationRejectionOf(parseError: string): ComposedCitatio
 }
 
 /**
- * The writer's repair turn: the machine path of the rejected member, and — for
- * a citation rejection — its own code (the engine's constant, which says what
- * to fix) in place of the generic `SCHEMA_FAILED`. Anything else is the shared
- * schema repair, unchanged.
+ * The writer's repair turn: the machine path of the first rejected member and the rule it broke, a citation rejection by its
+ * own code (the engine's constant, which says what to fix), as every step's full re-ask names its first failure
+ * (`schemaFailureLocator`).
  */
 // Exported for the same reason as `buildSchemaRepairPacket`.
 export function buildComposedRepairPacket(framed: FramedPrompt, rejected: {
@@ -3403,10 +3401,7 @@ export function buildComposedRepairPacket(framed: FramedPrompt, rejected: {
   /** LG-A (L33): set only on a routed call's rejection (RejectedProviderContent.failureClass). */
   readonly failureClass?: ReplyFailureClass;
 }): PromptPacket {
-  const locator = schemaFailureLocator(rejected);
-  const citation = rejected.parseStatus === "SCHEMA_FAILED" ? composedCitationRejectionOf(rejected.parseError) : null;
-  return buildFramedRepairPrompt(framed, citation === null ? locator
-    : { code: citation, path: locator.path, ...(locator.reason === undefined ? {} : { reason: contentFollowUpSentence(citation) }) });
+  return buildFramedRepairPrompt(framed, schemaFailureLocator(rejected));
 }
 
 /**

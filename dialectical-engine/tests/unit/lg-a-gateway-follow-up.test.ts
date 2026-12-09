@@ -276,11 +276,13 @@ describe("LG-A: the door admits the reason only as one of the code-owned sentenc
   // issue names the same one), so each has its own plain sentence; the map's wrong language reads as the language sentence.
   it("each map refusal code has its own sentence, and the door admits it on a patch", () => {
     expect(contentFollowUpSentence("MAP_WRONG_LANGUAGE", "CONTENT")).toBe(CONTENT_FOLLOW_UP_SENTENCES.TEXT_NOT_IN_QUESTION_LANGUAGE);
-    for (const code of ["MAP_ANSWER_NAMES_FIELD", "MAP_ANSWER_NO_WORDS", "MAP_UNKNOWN_ITEM_ID", "MAP_UNKNOWN_KEY_POINT_ID", "MAP_UNKNOWN_RIVAL"] as const) {
+    for (const code of ["MAP_ANSWER_NAMES_FIELD", "MAP_ANSWER_NO_WORDS", "MAP_UNKNOWN_ITEM_ID", "MAP_UNKNOWN_KEY_POINT_ID", "MAP_UNKNOWN_RIVAL",
+      "MAP_ANGLE_KINDS_WRONG"] as const) {
       expect(contentFollowUpSentence(code, "CONTENT")).toBe(CONTENT_FOLLOW_UP_SENTENCES[code]);
       expect(CONTENT_FOLLOW_UP_SENTENCES[code]).not.toBe(CONTENT_FOLLOW_UP_SENTENCES.DEFAULT);
     }
-    expect(contentFollowUpSentence("MAP_ANGLE_KINDS_WRONG", "CONTENT")).toBe(CONTENT_FOLLOW_UP_SENTENCES.DEFAULT);
+    // A code no step writes still reads as the generic sentence.
+    expect(contentFollowUpSentence("MAP_NO_SUCH_RULE", "CONTENT")).toBe(CONTENT_FOLLOW_UP_SENTENCES.DEFAULT);
     expect(() => buildFramedPatchPrompt(framed.packet, "{\"answer\": \"It is so\"}",
       { code: "MAP_UNKNOWN_KEY_POINT_ID", paths: ["answer"], reason: CONTENT_FOLLOW_UP_SENTENCES.MAP_UNKNOWN_KEY_POINT_ID })).not.toThrow();
   });
