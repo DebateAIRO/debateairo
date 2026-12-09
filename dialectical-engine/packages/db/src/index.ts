@@ -269,6 +269,7 @@ type DebateAiDatabaseGlobals = typeof globalThis & {
   __debateaiRoutedLeasePoolsV1?: WeakSet<Pool>;
   __debateaiRunContentLeaseSourceV1?: WeakMap<RunContentLease, AccountContextSource>;
   __debateaiLateLeaseTurnsV1?: WeakMap<Pool, LateLeaseTurns>;
+  __debateaiLateLeaseTurnHoldersV1?: AsyncLocalStorage<ReadonlySet<Pool>>;
 };
 type LateLeaseTurns = { active: number; readonly waiting: (() => void)[] };
 const databaseGlobals = globalThis as DebateAiDatabaseGlobals;
@@ -288,6 +289,9 @@ const runContentLeaseSources = databaseGlobals.__debateaiRunContentLeaseSourceV1
   ??= new WeakMap<RunContentLease, AccountContextSource>();
 // The late-lease turns of each pool (`lateLeaseTurn`), process-global like the scope, so every module instance counts the same.
 const lateLeaseTurns = databaseGlobals.__debateaiLateLeaseTurnsV1 ??= new WeakMap<Pool, LateLeaseTurns>();
+// The pools whose late-lease turn the calling context holds (`onLateLeaseTurn`), process-global like the scope.
+const lateLeaseTurnHolders = databaseGlobals.__debateaiLateLeaseTurnHoldersV1
+  ??= new AsyncLocalStorage<ReadonlySet<Pool>>();
 const ownerAskAdmissionScope = new AsyncLocalStorage<Readonly<{
   lease: OwnerAskAdmissionLease;
 }>>();
@@ -700,11 +704,12 @@ function inGivenBackContentLeaseScope(pool: Pool): boolean {
 
 /**
  * How many late leases (taken because the context's lease was given back) may be open on one pool at once: an eighth of
- * the pool, at least one. A late writer holds its lease's connection and, while it writes, one more for its transaction,
- * so late writers together hold at most a quarter of the pool; the others wait for a turn holding no connection, and the
- * rest of the pool stays free for everything else. A release that retires ends all its copies at once, each with calls
- * still out, and their receipts arrive together: without the turns they could take every connection, each lease waiting
- * for a transaction's connection that no one gives back before the pool's connection wait runs out.
+ * the pool, at least one. A late writer holds its lease's connection and, while it writes, one more for its transaction:
+ * two connections a turn, a quarter of the pool for all turns. A read of another run inside it (`withOwnRunContentLease`)
+ * takes one more again, without a turn, so three connections a turn and three eighths of the pool at the very most. The
+ * others wait for a turn holding no connection, and the rest of the pool stays free for everything else. A release that
+ * retires ends all its copies at once, each with calls still out, and their receipts arrive together: without the turns
+ * they could take every connection, each lease waiting for a transaction's connection that no one gives back.
  */
 function lateLeaseTurnCount(pool: Pool): number {
   const max = (pool as unknown as { options?: { max?: number } }).options?.max;
@@ -712,15 +717,23 @@ function lateLeaseTurnCount(pool: Pool): number {
 }
 
 /**
- * For late work (`late`): waits for one of `pool`'s late-lease turns and answers the function that gives it back (once).
- * Inside a write transaction late work fails at once instead: it would hold the transaction's connection while it waits
- * for another. A turn is held only around one lease, inside whose scope nested work borrows that lease, and around a
- * short check of our own: no holder of a turn waits for a second one, so turns never wait on each other. Any other work
- * has no turn to wait for.
+ * How long late work waits for a turn: as long as the pool waits for a connection (the runner's five seconds), else five
+ * seconds. Past it the work fails as it would have failed waiting for a connection.
  */
-async function lateLeaseTurn(pool: Pool, late: boolean): Promise<() => void> {
-  if (!late) return () => undefined;
-  if (writeTransaction.getStore() === true) throw new Error("PRIVATE_STREAM_CLOSED");
+function lateLeaseTurnWaitMs(pool: Pool): number {
+  const wait = (pool as unknown as { options?: { connectionTimeoutMillis?: number } }).options?.connectionTimeoutMillis;
+  return typeof wait === "number" && wait > 0 ? wait : 5_000;
+}
+
+/** Late work that cannot have a turn of its lease: it waited past the bound, or it already holds one. */
+const CONTENT_LEASE_TURN_UNAVAILABLE = "CONTENT_LEASE_TURN_UNAVAILABLE";
+
+/**
+ * Waits for one of `pool`'s late-lease turns, at most `lateLeaseTurnWaitMs`, and answers the function that gives it back
+ * (once). Past the bound: CONTENT_LEASE_TURN_UNAVAILABLE, with one content-free line saying how many late writers were
+ * waiting and for how long.
+ */
+async function lateLeaseTurn(pool: Pool): Promise<() => void> {
   let turns = lateLeaseTurns.get(pool);
   if (turns === undefined) {
     turns = { active: 0, waiting: [] };
@@ -728,7 +741,23 @@ async function lateLeaseTurn(pool: Pool, late: boolean): Promise<() => void> {
   }
   const state = turns;
   if (state.active < lateLeaseTurnCount(pool)) state.active += 1;
-  else await new Promise<void>((resolve) => { state.waiting.push(resolve); });
+  else {
+    const waitMs = lateLeaseTurnWaitMs(pool);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const place = state.waiting.indexOf(granted);
+        if (place !== -1) state.waiting.splice(place, 1);
+        console.warn(JSON.stringify({ kind: "DEBATEAI_CONTENT_LEASE", event: "LATE_TURN_TIMED_OUT",
+          waiting: state.waiting.length + 1, turns: lateLeaseTurnCount(pool), waitedMs: waitMs }));
+        reject(new TypedDomainError(CONTENT_LEASE_TURN_UNAVAILABLE, "Late work waited too long for a turn of its lease"));
+      }, waitMs);
+      const granted = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      state.waiting.push(granted);
+    });
+  }
   let given = false;
   return () => {
     if (given) return;
@@ -741,14 +770,41 @@ async function lateLeaseTurn(pool: Pool, late: boolean): Promise<() => void> {
 }
 
 /**
- * Runs `use` on a lease this context borrowed: on that lease while it is held. It can be given back while its borrower is
- * still working, and its connection is then never used again (see `assertLive`). Inside a write transaction the borrower
- * fails at once, so the transaction rolls back and lets its locks go (taking another connection there would keep it open
- * while waiting). Outside one, `use` runs on a short lease of the same runs of its own, on a late-lease turn. A check made
- * so says the runs were live at that moment and no more: the borrower's work around it is no longer held by any lease,
- * so an erasure may come between that check and the borrower's next write. (Before, such a borrower used the given-back
- * connection, which held nothing either.) Work that enters `withRunContentLease` after the lease was given back has no
- * such gap: it holds a lease of its own for the whole of that work.
+ * Runs `work`; when `late` (the context's lease was given back), on one of `pool`'s late-lease turns, given back when the
+ * work ends, however it ends. Late work:
+ * - inside a write transaction fails at once (PRIVATE_STREAM_CLOSED): it would hold the transaction's connection while it
+ *   waits for another;
+ * - that already holds a turn of this pool fails at once (CONTENT_LEASE_TURN_UNAVAILABLE) instead of asking for a second
+ *   one, so turns never wait on each other;
+ * - waits for its turn at most as long as the pool waits for a connection, then fails (CONTENT_LEASE_TURN_UNAVAILABLE). A
+ *   receipt that fails so is one the gateway could not store, and is charged as unanswered.
+ * Any other work runs at once, with no turn.
+ */
+async function onLateLeaseTurn<T>(pool: Pool, late: boolean, work: () => Promise<T>): Promise<T> {
+  if (!late) return work();
+  if (writeTransaction.getStore() === true) throw new Error("PRIVATE_STREAM_CLOSED");
+  const holding = lateLeaseTurnHolders.getStore();
+  if (holding?.has(pool) === true) {
+    throw new TypedDomainError(CONTENT_LEASE_TURN_UNAVAILABLE, "Late work that holds a turn of its lease never waits for another");
+  }
+  const giveTurnBack = await lateLeaseTurn(pool);
+  try {
+    return await lateLeaseTurnHolders.run(new Set([...(holding ?? []), pool]), work);
+  } finally {
+    giveTurnBack();
+  }
+}
+
+/**
+ * Runs `use` on a lease this context borrowed: on that lease while it is held. A lease can be given back while its borrower
+ * is still working (work a copy of a debate started, finishing after the copy ended), and its connection is then never
+ * used again (see `assertLive`), since it may already serve someone else. Then:
+ * - a lease this context holds now that covers the same runs (late work's own) serves instead;
+ * - inside a write transaction the borrower fails at once, so the transaction rolls back and lets its locks go;
+ * - otherwise `use` runs on a short lease of the same runs of its own, on a late-lease turn.
+ * A check made on such a short lease says the runs were live at that moment and no more: no lease holds them for the rest
+ * of the borrower's work, so an erasure may come between that check and the borrower's next write. Work that enters
+ * `withRunContentLease` after the lease was given back has no such gap: it holds a lease of its own for all of that work.
  */
 async function onBorrowedLease<T>(
   pool: Pool,
@@ -756,12 +812,9 @@ async function onBorrowedLease<T>(
   use: (held: RunContentLease) => Promise<T>
 ): Promise<T> {
   if (runContentLeaseHeld(lease)) return use(lease);
-  const giveTurnBack = await lateLeaseTurn(pool, true);
-  try {
-    return await contentLeaseScope.exit(() => withRunContentLease(pool, lease.runIds, use));
-  } finally {
-    giveTurnBack();
-  }
+  const held = heldContentLeaseScope(pool);
+  if (held !== undefined && lease.runIds.every((runId) => held.lease.runIds.includes(runId))) return use(held.lease);
+  return onLateLeaseTurn(pool, true, () => contentLeaseScope.exit(() => withRunContentLease(pool, lease.runIds, use)));
 }
 
 export async function withRunContentLease<T>(
@@ -783,8 +836,7 @@ export async function withRunContentLease<T>(
     await onBorrowedLease(pool, current.lease, (held) => held.assertLive());
     return value;
   }
-  const giveTurnBack = await lateLeaseTurn(pool, inGivenBackContentLeaseScope(pool));
-  try {
+  return onLateLeaseTurn(pool, inGivenBackContentLeaseScope(pool), async () => {
     const lease = await acquireRunContentLease(pool, runIds);
     try {
       await lease.assertLive();
@@ -797,9 +849,7 @@ export async function withRunContentLease<T>(
     } finally {
       await lease.release();
     }
-  } finally {
-    giveTurnBack();
-  }
+  });
 }
 
 /** V4 start step, Task 55d: how long a read of another run waits for that run's own lease (`withOwnRunContentLease`). */
@@ -825,32 +875,27 @@ export async function withOwnRunContentLease<T>(
     return withRunContentLease(pool, [runId], use);
   }
   // A late reader (its context's lease was given back) takes this lease on a late-lease turn.
-  const giveTurnBack = await lateLeaseTurn(pool, inGivenBackContentLeaseScope(pool));
-  try {
-    return await contentLeaseScope.exit(async () => {
-      const waited = new AbortController();
-      const timer = setTimeout(() => { waited.abort(); }, OWN_RUN_CONTENT_LEASE_WAIT_MS);
-      let lease: RunContentLease;
-      try {
-        lease = await acquireRunContentLease(pool, [runId], waited.signal);
-      } finally {
-        clearTimeout(timer);
-      }
-      try {
-        await lease.assertLive();
-        const value = await contentLeaseScope.run(
-          Object.freeze({ pool, lease }),
-          () => use(lease)
-        );
-        await lease.assertLive();
-        return value;
-      } finally {
-        await lease.release();
-      }
-    });
-  } finally {
-    giveTurnBack();
-  }
+  return onLateLeaseTurn(pool, inGivenBackContentLeaseScope(pool), () => contentLeaseScope.exit(async () => {
+    const waited = new AbortController();
+    const timer = setTimeout(() => { waited.abort(); }, OWN_RUN_CONTENT_LEASE_WAIT_MS);
+    let lease: RunContentLease;
+    try {
+      lease = await acquireRunContentLease(pool, [runId], waited.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+    try {
+      await lease.assertLive();
+      const value = await contentLeaseScope.run(
+        Object.freeze({ pool, lease }),
+        () => use(lease)
+      );
+      await lease.assertLive();
+      return value;
+    } finally {
+      await lease.release();
+    }
+  }));
 }
 
 /**

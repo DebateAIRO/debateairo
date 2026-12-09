@@ -4,7 +4,7 @@
 // still open). The database side is pinned in tests/integration/aborted-copy-graph-write.test.ts; here, on stand-in
 // connections, what each check sends, and to which connection.
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PoolClient } from "pg";
 import {
   acquireRunContentLease,
@@ -13,19 +13,27 @@ import {
   withWriteTransaction,
   type Pool
 } from "@debateai/db";
+import { OpenAICompatibleProviderGateway, type ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { framedFixturePacket } from "../support/framed-packet.js";
 
 /**
- * A stand-in pool of `max` connections: each checkout is a new connection that answers the lease's statements and logs
- * what it was sent; `out` is how many are checked out now, `peak` the most at once.
+ * A stand-in pool of `max` connections that waits `connectionTimeoutMillis` for one: each checkout is a new connection
+ * that answers the lease's statements and logs what it was sent; `out` is how many are checked out now, `peak` the most
+ * at once. `faults` makes the next checkout fail, or the next lease's unlock throw.
  */
-function standInPool(max = 10) {
+function standInPool(max = 10, connectionTimeoutMillis = 5_000) {
   const connections: { readonly id: number; readonly sent: string[]; released: boolean }[] = [];
   const count = { out: 0, peak: 0 };
+  const faults = { connect: false, unlock: false };
   const pool = {
-    options: { max },
+    options: { max, connectionTimeoutMillis },
     connect: async () => {
       // A checkout is not answered at once, as a real pool's is not: other work runs in between.
       await new Promise((resolve) => { setTimeout(resolve, 1); });
+      if (faults.connect) {
+        faults.connect = false;
+        throw new Error("timeout exceeded when trying to connect");
+      }
       const connection = { id: connections.length, sent: [] as string[], released: false };
       connections.push(connection);
       count.out += 1;
@@ -36,6 +44,10 @@ function standInPool(max = 10) {
           // Each statement takes a turn of the event loop, so writers working at once overlap as on a real database.
           await new Promise((resolve) => { setTimeout(resolve, 0); });
           if (sql.includes("pg_try_advisory_lock_shared")) return { rows: [{ acquired: true }] };
+          if (sql.includes("pg_advisory_unlock_shared") && faults.unlock) {
+            faults.unlock = false;
+            throw new Error("the connection broke while the lease was given back");
+          }
           if (sql.includes("pg_advisory_unlock_shared")) return { rows: [{ unlocked: true }] };
           if (sql.includes("run_private_content_is_live")) {
             return { rows: (values![0] as string[]).map((runId) => ({ run_id: runId, live: true })) };
@@ -50,10 +62,55 @@ function standInPool(max = 10) {
       } as unknown as PoolClient;
     }
   } as unknown as Pool;
-  return { pool, connections, count };
+  return { pool, connections, count, faults };
 }
 
 const LIVENESS = "SELECT run.run_id, CASE";
+
+/**
+ * A copy of a debate on `pool`: `started` runs inside its lease and goes on once the copy has given that lease back (the
+ * returned `end`), as the work a copy started does.
+ */
+async function copyThatEnds<T>(pool: Pool, runIds: readonly string[], started: () => Promise<T>) {
+  const ended = deferred();
+  let late: Promise<T> | undefined;
+  await withRunContentLease(pool, runIds, async () => {
+    late = (async () => {
+      await ended.promise;
+      return started();
+    })();
+    late.catch(() => undefined);
+  });
+  return { end: () => { ended.resolve(); return late!; } };
+}
+
+/** Holds `count` late-lease turns of `pool`, until `letGo`: late writers stuck in their work. */
+async function stuckLateWriters(pool: Pool, runId: string, count: number) {
+  const stuck = deferred();
+  const inside: Promise<void>[] = [];
+  const writers: Promise<unknown>[] = [];
+  for (let writer = 0; writer < count; writer += 1) {
+    const entered = deferred();
+    inside.push(entered.promise);
+    const copy = await copyThatEnds(pool, [runId], () => withRunContentLease(pool, [runId], async () => {
+      entered.resolve();
+      await stuck.promise;
+    }));
+    writers.push(copy.end());
+  }
+  await Promise.all(inside);
+  return { letGo: async () => { stuck.resolve(); await Promise.all(writers); } };
+}
+
+/** One late write that should get a turn at once: it settles well inside the pool's wait for a connection. */
+async function aLateWriteGetsATurn(pool: Pool, runId: string): Promise<boolean> {
+  const copy = await copyThatEnds(pool, [runId], () => withRunContentLease(pool, [runId], async () => true));
+  return copy.end();
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("a run content lease once given back", () => {
   it("fails its liveness check at once and sends nothing on its old connection", async () => {
@@ -192,6 +249,136 @@ describe("a run content lease once given back", () => {
       expect(count.peak).toBeLessThanOrEqual(max / 4);
       expect(count.out).toBe(0);
     }
+  });
+
+  it("seven late writers stuck in their turns: an eighth late receipt fails within the pool's wait, one line says so, and its call is charged as unanswered", async () => {
+    const { pool } = standInPool(56, 200);
+    const runId = randomUUID();
+    const stuck = await stuckLateWriters(pool, runId, 7);
+    const lines: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    // The gateway as the runner composes it: the receipt is written through the run's content lease.
+    const unanswered: string[] = [];
+    const charged: string[] = [];
+    const seam: ProviderCostEnvelopeSeam = {
+      assertCallAllowed: () => undefined,
+      recordCall: (observed) => { charged.push(observed.attemptId ?? ""); },
+      recordUnanswered: async (observed) => { unanswered.push(observed.attemptId); },
+      assertUsageReported: () => undefined
+    };
+    const ledger: string[] = [];
+    const gateway = new OpenAICompatibleProviderGateway({
+      endpoint: "http://fixture/v1", model: "configured/model", maker: "fixture",
+      fetchImplementation: async () => new Response(JSON.stringify({
+        id: "fixture-1", model: "configured/model", usage: { prompt_tokens: 11, completion_tokens: 22 },
+        choices: [{ message: { content: "{\"ok\":true}" }, finish_reason: "stop" }]
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+      sleepImplementation: async () => undefined,
+      persistRawArtifact: (artifact) => withRunContentLease(pool, [runId], async () => artifact.artifactId),
+      appendLedgerEntry: async (entry) => { ledger.push(entry.outcome); return `ledger:${String(ledger.length)}`; },
+      assertNoOpenWriteTransaction: () => undefined
+    });
+    const copy = await copyThatEnds(pool, [runId], () => gateway.call({
+      runId, subjectItemId: "node:test", callSiteKey: "fixture:judge", role: "JUDGE" as const, lane: "served" as const,
+      bound: { maxAttempts: 1, tokenCeiling: 64, deadlineMs: 5_000 }, contractHash: "contract:test",
+      providerRef: "provider:test", packet: framedFixturePacket("q"), costEnvelope: seam
+    }));
+    const started = Date.now();
+    await expect(copy.end()).rejects.toThrowError(expect.objectContaining({ code: "PROVIDER_CALL_FAILED" }));
+    const waited = Date.now() - started;
+    expect(waited).toBeGreaterThanOrEqual(190);
+    expect(waited).toBeLessThan(2_000);
+    // Charged as sent and never answered, not lost; and recorded as a failed attempt.
+    expect(unanswered).toHaveLength(1);
+    expect(charged).toEqual([]);
+    expect(ledger).toEqual(["FAILED"]);
+    const timedOut = lines.filter((line) => line.includes("\"LATE_TURN_TIMED_OUT\""));
+    expect(timedOut.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { kind: "DEBATEAI_CONTENT_LEASE", event: "LATE_TURN_TIMED_OUT", waiting: 1, turns: 7, waitedMs: 200 }
+    ]);
+    await stuck.letGo();
+    expect(await aLateWriteGetsATurn(pool, runId)).toBe(true);
+  });
+
+  it("late work that holds a turn never queues for a second: a lease it holds that covers the runs serves; one that does not fails at once", async () => {
+    // One turn, and a long wait for it: a request that queued would wait the full two seconds and then fail.
+    const { pool } = standInPool(8, 2_000);
+    const runA = randomUUID();
+    const runB = randomUUID();
+    // Prepared after the copy gave its lease (over both runs) back, then checked inside late work's own lease of run A.
+    const covered = await copyThatEnds(pool, [runA], async () => {
+      const leased = await prepareLeasedContentEncryptionForRun(pool, runA);
+      return withRunContentLease(pool, [runA], async () => {
+        await leased.assertLive();
+        return "SERVED";
+      });
+    });
+    expect(await covered.end()).toBe("SERVED");
+    const uncovered = await copyThatEnds(pool, [runA, runB], async () => {
+      const leased = await prepareLeasedContentEncryptionForRun(pool, runB);
+      return withRunContentLease(pool, [runA], async () => {
+        await leased.assertLive();
+        return "SERVED";
+      });
+    });
+    const started = Date.now();
+    await expect(uncovered.end()).rejects.toThrowError(expect.objectContaining({ code: "CONTENT_LEASE_TURN_UNAVAILABLE" }));
+    expect(Date.now() - started).toBeLessThan(500);
+    // Its turn was given back.
+    expect(await aLateWriteGetsATurn(pool, runA)).toBe(true);
+  });
+
+  it("a turn is given back however its work ends: the work throws, the connection cannot be had, the lease's release throws", async () => {
+    // One turn, and a short wait for it: a turn that leaked would make the next late write fail after 300 ms.
+    const { pool, faults } = standInPool(8, 300);
+    const runId = randomUUID();
+    const throwing = await copyThatEnds(pool, [runId], () => withRunContentLease(pool, [runId], async () => {
+      throw new Error("the receipt's write failed");
+    }));
+    await expect(throwing.end()).rejects.toThrow("the receipt's write failed");
+    expect(await aLateWriteGetsATurn(pool, runId)).toBe(true);
+    const noConnection = await copyThatEnds(pool, [runId], () => withRunContentLease(pool, [runId], async () => true));
+    faults.connect = true;
+    await expect(noConnection.end()).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(await aLateWriteGetsATurn(pool, runId)).toBe(true);
+    const brokenRelease = await copyThatEnds(pool, [runId], () => withRunContentLease(pool, [runId], async () => true));
+    faults.unlock = true;
+    await expect(brokenRelease.end()).rejects.toThrow("the connection broke while the lease was given back");
+    expect(await aLateWriteGetsATurn(pool, runId)).toBe(true);
+    // And the short check of a given-back lease: its turn too comes back after the check fails.
+    const failingCheck = await copyThatEnds(pool, [runId], async () => {
+      const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
+      faults.connect = true;
+      await leased.assertLive();
+    });
+    await expect(failingCheck.end()).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(await aLateWriteGetsATurn(pool, runId)).toBe(true);
+  });
+
+  it("a healthy copy never takes or waits for a turn, even while every turn is held", async () => {
+    const { pool } = standInPool(8, 2_000);
+    const stuckRun = randomUUID();
+    const stuck = await stuckLateWriters(pool, stuckRun, 1);
+    const lines: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    const runId = randomUUID();
+    const started = Date.now();
+    const answer = await withRunContentLease(pool, [runId], async () => {
+      await withRunContentLease(pool, [runId], async () => undefined);
+      const leased = await prepareLeasedContentEncryptionForRun(pool, runId);
+      await leased.assertLive();
+      await leased.close();
+      await withWriteTransaction(pool, async () => {
+        const inside = await prepareLeasedContentEncryptionForRun(pool, runId);
+        await inside.assertLive();
+        await inside.close();
+      });
+      return "DONE";
+    });
+    expect(answer).toBe("DONE");
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(lines).toEqual([]);
+    await stuck.letGo();
   });
 
   it("work that starts after its holder gave the lease back takes a lease of its own", async () => {
