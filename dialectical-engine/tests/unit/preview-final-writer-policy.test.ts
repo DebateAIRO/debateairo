@@ -96,9 +96,9 @@ describe("the call policy asks the shared rule on v2 runs", () => {
     }
     expect(sent).toEqual([
       { bound: 16_384, packetByteCap: undefined, outputTokenCap: 16_384 },
-      { bound: 8_192, packetByteCap: undefined, outputTokenCap: 8_192 },
+      { bound: 16_384, packetByteCap: undefined, outputTokenCap: 16_384 },
       { bound: 81_920, packetByteCap: MIB, outputTokenCap: 81_920 },
-      { bound: 8_192, packetByteCap: undefined, outputTokenCap: 8_192 }
+      { bound: 16_384, packetByteCap: undefined, outputTokenCap: 16_384 }
     ]);
     for (const one of sent) expect(Math.min(lengthRetryTokenCeiling(one.bound, 1), one.outputTokenCap!)).toBe(one.bound);
     expect(reads).toBe(1);

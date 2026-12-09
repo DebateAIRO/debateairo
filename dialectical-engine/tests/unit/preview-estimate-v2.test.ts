@@ -221,15 +221,15 @@ describe("the run's final-writer terms and output tokens come from its own recei
     expect(previewFinalWriterPricingOf(legacy)).toBeNull();
   });
 
-  it("each path's answer so far asks 8,192 on the preview (writer and checker), its body at the end-of-debate line", () => {
+  it("each path's answer so far asks 8,192 for the writer and 16,384 for the checker on the preview, its body at the end-of-debate line", () => {
     const outputs = previewOutputTokensForBasis(OUTPUT, pathBasis("plus", 5, "MENU"));
-    expect(outputs).toMatchObject({ pathOutcomeWriter: 8192, pathOutcomeChecker: 8192 });
+    expect(outputs).toMatchObject({ pathOutcomeWriter: 8192, pathOutcomeChecker: 16_384 });
     expect(previewOutputTokensForBasis(OUTPUT, r22Basis())).not.toHaveProperty("pathOutcomeWriter");
     expect(previewOutputTokensForBasis(OUTPUT, legacy)).toBe(OUTPUT);
     const pricer = realisticWorstCasePricer(outputs, "high", { plan: "paid" });
     expect(pricer(row(HAIKU), "PATH_OUTCOME_WRITER")).toBe(previewCallNanoUsd(row(HAIKU), PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, 8192));
-    expect(pricer(row(GLM), "PATH_OUTCOME_CHECKER")).toBe(previewCallNanoUsd(row(GLM), PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, 8192));
-    expect([pricer(row(HAIKU), "PATH_OUTCOME_WRITER"), pricer(row(GLM), "PATH_OUTCOME_CHECKER")]).toEqual([10_694_400n, 13_993_600n]);
+    expect(pricer(row(GLM), "PATH_OUTCOME_CHECKER")).toBe(previewCallNanoUsd(row(GLM), PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, 16_384));
+    expect([pricer(row(HAIKU), "PATH_OUTCOME_WRITER"), pricer(row(GLM), "PATH_OUTCOME_CHECKER")]).toEqual([10_694_400n, 18_089_600n]);
   });
 });
 

@@ -196,7 +196,7 @@ export function previewFinalWriterPricingOf(basis: Readonly<Record<string, unkno
 /**
  * V4 start step, Task 40: the max_tokens a path's answer-so-far writer and checker send on the preview: the path
  * rewrite's bounds (PATH_REWRITE_POLICY, the runner's), raised to the generation floor as `previewCallBound` raises every
- * preview call, so 8,192 each.
+ * preview call, so 8,192 for the writer and 16,384 for the checker.
  */
 const PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS = Object.freeze({
   writer: Math.max(PATH_REWRITE_POLICY.writerBound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR),
@@ -307,8 +307,8 @@ export type PreviewCallOutputTokens = Readonly<{
   mapMerge?: number;
   mapChoose?: number;
   /**
-   * V4 start step, Task 40: a path debate's answer so far, its writer's and its checker's max_tokens (8,192 each on the
-   * preview, `previewOutputTokensForBasis`); absent on every other receipt (a debate call's then).
+   * V4 start step, Task 40: a path debate's answer so far, its writer's and its checker's max_tokens (8,192 and 16,384 on
+   * the preview, `previewOutputTokensForBasis`); absent on every other receipt (a debate call's then).
    */
   pathOutcomeWriter?: number;
   pathOutcomeChecker?: number;
@@ -2010,7 +2010,7 @@ const PREVIEW_ENGINE_DEBATE_STEPS = Object.freeze(["comparing_judge", "investiga
  * the runner sends them (the writer and checker need no raise: LG-B prices them at the row's own maximum), and on a
  * shaped run at least a map call's guided allowance (a map runs only with the shape). Today's receipt: `output` itself.
  * V4 start step, Task 40: a path debate (shape receipt v2) raises its writer and its merge from its own receipt (it has
- * no choose bound) and adds its answer-so-far writer and checker (PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS: 8,192 each); its
+ * no choose bound) and adds its answer-so-far writer and checker (PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS: 8,192 and 16,384); its
  * map (the gap rounds, a run's own lists) counts as a shaped run's.
  */
 export function previewOutputTokensForBasis(output: PreviewCallOutputTokens, basis: Readonly<Record<string, unknown>>): PreviewCallOutputTokens {

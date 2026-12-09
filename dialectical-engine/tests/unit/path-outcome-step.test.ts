@@ -165,7 +165,7 @@ describe("one path's answer so far", () => {
     expect(store.rows.get("b1")).toEqual(outcome);
     expect(store.recorded).toEqual(["b1"]);
     expect(requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([PATH_OUTCOME_WRITER_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
-    expect(requests.map((request) => request.bound.tokenCeiling)).toEqual([8192, 2048]);
+    expect(requests.map((request) => request.bound.tokenCeiling)).toEqual([8192, 16_384]);
     expect(requests.every((request) => request.contractHash === engineContractHash())).toBe(true);
     expect(requests.every((request) => request.sentInputTokensBelow === ANTHROPIC_TOKEN_COUNT.line)).toBe(true);
     // Shared fields first, the same bytes for both, so the checker reads them from the cache.

@@ -151,9 +151,9 @@ describe("the report family on the shared gates: the policy", () => {
     expect(previewModelRow(GLM)!.outputBound).toBe(GATE_CAP);
     expect((await forwarded(familyRequest("INVESTIGATION_REPORT:ANSWER_CHECK:1", "EVALUATOR"))).bound.tokenCeiling).toBe(GATE_CAP);
     expect((await forwarded(familyRequest("PATH_REWRITE:CHECKER:1", "EVALUATOR", { bound: PATH_REWRITE_POLICY.checkerBound }))).bound.tokenCeiling).toBe(GATE_CAP);
-    // The first debate's two checks keep theirs: the path's answer so far and the main answer's check.
-    expect(PATH_REWRITE_POLICY.outcomeCheckerBound.tokenCeiling).toBe(2_048);
-    expect(INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound.tokenCeiling).toBe(8_192);
+    // The first debate's two checks keep theirs, 16,384 each: the path's answer so far and the main answer's check.
+    expect(PATH_REWRITE_POLICY.outcomeCheckerBound.tokenCeiling).toBe(16_384);
+    expect(INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound.tokenCeiling).toBe(16_384);
   });
 
   it("runs the second send at the call's own level, even when the table has a slip_fix level", async () => {
