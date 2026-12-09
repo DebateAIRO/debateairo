@@ -1,7 +1,7 @@
 {
   "schema": "debateai-n1-baseline-v1",
-  "commit": "c341e1687dcea58a8711ad93bcd6c0b53bb413d2",
-  "reason": "c341e1687-r46-v1",
+  "commit": "de14d043befd694091b4f4fdc709aa1c95b6f0cf",
+  "reason": "de14d043b-r47-v1",
   "suites": [
     "tests/integration/b3-holds-waiting-line.test.ts",
     "tests/integration/b7b-waiting-line.test.ts",
@@ -23,10 +23,6 @@
     {
       "name": "tests/integration/session-database.test.ts > S5 sessions on real PostgreSQL > preserves the exact 29 function identities/owners/ACLs/security while clamping only ordinary sessions",
       "reason": "measures migration 0099 while the suite's own migrate() applies it; on a database HEAD already migrated 0099 never runs there, so there is nothing to measure"
-    },
-    {
-      "name": "tests/integration/identity-database.test.ts > S2 identity schema on real PostgreSQL > creates the exact identity table inventory with the required contact, audit, and erasure column types",
-      "reason": "pins the exact list of identity tables; migration 0235 adds identity.improve_setting and identity.ai_work_opening, and migration 0237 adds identity.publish_wait, tables the released commit never reads or writes, so the list is three longer there and nothing the released code uses has changed"
     }
   ],
   "knownRed": []
