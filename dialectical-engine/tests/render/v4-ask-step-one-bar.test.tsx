@@ -216,6 +216,21 @@ describe("on a phone: the same row in the page as on a computer (no pinned bar)"
     expect(lines()).toContain("Usually about 12% of this month, rarely more than 17%.");
   });
 
+  it("a first estimate for its kind says the range of the month, and nothing of the day, in place of the usual line", async () => {
+    const lines = (): string[] => [...host!.querySelectorAll("p")].map((line) => line.textContent ?? "");
+    ask.room = { ...ask.room, start_typical_share: { month_permille: 12, month_low_permille: 8, month_high_permille: 24, day_permille: 108,
+      day_low_permille: 72, day_high_permille: 216, basis: "FIRST" } };
+    await mount();
+    expect(lines()).toContain("This debate will use between 0.8% and 2.4% of your month. It is a first estimate for this kind of debate.");
+    expect(lines().filter((line) => line.startsWith("Usually about"))).toEqual([]);
+    // A measured figure keeps today's sentence: only the number gets right.
+    await act(async () => root?.unmount());
+    host?.remove();
+    ask.room = { ...ask.room, start_typical_share: { month_permille: 12, month_low_permille: 10, month_high_permille: 15, basis: "MEASURED" } };
+    await mount();
+    expect(lines()).toContain("Usually about 1.2% of this month, rarely more than 1.5%.");
+  });
+
   it("after a declined consent, its line and 'Show it again' sit right under the row", async () => {
     ask.ensureConsent.mockImplementation(async () => false);
     await mount();

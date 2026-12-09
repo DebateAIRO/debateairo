@@ -678,16 +678,15 @@ await step("when a question started (draft started_at)", async () => {
   return `started ${draft.started_at}${today.started_at === undefined ? " (held back from the website until the contract knows it)" : ""}`;
 }, (value: string) => value);
 
-// Owner's screen review, 3 Nov 2026 (read-f19, public-f14, map-f33, map-f9): the window a share is of, and what a question
-// has used of it. DRAFT fields: on the draft view now; the website reads them once the contract's reads know them.
-await step("the quota's windows (draft share_scope and question_share)", async () => {
+// Owner's screen review, 3 Nov 2026 (read-f19, public-f14, map-f33): the window a share is of (a DRAFT field: on the draft view now).
+// 0243: a finished run says what its own work took beside what it was expected to take, in the contract's own fields.
+await step("the quota's windows (draft share_scope) and a finished run's expected figure", async () => {
   const room: Loose = await mock(`/__mock/draft/v1/asks/room?plan_tier=premium&composition_budget_tier=medium&depth=1&answer_length=short&dig_parent=${RUNS.settled}&dig_mode=quick`);
   must(room.share_scope === "PERSON_DAY" || room.share_scope === "PERSON_MONTH", "a dig's room read names the window of its share");
-  const run: Loose = await mock(`/__mock/draft/v1/runs/${RUNS.settled}`);
-  must(run.question_share !== undefined && Number.isInteger(run.question_share.percent), "a settled run says what it used");
   const today: Loose = await client.readRun(RUNS.settled);
   must(today.month_pause === undefined || typeof today.month_pause === "object", "the website's run read stays valid");
-  return `share of ${String(room.share_scope)}; this question ${String(run.question_share.percent)}% of ${String(run.question_share.scope)}`;
+  must(today.quota_expected?.basis === "MEASURED" && Number.isInteger(today.quota_own_work_basis_points), "a settled run says what was expected and what its own work took");
+  return `share of ${String(room.share_scope)}; own work ${String(today.quota_own_work_basis_points)} of ${String(today.quota_share_basis_points)} basis points`;
 }, (value: string) => value);
 
 // Decision 13: the public-debates lane. It runs last among the asks: it adds two digs and one report to the mock.
@@ -995,24 +994,15 @@ await step("the played climb of the level-3 dig reaches the first debate (climb=
 }, (value: string) => value);
 
 // ---- The owner's screen review (3 Nov): the report from the map (report-d1 A, report-f15) ----
-await step("the report's share of today is held back from the website; a Free question reads public", async () => {
-  // An open paid investigation (5555) says the report's share on the draft view only; the website's read has no share.
-  const draft: Loose = await mock(`/__mock/draft/v1/runs/${RUNS.storyWriting}/investigation?shape=reports`);
+await step("the report says no share before it; a Free question reads public", async () => {
+  // What a report used is said after it, on the debate's finished line; the investigation read never guesses it.
   const read: Loose = await client.readInvestigation(RUNS.storyWriting);
-  must(draft.report_share_percent === 5, "the draft view says the report's share");
-  must(!("report_share_percent" in read), "the strict contract's read carries no share");
-  // On Free, no share (its report comes from the reserve); a finished Free question (6666) is public.
-  await mock("/__mock/set?plan=FREE");
-  try {
-    const free: Loose = await mock(`/__mock/draft/v1/runs/${RUNS.storyWriting}/investigation?shape=reports`);
-    must(!("report_share_percent" in free), "no share on Free");
-  } finally {
-    await mock("/__mock/set?plan=PLUS");
-  }
+  must(!("report_share_percent" in read), "the investigation read carries no share");
+  // A finished Free question (6666) is public.
   const visibility: Loose = await client.readRunVisibility(RUNS.free);
   must(visibility.state === "PUBLISHED" && typeof visibility.public_ref === "string", "the Free question is public");
   must((await client.readRunVisibility(RUNS.settled)).state === "PRIVATE", "a paid question stays private");
-  return `share ${draft.report_share_percent}% (draft only), Free question ${visibility.state}`;
+  return `no share before the report, Free question ${visibility.state}`;
 }, (value: string) => value);
 
 // The dig brief (dig-brief.ts): the brief of a card on the person's own debate and of a public card, a scene with no brief, and a card

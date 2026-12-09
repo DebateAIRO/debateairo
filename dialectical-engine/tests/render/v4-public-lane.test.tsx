@@ -1157,6 +1157,17 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     expect(host!.querySelector("[data-public-dig] .m4DigPeriod")!.textContent).toBe("Usually about 0.4% of this month (3.6% of today), rarely more than 0.7%.");
   });
 
+  it("a first estimate for its kind: the dig's range of the month, without the map's report words", async () => {
+    lane.planTier = "premium";
+    lane.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", dig_share_percent: 5,
+      dig_typical_share: { month_permille: 4, month_low_permille: 3, month_high_permille: 9, basis: "FIRST" } };
+    await mount(debate());
+    await openRows();
+    await click(firstOpen());
+    expect(host!.querySelector("[data-public-dig] .m4DigPeriod")!.textContent)
+      .toBe("This dig will use between 0.3% and 0.9% of your month. It is a first estimate for this kind of dig.");
+  });
+
   it("journey-f20: before the person's own words go on the public page, one grey line says so", async () => {
     await mount(debate());
     await openRows();

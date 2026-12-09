@@ -37,8 +37,8 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
  *  - journey-f8: a changed share shows its grey "+N%" for 2 seconds.
  *  - dig-f11 / map-f9: after a quota moment the dig's room read is asked again, so the buttons grey with the reset time.
  *  - dig-f31: the phone's pinned bar never digs a whole path before its choices were shown; an open question digs at once.
- *  - map-f9: "This question: 11% of today" in the top line (the question on one line), on the phone's question screen
- *    and in its bar elsewhere; the borrow notices on the phone's other screens too.
+ *  - map-f9: the top line holds the question alone ("This question: 11% of today" went with its reader: the server never sent
+ *    it); the borrow notices are on the phone's other screens too.
  *  - public-f14: the Undo note's share names Free's month.
  */
 
@@ -309,38 +309,18 @@ describe("dig-f31: the phone's pinned bar", () => {
   });
 });
 
-describe("map-f9: 'This question: N% of today'", () => {
-  it("the head holds the question and, among the owner's lines, this question's share, read again after a quota moment", async () => {
-    harness.questionShare = { scope: "PERSON_DAY", percent: 11 };
+describe("map-f9: the head holds the question; what a debate used is said by its own lines (V4LiveShare, runShareLines)", () => {
+  // map-f9's "This question: N% of today" read a run read field the server never sent; it is gone, so the head never says it.
+  it("the head holds the question and no share line", async () => {
     await mountMap();
-    const line = page().querySelector<HTMLElement>("[data-debate-head]")!;
-    expect(line.querySelector("[data-debate-title]")?.textContent?.length).toBeGreaterThan(0);
-    expect(line.querySelector(".m4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 11 }));
-    harness.questionShare = { scope: "PERSON_DAY", percent: 14 };
-    await act(async () => quotaChanged());
-    await settle();
-    expect(line.querySelector(".m4QuestionShare")?.textContent).toBe(word("v4.debate.questionShare.PERSON_DAY", { percent: 14 }));
-  });
-
-  it("without the server's figure only the question shows", async () => {
-    await mountMap();
-    expect(page().querySelector("[data-debate-head] .m4QuestionShare")).toBeNull();
     expect(page().querySelector("[data-debate-head] [data-debate-title]")).not.toBeNull();
+    expect(page().querySelector("[data-question-share], .m4QuestionShare")).toBeNull();
   });
 
-  it("on the phone: on the question's own screen, in the pinned bar elsewhere, and the borrow notices there too", async () => {
-    harness.questionShare = { scope: "PERSON_MONTH", percent: 30 };
+  it("on the phone away from the question's own screen, the borrow notices are in the pinned bar", async () => {
     harness.borrowed = [{ scope: "PERSON_DAY", run_ref: "run-a", percent: 4, next_window_starts_at: RESET }];
-    await mountMap(375);
-    const words = word("v4.debate.questionShare.PERSON_MONTH", { percent: 30 });
-    // The design's phone page (12-map.js): the head at the top carries the share, as on a computer, and only it.
-    expect(page().querySelector("[data-debate-head] .m4QuestionShare")?.textContent).toBe(words);
-    expect(page().querySelectorAll(".m4QuestionShare")).toHaveLength(1);
-    expect(page().querySelector(".m4DebPhoneUsage")).toBeNull();
-    await unmountMap();
     await mountMap(375, crypto.randomUUID(), "n-smr");
-    expect(page().querySelector("[data-debate-head] .m4QuestionShare")).toBeNull();
-    expect(stack()!.querySelector(".m4QuestionShare")?.textContent).toBe(words);
+    expect(page().querySelector("[data-question-share], .m4QuestionShare")).toBeNull();
     expect(page().querySelector(".m4DebPhoneUsage")?.textContent).toBe(word("v4.money.borrowed.PERSON_DAY", { percent: 4 }));
   });
 });

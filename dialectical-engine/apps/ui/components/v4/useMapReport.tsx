@@ -9,7 +9,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { reportWaitLine } from "@/lib/v4/money";
 import {
-  canAskForReport, carryOnOf, digsRestFor, firstReportLeftOf, reportMomentAllowed, reportOlderOnMap, reportSharePercentOf, type ReportStage
+  canAskForReport, carryOnOf, digsRestFor, firstReportLeftOf, reportMomentAllowed, reportOlderOnMap, type ReportStage
 } from "@/lib/v4/reportWriting";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import { quotaChanged } from "@/lib/v4/quotaPulse";
@@ -71,8 +71,6 @@ export type MapReportInput = Readonly<{
   answer: Answer | null | undefined;
   /** report-f15: a Free question (it ran on Free, or the person is on Free). */
   free: boolean;
-  /** report-d1: a share of today may be shown (never on Free: its report comes from the small reserve). */
-  sharesShown: boolean;
   /** The digs on this map, as a key: a new one reopens a closed investigation, so the versions are read again. */
   digsKey: string;
   /** The reading level the report link carries (only one the person chose). */
@@ -246,7 +244,6 @@ export function useMapReport(input: MapReportInput): MapReport {
   const root = watch.rootRunId ?? input.servedRunId ?? input.runId;
   const href = levelHref(`/debates/${encodeURIComponent(root)}/report`, input.level);
   const publicLine = useQuestionPublic(watch.rootRunId ?? input.servedRunId, input.free);
-  const sharePercent = input.sharesShown ? reportSharePercentOf(watch.read) : null;
   const strip = (place: ReportStripPlace): ReactNode => (
     <V4ReportStrip
       id={`v4-report-strip-${place}`}
@@ -254,7 +251,6 @@ export function useMapReport(input: MapReportInput): MapReport {
       // The browser check (4 Nov): the investigation is read when the page opens, so a dig started on this page since then
       // is known from the page's own digs (`digsKey`), and the strip never says nothing was dug.
       hasDigs={(watch.read?.digs ?? 0) > 0 || input.digsKey !== ""}
-      sharePercent={sharePercent}
       publicLine={publicLine}
       rootRunId={root}
       busy={start.busy}

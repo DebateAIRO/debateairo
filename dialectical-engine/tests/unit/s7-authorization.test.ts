@@ -260,6 +260,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/admin/failed-steps/{dig}/retry", auth: "staff", resource: "staff-team", action: "failed-steps-retry" },
   { route: "GET /v1/admin/ai-cost", auth: "staff", resource: "staff-team", action: "ai-cost-read" },
   { route: "GET /v1/admin/ai-cost/debate/{ref}", auth: "staff", resource: "staff-team", action: "ai-cost-debate-read" },
+  { route: "GET /v1/admin/ai-cost/expected", auth: "staff", resource: "staff-team", action: "ai-cost-expected-read" },
   { route: "GET /v1/admin/ai-problems", auth: "staff", resource: "staff-team", action: "ai-problems-read" },
   { route: "GET /v1/admin/ai-calls/{ref}", auth: "staff", resource: "staff-team", action: "ai-calls-read" },
   // "Read this reply" (0235): the database's door asks whether this is the Owner or a member the Owner allowed.
@@ -429,15 +430,15 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 54 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
-    // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, two of the Owner's
-    // AI cost, the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
+    // 57 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, three of the Owner's
+    // AI cost (0243's expected figures among them), the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
     // read AI work, a gift and a taking back), two of the Owner's spending gates, and 0242's two (the stories and reports that did not
     // finish, and the Owner's "Try again"), and 0245's two (the team tools' lock and the hour asked by a key touch); the four
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
     // allowance for a member).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(61);
-    expect(staffContractInventory.routes).toHaveLength(56);
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(62);
+    expect(staffContractInventory.routes).toHaveLength(57);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -483,7 +484,8 @@ describe("S7 deny-by-default authorization", () => {
     // Publishing waits for its checks (0237): the person stops a waiting Publish (POST /v1/runs/{id}/publish-wait/cancel): 254.
     // Late, not lost (0242): the team's list (GET /v1/admin/late-work) and the Owner's "Try again" (POST …/{kind}/{item}/retry): 256.
     // The key touch unlocks the team tools (0245): the lock (GET /v1/admin/tools-unlock) and the hour asked for (POST): 258.
-    expect(contractInventory.routes).toHaveLength(258);
+    // What the debates were expected to take beside what they took (0243, the Owner's GET /v1/admin/ai-cost/expected): 259.
+    expect(contractInventory.routes).toHaveLength(259);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

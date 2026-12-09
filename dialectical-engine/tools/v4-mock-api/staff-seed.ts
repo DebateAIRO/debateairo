@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiCallsPage } from "./ai-calls-seed.js";
-import { aiCostDebate, aiCostPage } from "./ai-cost-seed.js";
+import { aiCostDebate, aiCostExpected, aiCostPage } from "./ai-cost-seed.js";
 import { aiProblemsPage } from "./ai-problems-seed.js";
 import { gatesPage } from "./gates-seed.js";
 
@@ -144,6 +144,12 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
     if (days !== 1 && days !== 7 && days !== 30) { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
     send(200, aiProblemsPage(days), "AiProblemsTabSchema");
+    return true;
+  }
+  // What the debates of the last 30 days were expected to take beside what they took (0243); it takes no question.
+  if (path === "/ai-cost/expected") {
+    if (new URL(req.url ?? "/", "http://127.0.0.1").search !== "") { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
+    send(200, aiCostExpected(), "AiCostExpectedSchema");
     return true;
   }
   if (parts.length === 4 && parts[1] === "ai-cost" && parts[2] === "debate") {

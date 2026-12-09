@@ -413,7 +413,7 @@ describe("the bar's room at the window's foot (V4A-16)", () => {
 
 describe("the typical line: what similar finished debates usually take, in place of the share's words", () => {
   it("paid: of this month and of today, with the meter and the grey change still reading the share", async () => {
-    const typicalLine = typicalShareLine({ month_permille: 13, month_high_permille: 20, day_permille: 125, day_high_permille: 200 }, false, "en");
+    const typicalLine = typicalShareLine({ month_permille: 13, month_high_permille: 20, day_permille: 125, day_high_permille: 200 }, "debate", "en");
     await mount(props({ typicalLine }));
     const share = bar().querySelector(".a4StartBarShare")!;
     expect(share.textContent).toBe("Usually about 1.3% of this month (13% of today), rarely more than 2.0%.");
@@ -424,7 +424,7 @@ describe("the typical line: what similar finished debates usually take, in place
 
   it("Free: of this month alone", async () => {
     await mount(props({ freePlan: true, widths: { options: [3], default: 3 }, width: 3, pathCount: 3, sharePercent: 16,
-      typicalLine: typicalShareLine({ month_permille: 51, month_high_permille: 71 }, false, "en") }));
+      typicalLine: typicalShareLine({ month_permille: 51, month_high_permille: 71 }, "debate", "en") }));
     expect(bar().querySelector(".a4StartBarShare")!.textContent).toBe("Usually about 5.1% of this month, rarely more than 7.1%.");
   });
 

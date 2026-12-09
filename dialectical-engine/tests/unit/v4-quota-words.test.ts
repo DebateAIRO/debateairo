@@ -7,8 +7,9 @@ import {
   digButtonLabel, digPeriodLine, digWaitLine, digWaitOf, digWords, picksButtonLabel, publicDigPeriodLine, shareChangeText, shareOfTarget, waitWords
 } from "../../apps/ui/lib/v4/digQuota.js";
 import {
-  limitLine, limitWindowOf, questionShareOf, resetText, sharePeriodOf, startShareLine, startsWaitLine, usedUpLine
+  limitLine, limitWindowOf, resetText, sharePeriodOf, startShareLine, startsWaitLine, usedUpLine
 } from "../../apps/ui/lib/v4/money.js";
+import * as money from "../../apps/ui/lib/v4/money.js";
 import { quotaMomentBetween } from "../../apps/ui/lib/v4/useQuotaMoments.js";
 import type { DigTarget, DigView, V4DigPick, V4OpenQuestion, V4Path } from "../../apps/ui/lib/v4/types.js";
 
@@ -98,14 +99,11 @@ describe("read-f19 / public-f14 / map-f33: the window a share is of", () => {
     }
   });
 
-  it("map-f9: this question's share from the run read's optional field, checked", () => {
-    expect(questionShareOf({ question_share: { scope: "PERSON_DAY", percent: 11 } })).toEqual({ scope: "PERSON_DAY", percent: 11 });
-    expect(questionShareOf({ question_share: { scope: "PERSON_GRANT", percent: 11 } })).toBeNull();
-    expect(questionShareOf({ question_share: { scope: "PERSON_DAY", percent: 1.5 } })).toBeNull();
-    expect(questionShareOf({ question_share: { scope: "PERSON_DAY", percent: -1 } })).toBeNull();
-    expect(questionShareOf({ run_ref: "r" })).toBeNull();
-    expect(questionShareOf(null)).toBeNull();
-    expect(word("v4.debate.questionShare.PERSON_DAY", { percent: 11 })).toBe("This question: 11% of today");
+  it("map-f9's \"This question: 11% of today\" is gone: the server never sent `question_share`; the live line says what a debate used", () => {
+    // The run read's own figures took its place (lib/v4/money.ts liveShareLine and runShareLines, read from `quota_so_far_basis_points`).
+    expect(Object.keys(money).filter((name) => /questionShare/iu.test(name))).toEqual([]);
+    expect(Object.keys(CATALOG).filter((key) => key.startsWith("v4.debate.questionShare."))).toEqual([]);
+    expect(word("v4.share.live.about", { used: "1.2", expected: "3.0" })).toBe("Used so far: 1.2% of your month, of about 3.0% expected.");
   });
 });
 
