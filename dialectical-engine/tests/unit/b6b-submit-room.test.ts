@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Pool, PoolClient, QueryResult } from "pg";
 import { AskAlreadyWaitingRefusal, AskRefusal, PostgresAskApplication, ReleaseNotServedError, type RunCreationSettings } from "@debateai/api";
 import { WorkItemRepository } from "@debateai/battery";
-import { PLAN_TIER_ROSTERS, type AskRequest, type Session } from "@debateai/contract";
+import { AskAcceptedSchema, PLAN_TIER_ROSTERS, type AskRequest, type RunQuotaExpected, type Session } from "@debateai/contract";
 import { RunRepository } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { LivenessRepository } from "@debateai/liveness";
@@ -86,6 +86,8 @@ function arrange(input: {
   readonly extra?: Partial<RunCreationSettings>;
   /** Side-by-side C4: what the dispatcher throws after its step (the routed dispatcher's RELEASE_NOT_SERVED refusal). */
   readonly dispatchError?: Error;
+  /** 0243: the decision measured an expected figure, and the room answers this as stored (null: none stored or shown). */
+  readonly stored?: RunQuotaExpected | null;
 } = {}) {
   const order: string[] = [];
   const recorded: unknown[] = [];
@@ -123,8 +125,17 @@ function arrange(input: {
     },
     decide: async (_question, apply) => {
       order.push("decide");
-      return apply({ admission: input.decision ?? START, estimateMicros: 1_234, now: NOW, tx: TX });
+      return apply({ admission: input.decision ?? START, estimateMicros: 1_234, now: NOW, tx: TX,
+        ...(input.stored === undefined ? {} : { expected: Object.freeze({ figure: Object.freeze({ typicalMicros: 1_100, lowMicros: 880,
+          highMicros: 1_375, basis: "MEASURED" as const, measuredRuns: 6 }), share: null }) }) });
     },
+    ...(input.stored === undefined ? {} : {
+      recordExpected: async (tx: PoolClient) => {
+        if (tx !== TX) throw new Error("test: the expected figure must be stored on the decision's transaction");
+        order.push("recordExpected");
+        return input.stored ?? null;
+      }
+    }),
     enterWait: async (tx) => {
       if (tx !== TX) throw new Error("test: the wait row must be written on the decision's transaction");
       step("enterWait");
@@ -256,6 +267,22 @@ describe("B6b an ask with a room", () => {
     expect(enqueueOn).not.toHaveBeenCalled();
     const lines = logged.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
     expect(lines).toEqual([{ event: "api.ask.waiting", runId: RUN_ID, scope: "SITE_DAY" }]);
+  });
+
+  it("0243: the ask answers the expected figure as stored with the hold or the place in line, the one the page shows from then on", async () => {
+    const shown: RunQuotaExpected = { basis: "MEASURED", month_permille: 7, month_low_permille: 6, month_high_permille: 9 };
+    const started = arrange({ stored: shown });
+    const queued = await started.submit();
+    expect(queued).toEqual({ run_ref: RUN_ID, status: "QUEUED", quota_expected: shown });
+    expect(AskAcceptedSchema.parse(queued)).toEqual(queued);
+    expect(started.order.slice(started.order.indexOf("openStart"), started.order.indexOf("openStart") + 3)).toEqual(["openStart", "recordExpected", "enqueue"]);
+    vi.restoreAllMocks();
+    const waiting = arrange({ decision: WAIT, stored: shown });
+    expect(await waiting.submit()).toMatchObject({ status: "WAITING", quota_expected: shown });
+    expect(waiting.order.slice(-3)).toEqual(["enterWait", "recordExpected", "release"]);
+    vi.restoreAllMocks();
+    // None shown (a team-funded person) or none stored: nothing answered.
+    await expect(arrange({ stored: null }).submit()).resolves.toEqual({ run_ref: RUN_ID, status: "QUEUED" });
   });
 
   it("WAIT for the person's own debates (Important 1): the 202 says so, with the next tick as its start", async () => {

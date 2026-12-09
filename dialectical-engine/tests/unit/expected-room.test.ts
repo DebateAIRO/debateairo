@@ -13,6 +13,7 @@ import {
   type ExpectedRoomEstimator, type RoomDecisionContext, type RoomQuestion
 } from "../../apps/api/src/ask-room.js";
 import type { WaitingRun } from "@debateai/db";
+import { RunQuotaExpectedSchema } from "@debateai/contract";
 import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
 import { expectedPlanOf, expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
 
@@ -243,19 +244,27 @@ describe("the read and the ask agree", () => {
     expect(estimated).toBe(0);
   });
 
-  it("what is stored is what the decision returned: the figure and the shares as shown; nothing without a store", async () => {
+  it("what is stored is what the decision returned: the figure and the shares as shown, answered back as stored; nothing without a store", async () => {
     const stored: StoredExpected[] = [];
     const room = roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator(), stored });
     const runId = "11111111-1111-4111-8111-111111111244";
+    let answered: unknown;
     const context = await room.decide(READ, async (decided: RoomDecisionContext) => {
-      await room.recordExpected(decided.tx, runId, decided.expected!);
+      answered = await room.recordExpected(decided.tx, runId, decided.expected!);
       return decided;
     });
     expect(stored).toEqual([{ runId, figure: context.expected!.figure, share: storedExpectedShareOf(context.expected!.share!) }]);
     expect(stored[0]!.share).toEqual({ monthPermille: 7, monthLowPermille: 3, monthHighPermille: 13, day: { permille: 66, lowPermille: 33, highPermille: 132 } });
-    // Without a store (a spend that cannot write it), nothing happens.
+    // The ask answers the stored figure as the person reads it back: the basis and the month's shares, never an amount.
+    expect(answered).toEqual({ basis: context.expected!.figure.basis, month_permille: 7, month_low_permille: 3, month_high_permille: 13 });
+    expect(RunQuotaExpectedSchema.parse(answered)).toEqual(answered);
+    // A team-funded person is shown none: stored with no shares, and none answered.
+    const funded = await room.decide(READ, async (decided: RoomDecisionContext) =>
+      room.recordExpected(decided.tx, runId, { figure: decided.expected!.figure, share: null }));
+    expect(funded).toBeNull();
+    // Without a store (a spend that cannot write it), nothing happens and nothing is answered.
     const bare = roomWith({ windows: [PAID_DAY, PAID_MONTH], expected: async () => expectedEstimator() });
-    await bare.decide(READ, async (decided) => bare.recordExpected(decided.tx, runId, decided.expected!));
+    expect(await bare.decide(READ, async (decided) => bare.recordExpected(decided.tx, runId, decided.expected!))).toBeNull();
   });
 
   it("a waiting run starts holding its stored high member; one asked before the step holds today's figure", async () => {

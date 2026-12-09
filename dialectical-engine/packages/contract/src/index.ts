@@ -391,7 +391,11 @@ export const AskAcceptedSchema = z.object({
   // whether the per-run money ceiling stepped it down. Optional, so an accepted ask without
   // them reads exactly as before (QUEUED or WAITING alike; paid plans S1a).
   model_strength_applied: ModelStrengthSchema.optional(),
-  model_strength_stepped_down: z.boolean().optional()
+  model_strength_stepped_down: z.boolean().optional(),
+  // 0243: what the debate is expected to take of the person's month, as stored with its hold or its place in line (the shares as shown
+  // before Start, RunQuotaExpectedSchema). A room read before it may have measured the kind otherwise; from Start on the page shows this
+  // stored figure (and GET /v1/runs/:id `quota_expected`, the same row). Absent where none was stored or none is shown.
+  quota_expected: RunQuotaExpectedSchema.optional()
 }).strict().superRefine((accepted, context) => {
   const waiting = accepted.status === "WAITING";
   if (waiting !== (accepted.waits_until !== undefined) || waiting !== (accepted.waiting_scope !== undefined)) {

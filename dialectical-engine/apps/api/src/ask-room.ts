@@ -1,6 +1,6 @@
 import { validatePreviewProviderTestConfig, previewPlanTierRosters, type PreviewProviderTestConfig } from "@debateai/providers";
 import type { Pool, PoolClient } from "pg";
-import { PLAN_TIER_ROSTERS, digSharePercent, type AskRequest, type DigLinkMode } from "@debateai/contract";
+import { PLAN_TIER_ROSTERS, digSharePercent, type AskRequest, type DigLinkMode, type RunQuotaExpected } from "@debateai/contract";
 import { exhaustive, TypedDomainError, type FundingBasis, type InternalGrant, type InternalRunFundingState } from "@debateai/kernel";
 import {
   BORROW_CARRIES_ACROSS_MONTH,
@@ -383,8 +383,12 @@ export interface AskRoomPort {
     now: Date;
   }>): Promise<void>;
   expectedStart(runId: string): Promise<ExpectedStart | null>;
-  /** 0243: the decision's expected figure stored for the run, on the decision's transaction (only there), after its hold or wait. */
-  recordExpected?(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<void>;
+  /**
+   * 0243: the decision's expected figure stored for the run, on the decision's transaction (only there), after its hold or wait; it
+   * answers the figure as stored, as the person reads it back (`ledger.read_own_run_expected`: the basis and the month's shares), or
+   * null when nothing was stored or none is shown (a team-funded person).
+   */
+  recordExpected?(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<RunQuotaExpected | null>;
 }
 
 /** A waiting run's expected start and the limit it waits for; `waitsFor` only when no reset is what it waits for. */
@@ -1048,11 +1052,13 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    * The expected figure the decision measured the question with, and its shares as the person was shown them, stored once for the
    * run on the decision's own transaction (0243), after its hold or its place in line. Nothing where the spend cannot store it.
    */
-  async recordExpected(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<void> {
+  async recordExpected(tx: PoolClient, runId: string, expected: ExpectedAtDecision): Promise<RunQuotaExpected | null> {
     const spend = this.#options.spend;
-    if (spend.recordExpectedFigure === undefined) return;
-    await spend.recordExpectedFigure(tx, { runId, figure: expected.figure,
-      share: expected.share === null ? null : storedExpectedShareOf(expected.share) });
+    if (spend.recordExpectedFigure === undefined) return null;
+    const share = expected.share === null ? null : storedExpectedShareOf(expected.share);
+    await spend.recordExpectedFigure(tx, { runId, figure: expected.figure, share });
+    return share === null ? null : Object.freeze({ basis: expected.figure.basis, month_permille: share.monthPermille,
+      month_low_permille: share.monthLowPermille, month_high_permille: share.monthHighPermille });
   }
 
   /**

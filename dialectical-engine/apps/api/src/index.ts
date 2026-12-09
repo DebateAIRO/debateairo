@@ -8475,7 +8475,10 @@ export class PostgresAskApplication implements AskApplication {
     // A20 (S1a): the assignment the decision pinned, read after the lease; a holder, so
     // the closure's assignment is never narrowed away by the compiler.
     // S2: it is the plan the decision actually pinned — the wake plan, or the plan for NOW.
-    const pinned: { assignment?: AdmittedModelAssignment; personRoomTight?: boolean } = {};
+    // 0243 (`storedExpected`): the expected figure as stored with the hold or the place in line. A room read before Start and this ask can
+    // measure a kind differently (it reached five finished runs in between, or a run of it ended); the stored figure is the one that holds
+    // from Start on, so the ask answers it, and the page shows it from then on (here, then GET /v1/runs/:id `quota_expected`).
+    const pinned: { assignment?: AdmittedModelAssignment; personRoomTight?: boolean; storedExpected?: RunQuotaExpected | null } = {};
     try {
       outcome = await withOwnerAskAdmissionLease(admissionPool, ownership, async (lease) => {
         // S2: the room's unlocked first look measured the person's windows; the
@@ -8615,7 +8618,7 @@ export class PostgresAskApplication implements AskApplication {
             setupStep = "WAITING_LINE";
             await room.enterWait(tx, runId, now);
             // 0243: what the person was shown, stored with the run's place in line (its start holds the same high member).
-            if (expected !== undefined) await room.recordExpected?.(tx, runId, expected);
+            if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
             return Object.freeze({
               kind: "WAIT" as const, runId, waitsUntil: admission.waitsUntil, scope: admission.worstScope,
               waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null
@@ -8637,7 +8640,7 @@ export class PostgresAskApplication implements AskApplication {
           // A START never keeps the plan's ask, so `evaluated` is S2's `chosen` here.
           await room.openStart(tx, { runId, access: ownership, heldMicros: evaluated.pickedHoldMicros ?? estimateMicros, now });
           // 0243: what the person was shown before Start, stored with the hold, so the page shows this figure from now on.
-          if (expected !== undefined) await room.recordExpected?.(tx, runId, expected);
+          if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
           // LAST: nothing may follow the first job inside the decision (see RunSetupStep).
           setupStep = "WORK_QUEUE";
           const workItemId = await this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });
@@ -8655,9 +8658,12 @@ export class PostgresAskApplication implements AskApplication {
       }
       throw error;
     }
-    const strengthFields = pinned.assignment === undefined ? {} : {
-      model_strength_applied: pinned.assignment.appliedStrength,
-      model_strength_stepped_down: pinned.assignment.steppedDown
+    const decidedFields = {
+      ...(pinned.assignment === undefined ? {} : {
+        model_strength_applied: pinned.assignment.appliedStrength,
+        model_strength_stepped_down: pinned.assignment.steppedDown
+      }),
+      ...(pinned.storedExpected === undefined || pinned.storedExpected === null ? {} : { quota_expected: pinned.storedExpected })
     };
     if (outcome.kind === "WAIT") {
       // Final fix wave S8b: a wait the hold alone decided (a switch, or the version not passed: SWITCHING; the site's cap:
@@ -8672,7 +8678,7 @@ export class PostgresAskApplication implements AskApplication {
         waits_until: outcome.waitsUntil.toISOString(),
         waiting_scope: outcome.scope,
         ...(outcome.waitsFor === null ? {} : { waits_for: outcome.waitsFor }),
-        ...strengthFields
+        ...decidedFields
       });
     }
     try {
@@ -8688,7 +8694,7 @@ export class PostgresAskApplication implements AskApplication {
     if (pinned.personRoomTight === true) {
       console.info(JSON.stringify(Object.freeze({ event: "api.ask.person_room_tight", runId: outcome.runId })));
     }
-    return Object.freeze({ run_ref: outcome.runId, status: "QUEUED" as const, ...strengthFields });
+    return Object.freeze({ run_ref: outcome.runId, status: "QUEUED" as const, ...decidedFields });
   }
 
   /**
