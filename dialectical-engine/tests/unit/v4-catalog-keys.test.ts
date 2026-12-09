@@ -767,7 +767,7 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.pointDig.heading",
   "v4.pointDig.hint",
   "v4.pointDig.aiChooses",
-  // One honest figure for what a debate takes (ACCURATE_ESTIMATE_LINES below are the owner's words): the forms the owner's sentences
+  // One honest figure for what a debate takes (ACCURATE_ESTIMATE_LINES below are pinned word for word): the forms those sentences
   // need that they do not give. A live share under 0.1% (as the finished line says it), a dig's line once it passed its expected
   // figure (today's dig wording: "This dig"), and a report that added less than 0.1%.
   "v4.share.live.aboutTiny",
@@ -778,8 +778,7 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
 ]);
 
 /**
- * The owner's choice of 9 Dec (the question dialog) for one honest figure of what a debate takes, word for word: before Start a first
- * estimate says its range (a dig's in today's dig words, with the report's line on the person's own map); while a debate runs, the live
+ * The sentences of one honest figure for what a debate takes, pinned word for word: before Start a first estimate says its range (a dig's in today's dig words, with the report's line on the person's own map); while a debate runs, the live
  * line beside what was expected, and the line once it passed the expected figure; after, what it used and what was expected ("This debate
  * used {percent}% of your month's quota." is today's v4.share.debateUsed), and what the report added so the two figures add up.
  */
@@ -797,8 +796,8 @@ const ACCURATE_ESTIMATE_LINES: Readonly<Record<string, string>> = Object.freeze(
   "v4.share.reportAdded": "The report used a further {percent}%."
 });
 
-describe("one honest figure for what a debate takes (the owner's choice of 9 Dec)", () => {
-  it("the owner's sentences are in the catalogue word for word, and wait on no drafted list", () => {
+describe("one honest figure for what a debate takes: its sentences", () => {
+  it("are in the catalogue word for word, and wait on no drafted list", () => {
     expect(Object.fromEntries(Object.keys(ACCURATE_ESTIMATE_LINES).map((key) => [key, catalog[key]]))).toEqual(ACCURATE_ESTIMATE_LINES);
     expect(Object.keys(ACCURATE_ESTIMATE_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
   });

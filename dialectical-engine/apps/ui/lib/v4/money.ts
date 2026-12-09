@@ -14,6 +14,7 @@ import { contractClient } from "../contractClient.js";
 import { readAskRoom, type AskRoom, type AskRoomQuery } from "../billing/room.js";
 import { dateLocale, formatDate, formatNumber } from "../i18n/translate.js";
 import { CLOCK_24H } from "./clock.js";
+import { sharedUsageRead } from "./usageRead.js";
 
 /*
  * The money rule (owner, 31 Oct 2026; dig model revision, "The money rule"), as the V4 pages say it. Users see shares
@@ -368,7 +369,8 @@ export function borrowLines(borrowed: readonly UsageBorrow[] | undefined): reado
 /** The borrow notices of the person's usage read; none when it cannot be read (billing off, a local site, a failure). */
 export async function readBorrowed(client: Pick<ContractClient, "getBillingUsage"> = contractClient): Promise<readonly UsageBorrow[]> {
   try {
-    const usage = await Promise.resolve().then(() => client.getBillingUsage());
+    // The same read as the header's circle at the same quota moment (lib/v4/usageRead.ts).
+    const usage = await sharedUsageRead(client);
     return "borrowed" in usage && usage.borrowed !== undefined ? usage.borrowed : [];
   } catch {
     return [];
@@ -458,6 +460,11 @@ function expectedValues(expected: RunQuotaExpected, locale: string): Readonly<Re
   };
 }
 
+/** A share in tenths of a percent as `sharePermilleText` prints it, in tenths: exact below 10%, the whole percent from 10%. */
+function printedTenths(permille: number): number {
+  return permille < 100 ? permille : Math.round(permille / 10) * 10;
+}
+
 /** The live line while a debate or dig runs, and how full its small bar is (0 to 1, of the expected high figure). */
 export type LiveShare = Readonly<{ line: MoneyLine; fill: number; over: boolean }>;
 
@@ -472,9 +479,12 @@ export function liveShareLine(soFarBasisPoints: number | null | undefined, expec
   locale: string): LiveShare | null {
   if (!isBasisPoints(soFarBasisPoints) || !expectedSays(expected)) return null;
   const first = expected.basis === "FIRST";
-  const highBasisPoints = Math.max(expected.month_high_permille, expected.month_permille) * 10;
+  const highPermille = Math.max(expected.month_high_permille, expected.month_permille);
+  const highBasisPoints = highPermille * 10;
   const tiny = soFarBasisPoints < 10;
-  const over = !tiny && soFarBasisPoints > highBasisPoints;
+  // Past the expected high figure as the line prints both (the use in tenths, the high in tenths below 10% and whole from 10%), so the
+  // line never says 3.0% is more than 3.0%, nor 12.0% more than 12%.
+  const over = !tiny && Math.round(soFarBasisPoints / 10) > printedTenths(highPermille);
   const values = { ...expectedValues(expected, locale), ...(tiny ? {} : { used: basisPointsText(soFarBasisPoints, locale) }) };
   const key = over
     ? (first ? (dig ? "v4.share.live.overBetweenDig" : "v4.share.live.overBetween") : (dig ? "v4.share.live.overAboutDig" : "v4.share.live.overAbout"))

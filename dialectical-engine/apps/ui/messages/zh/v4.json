@@ -600,7 +600,7 @@
   "v4.share.expectedAbout": "We expected about {expected}%.",
   "v4.share.expectedBetween": "We expected between {low}% and {high}%.",
   "v4.share.reportAdded": "The report used a further {percent}%.",
-  "v4.share.reportAddedTiny": "The report used less than 0.1% more.",
+  "v4.share.reportAddedTiny": "The report added less than 0.1%.",
   "v4.web.noSearch": "这一部分我们没有上网查阅：{reason}",
   "v4.web.noSearch.noReason": "这一部分我们没有上网查阅。",
   "v4.web.switchedOff": "这场辩论运行时，网络搜索已关闭。",

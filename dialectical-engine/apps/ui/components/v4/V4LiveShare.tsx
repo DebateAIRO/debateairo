@@ -11,7 +11,8 @@ import { quotaChanged } from "@/lib/v4/quotaPulse";
  * with a small bar: "Used so far: 1.2% of your month, of about 3.0% expected." Both figures ride on the run read the page already makes
  * every few seconds while the run is live (V4DebateClient's useWaitPolling): no read of its own, no new connection. The line takes a new
  * figure at a calm pace (LIVE_SHARE_EVERY_MS), and when the figure moved the header's quota circle reads again at that same moment
- * (quotaChanged). Once the run ends the line goes and nothing more is read for it. The expected figure is the one stored at Start: the run
+ * (quotaChanged), never while the tab is hidden: there the line keeps its figures, and the circle catches up once the tab is shown
+ * again, by its own read on the tab's return (lib/v4/quotaPulse.ts useQuotaRefresh). Once the run ends the line goes and nothing more is read for it. The expected figure is the one stored at Start: the run
  * read's `quota_expected`, or until that read carries it the ask's own answer (the start's hand-off), never a fresh room read. A
  * team-funded person and a debate asked before the figure was stored have none, and see nothing new. Nothing is kept in the browser.
  */
@@ -56,8 +57,9 @@ export function useLiveShare(run: RunProjection | null, askExpected: RunQuotaExp
     }
     takenAt.current = Date.now();
     setShown(Object.freeze({ runId, soFar, expected: figure }));
-    // The first figure is the page's own first look; every later one is a moment the quota moved, so the header's circle reads again.
-    if (same) quotaChanged();
+    // The first figure is the page's own first look; every later one is a moment the quota moved, so the header's circle reads again,
+    // unless no one sees it: a hidden tab's figures are read again when it is shown (useQuotaRefresh), so nothing is owed then.
+    if (same && document.visibilityState !== "hidden") quotaChanged();
     return undefined;
   }, [runId, soFar, expectedNow, shown, due]);
   return runId !== null && shown !== null && shown.runId === runId ? shown : null;

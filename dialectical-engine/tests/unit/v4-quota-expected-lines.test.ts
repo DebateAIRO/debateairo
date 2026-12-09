@@ -9,7 +9,9 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ContractClient, RunQuotaExpected, TypicalShare } from "@debateai/contract";
 import { createDebate } from "../../apps/ui/lib/api.js";
-import { liveShareLine, readRunShare, runShareLines, typicalShareLine, type MoneyLine } from "../../apps/ui/lib/v4/money.js";
+import { liveShareLine, readBorrowed, readRunShare, runShareLines, typicalShareLine, type MoneyLine } from "../../apps/ui/lib/v4/money.js";
+import { quotaChanged } from "../../apps/ui/lib/v4/quotaPulse.js";
+import { sharedUsageRead } from "../../apps/ui/lib/v4/usageRead.js";
 
 const english = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const say = (line: MoneyLine | null | undefined): string | null => line === null || line === undefined ? null
@@ -53,8 +55,10 @@ describe("while it runs", () => {
     expect(liveShareLine(120, MEASURED, false, "en")).toMatchObject({ fill: 0.3, over: false });
     expect(say(liveShareLine(400, MEASURED, false, "en")?.line)).toBe("Used so far: 4.0% of your month, of about 3.0% expected.");
     expect(liveShareLine(400, MEASURED, false, "en")).toMatchObject({ fill: 1, over: false });
-    expect(say(liveShareLine(401, MEASURED, false, "en")?.line))
-      .toBe("Used so far: 4.0% of your month. This debate is taking more than the about 3.0% we expected.");
+    // 401 basis points print 4.0, the high figure itself: not past it; 405 print 4.1.
+    expect(liveShareLine(401, MEASURED, false, "en")).toMatchObject({ over: false });
+    expect(say(liveShareLine(405, MEASURED, false, "en")?.line))
+      .toBe("Used so far: 4.1% of your month. This debate is taking more than the about 3.0% we expected.");
     expect(say(liveShareLine(510, MEASURED, true, "en")?.line))
       .toBe("Used so far: 5.1% of your month. This dig is taking more than the about 3.0% we expected.");
     expect(say(liveShareLine(120, FIRST, false, "en")?.line)).toBe("Used so far: 1.2% of your month, of between 2.0% and 4.5% expected.");
@@ -66,6 +70,25 @@ describe("while it runs", () => {
     expect(say(liveShareLine(9, FIRST, false, "en")?.line)).toBe("Used so far: less than 0.1% of your month, of between 2.0% and 4.5% expected.");
     expect(liveShareLine(1_320, { ...MEASURED, month_permille: 120, month_high_permille: 150 }, false, "ro")?.line.values)
       .toEqual({ used: "13,2", expected: "12" });
+  });
+
+  it("is past the expected figure only as both numbers are printed: never 3.0% more than 3.0%, nor 12.0% more than 12%", () => {
+    // Under 10% the high figure prints in tenths: 302 basis points print 3.0, not past 3.0; 305 print 3.1, past it.
+    const tight: RunQuotaExpected = { basis: "FIRST", month_permille: 30, month_low_permille: 20, month_high_permille: 30 };
+    expect(say(liveShareLine(302, tight, false, "en")?.line)).toBe("Used so far: 3.0% of your month, of between 2.0% and 3.0% expected.");
+    expect(liveShareLine(302, tight, false, "en")?.over).toBe(false);
+    expect(say(liveShareLine(305, tight, false, "en")?.line))
+      .toBe("Used so far: 3.1% of your month. This debate is taking more than the 2.0% to 3.0% we expected.");
+    // From 10% the high figure prints whole: 12.0% is not past 12%, 12.1% is.
+    const wide: RunQuotaExpected = { basis: "MEASURED", month_permille: 100, month_low_permille: 80, month_high_permille: 120 };
+    expect(say(liveShareLine(1_204, wide, false, "en")?.line)).toBe("Used so far: 12.0% of your month, of about 10% expected.");
+    expect(say(liveShareLine(1_205, wide, false, "en")?.line))
+      .toBe("Used so far: 12.1% of your month. This debate is taking more than the about 10% we expected.");
+    // A high figure that prints as 12 (12.4%): a use printed 12.4 is past what the line says was expected, as it reads.
+    const rounded: RunQuotaExpected = { basis: "FIRST", month_permille: 100, month_low_permille: 80, month_high_permille: 124 };
+    expect(liveShareLine(1_204, rounded, false, "en")?.over).toBe(false);
+    expect(say(liveShareLine(1_238, rounded, false, "en")?.line))
+      .toBe("Used so far: 12.4% of your month. This debate is taking more than the 8.0% to 12% we expected.");
   });
 
   it("says nothing without both figures, or for an expected figure of nothing", () => {
@@ -84,7 +107,7 @@ describe("after", () => {
     expect(sayAll(runShareLines({ basisPoints: 290, ownWorkBasisPoints: 290, expected: FIRST }, false, "en")))
       .toBe("This debate used 2.9% of your month's quota. We expected between 2.0% and 4.5%.");
     expect(sayAll(runShareLines({ basisPoints: 296, ownWorkBasisPoints: 290, expected: MEASURED }, false, "en")))
-      .toBe("This debate used 2.9% of your month's quota. We expected about 3.0%. The report used less than 0.1% more.");
+      .toBe("This debate used 2.9% of your month's quota. We expected about 3.0%. The report added less than 0.1%.");
     expect(sayAll(runShareLines({ basisPoints: 5, ownWorkBasisPoints: 5, expected: MEASURED }, false, "en")))
       .toBe("This debate used less than 0.1% of your month's quota. We expected about 3.0%.");
     // A dig carries no report: its line never speaks of one.
@@ -105,6 +128,37 @@ describe("after", () => {
     expect(read).toEqual({ basisPoints: 400, ownWorkBasisPoints: 290, expected: MEASURED, final: true });
     expect(await readRunShare("run:after", { readRun: async () => { throw new Error("down"); } } as never))
       .toEqual({ basisPoints: null, ownWorkBasisPoints: null, expected: null, final: false });
+  });
+});
+
+describe("the usage readers share one read per quota moment", () => {
+  it("the circle's read and the borrow notices' read at the same moment are one read; a later moment, or a read after it ended, is another", async () => {
+    const usage = { plan_id: "PLUS", windows: [], borrowed: [{ scope: "PERSON_DAY", run_ref: "run-a", percent: 4, next_window_starts_at: "2026-12-10T00:00:00.000Z" }] };
+    const client = { getBillingUsage: vi.fn(async () => usage) } as unknown as ContractClient;
+    // Both readers ask at the same moment, as both do after quotaChanged() and when the tab is shown again.
+    const [circle, borrowed] = await Promise.all([sharedUsageRead(client), readBorrowed(client)]);
+    expect(client.getBillingUsage).toHaveBeenCalledTimes(1);
+    expect(circle).toBe(usage);
+    expect(borrowed).toEqual(usage.borrowed);
+    // The read ended: a reader asking now reads again.
+    await sharedUsageRead(client);
+    expect(client.getBillingUsage).toHaveBeenCalledTimes(2);
+    // A quota moment while a read is out: a reader after it gets a read of its own, never the older answer.
+    const out = sharedUsageRead(client);
+    quotaChanged();
+    const after = sharedUsageRead(client);
+    expect(after).not.toBe(out);
+    await Promise.all([out, after]);
+    expect(client.getBillingUsage).toHaveBeenCalledTimes(4);
+  });
+
+  it("a failed read is every asker's at that moment: the circle keeps what it showed, the notices say none", async () => {
+    const client = { getBillingUsage: vi.fn(async () => { throw new Error("down"); }) } as unknown as ContractClient;
+    const circle = sharedUsageRead(client).then(() => "read", () => "failed");
+    const borrowed = readBorrowed(client);
+    expect(await circle).toBe("failed");
+    expect(await borrowed).toEqual([]);
+    expect(client.getBillingUsage).toHaveBeenCalledTimes(1);
   });
 });
 

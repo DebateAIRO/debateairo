@@ -195,7 +195,8 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
  * What the debates of the last 30 days were expected to take before Start and what their own work took: one summary line over the
  * finished ones (how many, the median of taken over expected, how many went above the high figure, how many were first estimates),
  * then each debate, newest first, with the figure as stored (about its typical, up to its high; or a first estimate's range), what it
- * took and taken over expected.
+ * took and, once it finished, taken over expected (a debate still running or stopped shows a dash: its use so far is no ratio, and the
+ * summary's median counts the finished ones alone).
  */
 function ExpectedRows({ expected, catalog, locale, cost, day, open }: { expected: AiCostExpected; catalog: MessageCatalog; locale: string;
   cost: (micros: number) => string; day: (at: string) => string; open: (ref: string) => void }) {
@@ -215,7 +216,8 @@ function ExpectedRows({ expected, catalog, locale, cost, day, open }: { expected
             ? t(catalog, `${K}.expected.firstRange`, { low: cost(row.low_micros), high: cost(row.high_micros) })
             : t(catalog, `${K}.expected.measured`, { typical: cost(row.typical_micros), high: cost(row.high_micros) }),
           cost(row.took_micros),
-          t(catalog, `${K}.expected.ratioValue`, { ratio: formatRatio(locale, row.took_micros / Math.max(1, row.typical_micros)) }),
+          row.state === "FINISHED" ? t(catalog, `${K}.expected.ratioValue`, { ratio: formatRatio(locale, row.took_micros / Math.max(1, row.typical_micros)) })
+            : <span aria-label={t(catalog, `${K}.expected.stateName.${row.state}`)} key="ratio">—</span>,
           t(catalog, `${K}.expected.stateName.${row.state}`),
           <Plain key="open" cls="out sm" aria-label={t(catalog, `${K}.recent.openLabel`, { id: row.run_id })} data-ai-cost-expected-open={row.run_id}
             onClick={() => open(row.run_id)}>{t(catalog, `${K}.recent.open`)}</Plain>

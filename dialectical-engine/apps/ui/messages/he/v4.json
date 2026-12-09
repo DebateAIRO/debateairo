@@ -618,7 +618,7 @@
   "v4.share.expectedAbout": "We expected about {expected}%.",
   "v4.share.expectedBetween": "We expected between {low}% and {high}%.",
   "v4.share.reportAdded": "The report used a further {percent}%.",
-  "v4.share.reportAddedTiny": "The report used less than 0.1% more.",
+  "v4.share.reportAddedTiny": "The report added less than 0.1%.",
   "v4.web.noSearch": "לא חיפשנו מידע ברשת על החלק הזה: {reason}",
   "v4.web.noSearch.noReason": "לא חיפשנו מידע ברשת על החלק הזה.",
   "v4.web.switchedOff": "החיפוש ברשת היה כבוי כשהדיון הזה רץ.",

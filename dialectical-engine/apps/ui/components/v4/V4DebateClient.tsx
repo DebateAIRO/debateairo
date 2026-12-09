@@ -970,7 +970,8 @@ function V4Debate({
   useEffect(() => {
     digQuotaRef.current = digQuota;
   });
-  // map-f9: "This question: 11% of today", when the run read says it (an optional server field), read again on each moment.
+  // What this debate uses of the month is said by its own lines: the live line while it runs (components/v4/V4LiveShare.tsx, from the
+  // run read above) and the finished line in the answer card (lib/v4/money.ts runShareLines, below).
 
   // ── The money rule (owner, 31 Oct): what running work borrowed from tomorrow or next week; map-f9: read again ─────
   // after each quota moment and when the person comes back to the tab (lib/v4/useBorrowed.ts).

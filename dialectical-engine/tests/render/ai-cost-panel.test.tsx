@@ -255,7 +255,8 @@ describe("the Owner's AI cost", () => {
       .toBe("Last 30 days: 2 asked, 1 finished. Taken ÷ expected, median: 1.10. Above the high figure: 0. First estimates: 0.");
     expect(cells("[data-ai-cost-expected-rows]")).toEqual([
       ["2 Dec 2026", "c1000000", "about $0.0330, up to $0.0413", "$0.0363", "1.10×", "Finished", "Show"],
-      ["1 Dec 2026", "c3000000 · Dig", "$0.0165 to $0.0396, first estimate", "$0.0110", "0.50×", "Running", "Show"]
+      // Still running: its use so far is no ratio, so a dash (the summary's median counts the finished alone).
+      ["1 Dec 2026", "c3000000 · Dig", "$0.0165 to $0.0396, first estimate", "$0.0110", "—", "Running", "Show"]
     ]);
     // A row's Show takes that debate apart in the first group.
     await act(async () => host.querySelector<HTMLButtonElement>(`[data-ai-cost-expected-open="${DEBATE}"]`)!.click());

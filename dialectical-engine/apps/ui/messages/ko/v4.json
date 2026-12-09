@@ -600,7 +600,7 @@
   "v4.share.expectedAbout": "We expected about {expected}%.",
   "v4.share.expectedBetween": "We expected between {low}% and {high}%.",
   "v4.share.reportAdded": "The report used a further {percent}%.",
-  "v4.share.reportAddedTiny": "The report used less than 0.1% more.",
+  "v4.share.reportAddedTiny": "The report added less than 0.1%.",
   "v4.web.noSearch": "이 부분은 웹에서 찾아보지 않았습니다: {reason}",
   "v4.web.noSearch.noReason": "이 부분은 웹에서 찾아보지 않았습니다.",
   "v4.web.switchedOff": "이 토론이 진행될 때 웹 검색이 꺼져 있었습니다.",

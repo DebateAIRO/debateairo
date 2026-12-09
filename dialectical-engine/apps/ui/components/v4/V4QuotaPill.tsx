@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FocusEvent } from "react";
 import { contractClient } from "@/lib/contractClient";
-import { readBillingUsage, type BillingUsage } from "@/lib/billing/usage";
+import type { BillingUsage } from "@/lib/billing/usage";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { useQuotaRefresh } from "@/lib/v4/quotaPulse";
+import { sharedUsageRead } from "@/lib/v4/usageRead";
 
 /*
  * The header's quota circle (the owner's answers of 5 Nov 2026: questions 14 B and 15, with both rounds of follow-ups).
@@ -108,9 +109,10 @@ function useQuotaUsage(wanted: boolean): Readonly<{ usage: BillingUsage | null; 
   const read = useCallback(() => {
     reads.current += 1;
     const mine = reads.current;
-    void readBillingUsage(contractClient).then((next) => {
+    // One read with the borrow notices at the same quota moment (sharedUsageRead).
+    void sharedUsageRead(contractClient).then((next) => {
       // The latest read wins; a failed read keeps what was shown (the circle never blinks out on a passing fault).
-      if (mine === reads.current && next !== null) setUsage(next);
+      if (mine === reads.current) setUsage(next);
       setAnswered(true);
     }, () => setAnswered(true));
   }, []);

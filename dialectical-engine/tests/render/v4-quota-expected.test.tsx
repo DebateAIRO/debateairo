@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useQuotaBeat } from "../../apps/ui/lib/v4/quotaPulse.js";
+import { useQuotaBeat, useQuotaRefresh } from "../../apps/ui/lib/v4/quotaPulse.js";
 import { handOffStart } from "../../apps/ui/lib/v4/startHandOff.js";
 import { RunProjectionSchema, type RunProjection, type RunQuotaExpected } from "../../packages/contract/src/index.js";
 import { advance, CATALOG, harness, mountMap, page, resetHarness, settle, unmountMap } from "./v4-debate-harness.js";
@@ -44,8 +44,20 @@ function running(runId: string, extra: Partial<RunProjection> = {}): RunProjecti
 /** The header's quota circle stands in here as anything that reads again at a quota moment: how many moments it heard. */
 let beatRoot: Root | null = null;
 let beatHost: HTMLDivElement | null = null;
+/** The header's circle reads on each quota moment and when the tab is shown again (useQuotaRefresh): how many reads it made. */
+let circleReads = 0;
 function Beat() {
+  useQuotaRefresh(() => {
+    circleReads += 1;
+  });
   return <span data-beat={String(useQuotaBeat())} />;
+}
+/** The tab hidden or shown again, as the browser says it. */
+async function tabShown(shown: boolean): Promise<void> {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (shown ? "visible" : "hidden") });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
 }
 async function mountBeat(): Promise<void> {
   beatHost = document.createElement("div");
@@ -58,6 +70,7 @@ const beat = (): number => Number(beatHost!.querySelector("[data-beat]")!.getAtt
 beforeEach(async () => {
   vi.useFakeTimers();
   resetHarness();
+  circleReads = 0;
   await mountBeat();
 });
 
@@ -67,6 +80,7 @@ afterEach(async () => {
   beatHost?.remove();
   beatRoot = null;
   beatHost = null;
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   vi.useRealTimers();
 });
 
@@ -183,6 +197,30 @@ describe("while a debate runs: the live line beside what was expected", () => {
     expect(live()).toBeNull();
   });
 
+  it("in a hidden tab the line keeps moving but no quota moment is sent; shown again, the circle catches up with one read", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = running(runId, { quota_so_far_basis_points: 120, quota_expected: MEASURED });
+    await mountMap(1600, runId);
+    const heard = beat();
+    await tabShown(false);
+    const readsWhenHidden = circleReads;
+    harness.run = running(runId, { quota_so_far_basis_points: 180, quota_expected: MEASURED });
+    await advance(30_000);
+    await settle();
+    harness.run = running(runId, { quota_so_far_basis_points: 240, quota_expected: MEASURED });
+    await advance(30_000);
+    await settle();
+    // The line took the new figures from the page's own run read, and nobody was asked to read usage while no one saw it.
+    expect(flat(live())).toBe("Used so far: 2.4% of your month, of about 3.0% expected.");
+    expect(beat()).toBe(heard);
+    expect(circleReads).toBe(readsWhenHidden);
+    // Shown again: the circle reads once (its own read on the tab's return), and no extra moment is sent for what passed meanwhile.
+    await tabShown(true);
+    await settle();
+    expect(circleReads).toBe(readsWhenHidden + 1);
+    expect(beat()).toBe(heard);
+  });
+
   it("a failed debate keeps today's sentences, with no live line", async () => {
     const runId = crypto.randomUUID();
     harness.run = RunProjectionSchema.parse({ run_ref: runId, question_line: "Should the town open its pool in winter?", state: "FAILED",
@@ -210,7 +248,7 @@ describe("after: what it used, and what was expected", () => {
   it("a report that added less than 0.1% says so", async () => {
     harness.runShare = { basisPoints: 295, ownWorkBasisPoints: 290, expected: MEASURED };
     await mountMap(1600, crypto.randomUUID());
-    expect(finished()).toBe("This debate used 2.9% of your month's quota. We expected about 3.0%. The report used less than 0.1% more.");
+    expect(finished()).toBe("This debate used 2.9% of your month's quota. We expected about 3.0%. The report added less than 0.1%.");
   });
 
   it("a debate asked before the figure was stored keeps today's line; a team-funded person sees none", async () => {
