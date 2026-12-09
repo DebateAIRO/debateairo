@@ -139,6 +139,7 @@ apps/api/src/index.ts
 apps/api/src/investigation-report.ts
 apps/api/src/italy-approval.ts
 apps/api/src/late-work-mail.ts
+apps/api/src/late-work-room.ts
 apps/api/src/legacy-claim.ts
 apps/api/src/legal.ts
 apps/api/src/length-guidance-ask.ts
