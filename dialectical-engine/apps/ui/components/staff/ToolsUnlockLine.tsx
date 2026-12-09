@@ -9,9 +9,14 @@ import { I, Note } from "@/components/ui/kit";
 import { Btn } from "./StaffParts";
 
 const K = "staff.toolsUnlock";
-/** Read again this often while the hour is being started, and after an hour started by hand, whose end the page does not know. */
+/**
+ * The only reads the line makes by itself, besides the read and the ask right after a key touch. Every staff read slides the team
+ * session's 15-minute idle limit, so the line never reads on a schedule that could keep a forgotten page signed in: while the hour
+ * is being started it reads every few seconds, for at most five minutes in all; at the end of an hour asked this way it reads once.
+ * An hour started by hand (no end known) is not read again until the next key touch.
+ */
 const UNLOCKING_POLL_MS = 5_000;
-const BY_HAND_POLL_MS = 120_000;
+const UNLOCKING_LIMIT_MS = 5 * 60_000;
 /** A moment past the hour's end, when the lock is read again. */
 const AFTER_END_MS = 5_000;
 
@@ -44,12 +49,15 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
   const api = useMemo(() => client ?? createToolsUnlockClient(), [client]);
   const [view, setView] = useState<View | null>(null);
   const reads = useRef(0);
+  /** When this touch's "being unlocked" began (the page's clock); null outside it. */
+  const unlockingSince = useRef<number | null>(null);
   useEffect(() => () => { reads.current++; api.cancel(); }, [api]);
 
   // A new key touch: read the lock; while it is locked and the day's limit is not reached, ask for the hour.
   useEffect(() => {
     if (touches === 0) return;
     const mine = ++reads.current;
+    unlockingSince.current = null;
     void (async () => {
       let state: ToolsUnlockState;
       try {
@@ -73,13 +81,24 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
     })();
   }, [api, touches]);
 
-  // While the hour is being started, read again every few seconds; once it runs, read again when it ends.
+  // While the hour is being started, read again every few seconds, for at most five minutes; once an hour asked this way runs, read
+  // once when it ends. Nothing else is read until the next key touch.
   useEffect(() => {
     if (view === null) return;
     const { state } = view;
-    const delay = state.state === "UNLOCKING" ? UNLOCKING_POLL_MS
-      : state.state === "UNLOCKED" ? (state.until === null ? BY_HAND_POLL_MS : Math.max(1_000, Date.parse(state.until) - Date.now() + AFTER_END_MS))
-        : null;
+    if (state.state !== "UNLOCKING") unlockingSince.current = null;
+    else unlockingSince.current ??= Date.now();
+    let delay: number | null = null;
+    if (state.state === "UNLOCKING") {
+      // Still being started after five minutes: the hour did not come; the page stops asking and offers one more touch.
+      if (Date.now() - unlockingSince.current! >= UNLOCKING_LIMIT_MS) {
+        setView({ state: { ...state, state: "LOCKED", until: null }, note: `${K}.notFinished` });
+        return;
+      }
+      delay = Math.min(UNLOCKING_POLL_MS, unlockingSince.current! + UNLOCKING_LIMIT_MS - Date.now());
+    } else if (state.state === "UNLOCKED" && state.until !== null) {
+      delay = Math.max(1_000, Date.parse(state.until) - Date.now() + AFTER_END_MS);
+    }
     if (delay === null) return;
     const mine = reads.current;
     const timer = setTimeout(() => {
@@ -88,8 +107,13 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
         // Locked again: after an hour that ran, it ended; after one that was being started, it did not finish.
         const note = next.state !== "LOCKED" ? null : state.state === "UNLOCKED" ? `${K}.ended` : `${K}.notFinished`;
         setView({ state: next, note });
-      }, () => undefined);
-    }, Math.min(delay, 2_147_483_647));
+      }, () => {
+        if (mine !== reads.current) return;
+        // The read failed (the team session may have ended): the line never keeps saying what it can no longer know. At the end
+        // of the hour it is known to be over, so the lock and one more touch are shown; while being unlocked nothing is shown.
+        setView(state.state === "UNLOCKED" ? { state: { ...state, state: "LOCKED", until: null }, note: `${K}.ended` } : null);
+      });
+    }, Math.min(Math.max(delay, 0), 2_147_483_647));
     return () => clearTimeout(timer);
   }, [api, view]);
 

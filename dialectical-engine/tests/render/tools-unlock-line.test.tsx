@@ -153,6 +153,72 @@ describe("after the key touch", () => {
   });
 });
 
+describe("the line never keeps a team session alive, and never shows what it can no longer know", () => {
+  it("an hour started by hand is not read again on a schedule: half an hour later the line has made no read of its own", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const here = lock([{ state: "UNLOCKED", until: null, used_today: 0, day_limit: 10 }]);
+    await mount(here.client);
+    await touch();
+    expect(here.calls).toEqual(["read"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+    await settle();
+    expect(here.calls).toEqual(["read"]);
+    expect(content()).toContain(E["staff.toolsUnlock.unlocked"]);
+  });
+
+  it("being unlocked is read every few seconds for at most five minutes; then the line stops reading and offers one more touch", async () => {
+    // The page's clock moves with the timers here: the five minutes are counted on it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const here = lock([LOCKED, UNLOCKING], [UNLOCKING]);
+    await mount(here.client);
+    await touch();
+    for (let second = 0; second < 10 * 60; second += 5) await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    await settle();
+    const reads = here.calls.filter((call) => call === "read").length;
+    // The read after the touch, then one every five seconds for five minutes.
+    expect(reads).toBeLessThanOrEqual(1 + 60);
+    expect(reads).toBeGreaterThan(50);
+    expect(host.querySelector("[data-tools-unlock]")?.getAttribute("data-tools-unlock")).toBe("LOCKED");
+    expect(content()).toContain(E["staff.toolsUnlock.notFinished"]);
+    expect(button(E["staff.toolsUnlock.again"]!)).toBeDefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+    expect(here.calls.filter((call) => call === "read")).toHaveLength(reads);
+  });
+
+  it("a read that fails at the hour's end (the team session ended) shows the lock and one more touch, never the old end time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const until = new Date(Date.now() + 1_000).toISOString();
+    const shown = E["staff.toolsUnlock.unlockedUntil"]!.replace("{time}", formatDate("en", until, { hour: "2-digit", minute: "2-digit" }));
+    const here = lock([{ state: "UNLOCKED", until, used_today: 1, day_limit: 10 }, refused(401, "STAFF_AUTHORITY_INVALID")]);
+    await mount(here.client);
+    await touch();
+    expect(content()).toContain(shown);
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
+    await settle();
+    expect(here.calls).toEqual(["read", "read"]);
+    expect(content()).not.toContain(shown);
+    expect(host.querySelector("[data-tools-unlock]")?.getAttribute("data-tools-unlock")).toBe("LOCKED");
+    expect(content()).toContain(E["staff.toolsUnlock.ended"]);
+    expect(button(E["staff.toolsUnlock.again"]!)).toBeDefined();
+    // And nothing more is read by itself.
+    await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+    expect(here.calls).toEqual(["read", "read"]);
+  });
+
+  it("a read that fails while the hour is being started stops the line rather than leave it saying so", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const here = lock([LOCKED, refused(401, "STAFF_AUTHORITY_INVALID")], [UNLOCKING]);
+    await mount(here.client);
+    await touch();
+    expect(content()).toContain(E["staff.toolsUnlock.unlocking"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    await settle();
+    expect(host.querySelector("[data-tools-unlock]")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+    expect(here.calls).toEqual(["read", "ask", "read"]);
+  });
+});
+
 describe("the texts and the audit list", () => {
   it("English and Romanian hold the same keys; the Romanian buttons speak formally", () => {
     const keys = Object.keys(E).filter((key) => key.startsWith("staff.toolsUnlock.") || key === "staff.event.TEAM_TOOLS_UNLOCKED").sort();
