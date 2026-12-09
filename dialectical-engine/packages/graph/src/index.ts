@@ -551,6 +551,8 @@ export class GraphRepository {
       const value = await withWriteTransaction(this.pool, async (client) => {
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [runId]);
         const result = await operation(new GraphWriter(client, runId, leasedContent));
+        // Inside the transaction, which holds the run's lock and the sequence row: a lease given back meanwhile (its copy
+        // of the debate ended) fails this at once, so nothing is kept and the next writer is not held up.
         await leasedContent.assertLive();
         return result;
       });

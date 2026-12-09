@@ -626,6 +626,10 @@ export async function acquireRunContentLease(
           invalidated ??= error;
         },
         assertLive: async () => {
+          // Once the lease is given back (released, or ended by its signal), its connection is no longer its own: it may be
+          // back in the pool and serving someone else, who may even be waiting on the caller's own locks. Asked there, the
+          // check would queue behind that caller and could wait for ever, so it fails at once instead.
+          if (released) throw new Error("PRIVATE_STREAM_CLOSED");
           const result = await abortablePrivateWork(() => client.query<{ run_id: string; live: boolean }>(
             `SELECT run.run_id,
                     CASE WHEN run.content_encryption_version=1
@@ -664,14 +668,45 @@ export function isRunContentLeaseHeld(): boolean {
   return contentLeaseScope.getStore() !== undefined;
 }
 
+/** True from just before `lease` is handed to its holder until its release (or its signal) begins. */
+function runContentLeaseHeld(lease: RunContentLease): boolean {
+  return liveRunContentLeases.get(lease.client) === lease;
+}
+
+/**
+ * The lease the calling context holds on `pool`, to borrow. A scope whose lease was given back holds none. Work its holder
+ * started can outlive the lease: a copy of a debate that ended leaves the calls it had already sent, and their receipts are
+ * written after it. Such work takes a lease of its own, as a caller outside any lease does.
+ */
+function heldContentLeaseScope(pool: Pool): ContentLeaseScopeState | undefined {
+  const current = contentLeaseScope.getStore();
+  return current?.pool === pool && runContentLeaseHeld(current.lease) ? current : undefined;
+}
+
+/**
+ * Runs `use` on a lease this context borrowed: on that lease while it is held. It can be given back while its borrower is
+ * still working, and its connection is then never used again (see `assertLive`). Inside a write transaction the borrower
+ * fails at once, so the transaction rolls back and lets its locks go (taking another connection there would keep it open
+ * while waiting). Outside one, `use` runs on a short lease of the same runs of its own.
+ */
+async function onBorrowedLease<T>(
+  pool: Pool,
+  lease: RunContentLease,
+  use: (held: RunContentLease) => Promise<T>
+): Promise<T> {
+  if (runContentLeaseHeld(lease)) return use(lease);
+  if (writeTransaction.getStore() === true) throw new Error("PRIVATE_STREAM_CLOSED");
+  return contentLeaseScope.exit(() => withRunContentLease(pool, lease.runIds, use));
+}
+
 export async function withRunContentLease<T>(
   pool: Pool,
   runIds: readonly string[],
   use: (lease: RunContentLease) => Promise<T>
 ): Promise<T> {
-  const current = contentLeaseScope.getStore();
+  const current = heldContentLeaseScope(pool);
   const requested = [...new Set(runIds)].sort();
-  if (current?.pool === pool) {
+  if (current !== undefined) {
     if (!requested.every((runId) => current.lease.runIds.includes(runId))) {
       throw new TypedDomainError(
         "CONTENT_LEASE_SCOPE_EXPANSION_FORBIDDEN",
@@ -680,7 +715,7 @@ export async function withRunContentLease<T>(
     }
     await current.lease.assertLive();
     const value = await use(current.lease);
-    await current.lease.assertLive();
+    await onBorrowedLease(pool, current.lease, (held) => held.assertLive());
     return value;
   }
   const lease = await acquireRunContentLease(pool, runIds);
@@ -715,8 +750,8 @@ export async function withOwnRunContentLease<T>(
   runId: string,
   use: (lease: RunContentLease) => Promise<T>
 ): Promise<T> {
-  const current = contentLeaseScope.getStore();
-  if (current?.pool === pool && current.lease.runIds.includes(runId)) {
+  const current = heldContentLeaseScope(pool);
+  if (current !== undefined && current.lease.runIds.includes(runId)) {
     return withRunContentLease(pool, [runId], use);
   }
   return contentLeaseScope.exit(async () => {
@@ -798,22 +833,26 @@ export async function prepareLeasedContentEncryptionForRuns(
   signal?: AbortSignal
 ): Promise<ReadonlyMap<string, LeasedPreparedRunContentCipher>> {
   const requested = [...new Set(requestedRunIds)].sort();
-  const current = contentLeaseScope.getStore();
-  if (current?.pool === pool
+  const current = heldContentLeaseScope(pool);
+  if (current !== undefined
     && !requested.every((runId) => current.lease.runIds.includes(runId))) {
     throw new TypedDomainError(
       "CONTENT_LEASE_SCOPE_EXPANSION_FORBIDDEN",
       "A nested private-content lease cannot expand its run scope"
     );
   }
-  const borrowed = current?.pool === pool;
-  const lease = borrowed ? current.lease : await acquireRunContentLease(pool, requested, signal);
+  const borrowed = current !== undefined;
+  const lease = current !== undefined ? current.lease : await acquireRunContentLease(pool, requested, signal);
+  // A borrowed lease can be given back while this works, or while its holder still uses what this returns (`onBorrowedLease`).
+  const onLease = <T>(use: (held: RunContentLease) => Promise<T>): Promise<T> =>
+    borrowed ? onBorrowedLease(pool, lease, use) : use(lease);
+  const assertLive = (): Promise<void> => onLease((held) => held.assertLive());
   const preparedByRun = new Map<string, PreparedRunContentCipher | null>();
   try {
-    await lease.assertLive();
+    await assertLive();
     const cipher = contentCipherFor(pool);
     for (const runId of requested) {
-      const enabled = await abortablePrivateWork(() => runUsesContentEncryption(lease.client, runId), signal);
+      const enabled = await abortablePrivateWork(() => onLease((held) => runUsesContentEncryption(held.client, runId)), signal);
       if (!enabled) {
         preparedByRun.set(runId, null);
         continue;
@@ -829,7 +868,7 @@ export async function prepareLeasedContentEncryptionForRuns(
         ? cipher.prepareRun(runId)
         : contentLeaseScope.run(Object.freeze({ pool, lease }), () => cipher.prepareRun(runId)), signal, late => late.close()));
     }
-    await lease.assertLive();
+    await assertLive();
     let closed = false;
     const closeAll = async (): Promise<void> => {
       if (closed) return;
@@ -842,7 +881,7 @@ export async function prepareLeasedContentEncryptionForRuns(
       result.set(runId, Object.freeze({
         prepared: preparedByRun.get(runId) ?? null,
         lease,
-        assertLive: lease.assertLive,
+        assertLive,
         close: closeAll
       }));
     }

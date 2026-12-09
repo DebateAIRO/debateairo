@@ -241,3 +241,6 @@ tests/integration/late-work-0242.test.ts
 # member; the person's own shares and nothing for anyone else, a team-funded debate or an older one; the Owner's comparison; an
 # erased debate; who may call what; and the step applied twice.
 tests/integration/run-expected-figure-0243.test.ts
+# A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
+# that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
+tests/integration/aborted-copy-graph-write.test.ts
