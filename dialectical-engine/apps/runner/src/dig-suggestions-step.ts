@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { DIG_LEVEL_MAX, PATH_ID_PATTERN, WEB_CONTRACT_LIMITS, type DigSuggestion } from "@debateai/contract";
 import {
   PATH_SUGGESTIONS_CARRIER, PostgresDigPicksRunnerRepository, PostgresInvestigationRunnerRepository, PostgresPathSuggestionsRepository,
-  encryptAttestedContentForRun, withRunContentLease, type Pool
+  decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeasedContentEncryptionForRuns, withRunContentLease, type Pool
 } from "@debateai/db";
 import {
   WEB_SUGGEST_DIG_PROMPT_CONTRACT, WEB_SUGGEST_PROMPT_CONTRACT, classifyStructuredArtifact, parseStructuredArtifact, webSuggestDigMaterialFields,
@@ -45,11 +45,25 @@ import type { PathRewriteDigPath, PathRewriteQuestion } from "./path-rewrite-mat
  * - A call that fails leaves that path without suggestions (the person may still add their own view); nothing stops the rewrite.
  *   The set it keeps says it failed (`failed`), never that none were offered, so the page tells the two apart.
  * - Slips: code's salvage first (a suggestion resting on a point this path does not have is dropped, the rest kept), then the
- *   gateway's smallest follow-up, then none. No backup AI yet: one would have to be counted in the share shown before a dig.
+ *   gateway's smallest follow-up; then the same AI asked again by the tree's sweep, a few times after a growing pause
+ *   (DIG_SUGGESTIONS_ASKS), at the same call site, so only within that site's allowance of attempts: once it is used up, the set stays
+ *   failed. No backup AI yet: one would have to be counted in the share shown before a dig.
  */
 
-/** One path's offer: the suggestions kept, and `failed` when the call failed or its reply did not parse (nothing was offered). */
-export type DigPathSuggestions = Readonly<{ position_ref: string; suggestions: readonly DigSuggestion[]; failed?: true }>;
+/**
+ * How many times the AI is asked for one path's suggestions in all, and the pause before each ask after the first (from when the
+ * failed set before it was kept). The sweep that asks again walks a dig every few minutes for days, so both pauses fall inside it.
+ */
+export const DIG_SUGGESTIONS_ASKS = Object.freeze({ most: 3, pausesMs: Object.freeze([20 * 60_000, 2 * 60 * 60_000]) });
+
+/** The refusal of a call whose call site has used its whole allowance of attempts: asking again would buy nothing more. */
+const CALL_SITE_ALLOWANCE_SPENT = "CALL_BUDGET_EXHAUSTED";
+
+/**
+ * One path's offer: the suggestions kept, and `failed` when the call failed or its reply did not parse (nothing was offered);
+ * `spent` when it failed because its call site's allowance was used up (it is not asked again).
+ */
+export type DigPathSuggestions = Readonly<{ position_ref: string; suggestions: readonly DigSuggestion[]; failed?: true; spent?: true }>;
 
 /** One dig's suggestions to write, handed by the rewrite (path-rewrite.ts). */
 export type DigSuggestionsJob = Readonly<{
@@ -73,18 +87,42 @@ export function digSuggestionIdOf(digRunId: string, positionRef: string, at: num
 
 /**
  * A set of suggestions as 0141 seals it. `failed`: the AI could not make suggestions this time (its call failed, or its reply did
- * not parse), so the empty list is not "none offered".
+ * not parse), so the empty list is not "none offered"; `asks`, on a failed set: how many times the AI has been asked for the path
+ * (DIG_SUGGESTIONS_ASKS.most once its call site's allowance is used up).
  */
-export type PathSuggestionsContent = Readonly<{ suggestions: readonly DigSuggestion[]; failed?: true }>;
+export type PathSuggestionsContent = Readonly<{ suggestions: readonly DigSuggestion[]; failed?: true; asks?: number }>;
+/** A path whose newest set says the AI failed: how many times it was asked, and when that set was kept. */
+export type FailedPathSuggestions = Readonly<{ asks: number; recordedAt: string }>;
 /** 0141's store, as the steps use it: the positions a debate already has a set for, and one set to keep under the paying run's key. */
 export type PathSuggestionsStore = Readonly<{
   positionsOf: (debateRunId: string) => Promise<ReadonlySet<string>>;
   record: (input: Readonly<{ setId: string; runId: string; debateRunId: string; positionRef: string; content: PathSuggestionsContent }>) => Promise<string>;
+  /** The positions (in lower case) whose newest set says the AI failed, opened under each set's own run's key. Absent: none read. */
+  failedOf?: (debateRunId: string) => Promise<ReadonlyMap<string, FailedPathSuggestions>>;
 }>;
+
+/** The set id of the AI's ask number `ask` (2 or more) for a dig's own path whose earlier ask failed: a new set, newer than it. */
+export function ownPathSuggestionsAskSetIdOf(digRunId: string, positionRef: string, ask: number): string {
+  return uuidShaped(createHash("sha256").update(["debateai.path-suggestions.ask.v1", digRunId.toLowerCase(), positionRef, String(ask)].join("\0"), "utf8")
+    .digest("hex"));
+}
+
+/** Whether a failed set may be asked again now: asks left, and its pause over (`now` in ms). */
+function askAgainDue(failed: FailedPathSuggestions, now: number): boolean {
+  if (failed.asks >= DIG_SUGGESTIONS_ASKS.most) return false;
+  const pause = DIG_SUGGESTIONS_ASKS.pausesMs[Math.max(0, failed.asks - 1)] ?? DIG_SUGGESTIONS_ASKS.pausesMs.at(-1)!;
+  const at = Date.parse(failed.recordedAt);
+  return !Number.isNaN(at) && now - at >= pause;
+}
 
 /** A set's id, worked out by code, so a second copy of the same work writes ALREADY. */
 export function pathSuggestionsSetIdOf(runId: string, debateRunId: string, positionRef: string, step: number): string {
-  const hex = createHash("sha256").update(["debateai.path-suggestions.v1", runId.toLowerCase(), debateRunId.toLowerCase(), positionRef, String(step)].join("\0"), "utf8").digest("hex");
+  return uuidShaped(createHash("sha256").update(["debateai.path-suggestions.v1", runId.toLowerCase(), debateRunId.toLowerCase(), positionRef, String(step)].join("\0"), "utf8")
+    .digest("hex"));
+}
+
+/** A sha256 hex digest as a version-5-shaped uuid, the set ids' form. */
+function uuidShaped(hex: string): string {
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
@@ -141,7 +179,8 @@ async function suggestOnPath(job: DigSuggestionsJob, path: PathRewriteDigPath, a
   contractHash: string, idScope: string = job.digRunId): Promise<DigPathSuggestions | null | typeof COPY_STOPPED> {
   const failed = (code: string): DigPathSuggestions => {
     job.log("DIG_SUGGESTION_CALL_FAILED", { runId: job.digRunId, path: at + 1, code });
-    return Object.freeze({ position_ref: path.positionRef, suggestions: Object.freeze([]), failed: true as const });
+    return Object.freeze({ position_ref: path.positionRef, suggestions: Object.freeze([]), failed: true as const,
+      ...(code === CALL_SITE_ALLOWANCE_SPENT ? { spent: true as const } : {}) });
   };
   try {
     // A path with no point has nothing a suggestion could start from.
@@ -230,42 +269,67 @@ export const ownPathSuggestionsSetIdOf = (digRunId: string, positionRef: string)
  *  - Every path of the dig ends with a set, so the page can tell when nothing more is coming (serve's `digSuggestionsPending`).
  *  - A path that has a set already is not asked again: a run again pays nothing, and a set a deeper dig's rewrite of the path wrote
  *    stays the newest. One that lands while the call is out stays the newest too.
- *  - A call that failed, or whose reply did not parse, keeps an empty set marked `failed`: the page says suggestions could not be
- *    made this time, never that none were offered, and nothing asks again. A path with no point has nothing a suggestion could
- *    start from: it keeps an empty set at once, with no call (none offered).
+ *  - A call that failed, or whose reply did not parse, keeps an empty set marked `failed` (with how many times the AI was asked): the
+ *    page says suggestions could not be made this time, never that none were offered. The same AI is asked again, by this same call
+ *    at the same call site, once its pause is over (DIG_SUGGESTIONS_ASKS, from the tree's sweep), and its answer is kept as a newer
+ *    set, which the page then offers; a failed set keeps counting until the last ask. A call refused because its call site's
+ *    allowance of attempts is used up keeps the set failed for good: nothing beyond that allowance is ever bought. A path with no
+ *    point has nothing a suggestion could start from: it keeps an empty set at once, with no call (none offered).
  *  - The store cannot be read, or the digest of what was investigated cannot: nothing is asked; the sweep asks again later.
  *  - None on Free, none at level 10: no call, nothing read.
- * Never rejects.
+ * Returns whether a path still has a failed set it may be asked again for later (its pause not over yet, or failed again with asks
+ * left), so the sweep walks the dig again. Never rejects.
  */
 export async function writeOwnPathSuggestions(job: DigSuggestionsJob, store: PathSuggestionsStore, alreadyInvestigated: () => Promise<string>,
-  contractHash: string = engineContractHash()): Promise<void> {
-  if (job.free || job.level >= DIG_LEVEL_MAX || job.digPaths.length === 0) return;
+  contractHash: string = engineContractHash(), now: () => number = Date.now): Promise<boolean> {
+  if (job.free || job.level >= DIG_LEVEL_MAX || job.digPaths.length === 0) return false;
   const codeOf = (error: unknown): string => (error instanceof TypedDomainError ? error.code : "UNTYPED");
   const setsOn = async (): Promise<ReadonlySet<string>> =>
     new Set([...await store.positionsOf(job.digRunId)].map((positionRef) => positionRef.toLowerCase()));
+  const failedOn = async (): Promise<ReadonlyMap<string, FailedPathSuggestions>> => await store.failedOf?.(job.digRunId) ?? new Map();
   let kept: ReadonlySet<string>;
+  let failed: ReadonlyMap<string, FailedPathSuggestions>;
   try {
     kept = await setsOn();
+    failed = await failedOn();
   } catch (error) {
     job.log("DIG_SUGGESTIONS_STORE_UNREAD", { runId: job.digRunId, code: codeOf(error) });
-    return;
+    return false;
   }
+  const paths = job.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax);
+  const at = now();
+  /** The failed sets asked again on this pass, by position. */
+  const again = new Map(paths.flatMap((path) => {
+    const earlier = failed.get(path.positionRef.toLowerCase());
+    return earlier !== undefined && path.points.length > 0 && askAgainDue(earlier, at) ? [[path.positionRef.toLowerCase(), earlier] as const] : [];
+  }));
+  /** Positions left with a failed set that may be asked again on a later pass. */
+  const later = new Set([...failed].filter(([position, earlier]) => !again.has(position) && earlier.asks < DIG_SUGGESTIONS_ASKS.most)
+    .map(([position]) => position));
   const keep = async (path: PathRewriteDigPath, offered: DigPathSuggestions | null): Promise<void> => {
+    const position = path.positionRef.toLowerCase();
+    const earlier = again.get(position);
     try {
-      if ((await setsOn()).has(path.positionRef.toLowerCase())) return;
-      await store.record({ setId: ownPathSuggestionsSetIdOf(job.digRunId, path.positionRef), runId: job.digRunId, debateRunId: job.digRunId,
-        positionRef: path.positionRef, content: Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]),
-          ...(offered?.failed === true ? { failed: true as const } : {}) }) });
+      // A set that landed meanwhile (a deeper dig's rewrite of the path) stays the newest; an ask again replaces only the failed set it read.
+      if (earlier === undefined ? (await setsOn()).has(position) : (await failedOn()).get(position)?.asks !== earlier.asks) return;
+      const asks = offered?.failed !== true ? undefined : offered.spent === true ? DIG_SUGGESTIONS_ASKS.most : (earlier?.asks ?? 0) + 1;
+      await store.record({ setId: earlier === undefined ? ownPathSuggestionsSetIdOf(job.digRunId, path.positionRef)
+        : ownPathSuggestionsAskSetIdOf(job.digRunId, path.positionRef, earlier.asks + 1), runId: job.digRunId, debateRunId: job.digRunId,
+      positionRef: path.positionRef, content: Object.freeze({ suggestions: offered?.suggestions ?? Object.freeze([]),
+        ...(asks === undefined ? {} : { failed: true as const, asks }) }) });
+      if (asks !== undefined && asks < DIG_SUGGESTIONS_ASKS.most) later.add(position);
     } catch (error) {
       job.log("DIG_SUGGESTIONS_NOT_KEPT", { runId: job.digRunId, code: codeOf(error) });
     }
   };
-  const owed = job.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).filter((path) => !kept.has(path.positionRef.toLowerCase()));
+  const owed = paths.filter((path) => !kept.has(path.positionRef.toLowerCase()));
   await Promise.all(owed.filter((path) => path.points.length === 0).map((path) => keep(path, null)));
+  if (again.size > 0) job.log("DIG_SUGGESTIONS_ASKED_AGAIN", { runId: job.digRunId, paths: again.size });
   await writeDigSuggestions(job, alreadyInvestigated, contractHash, {
-    wanted: (path) => path.points.length > 0 && !kept.has(path.positionRef.toLowerCase()),
+    wanted: (path) => path.points.length > 0 && (!kept.has(path.positionRef.toLowerCase()) || again.has(path.positionRef.toLowerCase())),
     answered: keep
   });
+  return later.size > 0;
 }
 
 /**
@@ -282,7 +346,7 @@ function digDigestOnPool(pool: Pool, digRunId: string): () => Promise<string> {
 }
 
 /** `writeOwnPathSuggestions` on the runner's pool, each set kept in the suggestions store. */
-export function writeOwnPathSuggestionsOnPool(pool: Pool): (job: DigSuggestionsJob) => Promise<void> {
+export function writeOwnPathSuggestionsOnPool(pool: Pool): (job: DigSuggestionsJob) => Promise<boolean> {
   return (job) => writeOwnPathSuggestions(job, postgresPathSuggestionsStore(pool), digDigestOnPool(pool, job.digRunId));
 }
 
@@ -428,7 +492,30 @@ export function postgresPathSuggestionsStore(pool: Pool): PathSuggestionsStore {
       const sealed = await encryptAttestedContentForRun(pool, input.runId, PATH_SUGGESTIONS_CARRIER, input.setId, input.content);
       if (sealed === null) throw new TypedDomainError("PATH_SUGGESTIONS_ENCRYPTION_REQUIRED", "Suggestions are kept only under a run's key");
       return repository.record({ setId: input.setId, runId: input.runId, debateRunId: input.debateRunId, positionRef: input.positionRef, sealed });
-    })
+    }),
+    // The newest set of each path (0141's read), opened under its own run's key: those that say the AI failed.
+    failedOf: async (debateRunId: string) => {
+      const rows = (await repository.readOfRun(debateRunId)) ?? [];
+      const failed = new Map<string, FailedPathSuggestions>();
+      if (rows.length === 0) return failed;
+      const scope = [...new Set(rows.map((row) => row.run_id.toLowerCase()))];
+      return withRunContentLease(pool, scope, async () => {
+        const ciphers = await prepareLeasedContentEncryptionForRuns(pool, scope);
+        try {
+          for (const row of rows) {
+            const opened = decryptLeasedContentForRun<unknown>(ciphers.get(row.run_id.toLowerCase())!, PATH_SUGGESTIONS_CARRIER, row.set_id,
+              row.content, null) as Readonly<{ failed?: unknown; asks?: unknown }> | null;
+            if (opened?.failed !== true) continue;
+            // A failed set kept before it counted its asks was the first ask.
+            const asks = typeof opened.asks === "number" && Number.isSafeInteger(opened.asks) && opened.asks >= 1 ? opened.asks : 1;
+            failed.set(row.position_ref.toLowerCase(), Object.freeze({ asks, recordedAt: row.recorded_at }));
+          }
+          return failed;
+        } finally {
+          await ciphers.get(scope[0]!)?.close();
+        }
+      });
+    }
   });
 }
 

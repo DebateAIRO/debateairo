@@ -14,7 +14,8 @@ import type { DigSuggestion } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
-  digSuggestionIdOf, ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf, refreshPathSuggestions, writeDigSuggestions, writeFirstDebateSuggestions, writeOwnPathSuggestions,
+  DIG_SUGGESTIONS_ASKS, digSuggestionIdOf, ownPathSuggestionsAskSetIdOf, ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf, refreshPathSuggestions,
+  writeDigSuggestions, writeFirstDebateSuggestions, writeOwnPathSuggestions,
   type DigSuggestionsJob, type PathSuggestionsStore
 } from "../../apps/runner/src/dig-suggestions-step.js";
 import { DIG_INVESTIGATED_MAX_BYTES, digDebateTextOf, investigatedText, storyPathPointIds, type InvestigatedDebate } from "../../apps/runner/src/investigation-digest.js";
@@ -482,13 +483,14 @@ describe("W4-3 the suggestions on a dig's own paths", () => {
     const failed = keeping();
     await writeOwnPathSuggestions(failing.job, failed.store, async () => "[]", "seal");
     expect(byPath(failed.kept).map((set) => [set.positionRef, set.content])).toEqual([
-      ["pos-1", { suggestions: [], failed: true }], ["pos-2", { suggestions: [], failed: true }]]);
+      ["pos-1", { suggestions: [], failed: true, asks: 1 }], ["pos-2", { suggestions: [], failed: true, asks: 1 }]]);
     expect(lines).toContain("DIG_SUGGESTION_CALL_FAILED");
     // A reply the gateway let through that does not read as suggestions is a failure too, never "none offered".
     const unread = jobOf({ send: async () => ({ content: "{ not suggestions" }) as never });
     const unreadKept = keeping();
     await writeOwnPathSuggestions(unread.job, unreadKept.store, async () => "[]", "seal");
-    expect(byPath(unreadKept.kept).map((set) => set.content)).toEqual([{ suggestions: [], failed: true }, { suggestions: [], failed: true }]);
+    expect(byPath(unreadKept.kept).map((set) => set.content)).toEqual([{ suggestions: [], failed: true, asks: 1 },
+      { suggestions: [], failed: true, asks: 1 }]);
     const none = jobOf({ send: async (_maker, request) => { request.classifyContent?.(JSON.stringify({ suggestions: [] }), undefined);
       return { content: JSON.stringify({ suggestions: [] }) } as never; } });
     const empty = keeping();
@@ -501,6 +503,76 @@ describe("W4-3 the suggestions on a dig's own paths", () => {
     expect(pointless.asked.map((request) => request.callSiteKey)).toEqual(["PATH_REWRITE:SUGGEST:2"]);
     expect(byPath(both.kept).map((set) => [set.positionRef, set.content.suggestions.length])).toEqual([["pos-1", 0], ["pos-2", 1]]);
     expect(byPath(both.kept)[0]!.content).toEqual({ suggestions: [] });
+  });
+
+  /**
+   * The ladder's second rung for a failed set: the same AI asked again by the sweep, at the same call site (so within its allowance
+   * of attempts), after a growing pause, at most DIG_SUGGESTIONS_ASKS.most times in all. A store that knows each path's newest set.
+   */
+  function newestKeeping(clock: { now: number }) {
+    const kept: Array<Kept & { recordedAt: number }> = [];
+    const newest = () => {
+      const byPosition = new Map<string, Kept & { recordedAt: number }>();
+      for (const set of kept) byPosition.set(set.positionRef.toLowerCase(), set);
+      return byPosition;
+    };
+    const store: PathSuggestionsStore = {
+      positionsOf: async () => new Set(newest().keys()),
+      record: async (input) => { kept.push({ ...(input as Kept), recordedAt: clock.now }); return "RECORDED"; },
+      failedOf: async () => new Map([...newest()].flatMap(([position, set]) => (set.content as { failed?: boolean }).failed === true
+        ? [[position, { asks: (set.content as { asks?: number }).asks ?? 1, recordedAt: new Date(set.recordedAt).toISOString() }] as const] : []))
+    };
+    return { kept, store, newest };
+  }
+  const MINUTE = 60_000;
+
+  it("a failed set is asked again by the same AI at the same call site once its pause is over; a later answer is the newer set the page offers", async () => {
+    const clock = { now: Date.parse("2026-12-09T10:00:00Z") };
+    const { kept, store, newest } = newestKeeping(clock);
+    const down = jobOf({ send: async () => { throw new Error("vendor down"); } });
+    expect(await writeOwnPathSuggestions(down.job, store, async () => "[]", "seal", () => clock.now)).toBe(true);
+    expect([...newest().values()].map((set) => set.content)).toEqual([{ suggestions: [], failed: true, asks: 1 }, { suggestions: [], failed: true, asks: 1 }]);
+    // Before its pause is over: nothing asked, and the sweep is told to come back.
+    clock.now += 10 * MINUTE;
+    const early = jobOf();
+    expect(await writeOwnPathSuggestions(early.job, store, async () => "[]", "seal", () => clock.now)).toBe(true);
+    expect(early.asked).toEqual([]);
+    // Once it is over: the same calls at the same sites, and the answers kept as newer sets.
+    clock.now += 11 * MINUTE;
+    const up = jobOf();
+    expect(await writeOwnPathSuggestions(up.job, store, async () => "[]", "seal", () => clock.now)).toBe(false);
+    expect(up.asked.map((request) => request.callSiteKey).sort()).toEqual(["PATH_REWRITE:SUGGEST:1", "PATH_REWRITE:SUGGEST:2"]);
+    expect([...newest().values()].map((set) => [set.setId, set.content.suggestions.length]).sort()).toEqual([
+      [ownPathSuggestionsAskSetIdOf(up.job.digRunId, "pos-1", 2), 1], [ownPathSuggestionsAskSetIdOf(up.job.digRunId, "pos-2", 2), 1]].sort());
+    expect(kept).toHaveLength(4);
+  });
+
+  it("asked again and failed again: counted, with a longer pause; after the last ask, or once the call site's allowance is used up, it stays failed", async () => {
+    const clock = { now: Date.parse("2026-12-09T10:00:00Z") };
+    const { store, newest } = newestKeeping(clock);
+    const down = () => jobOf({ digPaths: [digPaths[0]!], send: async () => { throw new Error("vendor down"); } });
+    await writeOwnPathSuggestions(down().job, store, async () => "[]", "seal", () => clock.now);
+    clock.now += 21 * MINUTE;
+    expect(await writeOwnPathSuggestions(down().job, store, async () => "[]", "seal", () => clock.now)).toBe(true);
+    expect(newest().get("pos-1")!.content).toEqual({ suggestions: [], failed: true, asks: 2 });
+    // The second pause is longer: 21 minutes later nothing is asked yet.
+    clock.now += 21 * MINUTE;
+    const waiting = down();
+    await writeOwnPathSuggestions(waiting.job, store, async () => "[]", "seal", () => clock.now);
+    expect(waiting.asked).toEqual([]);
+    clock.now += 2 * 60 * MINUTE;
+    expect(await writeOwnPathSuggestions(down().job, store, async () => "[]", "seal", () => clock.now)).toBe(false);
+    expect(newest().get("pos-1")!.content).toEqual({ suggestions: [], failed: true, asks: DIG_SUGGESTIONS_ASKS.most });
+    clock.now += 24 * 60 * MINUTE;
+    const done = down();
+    expect(await writeOwnPathSuggestions(done.job, store, async () => "[]", "seal", () => clock.now)).toBe(false);
+    expect(done.asked).toEqual([]);
+    // The call site's allowance used up: nothing more could be bought there, so the set stays failed at once.
+    const spentClock = { now: Date.parse("2026-12-09T10:00:00Z") };
+    const spentStore = newestKeeping(spentClock);
+    const spent = jobOf({ digPaths: [digPaths[0]!], send: async () => { throw new TypedDomainError("CALL_BUDGET_EXHAUSTED", "spent"); } });
+    expect(await writeOwnPathSuggestions(spent.job, spentStore.store, async () => "[]", "seal", () => spentClock.now)).toBe(false);
+    expect(spentStore.newest().get("pos-1")!.content).toEqual({ suggestions: [], failed: true, asks: DIG_SUGGESTIONS_ASKS.most });
   });
 
   it("a copy stopped during the call (its claim lost) keeps nothing for the path, so a later copy or the sweep asks again", async () => {

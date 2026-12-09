@@ -10,7 +10,7 @@ import {
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { writePathRewrite, type StoryRoleMaker } from "@debateai/story";
 import {
-  ownPathSuggestionsSetIdOf, writeOwnPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh, type PathSuggestionsStore
+  DIG_SUGGESTIONS_ASKS, ownPathSuggestionsSetIdOf, writeOwnPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh, type PathSuggestionsStore
 } from "../../apps/runner/src/dig-suggestions-step.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { sweepTreeUpdates, type TreeUpdateSettings } from "../../apps/runner/src/path-climb.js";
@@ -183,6 +183,47 @@ describe("W3-5 a dig rewrites the path it was dug from", () => {
     release();
     expect(await pass).toEqual({ listed: 1, advanced: 1, skipped: 0 });
     expect([owed, settled]).toEqual([[DIG_A], [DIG_A]]);
+  });
+
+  it("a dig whose every path has a set, one of them failed with asks left: the sweep hands the job on, and says whether to come back", async () => {
+    const store = memoryStore();
+    const failedNow = new Map<string, { asks: number; recordedAt: string }>([["pos-1", { asks: 1, recordedAt: "2026-12-09T10:00:00.000Z" }]]);
+    const keeping: PathSuggestionsStore = { positionsOf: async () => new Set(["pos-1"]), record: async () => "RECORDED", failedOf: async () => failedNow };
+    const jobs: DigSuggestionsJob[] = [];
+    const sweep = { ...settingsOver({ store, digs: new Map([[DIG_A, dig()]]), extra: { suggest: async (job) => { jobs.push(job); return true; } } }) };
+    const withSources = { ...sweep, sources: { ...sweep.sources, ownWhatChangedOf: async () => ["It changed."],
+      storedInputOf: async () => ({ workItemId: "work-a", digPaths: [{ positionRef: "pos-1", statement: "s", extracts: [], points: [] }] }) } } as never;
+    const roles = { resolveProvider: membersOf(team()).resolve, backupCandidates: membersOf(team()).backups };
+    expect(await owedDigSuggestions(withSources, roles, keeping, DIG_A)).toBe(true);
+    expect(jobs.map((job) => job.digRunId)).toEqual([DIG_A]);
+    // Its last ask spent: nothing more is owed, and no job is handed on.
+    failedNow.set("pos-1", { asks: DIG_SUGGESTIONS_ASKS.most, recordedAt: "2026-12-09T10:00:00.000Z" });
+    expect(await owedDigSuggestions(withSources, roles, keeping, DIG_A)).toBe(false);
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("a dig with a failed set of suggestions that may be asked again is walked again on the next pass, until nothing more is owed", async () => {
+    const refused = async (): Promise<never> => { throw new Error("test: not read here"); };
+    // A finished rewrite that did not change its path: the climb stops at once, so the dig counts as done for its climb.
+    const text = { line: "The second pier pays.", summary: "It pays within ten years.", fate: "HELD_UP" as const };
+    const tree: TreeUpdateSettings = { writerRoleRef: "ref-haiku", checkerRoleRef: "ref-glm", roles: {},
+      ports: { tree: { takeTurn: refused, readTurn: refused, record: refused, readClimbNext: refused, recordMainAnswer: refused,
+        readLine: async () => [{ position_ref: "pos-1", source: "PATH_REWRITE", run_id: DIG_A, state: "WRITING", held: false, hidden: false, entry_id: null }],
+        readMainAnswers: refused, markDigSettled: async () => "RECORDED" } as never,
+      ownRewriteOf: async () => ({ entry: { state: "READY", rewrite_id: pathRewriteIdOf(DIG_A), run_id: DIG_A, parent_run_id: DIG_B,
+        position_ref: "pos-1" } as never, text }),
+      digOf: refused, parentPathOf: async () => text as never, childOf: refused, sealUpdate: refused, sealMainAnswer: refused, openMainAnswer: refused,
+      answerInputOf: refused, payerOf: refused, answerSpentMicros: refused } };
+    const answers = [true, false];
+    const owed: string[] = [];
+    const finished = new Set<string>();
+    const settings = { tree, list: async () => [DIG_A], owed: async (digRunId: string) => { owed.push(digRunId); return answers.shift() ?? false; } };
+    await sweepTreeUpdates(settings, finished);
+    expect(finished.size).toBe(0);
+    await sweepTreeUpdates(settings, finished);
+    expect(finished.has(DIG_A.toLowerCase())).toBe(true);
+    await sweepTreeUpdates(settings, finished);
+    expect(owed).toEqual([DIG_A, DIG_A]);
   });
 
   it("the AI's suggestions are asked once the row is stored, told what it changed, and not sealed in it; a failure costs the rewrite nothing", async () => {

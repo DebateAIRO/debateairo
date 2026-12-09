@@ -903,10 +903,11 @@ export type TreeSweepSettings = Readonly<{
   mapRun?: (runId: string) => Promise<void>;
   /**
    * What a dig's own rewrite still owes beside its climb: the AI's suggestions on its own paths, when a runner stopped after the row
-   * and before they were in (path-rewrite.ts `owedDigSuggestions`). Asked for every dig walked, beside its climb, the mark waiting for it.
-   * Never rejects. Absent: none.
+   * and before they were in, or when a path's set says the AI failed and it may be asked again (path-rewrite.ts `owedDigSuggestions`).
+   * Asked for every dig walked, beside its climb, the mark waiting for it. True: a failed set may still be asked again on a later pass,
+   * so the dig is walked again. Never rejects. Absent: none.
    */
-  owed?: (digRunId: string) => Promise<void>;
+  owed?: (digRunId: string) => Promise<boolean | void>;
   now?: () => Date;
 }>;
 
@@ -944,14 +945,16 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
       }
       const owed = settings.owed === undefined ? undefined : settings.owed(digRunId).catch(() => undefined);
       let outcome: TreeAdvance;
+      let askAgainLater = false;
       try {
         outcome = await advanceTree(settings.tree, digRunId, BARE_STEP, owed);
       } finally {
-        await owed;
+        askAgainLater = (await owed) === true;
       }
       if (outcome === "LEFT") { skipped += 1; continue; }
-      // No finished rewrite yet: its own sweep writes it, and this one looks again.
-      if (outcome !== "NOTHING") finished.add(key);
+      // No finished rewrite yet: its own sweep writes it, and this one looks again; so it does while a failed set of suggestions may
+      // still be asked again.
+      if (outcome !== "NOTHING" && !askAgainLater) finished.add(key);
       advanced += 1;
     } finally {
       release();

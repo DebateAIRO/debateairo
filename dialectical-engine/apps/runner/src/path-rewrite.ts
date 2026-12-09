@@ -12,7 +12,8 @@ import {
   type PathRewriteWritten, type StoryBackupCandidate, type StoryNodeEnrichment, type StoryRoleMaker, type StoryWriteInput
 } from "@debateai/story";
 import {
-  writeFirstDebateSuggestions, type DigPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh, type PathSuggestionsStore
+  DIG_SUGGESTIONS_ASKS, writeFirstDebateSuggestions, type DigPathSuggestions, type DigSuggestionsJob, type PathSuggestionsRefresh,
+  type PathSuggestionsStore
 } from "./dig-suggestions-step.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { fitRewriteToTokenLine } from "./token-line.js";
@@ -835,39 +836,45 @@ export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string,
  * never answered is bought once, on the dig's run and the rewrite's seam (`suggest`, which asks only the paths with no set yet). A dig
  * whose suggestions are all in costs a few reads and no call. Nothing for a dig with no finished rewrite of its own (none yet, FAILED,
  * a dig on a public debate: its own pipeline asks none), on Free, or at level 10. A read that fails leaves them for a later pass.
- * Never rejects.
+ * A path whose newest set says the AI failed is asked again too, by the same call, once its pause is over and while it has asks
+ * left (dig-suggestions-step.ts DIG_SUGGESTIONS_ASKS). Returns whether a failed set may still be asked again on a later pass, so
+ * the sweep walks the dig again. Never rejects.
  */
 export async function owedDigSuggestions(settings: PathRewriteRunnerSettings, roles: PathRewriteRoles, store: PathSuggestionsStore,
-  digRunId: string): Promise<void> {
+  digRunId: string): Promise<boolean> {
   const suggest = settings.suggest;
   const sources = settings.sources;
-  if (suggest === undefined || sources.ownWhatChangedOf === undefined || sources.storedInputOf === undefined) return;
+  if (suggest === undefined || sources.ownWhatChangedOf === undefined || sources.storedInputOf === undefined) return false;
   const log = safeLog(settings);
   try {
     const whatChanged = await sources.ownWhatChangedOf(digRunId);
-    if (whatChanged === null) return;
+    if (whatChanged === null) return false;
     const stored = await sources.storedInputOf(digRunId);
     if (stored === null) {
       log("DIG_SUGGESTIONS_OWED_UNREAD", { runId: digRunId });
-      return;
+      return false;
     }
     const kept = new Set([...await store.positionsOf(digRunId)].map((positionRef) => positionRef.toLowerCase()));
-    if (!stored.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).some((path) => !kept.has(path.positionRef.toLowerCase()))) return;
+    const failedWithAsksLeft = [...(await store.failedOf?.(digRunId) ?? new Map()).values()]
+      .some((failed) => failed.asks < DIG_SUGGESTIONS_ASKS.most);
+    if (!failedWithAsksLeft && !stored.digPaths.slice(0, WEB_CONTRACT_LIMITS.pathsMax).some((path) => !kept.has(path.positionRef.toLowerCase()))) return false;
     const dig = await sources.digOf(digRunId);
-    if (dig === null || dig.free || dig.level >= DIG_LEVEL_MAX) return;
+    if (dig === null || dig.free || dig.level >= DIG_LEVEL_MAX) return false;
     const writer = roles.resolveProvider?.(settings.writerRoleRef) ?? null;
     if (writer === null) {
       log("DIG_SUGGESTIONS_OWED_NO_WRITER", { runId: digRunId });
-      return;
+      return false;
     }
     // Read before any call: a record that cannot be read leaves the suggestions for a later pass, never an empty set bought anew.
     const book = settings.replayBookOf === undefined ? null : await settings.replayBookOf(digRunId, stored.workItemId);
     log("DIG_SUGGESTIONS_OWED", { runId: digRunId });
-    await suggest(Object.freeze({ digRunId, workItemId: stored.workItemId, level: dig.level, free: dig.free, question: dig.question,
+    return await suggest(Object.freeze({ digRunId, workItemId: stored.workItemId, level: dig.level, free: dig.free, question: dig.question,
       digPaths: stored.digPaths, whatChanged: Object.freeze([...whatChanged]), writer, log,
-      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider)).call(request) }));
+      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider)).call(request) }))
+      === true;
   } catch (error) {
     log("DIG_SUGGESTIONS_OWED_FAILED", { runId: digRunId, code: codeOf(error) });
+    return false;
   }
 }
 
