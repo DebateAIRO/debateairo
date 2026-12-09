@@ -95,8 +95,12 @@ export type PathsMainAnswerInput = Readonly<{
 }>;
 
 export const PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE = "PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE" as const;
-/** The subject every call of a path run's main answer names (its attempts' key, beside the run and the call site). */
-const PATHS_MAIN_ANSWER_SUBJECT = "paths-main-answer";
+/**
+ * The subject every call of a path run's main answer names (its attempts' key, beside the run and the call site): the same in every
+ * copy of the run, so each AI's allowance at a site holds across copies, and a resumed copy's replay book for it (`readReplayBook`)
+ * hands back what an earlier copy's calls answered.
+ */
+export const PATHS_MAIN_ANSWER_SUBJECT = "paths-main-answer";
 
 /**
  * Task 50b: whether the person said what they care about: an answer in the run's purpose lines that the page marked as the answer to
@@ -240,6 +244,9 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
     later: false, goalStated: input.goalStated === true, writer, checker,
     backupCandidates: writerBackups?.candidates ?? [], backupMakers: writerBackups?.makers,
+    // A resumed copy: a writer whose allowance here an earlier copy spent goes on to the backup writers it is owed, as the classic
+    // answer's backups do (SPENT_EARLIER); what an earlier copy's calls answered comes back from the record (the caller's replay).
+    writerSpentEarlier: true,
     // At most ANSWER_BACKUPS_PER_SITE backup checkers per check, in the first writer's loop and the backup writers', as the
     // answer's other backups: the price shown before Start counts them.
     ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups, checkerBackupLimit: ANSWER_BACKUPS_PER_SITE }),

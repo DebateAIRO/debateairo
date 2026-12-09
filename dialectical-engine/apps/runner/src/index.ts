@@ -224,7 +224,7 @@ import {
   PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, pathsFinalSeatsOf,
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
-import { pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
+import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
 // (Named for the paths here: the debate's own body never names the dig's rewrite, tests/unit/dig-no-story.test.ts.)
@@ -12524,12 +12524,19 @@ export class WalkingSkeletonRunner {
         let main: Awaited<ReturnType<typeof runPathsMainAnswer>> | null = null;
         if (pathsFinalSeats !== null) {
           try {
+            // A resumed copy: what an earlier copy's main-answer calls got answered (their own subject, counted across copies) comes
+            // back from the record, the backups' calls too, so a backup writer the resumed copy is owed is never bought twice.
+            const mainAnswerBook = await readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);
+            const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
+              : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+            const mainAnswerBackups: StoryCheckerBackups = Object.freeze({ ...pathsCheckerBackups,
+              candidates: Object.freeze(pathsCheckerBackups.candidates.map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
               answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
-              question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: pathsGateway, checkerBackups: pathsCheckerBackups,
+              question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerBackups,
               // A writer of another company when Haiku's draft cannot be had: the same members, in the run's panel order.
-              writerBackups: pathsCheckerBackups,
+              writerBackups: mainAnswerBackups,
               tokenCount: pathsTokenCount, log: pathsLog,
               // Task 50b: the person said what they care about (the purpose lines' marked answer): the answer says how that goal fares.
               goalStated: pathsGoalStated(pathsPurposeLines) });
