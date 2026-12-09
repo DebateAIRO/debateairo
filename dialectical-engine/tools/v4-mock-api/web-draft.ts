@@ -141,8 +141,6 @@ const PERSON_SCOPES = new Set(["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH"]);
  * against, the one that will actually stop this person ("of this month" on Free, "of this week" when the week binds).
  */
 export const DraftShareScopeSchema = z.enum(["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH"]);
-/** map-f9: what this question (the debate with its digs) has used of that window, for "This question: 11% of today". */
-export const DraftQuestionShareSchema = z.object({ scope: DraftShareScopeSchema, percent: z.number().int().min(0).max(110) }).strict();
 export const DraftRoomPartSchema = z.looseObject({
   room: z.enum(["FITS", "CLOSE", "FULL", "ALREADY_WAITING"]),
   scope: z.string().nullable(),
@@ -221,12 +219,11 @@ export function stripRoom<T extends Json>(room: T): T {
 
 /**
  * W2-7: without its month pause, a paused debate reads as today's RUNNING; the draft start time (journey-d2) goes too; without
- * `quota_used`, a failed run says nothing of the quota; without `question_share` (map-f9), the map shows no "This question". V4 start step,
- * Task 57g: without `continuable` (Task 57e's `reusable`), a failed run offers no "Continue where it stopped". Task 57m: without
+ * `quota_used`, a failed run says nothing of the quota. V4 start step, Task 57g: without `continuable` (Task 57e's `reusable`), a failed run offers no "Continue where it stopped". Task 57m: without
  * `keeps_failing`, a failed run reads as one that cannot continue, as before.
  */
 export function stripRun<T extends Json>(run: T): T {
-  const { month_pause: _pause, started_at: _started, quota_used: _quota, question_share: _share, continuable: _continuable,
+  const { month_pause: _pause, started_at: _started, quota_used: _quota, continuable: _continuable,
     keeps_failing: _keepsFailing, ...rest } = run;
   return rest as unknown as T;
 }
@@ -253,30 +250,6 @@ export const DraftShelfRowPartSchema = z.object({
   }).strict().optional(),
   changed_since_visit: z.boolean().optional()
 });
-
-/**
- * The owner's screen review (3 Nov 2026, report-d1 A): before "Write it", the strip on the map says roughly what share of
- * today's quota writing the report uses ("Your report uses about 5% of today."), the way a dig's share comes from the room
- * read. The investigation read (GET /v1/runs/{id}/investigation) carries it as `report_share_percent` while a report can
- * be asked for on a paid plan (never on Free: its report comes from the small reserve). The contract's read is strict and
- * does not name it yet, so the website never receives it (the strip leaves the line out); the mock shows it at
- * /__mock/draft/v1/runs/<id>/investigation?shape=reports.
- */
-export const REPORT_SHARE_KEY = "report_share_percent" as const;
-export const DraftReportSharePartSchema = z.object({ report_share_percent: DigSharePercentSchema.min(5).optional() }).strict();
-
-/** The report share's draft part of an investigation read, for checking against DraftReportSharePartSchema. */
-export function reportShareProblems(reports: Json): string[] {
-  const part = REPORT_SHARE_KEY in reports ? { [REPORT_SHARE_KEY]: reports[REPORT_SHARE_KEY] } : {};
-  const result = DraftReportSharePartSchema.safeParse(part);
-  return result.success ? [] : [JSON.stringify(result.error.issues)];
-}
-
-/** Without the report's share, an investigation read is today's. */
-export function stripReportShare<T extends Json>(reports: T): T {
-  const { [REPORT_SHARE_KEY]: _share, ...rest } = reports;
-  return rest as unknown as T;
-}
 
 /** The shelf's draft parts of an answer list (each row's), for checking against DraftShelfRowPartSchema. */
 export function answerIndexDraftProblems(index: Json): string[] {

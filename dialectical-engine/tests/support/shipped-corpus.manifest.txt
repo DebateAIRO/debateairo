@@ -485,6 +485,8 @@ apps/runner/src/owner-recovery-material.ts
 apps/runner/src/panel-path-batch.ts
 apps/runner/src/passage-record.ts
 apps/runner/src/passage-sweep.ts
+apps/runner/src/past-refusal-reasons-cli.ts
+apps/runner/src/past-refusal-reasons.ts
 apps/runner/src/path-change.ts
 apps/runner/src/path-climb-sources.ts
 apps/runner/src/path-climb.ts
@@ -863,6 +865,7 @@ apps/ui/components/v4/V4Header.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
+apps/ui/components/v4/V4LiveShare.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
 apps/ui/components/v4/V4MakePublic.tsx
@@ -895,7 +898,6 @@ apps/ui/components/v4/V4PublicPanel.tsx
 apps/ui/components/v4/V4PublicReportPage.tsx
 apps/ui/components/v4/V4PublicSession.tsx
 apps/ui/components/v4/V4PublicSource.tsx
-apps/ui/components/v4/V4QuestionShare.tsx
 apps/ui/components/v4/V4QuotaPill.tsx
 apps/ui/components/v4/V4Rail.tsx
 apps/ui/components/v4/V4ReadSentence.tsx
@@ -1251,6 +1253,7 @@ apps/ui/lib/v4/storage.ts
 apps/ui/lib/v4/suggestions.ts
 apps/ui/lib/v4/trust.ts
 apps/ui/lib/v4/types.ts
+apps/ui/lib/v4/usageRead.ts
 apps/ui/lib/v4/useAskAgain.ts
 apps/ui/lib/v4/useAskClarify.ts
 apps/ui/lib/v4/useBorrowed.ts

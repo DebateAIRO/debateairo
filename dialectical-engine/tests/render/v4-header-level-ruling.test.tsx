@@ -217,11 +217,11 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
       const row = page.querySelector("header.topbar > .topIn")!;
       expect([...row.children].map((child) => child.className)).toEqual(["topHome", "topNav"]);
       expect([...row.children[0]!.children].map((child) => child.className)).toEqual(["brand", "topWait"]);
-      // The bar's own links: signed in My questions and Help (no Library link: the wordmark leads there); signed out Pricing
-      // and Help (and Log in, which a phone keeps). On a map page none of them is the current one.
+      // The bar's own links: signed in Debates and My questions (one switch, owner's draft B, 9 Dec 2026) and Help; signed out
+      // Pricing and Help (and Log in, which a phone keeps). On a map page none of them is the current one.
       const links = [...row.querySelectorAll<HTMLAnchorElement>("nav.topNav a.topLink")];
       expect(links.map((link) => [link.textContent, link.getAttribute("aria-current")])).toEqual(signedIn
-        ? [[chrome["chrome.myQuestions"], null], [chrome["chrome.help"], null]]
+        ? [[chrome["chrome.debates"], null], [chrome["chrome.myQuestions"], null], [chrome["chrome.help"], null]]
         : [[chrome["chrome.footer.pricing"], null], [chrome["chrome.help"], null], [chrome["chrome.logIn"], null]]);
       await act(async () => root!.unmount());
       root = null;
@@ -238,9 +238,12 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
     expect(page.querySelector('header.topbar a[href="/pricing"]')).toBeNull();
   });
 
-  it("the bar marks the page the person is on: My questions, the ask page (its Ask button), Help", async () => {
+  it("the bar marks the page the person is on: Debates (the library, a public debate), My questions, the ask page (its Ask button), Help", async () => {
     const chrome = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/chrome.json"), "utf8")) as Record<string, string>;
-    for (const [path, search, current] of [["/debates", "?maps=all", chrome["chrome.myQuestions"]], ["/help", "", chrome["chrome.help"]]] as const) {
+    for (const [path, search, current] of [
+      ["/", "", chrome["chrome.debates"]], ["/", "?tab=yours", chrome["chrome.debates"]], ["/public/debate/abc", "", chrome["chrome.debates"]],
+      ["/debates", "?maps=all", chrome["chrome.myQuestions"]], ["/help", "", chrome["chrome.help"]]
+    ] as const) {
       setPathname(path);
       window.history.replaceState(null, "", `${path}${search}`);
       const page = await mount(<TopBar />);

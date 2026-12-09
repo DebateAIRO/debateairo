@@ -181,8 +181,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.dig.on",
   "v4.undo.digShare.PERSON_WEEK",
   "v4.undo.digShare.PERSON_MONTH",
-  "v4.debate.questionShare.PERSON_WEEK",
-  "v4.debate.questionShare.PERSON_MONTH",
   "v4.panel.modeHint.quick",
   "v4.panel.modeHint.thorough",
   "v4.digPage.lookedInto",
@@ -308,7 +306,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // your report is written." are the record's own words and are not drafts.
   "v4.reportStrip.covers",
   "v4.reportStrip.coversNoDigs",
-  "v4.reportStrip.share",
   "v4.reportStrip.digsWait",
   "v4.report.checkedWordsIntroFree",
   // The owner's screen review of 3 Nov, public-d1 / public-f4 / public-f9 (wave 2): the lines the record does not word. The phone menu that holds
@@ -769,8 +766,52 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // the person may tick, and the line when the AIs choose the one angle (draft wording), shown at the click-test.
   "v4.pointDig.heading",
   "v4.pointDig.hint",
-  "v4.pointDig.aiChooses"
+  "v4.pointDig.aiChooses",
+  // One honest figure for what a debate takes (ACCURATE_ESTIMATE_LINES below are pinned word for word): the forms those sentences
+  // need that they do not give. A live share under 0.1% (as the finished line says it), a dig's line once it passed its expected
+  // figure (today's dig wording: "This dig"), and a report that added less than 0.1%.
+  "v4.share.live.aboutTiny",
+  "v4.share.live.betweenTiny",
+  "v4.share.live.overAboutDig",
+  "v4.share.live.overBetweenDig",
+  "v4.share.reportAddedTiny"
 ]);
+
+/**
+ * The sentences of one honest figure for what a debate takes, pinned word for word: before Start a first estimate says its range (a dig's in today's dig words, with the report's line on the person's own map); while a debate runs, the live
+ * line beside what was expected, and the line once it passed the expected figure; after, what it used and what was expected ("This debate
+ * used {percent}% of your month's quota." is today's v4.share.debateUsed), and what the report added so the two figures add up.
+ */
+const ACCURATE_ESTIMATE_LINES: Readonly<Record<string, string>> = Object.freeze({
+  "v4.share.first.debate": "This debate will use between {low}% and {high}% of your month. It is a first estimate for this kind of debate.",
+  "v4.share.first.dig": "This dig will use between {low}% and {high}% of your month. It is a first estimate for this kind of dig. You can still finish your report.",
+  "v4.share.first.publicDig": "This dig will use between {low}% and {high}% of your month. It is a first estimate for this kind of dig.",
+  "v4.share.live.about": "Used so far: {used}% of your month, of about {expected}% expected.",
+  "v4.share.live.between": "Used so far: {used}% of your month, of between {low}% and {high}% expected.",
+  "v4.share.live.overAbout": "Used so far: {used}% of your month. This debate is taking more than the about {expected}% we expected.",
+  "v4.share.live.overBetween": "Used so far: {used}% of your month. This debate is taking more than the {low}% to {high}% we expected.",
+  "v4.share.debateUsed": "This debate used {percent}% of your month's quota.",
+  "v4.share.expectedAbout": "We expected about {expected}%.",
+  "v4.share.expectedBetween": "We expected between {low}% and {high}%.",
+  "v4.share.reportAdded": "The report used a further {percent}%."
+});
+
+describe("one honest figure for what a debate takes: its sentences", () => {
+  it("are in the catalogue word for word, and wait on no drafted list", () => {
+    expect(Object.fromEntries(Object.keys(ACCURATE_ESTIMATE_LINES).map((key) => [key, catalog[key]]))).toEqual(ACCURATE_ESTIMATE_LINES);
+    expect(Object.keys(ACCURATE_ESTIMATE_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it("every line of the family says a share of the month, never an amount, a model or a time", () => {
+    const family = Object.entries(catalog).filter(([key]) => key.startsWith("v4.share.first.") || key.startsWith("v4.share.live.")
+      || key.startsWith("v4.share.expected") || key.startsWith("v4.share.reportAdded"));
+    expect(family.length).toBe(15);
+    for (const [key, line] of family) {
+      expect(line, key).toMatch(/%/u);
+      expect(line, key).not.toMatch(/[$€£]|\bUSD\b|\bRON\b|\bcents?\b|\bminutes?\b|\bhours?\b|\bmodel\b|Haiku|GLM|DeepSeek/iu);
+    }
+  });
+});
 
 function sources(): Array<{ path: string; text: string }> {
   const out: Array<{ path: string; text: string }> = [];
@@ -982,8 +1023,9 @@ const REVIEW_LINES: Readonly<Record<string, string>> = Object.freeze({
 
 /**
  * The owner's screen review (OWNER-PICKS-2026-11-03.md), the quota track: the record's own words for the dig buttons, the
- * period by the switch, the can't-start states and "This question" (journey-f13, dig-f5, dig-f31, public-d3 A,
- * journey-f14, journey-f15, map-f9), word for word. The owner's answers of 5 Nov: one pick reads map-f14's "Dig into this"
+ * period by the switch and the can't-start states (journey-f13, dig-f5, dig-f31, public-d3 A, journey-f14, journey-f15), word for
+ * word. map-f9's "This question: N% of today" went with its reader: the server never sent its figure, and the live line says what a
+ * debate used (ACCURATE_ESTIMATE_LINES). The owner's answers of 5 Nov: one pick reads map-f14's "Dig into this"
  * everywhere it is dug, in the panel, the phone bar, the tray and a public dig box (question 1 B and its follow-up; two or
  * more keep "Dig into your picks"), and a public page's dig box says the period alone to every reader (question 34 A and
  * its follow-up: read-f19 / journey-f8's "of today", "of this month" on Free).
@@ -1003,8 +1045,7 @@ const QUOTA_RECORD_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.public.dig.period.PERSON_MONTH": "of this month",
   "v4.suggest.waitingOn": "Your picks are waiting on “{path}”.",
   "v4.suggest.goToPicks": "Go to them",
-  "v4.suggest.clearPicks": "Clear them",
-  "v4.debate.questionShare.PERSON_DAY": "This question: {percent}% of today"
+  "v4.suggest.clearPicks": "Clear them"
 });
 
 /**

@@ -103,6 +103,7 @@
   "chrome.beta.mailSubject": "Dialectical Engine (beeta): probleem või idee",
   "chrome.beta.mailPage": "Leht: {address}",
   "chrome.beta.mailPrompt": "Mis juhtus või mis võiks olla parem:",
+  "chrome.debates": "Väitlused",
   "chrome.myQuestions": "Minu küsimused",
   "chrome.language": "Keel",
   "chrome.lightOrDark": "Hele või tume",

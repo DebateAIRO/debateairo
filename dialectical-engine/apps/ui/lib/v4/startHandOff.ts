@@ -1,3 +1,4 @@
+import type { RunQuotaExpected } from "@debateai/contract";
 import type { ReadingLevel, V4PathTag } from "./types.js";
 
 /*
@@ -11,7 +12,9 @@ import type { ReadingLevel, V4PathTag } from "./types.js";
 
 /** What the map page draws until its first run read answers: the question as it was sent and each path being looked into. */
 export type StartHandOff = Readonly<{ runId: string; questionLine: string;
-  paths: readonly Readonly<{ title: string; question: string; tag: V4PathTag | null }>[]; level: ReadingLevel | null; at: number }>;
+  paths: readonly Readonly<{ title: string; question: string; tag: V4PathTag | null }>[]; level: ReadingLevel | null; at: number;
+  /** What the debate is expected to take of the month, as the ask answered it (stored with the debate at Start); absent: none shown. */
+  expected?: RunQuotaExpected }>;
 
 /** How long a hand-off may be drawn after it was made (a slow network then shows the usual outline). */
 export const START_HAND_OFF_MS = 60_000;

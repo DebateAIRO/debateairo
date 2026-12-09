@@ -248,6 +248,14 @@ tests/integration/team-tools-unlock-0245.test.ts
 # The call records by debate (0246): the index is there, valid and on its table, and the runner's read of one debate's recent call
 # records is answered by a search of it.
 tests/integration/call-prompt-run-recorded-0246.test.ts
+# A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
+# that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
+tests/integration/aborted-copy-graph-write.test.ts
+# The owner's past refusal reasons: refused replies sealed by the ledger's own writer are opened under their debates' keys on read-only
+# connections, and only the check's note is kept; the same codes as the refusal record for the same note; a reply sealed without the
+# note shown by its status only; an erased debate and a record in the clear counted as not opened; the boundary, the cap and the dry
+# run; and no row changed.
+tests/integration/past-refusal-reasons-database.test.ts
 # The busy-model and halted-gate incident replays: a preview debate on
 # real migrations behind stand-in gates on local sockets (no network, no keys) survives a busy model and a halted gate and is
 # served, and a halted gate is told from its own answer without a /remaining read during the run. About 40 s alone on the Mac.

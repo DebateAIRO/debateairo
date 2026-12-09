@@ -270,11 +270,26 @@ describe("the runner's wiring (Task 53b), read off its source", () => {
     expect(source).toContain("const recorder: OrderedRecorder = partOf === null ? createOrderedRecorder(size) : createPartedOrderedRecorder(size, partOf);");
     expect(source.match(/createPartedOrderedRecorder\(/gu)).toHaveLength(1);
     expect(source).toContain("const pathPartOf = pathsRunPaths === null || shapePlan === null ? null");
-    expect(source).toContain("const nodeRecorder = positionRecorder(totalPlannedNodes, pathPartOf);");
+    expect(source).toContain("const nodeRecorder = positionRecorder(totalPlannedNodes, pathPartOf, true);");
     expect(source).toContain("const reviewChoices = positionRecorder(totalPlannedNodes, pathPartOf);");
-    expect(source).toContain("const reviewRecorder = positionRecorder(totalPlannedNodes, pathPartOf);");
+    expect(source).toContain("const reviewRecorder = positionRecorder(totalPlannedNodes, pathPartOf, true);");
     // A given-back pass is one path's own (or, with no paths, today's), in the plain plan order.
     expect(source).toContain("const choices = positionRecorder(pending.length);");
-    expect(source).toContain("const reviews = positionRecorder(pending.length);");
+    expect(source).toContain("const reviews = positionRecorder(pending.length, null, true);");
+  });
+
+  it("the saves the node and review recorders start are counted, and a keep-alive stop waits for them, ten seconds at most, before the copy ends", async () => {
+    const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+    // Counted from the moment the recorder starts the write until it settles; the reviewer choices (which wait on earlier
+    // batches, and so on calls) are not saves and are not counted.
+    expect(source).toContain("const written = recorder.commit(position, saves ? started(write) : write);");
+    expect(source).toContain("savesInFlight.add(saving);");
+    expect(source).toContain("const SAVES_AT_STOP_WAIT_MS = 10_000;");
+    // The keep-alive stop leaves the calls in flight but waits for the saves, within its bound, then ends the copy.
+    const stop = source.slice(source.indexOf("if (keepAliveRefusal !== null) {"), source.indexOf("throw keepAliveRefusal;"));
+    expect(stop).toContain("const waitEndsAt = Date.now() + SAVES_AT_STOP_WAIT_MS;");
+    expect(stop).toContain("while (savesInFlight.size > 0) {");
+    expect(stop).toContain("void Promise.allSettled([...savesInFlight]).then(");
+    expect(stop).toContain('event: "SAVES_LEFT_AT_STOP"');
   });
 });

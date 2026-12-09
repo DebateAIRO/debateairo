@@ -1048,7 +1048,7 @@ function V4AskForm({
   // as step 2's (planIsFree); a room with no start step keeps the room read's own share. Task 76b: the same share in the note.
   const stepOnePercent = stepOnePercentOf(ask.room, freePlan);
   // The typical line, when the server sent it (what similar finished runs usually take); else today's line, unchanged.
-  const startShare = typicalShareLine(stepOneTypicalOf(ask.room, freePlan), false, locale)
+  const startShare = typicalShareLine(stepOneTypicalOf(ask.room, freePlan), "debate", locale)
     ?? startShareLine(stepOnePercent === null || ask.room === null ? ask.room : { ...ask.room, start_share_percent: stepOnePercent }, freePlan);
   const stepOneRoomLines = (
     <>
@@ -1265,7 +1265,8 @@ function V4AskForm({
           }
           // Task 76i (wait-f14): the question and the paths the map shows now go to the map page in this tab's memory only, so
           // they stay on screen while it checks the session and reads the debate for the first time.
-          handOffStart({ runId: outcome.runId, questionLine: sending.line, paths: shownPendingPaths.current ?? [], level, at: Date.now() });
+          handOffStart({ runId: outcome.runId, questionLine: sending.line, paths: shownPendingPaths.current ?? [], level, at: Date.now(),
+            ...(outcome.expected === undefined ? {} : { expected: outcome.expected }) });
           // Task 76c (answer Q3): this entry is the started question's from now on (step 2's, or step 1's for its "Just
           // answer it"), so Back from the map never comes to a half-started ask. Not once the person has left the page.
           if (alive.current) {
@@ -2510,7 +2511,7 @@ function V4AskForm({
             sharePercent={start.sharePercent}
             shareDelta={start.shareDelta}
             typicalLine={startRoom === null ? null
-              : typicalShareLine(startTypicalShare(site.latestRoom, plan?.paths.length ?? start.width), false, locale)}
+              : typicalShareLine(startTypicalShare(site.latestRoom, plan?.paths.length ?? start.width), "debate", locale)}
             state={barState}
             onStart={() => void pressStart("PERSON")}
             justAnswer={{ shown: !start.shaped, ready: barState === "READY", onPress: () => void pressStart("AIS") }}

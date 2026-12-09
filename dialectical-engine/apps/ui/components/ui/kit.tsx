@@ -52,6 +52,7 @@ export const I = {
   out: svg(<path d="M6.5 2.5h-3v11h3M10 5l3 3-3 3M13 8H6.5" />),
   gear: svg(<><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2" /></>),
   book: svg(<path d="M3 3h4a1.5 1.5 0 0 1 1 .5 1.5 1.5 0 0 1 1-.5h4v9.5H9a1.5 1.5 0 0 0-1 .5 1.5 1.5 0 0 0-1-.5H3V3zM8 3.5V13" />),
+  rows: svg(<><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.2" /><rect x="2.5" y="9" width="11" height="4.5" rx="1.2" /></>),
   map: svg(<><circle cx="3.5" cy="8" r="1.5" /><circle cx="12.5" cy="3.5" r="1.5" /><circle cx="12.5" cy="12.5" r="1.5" /><path d="M5 8h2.5c1.6 0 1.6-4.5 3.5-4.5M7.5 8c1.6 0 1.6 4.5 3.5 4.5" /></>),
   chat: svg(<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5z" />),
   help: svg(<><circle cx="8" cy="8" r="6" /><path d="M6.3 6.3a1.8 1.8 0 1 1 2.5 1.7c-.5.3-.8.6-.8 1.2M8 11.3v.1" /></>),
