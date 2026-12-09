@@ -141,7 +141,7 @@ BEGIN
         COALESCE((SELECT pg_catalog.sum(spend.charge_micros) FROM ledger.model_spend AS spend
           WHERE spend.run_id = shown.run_id
             AND spend.spend_source IN ('RUN','STORY','PATH_REWRITE','PATH_CLIMB','ANSWER_UPDATE','CONTRIBUTION_CHECK')), 0)::bigint AS took_micros,
-        EXISTS (SELECT 1 FROM identity.dig_run AS dig WHERE dig.run_id = shown.run_id) AS dig,
+        COALESCE(identity.run_is_dig(shown.run_id), false) AS dig,
         CASE
           WHEN EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = shown.run_id AND work.state IN ('READY','CLAIMED')) THEN 'RUNNING'
           WHEN EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = shown.run_id AND work.state = 'FAILED') THEN 'STOPPED'
