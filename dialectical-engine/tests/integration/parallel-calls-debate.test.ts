@@ -14,7 +14,7 @@
 // Task 12 (part 3 of 3): stops and failures while calls are in flight (spec §2.3).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPool, migrate, type Pool } from "@debateai/db";
-import { GraphWriter } from "@debateai/graph";
+import { GraphRepository, GraphWriter } from "@debateai/graph";
 import { JudgementRepository } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_PROVIDER_REF_MODELS } from "@debateai/providers";
@@ -817,6 +817,73 @@ describe("parallel calls: stops and failures with calls in flight (Task 12)", ()
     } finally {
       finish.resolve();
       holding.mockRestore();
+    }
+  }, 300_000);
+
+  /**
+   * The same stop with a save that does not finish (here held until after the end; in life, say, waiting for the run's
+   * graph-write lock while another copy's write holds it): the copy waits for it ten seconds at most (the runner's
+   * SAVES_AT_STOP_WAIT_MS), then ends with today's code and one content-free line. The save, let go afterwards, keeps
+   * nothing: the copy's lease is given back, so the check inside its transaction fails at once and it rolls back.
+   */
+  it("a keep-alive stop while a save does not finish: the work item ends after ten seconds with one line, and the save keeps nothing", async () => {
+    const debate = await harness.admittedRun("keep-alive-stuck-save", { panelRefs: PANEL_REFS, depth: 1 });
+    const task = new AbortController();
+    const inside = settledLater();
+    const finish = settledLater();
+    const addNode = GraphWriter.prototype.addNode;
+    const withGraphWrite = GraphRepository.prototype.withGraphWrite;
+    let held = false;
+    let abortedAt = 0;
+    let firstWrite: Promise<unknown> | undefined;
+    const writes = vi.spyOn(GraphRepository.prototype, "withGraphWrite").mockImplementation(function (this: GraphRepository, ...args) {
+      const written = withGraphWrite.apply(this, args);
+      firstWrite ??= written;
+      return written;
+    });
+    const holding = vi.spyOn(GraphWriter.prototype, "addNode").mockImplementation(async function (this: GraphWriter, ...args) {
+      if (!held) {
+        held = true;
+        abortedAt = performance.now();
+        task.abort();
+        inside.resolve();
+        await finish.promise;
+      }
+      return addNode.apply(this, args);
+    });
+    const warn = console.warn;
+    const lines: string[] = [];
+    const warnings = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(" "));
+      warn(...args);
+    });
+    const gates = await harness.startGates({}, undefined, undefined,
+      heldCalls((request) => isRootZeroAuthor(request) || request.kind === "PANEL" ? 10 : 1_500));
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
+    try {
+      const ended = composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: task.signal });
+      ended.catch(() => undefined);
+      await inside.promise;
+      await expect(ended).rejects.toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+      const endedAt = performance.now();
+      // Ten seconds of waiting for the save, counted from the stop (which came after the abort), and not much more.
+      expect(endedAt - abortedAt).toBeGreaterThanOrEqual(10_000);
+      expect(endedAt - abortedAt).toBeLessThan(25_000);
+      const left = lines.filter((line) => line.includes("\"SAVES_LEFT_AT_STOP\""));
+      expect(left).toHaveLength(1);
+      expect(JSON.parse(left[0]!)).toEqual({ kind: "DEBATEAI_RUNNER_CLAIM", event: "SAVES_LEFT_AT_STOP",
+        workItemId: debate.workItemId, saves: 1, waitedMs: 10_000 });
+      // Let go now, the save inserts its node, then its check inside its transaction fails at once: nothing is kept.
+      finish.resolve();
+      await expect(firstWrite).rejects.toThrow("PRIVATE_STREAM_CLOSED");
+      await untilAbandonedCallsLand(gates.arrivals);
+      expect({ nodes: await nodeCount(debate.runId), reviews: await reviewCount(debate.runId) }).toEqual({ nodes: 0, reviews: 0 });
+      expect(composed.lanes[0]!.stats().running).toBe(0);
+    } finally {
+      finish.resolve();
+      holding.mockRestore();
+      writes.mockRestore();
+      warnings.mockRestore();
     }
   }, 300_000);
 

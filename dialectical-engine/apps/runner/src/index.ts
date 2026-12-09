@@ -640,6 +640,17 @@ const PANEL_PATH_GROUP_KEY = /^root(\d+):r(\d+)$/u;
 /** Grouped panel scoring: the most output a grouped call asks for, whatever its arguments' single rooms add up to. */
 const PANEL_PATH_CALL_LIMITS = Object.freeze({ tokenCeilingMax: 32_768 });
 
+/**
+ * How long a copy the keep-alive stopped waits for the saves it had already started. A healthy save is a few database
+ * statements and takes milliseconds; ten seconds leaves room for a slow database and still ends a copy whose save waits
+ * on something that will not come soon, such as the run's graph-write lock held by another copy's write (that lock wait
+ * has no limit of its own). Past it the copy ends anyway, with one content-free line. A node's graph write or a review
+ * record still open then keeps nothing: once the copy has given its content lease back, the check inside its
+ * transaction fails at once and the transaction rolls back. What a save writes after its node was already kept (the
+ * node's reduced judgement) belongs to that node, which the next copy sets aside with this copy's other nodes.
+ */
+const SAVES_AT_STOP_WAIT_MS = 10_000;
+
 function keepAliveStop(error: unknown): boolean {
   return error instanceof TypedDomainError && (error.code === "RUNNER_CLAIM_LOST" || error.code === "RUNNER_TIME_LIMIT_REACHED"
     || error.code === "RUNNER_RETIRING" || error.code === RUN_MONTH_PAUSED || error.code === RUN_HANDOVER_IMPOSSIBLE);
@@ -2004,7 +2015,7 @@ export async function recordReviewWithMeasurements(pool: Pool, input: {
   readonly measurements: readonly { readonly edgeId: string; readonly bearing: number | null }[];
 }): Promise<string> {
   const judgements = new JudgementRepository(pool);
-  return withRunContentLease(pool, [input.runId], async () => {
+  return withRunContentLease(pool, [input.runId], async (lease) => {
     // Encryption happens before the transaction opens, exactly as it did when
     // the review was written alone.
     const prepared = await judgements.prepareNodeReview({
@@ -2022,6 +2033,9 @@ export async function recordReviewWithMeasurements(pool: Pool, input: {
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [input.runId]);
         const nodeReviewId = await insertPreparedNodeReview(client, prepared);
         await recordEdgeMeasurementsOnClient(client, input.runId, input.measurements);
+        // As `withGraphWrite`, inside the transaction: a lease given back meanwhile (its copy of the debate ended) fails
+        // this at once, so the review is not kept and the run's lock goes.
+        await lease.assertLive();
         return nodeReviewId;
       });
     } catch (error) {
@@ -10773,8 +10787,20 @@ export class WalkingSkeletonRunner {
         for (const abandoned of [allSettled, ...chains, everyBoundaryDecided, earlierBatches]) abandoned.catch(() => undefined);
         // A save already started is the one thing waited for: a few database statements, never a call. It finishes (or
         // fails) while this copy still holds its content lease; none starts now, since every save first checks that the
-        // body has not failed.
-        while (savesInFlight.size > 0) await Promise.allSettled([...savesInFlight]);
+        // body has not failed. The wait is bounded (SAVES_AT_STOP_WAIT_MS): past it the copy ends anyway.
+        const waitEndsAt = Date.now() + SAVES_AT_STOP_WAIT_MS;
+        while (savesInFlight.size > 0) {
+          const left = waitEndsAt - Date.now();
+          const settled = left > 0 && await new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => { resolve(false); }, left);
+            void Promise.allSettled([...savesInFlight]).then(() => { clearTimeout(timer); resolve(true); });
+          });
+          if (!settled) {
+            console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "SAVES_LEFT_AT_STOP", workItemId: claimed.workItemId,
+              saves: savesInFlight.size, waitedMs: SAVES_AT_STOP_WAIT_MS }));
+            break;
+          }
+        }
         throw keepAliveRefusal;
       }
       throwBodyFailure();
