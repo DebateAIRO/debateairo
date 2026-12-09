@@ -5104,9 +5104,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
     // A dig's level comes fifth, after the hand-over (undefined in its place when there is none); an ask that is no dig is submitted
     // as before.
-    const accepted = AskAcceptedSchema.parse(await (digLevel === undefined
-      ? options.application.submit(ask, request.session, principal, ...handOver)
-      : options.application.submit(ask, request.session, principal, handOver[0], Object.freeze({ digLevel }))));
+    const tail = (digLevel === undefined ? handOver : [handOver[0], Object.freeze({ digLevel })]) as
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number }>];
+    const accepted = AskAcceptedSchema.parse(await options.application.submit(ask, request.session, principal, ...tail));
     // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
     // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
     // over a dig's picks, from its parent), once, so 0165 gives them back if it fails. A link that fails never changes the 202 (the
