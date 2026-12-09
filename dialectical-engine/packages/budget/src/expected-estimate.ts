@@ -484,7 +484,8 @@ type Kept<T> = { at: number; value: T | null; pending: Promise<T> | null };
 /**
  * The expected figure from recent real charges. Per process, a family's sample (every width of a kind, one read) is fresh for
  * SAMPLE_CACHE_MS and the call table for CALL_CACHE_MS; past that the last good one is answered at once while one read refreshes it
- * behind, and a read that fails keeps it. Only a process with none yet waits, at most the read's own statement time.
+ * behind, and a read that fails keeps it. Only a process with none yet waits, at most the slower read's own statement time (the two
+ * reads go together).
  */
 export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
   readonly #samples: ExpectedRunSampleSource;
@@ -522,14 +523,16 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
       kept = { at: 0, value: null, pending: null };
       this.#families.set(familyKey, kept);
     }
+    // The call table is asked for beside the sample, so a process with neither yet waits for the slower of the two reads, not their sum;
+    // it is used only when the kind is short of measured runs, and a failure it brings is then the caller's.
+    const tableRead = this.#fresh(this.#table, now, CALL_CACHE_MS, async () => callCostTableOf(await this.#calls.readCallCharges({
+      since: new Date(now - CALL_LOOKBACK_MS), limit: CALL_ROWS_MAX })));
+    tableRead.catch(() => undefined);
     const byWidth = await this.#fresh(kept, now, SAMPLE_CACHE_MS, () => this.#samples.readExpectedRunSamples({
       family, since: new Date(now - RUN_LOOKBACK_MS), perPaths: SAMPLE_SIZE, perOwner: MAX_PER_OWNER }));
     const samples = byWidth.get(paths) ?? [];
     const fallbackTypicalMicros = Math.max(1, typicalStartPerPathMicros(ask.kind, this.#start) * paths);
-    // The table is read only when the kind is short of measured runs.
-    const table = samples.length >= MIN_RUNS ? callCostTableOf([])
-      : await this.#fresh(this.#table, now, CALL_CACHE_MS, async () => callCostTableOf(await this.#calls.readCallCharges({
-        since: new Date(now - CALL_LOOKBACK_MS), limit: CALL_ROWS_MAX })));
+    const table = samples.length >= MIN_RUNS ? callCostTableOf([]) : await tableRead;
     return expectedFigureOf({ samples, plan: ask.plan, table, maximumMicros: this.#maximumMicros, fallbackTypicalMicros });
   }
 

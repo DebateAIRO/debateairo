@@ -327,6 +327,21 @@ describe("RecentChargesExpectedEstimator", () => {
     await expect(cold.expectedCost({ kind, plan })).rejects.toThrow("statement timeout");
   });
 
+  it("a cold process asks for the sample and the call table together, so it waits for the slower read only", async () => {
+    const order: string[] = [];
+    let releaseSamples: (value: ReadonlyMap<number, readonly number[]>) => void = () => undefined;
+    const estimator = new RecentChargesExpectedEstimator({
+      samples: { readExpectedRunSamples: () => { order.push("samples asked"); return new Promise((resolve) => { releaseSamples = resolve; }); } },
+      calls: { readCallCharges: async () => { order.push("calls asked"); return CALLS; } },
+      maximumMicros: MAX
+    });
+    const figure = estimator.expectedCost({ kind, plan: plannedCallsOfPathDebate(debate(2)) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual(["calls asked", "samples asked"]);
+    releaseSamples(new Map());
+    expect((await figure).basis).toBe("FIRST");
+  });
+
   it("with no plan, prices the start constants for the kind's paths", async () => {
     const estimator = new RecentChargesExpectedEstimator({
       samples: { readExpectedRunSamples: async () => new Map() }, calls: { readCallCharges: async () => [] }, maximumMicros: MAX
